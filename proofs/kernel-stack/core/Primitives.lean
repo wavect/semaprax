@@ -58,7 +58,7 @@ theorem compareI (m : Image) (s : State) (op : CmpOp) (x y : Int) (hx : fits x) 
       rw [← signed hx, ← signed hy, h]
     · intro h
       rw [h]
-  cases op <;> simp [step, word, cmpByte, numeric, signed hx, signed hy, eq, evalCmp, ne_eq]
+  cases op <;> simp [step, scalar, word, cmpByte, numeric, signed hx, signed hy, eq, evalCmp, ne_eq]
 
 -- Factor both arities through the same event, range and exception proof.
 private def effect (s : State) (slot : Nat) (args : List Int) (r : Except Nat Int) :
@@ -74,7 +74,7 @@ private theorem checkedStep {m : Image} {s start : State} {slot : Nat} {args : L
     {r : Except Nat Int}
     (valid : ∀ {v}, r = .ok v → fits v)
     (action : ∀ run, step m run start (.call slot) = effect s slot args r) :
-    Gives m [.call slot] start (Pushed s .int) (r.map Val.i) := by
+    Gives m [.call slot] start (Pushed s .int) (ofHost r) := by
   cases r with
   | ok v =>
     let event : Event := ⟨slot, args, some (BitVec.ofInt 64 v).toInt⟩

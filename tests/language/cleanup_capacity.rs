@@ -221,12 +221,12 @@ fn branch_heavy_programs_that_exhausted_the_budget_run_on_both_lanes() {
         .is_ok();
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/language/cleanup_capacity");
-    for (file, codes, output, status) in [
-        ("k15015.spx", [1, 73], "", "semaprax.map.v2"),
-        ("k15025.spx", [0, 0], "658786\n", ""),
-        ("k15066.spx", [1, 71], "", "subtraction overflow"),
+    for (file, code, output, status) in [
+        ("k15015.spx", 1, "", "semaprax.map.v2"),
+        ("k15025.spx", 0, "658786\n", ""),
+        ("k15066.spx", 1, "", "subtraction overflow"),
     ] {
-        for (lane, code) in [&[][..], &["--native"][..]].into_iter().zip(codes) {
+        for lane in [&[][..], &["--native"][..]] {
             if !lane.is_empty() && !native {
                 continue;
             }

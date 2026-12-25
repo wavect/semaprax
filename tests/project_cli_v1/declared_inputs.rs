@@ -188,7 +188,9 @@ fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
 /// A runner fixes the time; without one, a test that reads it is refused.
 #[test]
 fn declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines() {
-    use semaprax::declared_inputs::{emit_native, interpret, tests, tests_at, TestOutcome};
+    use semaprax::declared_inputs::{
+        emit_native, interpret, tests, tests_at, CommandSteps, TestOutcome,
+    };
     const TIME: i64 = 1_700_000_000_123;
     let source = r#"module app.main;
 
@@ -235,10 +237,11 @@ fn test_timeless() -> i64
     for (time, result) in [(TIME, 0), (TIME + 1, 1)] {
         let selected = tests_at(&program, false, time).unwrap();
         assert_eq!(selected.len(), 2);
-        let interpreted = interpret(&resolved, &selected[0], 10_000).unwrap();
+        let interpreted =
+            interpret(&resolved, &selected[0], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(interpreted.outcome, TestOutcome::Returned(result));
         assert_eq!(interpreted.stdout, format!("{time}\n").as_bytes());
-        let timeless = interpret(&resolved, &selected[1], 10_000).unwrap();
+        let timeless = interpret(&resolved, &selected[1], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(selected[1].failure(&timeless), None);
 
         for (test, expected) in selected.iter().zip([&interpreted, &timeless]) {
@@ -665,8 +668,20 @@ fn test_args() -> i64 uses { process.args.read } { if args_len() == 0usize { 0 }
             let output = fixture.cli(&[&["test", "--json"], *target].concat());
             let shown = format!("{}{}", stdout(&output), stderr(&output));
             assert_eq!(output.status.code(), Some(1), "{shown}");
-            assert!(shown.contains("SPX-F118"), "{shown}");
-            assert!(shown.contains("larger texts and selected files"), "{shown}");
+            if !cfg!(all(unix, target_pointer_width = "64"))
+                && (profile == selected || profile == both)
+            {
+                // Project admission checks the selected-file host before test selection.
+                let diagnostic: serde_json::Value = serde_json::from_str(&shown).unwrap();
+                assert_eq!(diagnostic["code"], "SPX-B104");
+                assert_eq!(
+                    diagnostic["message"],
+                    format!("{profile} requires a native64 Unix host")
+                );
+            } else {
+                assert!(shown.contains("SPX-F118"), "{shown}");
+                assert!(shown.contains("larger texts and selected files"), "{shown}");
+            }
             fixture.scratch_empty();
         }
     }
@@ -764,13 +779,22 @@ fn declared_inputs_give_equal_results_at_the_edges_on_every_engine() {
     for (name, attributes, body, _) in EDGES {
         add(name, attributes, body);
     }
-    // One read more than the total of the reserved bytes allows.
+    // Text reads consume operations but reserve no bytes.
     let mut reads = "    let name = \"a\";\n".to_owned();
     for index in 0..17 {
         reads.push_str(&format!(
             "    let b{index} = file_read_text(string_as_str(name));\n"
         ));
     }
+    add(
+        "text_reads",
+        "@given_file(\"a\", \"\")",
+        &(reads + "    0usize"),
+    );
+    // The seventeenth full byte-read request exceeds the 1 MiB reservation.
+    let reads = (0..17)
+        .map(|index| format!("    let b{index} = read(\"a\", 65536usize);\n"))
+        .collect::<String>();
     add(
         "budget",
         "@given_file(\"a\", \"\")",
@@ -779,9 +803,11 @@ fn declared_inputs_give_equal_results_at_the_edges_on_every_engine() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-edges");
     let report = on_all(&fixture, &text);
     let rows = report["tests"].as_array().unwrap();
-    assert_eq!(rows.len(), EDGES.len() + 1);
+    assert_eq!(rows.len(), EDGES.len() + 2);
+    let text_reads = ("text_reads", "", "", "");
     let budget = ("budget", "", "", "`semaprax.filesystem.v1` status 4");
-    for (row, (name, _, _, expected)) in rows.iter().zip(EDGES.iter().chain([&budget])) {
+    for (row, (name, _, _, expected)) in rows.iter().zip(EDGES.iter().chain([&text_reads, &budget]))
+    {
         assert_eq!(row["name"], format!("test_{name}"));
         match row["failure"].as_str() {
             None => assert_eq!(*expected, "", "{row}"),

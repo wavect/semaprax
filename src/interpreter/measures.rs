@@ -98,6 +98,10 @@ pub(super) fn watch<T>(sites: &Sites, run: impl FnOnce() -> T) -> (T, Option<Mea
     (value, watch.and_then(|watch| watch.failure))
 }
 
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
+}
+
 /// How many entries are live, for [`restore`].
 pub(super) fn mark() -> usize {
     ACTIVE.with(|active| {

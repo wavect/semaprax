@@ -446,6 +446,10 @@ pub struct HostedSourceCommand {
 /// outside the years 1970 to 9999. A test passes a fixed number instead.
 pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
 
+/// The step budget of a command-line program: a number, or the default that
+/// grows with what the program reads.
+pub use crate::interpreter::source_command::CommandSteps;
+
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports
@@ -477,13 +481,13 @@ pub fn execute_source_command_at(
         &[],
         files,
         clock_ms,
-        max_steps,
+        CommandSteps::Exactly(max_steps),
     )
 }
 
 /// [`execute_source_command_at`] with the snapshot of standard input that a
 /// program permitting `process.stdin.read` reads once with `stdin_read`.
-/// Arguments and snapshot share one budget of 65,536 bytes.
+/// Arguments and snapshot share one budget, `source_command::INPUT_BYTES`.
 pub fn execute_source_command_with_stdin(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -491,10 +495,10 @@ pub fn execute_source_command_with_stdin(
     stdin: &[u8],
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, stdin, files, clock_ms, max_steps,
+        program, entry_id, arguments, stdin, files, clock_ms, steps,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,

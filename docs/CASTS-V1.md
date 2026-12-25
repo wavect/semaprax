@@ -34,17 +34,30 @@ Where the declarations around a value already say which of the two counts it is,
 neither has to be written:
 
 - A literal without a suffix is a `usize` where it is the other operand of a
-  `usize`, a `usize` parameter, a declared `usize` binding, result or
-  assignment target, or the other bound of a range: `i + 1`, `for i in
+  `usize`, a `usize` parameter of a function of the file or of the compiler
+  (`arg_utf8(0)`), a declared `usize` binding, result or assignment target, or the other bound of a range: `i + 1`, `for i in
   0..v.len()`.
 - A `usize` name, field or call is converted with `i64_from_usize` where an
   `i64` is declared: a result, a parameter, a binding, or the other operand of
   an `i64` that is not itself a literal.
 
+The declarations also type what a choice gives. `match string_to_i64(w) { Some(n)
+=> … }` binds an `i64`, and so for every scalar payload of an `Option`, a `Result`
+or a variant of the file, and for a `string` that the arm owns. A `let` without a
+type whose value is a `match` or an `if` has the type that every branch with a
+value certainly has; a branch that leaves has none.
+
+A field counts as declared where the file declares its record: a field of a name,
+of the item of a loop over records, or of `rows[i]`. So `sale.count as f64` is a
+conversion, `counts[sale.day]` takes an `i64` field, and the rows of
+`let ranked = vec_sort_by<Sale>(sales, "count:desc");` are known as `Sale`.
+
 Only a name, field or call is converted, so no arithmetic changes its type:
 `let x: i64 = v.len() - 1;` stays refused, and each overflow and range check is
-the one the printed form shows. The other direction, `i64` to `usize`, always
-needs `as usize`. Where a type is not declared in the file, such as an imported
+the one the printed form shows. The other direction, `i64` to `usize`, can fail,
+so the parser writes it only for the [index of a list](LIST-SYNTAX-V1.md#rules-of-the-functions),
+which can fail already. A `usize` binding, parameter, result or capacity needs
+`as usize`, and the refusal names `usize_from_i64`. Where a type is not declared in the file, such as an imported
 function, nothing is inferred.
 
 The owning gates are `language::casts` and `language::inferred_spellings`.

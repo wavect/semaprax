@@ -1,6 +1,7 @@
 //! Mechanical separation of recursively retained expression families.
 //! Charging stays in Evaluator::evaluate; these borrowed helpers introduce no
 //! evaluation strategy, carriers, allocation, fuel, or cleanup reorder.
+use super::call_operation::{self, CallOperation};
 use super::*;
 
 impl Evaluator<'_> {
@@ -88,26 +89,27 @@ impl Evaluator<'_> {
                 type_arguments,
                 args,
             } => {
-                let vec_intrinsic = owned_vec::is_intrinsic_call(callee, instance, type_arguments);
-                let box_intrinsic = owned_box::is_intrinsic_call(callee, instance, type_arguments);
-                if !vec_intrinsic
-                    && !(instance.is_none()
-                        && crate::iterator_ops::by_id(callee.as_str()).is_some())
-                    && !(instance.is_none() && crate::map_ops::by_id(callee.as_str()).is_some())
-                    && !box_intrinsic
-                    && instance.is_some() != !type_arguments.is_empty()
-                {
+                let operation = call_operation::of(callee.as_str());
+                let complete = instance.is_none()
+                    && match operation {
+                        Some(CallOperation::Vec(_) | CallOperation::Box(_)) => {
+                            type_arguments.len() == 1
+                        }
+                        Some(CallOperation::Iterator(_) | CallOperation::Map(_)) => true,
+                        _ => false,
+                    };
+                if !complete && instance.is_some() != !type_arguments.is_empty() {
                     return Err(Flow::Guard("generic call identity is incomplete"));
                 }
-                if let Some(op) = crate::map_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Map(op)) = operation {
                     return self.evaluate_typed_map(op, type_arguments, args, environment, depth);
                 }
-                if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::String(op)) = operation {
                     // Compiler-owned string operations evaluate in place;
                     // their byte semantics match the native and Wasm backends.
                     return self.evaluate_string_op(op, args, environment, depth);
                 }
-                if let Some(op) = crate::str_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Str(op)) = operation {
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
                     for argument in args {
@@ -156,7 +158,7 @@ impl Evaluator<'_> {
                         }
                     };
                 }
-                if let Some(op) = crate::byte_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Byte(op)) = operation {
                     byte_partition::refuse_ordinary_operation(op)?;
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
@@ -258,16 +260,16 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed borrowed byte operation operand")),
                     };
                 }
-                if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Iterator(op)) = operation {
                     return self.evaluate_iterator_op(op, type_arguments, args, environment, depth);
                 }
-                if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::List(op)) = operation {
                     return self.evaluate_list_op(op, type_arguments, args, environment, depth);
                 }
-                if let Some(slot) = crate::vec_ops::string_slot::inspect(expression) {
-                    return self.evaluate_string_slot(expression, slot, environment, depth);
-                }
-                if let Some(op) = crate::vec_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Vec(op)) = operation {
+                    if let Some(slot) = crate::vec_ops::string_slot::inspect(expression) {
+                        return self.evaluate_string_slot(expression, slot, environment, depth);
+                    }
                     return self.evaluate_vec_op(
                         expression,
                         op,
@@ -278,10 +280,10 @@ impl Evaluator<'_> {
                         depth,
                     );
                 }
-                if let Some(op) = crate::box_ops::by_id(callee.as_str()) {
+                if let Some(CallOperation::Box(op)) = operation {
                     return self.evaluate_box_op(op, type_arguments, args, environment, depth);
                 }
-                if crate::host_io_ops::by_id(callee.as_str()).is_some() {
+                if operation == Some(CallOperation::HostIo) {
                     self.charge()?;
                     let [argument] = args.as_slice() else {
                         return Err(Flow::Guard("invalid stdout_write arity"));
@@ -294,6 +296,10 @@ impl Evaluator<'_> {
                         command_journal::JournalCall::StdoutWrite(value.bytes().to_vec())
                     })?;
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);
+                    let output_limit = match &self.command_input {
+                        Some(input) if input.single_file => crate::source_command::OUTPUT_BYTES,
+                        _ => crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize,
+                    };
                     let transcript = self
                         .stdout_transcript
                         .as_mut()
@@ -302,9 +308,10 @@ impl Evaluator<'_> {
                         .len()
                         .checked_add(value.bytes().len())
                         .ok_or(Flow::Guard("stdout transcript length overflowed"))?;
-                    if next.checked_add(stderr_length).is_none_or(|combined| {
-                        combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
-                    }) {
+                    if next
+                        .checked_add(stderr_length)
+                        .is_none_or(|combined| combined > output_limit)
+                    {
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));

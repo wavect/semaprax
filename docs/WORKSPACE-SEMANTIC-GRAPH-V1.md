@@ -969,8 +969,9 @@ The exact `nonclaims` array of the v1 schema is:
 17. `no_new_patch_source_graph_cleanup_backend_or_runtime_semantics`
 18. `no_external_consumer_compatibility`
 
-A graph that imports a generic declaration has other nonclaims under
-[another schema](#imports-of-generic-declarations).
+Item 8 describes what this graph authorises, not which imports the sources have; the
+wording is corrected from Workspace v7 and Project v8 on, the schemas of a graph that
+[imports a generic declaration](#imports-of-generic-declarations).
 
 ## Authority and evidence status
 
@@ -1072,18 +1073,25 @@ generic_imports: base_schema,authority,declarations
 ```
 
 `base_schema` is the schema without these imports, `authority` is `"none"`, and
-`declarations` lists the imported identities in order. In the same place of
-`nonclaims`, the following replace `no_generic_cross_file_composition`, and in a
-Project graph `no_generic_resource_interface_ownership_or_lifetime_composition`:
+`declarations` lists the imported identities in order. In `nonclaims`, the first four
+of the following replace `no_generic_cross_file_composition` and the last three
+replace `no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`.
+In a Project graph all seven replace
+`no_generic_resource_interface_ownership_or_lifetime_composition`:
 
 1. `no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module`
 2. `no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers`
 3. `no_imported_generic_type_except_admitted_flat_records`
 4. `no_owned_generic_instance_in_web_exports`
-5. Project graph only: `no_resource_interface_ownership_or_lifetime_composition`
+5. `no_imported_interface_or_resource_except_the_compiler_owned_stdin_reader`
+6. `no_imported_owned_or_borrowed_signature_outside_the_admitted_text_bytes_collection_and_closed_value_forms`
+7. `no_imported_function_that_returns_a_borrowed_view`
 
 The [self-contained form](#generic-functions-of-another-module) is the one above;
-the library wrappers are the `Vec` and `Box` functions of `std`. The digest domains
+the library wrappers are the `Vec` and `Box` functions of `std`. The admitted owned
+and borrowed forms are `borrow str` and `borrow Slice<u8>` parameters; `string`,
+`Bytes`, `Vec`, maps and sets as parameters and results; and closed records and
+two-case outcomes of those and of scalars. The digest domains
 stay as they are. The graph references of a Workspace change and of a Project
 rename name the schema of the graph that they refer to. No generic import means
 unchanged schema and bytes.

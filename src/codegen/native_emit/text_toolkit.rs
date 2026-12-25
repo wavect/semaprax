@@ -86,10 +86,30 @@ impl<O: COutput> CEmitter<'_, O> {
                     argument(0)
                 )
             }
+            StringOp::FileStatus => {
+                if !matches!(
+                    self.output_profile,
+                    super::NativeOutputProfile::SourceCommand
+                        | super::NativeOutputProfile::DeclaredInputs
+                        | super::NativeOutputProfile::SourceSelectedFileCommand
+                        | super::NativeOutputProfile::SourceSelectedFileResourceCommand
+                        | super::NativeOutputProfile::SourceResourceCommand
+                ) {
+                    return Err(backend_error(
+                        "file_status requires the native single-file command profile",
+                    ));
+                }
+                // The answer is the value: no status is recorded and nothing fails.
+                let path = argument(0);
+                self.line(&format!(
+                    "{temporary} = spx_host_file_status_v1(spx_ctx, {path});"
+                ));
+                return Ok(());
+            }
             StringOp::Trim => {
                 let text = span(self, 0);
                 self.line(&format!("{temporary} = spx_string_trim_v1({text});"));
-                self.emit_text_allocation_check(temporary);
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::ToI64 => return self.emit_text_to_i64(&span(self, 0), temporary),

@@ -1,0 +1,1047 @@
+//! Decide contract clauses from the bodies of functions, for
+//! `check --contract-verdict`.
+//!
+//! The class is small: `i64`, `i32`, `u8`, `usize` and `bool` values, `let`,
+//! assignment, `if`, the operators, the checked conversions between the
+//! integers and calls of functions of the same kind, with no recursion, loop,
+//! early exit or effect. Each named value gets an interval. `requires` narrows the parameters, a branch narrows by
+//! its condition, and an operation that could fail for some value of its
+//! operands gives every value of its type, never a wrapped one. A clause is
+//! proved when it holds for every value in the intervals, so it holds whenever
+//! the body returns. A clause is refuted only after its function was run on
+//! arguments that meet `requires` and make it false.
+//!
+//! A call is read through the callee's contract alone. A callee checks its
+//! `ensures` when it returns, so a caller may assume it. A clause that needs a
+//! callee clause which is not itself proved here is not counted as proved: it
+//! is reported as resting on that clause. A callee `requires` is reported as
+//! violated only after its caller was run into the violation.
+#[path = "body/paths.rs"]
+mod paths;
+
+use super::vacuous;
+use semaprax::ast::{BinaryOp as B, UnaryOp};
+use semaprax::hir::{
+    ResolvedExpr, ResolvedExprKind as E, ResolvedFunction, ResolvedStatement as S,
+    ResolvedType as T, ValueId,
+};
+use semaprax::project::ProjectDecidedClause;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Argument tuples tried to confirm one refutation.
+const WITNESSES: usize = 256;
+/// Expressions evaluated, and calls nested, in one concrete run.
+const STEPS: usize = 10_000;
+const CALLS: usize = 64;
+
+/// Both ends included; `false` is 0 and `true` is 1.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Range {
+    low: i128,
+    high: i128,
+}
+
+type Env = BTreeMap<ValueId, Range>;
+
+/// A function that a call may name.
+struct Callee<'a> {
+    path: &'a str,
+    function: &'a ResolvedFunction,
+    /// The `ensures` clauses that hold whenever the function returns.
+    proved: BTreeSet<usize>,
+}
+
+type Callees<'a> = BTreeMap<&'a str, Callee<'a>>;
+
+/// What one pass over a body may use of its callees.
+struct Summaries<'c, 'a> {
+    callees: &'c Callees<'a>,
+    /// Whether unproved `ensures` clauses are assumed too.
+    assume: bool,
+    /// The unproved clauses that narrowed something.
+    rests: BTreeSet<String>,
+}
+
+impl Range {
+    fn point(value: i128) -> Self {
+        Self {
+            low: value,
+            high: value,
+        }
+    }
+
+    /// Every value of the type, `None` for a type outside the class.
+    fn of(ty: &T) -> Option<Self> {
+        let (low, high) = match ty {
+            T::I64 => (i64::MIN.into(), i64::MAX.into()),
+            T::I32 => (i32::MIN.into(), i32::MAX.into()),
+            T::U8 => (0, u8::MAX.into()),
+            T::Usize => (0, u64::MAX.into()),
+            T::Bool => (0, 1),
+            _ => return None,
+        };
+        Some(Self { low, high })
+    }
+
+    /// An exact interval, or all of `every` when some value does not fit.
+    fn fit(low: i128, high: i128, every: Self) -> Self {
+        if low < every.low || high > every.high {
+            every
+        } else {
+            Self { low, high }
+        }
+    }
+
+    fn has(self, value: i128) -> bool {
+        self.low <= value && value <= self.high
+    }
+
+    fn join(self, other: Self) -> Self {
+        Self {
+            low: self.low.min(other.low),
+            high: self.high.max(other.high),
+        }
+    }
+
+    fn meet(self, other: Self) -> Option<Self> {
+        let low = self.low.max(other.low);
+        let high = self.high.min(other.high);
+        (low <= high).then_some(Self { low, high })
+    }
+}
+
+fn corners(values: [i128; 4], every: Range) -> Range {
+    let [a, b, c, d] = values;
+    Range::fit(a.min(b).min(c).min(d), a.max(b).max(c).max(d), every)
+}
+
+/// The values of `left op right` over two intervals. `every` holds the values
+/// of the type of the result.
+fn apply(op: B, left: Range, right: Range, every: Range) -> Range {
+    let (a, b, c, d) = (left.low, left.high, right.low, right.high);
+    let truth = |always: bool, never: bool| Range {
+        low: i128::from(always),
+        high: i128::from(!never),
+    };
+    // Division by zero, and the one signed quotient that does not fit, fail.
+    let fails = right.has(0) || (every.low < 0 && left.has(every.low) && right.has(-1));
+    match op {
+        B::Add => Range::fit(a + c, b + d, every),
+        B::Sub => Range::fit(a - d, b - c, every),
+        // Two `usize` bounds can multiply past `i128`, which saturation keeps
+        // out of every type.
+        B::Mul => corners(
+            [
+                a.saturating_mul(c),
+                a.saturating_mul(d),
+                b.saturating_mul(c),
+                b.saturating_mul(d),
+            ],
+            every,
+        ),
+        B::Div | B::Rem if fails => every,
+        // The divisor keeps its sign, so the quotient is monotone in both.
+        B::Div => corners([a / c, a / d, b / c, b / d], every),
+        B::Rem if a == b && c == d => Range::point(a % c),
+        B::Rem => {
+            // The remainder has the sign of the dividend and is smaller than
+            // the divisor.
+            let most = c.abs().max(d.abs()) - 1;
+            Range {
+                low: a.max(-most).min(0),
+                high: b.min(most).max(0),
+            }
+        }
+        B::Eq => truth(a == b && c == d && a == c, b < c || d < a),
+        B::Ne => truth(b < c || d < a, a == b && c == d && a == c),
+        B::Lt => truth(b < c, a >= d),
+        B::Le => truth(b <= c, a > d),
+        B::Gt => truth(a > d, b <= c),
+        B::Ge => truth(a >= d, b < c),
+        B::And => Range {
+            low: a.min(c),
+            high: b.min(d),
+        },
+        B::Or => Range {
+            low: a.max(c),
+            high: b.max(d),
+        },
+    }
+}
+
+fn negate(value: Range, every: Range) -> Range {
+    Range::fit(-value.high, -value.low, every)
+}
+
+/// The checked conversions between the integer types. Each keeps the value or
+/// fails.
+fn conversion(callee: &str) -> bool {
+    matches!(
+        callee,
+        "core.num.usize_from_i64"
+            | "core.num.i64_from_usize"
+            | "core.num.i64_from_u8"
+            | "core.num.i64_from_i32"
+            | "core.num.usize_from_u8"
+            | "core.num.u8_from_i64"
+    )
+}
+
+/// The value of a written integer or truth value.
+fn literal(kind: &E) -> Option<i128> {
+    Some(match kind {
+        E::Int(value) => i128::from(*value),
+        E::Int32(value) => i128::from(*value),
+        E::Uint8(value) => i128::from(*value),
+        E::Usize(value) => i128::from(*value),
+        E::Bool(value) => i128::from(*value),
+        _ => return None,
+    })
+}
+
+fn join(mut left: Env, right: &Env) -> Env {
+    left.retain(|id, _| right.contains_key(id));
+    for (id, range) in &mut left {
+        *range = range.join(right[id]);
+    }
+    left
+}
+
+/// The interval of an expression, updating `env` by its assignments. `None`
+/// for a construct outside the class.
+fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Range> {
+    let every = Range::of(&expr.ty)?;
+    Some(match &expr.kind {
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) => {
+            Range::point(literal(&expr.kind)?)
+        }
+        E::Place(place) if place.projections.is_empty() => *env.get(&place.root)?,
+        E::Unary { op, value } => {
+            let value = eval(value, env, calls)?;
+            match op {
+                UnaryOp::Neg => negate(value, every),
+                UnaryOp::Not => Range {
+                    low: 1 - value.high,
+                    high: 1 - value.low,
+                },
+            }
+        }
+        E::Binary {
+            op: op @ (B::And | B::Or),
+            left,
+            right,
+        } => {
+            // The value of the left operand that decides alone.
+            let short = i128::from(*op == B::Or);
+            let first = eval(left, env, calls)?;
+            if first == Range::point(short) {
+                return Some(first);
+            }
+            let mut after = env.clone();
+            if !refine(left, &mut after, short == 0) {
+                return Some(Range::point(short));
+            }
+            let second = eval(right, &mut after, calls)?;
+            if first.has(short) {
+                *env = join(after, env);
+                Range::point(short).join(second)
+            } else {
+                *env = after;
+                second
+            }
+        }
+        E::Binary { op, left, right } => {
+            let left = eval(left, env, calls)?;
+            let right = eval(right, env, calls)?;
+            apply(*op, left, right, every).meet(every)?
+        }
+        E::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            let test = eval(condition, env, calls)?;
+            let mut taken: Option<(Range, Env)> = None;
+            for (wanted, branch) in [(true, then_branch), (false, else_branch)] {
+                if !test.has(i128::from(wanted)) {
+                    continue;
+                }
+                let mut inner = env.clone();
+                if !refine(condition, &mut inner, wanted) {
+                    continue;
+                }
+                let value = eval(branch, &mut inner, calls)?;
+                taken = Some(match taken {
+                    None => (value, inner),
+                    Some((other, rest)) => (value.join(other), join(inner, &rest)),
+                });
+            }
+            let (value, after) = taken?;
+            *env = after;
+            value
+        }
+        E::Block { statements, tail } => {
+            for statement in statements {
+                match statement {
+                    S::Let { binding, value, .. }
+                    | S::Assign {
+                        binding,
+                        field: None,
+                        value,
+                        ..
+                    } => {
+                        let value = eval(value, env, calls)?;
+                        env.insert(binding.id.clone(), value);
+                    }
+                    S::CopyDiscard { value, .. } => {
+                        eval(value, env, calls)?;
+                    }
+                    _ => return None,
+                }
+            }
+            eval(tail, env, calls)?
+        }
+        E::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+        } if type_arguments.is_empty() => {
+            let mut values = Vec::new();
+            for arg in args {
+                values.push(eval(arg, env, calls)?);
+            }
+            match values[..] {
+                // A conversion that returns kept the value.
+                [value] if conversion(callee.as_str()) => value.meet(every).unwrap_or(every),
+                _ => returned(callee.as_str(), &values, calls)?,
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The result of a call that returns, from the callee's contract. A callee
+/// returns only when its `requires` and then its `ensures` hold.
+fn returned(callee: &str, args: &[Range], calls: &mut Summaries) -> Option<Range> {
+    let callees = calls.callees;
+    let Callee {
+        function, proved, ..
+    } = callees.get(callee)?;
+    if !judged(function) || function.params.len() != args.len() {
+        return None;
+    }
+    let full = Range::of(&function.return_type)?;
+    let mut env: Env = function
+        .params
+        .iter()
+        .map(|param| param.id.clone())
+        .zip(args.iter().copied())
+        .collect();
+    for clause in &function.requires {
+        let mut narrowed = env.clone();
+        if refine(clause, &mut narrowed, true) {
+            env = narrowed;
+        }
+    }
+    env.insert(function.result_id.clone(), full);
+    for (index, clause) in function.ensures.iter().enumerate() {
+        let proved = proved.contains(&index);
+        if !proved && !calls.assume {
+            continue;
+        }
+        let mut narrowed = env.clone();
+        if refine(clause, &mut narrowed, true) && narrowed != env {
+            if !proved {
+                calls.rests.insert(format!("{callee} ensures[{index}]"));
+            }
+            env = narrowed;
+        }
+    }
+    env.get(&function.result_id).copied()
+}
+
+/// Whether the types and effects of a function are in the class.
+fn judged(function: &ResolvedFunction) -> bool {
+    function.effects.is_empty()
+        && function.yields.is_none()
+        && Range::of(&function.return_type).is_some()
+        && function
+            .params
+            .iter()
+            .all(|param| Range::of(&param.ty).is_some())
+}
+
+/// Nothing inside assigns, so a name has one value throughout.
+fn plain(expr: &ResolvedExpr) -> bool {
+    match &expr.kind {
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) | E::Place(_) => true,
+        E::Unary { value, .. } => plain(value),
+        E::Binary { left, right, .. } => plain(left) && plain(right),
+        _ => false,
+    }
+}
+
+/// A written value or a name, with the name when it is one.
+fn operand(expr: &ResolvedExpr, env: &Env) -> Option<(Range, Option<ValueId>)> {
+    match &expr.kind {
+        E::Unary {
+            op: UnaryOp::Neg,
+            value,
+        } => {
+            let value = -literal(&value.kind)?;
+            let every = Range::of(&expr.ty)?;
+            every.has(value).then(|| (Range::point(value), None))
+        }
+        E::Place(place) if place.projections.is_empty() => {
+            Some((*env.get(&place.root)?, Some(place.root.clone())))
+        }
+        kind => Some((Range::point(literal(kind)?), None)),
+    }
+}
+
+/// Comparisons of names and written values, joined by `!`, `&&` and `||`.
+/// Evaluating such a clause cannot fail. The names are collected in order.
+fn total(expr: &ResolvedExpr, env: &Env, names: &mut Vec<ValueId>) -> bool {
+    match &expr.kind {
+        E::Unary {
+            op: UnaryOp::Not,
+            value,
+        } => total(value, env, names),
+        E::Binary { op, left, right } => {
+            !matches!(op, B::Add | B::Sub | B::Mul | B::Div | B::Rem)
+                && total(left, env, names)
+                && total(right, env, names)
+        }
+        _ => {
+            let Some((_, name)) = operand(expr, env) else {
+                return false;
+            };
+            if let Some(name) = name {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            true
+        }
+    }
+}
+
+fn narrow(env: &mut Env, name: Option<ValueId>, to: Range) -> bool {
+    let Some(range) = name.and_then(|name| env.get_mut(&name)) else {
+        return true;
+    };
+    let Some(met) = range.meet(to) else {
+        return false;
+    };
+    *range = met;
+    true
+}
+
+/// Narrow `env` to the cases where `condition` has the value `wanted`. `false`
+/// when there is none. What cannot be read narrows nothing.
+fn refine(condition: &ResolvedExpr, env: &mut Env, wanted: bool) -> bool {
+    if !plain(condition) {
+        return true;
+    }
+    match &condition.kind {
+        E::Bool(value) => *value == wanted,
+        E::Place(place) if place.projections.is_empty() => {
+            let value = Range::point(i128::from(wanted));
+            narrow(env, Some(place.root.clone()), value)
+        }
+        E::Unary {
+            op: UnaryOp::Not,
+            value,
+        } => refine(value, env, !wanted),
+        E::Binary {
+            op: op @ (B::And | B::Or),
+            left,
+            right,
+        } => {
+            // `a && b` is true, and `a || b` false, when both sides agree.
+            if wanted == (*op == B::And) {
+                return refine(left, env, wanted) && refine(right, env, wanted);
+            }
+            let mut alone = env.clone();
+            let first = refine(left, &mut alone, wanted);
+            let mut both = env.clone();
+            let second = refine(left, &mut both, !wanted) && refine(right, &mut both, wanted);
+            match (first, second) {
+                (true, true) => *env = join(alone, &both),
+                (true, false) => *env = alone,
+                (false, true) => *env = both,
+                (false, false) => return false,
+            }
+            true
+        }
+        E::Binary { op, left, right } => compared(*op, left, right, env, wanted),
+        _ => true,
+    }
+}
+
+fn compared(op: B, left: &ResolvedExpr, right: &ResolvedExpr, env: &mut Env, wanted: bool) -> bool {
+    let op = match (op, wanted) {
+        (op, true) => op,
+        (B::Eq, _) => B::Ne,
+        (B::Ne, _) => B::Eq,
+        (B::Lt, _) => B::Ge,
+        (B::Ge, _) => B::Lt,
+        (B::Le, _) => B::Gt,
+        (B::Gt, _) => B::Le,
+        (op, _) => op,
+    };
+    let read = |side: &ResolvedExpr, env: &Env| {
+        operand(side, env).or_else(|| Some((Range::of(&side.ty)?, None)))
+    };
+    let (Some((a, first)), Some((b, second))) = (read(left, env), read(right, env)) else {
+        return true;
+    };
+    let truth = Range { low: 0, high: 1 };
+    if apply(op, a, b, truth) == Range::point(0) {
+        return false;
+    }
+    let below = |limit: i128| Range {
+        low: i128::MIN,
+        high: limit,
+    };
+    let above = |limit: i128| Range {
+        low: limit,
+        high: i128::MAX,
+    };
+    // A bound equal to the only excluded value moves inward by one.
+    let without = |range: Range, other: Range| {
+        let single = other.low == other.high;
+        Range {
+            low: range.low + i128::from(single && range.low == other.low),
+            high: range.high - i128::from(single && range.high == other.low),
+        }
+    };
+    let (to_first, to_second) = match op {
+        B::Lt => (below(b.high - 1), above(a.low + 1)),
+        B::Le => (below(b.high), above(a.low)),
+        B::Gt => (above(b.low + 1), below(a.high - 1)),
+        B::Ge => (above(b.low), below(a.high)),
+        B::Eq => (b, a),
+        B::Ne => (without(a, b), without(b, a)),
+        _ => return true,
+    };
+    narrow(env, first, to_first) && narrow(env, second, to_second)
+}
+
+/// Why a concrete run gave no value.
+enum Stop {
+    /// It failed, ran too long or left the class.
+    Fails,
+    /// It called `callee` with arguments that its `requires[clause]` refuses.
+    Refused {
+        callee: String,
+        clause: usize,
+        arguments: String,
+    },
+}
+
+struct Machine<'c, 'a> {
+    callees: &'c Callees<'a>,
+    steps: usize,
+    depth: usize,
+}
+
+/// The value of one run of an expression.
+fn run(
+    expr: &ResolvedExpr,
+    env: &mut BTreeMap<ValueId, i128>,
+    machine: &mut Machine,
+) -> Result<i128, Stop> {
+    let every = Range::of(&expr.ty).ok_or(Stop::Fails)?;
+    let fitting = |value: Option<i128>| value.filter(|v| every.has(*v)).ok_or(Stop::Fails);
+    machine.steps = machine.steps.checked_sub(1).ok_or(Stop::Fails)?;
+    Ok(match &expr.kind {
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) => {
+            literal(&expr.kind).ok_or(Stop::Fails)?
+        }
+        E::Place(place) if place.projections.is_empty() => {
+            *env.get(&place.root).ok_or(Stop::Fails)?
+        }
+        E::Unary { op, value } => {
+            let value = run(value, env, machine)?;
+            match op {
+                UnaryOp::Neg => fitting(value.checked_neg())?,
+                UnaryOp::Not => 1 - value,
+            }
+        }
+        E::Binary { op, left, right } => {
+            let a = run(left, env, machine)?;
+            match op {
+                B::And if a == 0 => return Ok(0),
+                B::Or if a == 1 => return Ok(1),
+                B::And | B::Or => return run(right, env, machine),
+                _ => {}
+            }
+            let b = run(right, env, machine)?;
+            // The remainder of the least signed value by -1 fails too.
+            let overflows = every.low < 0 && a == every.low && b == -1;
+            match op {
+                B::Add => fitting(a.checked_add(b))?,
+                B::Sub => fitting(a.checked_sub(b))?,
+                B::Mul => fitting(a.checked_mul(b))?,
+                B::Div => fitting(a.checked_div(b))?,
+                B::Rem => fitting(a.checked_rem(b).filter(|_| !overflows))?,
+                B::Eq => i128::from(a == b),
+                B::Ne => i128::from(a != b),
+                B::Lt => i128::from(a < b),
+                B::Le => i128::from(a <= b),
+                B::Gt => i128::from(a > b),
+                B::Ge => i128::from(a >= b),
+                B::And | B::Or => return Err(Stop::Fails),
+            }
+        }
+        E::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            let branch = if run(condition, env, machine)? == 1 {
+                then_branch
+            } else {
+                else_branch
+            };
+            run(branch, env, machine)?
+        }
+        E::Block { statements, tail } => {
+            for statement in statements {
+                match statement {
+                    S::Let { binding, value, .. }
+                    | S::Assign {
+                        binding,
+                        field: None,
+                        value,
+                        ..
+                    } => {
+                        let value = run(value, env, machine)?;
+                        env.insert(binding.id.clone(), value);
+                    }
+                    S::CopyDiscard { value, .. } => {
+                        run(value, env, machine)?;
+                    }
+                    _ => return Err(Stop::Fails),
+                }
+            }
+            run(tail, env, machine)?
+        }
+        E::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+        } if type_arguments.is_empty() => {
+            let mut values = Vec::new();
+            for arg in args {
+                values.push(run(arg, env, machine)?);
+            }
+            match values[..] {
+                [value] if conversion(callee.as_str()) => fitting(Some(value))?,
+                _ => call(callee.as_str(), &values, machine)?,
+            }
+        }
+        _ => return Err(Stop::Fails),
+    })
+}
+
+/// One call with its contract checks, in the order a run makes them.
+fn call(callee: &str, args: &[i128], machine: &mut Machine) -> Result<i128, Stop> {
+    let callees = machine.callees;
+    let function = callees.get(callee).ok_or(Stop::Fails)?.function;
+    if !judged(function) || function.params.len() != args.len() || machine.depth == CALLS {
+        return Err(Stop::Fails);
+    }
+    let mut entry = BTreeMap::new();
+    for (param, value) in function.params.iter().zip(args) {
+        entry.insert(param.id.clone(), *value);
+    }
+    for (index, clause) in function.requires.iter().enumerate() {
+        if run(clause, &mut entry.clone(), machine)? != 1 {
+            let arguments: Vec<_> = function
+                .params
+                .iter()
+                .zip(args)
+                .map(|(param, value)| format!("{} = {}", param.name, written(&param.ty, *value)))
+                .collect();
+            return Err(Stop::Refused {
+                callee: callee.to_owned(),
+                clause: index,
+                arguments: arguments.join(", "),
+            });
+        }
+    }
+    machine.depth += 1;
+    let result = run(&function.body, &mut entry.clone(), machine);
+    machine.depth -= 1;
+    let result = result?;
+    entry.insert(function.result_id.clone(), result);
+    for clause in &function.ensures {
+        if run(clause, &mut entry.clone(), machine)? != 1 {
+            return Err(Stop::Fails);
+        }
+    }
+    Ok(result)
+}
+
+/// Argument tuples of `function` from the ends of its parameter intervals and
+/// -1, 0 and 1, each with its text.
+fn tuples(
+    function: &ResolvedFunction,
+    entry: &Env,
+) -> impl Iterator<Item = (BTreeMap<ValueId, i128>, String)> {
+    let params: Vec<_> = function
+        .params
+        .iter()
+        .map(|param| {
+            let range = entry[&param.id];
+            let mut values = vec![
+                range.low,
+                range.high,
+                range.low + 1,
+                range.high - 1,
+                0,
+                1,
+                -1,
+            ];
+            values.retain(|value| range.has(*value));
+            values.sort_unstable();
+            values.dedup();
+            (
+                param.id.clone(),
+                param.name.clone(),
+                param.ty.clone(),
+                values,
+            )
+        })
+        .collect();
+    let count = params
+        .iter()
+        .fold(1usize, |count, param| count.saturating_mul(param.3.len()));
+    (0..count.min(WITNESSES)).map(move |mut at| {
+        let mut env = BTreeMap::new();
+        let mut shown = Vec::new();
+        for (id, name, ty, values) in &params {
+            let value = values[at % values.len()];
+            at /= values.len();
+            env.insert(id.clone(), value);
+            shown.push(format!("{name} = {}", written(ty, value)));
+        }
+        (env, shown.join(", "))
+    })
+}
+
+/// One run of `function` on arguments that meet its `requires`, or `None`
+/// when they do not.
+fn attempt(
+    function: &ResolvedFunction,
+    env: &BTreeMap<ValueId, i128>,
+    callees: &Callees,
+) -> Option<Result<i128, Stop>> {
+    let mut machine = Machine {
+        callees,
+        steps: STEPS,
+        depth: 0,
+    };
+    let admitted = function
+        .requires
+        .iter()
+        .all(|clause| matches!(run(clause, &mut env.clone(), &mut machine), Ok(1)));
+    // `ensures` reads the arguments as they were on entry, so the body gets a
+    // copy.
+    admitted.then(|| run(&function.body, &mut env.clone(), &mut machine))
+}
+
+/// Arguments that meet `requires` and make `clause` false, found by running
+/// the function.
+fn witness(
+    function: &ResolvedFunction,
+    entry: &Env,
+    clause: &ResolvedExpr,
+    callees: &Callees,
+) -> Option<String> {
+    for (mut env, shown) in tuples(function, entry) {
+        let Some(Ok(result)) = attempt(function, &env, callees) else {
+            continue;
+        };
+        env.insert(function.result_id.clone(), result);
+        let mut machine = Machine {
+            callees,
+            steps: STEPS,
+            depth: 0,
+        };
+        if matches!(run(clause, &mut env, &mut machine), Ok(0)) {
+            let result = written(&function.return_type, result);
+            return Some(format!("{shown} gives result = {result}"));
+        }
+    }
+    None
+}
+
+fn written(ty: &T, value: i128) -> String {
+    match ty {
+        T::Bool => (value == 1).to_string(),
+        _ => value.to_string(),
+    }
+}
+
+/// The parameter intervals that `requires` leaves, `None` for a function
+/// outside the class or when no value meets them.
+fn entry(function: &ResolvedFunction) -> Option<Env> {
+    if !judged(function) {
+        return None;
+    }
+    let mut entry = Env::new();
+    for param in &function.params {
+        entry.insert(param.id.clone(), Range::of(&param.ty)?);
+    }
+    for clause in &function.requires {
+        // A `requires` that no value meets proves nothing here.
+        if !refine(clause, &mut entry, true) {
+            return None;
+        }
+    }
+    Some(entry)
+}
+
+type Place = (String, usize, usize);
+
+fn place(path: &str, clause: &ResolvedExpr) -> Place {
+    (path.to_owned(), clause.span.start, clause.span.end)
+}
+
+/// The names of the functions that `function` calls and that are known.
+fn calls_of<'a>(function: &'a ResolvedFunction, callees: &Callees) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    semaprax::hir::function_value::walk(function, |expr| {
+        if let E::Call { callee, .. } = &expr.kind {
+            if callees.contains_key(callee.as_str()) {
+                found.insert(callee.as_str());
+            }
+        }
+    });
+    found
+}
+
+/// The clauses that the bodies decide, of the functions for which `listed`
+/// holds, and the callee `requires` that one of them violates. `functions` are
+/// all functions of the Project with their source paths.
+pub(super) fn decide<'a>(
+    functions: &[(&'a str, &'a ResolvedFunction)],
+    listed: impl Fn(&str) -> bool,
+) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut callees: Callees = functions
+        .iter()
+        .map(|&(path, function)| {
+            let callee = Callee {
+                path,
+                function,
+                proved: BTreeSet::new(),
+            };
+            (function.id.as_str(), callee)
+        })
+        .collect();
+
+    // Callees before callers. A function that is recursive, or calls one that
+    // is, never gets a turn.
+    let mut waiting: Vec<_> = callees
+        .iter()
+        .map(|(id, callee)| (*id, calls_of(callee.function, &callees)))
+        .collect();
+    let mut order = Vec::new();
+    let mut done = BTreeSet::new();
+    loop {
+        let before = order.len();
+        waiting.retain(|(id, calls)| {
+            let ready = calls.iter().all(|call| done.contains(call));
+            if ready {
+                order.push((*id, !calls.is_empty()));
+                done.insert(*id);
+            }
+            !ready
+        });
+        if order.len() == before {
+            break;
+        }
+    }
+
+    let mut found = Vec::new();
+    for (id, calls) in order {
+        let (path, function) = (callees[id].path, callees[id].function);
+        let mut decisions = judge(function, &callees);
+        // What the intervals leave open, or only conditionally, path by path.
+        for at in paths::prove(function, &callees) {
+            let decision = ProjectDecidedClause {
+                reasoning: "body_paths",
+                derivation: Vec::new(),
+                witness: None,
+                rests_on: Vec::new(),
+            };
+            match decisions.iter_mut().find(|(known, _)| *known == at) {
+                Some((_, known)) if !known.rests_on.is_empty() => *known = decision,
+                Some(_) => {}
+                None => decisions.push((at, decision)),
+            }
+        }
+        let proved = function.ensures.iter().enumerate().filter(|(_, clause)| {
+            vacuous::proof(clause).is_some()
+                || decisions.iter().any(|(at, decision)| {
+                    *at == (clause.span.start, clause.span.end)
+                        && decision.rests_on.is_empty()
+                        && decision.witness.is_none()
+                })
+        });
+        let proved: BTreeSet<usize> = proved.map(|(index, _)| index).collect();
+        if let Some(callee) = callees.get_mut(id) {
+            callee.proved = proved;
+        }
+        if !listed(path) {
+            continue;
+        }
+        for ((start, end), decision) in decisions {
+            found.push(((path.to_owned(), start, end), decision));
+        }
+        if calls {
+            found.extend(refused(function, &callees));
+        }
+    }
+    found
+}
+
+/// The callee `requires` clauses that a run of `function` violates.
+fn refused(function: &ResolvedFunction, callees: &Callees) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut found = BTreeMap::new();
+    let Some(entry) = entry(function) else {
+        return Vec::new();
+    };
+    for (env, shown) in tuples(function, &entry) {
+        let Some(Err(Stop::Refused {
+            callee,
+            clause,
+            arguments,
+        })) = attempt(function, &env, callees)
+        else {
+            continue;
+        };
+        let Some(callee_row) = callees.get(callee.as_str()) else {
+            continue;
+        };
+        let Some(refused) = callee_row.function.requires.get(clause) else {
+            continue;
+        };
+        let given = if shown.is_empty() {
+            String::new()
+        } else {
+            format!(" with {shown}")
+        };
+        let witness = format!(
+            "`{}`{given} calls `{callee}` with {arguments}",
+            function.id.as_str()
+        );
+        found
+            .entry(place(callee_row.path, refused))
+            .or_insert(ProjectDecidedClause {
+                reasoning: "body_interval",
+                derivation: Vec::new(),
+                witness: Some(witness),
+                rests_on: Vec::new(),
+            });
+    }
+    found.into_iter().collect()
+}
+
+/// The `ensures` clauses of `function` that its body decides, by the place of
+/// the clause.
+fn judge(
+    function: &ResolvedFunction,
+    callees: &Callees,
+) -> Vec<((usize, usize), ProjectDecidedClause)> {
+    // First with what is proved about the callees, then with all they promise.
+    let mut found: Vec<((usize, usize), ProjectDecidedClause)> = Vec::new();
+    for assume in [false, true] {
+        for (at, decision) in pass(function, callees, assume).unwrap_or_default() {
+            if found.iter().all(|(earlier, _)| *earlier != at) {
+                found.push((at, decision));
+            }
+        }
+    }
+    found
+}
+
+fn pass(
+    function: &ResolvedFunction,
+    callees: &Callees,
+    assume: bool,
+) -> Option<Vec<((usize, usize), ProjectDecidedClause)>> {
+    if function.ensures.is_empty() {
+        return None;
+    }
+    let entry = entry(function)?;
+    let mut summaries = Summaries {
+        callees,
+        assume,
+        rests: BTreeSet::new(),
+    };
+    let result = eval(&function.body, &mut entry.clone(), &mut summaries)?;
+    let rests: Vec<String> = summaries.rests.iter().cloned().collect();
+    // With no unproved clause, the first pass has said everything.
+    if assume && rests.is_empty() {
+        return None;
+    }
+    let mut at_end = entry.clone();
+    at_end.insert(function.result_id.clone(), result);
+    let mut names: BTreeMap<_, _> = function
+        .params
+        .iter()
+        .map(|param| (param.id.clone(), (param.name.as_str(), &param.ty)))
+        .collect();
+    names.insert(
+        function.result_id.clone(),
+        ("result", &function.return_type),
+    );
+
+    let mut found = Vec::new();
+    for clause in &function.ensures {
+        let mut named = Vec::new();
+        if !matches!(clause.kind, E::Binary { .. }) || !total(clause, &at_end, &mut named) {
+            continue;
+        }
+        let value = eval(clause, &mut at_end.clone(), &mut summaries)?;
+        let witness = if value == Range::point(0) {
+            witness(function, &entry, clause, callees)
+        } else {
+            None
+        };
+        if value != Range::point(1) && witness.is_none() {
+            continue;
+        }
+        let derivation = named
+            .iter()
+            .filter_map(|id| {
+                let (name, _) = names.get(id)?;
+                let range = at_end.get(id)?;
+                Some(((*name).to_owned(), range.low, range.high))
+            })
+            .collect();
+        // A refutation was run, so it rests on nothing.
+        let rests_on = match witness {
+            Some(_) => Vec::new(),
+            None => rests.clone(),
+        };
+        let decision = ProjectDecidedClause {
+            reasoning: if rests_on.is_empty() {
+                "body_interval"
+            } else {
+                "body_interval_assuming_callees"
+            },
+            derivation,
+            witness,
+            rests_on,
+        };
+        found.push(((clause.span.start, clause.span.end), decision));
+    }
+    Some(found)
+}

@@ -149,3 +149,64 @@ fn source_and_hir_hostiles_fail_closed() {
     *lifecycle = hir::DeclarationId::new("core.bytes.drop");
     assert_eq!(hir::validate(&forged_cleanup).unwrap_err().code, "SPX-H006");
 }
+
+/// An `if` that yields a `Box` or an `Iter` hands the selected branch to the
+/// slot of the `if`, as it does for a `Vec`: as a tail value, a `let`
+/// initialiser and a call argument.
+#[test]
+fn an_if_yields_a_box_or_an_iterator_natively() {
+    const OWNERS: &str = r#"module test.owner_if;
+
+@id("o.boxed")
+fn boxed(n: i64) -> Box<i64>
+{
+    if n > 4 { { let t = n + 1; box_new<i64>(t) } } else { box_new<i64>(7) }
+}
+
+@id("o.steps")
+fn steps(n: i64) -> Iter<i64>
+{
+    if n > 4 { vec_into_iter<i64>(vec_of<i64>(n, 1)) } else { vec_into_iter<i64>(vec_of<i64>(9)) }
+}
+
+@id("o.open")
+fn open(v: own Box<i64>) -> i64
+{
+    box_into_inner<i64>(v)
+}
+
+@id("o.first")
+fn first(v: own Iter<i64>) -> i64
+{
+    match own iter_next<i64>(v) { IterStep::Done {} => 0, IterStep::Yield { item, rest } => item, }
+}
+
+@id("o.argument")
+fn argument(n: i64) -> i64
+{
+    open(if n > 4 { box_new<i64>(2) } else { box_new<i64>(3) })
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let held = if argument(1) > 2 { box_new<i64>(5) } else { box_new<i64>(6) };
+    argument(8) * 1000000 + open(held) * 100000 + open(boxed(8)) * 1000 + open(boxed(1)) * 100 + first(steps(6)) * 10 + first(steps(2))
+}
+"#;
+    let interpreted = crate::probes::run_cli(OWNERS, "owner-if", false);
+    assert!(
+        interpreted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        "2509769"
+    );
+    if crate::backend_tools::command_available("clang") {
+        let (success, stdout, stderr) = crate::probes::native_cli(OWNERS, "owner-if");
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, "2509769");
+    }
+}

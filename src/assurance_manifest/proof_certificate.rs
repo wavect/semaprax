@@ -347,6 +347,6 @@ pub fn export_postcondition_certificate(
     };
     let certificate = render::render(&input);
 
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(certificate)
 }

@@ -11,15 +11,14 @@ pub(super) fn emit_runtime(
     let typed = crate::map_ops::resolved_program_uses(program);
     if legacy || typed {
         output.push_str(include_str!("map_ring.c"));
+        output.push_str(include_str!("map_chunks.c"));
+        text_allocation::emit_map_runtime(output, strings);
     }
     if legacy {
-        string_collections::emit_runtime(output, program, strings, typed);
+        string_collections::emit_runtime(output, program, typed);
     }
     if typed {
-        output.push_str(&text_allocation::required(
-            strings,
-            include_str!("map_runtime.c"),
-        ));
+        output.push_str(include_str!("map_runtime.c"));
     }
 }
 fn atom_member(ty: &ResolvedType) -> Result<&'static str, Diagnostic> {
@@ -127,6 +126,9 @@ impl<O: COutput> CEmitter<'_, O> {
                         atom(1)?,
                         atom(2)?
                     ));
+                    if *result_type == ResolvedType::String {
+                        self.emit_text_allocation_check(&format!("{out_atom}.text"))?;
+                    }
                 } else {
                     self.line(&format!(
                         "spx_status = spx_collection_at_v2(spx_ctx, {}, {}, {}, &{out_atom});",

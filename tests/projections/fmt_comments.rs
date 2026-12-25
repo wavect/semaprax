@@ -124,6 +124,73 @@ fn read(root: &std::path::Path, relative: &str) -> String {
     std::fs::read_to_string(root.join(relative)).unwrap()
 }
 
+/// A Project admits the text with the provided functions only, so `fmt <dir>`
+/// writes them; the same file alone keeps the short text.
+#[test]
+fn fmt_of_a_project_prints_the_text_the_project_admits() {
+    const SHORT: &str = "module notes.app;\n\n@id(\"notes.app.main\")\nfn main() -> i64\n{\n    let parts = string_split(str\"a,b,c\", str\",\");\n    i64_from_usize(vec_len<string>(parts))\n}\n";
+    let root = fixture("project-provided");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("semaprax.toml"), "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"notes\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"notes.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"notes.tests\"]\n\n[exports]\nweb = []\n").unwrap();
+    std::fs::write(root.join("src/app.spx"), SHORT).unwrap();
+    std::fs::write(
+        root.join("src/tests.spx"),
+        "module notes.tests;\n\n@id(\"notes.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("alone.spx"), SHORT).unwrap();
+    let dir = root.to_str().unwrap();
+    let (status, _, stderr) = cli(&["check", dir]);
+    assert_eq!(status, 1);
+    assert!(stderr.contains("SPX-G170"), "{stderr}");
+    let (status, _, stderr) = cli(&["fmt", dir]);
+    assert_eq!(status, 0, "{stderr}");
+    let app = read(&root, "src/app.spx");
+    assert_eq!(app.matches("fn string_split(").count(), 1, "{app}");
+    for command in [&["fmt", dir, "--check"][..], &["check", dir], &["run", dir]] {
+        let (status, _, stderr) = cli(command);
+        assert_eq!(status, 0, "{command:?}: {stderr}");
+    }
+    let alone = root.join("alone.spx");
+    let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap(), "--check"]);
+    assert_eq!(status, 0, "{stderr}");
+    root.close().unwrap();
+}
+
+/// `fmt` of one file prints what the Project that lists it admits; a file
+/// beside the manifest that the Project does not list keeps the short text.
+#[test]
+fn fmt_of_one_file_of_a_project_prints_the_text_the_project_admits() {
+    const SHORT: &str = "module notes.app;\n\n@id(\"notes.app.main\")\nfn main() -> i64\n{\n    let parts = string_split(str\"a,b,c\", str\",\");\n    i64_from_usize(vec_len<string>(parts))\n}\n";
+    let root = fixture("project-provided-file");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("semaprax.toml"), "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"notes\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"notes.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"notes.tests\"]\n\n[exports]\nweb = []\n").unwrap();
+    std::fs::write(root.join("src/app.spx"), SHORT).unwrap();
+    std::fs::write(
+        root.join("src/tests.spx"),
+        "module notes.tests;\n\n@id(\"notes.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/alone.spx"), SHORT).unwrap();
+    let app = root.join("src/app.spx");
+    let (status, _, stderr) = cli(&["fmt", app.to_str().unwrap()]);
+    assert_eq!(status, 0, "{stderr}");
+    let text = read(&root, "src/app.spx");
+    assert_eq!(text.matches("fn string_split(").count(), 1, "{text}");
+    let dir = root.to_str().unwrap();
+    for command in [
+        &["fmt", app.to_str().unwrap(), "--check"][..],
+        &["check", dir],
+    ] {
+        let (status, _, stderr) = cli(command);
+        assert_eq!(status, 0, "{command:?}: {stderr}");
+    }
+    let alone = root.join("src/alone.spx");
+    let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap(), "--check"]);
+    assert_eq!(status, 0, "{stderr}");
+    root.close().unwrap();
+}
+
 /// `fmt <dir>` and `fmt <dir>/semaprax.toml` format every manifest source in
 /// manifest order through the same comment-preserving projection.
 #[test]

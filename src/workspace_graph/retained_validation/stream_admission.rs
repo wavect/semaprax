@@ -52,7 +52,7 @@ pub(in crate::workspace_graph) fn owned_stream_entry(
         _ => unreachable!("non-stream profile returned above"),
     }
     .map_err(|error| vec![error])?;
-    build.attach_project_agents(&mut linked)?;
+    build.attach_agents_to_checked(&mut linked)?;
     Ok(Some(linked))
 }
 

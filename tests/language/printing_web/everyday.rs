@@ -3,7 +3,7 @@
 //! `grid[r][c]` print the same bytes on the interpreter, native C11 and the web
 //! package, and `fmt` prints the operations they spell.
 
-use super::{calls, engines, fails, main_calls, main_with, printing, prints, run};
+use super::{calls, engines, main_calls, main_with, printing, prints, run};
 use crate::backend_tools::command_available;
 use semaprax::{format, graph, parse, verify};
 use std::path::Path;
@@ -84,11 +84,12 @@ fn float_text_has_six_decimals_on_every_engine() {
     );
     let text = canonical(&source);
     assert!(!text.contains("string_from_f64"), "{text}");
-    assert!(text.contains("* 1000000.0 + 0.5"), "{text}");
+    assert!(text.contains("f64_fixed_text(third, 1000000.0)"), "{text}");
+    assert_eq!(text.matches("fn f64_fixed_text(").count(), 1, "{text}");
     prints(
         &source,
         0,
-        "mean=7.500000 n=3\n0.666667 -2.250000 0.300000\n1234567.000000 0.000000 4.000000\n\
+        "mean=7.500000 n=3\n0.666667 -2.250000 0.300000\n1234567.000000 -0.000000 4.000000\n\
          0.000001 1.000000 12.345600\n",
     );
 }
@@ -106,7 +107,7 @@ fn a_format_precision_rounds_half_up_on_every_engine() {
     prints(
         &source,
         0,
-        "19.99 EUR, {3}\n2.67 0.13 0.00 10.00\n3 0 7.0 0.333333333\n1234.50 19.990000\n",
+        "19.99 EUR, {3}\n2.67 0.12 -0.00 10.00\n2 -0 7.0 0.333333333\n1234.50 19.990000\n",
     );
 }
 
@@ -125,13 +126,32 @@ fn a_format_width_pads_on_every_engine() {
     );
 }
 
+/// Seventeen decimals show the value an `f64` holds, by its exact value.
+#[test]
+fn a_field_has_up_to_seventeen_decimals() {
+    let source = printing(
+        "    let x = 0.1;\n    let y = 2.675;\n    let z = -1234567.0625;\n    \
+         println(string_format(\"{:.10} {:.17}\", x, x));\n    \
+         println(string_format(\"{:.15} {:.17}\", y, y));\n    \
+         println(string_format(\"[{:>28.17}] {:.12}\", z, z));\n    0",
+    );
+    canonical(&source);
+    prints(
+        &source,
+        0,
+        "0.1000000000 0.10000000000000001\n\
+         2.675000000000000 2.67499999999999982\n\
+         [  -1234567.06250000000000000] -1234567.062500000000\n",
+    );
+}
+
 /// A precision asserts an `f64`, so a value whose type the source does not
 /// spell is admitted, and another known type is refused.
 #[test]
 fn a_refused_format_field_lists_the_fields() {
     for (template, value) in [
         ("{:.2f}", "1.5"),
-        ("{:.10}", "1.5"),
+        ("{:.18}", "1.5"),
         ("{:?}", "1"),
         ("{name}", "1"),
         ("{:8}", "1"),
@@ -149,6 +169,7 @@ fn a_refused_format_field_lists_the_fields() {
             .unwrap_or_else(|| panic!("{template}: {found:?}"));
         let help = refused.help.as_deref().unwrap_or_default();
         assert!(help.contains("`{:.2}`"), "{template}: {help}");
+        assert!(help.contains("(0 to 17)"), "{template}: {help}");
     }
     let field = printing(
         "    let item = Item { price: 2.0 };\n    println(string_format(\"{:.2}\", item.price));\n    0",
@@ -161,20 +182,66 @@ fn a_refused_format_field_lists_the_fields() {
     prints(&field, 0, "2.00\n");
 }
 
+/// Every finite `f64` prints its digits, and NaN and the infinities have a text
+/// (#3032; from 2^63 on each failed with `semaprax.convert.v1`).
 #[test]
-fn float_text_fails_like_the_conversion_it_uses() {
-    let convert = ["semaprax.convert.v1", "semaprax.convert.v1"];
-    for (value, code) in [
-        ("f64_sqrt(-1.0)", 2),
-        ("9223372036854775808.0", 1),
-        ("-9223372036854775808.0", 1),
-    ] {
-        let source = printing(&format!(
-            "    println(\"first\");\n    let value = {value};\n    \
-             println(string_from_f64(value));\n    0"
-        ));
-        fails(&source, convert, &format!("semaprax.convert.v1 {code}"));
-    }
+fn a_float_of_any_size_has_a_text_on_every_engine() {
+    let source = printing(
+        "    let big = 1.0e20;\n    println(string_format(\"[{:.2}] [{:.0}] [{}]\", big, -big, big));\n    \
+         println(string_format(\"[{:>24.1}] [{:<23.0}] [{:024.0}]\", big, big, -big));\n    \
+         let edge = 9223372036854775808.0;\n    \
+         println(string_from_f64(edge) + \" \" + string_from_f64(-edge));\n    \
+         println(string_format(\"{:.1} {:.9}\", 9007199254740992.0, 9007199254740991.0));\n    \
+         println(string_format(\"{:.0}\", 1.7976931348623157e308));\n    \
+         let nan = f64_sqrt(-1.0);\n    let up = 1.0 / 0.0;\n    \
+         println(string_format(\"{:.2} {:.0} {}\", nan, up, -up));\n    \
+         println(string_format(\"[{:>5.1}] [{:<4}] [{:06.2}]\", nan, up, -up));\n    0",
+    );
+    canonical(&source);
+    let largest = "17976931348623157081452742373170435679807056752584499659891747\
+                   68031572607800285387605895586327668781715404589535143824642343\
+                   21326889464182768467546703537516986049910576551282076245490090\
+                   38932894407586850845513394230458323690322294816580855933212334\
+                   8274797826204144723168738177180919299881250404026184124858368";
+    prints(
+        &source,
+        0,
+        &format!(
+            "[100000000000000000000.00] [-100000000000000000000] [100000000000000000000.000000]\n\
+             [ 100000000000000000000.0] [100000000000000000000  ] [-00100000000000000000000]\n\
+             9223372036854775808.000000 -9223372036854775808.000000\n\
+             9007199254740992.0 9007199254740991.000000000\n{largest}\n\
+             NaN inf -inf\n[  NaN] [inf ] [-00inf]\n"
+        ),
+    );
+}
+
+/// The text is the decimal number nearest to the exact value, and a tie goes to
+/// the even digit, as Python prints it. `0.615`, `1.005` and `2.675` name
+/// an `f64` a little smaller, though `0.615 * 100.0` is `61.5`; `f64_round_to`
+/// agrees.
+#[test]
+fn a_tie_rounds_to_the_even_digit_on_every_engine() {
+    let source = printing(
+        "    println(string_format(\"{:.0} {:.0} {:.0} {:.0}\", 0.5, 1.5, 2.5, -2.5));\n    \
+         println(string_format(\"{:.1} {:.1} {:.2} {:.2}\", 0.25, -0.75, 0.125, 0.375));\n    \
+         println(string_format(\"{:.2} {:.2} {:.0}\", 0.615, 2.675, 4503599627370497.5));\n    \
+         println(string_format(\"{:.2} {:.1} {:.3} {:.9}\", 1.005, -0.15, 1.0005, 0.0000000005));\n    \
+         println(string_format(\"{:.0} {:.0}\", 0.49999999999999994, 0.5000000000000001));\n    \
+         let sum = 0.615;\n    \
+         println(string_format(\"{:.3} {:.3}\", f64_round_to(sum, 2), f64_round_to(2.675, 2)));\n    \
+         println(f64_fixed_text(0.1, 100000000000000000.0));\n    \
+         println(string_format(\"{:.0} {:.0} {:.17} {:.2}\", 3.5, 1000000000000001.5, 0.499996185302734375, 34.625));\n    \
+         println(string_format(\"{:.2} {:.0}\", f64_round_to(0.125, 2), f64_round_to(-3.5, 0)));\n    \
+         println(string_format(\"{:.2} {:.0} {:.2} {:07.2} {:>6.1}\", -0.0, -0.5, 0.0, -0.001, f64_round_to(-0.04, 1)));\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "0 2 2 -2\n0.2 -0.8 0.12 0.38\n0.61 2.67 4503599627370498\n\
+         1.00 -0.1 1.000 0.000000001\n0 1\n0.610 2.670\n0.10000000000000001\n\
+         4 1000000000000002 0.49999618530273438 34.62\n0.12 -4\n-0.00 -0 0.00 -000.00   -0.0\n",
+    );
 }
 
 #[test]
@@ -182,7 +249,7 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
     let source = main_with(
         "process.stderr.write, process.stdout.write",
         "",
-        "    let name = \"é\";\n    eprintln(\"warn \" + name);\n    println(\"out\");\n    \
+        "    let name = \"é\";\n    eprintln(\"warn \" + string_from_str(string_as_str(name)));\n    println(\"out\");\n    \
          for i in 0..2 {\n        eprintln(name);\n    }\n    0",
     );
     let text = canonical(&source);
@@ -204,15 +271,19 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
             assert_eq!(outcome["stderr"], stderr, "{outcome}");
         }
     }
-    // The effect stays required, and a file's own function keeps its name.
-    let unpermitted = printing("    eprintln(\"x\");\n    0");
+    // Output effects are implied in source, and explicit in the graph.
+    let implied = printing("    eprintln(\"x\");\n    0");
+    let explicit = canonical(&implied);
     assert!(
-        codes(&unpermitted)
-            .iter()
-            .any(|code| code.starts_with("SPX-E10")),
-        "{:?}",
-        codes(&unpermitted)
+        explicit.contains("permit { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
     );
+    assert!(
+        explicit.contains("uses { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
+    );
+    let missing = printing("    let input = stdin_read();\n    0");
+    assert!(codes(&missing).iter().any(|code| code == "SPX-E102"));
     let own = main_with(
         "process.stdout.write",
         "@id(\"p.own\")\nfn eprintln(text: string) -> i64\n{\n    string_len(text)\n}\n",
@@ -237,7 +308,8 @@ fn a_nested_index_reads_a_cell_on_every_engine() {
     ] {
         assert!(text.contains(cell), "{cell}\n{text}");
     }
-    prints(&source, 0, "423\n");
+    super::toolkit_refuses(&source);
+    super::default_prints(&source, 0, "423\n");
 }
 
 #[test]
@@ -270,4 +342,17 @@ fn an_unspelled_argument_keeps_its_refusal_with_help() {
     assert_eq!(error.code, "SPX-P106");
     let shown = error.help.clone().unwrap_or_default();
     assert!(shown.contains("vec_cell<Vec<T>>"), "{shown}");
+}
+
+#[test]
+fn a_local_before_a_block_remains_visible_only_in_its_enclosing_scope() {
+    let source = printing(
+        r#"    let text = "a";
+    { 0 };
+    { for c in text { 0 } 0 };
+    0"#,
+    );
+    canonical(&source);
+    let hidden = source.replace("let text = \"a\";", "{ let text = \"a\"; 0 };");
+    assert!(codes(&hidden).iter().any(|code| code == "SPX-T202"));
 }

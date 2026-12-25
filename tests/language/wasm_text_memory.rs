@@ -1,4 +1,4 @@
-//! Texts that a Web module keeps in its own memory.
+//! Texts, maps and sets that a Web module keeps in its own memory.
 //!
 //! Results and failures agree with the interpreter, the count of host calls
 //! shows which operations stay inside, and limits count the texts of both sides.
@@ -8,7 +8,7 @@ use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{parse, verify, wasm};
 use std::path::Path;
 
-const SOURCE: &str = r#"module test.text_memory;
+pub(super) const SOURCE: &str = r#"module test.text_memory;
 
 @id("text.hash")
 fn hash(text: borrow str) -> i64
@@ -111,10 +111,202 @@ fn long() -> i64
     string_len(text)
 }
 
+@id("text.weigh")
+fn weigh(data: borrow Slice<u8>) -> i64
+{
+    let mut total = 0;
+    for byte in data {
+        total = total + i64_from_u8(byte);
+        0
+    }
+    total
+}
+
+// The memory grows between reads of a window and a write to what it holds.
+@id("text.grown")
+fn grown() -> i64
+{
+    let mut values = vec_with_capacity<i64>(64usize);
+    for i in 0..64 {
+        values = vec_push<i64>(values, i);
+        0
+    }
+    let mut text = "0123456789abcdef";
+    let mut total = 0;
+    for i in 0..15 {
+        for at in 0..64 {
+            total = total + vec_get<i64>(values, usize_from_i64(at));
+            0
+        }
+        let half = string_slice(text, 0, string_len(text));
+        text = string_concat(text, half);
+        values = vec_set<i64>(values, 63usize, i * 1000);
+        0
+    }
+    let mut bytes = bytes_zeroed(64usize);
+    total = total + weigh(bytes_as_slice(bytes));
+    let more = string_slice(text, 0, string_len(text));
+    text = string_concat(text, more);
+    bytes = bytes_set(bytes, 63usize, 9u8);
+    total = total + weigh(bytes_as_slice(bytes));
+    total * 10000000 + string_len(text)
+}
+
+@id("text.counted")
+fn counted() -> i64
+{
+    let mut counts = map_new(500usize);
+    let mut seed = 7;
+    for i in 0..4000 {
+        seed = (seed * 1103 + 12345) % 1000003;
+        counts = map_add(counts, string_concat("é-word", string_from_i64(seed % 400)), i % 7);
+        0
+    }
+    let mut check = i64_from_usize(map_len(counts));
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i) + hash(string_as_str(map_key_at(counts, i)))) % 1000003;
+        0
+    }
+    check
+}
+
+// Keys arrive in order, backwards and mixed, and leave from both ends.
+@id("text.removed")
+fn removed() -> i64
+{
+    let mut texts = map_new<i64, string>(300usize);
+    let mut seen = set_new<string>(300usize);
+    for i in 0..100 {
+        texts = map_set<i64, string>(texts, i, string_from_i64(i * i));
+        texts = map_set<i64, string>(texts, 0 - i, string_concat("low", string_from_i64(i)));
+        texts = map_set<i64, string>(texts, i * 37 % 100, "again");
+        seen = set_insert<string>(seen, string_from_i64(i * 37 % 100));
+        0
+    }
+    for i in 0..60 {
+        texts = map_remove<i64, string>(texts, 0 - 99 + i);
+        texts = map_remove<i64, string>(texts, 99 - i);
+        texts = map_remove<i64, string>(texts, i * 1000);
+        seen = set_remove<string>(seen, string_from_i64(i));
+        0
+    }
+    let mut check = i64_from_usize(map_len<i64, string>(texts)) * 1000 + i64_from_usize(set_len<string>(seen));
+    for i in 0 - 50..50 {
+        check = (check * 31 + hash(string_as_str(map_get_or<i64, string>(texts, i, "none")))) % 1000003;
+        check = check + if set_has<string>(seen, string_from_i64(i)) { 1 } else { 0 };
+        0
+    }
+    check
+}
+
+@id("text.full")
+fn full() -> i64
+{
+    let mut counts = map_new<string, i64>(3usize);
+    for i in 0..4 {
+        counts = map_set<string, i64>(counts, string_from_i64(i), i);
+        0
+    }
+    i64_from_usize(map_len<string, i64>(counts))
+}
+
+@id("text.over")
+fn over() -> i64
+{
+    let mut counts = map_new(3usize);
+    counts = map_add(counts, "a", 9223372036854775807);
+    counts = map_add(counts, "a", 1);
+    map_get_or(counts, "a", 0)
+}
+
+// The parts and the keys come from one shared text.
+@id("text.words")
+fn words() -> i64
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 7));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        0
+    }
+    let mut check = 0;
+    for (k, v) in counts {
+        check = (check * 31 + string_len(k) * 7 + v) % 1000003;
+        0
+    }
+    check
+}
+
+// The first and last scalar of each length, one text each and all joined.
+@id("text.characters")
+fn characters() -> i64
+{
+    let mut text = "";
+    let mut total = 0;
+    for i in 0..60 {
+        for c in "\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}" {
+            let one = string_from_char(c);
+            total = (total * 7 + hash(string_as_str(one)) + i) % 1000003;
+            text = string_concat(text, string_from_char(c));
+            0
+        }
+        0
+    }
+    total * 10000000 + hash(string_as_str(text))
+}
+
+// Each pair differs at its start, past the first eight bytes, at its end or not.
+@id("text.reads")
+fn reads() -> i64
+{
+    let texts: Vec<string> = [
+        "", "a", "é€\u{1F600}", " \t\u{b}abcdefgh\n ", "abcdefgh", "abcdefghi", "abcdefgé",
+        "abcdefghabcdefghabcdefghi", "abcdefghabcdefghabcdefghj", "bcdefgh", " \r\n ",
+    ];
+    let mut check = 7;
+    for item in texts {
+        let left = string_from_str(item);
+        let trimmed = string_trim(left);
+        check = (check * 31 + string_len_chars(left) * 100 + string_len(trimmed)) % 1000003;
+        for at in 0..string_len(left) {
+            check = (check * 31 + string_byte_at(left, at)) % 1000003;
+        }
+        for other in texts {
+            let right = string_from_str(other);
+            let starts = if string_starts_with(left, right) { 1 } else { 0 };
+            let holds = if string_contains(left, right) { 2 } else { 0 };
+            let same = if left == right { 4 } else { 0 };
+            check = (check * 31 + starts + holds + same + 10 * string_compare(left, right)) % 1000003;
+        }
+    }
+    check
+}
+
+@id("text.past")
+fn past() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, 3) + string_byte_at(text, 4)
+}
+
+@id("text.before")
+fn before() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, string_find(text, "z", 0))
+}
+
 "#;
 
-/// Function, observation, and the most host text calls one call may make.
-const CASES: &[(&str, &str, u32)] = &[
+/// Function, observation, and the most host calls for texts and maps one call may make.
+const CASES: &[Case] = &[
     ("numbers", "ok|17844538", 0),
     ("forked", "ok|143581", 0),
     ("lines", "ok|4165750", 0),
@@ -123,10 +315,21 @@ const CASES: &[(&str, &str, u32)] = &[
     ("inside", "semaprax.text.v1|2", 0),
     // The last joins pass the room of the module, and the host refuses one.
     ("long", "semaprax.runtime.v1|3", 13),
+    ("grown", "ok|1203671048576", 20),
+    ("counted", "ok|209436", 0),
+    ("removed", "ok|670871", 0),
+    // The host takes the map over and gives the status.
+    ("full", "semaprax.map.v1|1", 2),
+    ("over", "semaprax.map.v1|4", 2),
+    ("words", "ok|626734", 0),
+    ("characters", "ok|8598070809801", 0),
+    ("reads", "ok|235303", 0),
+    ("past", "semaprax.text.v1|1", 0),
+    ("before", "semaprax.text.v1|1", 0),
 ];
 
-fn program(name: &str) -> (String, semaprax::ast::Program) {
-    let source = format!("{SOURCE}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
+pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
+    let source = format!("{source}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
     let program = parse(&source, Path::new("text-memory.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -134,11 +337,15 @@ fn program(name: &str) -> (String, semaprax::ast::Program) {
 }
 
 /// Builds the case and returns what `script` prints beside the package.
-fn node(name: &str, script: &str) -> String {
-    let (source, program) = program(name);
-    let fixture = Fixture::new(&source);
+pub(super) fn node(source: &str, name: &str, script: &str) -> String {
+    let (source, program) = program(source, name);
+    node_beside(&source, &program, name, script)
+}
+
+fn node_beside(source: &str, program: &semaprax::ast::Program, name: &str, script: &str) -> String {
+    let fixture = Fixture::new(source);
     let root = fixture.root.join("web");
-    wasm::build_web(&program, &root).unwrap();
+    wasm::build_web(program, &root).unwrap();
     let bytes = std::fs::read(root.join("app.wasm")).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
     std::fs::write(root.join("probe.mjs"), script).unwrap();
@@ -157,10 +364,12 @@ fn node(name: &str, script: &str) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-#[test]
-fn text_cases_in_the_interpreter() {
-    for (name, expected, _) in CASES {
-        let (source, _) = program(name);
+/// Function, observation, and the most host calls of the counted names.
+type Case = (&'static str, &'static str, u32);
+
+pub(super) fn agree_in_the_interpreter(source: &str, cases: &[Case]) {
+    for (name, expected, _) in cases {
+        let (source, _) = program(source, name);
         let fixture = Fixture::new(&source);
         let options = InterpreterOptions {
             max_steps: 5_000_000,
@@ -184,21 +393,28 @@ fn text_cases_in_the_interpreter() {
 }
 
 #[test]
+fn text_cases_in_the_interpreter() {
+    agree_in_the_interpreter(SOURCE, CASES);
+}
+
+#[test]
 fn web_modules_keep_texts_in_their_memory() {
+    agree_on_the_web(SOURCE, CASES, "bytes|string|collection");
+}
+
+/// `counted` names the kinds of imports whose calls count.
+pub(super) fn agree_on_the_web(source: &str, cases: &[Case], counted: &str) {
     if !command_available("node") {
         return;
     }
-    for (name, expected, calls) in CASES {
-        let text = node(
-            name,
-            r#"import { readFile } from 'node:fs/promises';
+    let script = r#"import { readFile } from 'node:fs/promises';
 import { instantiateBytes, semanticStatus } from './semaprax.js';
 let calls = 0;
 const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = {};
   for (const [name, call] of Object.entries(imports.env)) {
-    env[name] = /^spx_(bytes|string)_/.test(name)
+    env[name] = /^spx_(COUNTED)_/.test(name)
       ? (...values) => { calls++; return call(...values); } : call;
   }
   return instantiate.call(WebAssembly, source, { env });
@@ -215,8 +431,10 @@ for (let round = 0; round < 3; round++) {
   }
   console.log(`${seen} ${calls}`);
 }
-"#,
-        );
+"#
+    .replace("COUNTED", counted);
+    for (name, expected, calls) in cases {
+        let text = node(source, name, &script);
         assert_eq!(text.lines().count(), 3, "{name}");
         for line in text.lines() {
             let (seen, count) = line.rsplit_once(' ').unwrap();
@@ -235,6 +453,7 @@ fn text_limits_count_the_texts_of_the_module() {
         return;
     }
     let text = node(
+        SOURCE,
         "kept",
         r#"import { readFile } from 'node:fs/promises';
 import { instantiateBytes } from './semaprax.js';
@@ -254,4 +473,128 @@ for (const maxOwnedByteEntries of [302, 301]) {
 SEMAPRAX owned Bytes live entry limit exceeded
 "
     );
+}
+
+/// The memory starts with little room and grows only for texts that need it.
+#[test]
+fn text_memory_grows_on_demand() {
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const { instance } = await instantiateBytes(await readFile('./app.wasm'));
+const pages = () => instance.exports.__spx_byte_memory.buffer.byteLength / 65536;
+const before = pages();
+instance.exports.semaprax_main();
+const once = pages();
+instance.exports.semaprax_main();
+console.log(before, once, pages() === once);
+"#;
+    assert_eq!(node(SOURCE, "numbers", script), "266 266 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "266 332 true\n");
+}
+
+/// A program that prints keeps its texts, maps and vectors like any other. Only
+/// the lines it writes reach the host.
+#[test]
+fn a_printing_package_keeps_its_values_in_its_memory() {
+    let source = r#"module test.printed_words;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 3));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let mut lengths = vec_with_capacity<i64>(2000usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        lengths = vec_push<i64>(lengths, str_len_bytes(word));
+        0
+    }
+    for (k, v) in counts {
+        println(k + ": " + string_from_i64(v));
+        0
+    }
+    println(string_from_i64(i64_from_usize(vec_len<i64>(lengths))));
+    0
+}
+"#;
+    let path = Path::new("printed-words.spx");
+    let program = parse(source, path).unwrap();
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const calls = {};
+const instantiate = WebAssembly.instantiate;
+WebAssembly.instantiate = (source, imports) => {
+  const env = {};
+  for (const [name, call] of Object.entries(imports.env)) {
+    env[name] = (...values) => { calls[name] = (calls[name] ?? 0) + 1; return call(...values); };
+  }
+  return instantiate.call(WebAssembly, source, { env });
+};
+const { instance, output } = await instantiateBytes(await readFile('./app.wasm'));
+instance.exports.semaprax_main();
+process.stdout.write(Buffer.from(output().stdout));
+console.log(JSON.stringify(calls));
+"#;
+    assert_eq!(
+        node_beside(source, &program, "printed", script),
+        ": 1\n0: 100\n1: 100\n2: 100\nand: 300\ncat: 300\ndog: 300\nthe: 600\n1801\n{}\n"
+    );
+}
+
+/// An engine may call out for `memory.fill`, which cost more than the read of a
+/// byte that it prepared. Stores clear so few bytes.
+#[test]
+fn a_byte_read_clears_its_result_with_stores() {
+    let source = r#"module test.byte_reads;
+@id("reads.commas")
+fn commas(text: borrow str) -> i64
+{
+    let view = str_as_bytes(text);
+    let mut count = 0;
+    for byte in view {
+        if byte == 44u8 { count = count + 1; }
+        0
+    }
+    count
+}
+@id("app.main")
+fn main() -> i64
+{
+    let text = "a,b,c";
+    commas(string_as_str(text))
+}
+"#;
+    let program = semaprax::check(source, "byte-reads.spx").unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    let mut stores = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&module) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for operator in body.get_operators_reader().unwrap() {
+                match operator.unwrap() {
+                    wasmparser::Operator::MemoryFill { .. } => panic!("a small memory.fill"),
+                    wasmparser::Operator::I64Store { .. } => stores += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(stores > 0);
 }

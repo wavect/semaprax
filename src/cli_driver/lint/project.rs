@@ -2,13 +2,15 @@
 use super::super::report_workspace;
 use super::*;
 use semaprax::project::{
-    with_authenticated_project_reporting, ProjectManifest, ProjectRevision, ProjectSource,
+    with_authenticated_project_reporting, ProjectDecidedClause, ProjectDecidedClauses,
+    ProjectManifest, ProjectRevision, ProjectSource,
 };
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The nearest manifest above `path`, which may list it as a source.
-pub(super) fn manifest_of(path: &Path) -> Option<PathBuf> {
+pub(in super::super) fn manifest_of(path: &Path) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
     let mut directories = path.ancestors().skip(1);
     directories.find_map(|directory| {
@@ -66,6 +68,74 @@ struct Judged<'a, 'm> {
     names: &'a [&'m str],
     advice: Advices,
     findings: Findings,
+}
+
+/// The contract clauses of a Project that are decided without running it.
+/// `dependencies` judges the sources that the manifest does not list too.
+pub(in super::super) fn proved_clauses(
+    revision: &ProjectRevision,
+    dependencies: bool,
+) -> Result<ProjectDecidedClauses, Vec<Diagnostic>> {
+    let checked = revision.checked_modules()?;
+    let chosen = |path: &str| dependencies || listed(revision.manifest(), path);
+    Ok(decided_clauses(checked.modules(), chosen))
+}
+
+/// The paths of the sources whose clauses [`proved_clauses`] leaves out.
+pub(in super::super) fn dependencies(revision: &ProjectRevision) -> BTreeSet<String> {
+    let manifest = revision.manifest();
+    let sources = revision.sources().iter();
+    sources
+        .filter(|source| !listed(manifest, source.path()))
+        .filter(|source| source.source_graph_schema() != "semaprax.native-law.v1")
+        .map(|source| source.path().to_owned())
+        .collect()
+}
+
+/// The clauses of one checked file that are decided without running it.
+pub(in super::super) fn file_clauses(
+    path: &str,
+    program: &hir::ResolvedProgram,
+) -> ProjectDecidedClauses {
+    let mut module = CheckedModule::from(program);
+    module.path = path;
+    decided_clauses(vec![module], |_| true)
+}
+
+/// The clauses of the chosen modules that are decided without running them.
+/// The callees of a chosen function may be in any of `modules`.
+pub(in super::super) fn decided_clauses(
+    modules: Vec<CheckedModule<'_>>,
+    chosen: impl Fn(&str) -> bool,
+) -> ProjectDecidedClauses {
+    let functions: Vec<_> = modules
+        .iter()
+        .flat_map(|module| {
+            let path = module.path;
+            module
+                .functions
+                .iter()
+                .map(move |function| (path, *function))
+        })
+        .collect();
+    let mut decided: ProjectDecidedClauses =
+        body::decide(&functions, &chosen).into_iter().collect();
+    for &(path, function) in functions.iter().filter(|(path, _)| chosen(path)) {
+        // A clause that holds by itself needs nothing from the body.
+        for clause in function.requires.iter().chain(&function.ensures) {
+            if let Some(reasoning) = vacuous::proof(clause) {
+                let decision = ProjectDecidedClause {
+                    reasoning,
+                    derivation: Vec::new(),
+                    witness: None,
+                    rests_on: Vec::new(),
+                };
+                let place = (path.to_owned(), clause.span.start, clause.span.end);
+                decided.insert(place, decision);
+            }
+        }
+    }
+    decided
 }
 
 type Totals = Vec<(String, usize)>;

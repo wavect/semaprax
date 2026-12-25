@@ -161,6 +161,31 @@ fn nested_guarded_arms() -> i64
     string_len(guarded(8)) * 100 + string_len(guarded(10)) * 10 + string_len(guarded(2))
 }
 
+@id("text.size")
+fn size(text: string) -> i64
+{
+    string_len(text)
+}
+
+@id("text.bound")
+fn bound(value: i64) -> string
+{
+    let text = match parse_positive(value) { Ok(number) => "fine", Err(message) => message, };
+    text
+}
+
+@id("text.passed")
+fn passed(value: i64) -> i64
+{
+    size(match parse_positive(value) { Ok(number) => string_from_i64(number * 100), Err(message) => message, })
+}
+
+@id("case.match-consumers")
+fn match_consumers() -> i64
+{
+    string_len(bound(3)) + string_len(bound(-3)) * 10 + passed(7) * 100 + passed(-12) * 1000
+}
+
 @id("case.nested-fail")
 fn fail_in_nested_arm() -> i64
 {
@@ -298,6 +323,8 @@ const CASES: &[(&str, &str)] = &[
     ("case.nested", "ok|41514340"),
     ("case.nested-guard", "ok|431"),
     ("case.nested-fail", "semaprax.arithmetic.v1|4"),
+    // An owning `match` hands its `string` to a binding and to a call argument.
+    ("case.match-consumers", "ok|7364"),
     ("app.main", "ok|226660"),
 ];
 
@@ -517,6 +544,7 @@ fn default_web_package_settles_every_prelude_string() {
         ("fail_in_postcondition()", "semaprax.contract.v1|2"),
         ("fail_in_nested_arm()", "semaprax.arithmetic.v1|4"),
         ("nested_arms() + nested_guarded_arms()", "ok|41514771"),
+        ("match_consumers()", "ok|7364"),
         ("bind() + borrow_then_move() + drop_unused() + move_out() + convert() + propagate() + propagate_changed()", "ok|226660"),
     ] {
         let (head, _) = SOURCE.split_once("@id(\"app.main\")").unwrap();
@@ -633,12 +661,18 @@ fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
         .unwrap_or_else(|| panic!("{errors:?}"));
     let help = refusal.help.as_deref().unwrap();
     assert!(help.contains("`match` or `if let`"), "{help}");
-    assert!(help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"), "{help}");
+    assert!(
+        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
+        "{help}"
+    );
     // A by-value match whose type carries no `string` is left as written.
     let copy = program("module t; @id(\"t.half\") fn half(n: i64) -> Result<i64, i64> { match n % 2 { 0 => Ok(n / 2), _ => Err(n), } } @id(\"app.main\") fn main() -> i64 { 0 }");
     assert!(verify::verify(&copy).is_empty());
     let canonical = format::canonical(&copy);
-    assert!(canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"), "{canonical}");
+    assert!(
+        canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"),
+        "{canonical}"
+    );
     assert!(!canonical.contains("_if"), "{canonical}");
 }
 
@@ -671,4 +705,129 @@ fn refused_text_payloads_name_an_alternative() {
     let help = refusal.help.as_deref().unwrap();
     assert!(help.contains("`Option<string>`"), "{help}");
     assert!(help.contains("declare a variant"), "{help}");
+}
+
+/// `?` on a `Result` of Copy scalars inside a function whose result carries a
+/// `string` has no lowering; the refusal names the arms to write.
+#[test]
+fn a_try_into_an_owned_result_names_the_arms() {
+    let source = |body: &str| {
+        format!(
+            "module test.try_shape;\n\n@id(\"t.parse\")\nfn parse(n: i64) -> Result<i64, i64>\n{{\n    if n > 3 {{ Ok(n - 3) }} else {{ Err(n) }}\n}}\n\n@id(\"t.subject\")\nfn subject(n: i64) -> Result<string, i64>\n{{\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    match subject(8) {{ Ok(v) => string_len(v), Err(e) => 0 - e, }}\n}}\n"
+        )
+    };
+    let refused = program(&source("    let q = parse(n)?;\n    Ok(string_from_i64(q))"));
+    let errors = hir::resolve(&refused).unwrap_err();
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-H006")
+        .unwrap_or_else(|| panic!("{errors:?}"));
+    let help = refusal.help.as_deref().unwrap();
+    assert!(
+        help.contains("`match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`"),
+        "{help}"
+    );
+    let written = program(&source(
+        "    match parse(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }",
+    ));
+    let errors = verify::verify(&written);
+    assert!(errors.is_empty(), "{errors:?}");
+    hir::validate(&hir::resolve(&written).unwrap()).unwrap();
+
+const BUILT: &str = r#"module test.built_variants;
+
+@id("b.msg")
+variant Msg { @id("b.text") Text { @id("b.body") body: string, }, @id("b.empty") Empty {}, }
+
+@id("b.peek")
+fn peek(value: borrow Result<i64, string>) -> i64
+{
+    match borrow value { Ok(number) => number, Err(message) => string_len(message), }
+}
+
+@id("b.literal")
+fn literal() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    match borrow o { Ok(k) => k, Err(e) => string_len(e), }
+}
+
+@id("b.joined")
+fn joined() -> i64
+{
+    let o: Option<string> = Some(string_concat("ab", "c"));
+    match borrow o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("b.own_variant")
+fn own_variant() -> i64
+{
+    let o = Msg::Text { body: "abc" };
+    match borrow o { Msg::Text { body } => string_len(body), Msg::Empty {} => 0, }
+}
+
+@id("b.chosen")
+fn chosen(c: bool) -> i64
+{
+    let o: Option<string> = if c { Some("abc") } else { None };
+    match borrow o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("b.lent")
+fn lent() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    peek(o)
+}
+
+@id("b.compared")
+fn compared() -> i64
+{
+    let o: Result<i64, string> = Err("abc");
+    match borrow o { Ok(k) => k, Err(e) => if e == "abc" { 1 } else { 2 }, }
+}
+
+@id("b.twice")
+fn twice() -> i64
+{
+    let o: Option<string> = Some(string_concat("ab", "c"));
+    let first = match borrow o { Some(e) => string_len(e), None => 0, };
+    first + match own o { Some(e) => string_len(e), None => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    literal() + joined() + own_variant() + chosen(true) + chosen(false) + lent() + compared() + twice()
+}
+"#;
+
+/// A variant with a text payload that is built in the function and then
+/// borrowed. The native borrowing match read the payload from the inline
+/// field of the variant, which only a call result fills; a constructor keeps
+/// the text in its plan slot, so every function here read a null text and the
+/// program stopped with SIGSEGV. The tests above cover call results only.
+#[test]
+fn a_built_variant_lends_its_text_payload_on_every_engine() {
+    let interpreted = crate::probes::run_cli(BUILT, "built-variants", false);
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        "22",
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    let checked = program(BUILT);
+    if command_available("clang") {
+        let native = crate::probes::run_native(&checked);
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(String::from_utf8_lossy(&native.stdout).trim(), "22");
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&checked, &["22"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
 }

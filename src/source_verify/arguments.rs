@@ -65,11 +65,14 @@ pub(super) fn check_argument_ownership(
                     && source_place(arg, variables, types)
                         .is_some_and(|place| !place.projections.is_empty())
                 {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-O108",
-                        "cannot move an owned field through a borrowed or shared record",
-                        arg.span,
+                    diagnostics.push(super::hints::with_optional_help(
+                        error(
+                            program,
+                            "SPX-O108",
+                            "cannot move an owned field through a borrowed or shared record",
+                            arg.span,
+                        ),
+                        super::hints::text_values::borrowed_field_help(&actual.ty, arg),
                     ));
                     return;
                 }
@@ -196,6 +199,22 @@ pub(super) fn check_argument_ownership(
                 );
             }
         }
+        // The parser names a lent call result; no engine lends another value.
+        ParamMode::Borrow
+            if matches!(&param.ty, Type::Named { name, .. } if matches!(name.as_str(), "Box" | "Iter"))
+                && !matches!(&arg.kind, ExprKind::Var(_))
+                && source_place(arg, variables, types).is_none() =>
+        {
+            diagnostics.push(
+                error(
+                    program,
+                    "SPX-O118",
+                    format!("borrowed `{}` argument must be a name", param.ty),
+                    arg.span,
+                )
+                .with_help("bind the value first, `let item = …;`, and pass `item`"),
+            );
+        }
         ParamMode::Borrow if types.contains_owned_bytes(&param.ty) => diagnostics.push(
             error(
                 program,
@@ -268,7 +287,11 @@ pub(super) fn activate_borrowed_bytes_call_loans(
                 )
             })
             .flatten();
-        if parameter.mode != ParamMode::Borrow
+        // The text-keyed map operations declare the map they read by value.
+        let lent = parameter.mode == ParamMode::Borrow
+            || (parameter.mode == ParamMode::Value
+                && crate::map_ops::ast_collection(&parameter.ty));
+        if !lent
             || (!reader
                 && text_view.is_none()
                 && !collection

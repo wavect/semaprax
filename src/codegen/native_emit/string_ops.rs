@@ -61,8 +61,19 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // Arguments evaluate left-to-right. Only concat reaches a consuming
         // CallArgument epoch; borrowed temporaries remain plan-live until the
         // canonical region finalizer selects their cleanup.
+        let character = if op == crate::string_ops::StringOp::Concat {
+            self.appended_character(args, expression)
+        } else {
+            None
+        };
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
+            if let (1, Some(character)) = (index, character) {
+                let value = self.emit_expr(character)?;
+                self.require_type(&value.ty, &ResolvedType::Char, "appended character")?;
+                arguments.push(value);
+                continue;
+            }
             if let Some(view) = self.emit_view_operand(argument)? {
                 arguments.push(view);
                 continue;
@@ -115,17 +126,20 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
-                    self.emit_text_join_check(left, right)?;
-                    if self.string_appends.contains(expression) {
-                        self.emit_string_append(&temporary, left, right);
+                    if character.is_some() {
+                        self.emit_character_append(&temporary, left, right)?;
+                    } else if self.string_appends.contains(expression) {
+                        self.emit_text_join_check(left, right)?;
+                        self.emit_string_append(&temporary, left, right)?;
                     } else {
+                        self.emit_text_join_check(left, right)?;
                         self.emit_resource_concat_check(left, right)?;
                         self.line(&format!(
                             "{temporary} = spx_string_concat({left}, {right});"
                         ));
                         self.string_drop(left);
                         self.string_drop(right);
-                        self.emit_text_allocation_check(&temporary);
+                        self.emit_text_allocation_check(&temporary)?;
                     }
                 }
                 crate::string_ops::StringOp::StartsWith => {
@@ -149,24 +163,25 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::FromChar => {
                     let scalar = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_char({scalar});"));
-                    self.emit_text_allocation_check(&temporary);
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::FromI64 => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_i64({value});"));
-                    self.emit_text_allocation_check(&temporary);
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::FromUsize => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_usize({value});"));
-                    self.emit_text_allocation_check(&temporary);
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 crate::string_ops::StringOp::Slice
                 | crate::string_ops::StringOp::Find
                 | crate::string_ops::StringOp::ToI64
                 | crate::string_ops::StringOp::Trim
                 | crate::string_ops::StringOp::ByteAt
-                | crate::string_ops::StringOp::FileReadText => {
+                | crate::string_ops::StringOp::FileReadText
+                | crate::string_ops::StringOp::FileStatus => {
                     self.emit_text_toolkit_op(op, &arguments, &temporary)?;
                 }
                 crate::string_ops::StringOp::Compare
@@ -329,14 +344,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 let jump = self.operation_failure_jump()?;
                 self.line(&format!("if (!spx_status_domain_is_utf8((const char *)({operand}).ptr, (size_t)({operand}).len)) {{ if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C(1), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"conversion status could not be recorded\"); {jump} }}", crate::string_ops::CONVERT_STATUS_DOMAIN));
                 self.line(&format!("{temporary} = spx_string_from_literal((const char *)({operand}).ptr, ({operand}).len);"));
-                self.emit_text_allocation_check(temporary);
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::FromStr => {
                 self.line(&format!(
                     "{temporary} = spx_string_from_literal((const char *)({operand}).data, ({operand}).len);"
                 ));
-                self.emit_text_allocation_check(temporary);
+                self.emit_text_allocation_check(temporary)?;
                 return Ok(());
             }
             StringOp::F64FromI64 => {

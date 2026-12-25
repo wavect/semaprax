@@ -102,6 +102,50 @@ fn image_overview_pages_match_the_held_library_subject() {
 }
 
 #[test]
+fn context_and_impact_show_the_relations_of_their_reports() {
+    let fixture = ProjectFixture::calculator();
+    let image = fixture.semantic_image();
+    let target = Some("calculator.add");
+    let query = ExplorerQuery::default();
+    for mode in [ExplorerMode::Context, ExplorerMode::Impact] {
+        let summary: Value = serde_json::from_str(
+            &image
+                .explorer_summary(image.image_digest(), mode, target, query)
+                .unwrap(),
+        )
+        .unwrap();
+        let relations = inventory(&summary, "relations");
+        let page: Value = serde_json::from_str(
+            &image
+                .explorer_page(
+                    image.image_digest(),
+                    mode,
+                    target,
+                    query,
+                    ExplorerView::Relations,
+                    relations["handle"].as_str().unwrap(),
+                    None,
+                    ExplorerPageOptions::default(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let rows = page["items"].as_array().unwrap();
+        assert_eq!(relations["total_items"], rows.len());
+        // The app imports the target from another source.
+        assert!(
+            rows.iter().any(|row| {
+                row["family"] == "function_import"
+                    && row["provenance"]["caller"] == "calculator.app"
+                    && row["provenance"]["target"] == "calculator.add"
+                    && row["to"].as_str().unwrap().ends_with(":calculator.add")
+            }),
+            "{page}"
+        );
+    }
+}
+
+#[test]
 fn explorer_rejects_wrong_handles_and_overview_targets() {
     let fixture = ProjectFixture::calculator();
     let mut session = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();

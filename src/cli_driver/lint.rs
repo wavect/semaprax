@@ -13,6 +13,8 @@ use std::path::Path;
 mod arguments;
 #[path = "lint/arms.rs"]
 mod arms;
+#[path = "lint/body.rs"]
+mod body;
 #[path = "lint/conditions.rs"]
 mod conditions;
 #[path = "lint/contracts.rs"]
@@ -81,7 +83,10 @@ pub(super) fn file(
     (shown, total)
 }
 
-pub(super) use project::{fixes as project_fixes, warnings as project_warnings};
+pub(super) use project::{
+    dependencies, file_clauses, fixes as project_fixes, manifest_of, proved_clauses,
+    warnings as project_warnings,
+};
 pub(super) use repair::{file_fixes, Fix};
 
 pub(super) fn selected(args: &[String]) -> bool {

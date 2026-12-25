@@ -66,7 +66,7 @@ def body(program, fn):
             (arg,) = args
             ty, x = visit(arg, env)
             require((kind, ty) in (("neg", "i64"), ("not", "bool")))
-            return ty, f"(.neg {x})" if kind == "neg" else f"(.flip {x})"
+            return ty, f"(.neg none nofun {x})" if kind == "neg" else f"(.flip {x})"
         if kind in ("and", "or"):
             a, b = args
             left, x = visit(a, env)
@@ -80,14 +80,25 @@ def body(program, fn):
         require(type(op) is str and left == right)
         if kind == "arith":
             require(op in ARITH and left == "i64")
-            return "i64", f"(.bin .{op} {x} {y})"
+            return "i64", f"(.bin .{op} none nofun {x} {y})"
         require(op in CMP and (left == "i64" or op in ("eq", "ne")))
         valid = "(by intro h; cases h)" if left == "i64" else "(fun _ => trivial)"
         return "bool", f"(.cmp (ty := {TYPES[left]}) .{op} {valid} {x} {y})"
 
+    def clauses(phase, env):
+        terms = [visit(clause, env) for clause in fn[phase]]
+        require(all(ty == "bool" for ty, _ in terms))
+        proof = ".nil"
+        for _, term in reversed(terms):
+            proof = f"(.cons {term} {proof})"
+        return proof
+
+    # Locals follow emission order: requires, the body, ensures.
+    pre = clauses("requires", params)
     ty, proof = visit(fn["body"], params)
     require(ty == fn["ret"])
-    return "[" + ",".join(TYPES[t] for t in locals_) + "]", proof
+    post = clauses("ensures", [(len(params), fn["ret"]), *params])
+    return "[" + ",".join(TYPES[t] for t in locals_) + "]", pre, proof, post
 
 
 def witness(program, main):
@@ -97,21 +108,30 @@ def witness(program, main):
     lines = ["section", "open Bridge CoreBytes"]
     for i, fn in enumerate(program):
         require(all(ty in TYPES for ty in [*fn["params"], fn["ret"]]))
-        lines.append(f"def fn{i} : FunDef := program[{i}]'(by decide)")
+        lines.append(f"def fn{i} : Fun := program[{i}]'(by decide)")
     for i, fn in enumerate(program):
-        locals_, proof = body(program, fn)
+        locals_, pre, proof, post = body(program, fn)
+        context = f"((fn{i}.params ++ fn{i}.ret :: slots{i}).map tag)"
         lines.append(f"""def slots{i} : List Ty := {locals_}
-def body{i} : {{ops : List Op // Layout program
-    ((fn{i}.params ++ fn{i}.ret :: slots{i}).map tag)
+def pre{i} : {{ops : List Op // Demands program {context}
+    (paramCtx fn{i}.params) 1 fn{i}.requires ops}} :=
+  ⟨_, {pre}⟩
+def post{i} : {{ops : List Op // Demands program {context}
+    (resultCtx fn{i}) 2 fn{i}.ensures ops}} :=
+  ⟨_, {post}⟩
+def body{i} : {{ops : List Op // Layout program {context}
     (paramCtx fn{i}.params) fn{i}.body fn{i}.ret ops}} :=
   ⟨_, {proof}⟩
 def func{i} : Func :=
   ⟨fn{i}.params.map tag, tag fn{i}.ret, (fn{i}.ret :: slots{i}).map tag,
-    framedCode fn{i}.params.length body{i}.val⟩""")
+    framedCode fn{i}.params.length (pre{i}.val ++ body{i}.val) post{i}.val⟩""")
     fs = "[" + ",".join(f"func{i}" for i in range(len(program))) + "]"
     aligned = ".nil"
     for i in reversed(range(len(program))):
-        aligned = f"(.cons ⟨slots{i}, body{i}.val, rfl, body{i}.property⟩ {aligned})"
+        aligned = (
+            f"(.cons ⟨slots{i}, pre{i}.val, body{i}.val, post{i}.val, rfl, "
+            f"pre{i}.property, body{i}.property, post{i}.property⟩ {aligned})"
+        )
     lines.append(f"""theorem structural : Bridge.Bound program {main} file :=
   Bridge.table (fs := {fs}) {aligned} (by rfl)
 theorem hasEntry : ∃ fd, program[{main}]? = some fd ∧ fd.params = [] ∧ fd.ret = .int :=

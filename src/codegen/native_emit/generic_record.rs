@@ -105,7 +105,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             || crate::map_ops::is_collection(&expression.ty)
             || hir::owned_collection_record::vector(&self.program.declarations, &expression.ty)
         {
-            if let Some(result) = plan.result_at(&expression.id) {
+            // Without a consumer transfer here the value stays in the result
+            // slot. The binding transfers of this match never name it: their
+            // owners have ended with the arm.
+            if let Some(result) = plan.record_match_consumer_at(&expression.id, anchors) {
                 value.code = result.to_owned();
             }
         }
@@ -143,14 +146,19 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             || hir::owned_collection_record::vector(&self.program.declarations, &expression.ty)
         {
             let plan = self.bytes_plan.expect("owned match plan checked above");
-            // Own String place reads are producers: their clone already
-            // applied the canonical arm-to-result transfer in emit_expr.
-            if matches!(arm_value.kind, ResolvedExprKind::Place(_))
-                && arm_value.ty != ResolvedType::String
-            {
-                for line in plan.apply_at(&arm_value.id)?.lines() {
-                    self.line(line);
-                }
+            // A place or a branch leaves the arm-to-result transfer to this
+            // match. A producer has already applied it, and then the value is
+            // the result slot itself and nothing is replayed.
+            let transitions = plan.transfer_field_at(
+                &arm_value.id,
+                &value.code,
+                &crate::cleanup_plan::CleanupPlace {
+                    storage: crate::cleanup_plan::StorageId::Temporary(expression.id.clone()),
+                    projections: Vec::new(),
+                },
+            )?;
+            for line in transitions.lines() {
+                self.line(line);
             }
             value.code = plan
                 .result_at(&arm_value.id)

@@ -51,7 +51,7 @@ pub(super) fn help(owned: bool, method: &str) -> String {
     let replacement = if owned {
         match method {
             "byte_len" => "string_len(s)",
-            "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "char_count" | "len_chars" => "string_len_chars(s)",
             "is_empty" | "empty" => "string_is_empty(s)",
             "contains" | "includes" => "string_contains(s, needle)",
             "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
@@ -99,8 +99,19 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         }
         "is_empty" | "empty" => format!("write `vec_len<{element}>(v) == 0usize`"),
         "push" | "append" | "add" | "push_back" => format!(
-            "write the statement `v = vec_push<{element}>(v, x);` on a `let mut` name; it returns \
-             the vector and fails when the capacity is used up"
+            "`push` needs a vector that a `let mut` name holds with its type spelled: `let mut \
+             items: Vec<{element}> = [];` then `items.push(x);`, which makes room as it goes; a \
+             vector field of a record is built in such a name first and the record is \
+             constructed from it, as in `Name {{ items: items }}`"
+        ),
+        "pop" | "pop_back" => format!(
+            "`v.pop();` drops the last element and `let x = v.pop();` takes it, each as a \
+             statement of its own on a `let mut` name whose type is spelled; `v.last()` reads it. \
+             An empty vector fails, so compare `vec_len<{element}>(v)` with `0usize` first"
+        ),
+        "last" => format!(
+            "write `v[v.len() - 1]` on a named vector whose type is spelled, or \
+             `vec_clone_at<{element}>(v, i)` for an element that owns a text"
         ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \
@@ -109,9 +120,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         ),
         _ => match super::method_table::method(Receiver::Vector, method, element) {
             Some(form) => format!("vectors have no method `{method}`; {form}"),
-            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
-                     the vector as its argument"
-                .to_owned(),
+            None => match super::foreign_functions::statistic(method) {
+                Some(form) => format!("this vector has no method `{method}`; {form}"),
+                None => "vectors have no such method; call a compiler-owned `vec_*` function \
+                         with the vector as its argument"
+                    .to_owned(),
+            },
         },
     }
 }
@@ -120,6 +134,11 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
 /// of its argument (`docs/SOURCE-SPELLINGS-V1.md`).
 pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
     Some(match name {
+        "print" | "eprint" => {
+            "`print(text);` writes one `string` or `str` whose type this file spells, without a \
+             newline, and `eprint(text);` writes it to standard error: `let text: string = …;` \
+             then `print(text);`; a number is `print(string_from_i64(n));`"
+        }
         "eprintln" => {
             "`eprintln` prints one `string` or `str` whose type this file spells to standard \
              error, under `process.stderr.write`: `let text: string = …;` then `eprintln(text);`"

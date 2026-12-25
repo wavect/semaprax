@@ -2,7 +2,10 @@
 //! Lexical control selects by context; an admitted nonlexical byte plan
 //! selects by its authenticated status-source and root-success links.
 use super::*;
-use crate::cleanup_plan::{ExitContinuation, ExitTarget, StatusLane, StatusSourceId};
+use crate::cleanup_plan::{
+    ExitContinuation, ExitTarget, RefusalOrders, StatusLane, StatusSourceId,
+};
+use std::rc::Rc;
 impl<O: COutput> CEmitter<'_, O> {
     /// Every terminal route performs its exact vector before the epilogue.
     pub(super) fn exact_terminal_routes(&self) -> bool {
@@ -121,6 +124,26 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         if planned.is_some() {
             return self.emit_operation_failure_check();
         }
+        let leave = self.unplanned_leave("spx_unplanned_exit")?;
+        let shared = self.refusal_orders()?.shared().is_some();
+        self.unplanned_exit_used |= shared;
+        self.line(&format!("if (spx_status != SPX_STATUS_SUCCESS) {leave}"));
+        Ok(())
+    }
+    pub(super) fn refusal_orders(&mut self) -> Result<Rc<RefusalOrders>, Diagnostic> {
+        if self.refusal_orders.is_none() {
+            let orders = RefusalOrders::of(self.program, self.function)?;
+            self.refusal_orders = Some(Rc::new(orders));
+        }
+        (self.refusal_orders.clone())
+            .ok_or_else(|| backend_error("refused operation has no release order"))
+    }
+    /// The statement that leaves from the active operation, for which the plan
+    /// has no exit: a jump to `label`, or the operation's own releases if its
+    /// function has no common order.
+    pub(super) fn unplanned_leave(&mut self, label: &str) -> Result<String, Diagnostic> {
+        let function = self.function;
+        let plan = &function.cleanup_plan;
         if self.exact_terminal_routes()
             && self.bytes_plan.is_none()
             && (plan.exits.iter()).any(|exit| !exit.finalize_in_order.is_empty())
@@ -129,31 +152,50 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "native terminal route lacks physical cleanup slots",
             ));
         }
-        self.unplanned_exit_used = true;
-        self.line("if (spx_status != SPX_STATUS_SUCCESS) goto spx_unplanned_exit;");
-        Ok(())
+        let orders = self.refusal_orders()?;
+        let site = self.active_expression.as_ref();
+        if site.is_some_and(|site| orders.shares(site)) {
+            return Ok(format!("goto {label};"));
+        }
+        let order = site
+            .and_then(|site| orders.at(plan, site, self.cleanup_resume))
+            .ok_or_else(|| backend_error("refused operation has no release order in the plan"))?;
+        let release = self.unplanned_release(order)?.replace('\n', " ");
+        Ok(format!("{{ {release} }}"))
+    }
+    /// Release in `order`, then go to the epilogue.
+    fn unplanned_release(
+        &self,
+        order: Vec<crate::cleanup_plan::FinalizeAction>,
+    ) -> Result<String, Diagnostic> {
+        let exact = self.exact_terminal_routes();
+        let mut release = match self.bytes_plan {
+            Some(bytes) => bytes.unplanned_finalizers(order, !exact)?,
+            None => String::new(),
+        };
+        if exact {
+            release.push_str("spx_canonical_cleanup_done = true;\n");
+        }
+        release.push_str("goto spx_epilogue;");
+        Ok(release)
     }
     /// Emit the exits that only a jump reaches, after the last statement.
     pub(super) fn emit_unplanned_exits(&mut self) -> Result<(), Diagnostic> {
         if !self.unplanned_exit_used && !self.text_memory_used {
             return Ok(());
         }
-        let exact = self.exact_terminal_routes();
+        let orders = self.refusal_orders()?;
+        let order = (orders.shared())
+            .ok_or_else(|| backend_error("shared exit has no release order in the plan"))?;
+        let release = self.unplanned_release(order.to_vec())?;
         self.line("goto spx_epilogue;");
         self.emit_text_memory_status();
         if self.unplanned_exit_used {
             self.label("spx_unplanned_exit");
         }
-        if let Some(bytes) = self.bytes_plan {
-            let plan = &self.function.cleanup_plan;
-            for line in bytes.unplanned_finalizers(plan, !exact)?.lines() {
-                self.line(line.trim_start());
-            }
+        for line in release.lines() {
+            self.line(line.trim_start());
         }
-        if exact {
-            self.line("spx_canonical_cleanup_done = true;");
-        }
-        self.line("goto spx_epilogue;");
         Ok(())
     }
     pub(super) fn emit_success_terminal(&mut self) -> Result<(), Diagnostic> {

@@ -23,7 +23,14 @@ impl Binary {
     }
 
     pub(super) fn program(label: &str, source: &str, optimization: Option<&str>) -> Self {
-        Self::with_flags(label, source, optimization, &[])
+        // The large-frame call-depth corpus needs the 8 MiB host stack
+        // specified in SELF-TAIL-CALLS-V1, including its refusal probes.
+        let flags: &[&str] = if cfg!(target_env = "msvc") && label.starts_with("frame_") {
+            &["-Wl,/STACK:8388608"]
+        } else {
+            &[]
+        };
+        Self::with_flags(label, source, optimization, flags)
     }
 
     pub(super) fn with_flags(

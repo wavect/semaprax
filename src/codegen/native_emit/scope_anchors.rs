@@ -106,7 +106,7 @@ fn nested_temporaries(
     while let Some(expression) = pending.pop() {
         let storage = StorageId::Temporary(expression.id.clone());
         if plan.is_region_slot(&storage) {
-            anchors.insert(storage);
+            anchors.insert(storage.clone());
         }
         match &expression.kind {
             ResolvedExprKind::Block { .. }
@@ -126,13 +126,56 @@ fn nested_temporaries(
                     condition.as_ref(),
                 ]);
             }
-            ResolvedExprKind::Match { scrutinee, .. } => pending.push(scrutinee),
+            ResolvedExprKind::Match {
+                mode,
+                scrutinee,
+                arms,
+            } => {
+                pending.push(scrutinee);
+                if crate::hir::match_arms_share_region(*mode, scrutinee, arms) {
+                    pending.extend(arms.iter().map(|arm| &arm.value));
+                }
+            }
+            // An owning update settles its base and replacements at the end of
+            // a region of its own.
+            ResolvedExprKind::UpdateRecord { .. } if plan.has_projected_leaves(&storage) => {}
             _ => pending.extend(crate::interpreter::trace_child_expressions(expression)),
         }
     }
 }
 
 impl<'a, O: super::COutput> super::CEmitter<'a, O> {
+    /// Owned temporaries that `value` evaluates directly in the region around
+    /// it. They anchor a match arm or guard that binds no owner itself.
+    pub(super) fn region_temporaries(&self, value: &ResolvedExpr) -> BTreeSet<StorageId> {
+        let mut anchors = BTreeSet::new();
+        if let Some(plan) = self.bytes_plan {
+            nested_temporaries(value, &plan, &mut anchors);
+            anchors.retain(|storage| plan.has_runtime_lifecycle(storage));
+        }
+        anchors
+    }
+
+    /// Replay the scope exit of an `own` or `borrow` match arm. The owned
+    /// bindings identify its region, or else the temporaries of its value.
+    pub(super) fn emit_match_arm_scope_exit(
+        &mut self,
+        bindings: BTreeSet<StorageId>,
+        value: &ResolvedExpr,
+    ) -> Result<(), crate::diagnostic::Diagnostic> {
+        let anchors = if bindings.is_empty() {
+            self.region_temporaries(value)
+        } else {
+            bindings
+        };
+        if let Some(plan) = self.bytes_plan {
+            for line in plan.scope_exit(&anchors)?.lines() {
+                self.line(line);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn emit_block_plan_scope_exit(
         &mut self,
         block: &ResolvedExpr,

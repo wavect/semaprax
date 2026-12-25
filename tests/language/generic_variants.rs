@@ -327,6 +327,31 @@ fn malformed_generic_lists_have_the_stable_parser_diagnostic() {
     }
 }
 
+/// Issue 3035: `<` in one clause and `>(` in a later one are two comparisons.
+#[test]
+fn a_type_argument_list_does_not_run_into_the_next_clause() {
+    for clauses in [
+        "requires a < b ensures result > (-31)",
+        "requires a < b requires b > (0) ensures result >= a",
+        "ensures result < b ensures b > (-31)",
+        "requires a < b decreases a ensures result > (0)",
+        "requires pick<i64>(a) < b ensures pick<i64>(result) > (0)",
+        "requires b > pick<i64>(a) ensures result < pick<i64>(b)",
+    ] {
+        let source = format!(
+            "module test.clauses;\n\
+             @id(\"test.pick\") fn pick<T>(x: T) -> T {{ x }}\n\
+             @id(\"test.f\") fn f(a: i64, b: i64) -> i64 {clauses} {{ a }}\n\
+             @id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+        );
+        let program = parse(&source, Path::new("clauses.spx"))
+            .unwrap_or_else(|error| panic!("{clauses}: {error:?}"));
+        let canonical = format::canonical(&program);
+        parse(&canonical, Path::new("clauses.spx"))
+            .unwrap_or_else(|error| panic!("{canonical}: {error:?}"));
+    }
+}
+
 const OWNED_GENERIC_VARIANT_SOURCE: &str = r#"
 module test.owned_generic_variants;
 

@@ -6,7 +6,9 @@ Audience: language users, agent authors, and compiler contributors.
 
 These spellings normalize in the parser to the functions of
 [String Collections v2](STRING-COLLECTIONS-V2.md). They add no runtime
-operation. `fmt` prints the right column below. `Map<string, i64>` is the
+operation. The right column below is the canonical text. `fmt` prints
+`m[key]`, `m.get(key)` and the `for` headers as they are written, where a parse
+of the shorter text gives the canonical one byte for byte. `Map<string, i64>` is the
 default of the `map_*` functions, so a call written as a function keeps no type
 arguments for such a map and gets the declared `<K, V>` for every other one.
 `m[key]`, `m[key] = value;` and `for` print `<K, V>` for every map.
@@ -21,8 +23,16 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has(m, key)` |
 | `map_len(m)` and every other `map_*` call without type arguments | the same call |
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
+| `let mut m = map_new(n);` and then `m.insert(7, "x");` | `let mut m: Map<i64, string> = map_new(n);` ([rule](LIST-SYNTAX-V1.md#an-empty-list)) |
 | `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |
 | `map_remove(m, key);` | `m = map_remove(m, key);` |
+| `m.contains_key(key)`, `m.contains(key)`, `m.has(key)` | `map_has(m, key)` |
+| `m.get_or(key, fallback)` | `map_get_or(m, key, fallback)` |
+| `m.get(key)` | `if map_has(m, key) { Option<V>::Some { value: map_get_or(m, key, …) } } else { Option<V>::None {} }` |
+| `m.is_empty()` | `map_len(m) == 0usize` |
+| `m.insert(key, value);`, `m.set(key, value);`, `m.put(key, value);` | `m = map_set(m, key, value);` |
+| `m.remove(key);`, `m.delete(key);` | `m = map_remove(m, key);` |
+| `for key in m.keys()`, `for value in m.values()`, `for (key, value) in m.items()` | the loop over `m` that binds them |
 
 ```semaprax
 module app.words;
@@ -61,6 +71,9 @@ A call may lend a map and read it in another argument, as in
 `total(counts, counts["a"])`: a read leaves the map in place. Moving it there
 stays refused.
 
+The two changing methods are statements. They give no old value back; read
+`m[key]` before them.
+
 ## A missing key
 
 `m[key]` fails when `m` has no such key, with code 2 of the status domain of
@@ -94,7 +107,8 @@ does that itself.
 Entries come in the order of the map: ascending UTF-8 bytes for `string` keys,
 numeric order for `i64`, and `false` before `true`. The loop does not consume
 the map. `key` and `value` are copies, so the body may consume them. `_` skips
-one of them.
+one of them. A key or value of text is a `string`, not the `str` of a loop over a
+vector; [what a loop yields](RANGE-FOR-V1.md#what-a-loop-yields) lists each form.
 
 The body cannot assign the map it visits (`SPX-T284`), and it cannot move it
 (`SPX-T252`). Every other value and every other map can change. A failure in

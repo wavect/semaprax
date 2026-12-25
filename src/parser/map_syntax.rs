@@ -19,8 +19,10 @@ use crate::map_ops::{by_name, MapOp};
 
 use super::{for_loop::binary, Parser};
 
+mod methods;
+
 /// The key and value types of a `Map`.
-fn entry(ty: &Type) -> Option<[Type; 2]> {
+pub(super) fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
         Type::StringMap => Some([Type::String, Type::I64]),
         Type::Named { name, arguments } if name == "Map" => match arguments.as_slice() {
@@ -190,7 +192,7 @@ impl Parser {
             )
             .at_path(&self.path)
             .with_help(
-                "pass the largest number of keys, at most 65536: \
+                "pass the largest number of keys, at most 65536 (1048576 in a `Map<string, i64>`): \
                  `let mut counts = map_new<string, i64>(256usize);`",
             ));
         }
@@ -277,7 +279,7 @@ impl Parser {
     }
 
     /// Whether tokens `from..` up to the cursor use `name`, or assign it.
-    fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
+    pub(super) fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
         (from..self.cursor).any(|index| {
             matches!(&self.tokens[index].kind, TokenKind::Ident(word) if word == name)
                 && (!assigned || self.tokens[index + 1].kind == TokenKind::Eq)
@@ -303,23 +305,16 @@ impl Parser {
         let (mut key, _) = self.bracket_key(&entry[0])?;
         let key_reads = self.uses(first, &name, false);
         if self.compound_operator(self.cursor).is_some() {
-            let add = if entry[1] == Type::I64 {
-                format!("`{name} = map_add({name}, key, n);` adds to the value and inserts a missing key; ")
-            } else {
-                String::new()
-            };
-            return Err(self
-                .error_here(
-                    "SPX-P106",
-                    "compound assignment does not say what a missing map key means",
-                )
-                .with_help(format!(
-                    "{add}`{name}[key] = {name}[key] + n;` fails when the key is missing"
-                )));
+            return Err(self.compound_refused(&name, first, entry[1] == Type::I64));
         }
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
+        let map = Expr {
+            kind: ExprKind::Var(name.clone()),
+            span: name_span,
+        };
+        self.fill_map(&map, &key, &value);
         self.own_entry(&mut value, &entry[1]);
         let value_reads = self.uses(second, &name, false);
         let end = self
@@ -346,10 +341,6 @@ impl Parser {
             value = self.bind(value, statements);
         }
         let span = name_span.merge(end);
-        let map = Expr {
-            kind: ExprKind::Var(name.clone()),
-            span: name_span,
-        };
         statements.push(Statement::Assign {
             value: call(MapOp::Set, &entry, vec![map, key, value], span),
             name,
@@ -368,6 +359,9 @@ impl Parser {
         value: Expr,
         end: Span,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
+        if matches!(value.kind, ExprKind::MethodCall { .. }) {
+            return self.map_method_statement(value, end);
+        }
         let ExprKind::Call { name, args, .. } = &value.kind else {
             return Ok(Err(value));
         };
@@ -396,26 +390,49 @@ impl Parser {
         if !self.lists.traversed.iter().any(|one| one == name) {
             return Ok(());
         }
-        Err(Diagnostic::error(
+        Err(self.traversal_changed(name, "map", span))
+    }
+
+    /// A loop over a vector that the parser rewrites as a `while` keeps the
+    /// rule the verifier has for `for x in v`: the body does not assign `v`.
+    pub(super) fn refuse_changed(&self, body: &Expr, list: &Expr) -> Result<(), Diagnostic> {
+        match &list.kind {
+            ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
+                Err(self.traversal_changed(name, "vector", list.span))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The refusal of `source_verify::diagnostics::mutable_traversal_refusal`
+    /// for a loop that the parser rewrites.
+    pub(super) fn traversal_changed(&self, name: &str, kind: &str, span: Span) -> Diagnostic {
+        Diagnostic::error(
             "SPX-T284",
             format!("for traversal source `{name}` is assigned in the loop body"),
             span,
         )
         .at_path(&self.path)
         .with_help(format!(
-            "the loop reads `{name}` until it ends; collect the changes in a second map and use \
-             that one after the loop"
-        )))
+            "the loop reads `{name}` until it ends; collect the changes in a second {kind} and \
+             use that one after the loop"
+        ))
     }
 
-    /// `(key, value)` after `for`.
-    pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
-        self.bump();
+    /// `(key, value)` or `key, value` after `for`, and up to four names for the
+    /// parts of a tuple.
+    pub(super) fn entry_pattern(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
+        let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
-        let value = self.ident("map value binding")?;
-        self.expect(&TokenKind::RParen, "`)` after map value binding")?;
-        Ok([key, value])
+        let mut names = vec![key, self.ident("map value binding")?];
+        while names.len() < 4 && self.take(&TokenKind::Comma) {
+            names.push(self.ident("tuple element binding")?);
+        }
+        if closed {
+            self.expect(&TokenKind::RParen, "`)` after map value binding")?;
+        }
+        Ok(names)
     }
 
     /// The map a `for` visits: a name whose map type the source declares.

@@ -157,12 +157,6 @@ fn with_held_source<T>(
     let source = crate::parse(before.source(), path).map_err(|error| vec![error])?;
     let revision = crate::graph::revision(&source);
     let value = operation(&source)?;
-    patch::validate_source_unchanged_bounded(
-        &canonical,
-        path,
-        &before,
-        &revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical, &before, MAX_SOURCE_BYTES)?;
     Ok((value, revision))
 }

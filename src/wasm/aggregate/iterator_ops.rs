@@ -237,21 +237,14 @@ impl Emitter<'_> {
             self.output.push(0x41);
             write_i64(self.output, i64::from(layout.size));
             self.output.extend([0xfc, 0x0a, 0x00, 0x00]);
-            self.emit_pointer(source);
-            self.output.push(0x41);
-            write_i64(self.output, 0);
-            self.output.push(0x41);
-            write_i64(self.output, i64::from(layout.size));
-            self.output.extend([0xfc, 0x0b, 0x00]);
+            self.fill(source, 0, layout.size);
             return Ok(true);
         }
         // Authenticate the discriminant before reading the conditional owner.
         self.emit_pointer(source);
         self.output.extend([0x28, 0x02, 0x00, 0x41, 0x02, 0x4f]);
         self.trap_if();
-        self.emit_pointer(destination);
-        self.output
-            .extend([0x41, 0x00, 0x41, 0x20, 0xfc, 0x0b, 0x00]);
+        self.fill(destination, 0, 32);
         self.emit_pointer(source);
         self.output.extend([0x28, 0x02, 0x00, 0x04, 0x40]);
         for offset in [STEP_ITEM_OFFSET, STEP_REST_OFFSET, STEP_REST_OFFSET + 8] {
@@ -270,9 +263,7 @@ impl Emitter<'_> {
         self.emit_pointer(destination);
         self.emit_pointer(source);
         self.output.extend([0x28, 0x02, 0x00, 0x36, 0x02, 0x00]);
-        self.emit_pointer(source);
-        self.output
-            .extend([0x41, 0x00, 0x41, 0x20, 0xfc, 0x0b, 0x00]);
+        self.fill(source, 0, 32);
         Ok(true)
     }
 
@@ -459,9 +450,7 @@ impl Emitter<'_> {
 
         // Validate/read the element before the deferred owner commit. A failed
         // read therefore leaves the staged iterator governed by CleanupPlan.
-        self.emit_pointer(*result_pointer);
-        self.output
-            .extend([0x41, 0x00, 0x41, 0x20, 0xfc, 0x0b, 0x00]);
+        self.fill(*result_pointer, 0, 32);
         self.emit_pointer(cursor);
         self.load_scalar(&ResolvedType::Usize);
         self.emit_pointer(handle);
@@ -469,7 +458,7 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, i64::from(tag));
         self.output.push(0x10);
-        let function = self.vec_len_function();
+        let function = self.vec_function(crate::vec_ops::VecOp::Len);
         write_u32(self.output, function);
         self.output.push(0x5a); // cursor >= len (unsigned)
         self.output.extend([0x04, 0x40]);
@@ -483,7 +472,7 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, i64::from(tag));
         self.output.push(0x10);
-        let function = self.vec_len_function();
+        let function = self.vec_function(crate::vec_ops::VecOp::Len);
         write_u32(self.output, function);
         self.output.push(0x52); // cursor != len
         self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -492,7 +481,8 @@ impl Emitter<'_> {
         self.emit_pointer(handle);
         self.load_scalar(&ResolvedType::I64);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 5);
+        let function = self.vec_drop_function();
+        write_u32(self.output, function);
         self.emit_pointer(Pointer {
             offset: result_pointer.offset + STEP_TAG_OFFSET,
             ..*result_pointer
@@ -511,7 +501,7 @@ impl Emitter<'_> {
         self.emit_pointer(cursor);
         self.load_scalar(&ResolvedType::Usize);
         self.output.push(0x10);
-        let function = self.vec_get_function();
+        let function = self.vec_function(crate::vec_ops::VecOp::Get);
         write_u32(self.output, function);
         self.store_vec_element_memory_bits(element)?;
         self.emit_pointer(Pointer {
@@ -570,9 +560,7 @@ impl Emitter<'_> {
         if !crate::iterator_ops::is_iter(ty) {
             return Err(error("iterator poison requires exact Iter<T>"));
         }
-        self.emit_pointer(*pointer);
-        self.output
-            .extend([0x41, 0x00, 0x41, 0x10, 0xfc, 0x0b, 0x00]);
+        self.fill(*pointer, 0, 16);
         Ok(())
     }
 }

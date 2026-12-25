@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 RUNTIME = Path(__file__).resolve().parents[2] / "src/wasm/browser_runtime.js"
-RUNTIME_SHA256 = "4784753db9742d4a58d5ff1daa0604c66aee7402a75bb5af296a06fd838c2c4c"
+RUNTIME_SHA256 = "8848623123831eac35a3a638f22a4ccee1d407d979ff836b03c1bc7ef268b6a8"
 I64, BOOL = 0x7E, 0x7F
 NAMES = {I64: "i64", BOOL: "bool"}
 BINARY = (bytes([I64, I64]), I64)
@@ -18,6 +18,8 @@ IMPORTS = (b"add", b"sub", b"mul", b"div", b"rem", b"neg", b"contract_fail")
 PROLOGUE = bytes.fromhex(
     "23 00 41 01 6a 24 00 23 00 41 80 02 4b 04 40 41 12 10 06 00 0b"
 )
+# A false clause: 1 is `requires` and 2 is `ensures`.
+REFUSALS = {k: bytes([0x41, k, 0x10, 6, 0, 0x0B]) for k in (1, 2)}
 DECREMENT = bytes.fromhex("23 00 41 01 6b 24 00")
 LIMIT = 1 << 20
 
@@ -101,15 +103,21 @@ def signatures(types, functions):
 
 
 def validate_code(code, params, locals_, result, targets):
-    """Check all immediates and type both arms without interpreting a branch."""
+    """Check all immediates and type both arms without interpreting a branch.
+
+    Returns the end of the body and the start of the `ensures` clauses, which
+    the write of the result slot separates.
+    """
     r, stack, frames = Reader(code), [], []
     slots = params + locals_
     base = 0
+    split = None
 
     def pop(expected):
         need(len(stack) > base and stack.pop() == expected, "operand stack")
 
     while r.pos < len(code):
+        start = r.pos
         op = r.byte()
         if op == 0x42:
             r.integer(signed=True)
@@ -117,14 +125,23 @@ def validate_code(code, params, locals_, result, targets):
         elif op == 0x41:
             need(r.byte() in (0, 1), "boolean constant")
             stack.append(BOOL)
-        elif op in (0x20, 0x21):
+        elif op in (0x20, 0x21, 0x22):
             index = r.integer()
-            need(index < len(slots) and index != len(params), "local index")
+            need(index < len(slots), "local index")
+            if op == 0x21 and index == len(params):
+                need(split is None and not frames, "second result")
+                pop(result)
+                need(not stack, "function result")
+                split = start, r.pos
+                continue
+            need(index != len(params) or (op == 0x20 and split), "local index")
             if op == 0x20:
                 stack.append(slots[index])
             else:
                 need(index > len(params), "write to parameter")
                 pop(slots[index])
+                if op == 0x22:
+                    stack.append(slots[index])
         elif op == 0x10:
             index = r.integer()
             need(index < len(targets) and index != 6, "call target")
@@ -135,7 +152,18 @@ def validate_code(code, params, locals_, result, targets):
         elif op == 0x45:
             pop(BOOL)
             stack.append(BOOL)
-        elif op in (0x46, 0x47, 0x51, 0x52, 0x53, 0x55, 0x57, 0x59):
+        elif op == 0x50:
+            pop(I64)
+            stack.append(BOOL)
+        elif op in (0x71, 0x72):
+            pop(BOOL)
+            pop(BOOL)
+            stack.append(BOOL)
+        elif op in (0x7C, 0x7D, 0x7E, 0x7F, 0x81, 0x83, 0x84, 0x85, 0x88):
+            pop(I64)
+            pop(I64)
+            stack.append(I64)
+        elif op in (0x46, 0x47, 0x51, 0x52, 0x53, 0x55, 0x57, 0x58, 0x59):
             lane = BOOL if op < 0x50 else I64
             pop(lane)
             pop(lane)
@@ -143,6 +171,9 @@ def validate_code(code, params, locals_, result, targets):
         elif op == 0x04:
             pop(BOOL)
             lane = r.byte()
+            if lane == 0x40:
+                need(r.take(6) == REFUSALS[2 if split else 1], "contract refusal")
+                continue
             need(lane in NAMES, "if type")
             frames.append((base, lane, 0x05))
             base = len(stack)
@@ -157,7 +188,8 @@ def validate_code(code, params, locals_, result, targets):
                 base = outer
         else:
             raise ValueError(f"unsupported kernel opcode {op:#x}")
-    need(not frames and stack == [result], "function result")
+    need(not frames and split and not stack, "function result")
+    return split
 
 
 def parse(raw):
@@ -207,17 +239,18 @@ def parse(raw):
         )
         need(body.take(len(PROLOGUE)) == PROLOGUE, "depth prologue")
         slot = leb(len(params))
-        post = b"\x21" + slot + DECREMENT + b"\x20" + slot + b"\x0b"
+        post = DECREMENT + b"\x20" + slot + b"\x0b"
         expression = body.data[body.pos :]
         need(expression.endswith(post), "depth epilogue")
         code = expression[: -len(post)]
-        validate_code(code, params, locals_, result, targets)
+        end, checks = validate_code(code, params, locals_, result, targets)
         functions.append(
             dict(
                 params=list(map(NAMES.get, params)),
                 ret=NAMES[result],
                 locals=list(map(NAMES.get, locals_)),
-                code=code,
+                code=code[:end],
+                checks=code[checks:],
             )
         )
     wrapper = Reader(bodies.vector())
@@ -340,6 +373,10 @@ def outcome(raw):
                 (
                     status["domain_id"] == "semaprax.arithmetic.v1"
                     and 1 <= status["code"] <= 8
+                )
+                or (
+                    status["domain_id"] == "semaprax.contract.v1"
+                    and status["code"] in (1, 2)
                 )
                 or (
                     status["domain_id"] == "semaprax.runtime.v1" and status["code"] == 1

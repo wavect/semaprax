@@ -427,3 +427,142 @@ fn a_selected_rust_import_without_an_index_says_what_is_missing() {
         assert!(report.contains("ri13-m1-regex-url/prepare"), "{report}");
     }
 }
+
+/// The value an arm binds and a `let` from a `match` or an `if` have a type
+/// (#3036), so counts, conversions and views follow it.
+const CHOICES: &str = r#"module test.choices;
+
+@id("c.shape")
+variant Shape
+{
+    @id("c.shape.square")
+    Square { @id("c.shape.square.side") side: usize },
+    @id("c.shape.empty")
+    Empty,
+}
+
+@id("c.find")
+fn find(from: usize) -> Option<usize>
+{
+    if from > 1 { Some(from) } else { None }
+}
+
+@id("c.name")
+fn name(long: bool) -> Option<string>
+{
+    if long { Some("abcd") } else { None }
+}
+
+@id("c.width")
+fn width(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("c.big")
+fn big(shape: Shape) -> i64
+{
+    match shape {
+        Shape::Square { side } => if side > 3 { 1 } else { 2 },
+        Shape::Empty {} => 3,
+    }
+}
+
+@id("c.pick")
+fn pick(wanted: string) -> i64
+{
+    let field = match string_to_i64(wanted) {
+        Some(n) => n,
+        None => { return 9; },
+    };
+    let parts = [4, 5, 6];
+    if field <= parts.len() { parts[field - 1] } else { 0 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let at = match find(3) { Some(found) => found, None => 0usize, };
+    let step = if at > 2 { at } else { 1usize };
+    let next = step + 1;
+    let known = match name(true) { Some(text) => width(text), None => 0, };
+    let text = match name(false) { Some(kept) => kept, None => "ab", };
+    let index = match string_to_i64("2") { Some(n) => n, None => 1, };
+    let row = [7, 8, 9];
+    let mut total = if index < row.len() { row[index] } else { 0 };
+    total += width(text) * 10 + known * 100;
+    total += pick("3") * 1000 + pick("4") * 10000 + pick("x") * 100000;
+    total += big(Shape::Square { side: 4usize }) * 1000000;
+    if next == 4 { total } else { 0 }
+}
+"#;
+
+#[test]
+fn choices_have_the_type_of_their_branches() {
+    let canonical = explicit(CHOICES);
+    for part in [
+        "side > 3usize",
+        "field <= i64_from_usize(vec_len<i64>(parts))",
+        "usize_from_i64(field - 1)",
+        "at > 2usize",
+        "step + 1usize",
+        "width(string_as_str(text))",
+        "vec_get<i64>(row, usize_from_i64(index))",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(CHOICES, "1906429");
+}
+
+#[test]
+fn a_choice_without_one_type_stays_as_written() {
+    for (body, code) in [
+        // The branches disagree, and an unknown branch gives no type.
+        (
+            "let k = match string_to_i64(\"1\") { Some(n) => n, None => 0usize, }; 0",
+            "SPX-T216",
+        ),
+        // Only a `usize` counts a literal.
+        (
+            "let k = if true { 1u8 } else { 2u8 }; if k < 3 { 1 } else { 0 }",
+            "SPX-T208",
+        ),
+    ] {
+        let source = module("", body);
+        let errors = verify::verify(&program(&source));
+        assert!(
+            errors.iter().any(|error| error.code == code),
+            "{body}: {errors:?}"
+        );
+    }
+}
+
+/// A literal is a `usize` in every parameter of a compiler function that takes
+/// one (#3036).
+#[test]
+fn compiler_functions_count_their_literals() {
+    let items = "@id(\"s.b\") fn bytes(view: borrow Slice<u8>) -> i64 { let part = byte_range(view, 1, 2); let first = match byte_get(part, 0) { Some(b) => i64_from_u8(b), None => 0, }; first }";
+    let body = "let text = \"abc\"; let view = string_as_str(text); let mut v: Vec<i64> = [7]; v = vec_reserve_exact<i64>(v, 8); let at = match str_byte_at(view, 2) { Some(b) => i64_from_u8(b), None => 0, }; let zero = bytes_zeroed(3); bytes(str_as_bytes(view)) * 1000 + at * 10 + v[0] - i64_from_usize(byte_len(bytes_as_slice(zero)))";
+    let source = module(items, body);
+    let canonical = explicit(&source);
+    for part in [
+        "byte_range(view, 1usize, 2usize)",
+        "byte_get(part, 0usize)",
+        "vec_reserve_exact<i64>(v, 8usize)",
+        "str_byte_at(view, 2usize)",
+        "bytes_zeroed(3usize)",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(&source, "98994");
+
+    let argument = |call: &str| {
+        format!(
+            "module test.a;\npermit {{ process.args.read }}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let first: string = {call};\n    string_len(first)\n}}\n"
+        )
+    };
+    assert_eq!(
+        explicit(&argument("arg_utf8(0)")),
+        explicit(&argument("arg_utf8(0usize)"))
+    );
+}

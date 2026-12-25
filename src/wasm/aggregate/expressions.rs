@@ -366,6 +366,7 @@ impl Emitter<'_> {
                 "discarding an owned string has no admitted WebAssembly lowering",
             ));
         }
+        let views = self.open_vec_views(condition)?;
         self.output.extend([0x02, 0x40]); // block (empty) $exit
         self.output.extend([0x03, 0x40]); // loop (empty) $top
         self.control_depth += 2;
@@ -374,7 +375,7 @@ impl Emitter<'_> {
         }
         let condition_value = self.emit_expr(condition)?;
         self.require_scalar(&condition_value, &ResolvedType::Bool, "while condition")?;
-        self.emit_scalar_match_guard_cleanup(condition, condition)?;
+        self.emit_loop_condition_cleanup(condition)?;
         self.get_scalar(&condition_value);
         self.output.push(0x45); // i32.eqz
         self.output.extend([0x0d, 0x01]); // br_if 1 -> $exit on false
@@ -401,6 +402,7 @@ impl Emitter<'_> {
         self.output.extend([0x0c, 0x00]); // br 0 -> $top
         self.output.push(0x0b); // end loop
         self.output.push(0x0b); // end block
+        self.close_vec_views(views);
         Ok(())
     }
 }
@@ -477,18 +479,40 @@ pub(super) fn block_scope_anchors(
             ResolvedStatement::While { .. } | ResolvedStatement::LexicalWhile { .. } => {}
         }
     }
+    region_temporaries(slots, pending, &mut anchors);
+    anchors
+}
+
+/// Slots of the temporaries that `pending` evaluates directly in one region.
+pub(super) fn region_temporaries(
+    slots: &HashMap<crate::cleanup_plan::StorageId, ResolvedType>,
+    mut pending: Vec<&ResolvedExpr>,
+    anchors: &mut std::collections::BTreeSet<crate::cleanup_plan::StorageId>,
+) {
     while let Some(expression) = pending.pop() {
-        let storage = StorageId::Temporary(expression.id.clone());
-        if slots.contains_key(&storage) {
+        let storage = crate::cleanup_plan::StorageId::Temporary(expression.id.clone());
+        let owned = slots.contains_key(&storage);
+        if owned {
             anchors.insert(storage);
         }
         match &expression.kind {
             ResolvedExprKind::Block { .. }
             | ResolvedExprKind::VecConstructor { .. }
             | ResolvedExprKind::Closure { .. } => {}
-            ResolvedExprKind::Match { scrutinee, .. } => pending.push(scrutinee),
+            ResolvedExprKind::Match {
+                mode,
+                scrutinee,
+                arms,
+            } => {
+                pending.push(scrutinee);
+                if crate::hir::match_arms_share_region(*mode, scrutinee, arms) {
+                    pending.extend(arms.iter().map(|arm| &arm.value));
+                }
+            }
+            // An owning update settles its base and replacements at the end of
+            // a region of its own.
+            ResolvedExprKind::UpdateRecord { .. } if owned => {}
             _ => pending.extend(crate::interpreter::trace_child_expressions(expression)),
         }
     }
-    anchors
 }

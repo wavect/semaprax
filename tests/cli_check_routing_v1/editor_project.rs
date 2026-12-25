@@ -188,7 +188,7 @@ fn rejected_overlay_spans_are_bound_to_attempted_bytes_only() {
     let root = overlay_project();
     let disk_before = disk(&root);
     let app = fs::read_to_string(root.join("src/app.spx")).unwrap();
-    let invalid = app.replace("add(multiply", "?(multiply");
+    let invalid = app.replace("add(multiply", "$(multiply");
     let req = overlay_input(&root, json!([{"path":"src/app.spx","source":invalid}]));
     let rejection = report(overlay(&root, &req), 1);
     assert_eq!(rejection["status"], "rejected");
@@ -200,7 +200,7 @@ fn rejected_overlay_spans_are_bound_to_attempted_bytes_only() {
     let first = &rejection["diagnostics"][0];
     assert_eq!(first["doc"], 0, "{first}");
     assert!(first["code"].as_str().unwrap().starts_with("SPX-"));
-    assert_eq!(first["start"], invalid.find('?').unwrap());
+    assert_eq!(first["start"], invalid.find('$').unwrap());
     assert!(first["end"].as_u64().unwrap() as usize <= invalid.len());
     assert_eq!(disk(&root), disk_before);
     fs::remove_dir_all(root).unwrap();
@@ -595,4 +595,39 @@ fn contracts_are_opt_in_and_track_exact_clause_ranges_on_both_transports() {
         2,
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+/// A law source is shown and its subjects are rows, but no request replaces it.
+#[test]
+fn laws_are_part_of_the_snapshot_and_cannot_be_replaced() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let base = disk(&root);
+    let paths = base["sources"].as_array().unwrap().iter();
+    let paths: Vec<_> = paths.map(|row| row["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        paths,
+        [
+            "src/LAWS.spx",
+            "src/app.spx",
+            "src/core.spx",
+            "src/tests.spx"
+        ]
+    );
+    let projection = &base["projection"];
+    assert_eq!(projection["records"], json!([]));
+    let subject = &projection["identities"][0];
+    assert_eq!(subject["kind"], "law_subject");
+    assert_eq!(subject["target"], "native-law.add");
+    assert_eq!(subject["doc"], 0);
+    let request = |slot: usize, from: &str, to: &str| {
+        let source = base["sources"][slot]["source"].as_str().unwrap();
+        assert!(source.contains(from));
+        json!({"schema":"semaprax.project-overlay.v1","base_revision":base["base_revision"],
+            "overlays":[{"path":paths[slot],"source":source.replace(from, to)}]})
+    };
+    let edited = report(overlay(&root, &request(1, "add(1, 2)", "add(2, 2)")), 0);
+    assert_eq!(edited["status"], "verified");
+    refused(overlay(&root, &request(0, "right >= 0", "right >= 1")), 1);
+    let plain = disk(&overlay_project());
+    assert!(plain["projection"].get("records").is_none());
 }

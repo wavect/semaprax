@@ -1,5 +1,31 @@
 module app.nested;
 
+@id("app.table")
+record Table {
+    @id("app.table.rows")
+    rows: Vec<Vec<i64>>,
+    @id("app.table.extra")
+    extra: i64,
+}
+
+@id("app.outcome")
+variant Outcome {
+    @id("app.outcome.ok")
+    Ok {
+        @id("app.outcome.ok.rows")
+        rows: Vec<Vec<i64>>,
+    },
+    @id("app.outcome.err")
+    Err {
+        @id("app.outcome.err.code")
+        code: i64,
+        @id("app.outcome.err.offset")
+        offset: usize,
+        @id("app.outcome.err.field")
+        field: i64,
+    },
+}
+
 @id("app.row")
 fn row(first: i64, second: i64) -> Vec<i64>
 {
@@ -14,7 +40,7 @@ fn grid() -> Vec<Vec<i64>>
 {
     let mut rows = vec_with_capacity<Vec<i64>>(2usize);
     rows = vec_push<Vec<i64>>(rows, row(1, 2));
-    rows = vec_push<Vec<i64>>(rows, vec_of<i64>(3, 4, 5));
+    rows = vec_push<Vec<i64>>(rows, [3, 4, 5]);
     rows
 }
 
@@ -24,7 +50,7 @@ fn sum(rows: borrow Vec<Vec<i64>>) -> i64
     let mut total = 0;
     for r in 0usize..vec_len<Vec<i64>>(rows) {
         for c in 0usize..vec_row_len<Vec<i64>>(rows, r) {
-            total = total + vec_cell<Vec<i64>>(rows, r, c);
+            total += vec_cell<Vec<i64>>(rows, r, c);
         }
     }
     total
@@ -35,7 +61,7 @@ fn consume(rows: own Vec<Vec<i64>>) -> i64
 {
     let mut total = 0;
     for own cells in vec_into_iter<Vec<i64>>(rows) {
-        total = total + vec_get<i64>(cells, 0usize);
+        total += vec_get<i64>(cells, 0usize);
     }
     total
 }
@@ -49,11 +75,8 @@ fn many() -> i64
         let copy = vec_clone_at<Vec<i64>>(rows, r - 1usize);
         rows = vec_push<Vec<i64>>(rows, copy);
     }
-    if vec_len<Vec<i64>>(rows) == 100usize && vec_row_len<Vec<i64>>(rows, 99usize) == 2usize { 1 } else { 0 }
+    if rows.len() == 100usize && vec_row_len<Vec<i64>>(rows, 99usize) == 2usize { 1 } else { 0 }
 }
-
-@id("app.table")
-record Table { @id("app.table.rows") rows: Vec<Vec<i64>>, @id("app.table.extra") extra: i64 }
 
 @id("app.held")
 fn held() -> i64
@@ -69,7 +92,7 @@ fn held() -> i64
 @id("app.first")
 fn first(cells: own Vec<i64>) -> i64
 {
-    vec_get<i64>(cells, 0usize)
+    cells[0usize]
 }
 
 @id("app.loop-rows")
@@ -78,35 +101,27 @@ fn loop_rows() -> i64
     let mut total = 0;
     for i in 0..100 {
         let spare = row(i, 1);
-        total = total + vec_get<i64>(spare, 1usize) + first(row(1, i));
+        total = total + spare[1usize] + first(row(1, i));
     }
     total
-}
-
-@id("app.outcome")
-variant Outcome {
-    @id("app.outcome.ok")
-    Ok { @id("app.outcome.ok.rows") rows: Vec<Vec<i64>> },
-    @id("app.outcome.err")
-    Err {
-        @id("app.outcome.err.code") code: i64,
-        @id("app.outcome.err.offset") offset: usize,
-        @id("app.outcome.err.field") field: i64,
-    },
 }
 
 @id("app.make")
 fn make(ok: bool) -> Outcome
 {
-    if ok { Outcome::Ok { rows: grid() } } else { Outcome::Err { code: 1, offset: 2usize, field: 3 } }
+    if ok {
+        Outcome::Ok { rows: grid() }
+    } else {
+        Outcome::Err { code: 1, offset: 2usize, field: 3 }
+    }
 }
 
 @id("app.taken")
 fn taken(ok: bool) -> i64
 {
     match own make(ok) {
-        Outcome::Ok { rows: rows } => sum(rows),
-        Outcome::Err { code: code, offset: _offset, field: _field } => code,
+        Outcome::Ok { rows } => sum(rows),
+        Outcome::Err { code, offset: _offset, field: _field } => code,
     }
 }
 
@@ -114,22 +129,51 @@ fn taken(ok: bool) -> i64
 fn main() -> i64
 {
     let mut rows = grid();
-    if sum(rows) != 15 { return 1; }
-    let mut changed = vec_clone_at<Vec<i64>>(rows, 0usize);
-    changed = vec_set<i64>(changed, 1usize, 20);
-    if vec_capacity<i64>(changed) != 3usize { return 2; }
-    if vec_cell<Vec<i64>>(rows, 0usize, 1usize) != 2 { return 3; }
-    rows = vec_replace<Vec<i64>>(rows, 0usize, changed);
-    if sum(rows) != 33 { return 4; }
-    rows = vec_reserve_owned<Vec<i64>>(rows, 2usize);
-    rows = vec_push<Vec<i64>>(rows, vec_of<i64>(7));
-    if vec_capacity<Vec<i64>>(rows) != 4usize { return 5; }
-    if many() != 1 { return 6; }
-    if consume(rows) != 11 { return 7; }
-    if held() != 10 { return 9; }
-    if loop_rows() != 200 { return 10; }
-    if taken(true) != 15 || taken(false) != 1 { return 11; }
-    let cleared = vec_clear<Vec<i64>>(grid());
-    if vec_len<Vec<i64>>(cleared) != 0usize { return 8; }
-    42
+    if sum(rows) != 15 {
+        1
+    } else {
+        let mut changed = vec_clone_at<Vec<i64>>(rows, 0usize);
+        changed = vec_set<i64>(changed, 1usize, 20);
+        if vec_capacity<i64>(changed) != 3usize {
+            2
+        } else {
+            if vec_cell<Vec<i64>>(rows, 0usize, 1usize) != 2 {
+                3
+            } else {
+                rows = vec_replace<Vec<i64>>(rows, 0usize, changed);
+                if sum(rows) != 33 {
+                    4
+                } else {
+                    rows = vec_reserve_owned<Vec<i64>>(rows, 2usize);
+                    rows = vec_push<Vec<i64>>(rows, [7]);
+                    if vec_capacity<Vec<i64>>(rows) != 4usize {
+                        5
+                    } else {
+                        if many() != 1 {
+                            6
+                        } else {
+                            if consume(rows) != 11 {
+                                7
+                            } else {
+                                if held() != 10 {
+                                    9
+                                } else {
+                                    if loop_rows() != 200 {
+                                        10
+                                    } else {
+                                        if taken(true) != 15 || taken(false) != 1 {
+                                            11
+                                        } else {
+                                            let cleared = vec_clear<Vec<i64>>(grid());
+                                            if cleared.len() != 0usize { 8 } else { 42 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

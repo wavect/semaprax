@@ -14,7 +14,9 @@ type Mode = fn(&[String]) -> Result<(), u8>;
 /// The run that an option of `semaprax test` selects in place of the tests'
 /// own. Each one reads its other options itself.
 pub(super) fn mode(args: &[String]) -> Option<Mode> {
-    let modes: [(&str, Mode); 3] = [
+    let modes: [(&str, Mode); 5] = [
+        ("--only", edit_scope::run),
+        ("--only-file", edit_scope::run),
         ("--from-recording", print_case),
         ("--against", effect_comparison::run),
         ("--boundary-answers", boundary::run_boundary),
@@ -44,7 +46,7 @@ pub(crate) fn run(
     directory: &Path,
     detail: impl Fn(&interpreter::FailureDetail) -> String,
 ) -> Result<Vec<Finished>, Vec<Diagnostic>> {
-    let steps = max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let steps = declared_inputs::CommandSteps::named(max_steps);
     let mut finished = Vec::with_capacity(tests.len());
     for test in tests {
         let run = match native {
@@ -95,20 +97,45 @@ fn run_compiled(
                 .seal()
                 .map_err(|error| host("seal native test executable", error))
         })
-        .map(|()| {
-            let command = if limits.wasm {
-                node(scratch.path())
-            } else {
-                std::process::Command::new(scratch.path())
+        .and_then(|()| {
+            let run = |command, stdin| {
+                native_test::run_report(
+                    command,
+                    stdin,
+                    directory,
+                    NativeTestLimits {
+                        max_output_bytes: REPORT_BYTES,
+                        ..limits
+                    },
+                )
             };
-            native_test::run_report(
-                command,
-                directory,
-                NativeTestLimits {
-                    max_output_bytes: REPORT_BYTES,
-                    ..limits
-                },
+            if !limits.wasm {
+                return Ok(run(
+                    std::process::Command::new(scratch.path()),
+                    std::process::Stdio::null(),
+                ));
+            }
+            // The browser runtime exceeds the Windows command-line limit.
+            // Keep it in its own identity-checked scratch file like the module.
+            let mut runner = native_scratch::Scratch::create(
+                "runner.cjs",
+                Some(declared_inputs::wasm_runner().as_bytes()),
             )
+            .map_err(|error| host("create WebAssembly test runner", error))?;
+            let report = runner
+                .seal()
+                .map_err(|error| host("seal WebAssembly test runner", error))
+                // Node's main-module loader cannot resolve Windows verbatim
+                // scratch paths. Let Rust open the sealed script as stdin.
+                .and_then(|()| {
+                    std::fs::File::open(runner.path())
+                        .map_err(|error| host("open WebAssembly test runner", error))
+                })
+                .map(|file| run(node(scratch.path()), file.into()));
+            runner
+                .discard()
+                .map_err(|error| host("remove WebAssembly test runner", error))?;
+            report
         });
     scratch
         .discard()
@@ -129,10 +156,7 @@ fn node(module: &Path) -> std::process::Command {
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
-    command
-        .args(["--input-type=commonjs", "--eval"])
-        .arg(declared_inputs::wasm_runner())
-        .arg(module);
+    command.args(["--input-type=commonjs", "-"]).arg(module);
     command
 }
 

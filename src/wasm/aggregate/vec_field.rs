@@ -120,11 +120,9 @@ impl Emitter<'_> {
         self.output.push(0x42);
         write_i64(self.output, position as i64);
         self.emit_pointer(scratch);
+        let read = self.leaf_read_function();
         self.output.push(0x10);
-        write_u32(
-            self.output,
-            vec_owned_leaf::import_base(self.program) + vec_owned_leaf::IMPORT_COUNT,
-        );
+        write_u32(self.output, read);
         self.output.push(0x22);
         write_u32(self.output, self.plan.status);
         self.output.extend([0x41, 0x02, 0x46]); // authenticated index refusal
@@ -145,8 +143,9 @@ impl Emitter<'_> {
             self.trap_if(); // nonempty result must retain the original owned child
             self.emit_pointer(scratch);
             self.load_scalar(&ResolvedType::I64);
+            let view = self.byte_view_function();
             self.output.push(0x10);
-            write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+            write_u32(self.output, view);
             self.output.push(0x1a);
             self.output.push(0x0b);
         } else {

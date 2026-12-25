@@ -55,6 +55,7 @@ mod lexical_status;
 mod live_flags;
 mod owned_try;
 mod record_destructure;
+pub(super) mod refusal_states;
 mod renewal;
 mod schema;
 mod string_replacement;
@@ -627,6 +628,7 @@ struct PlanBuilder<'a> {
     string_appends: BTreeMap<ExpressionId, ExpressionId>,
     string_owner_moves: BTreeSet<ExpressionId>,
     string_condition_reads: BTreeSet<ExpressionId>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
 }
 
 impl<'a> PlanBuilder<'a> {
@@ -5489,7 +5491,8 @@ impl<'a> PlanBuilder<'a> {
         {
             return Err(plan_error(
                 "postfix `?` has inconsistent source, value, residual, or function types",
-            ));
+            )
+            .with_help(TRY_SHAPE_HELP));
         }
         for ty in [&operand.ty, residual_type] {
             let facts = self
@@ -6368,6 +6371,9 @@ fn condition_id(expression: &ResolvedExpr) -> Result<ExpressionId, Diagnostic> {
     };
     Ok(condition.id.clone())
 }
+
+/// What to write where `?` cannot pass the error on.
+const TRY_SHAPE_HELP: &str = "`?` needs a `Result` of Copy scalars on both sides, or the same `string` error on both; otherwise write the arms: `match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`";
 
 fn plan_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-H006", format!("cleanup plan: {}", message.into()))

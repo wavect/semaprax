@@ -27,6 +27,20 @@ fn joined_text_prints_the_same_bytes_on_every_engine() {
     );
 }
 
+/// A suffix may be as long as a part of the last character of the text.
+#[test]
+fn a_suffix_is_compared_beside_characters_of_several_bytes() {
+    let mut body = String::new();
+    let mut stdout = String::new();
+    for (text, suffix) in [("é", "a"), ("😀", "xy"), ("aé", "é"), ("é", "é"), ("", "")] {
+        body += &format!(
+            "    println(string_format(\"{{}}\", string_ends_with(\"{text}\", \"{suffix}\")));\n"
+        );
+        stdout += &format!("{}\n", text.ends_with(suffix));
+    }
+    prints(&printing(&format!("{body}    0")), 0, &stdout);
+}
+
 #[test]
 fn join_and_ends_with_are_methods_where_the_source_spells_the_type() {
     let source = printing(
@@ -39,7 +53,7 @@ fn join_and_ends_with_are_methods_where_the_source_spells_the_type() {
     for name in ["string_join", "string_ends_with"] {
         assert_eq!(text.matches(&format!("fn {name}(")).count(), 1, "{text}");
     }
-    assert!(text.contains("string_join(names, \"-\")"), "{text}");
+    assert!(text.contains("string_join(names, str\"-\")"), "{text}");
     for absent in ["string_repeat", "string_pad_left", "string_split"] {
         assert!(!text.contains(absent), "{text}");
     }
@@ -66,7 +80,10 @@ fn a_negative_count_and_an_empty_fill_are_contract_failures() {
         ));
         fails(
             &source,
-            ["semaprax.contract.v1/1", "contract failure"],
+            [
+                r#""domain_id":"semaprax.contract.v1","code":1,"class":"contract""#,
+                "contract failure",
+            ],
             "semaprax.contract.v1 1",
         );
     }
@@ -103,6 +120,24 @@ fn the_text_profile_takes_named_text_and_refuses_vectors() {
         );
         fixture.cleanup();
     }
+}
+
+/// A reading text function over an unnamed copy of a view reads the view: the
+/// text profile made a copy that nothing released, and its package then
+/// refused every call ("runtime is poisoned").
+#[test]
+fn the_text_profile_reads_an_unnamed_copy_of_a_view() {
+    let source = super::main_with(
+        "process.stdout.write",
+        "@id(\"p.count\")\nfn count(text: borrow str, other: borrow str) -> i64\n{\n    \
+         let mut n = string_len(string_from_str(text)) + string_len_chars(string_from_str(text)) + \
+         string_compare(string_from_str(text), string_from_str(other));\n    \
+         if string_starts_with(string_from_str(text), string_from_str(other)) {\n        n = n + 10;\n    }\n    \
+         if string_contains(string_from_str(text), string_from_str(other)) {\n        n = n + 1;\n    }\n    \
+         n + string_find(string_from_str(text), string_from_str(other), 0)\n}\n",
+        "    let word = \"s7é\";\n    let digit = \"7\";\n    println(digit);\n    count(word, digit)",
+    );
+    super::prints(&source, 10, "7\n");
 }
 
 /// A provided function types the name whose method brings in the next one:

@@ -32,9 +32,9 @@ character fields use their scalar order, false precedes true, and floating
 fields use the exact scalar `total_cmp` bit order, including signed zero and
 NaN sign/payload ordering. No comparison callback or user effect executes.
 
-Each record capacity slot charges eight bytes per field. The existing 65536-byte
-scalar storage envelope therefore allows `floor(8192 / field_count)` records;
-no storage cap is raised. Length and capacity count records, not physical words.
+Each record capacity slot charges eight bytes per field. A vector holds
+`floor(16777216 / field_count)` records
+([limits](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)). Length and capacity count records, not physical words.
 Reserve's argument is additional capacity: `max(old_capacity, len + additional)`.
 Overflow or a request exceeding the record limit selects `semaprax.vec.v1` code
 3. Full push selects code 1; get/set outside initialized length select code 2.
@@ -69,8 +69,8 @@ The interpreter stores checked records. Native code and Core Wasm use a bounded
 array of scalar words in one existing authenticated tag-1 Vec allocation.
 Compiled typed loads/stores pack and unpack declaration fields; this physical
 representation is private, and does not grant a record/public host ABI. Native
-record sort is stable insertion sort with fixed eight-word scratch. Wasm emits
-the same bounded algorithm using the existing scalar host functions. Per-word
+record sort is stable binary insertion sort with fixed eight-word scratch. Wasm
+emits a bounded insertion sort with the same result using the existing scalar host functions. Per-word
 Wasm host mutations immediately update the live staged argument's handle; a
 later failure therefore cleans up the current generation, and only the final
 ordinary group commit transfers the owner to the returned value. Providers

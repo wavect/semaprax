@@ -9,16 +9,11 @@ mod admission;
 mod agent_contract_facts;
 pub(crate) mod agent_linked;
 mod agent_lowering;
+mod application_starter;
 mod authority;
 mod bounded_json;
 mod build;
 mod candidate;
-pub use candidate::apply_protected_law_publication;
-pub use candidate::{
-    apply_strict_law_publication, prepare_strict_law_publication, StrictCandidateLawInputs,
-    StrictLawPublication, STRICT_CANDIDATE_LAW_SCHEMA, STRICT_LAW_PUBLICATION_SCHEMA,
-};
-mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
 mod checked_modules;
@@ -156,9 +151,12 @@ use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]
 use authority::{declared_absolute_path, has_declared_alias_component};
 pub use candidate::{
-    apply_approved_owned_workflow_publication, prepare_approved_owned_workflow_publication,
-    require_owned_targets_unchanged, reselect_owned_workflow, OwnedWorkflowApproval,
-    OwnedWorkflowCandidate, MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA,
+    apply_approved_owned_workflow_publication, apply_protected_law_publication,
+    apply_strict_law_publication, prepare_approved_owned_workflow_publication,
+    prepare_strict_law_publication, require_owned_targets_unchanged, reselect_owned_workflow,
+    OwnedWorkflowApproval, OwnedWorkflowCandidate, StrictCandidateLawInputs, StrictLawPublication,
+    MAX_OWNED_WORKFLOW_APPROVAL_BYTES, OWNED_WORKFLOW_APPROVAL_SCHEMA, STRICT_CANDIDATE_LAW_SCHEMA,
+    STRICT_LAW_PUBLICATION_SCHEMA,
 };
 pub use candidate::{
     apply_candidate_git_publication, apply_candidate_publication, prepare_candidate_publication,
@@ -383,10 +381,11 @@ pub use exact_program_context::{
 };
 pub use execution::{
     verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    ProjectContractVerdict, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
-    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
-    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
-    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
+    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
+    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
+    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
+    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,
@@ -506,8 +505,9 @@ pub use scalar_wit_compare::{
     classify_scalar_wit_change, ScalarWitCompatibility, SCALAR_WIT_COMPATIBILITY_SCHEMA,
 };
 pub use semantic_explorer::{
-    ExplorerDirection, ExplorerMode, ExplorerPageOptions, ExplorerQuery, ExplorerSide,
-    ExplorerView, EXPLORER_VIEW_SCHEMA, MAX_EXPLORER_PAGE_BYTES, MAX_EXPLORER_SUMMARY_BYTES,
+    ExplorerDirection, ExplorerInventory, ExplorerMode, ExplorerPageOptions, ExplorerQuery,
+    ExplorerSide, ExplorerView, EXPLORER_VIEW_SCHEMA, MAX_EXPLORER_PAGE_BYTES,
+    MAX_EXPLORER_SUMMARY_BYTES,
 };
 pub use semantic_query::{
     AgentDefinitionsQuery, AgentDefinitionsQueryResult, SemanticQuery, SemanticQueryResult,
@@ -1110,14 +1110,9 @@ impl ProjectSnapshot {
             .map_err(|drift| self.publication_uncertainty(drift))
     }
 
-    /// Build one authenticated native executable. Ordinary profiles use the
-    /// entry-only closure; command profiles use the admitted entry-plus-command
-    /// public closure selected by the manifest stable ID.
-    ///
-    /// The executable is compiled from exactly the linked entry HIR that Web
-    /// publication and internal lowering-equivalence evidence consume. The
-    /// destination must not exist, so publication never clobbers a file the
-    /// caller did not create for this exact operation.
+    /// Build one authenticated executable at a fresh destination.
+    /// Project v4 re-links pure main from the retained entry program.
+    /// Native command adapters use the manifest-selected public closure.
     pub fn build_native(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
         if self.manifest.project_profile().is_source_local_future() {
             return Err(vec![Diagnostic::io(
@@ -1221,6 +1216,10 @@ impl ProjectSnapshot {
                 &self.public_api_program,
                 self.manifest.command().unwrap_or(""),
             ),
+            ProjectProfile::UsefulDataCommandV1 => {
+                crate::hir::LinkedCommandGenerics::native_main(&self.entry_program)
+                    .and_then(|main| crate::codegen::emit_hir_c(&main))
+            }
             _ => crate::codegen::emit_hir_c(&self.entry_program),
         }
         .map_err(|error| vec![error])?;

@@ -23,14 +23,14 @@ impl Emitter<'_> {
     fn cr_tag(&mut self) {
         self.output.extend([0x41, 0x01]);
     }
-    fn cr_count(&mut self, owner: u32, base: u32, capacity: bool) {
+    fn cr_count(&mut self, owner: u32, capacity: bool) {
         self.cr_get(owner);
         self.cr_tag();
-        let function = if capacity {
-            base + 3
+        let function = self.vec_function(if capacity {
+            crate::vec_ops::VecOp::Capacity
         } else {
-            self.vec_len_function()
-        };
+            crate::vec_ops::VecOp::Len
+        });
         self.cr_call(function);
     }
     fn cr_index(&mut self, index: u32, width: usize, field: usize) {
@@ -44,7 +44,7 @@ impl Emitter<'_> {
         self.cr_get(owner);
         self.cr_tag();
         self.cr_index(index, width, field);
-        self.cr_call(self.vec_get_function());
+        self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
     }
     fn cr_host_result(
         &mut self,
@@ -117,7 +117,6 @@ impl Emitter<'_> {
                 .ok_or_else(|| error("Copy record Vec element is not admitted"))?
                 .to_vec();
         let width = fields.len();
-        let base = vec_import_base(self.program);
         let scratch = self
             .plan
             .copy_record_scratch
@@ -151,14 +150,14 @@ impl Emitter<'_> {
                 ty: expr.ty.clone(),
             };
             self.get_scalar(&values[0]);
-            self.cr_const(8192 / width as u64);
+            self.cr_const(crate::vec_ops::SCALAR_LIMIT / width as u64);
             self.output.push(0x56);
             self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
             self.cr_tag();
             self.get_scalar(&values[0]);
             self.cr_const(width as u64);
             self.output.push(0x7e);
-            self.cr_call(base);
+            self.cr_call(self.vec_function(op));
             self.cr_set(scalar_local(&result)?);
             self.get_scalar(&result);
             self.output.push(0x50);
@@ -175,7 +174,7 @@ impl Emitter<'_> {
         if matches!(op, VecOp::Len | VecOp::Capacity | VecOp::Get) {
             let owner = scalar_local(&values[0])?;
             if op != VecOp::Get {
-                self.cr_count(owner, base, op == VecOp::Capacity);
+                self.cr_count(owner, op == VecOp::Capacity);
                 self.cr_const(width as u64);
                 self.output.push(0x80);
                 let local = self.plan.expr_scalar(expr)?;
@@ -188,7 +187,7 @@ impl Emitter<'_> {
             self.get_scalar(&values[1]);
             self.cr_set(scratch[0]);
             self.cr_get(scratch[0]);
-            self.cr_count(owner, base, false);
+            self.cr_count(owner, false);
             self.cr_const(width as u64);
             self.output.push(0x80);
             self.output.push(0x5a);
@@ -228,15 +227,15 @@ impl Emitter<'_> {
         match op {
             VecOp::Push | VecOp::Set => {
                 if op == VecOp::Push {
-                    self.cr_count(owner, base, false);
-                    self.cr_count(owner, base, true);
+                    self.cr_count(owner, false);
+                    self.cr_count(owner, true);
                     self.output.push(0x51);
                     self.emit_vec_failure_if(expr, STATUS_VEC_PUSH_FULL)?;
                 } else {
                     self.get_scalar(&values[1]);
                     self.cr_set(scratch[0]);
                     self.cr_get(scratch[0]);
-                    self.cr_count(owner, base, false);
+                    self.cr_count(owner, false);
                     self.cr_const(width as u64);
                     self.output.push(0x80);
                     self.output.push(0x5a);
@@ -250,11 +249,7 @@ impl Emitter<'_> {
                         self.cr_index(scratch[0], width, index);
                     }
                     self.emit_vec_element_bits(&self.project_value(item, &field.id)?, &field.ty)?;
-                    self.cr_call(if op == VecOp::Push {
-                        base + 1
-                    } else {
-                        base + VEC_IMPORT_COUNT + 1
-                    });
+                    self.cr_call(self.vec_function(op));
                     self.cr_host_result(
                         expr,
                         owner,
@@ -269,7 +264,7 @@ impl Emitter<'_> {
             }
             VecOp::ReserveExact => {
                 self.get_scalar(&values[1]);
-                self.cr_const(8192 / width as u64);
+                self.cr_const(crate::vec_ops::SCALAR_LIMIT / width as u64);
                 self.output.push(0x56);
                 self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
                 self.cr_get(owner);
@@ -277,18 +272,23 @@ impl Emitter<'_> {
                 self.get_scalar(&values[1]);
                 self.cr_const(width as u64);
                 self.output.push(0x7e);
-                self.cr_call(base + VEC_IMPORT_COUNT);
+                self.cr_call(self.vec_function(op));
                 self.cr_host_result(expr, owner, scratch[5], Some(STATUS_VEC_ALLOCATION_FAILURE))?;
+            }
+            VecOp::Pop => {
+                self.cr_get(owner);
+                self.cr_tag();
+                self.cr_const(width as u64);
+                self.cr_call(self.vec_function(op));
+                self.cr_host_result(expr, owner, scratch[5], Some(STATUS_VEC_GET_OUT_OF_BOUNDS))?;
             }
             VecOp::Clear => {
                 self.cr_get(owner);
                 self.cr_tag();
-                self.cr_call(base + VEC_IMPORT_COUNT + 2);
+                self.cr_call(self.vec_function(op));
                 self.cr_host_result(expr, owner, scratch[5], None)?;
             }
-            VecOp::Sort => {
-                self.emit_copy_record_sort(expr, owner, width, &fields, base, scratch)?
-            }
+            VecOp::Sort => self.emit_copy_record_sort(expr, owner, width, &fields, scratch)?,
             VecOp::SortBy => {
                 let value = Value::Scalar {
                     local: owner,
@@ -313,20 +313,40 @@ impl Emitter<'_> {
         })
     }
 
+    /// Rows in the order of all their fields, by insertion over falling gaps, so
+    /// a long vector takes far fewer moves than one insertion sort. Rows that
+    /// compare equal have equal words, so their order is no question. Of `s`,
+    /// 0 is the row to place, 1 its place, 2 the rows, 3 to 5 temporaries, 6 to
+    /// 13 its words and 14 the gap.
     fn emit_copy_record_sort(
         &mut self,
         expr: &ResolvedExpr,
         owner: u32,
         width: usize,
         fields: &[crate::hir::ResolvedFieldDeclaration],
-        base: u32,
-        s: [u32; 14],
+        s: [u32; 15],
     ) -> Result<(), Diagnostic> {
-        self.cr_count(owner, base, false);
+        self.cr_count(owner, false);
         self.cr_const(width as u64);
         self.output.push(0x80);
         self.cr_set(s[2]);
+        self.cr_get(s[2]);
+        self.cr_set(s[14]);
+        self.output.extend([0x02, 0x40, 0x03, 0x40]);
+        self.control_depth += 2;
+        // The next gap is (5 * gap + 1) / 11: 1 follows 2 and 3, and 0 ends.
+        self.cr_get(s[14]);
+        self.cr_const(5);
+        self.output.push(0x7e);
         self.cr_const(1);
+        self.output.push(0x7c);
+        self.cr_const(11);
+        self.output.push(0x80);
+        self.cr_set(s[14]);
+        self.cr_get(s[14]);
+        self.output.push(0x50);
+        self.output.extend([0x0d, 0x01]);
+        self.cr_get(s[14]);
         self.cr_set(s[0]);
         self.output.extend([0x02, 0x40, 0x03, 0x40]);
         self.control_depth += 2;
@@ -343,7 +363,8 @@ impl Emitter<'_> {
         self.output.extend([0x02, 0x40, 0x03, 0x40]);
         self.control_depth += 2;
         self.cr_get(s[1]);
-        self.output.push(0x50);
+        self.cr_get(s[14]);
+        self.output.push(0x54);
         self.output.extend([0x0d, 0x01]);
         // Form one lexicographic greater-than value. Only the first unequal
         // key decides; floating keys use the scalar total-order bit transform.
@@ -351,13 +372,13 @@ impl Emitter<'_> {
             self.cr_get(owner);
             self.cr_tag();
             self.cr_get(s[1]);
-            self.cr_const(1);
+            self.cr_get(s[14]);
             self.output.push(0x7d);
             self.cr_const(width as u64);
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(self.vec_get_function());
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
             self.cr_order_key(&field.ty, s[3]);
             self.cr_set(s[3]);
             self.cr_get(s[6 + index]);
@@ -385,18 +406,18 @@ impl Emitter<'_> {
             self.cr_get(owner);
             self.cr_tag();
             self.cr_get(s[1]);
-            self.cr_const(1);
+            self.cr_get(s[14]);
             self.output.push(0x7d);
             self.cr_const(width as u64);
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(self.vec_get_function());
-            self.cr_call(base + VEC_IMPORT_COUNT + 1);
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Set));
             self.cr_host_result(expr, owner, s[5], None)?;
         }
         self.cr_get(s[1]);
-        self.cr_const(1);
+        self.cr_get(s[14]);
         self.output.push(0x7d);
         self.cr_set(s[1]);
         self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
@@ -406,7 +427,7 @@ impl Emitter<'_> {
             self.cr_tag();
             self.cr_index(s[1], width, index);
             self.cr_get(s[6 + index]);
-            self.cr_call(base + VEC_IMPORT_COUNT + 1);
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Set));
             self.cr_host_result(expr, owner, s[5], None)?;
         }
         self.cr_get(s[0]);
@@ -415,11 +436,13 @@ impl Emitter<'_> {
         self.cr_set(s[0]);
         self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
         self.control_depth -= 2;
+        self.output.extend([0x0c, 0x00, 0x0b, 0x0b]);
+        self.control_depth -= 2;
         // Renew even an empty/already ordered owner without changing payload.
         self.cr_get(owner);
         self.cr_tag();
         self.cr_const(0);
-        self.cr_call(base + VEC_IMPORT_COUNT);
+        self.cr_call(self.vec_function(crate::vec_ops::VecOp::ReserveExact));
         self.cr_host_result(expr, owner, s[5], None)
     }
 }

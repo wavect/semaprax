@@ -11,15 +11,45 @@ pub(super) fn emit_runtime(output: &mut impl super::COutput) {
     output.push_str(BYTE_DATA_DROP_C);
 }
 
-/// Emit the runtime of a program that views the bytes of an owned text, which
+/// Emit the runtime of a program with owned `Bytes`.
+///
+/// `text_views`: the program views the bytes of an owned text, which
 /// may be longer than any owned `Bytes`. Reads check only the shape of a view,
 /// so an operation with its own limit, such as a write, decides about the
 /// length. Copies into `Bytes` and foreign roots keep their bounds.
-pub(super) fn emit_text_view_runtime(output: &mut impl super::COutput) {
-    output.push_str(&long_views(BYTE_DATA_PREFIX_C, SHAPE));
-    output.push_str(BYTE_DATA_ALLOCATORS_C);
-    output.push_str(&long_views(BYTE_DATA_OPERATIONS_C, SHAPE));
+///
+/// `reporting`: the profile reports missing memory. The allocators then give a
+/// value with a length and no storage, which no other operation accepts.
+pub(super) fn emit_owned(output: &mut impl super::COutput, text_views: bool, reporting: bool) {
+    let views = |runtime: &str| match text_views {
+        true => long_views(runtime, SHAPE),
+        false => runtime.to_owned(),
+    };
+    output.push_str(&views(BYTE_DATA_PREFIX_C));
+    if reporting {
+        output.push_str(&reporting_allocators());
+    } else {
+        output.push_str(BYTE_DATA_ALLOCATORS_C);
+    }
+    output.push_str(&views(BYTE_DATA_OPERATIONS_C));
     output.push_str(BYTE_DATA_DROP_C);
+}
+
+fn reporting_allocators() -> String {
+    [
+        ("owned byte allocation failed", "value.len"),
+        ("owned byte buffer allocation failed", "count"),
+    ]
+    .iter()
+    .fold(
+        BYTE_DATA_ALLOCATORS_C.to_owned(),
+        |text, (message, length)| {
+            text.replace(
+                &format!("spx_runtime_invariant_failure(\"{message}\");"),
+                &format!("return (spx_bytes_v1){{ .ptr = NULL, .len = {length} }};"),
+            )
+        },
+    )
 }
 
 pub(super) fn emit_text_view_additive_operations(output: &mut impl super::COutput) {
@@ -80,6 +110,19 @@ pub(super) fn emit_reserved_runtime(output: &mut impl super::COutput) {
     output.push_str(BYTE_DATA_OPERATIONS_C);
     output.push_str(include_str!("native_byte_data/reserved_drop.c"));
 }
+
+/// The definition of the bound of an owned `Bytes` value, and the two checks
+/// that run when a value is held or viewed and not when one is made. A value
+/// the host made, the bytes of standard input of a single-file program, may
+/// be longer than any value the program makes, so that route gives these two
+/// checks its input bound (`native_source_command`). `bytes_copy`,
+/// `bytes_zeroed` and the bounded check keep `SPX_OWNED_BYTES_MAX_BYTES`.
+pub(super) const OWNED_BOUND_DEFINITION_C: &str =
+    "#define SPX_OWNED_BYTES_MAX_BYTES UINT64_C(131072)\n";
+pub(super) const HELD_BOUND_CHECKS_C: [&str; 2] = [
+    "    if (value.len > SPX_OWNED_BYTES_MAX_BYTES) {\n        spx_runtime_invariant_failure(\"owned byte view exceeds the exact length bound\");",
+    "    if (value.len > SPX_OWNED_BYTES_MAX_BYTES) {\n        spx_runtime_invariant_failure(\"owned bytes exceed the exact length bound\");",
+];
 
 /// The bounded allocator is additive; frozen byte packages keep their bytes.
 pub(super) fn emit_bounded_allocation_check(output: &mut impl super::COutput) {
@@ -483,6 +526,50 @@ mod tests {
         assert_ne!(digest(&reordered), FROZEN);
         let omitted = [BYTE_DATA_PREFIX_C, BYTE_DATA_ALLOCATORS_C, BYTE_DATA_DROP_C].concat();
         assert_ne!(digest(&omitted), FROZEN);
+    }
+
+    #[test]
+    fn reporting_allocators_have_no_fatal_allocation() {
+        let reporting = reporting_allocators();
+        assert!(!reporting.contains("allocation failed"));
+        assert_eq!(reporting.matches("== NULL").count(), 2);
+        assert_eq!(
+            reporting.matches(".ptr = NULL, .len = value.len }").count(),
+            1
+        );
+        assert_eq!(reporting.matches(".ptr = NULL, .len = count }").count(), 1);
+    }
+
+    /// The single-file route finds the definition and both checks of a held
+    /// value in the runtime, with and without long views, and gives only
+    /// those the input bound. NOT RUN where it was written.
+    #[test]
+    fn a_single_file_holds_standard_input_and_makes_no_longer_bytes() {
+        for text in [
+            BYTE_DATA_PREFIX_C.to_owned(),
+            long_views(BYTE_DATA_PREFIX_C, SHAPE),
+        ] {
+            assert_eq!(text.matches(OWNED_BOUND_DEFINITION_C).count(), 1);
+            for check in HELD_BOUND_CHECKS_C {
+                assert_eq!(text.matches(check).count(), 1, "{check}");
+            }
+        }
+        let program = crate::check(
+            "module repro.copy;\n\npermit { process.stdin.read }\n\n@id(\"repro.copy.main\")\nfn main() -> i64\n    uses { process.stdin.read }\n{\n    let input = stdin_read();\n    let kept = bytes_copy(bytes_as_slice(input));\n    println(string_from_usize(byte_len(bytes_as_slice(kept))));\n    0\n}\n",
+            "copy.spx",
+        )
+        .unwrap();
+        let c = crate::codegen::emit_c_with_source_command(&program).unwrap();
+        assert!(c.contains("#define SPX_OWNED_BYTES_MAX_BYTES UINT64_C(131072)\n#define SPX_HOST_BYTES_MAX_BYTES UINT64_C(16777216)\n"));
+        assert!(c.contains("#define SPX_SLICE_U8_MAX_BYTES UINT64_C(65536)\n"));
+        assert_eq!(c.matches("value.len > SPX_HOST_BYTES_MAX_BYTES").count(), 2);
+        assert!(c.contains("if (count > SPX_OWNED_BYTES_MAX_BYTES)"));
+        // The copy is refused with a status before the allocator is called.
+        let check = c
+            .find("spx_status = spx_bytes_bounded_check_v1(spx_ctx, ")
+            .unwrap();
+        assert!(c[check..].contains("= spx_bytes_copy("));
+        assert!(c[check..].contains(".len, SPX_OWNED_BYTES_MAX_BYTES);"));
     }
 
     #[test]

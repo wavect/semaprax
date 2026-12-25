@@ -118,16 +118,25 @@ pub(super) fn element_value_matches_type(
     else {
         return false;
     };
-    if !arguments.is_empty()
-        || record.record != *declaration
-        || !(crate::hir::owned_leaf_collection::runtime_element(declarations, ty)
-            || crate::hir::copy_record_collection::admitted(declarations, ty))
-    {
+    if !arguments.is_empty() || record.record != *declaration {
         return false;
     }
     let Some(fields) = declarations.record_fields(declaration) else {
         return false;
     };
+    // Both profiles are asked; the one that a row of scalars has comes first.
+    let copy = || crate::hir::copy_record_collection::admitted(declarations, ty);
+    let owned = || crate::hir::owned_leaf_collection::runtime_element(declarations, ty);
+    let scalars = fields
+        .iter()
+        .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty));
+    if !(if scalars {
+        copy() || owned()
+    } else {
+        owned() || copy()
+    }) {
+        return false;
+    }
     fields.len() == record.fields.len()
         && fields.iter().all(|field| {
             record
@@ -135,25 +144,6 @@ pub(super) fn element_value_matches_type(
                 .get(&field.id)
                 .is_some_and(|value| scalar_value_matches_type(value, &field.ty))
         })
-}
-
-/// The owned-payload charge one element of `ty` places against
-/// `crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES`, or `None` for an element that
-/// owns nothing.
-///
-/// `Bytes` keeps its existing one-leaf charge. The SPX-AI-019 owned-record
-/// element owns exactly two `Bytes` leaves, so it is charged for both; the
-/// single constant lives in `hir::owned_record_collection` so every target
-/// that later implements this carrier bounds it identically.
-fn owned_payload_bytes_per_element(
-    declarations: &crate::hir::DeclarationIndex,
-    ty: &ResolvedType,
-) -> Option<u64> {
-    if *ty == ResolvedType::Bytes {
-        return Some(crate::vec_ops::OWNED_PAYLOAD_BYTES_PER_ELEMENT);
-    }
-    crate::hir::owned_leaf_collection::layout(declarations, ty)
-        .map(|layout| layout.owned_count as u64 * crate::vec_ops::OWNED_PAYLOAD_BYTES_PER_ELEMENT)
 }
 
 pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
@@ -164,16 +154,6 @@ pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
         Retryability::Known(false),
     )
     .expect("compiler-owned bounded Vec status table is valid")
-}
-
-pub(super) fn is_intrinsic_call(
-    callee: &crate::hir::DeclarationId,
-    instance: &Option<FunctionInstanceId>,
-    type_arguments: &[ResolvedType],
-) -> bool {
-    instance.is_none()
-        && crate::vec_ops::by_id(callee.as_str()).is_some()
-        && type_arguments.len() == 1
 }
 
 impl Evaluator<'_> {
@@ -272,17 +252,6 @@ impl Evaluator<'_> {
                     return Err(Flow::Failure(normalize_vec(
                         crate::vec_ops::ALLOCATION_FAILURE_CODE,
                     )));
-                }
-                if let Some(per_element) = owned_payload_bytes_per_element(declarations, &element) {
-                    if u64::try_from(capacity)
-                        .ok()
-                        .and_then(|capacity| capacity.checked_mul(per_element))
-                        .is_none_or(|charge| charge > crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES)
-                    {
-                        return Err(Flow::Failure(normalize_vec(
-                            crate::vec_ops::ALLOCATION_FAILURE_CODE,
-                        )));
-                    }
                 }
                 let mut elements = Vec::new();
                 if elements.try_reserve_exact(capacity).is_err() {
@@ -489,6 +458,31 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
                 Ok(Value::Vec(Arc::new(vector)))
             }
+            crate::vec_ops::VecOp::Pop => {
+                let Some(Value::Vec(vector)) = values.into_iter().next() else {
+                    return Err(Flow::Guard(
+                        "ill-typed compiler-owned bounded Vec operation",
+                    ));
+                };
+                if vector.element != element {
+                    return Err(Flow::Guard("forged bounded Vec element type"));
+                }
+                if vector.values.is_empty() {
+                    return Err(self.index_failure(0, 0));
+                }
+                let mut vector = Arc::try_unwrap(vector)
+                    .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
+                if let Some(last) = vector.values.last_mut() {
+                    self.fused.preflight_value(last)?;
+                    self.fused.settle_value(last)?;
+                }
+                vector.values.pop();
+                vector.generation = vector
+                    .generation
+                    .checked_add(1)
+                    .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
+                Ok(Value::Vec(Arc::new(vector)))
+            }
             crate::vec_ops::VecOp::Len => match values.as_slice() {
                 [Value::Vec(vector)] if vector.element == element => {
                     Ok(Value::Usize(vector.values.len() as u64))
@@ -542,7 +536,10 @@ impl Evaluator<'_> {
         let Value::Vec(cells) = row else {
             return Err(Flow::Guard("forged nested Vec row"));
         };
-        if !row_matches_type(row, element) {
+        // `push` and `set` checked every cell of the row they stored.
+        if !crate::vec_ops::resolved_copy_vec(element)
+            || !crate::vec_ops::resolved_vec_matches(element, &cells.element)
+        {
             return Err(Flow::Guard("forged nested Vec row"));
         }
         match (op, column) {
@@ -550,6 +547,7 @@ impl Evaluator<'_> {
             (crate::vec_ops::VecOp::Cell, [Value::Usize(column)]) => usize::try_from(*column)
                 .ok()
                 .and_then(|column| cells.values.get(column))
+                .filter(|cell| scalar_value_matches_type(cell, &cells.element))
                 .and_then(copy_scalar)
                 .ok_or_else(|| self.index_failure(*column, cells.values.len())),
             _ => Err(Flow::Guard("invalid nested Vec read operands")),
@@ -558,7 +556,7 @@ impl Evaluator<'_> {
 }
 
 /// The exact bits of one Copy scalar; `None` for every other value.
-fn copy_scalar(value: &Value) -> Option<Value> {
+pub(super) fn copy_scalar(value: &Value) -> Option<Value> {
     Some(match value {
         Value::Int(value) => Value::Int(*value),
         Value::Int32(value) => Value::Int32(*value),

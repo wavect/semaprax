@@ -56,30 +56,37 @@ fn a_kernel_module_gets_the_receipt_of_the_proved_file() {
 #[test]
 fn an_export_outside_the_profile_is_uncertified_with_a_reason() {
     let entry = "@id(\"app.main\")\nfn main() -> i64\n{\n    f(3)\n}\n";
-    for (function, reason) in [
+    let recursive = json!([{
+        "name": "semaprax_main", "status": "uncertified", "reason": "`app.f` is recursive"
+    }]);
+    for (function, exports) in [
         (
-            "fn f(n: i64) -> i64\n    requires n > 0\n{\n    n\n}\n",
-            "`app.f` has a contract",
+            "fn f(n: i64) -> i64\n    requires n > 0\n    ensures result == n\n{\n    n\n}\n",
+            json!([{"name": "semaprax_main", "status": "claimed"}]),
         ),
         (
             "fn f(n: i64) -> i64\n{\n    if n < 1 { 0 } else { 1 + f(n - 1) }\n}\n",
-            "`app.f` is recursive",
+            recursive.clone(),
+        ),
+        (
+            "fn f(n: i64) -> i64\n    requires n < 1 || f(n - 1) > 0\n{\n    1\n}\n",
+            recursive,
         ),
     ] {
         let source = format!("module app;\n\n@id(\"app.f\")\n{function}\n{entry}");
         let (receipt, _) = certified(&source, &[]);
-        assert_eq!(
-            receipt["exports"],
-            json!([{"name": "semaprax_main", "status": "uncertified", "reason": reason}])
-        );
+        assert_eq!(receipt["exports"], exports, "{function}");
     }
-    let (receipt, _) = certified(PROVED, &["--export", "app.distance"]);
+    let (receipt, module) = certified(PROVED, &["--export", "app.distance"]);
     let exports = receipt["exports"].as_array().unwrap();
     assert!(!exports.is_empty());
     for export in exports {
         assert_eq!(export["status"], "uncertified");
         assert!(export["reason"].is_string());
     }
+    // Three i64 locals per function hold the operands of inline arithmetic.
+    let inline_locals = [1, 0x7e, 1, 0x7e, 1, 0x7e];
+    assert!(!module.windows(6).any(|bytes| bytes == inline_locals));
 }
 
 #[test]

@@ -283,7 +283,12 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 };
                 build(&program, output).map_err(|error| report(&[error], options.json))?;
             } else {
-                wasm::build_web_with_scalar_exports(&program, output, &options.exports)
+                let build = if options.certify {
+                    wasm::build_web_with_scalar_exports_through_host
+                } else {
+                    wasm::build_web_with_scalar_exports
+                };
+                build(&program, output, &options.exports)
                     .map_err(|error| report(&[error], options.json))?;
             }
             if options.certify {
@@ -448,6 +453,9 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-B103") {
+        return Err(report(&[refusal], false));
+    }
     let command = semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -499,7 +507,7 @@ pub(super) fn run_interpreted_source(
     let defaults = interpreter::InterpreterOptions::default();
     let interpreter_options = interpreter::InterpreterOptions::new(
         options.max_bytes.unwrap_or(defaults.max_bytes),
-        options.max_steps.unwrap_or(defaults.max_steps),
+        options.max_steps.unwrap_or(interpreter::RUN_MAX_STEPS),
     )
     .map_err(|error| report(&[error], options.json))?;
 
@@ -508,6 +516,9 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    if let Some(refusal) = unsupported_permit(&program.permits, "SPX-F102") {
+        return Err(report(&[refusal], options.json));
+    }
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -531,31 +542,39 @@ pub(super) fn run_interpreted_source(
     }
     if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_source_command(
-            &resolved,
-            &entry,
-            &[],
-            None,
-            interpreter_options.max_steps,
-        )
-        .map_err(|errors| report(&errors, options.json))?;
+        let execute =
+            |steps| hosted_interpreter::execute_source_command(&resolved, &entry, &[], None, steps);
+        let hosted = execute(interpreter_options.max_steps)
+            .map_err(|errors| report(&errors, options.json))?;
+        let needed = command_needs(&hosted.evaluation, options.json, execute);
         let hosted = hosted_interpreter::HostedStdoutTranscript {
             evaluation: hosted.evaluation,
             transcript: hosted.stdout,
         };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
+        return publish_interpreted_stdout(
+            hosted,
+            &interpreter_options,
+            options.json,
+            &detail,
+            needed,
+        );
     }
 
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
-    // that take or return `string`) runs there instead. Refusal by both
-    // reports the canonical profile's diagnostics.
+    // that take or return `string`) runs there instead.
+    let checked = interpreter::source_entry::CheckedSource {
+        program: &program,
+        text: &text,
+    };
+    let envelope_use = if options.json {
+        interpreter::source_entry::EnvelopeUse::Published
+    } else {
+        interpreter::source_entry::EnvelopeUse::OutcomeOnly
+    };
     let interpret = |limits: &interpreter::InterpreterOptions| {
-        interpreter::source_entry::interpret(path, &entry, limits).or_else(|errors| {
-            interpreter::source_entry::interpret_internal_strings(path, &entry, limits)
-                .map_err(|_| errors)
-        })
+        interpreter::source_entry::interpret_checked(path, checked, &entry, limits, envelope_use)
     };
     let interpretation =
         interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;
@@ -587,17 +606,35 @@ pub(super) fn run_interpreted_source(
     })
 }
 
+/// The steps of a run that exhausted its budget, measured by running it again.
+/// Its output waits for its end, so the measurement publishes nothing.
+fn command_needs(
+    spent: &interpreter::ResolvedEvaluation,
+    json: bool,
+    execute: impl FnOnce(usize) -> Result<hosted_interpreter::HostedSourceCommand, Vec<Diagnostic>>,
+) -> Option<Result<usize, usize>> {
+    use interpreter::ResolvedEvaluationOutcome::FuelExhausted;
+
+    if json || !matches!(spent.outcome, FuelExhausted) {
+        return None;
+    }
+    cli::step_budget::command_needs(spent.max_steps, |steps| {
+        let measured = execute(steps).ok()?.evaluation;
+        Some((!matches!(measured.outcome, FuelExhausted)).then_some(measured.steps_used))
+    })
+}
+
 /// Standard input of a single-file program that permits `process.stdin.read`:
-/// read whole before `main` starts, within the 65,536 bytes it shares with the
-/// arguments. A longer input is refused with the words and the status 2 of the
-/// native adapter. Without the permit nothing is read.
+/// read whole before `main` starts, within the bytes it shares with the
+/// arguments (`source_command::INPUT_BYTES`). A longer input is refused with
+/// the words and the status 2 of the native adapter. Without the permit nothing is read.
 fn snapshot_stdin(
     program: &semaprax::hir::ResolvedProgram,
     arguments: &[String],
 ) -> Result<Vec<u8>, u8> {
     use std::io::Read;
 
-    const CAPACITY: usize = 65_536;
+    const CAPACITY: usize = semaprax::source_command::INPUT_BYTES;
     if !semaprax::source_command::reads_stdin(&program.permits) {
         return Ok(Vec::new());
     }
@@ -612,6 +649,39 @@ fn snapshot_stdin(
         return Err(2);
     }
     Ok(bytes)
+}
+
+/// A single file that permits writing files or reading the environment
+/// verifies, and neither engine runs it. The interpreter said to run it
+/// natively and the native route named a Project; with arguments both said to
+/// add a permit that was there. Say which permit it is and what works today.
+fn unsupported_permit(permits: &[String], code: &'static str) -> Option<Diagnostic> {
+    let (effect, way) = permits.iter().find_map(|effect| match effect.as_str() {
+        "fs.write" => Some((
+            effect,
+            "write the text with `println` and let the shell keep it, as in `semaprax run \
+             <file> > out.txt`; writing a file from the program needs a Project whose profile \
+             admits `fs.write`",
+        )),
+        "process.environment.read" => Some((
+            effect,
+            "pass the value as an argument, as in `semaprax run <file> -- \"$NAME\"`, read with \
+             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered by \
+             `semaprax test`, from `@given_env(\"NAME\", \"value\")`, and by a `--target web` \
+             package, from its option `env`",
+        )),
+        _ => None,
+    })?;
+    Some(
+        Diagnostic::io(
+            code,
+            format!(
+                "`semaprax run` does not run a single file that permits `{effect}`, on the \
+                 interpreter or with `--native`"
+            ),
+        )
+        .with_help(way),
+    )
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -633,40 +703,49 @@ fn run_source_command(
     interpreter_options: &interpreter::InterpreterOptions,
     contract_detail: impl Fn(Option<&interpreter::FailureDetail>) -> String,
 ) -> Result<(), u8> {
+    use hosted_interpreter::CommandSteps;
     use interpreter::ResolvedEvaluationOutcome;
 
-    #[cfg(unix)]
-    let mut files = program
-        .permits
-        .iter()
-        .any(|permit| permit == "fs.read")
-        .then(|| {
-            std::env::current_dir().ok().and_then(|root| {
-                semaprax::filesystem_provider::ScopedFileProvider::open(
-                    root,
-                    semaprax::filesystem_provider::FileAccess::ReadOnly,
-                )
-                .ok()
-            })
-        })
-        .flatten();
-    #[cfg(unix)]
-    let provider = files
-        .as_mut()
-        .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
-    #[cfg(not(unix))]
-    let provider = None;
     let stdin = snapshot_stdin(program, &options.arguments)?;
-    let hosted = hosted_interpreter::execute_source_command_with_stdin(
-        program,
-        entry,
-        &options.arguments,
-        &stdin,
-        provider,
-        hosted_interpreter::system_time_ms(),
-        interpreter_options.max_steps,
-    )
-    .map_err(|errors| report(&errors, options.json))?;
+    let clock_ms = hosted_interpreter::system_time_ms();
+    let execute = |steps| {
+        #[cfg(unix)]
+        let mut files = program
+            .permits
+            .iter()
+            .any(|permit| permit == "fs.read")
+            .then(|| {
+                std::env::current_dir().ok().and_then(|root| {
+                    semaprax::filesystem_provider::ScopedFileProvider::open(
+                        root,
+                        semaprax::filesystem_provider::FileAccess::ReadOnly,
+                    )
+                    .ok()
+                })
+            })
+            .flatten();
+        #[cfg(unix)]
+        let provider = files
+            .as_mut()
+            .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
+        #[cfg(not(unix))]
+        let provider = None;
+        hosted_interpreter::execute_source_command_with_stdin(
+            program,
+            entry,
+            &options.arguments,
+            &stdin,
+            provider,
+            clock_ms,
+            steps,
+        )
+    };
+    // Without `--max-steps` the budget grows with what the program reads.
+    let steps = CommandSteps::named(options.max_steps);
+    let hosted = execute(steps).map_err(|errors| report(&errors, options.json))?;
+    let needed = command_needs(&hosted.evaluation, options.json, |steps| {
+        execute(CommandSteps::Exactly(steps))
+    });
     let exit = match &hosted.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => {
             if !semaprax::source_command::EXIT_STATUS_RANGE.contains(value) {
@@ -748,11 +827,12 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
+                let detail = contract_detail(hosted.evaluation.failure.as_ref());
+                let (sentence, meaning) =
+                    single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{}",
+                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code())),
-                    contract_detail(hosted.evaluation.failure.as_ref())
                 );
             }
             Err(1)
@@ -761,7 +841,7 @@ fn run_source_command(
             if !options.json {
                 eprintln!(
                     "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
                 );
             }
             Err(1)
@@ -980,6 +1060,7 @@ pub(super) fn publish_interpreted_stdout(
     options: &interpreter::InterpreterOptions,
     json: bool,
     detail: &str,
+    needed: Option<Result<usize, usize>>,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -1035,10 +1116,11 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
+                let (sentence, meaning) =
+                    single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
                 eprint!(
-                    "single-file execution failed with language status {}{}\n{detail}",
+                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code()))
                 );
             }
             Err(1)
@@ -1047,7 +1129,7 @@ pub(super) fn publish_interpreted_stdout(
             if !json {
                 eprintln!(
                     "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
                 );
             }
             Err(1)
@@ -1160,6 +1242,34 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
     Ok(())
 }
 
+/// One plain sentence ahead of the status of a failed run: what failed and,
+/// where the detail has it, the place. The status and the detail follow it
+/// unchanged. The generated C `main` prints the same sentence without a
+/// place (`native_scalar_runtime/public_failure.c`, `spx_failure_meaning`).
+pub(super) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String {
+    let meaning = status_meaning(domain, code);
+    let Some(what) = (meaning.strip_prefix(" (")).and_then(|rest| rest.strip_suffix(')')) else {
+        return String::new();
+    };
+    let place = (detail.lines())
+        .find_map(|line| line.strip_prefix("  source: "))
+        .map_or_else(String::new, |source| format!(" at {source}"));
+    format!("error: {what}{place}\n")
+}
+
+/// The sentence and the reading of a failed single-file run. Its output limit
+/// is the profile's own (`source_command::OUTPUT_BYTES`), which the shared
+/// table below does not state.
+fn single_file_meaning(domain: &str, code: u64, detail: &str) -> (String, String) {
+    let sentence = failure_sentence(domain, code, detail);
+    let meaning = status_meaning(domain, code);
+    if (domain, code) != ("semaprax.command-output.v1", 1) {
+        return (sentence, meaning.to_owned());
+    }
+    let own = semaprax::source_command::OUTPUT_MEANING;
+    (format!("error: {own}\n"), format!(" ({own})"))
+}
+
 /// A plain-language reading of a compiler-owned failure status, so a reader
 /// does not need the status registry to learn that `arithmetic.v1/4` is a
 /// division by zero.
@@ -1175,11 +1285,23 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.arithmetic.v1", 8) => " (negation overflow)",
         ("semaprax.contract.v1", 1) => " (a `requires` precondition was false)",
         ("semaprax.contract.v1", 2) => " (an `ensures` postcondition was false)",
-        ("semaprax.vec.v1", 1) => " (vec_push beyond capacity; reserve more)",
+        // The generated C says the same (`public_failure.c`).
+        ("semaprax.vec.v1", 1) => {
+            " (vec_push beyond capacity: the vector is full; `vec_reserve_exact` or a larger `vec_with_capacity` makes room, and `v.push(x)` on a `let mut v` makes it itself up to 16777216 scalars or 1048576 texts)"
+        }
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
-        ("semaprax.vec.v1", 3) => " (vector allocation failure)",
+        ("semaprax.vec.v1", 3) => {
+            " (vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows)"
+        }
+        ("semaprax.map.v1" | "semaprax.map.v2", 1) => {
+            " (a new key in a map or set that is full; create it with a larger capacity)"
+        }
+        ("semaprax.map.v1", 3) => " (a `Map<string, i64>` holds at most 1048576 entries)",
+        ("semaprax.map.v2", 3) => {
+            " (a set, or a map other than `Map<string, i64>`, holds at most 65536 entries)"
+        }
         ("semaprax.box.v1", 1) => " (box allocation failure)",
-        ("semaprax.allocation.v1", 1) => " (the host has no memory for a string)",
+        ("semaprax.allocation.v1", 1) => " (the host has no memory for a value)",
         ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",
         ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
         ("semaprax.text.v1", 1) => " (text offset or index out of range)",

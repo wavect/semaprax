@@ -1,4 +1,5 @@
-//! `fmt` keeps `println(text)` and `eprintln(text)`.
+//! `fmt` keeps `println(text)` and `eprintln(text)`, and `print(text)` and
+//! `eprint(text)`, which are the same block without the newline.
 //!
 //! ```text
 //! { let _if1 = string_concat(tag(str"x"), "\n");      println(tag("x"))
@@ -13,17 +14,19 @@
 //! was made from.
 
 /// A reader of one line of program text.
-struct Cursor<'a> {
-    text: &'a str,
-    at: usize,
+pub(super) struct Cursor<'a> {
+    pub(super) text: &'a str,
+    pub(super) at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn eat(&mut self, expected: &str) -> Option<()> {
-        self.text[self.at..].starts_with(expected).then(|| self.at += expected.len())
+    pub(super) fn eat(&mut self, expected: &str) -> Option<()> {
+        self.text[self.at..]
+            .starts_with(expected)
+            .then(|| self.at += expected.len())
     }
 
-    fn name(&mut self) -> Option<&'a str> {
+    pub(super) fn name(&mut self) -> Option<&'a str> {
         let text: &'a str = self.text;
         let rest = &text[self.at..];
         let end = rest
@@ -34,7 +37,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// The value of a `let`, up to its `;`.
-    fn value(&mut self) -> Option<&'a str> {
+    pub(super) fn value(&mut self) -> Option<&'a str> {
         let text: &'a str = self.text;
         let rest = &text[self.at..];
         let end = balanced_end(rest)?;
@@ -48,7 +51,7 @@ impl<'a> Cursor<'a> {
 /// Where the brackets and literals that `text` opens are all closed and a `;`
 /// or a closing bracket of an outer level stands, or the end of the text.
 /// `None` in a text of several lines or with an open literal.
-fn balanced_end(text: &str) -> Option<usize> {
+pub(super) fn balanced_end(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut at = 0;
@@ -72,8 +75,18 @@ fn balanced_end(text: &str) -> Option<usize> {
     (depth == 0).then_some(at)
 }
 
-fn whole(text: &str) -> bool {
+pub(super) fn whole(text: &str) -> bool {
     balanced_end(text) == Some(text.len())
+}
+
+/// Where the literal that begins `text` ends.
+pub(super) fn end_of_literal(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = 1;
+    while *bytes.get(at)? != b'"' {
+        at += if bytes[at] == b'\\' { 2 } else { 1 };
+    }
+    Some(at + 1)
 }
 
 /// The argument of the `println` whose line is the value `line`; with `named`,
@@ -111,8 +124,23 @@ fn call_at(text: &str, start: usize, named: bool) -> Option<(usize, String)> {
     cursor.eat(" = ")?;
     let second_value = cursor.value()?;
     cursor.eat("; ")?;
+    let mut newline = true;
     let (argument, view) = if second_value == format!("string_as_str({first})") {
-        (line_argument(first_value, named)?, second)
+        // Without the newline it is the text itself: `print(text)`. Only the
+        // names that the parser mints are read so, which leaves a block that
+        // a person wrote as it is.
+        let minted = first.starts_with("_if") && second.starts_with("_if");
+        let argument = line_argument(first_value, named).or_else(|| {
+            newline = false;
+            let name = first_value
+                .strip_prefix("string_from_str(string_as_str(")
+                .and_then(|rest| rest.strip_suffix("))"))
+                .filter(|name| {
+                    named && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
+            (minted && whole(first_value)).then(|| name.unwrap_or(first_value).to_owned())
+        })?;
+        (argument, second)
     } else if second_value == format!("string_concat(string_from_str({first}), \"\\n\")") {
         // A computed view was given a name first.
         cursor.eat("let ")?;
@@ -128,9 +156,18 @@ fn call_at(text: &str, start: usize, named: bool) -> Option<(usize, String)> {
         cursor.eat(&format!(" = {bytes}; "))?;
         bytes = name.to_owned();
     }
-    let spelled = match cursor.name()? {
-        "stdout_write" | "stdout_append" => "println",
-        "stderr_write" | "stderr_append" => "eprintln",
+    // Alone in the call, this text would be a template (`captured`).
+    let literal = argument.starts_with('"')
+        && end_of_literal(&argument) == Some(argument.len())
+        && crate::parser::captured::is_template(&argument.replace("\\\"", "\""));
+    if literal {
+        return None;
+    }
+    let spelled = match (cursor.name()?, newline) {
+        ("stdout_write" | "stdout_append", true) => "println",
+        ("stderr_write" | "stderr_append", true) => "eprintln",
+        ("stdout_write" | "stdout_append", false) => "print",
+        ("stderr_write" | "stderr_append", false) => "eprint",
         _ => return None,
     };
     cursor.eat(&format!("({bytes}) }}"))?;

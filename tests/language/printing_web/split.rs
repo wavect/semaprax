@@ -1,7 +1,7 @@
 //! `string_split` and `string_lines` (#3019): functions the compiler provides
 //! as source to a file that calls them. They print the same bytes on the
-//! interpreter, native C11 and the web package, and `fmt` writes them into
-//! the file.
+//! interpreter, native C11 and the web package, and `fmt` leaves them out of
+//! a file outside a Project.
 
 use super::{default_fails as fails, default_prints as prints, printing};
 use semaprax::{format, formatted, parse, verify};
@@ -37,6 +37,17 @@ fn split_and_lines_print_the_same_bytes_on_every_engine() {
     prints(&source, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
 }
 
+/// The byte before a line break may end a character of several bytes.
+#[test]
+fn a_line_may_end_in_a_character_of_several_bytes() {
+    let source = printing(
+        "    let text = \"café\\n€\\r\\n\\r\\n😀\\r\";\n    let rows = text.lines();\n    \
+         let mut out = \"\";\n    for row in rows {\n        out = out + \"<\" + row + \">\";\n    }\n    \
+         println(out);\n    0",
+    );
+    prints(&source, 0, "<café><€><><😀\r>\n");
+}
+
 /// `fmt` keeps the calls and leaves out each function that the shorter text
 /// brings in again; a function that the author changed stays.
 #[test]
@@ -50,7 +61,14 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         short.contains("string_split(") && short.contains("string_lines("),
         "{short}"
     );
-    assert!(full.starts_with(short.as_str()), "{short}\n{full}");
+    // The file's own lines keep their small forms (`small_forms`).
+    assert!(short.contains("    let line = \"a,bb,,c\" + \"\";\n"), "{short}");
+    assert!(full.contains("let line = string_concat(\"a,bb,,c\", \"\");"), "{full}");
+    // File formatting also recovers println; expand it before comparing
+    // the authored prefix with the full project representation.
+    assert!(short.contains("println(out);"), "{short}");
+    let expanded = semaprax::formatted_in_project(&short, path).unwrap();
+    assert_eq!(expanded, full);
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
@@ -63,6 +81,13 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     assert_eq!(kept.matches("fn string_split(").count(), 1, "{kept}");
     assert!(!kept.contains("fn string_lines("), "{kept}");
     assert_eq!(formatted(&kept, path).unwrap(), kept);
+
+    // An earlier `fmt` could leave one function written and the others out,
+    // which puts it before them; unchanged, it is left out all the same.
+    let first = full.find("@id(\"test.p.string_split\")").unwrap();
+    let second = full.find("@id(\"test.p.string_lines\")").unwrap();
+    let one_written = format!("{}{}", &full[..first], &full[second..]);
+    assert_eq!(formatted(&one_written, path).unwrap(), short);
 
     // A function that nothing in the file calls is the file's own.
     let lines = canonical(&printing(
@@ -127,7 +152,10 @@ fn an_empty_separator_is_a_contract_failure() {
     );
     fails(
         &source,
-        ["semaprax.contract.v1/1", "contract failure"],
+        [
+            r#""domain_id":"semaprax.contract.v1","code":1,"class":"contract""#,
+            "contract failure",
+        ],
         "semaprax.contract.v1 1",
     );
 }
@@ -174,4 +202,50 @@ fn a_provided_function_stands_at_the_call_that_brought_it_in() {
         .count();
     assert_eq!(provided.name_span.line, line, "{source}");
     prints(&source, 0, "2\n");
+}
+
+/// Words and occurrences (#3036): `string_words` splits at runs of ASCII
+/// whitespace, `string_count` counts a text without overlap.
+#[test]
+fn words_and_occurrences_agree_on_every_engine() {
+    let source = printing(
+        "    let text = \" é one\\ttwo\\r\\n x \";\n    let words = text.split_whitespace();\n    \
+         let mut out = string_from_usize(string_words(\"\").len() + string_words(\" \\t\\n\").len());\n    \
+         for word in words {\n        out = out + \"[\" + word + \"]\";\n    }\n    println(out);\n    \
+         let joined = \"a, b,,\";\n    \
+         println(\"{} {} {} {}\", joined.words().len(), joined.count(\",\"), string_count(\"aaaa\", \"aa\"), string_count(\"\", \"a\"));\n    \
+         println(text);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "0[é][one][two][x]\n2 3 2 0\n é one\ttwo\r\n x \n",
+    );
+    let full = canonical(&source);
+    for name in ["string_words", "string_count"] {
+        assert_eq!(full.matches(&format!("fn {name}(")).count(), 1, "{full}");
+    }
+    let path = Path::new("split.spx");
+    let short = formatted(&source, path).unwrap();
+    assert!(!short.contains("fn string_"), "{short}");
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+/// The byte before a line end may close a character of several bytes, and only
+/// a `\r` there is left out. Growing keeps every element in its place.
+#[test]
+fn lines_and_words_keep_characters_of_several_bytes() {
+    let source = printing(
+        "    let text = \"caf\\u{e9}\\n\\u{e9}\\r\\n\\r\\nx\\ry\\r\";\n    let mut out = \"\";\n    \
+         for line in string_lines(text) {\n        out = out + \"[\" + line + \"]\";\n    }\n    \
+         for word in \"a\\tb\\u{b}c\\u{c} d\\re  \\n\\u{e9}\\u{a0}x\".words() {\n        \
+         out = out + \"<\" + word + \">\";\n    }\n    println(out.replace(\"\\r\", \"~\"));\n    \
+         let many = string_repeat(\"ab c,d\\n\", 40);\n    let words = many.words();\n    \
+         println(\"{} {} {}\", many.lines().len(), words.len(), words[79]);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "[caf\u{e9}][\u{e9}][][x~y]<a><b><c><d><e><\u{e9}\u{a0}x>\n40 80 c,d\n",
+    );
 }

@@ -7,12 +7,14 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
-#[path = "language_server/lint.rs"]
-mod lint;
-#[path = "language_server/outline.rs"]
-mod outline;
 #[path = "language_server/hierarchy.rs"]
 mod hierarchy;
+#[path = "language_server/lint.rs"]
+mod lint;
+#[path = "language_server/names.rs"]
+mod names;
+#[path = "language_server/outline.rs"]
+mod outline;
 
 const URI: &str = "untitled:sample";
 
@@ -25,6 +27,10 @@ struct Session {
 
 impl Session {
     fn start(root: Option<&Path>) -> Self {
+        Self::start_with(root, json!({}))
+    }
+
+    fn start_with(root: Option<&Path>, client: Value) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -62,7 +68,7 @@ impl Session {
         assert_eq!(early["error"]["code"], -32002);
         let answer = session.ask(
             "initialize",
-            json!({"rootUri": root.map(uri), "capabilities": {}}),
+            json!({"rootUri": root.map(uri), "capabilities": client}),
         );
         let capabilities = &answer["result"]["capabilities"];
         assert_eq!(capabilities["positionEncoding"], "utf-16");
@@ -336,7 +342,7 @@ fn language_server_formats_the_sent_text() {
     let params = json!({"textDocument": {"uri": URI}, "options": {}});
     let edits = session.ask("textDocument/formatting", params.clone())["result"].take();
     let formatted = apply(source, &edits[0]);
-    let (_, canonical) = semaprax::parse_canonical(source, "sample.spx").unwrap();
+    let canonical = semaprax::formatted(source, "sample.spx").unwrap();
     assert_eq!(formatted, canonical);
     session.change(URI, 2, &formatted);
     let edits = session.ask("textDocument/formatting", params.clone());

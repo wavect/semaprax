@@ -5,6 +5,17 @@ pub(super) mod owned_leaf;
 mod owned_payload;
 mod sort;
 
+/// The runtimes below spell the limits of `crate::vec_ops`; a change of one
+/// fails this build until the C text follows.
+const _: () = assert!(
+    crate::vec_ops::SCALAR_LIMIT == 16_777_216
+        && crate::vec_ops::TEXT_LIMIT == 1_048_576
+        && crate::vec_ops::MAX_CAPACITY == 8_192
+);
+
+/// The sort of rows that both record runtimes use; its guard admits it twice.
+const ROW_SORT: &str = include_str!("native_vec/row_sort.c");
+
 pub(super) fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
@@ -14,6 +25,7 @@ pub(super) fn emit_runtime(
         output.push_str(include_str!("native_vec/sort_keys_check.c"));
     }
     let owned_leaf = program_uses_owned_leaf(program);
+    let pops = crate::vec_ops::pop::resolved_uses(program);
     if owned_leaf
         || crate::vec_ops::resolved_program_uses_owned_payload(program)
         || crate::hir::owned_record_collection::program_uses_profile(program)
@@ -21,6 +33,12 @@ pub(super) fn emit_runtime(
         owned_payload::emit_runtime_for_owned_leaf(output, owned_leaf);
         if owned_leaf {
             owned_leaf::emit_runtime(output, program);
+        }
+        if pops {
+            output.push_str(include_str!("native_vec/pop.c"));
+            if owned_leaf {
+                output.push_str(include_str!("native_vec/leaf_pop.c"));
+            }
         }
         if crate::vec_ops::resolved_program_uses_sort(program) {
             sort::emit_runtime(output);
@@ -33,6 +51,9 @@ pub(super) fn emit_runtime(
     }
     output.push_str(NATIVE_VEC_RUNTIME_C);
     output.push_str(NATIVE_VEC_RUNTIME_SUFFIX_C);
+    if pops {
+        output.push_str(include_str!("native_vec/pop.c"));
+    }
     if crate::vec_ops::resolved_program_uses_sort(program) {
         sort::emit_runtime(output);
     }
@@ -131,6 +152,7 @@ pub(super) fn program_uses_owned_leaf(program: &crate::hir::ResolvedProgram) -> 
                                                 op,
                                                 crate::vec_ops::VecOp::SortBy
                                                     | crate::vec_ops::VecOp::UniqueBy
+                                                    | crate::vec_ops::VecOp::Pop
                                             ) && crate::hir::owned_leaf_collection::layout(
                                                 &program.declarations,
                                                 element,
@@ -218,7 +240,7 @@ fn program_uses_extended_ops(program: &crate::hir::ResolvedProgram) -> bool {
 const NATIVE_VEC_RUNTIME_C: &str = r#"#include <stddef.h>
 #include <stdlib.h>
 
-#define SPX_VEC_MAX_CAPACITY UINT64_C(8192)
+#define SPX_VEC_MAX_CAPACITY UINT64_C(16777216)
 
 typedef struct {
     uint64_t *ptr;

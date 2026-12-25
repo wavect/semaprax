@@ -298,7 +298,7 @@ Each then appends the same exact ordered eleven strings:
 
 In the v2 schemas, items 1 to 4 of the
 [generic import nonclaims](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations)
-replace item 5.
+replace item 5 and items 5 to 7 replace item 7.
 
 ## Authority and evidence status
 

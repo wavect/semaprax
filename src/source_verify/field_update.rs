@@ -61,6 +61,14 @@ pub(super) fn prepare(
                 crate::vec_ops::field_update::SHAPE,
                 span,
             )
+            .with_help(match type_arguments.as_slice() {
+                [element] => format!(
+                    "record `{element}` and each of its fields need an `@id`, at most 8 fields and \
+                     no invariant, and the field holds a scalar"
+                ),
+                _ => "name the record: `vec_update_field<Sale>(sales, index, value, \"count\")`"
+                    .to_owned(),
+            })
         })
 }
 pub(super) fn params(

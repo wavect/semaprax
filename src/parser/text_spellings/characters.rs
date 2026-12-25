@@ -13,16 +13,25 @@ fn string_trim_chars(text: borrow str, set: borrow str) -> string
 {
     let whole = string_from_str(text);
     let drop = string_from_str(set);
-    let mut at = 0;
     let mut start = 0;
-    let mut end = 0;
-    for c in text {
-        let next = at + string_len(string_from_char(c));
-        if !string_contains(drop, string_from_char(c)) {
-            start = if end == 0 { at } else { start };
-            end = next;
+    let mut end = string_len(whole);
+    let mut open = true;
+    while open && start < end {
+        let mut next = start + 1;
+        while next < end && string_byte_at(whole, next) >= 128 && string_byte_at(whole, next) < 192 {
+            next = next + 1;
         }
-        at = next;
+        open = string_contains(drop, string_slice(whole, start, next));
+        start = if open { next } else { start };
+    }
+    open = true;
+    while open && start < end {
+        let mut last = end - 1;
+        while string_byte_at(whole, last) >= 128 && string_byte_at(whole, last) < 192 {
+            last = last - 1;
+        }
+        open = string_contains(drop, string_slice(whole, last, end));
+        end = if open { last } else { end };
     }
     string_slice(whole, start, end)
 }
@@ -36,12 +45,17 @@ fn string_trim_start(text: borrow str, set: borrow str) -> string
     let whole = string_from_str(text);
     let drop = string_from_str(set);
     let mut start = 0;
+    let end = string_len(whole);
     let mut open = true;
-    for c in text {
-        open = open && string_contains(drop, string_from_char(c));
-        start = if open { start + string_len(string_from_char(c)) } else { start };
+    while open && start < end {
+        let mut next = start + 1;
+        while next < end && string_byte_at(whole, next) >= 128 && string_byte_at(whole, next) < 192 {
+            next = next + 1;
+        }
+        open = string_contains(drop, string_slice(whole, start, next));
+        start = if open { next } else { start };
     }
-    string_slice(whole, start, string_len(whole))
+    string_slice(whole, start, end)
 }
 "#;
 
@@ -52,11 +66,15 @@ fn string_trim_end(text: borrow str, set: borrow str) -> string
 {
     let whole = string_from_str(text);
     let drop = string_from_str(set);
-    let mut at = 0;
-    let mut end = 0;
-    for c in text {
-        at = at + string_len(string_from_char(c));
-        end = if string_contains(drop, string_from_char(c)) { end } else { at };
+    let mut end = string_len(whole);
+    let mut open = true;
+    while open && 0 < end {
+        let mut last = end - 1;
+        while string_byte_at(whole, last) >= 128 && string_byte_at(whole, last) < 192 {
+            last = last - 1;
+        }
+        open = string_contains(drop, string_slice(whole, last, end));
+        end = if open { last } else { end };
     }
     string_slice(whole, 0, end)
 }
@@ -83,20 +101,23 @@ fn string_to_i64_radix(text: borrow str, radix: i64) -> Option<i64>
     requires radix >= 2 && radix <= 36
 {
     let least = -9223372036854775807 - 1;
-    let negative = string_starts_with(string_from_str(text), "-");
-    let mut valid = str_len_bytes(text) > if negative { 1 } else { 0 };
-    let mut first = true;
+    let near = least / radix;
+    let mut negative = false;
+    let mut digits = false;
+    let mut valid = true;
     let mut made = 0;
     for c in text {
         let code = i64_from_char(c);
-        let digit = if code >= 48 && code <= 57 { code - 48 } else if code >= 65 && code <= 90 { code - 55 } else if code >= 97 && code <= 122 { code - 87 } else { 36 };
-        if !(first && negative) {
-            valid = valid && digit < radix && made >= (least + digit) / radix;
+        if code == 45 && !digits && !negative {
+            negative = true;
+        } else {
+            let digit = if code >= 48 && code <= 57 { code - 48 } else if code >= 65 && code <= 90 { code - 55 } else if code >= 97 && code <= 122 { code - 87 } else { 36 };
+            digits = true;
+            valid = valid && digit < radix && (made > near || made >= (least + digit) / radix);
             made = if valid { made * radix - digit } else { made };
         }
-        first = false;
     }
-    if !valid || made == least && !negative { None } else { Some(if negative { made } else { -made }) }
+    if !digits || !valid || made == least && !negative { None } else { Some(if negative { made } else { -made }) }
 }
 "#;
 

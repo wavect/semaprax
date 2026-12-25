@@ -329,7 +329,7 @@ pub fn generate(
         combined_facts: &combined_facts,
     };
     let report = render_bounded(&context, &artifacts)?;
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(report)
 }
 

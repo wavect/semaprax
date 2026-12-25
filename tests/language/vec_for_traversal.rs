@@ -208,7 +208,7 @@ fn vec_for_preserves_source_and_lowers_all_copy_scalars() {
 fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
     let computed = SOURCE.replacen(
         "for item in values",
-        "for item in vec_clear<i64>(values)",
+        "for item in { vec_clear<i64>(values) }",
         1,
     );
     assert!(verify::verify(&parsed(&computed))
@@ -250,7 +250,11 @@ fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
         .iter()
         .any(|d| d.code == "SPX-U101"));
 
-    let unsupported = SOURCE.replacen("<i64>", "<Bytes>", 1);
+    let mismatch = SOURCE.replacen("<i64>", "<Bytes>", 1);
+    assert!(verify::verify(&parsed(&mismatch))
+        .iter()
+        .any(|d| d.code == "SPX-T205"));
+    let unsupported = SOURCE.replacen("<i64>", "<Slice<u8>>", 1);
     assert!(verify::verify(&parsed(&unsupported))
         .iter()
         .any(|d| matches!(d.code, "SPX-T281" | "SPX-T284")));

@@ -12,6 +12,7 @@ structure Event where
 inductive Status where
   | returned (n : Int)
   | arithmetic (code : Nat)
+  | contract (clause : Nat)
   | depthLimit
   | trap
   deriving Repr, DecidableEq
@@ -66,9 +67,11 @@ def invoke (m : Image) (run : Runner) (index : Nat) (s : State) : Option Flow :=
   if index < 6 then return ← arithmetic index s
   if index == 6 then
     let .i32 code :: _ := s.stack | none
-    guard (code = 18)
-    let next := { s with history := ⟨6, [18], none⟩ :: s.history }
-    return .stop (finish next .depthLimit)
+    -- One import refuses a call that is too deep and reports a false clause.
+    let status : Status ← if code = 18 then some .depthLimit
+      else if code = 1 ∨ code = 2 then some (.contract code.toNat) else none
+    let next := { s with history := ⟨6, [code.toNat], none⟩ :: s.history }
+    return .stop (finish next status)
   let f ← m.funcs[index - 7]?
   let args := (s.stack.take f.params.length).reverse
   guard (args.map laneOf = f.params)
@@ -93,6 +96,27 @@ def branch (run : Runner) (result : Option Nat) (yes no : List Op) (s : State) :
     guard (frame.stack.map laneOf = result.toList)
     return .next { frame with stack := frame.stack ++ rest }
 
+/-- Division traps on a zero divisor. The quotient also traps on the minimum
+    by -1, whose remainder is 0. -/
+def divide (quotient : Bool) (s : State) : Option Flow :=
+  match s.stack with
+  | .i64 b :: .i64 a :: rest =>
+    if b = 0 ∨ (quotient = true ∧ a = BitVec.intMin 64 ∧ b = -1) then
+      some (.stop (finish s .trap))
+    else
+      some (.next { s with stack := .i64 (if quotient then a.sdiv b else a.srem b) :: rest })
+  | _ => none
+
+/-- Instructions without an operand in the code. -/
+def scalar (op : Nat) (s : State) : Option Flow :=
+  match op with
+  | 0 => some (.stop (finish s .trap))
+  | 0x7f => divide true s
+  | 0x81 => divide false s
+  | op => do
+    let stack ← numeric op s.stack
+    return .next { s with stack }
+
 def step (m : Image) (run : Runner) (s : State) : Op → Option Flow
   | .c32 x => some (.next { s with stack := .i32 (BitVec.ofInt 32 x) :: s.stack })
   | .c64 x => some (.next { s with stack := .i64 (BitVec.ofInt 64 x) :: s.stack })
@@ -108,12 +132,14 @@ def step (m : Image) (run : Runner) (s : State) : Op → Option Flow
     let old ← s.locals[index]?
     guard (laneOf old = laneOf v)
     return .next { s with locals := s.locals.set index v, stack := rest }
+  | .tee index => do
+    let v :: _ := s.stack | none
+    let old ← s.locals[index]?
+    guard (laneOf old = laneOf v)
+    return .next { s with locals := s.locals.set index v }
   | .call index => invoke m run index s
   | .branch ty yes no => branch run ty yes no s
-  | .simple 0 => some (.stop (finish s .trap))
-  | .simple op => do
-    let stack ← numeric op s.stack
-    return .next { s with stack }
+  | .simple op => scalar op s
 
 def advance (m : Image) (run : Runner) : Option Flow → Op → Option Flow
   | none, _ => none
@@ -146,9 +172,25 @@ def runExport (m : Image) (fuel : Nat) (depth : BitVec 32) : Option Observation 
 
 example : execute ⟨[], 0⟩ 4 [.simple 0] ⟨[], [], 0, []⟩ =
     some (.stop ⟨.trap, 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c32 2, .call 6, .simple 0] ⟨[], [], 3, []⟩ =
+    some (.stop ⟨.contract 2, 3, [⟨6,[2],none⟩]⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c32 3, .call 6, .simple 0] ⟨[], [], 3, []⟩ = none := by decide
 example : execute ⟨[], 0⟩ 4 [.c32 1, .call 5] ⟨[], [], 0, []⟩ = none := by decide
 example : execute ⟨[], 0⟩ 4 [.c64 7, .c64 0, .call 3, .simple 0] ⟨[], [], 2, []⟩ =
     some (.stop ⟨.arithmetic 4, 2, [⟨3,[7,0],none⟩]⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 (-7), .c64 2, .simple 0x7f] ⟨[], [], 0, []⟩ =
+    some (.next ⟨[], [.i64 (-3)], 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 (-7), .c64 2, .simple 0x81] ⟨[], [], 0, []⟩ =
+    some (.next ⟨[], [.i64 (-1)], 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 7, .c64 0, .simple 0x81] ⟨[], [], 0, []⟩ =
+    some (.stop ⟨.trap, 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 (-9223372036854775808), .c64 (-1), .simple 0x7f]
+    ⟨[], [], 0, []⟩ = some (.stop ⟨.trap, 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 (-9223372036854775808), .c64 (-1), .simple 0x81]
+    ⟨[], [], 0, []⟩ = some (.next ⟨[], [.i64 0], 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 7, .tee 0] ⟨[.i64 1], [], 0, []⟩ =
+    some (.next ⟨[.i64 7], [.i64 7], 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c64 7, .tee 0] ⟨[.i32 1], [], 0, []⟩ = none := by decide
 example : execute ⟨[], 0⟩ 4 [.c64 7, .c64 2, .call 1] ⟨[], [], 2, []⟩ =
     some (.next ⟨[], [.i64 5], 2, [⟨1,[7,2],some 5⟩]⟩) := by decide
 end CoreBytes

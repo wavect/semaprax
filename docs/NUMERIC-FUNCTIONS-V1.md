@@ -131,9 +131,10 @@ are ordinary declarations, and with arguments they are the compiler functions.
 | `f64_abs` | `core.num.f64_abs` | `(value: f64) -> f64` | `value` with its sign bit cleared |
 
 These functions never fail. They are the operations IEEE-754 specifies
-exactly, so every non-NaN result has the same bits on every backend. There is
-no `pow`, `exp`, `sin` or similar function, because their library results
-differ between platforms.
+exactly, so every non-NaN result has the same bits on every backend. The
+library results of functions such as `pow` and `exp` differ between platforms,
+so those are [provided as source](#exponential-and-logarithm). There is no `sin`
+or other trigonometric function.
 
 - `f64_sqrt` of a value below zero, including negative infinity, is NaN.
   `f64_sqrt(-0.0)` is `-0.0`.
@@ -158,13 +159,160 @@ leaves the function out, and every backend computes the same result.
 | `f64_min(a, b)` | `b` when it is smaller, else `a` |
 | `f64_max(a, b)` | `b` when it is larger, else `a` |
 | `i64_pow(base, exponent: i64)` | The power; `x^0` is `1`, a negative exponent is a contract failure, and a result outside `i64` is the overflow of `*` |
+| `i64_gcd(a, b)` | The greatest common divisor, never negative; `0` only for two zeros |
+| `i64_lcm(a, b)` | The least common multiple, never negative; `0` when either is zero, and a result outside `i64` fails as `*` does |
 | `f64_powi(base, exponent: i64)` | The power by repeated squaring, with the rounding of `*`; `1.0 / …` for a negative exponent |
 
 Every comparison with NaN is false. So `f64_min(a, b)` and `f64_max(a, b)` give
 `a` when either is NaN, and `f64_clamp` returns a NaN `value`. The two zeros are
 equal, so `f64_min(0.0, -0.0)` is `0.0`. `f64_powi` rounds at each step and can
-differ from an exactly rounded power in the last digits. There is no power with
-a fractional exponent.
+differ from an exactly rounded power in the last digits. `f64_pow` is closer.
+The methods `a.gcd(b)` and `a.lcm(b)` are the same calls. `i64_gcd` of the smallest
+`i64` and itself or zero is `2^63`, so it fails with the overflow status.
+
+### Constants, roots and rounding
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `f64_pi()`, `f64_e()` | | The nearest `f64` to pi and to Euler's number |
+| `f64_degrees(x)`, `f64_radians(x)` | `x.to_degrees()`, `x.to_radians()` | The angle `x` in radians as degrees, and the way back |
+| `f64_hypot(x, y)` | `x.hypot(y)` | `sqrt(x^2 + y^2)` without overflow on the way |
+| `f64_cbrt(x)` | `x.cbrt()` | The cube root, also of a negative `x` |
+| `f64_round_to(x, decimals: i64)` | `x.round_to(decimals)` | `x` rounded to 0 to 22 decimals; another count is a contract failure |
+
+- **Error bound:** 1 unit in the last place. The largest found is 0.501 for results
+  above `1e-270`, and 0.81 for smaller ones, on 50,000 random arguments for each of
+  nine ranges. The cubes of all whole numbers up to 20,000 have an exact root.
+- **`f64_round_to`** decides by the exact value of `x`, as `string_format("{:.2}", x)`
+  does and as Python's `round` does. An exact half goes to the even digit:
+  `f64_round_to(0.125, 2)` is `0.12` and `f64_round_to(0.375, 2)` is `0.38`.
+  `f64_round_to(2.675, 2)` is `2.67`, because the `f64` written `2.675` is a little
+  less. The result is the nearest `f64` to the decimal number, so it may print more
+  digits when it is added up; round again or print it with `{:.2}`.
+- An infinity stays one, and NaN gives NaN, except that `f64_hypot` of an infinity
+  and NaN is infinity, as in C.
+- **Cost on the interpreter:** under 100 steps for the angles, 150 for
+  `f64_round_to(x, 2)`, 300 for `f64_hypot` and 500 for `f64_cbrt`.
+
+### Exponential and logarithm
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `f64_exp(x)` | `x.exp()` | `e^x`; infinity above about 709.78, zero below about -745.13 |
+| `f64_ln(x)` | `x.ln()` | The natural logarithm; negative infinity for zero and NaN for a negative `x` |
+| `f64_log10(x)`, `f64_log2(x)` | `x.log10()`, `x.log2()` | The logarithms to base 10 and 2, exact for a power of the base |
+| `f64_pow(x, y)` | `x.powf(y)`, `x.pow(y)` | `x^y`, with the special cases of C: `x^0` and `1^y` are `1` also for NaN, and a negative `x` needs an integral `y`, else the result is NaN |
+
+They never fail. They use only operations that IEEE-754 rounds exactly, so every
+non-NaN result has the same bits on the interpreter, native C11 and Core Wasm.
+[Same bits](#same-bits) names the limit of that promise for native code.
+
+- **Error bound:** less than one unit in the last place, subnormal results
+  included. The largest error found against 60-digit references on 100,000
+  random arguments for each of nine ranges is 0.76 units for `f64_exp` and
+  `f64_pow`, and 0.501 for the logarithms. About one result in eighty of `f64_exp` and
+  `f64_pow` is not the nearest `f64`.
+- A power whose exact value is an `f64` was exact in every tested case, such as
+  `f64_pow(2.0, 10.0) == 1024.0` and `f64_pow(9.0, 0.5) == 3.0`.
+- **Cost on the interpreter:** about 160 steps for `f64_exp`, 740 for a logarithm
+  and 1,000 for `f64_pow`.
+- The source also brings `f64_exp_sum`, `f64_log_scaled`, `f64_product_error` and
+  `f64_sum_error`, which are not meant to be called by name. A file that declares
+  one of these names itself and calls a function that needs it is
+  [refused](TEXT-TOOLKIT-V1.md#split-and-lines).
+
+### Angles
+
+An angle is in radians: `f64_sin(f64_radians(90.0))` is `1.0`.
+
+| Function | Method | Result | Error bound | Largest found |
+| --- | --- | --- | --- | --- |
+| `f64_sin(x)`, `f64_cos(x)` | `x.sin()`, `x.cos()` | Sine and cosine | 1 | 0.79 |
+| `f64_tan(x)` | `x.tan()` | Tangent | 2 | 0.99 |
+| `f64_asin(x)`, `f64_acos(x)` | `x.asin()`, `x.acos()` | Their inverses; NaN unless `x` is from -1 to 1 | 1 | 0.51 |
+| `f64_atan(x)`, `f64_atan2(y, x)` | `x.atan()`, `y.atan2(x)` | The angle with tangent `x`; the angle of the point `(x, y)`, from `-pi` to `pi` | 1 | 0.51 |
+| `f64_sinh(x)`, `f64_cosh(x)`, `f64_tanh(x)` | `x.sinh()`, `x.cosh()`, `x.tanh()` | The hyperbolic functions | 2.5 | 1.90 |
+
+The errors are in units in the last place. The largest found are from 100,000
+random arguments for each of 40 ranges, against references with at least 60
+digits; subnormal numbers and arguments next to multiples of `pi / 2` are among
+them.
+
+They never fail. The special cases, such as `f64_atan2(0.0, -0.0)`, are those of
+C, and the sine, cosine and tangent of an infinity are NaN. The [bits](#same-bits)
+are the same on every engine.
+
+- **Large angles** keep the bound, up to the largest `f64`: `f64_sin(1.0e22)` is
+  `-0.8522008497671888`. The functions reduce the argument with as many digits of
+  `2 / pi` as it needs. The `f64` itself may stand for a wide range of angles, which
+  no function can repair.
+- `f64_sin(f64_pi())` is `1.2246467991473532e-16`, the right value for that
+  argument, which is not exactly `pi`.
+- **Cost on the interpreter:** about 190 steps for a sine up to `pi / 4`, 260 up to
+  a million and 900 to 1,450 above; 470 for `f64_atan2`, 640 for `f64_asin`; 60 to
+  390 for the hyperbolic functions.
+- The source also brings `f64_circle_part`, `f64_two_over_pi_digit`,
+  `f64_angle_of_legs`, `f64_other_leg`, `f64_eighth_angle` and their `_low` parts,
+  which are not meant to be called by name.
+
+### Statistics of a vector
+
+| Function | Method | Result |
+| --- | --- | --- |
+| `vec_mean_f64(v)` | `v.mean()` | The arithmetic mean |
+| `vec_median_f64(v)` | `v.median()` | The middle element in order, or halfway between the two middle ones; the same as `vec_quantile_f64(v, 0.5)` |
+| `vec_quantile_f64(v, share)` | `v.quantile(share)` | The value below which `share` of the elements lie; `0.0` is the smallest element and `1.0` the largest |
+| `vec_variance_f64(v)` | `v.variance()` | The variance of a sample: the squared distances from the mean, divided by `n - 1` |
+| `vec_stddev_f64(v)` | `v.stddev()` | Its square root |
+| `vec_min_f64(v)`, `vec_max_f64(v)`, `vec_min_i64(v)`, `vec_max_i64(v)` | `v.min()`, `v.max()` | The smallest and the largest element |
+
+All of them borrow the vector and leave its order alone. For the variance of a
+whole population, multiply by `(n - 1) / n`.
+
+- **Refused by contract** (`semaprax.contract.v1` code 1): an empty vector, fewer
+  than two elements for the variance and the standard deviation, and a `share`
+  below 0, above 1 or NaN.
+- **NaN:** one NaN among the elements makes every result NaN.
+- **Order of the sum:** from the first element to the last, with compensated
+  summation: what each `+` loses is added up beside the sum and joined at the end.
+  A plain sum loses more the longer the vector is. For 8,000 numbers from 0 to 100
+  its mean was up to 39 units in the last place off, and this one is the nearest
+  `f64`. The sum of ten times `0.1` is `1.0` here. `vec_sum_f64` stays a plain sum,
+  so `v.sum() / n` may differ from `v.mean()` in the last bits.
+- **Interpolation:** the place is `share * (n - 1)` in the sorted elements, counted
+  from 0 and rounded once. A whole place is that element. Otherwise, with `w` the
+  fraction of the place, the result is `low * (1.0 - w) + high * w` of the two
+  neighbours, never outside them. This is the default rule of NumPy and R (type 7);
+  the last bits may differ from theirs.
+- **Infinity:** a sum or a sum of squares beyond `f64` gives infinity, also when
+  the exact mean would fit. The median and the quantiles do not overflow. An
+  infinite element makes the variance NaN, and so do two infinities of different
+  sign the mean and a place between them.
+
+| Result | Error bound in units in the last place | Largest found |
+| --- | --- | --- |
+| mean | about 0.5; if the elements nearly cancel, up to `n² / 2^106` of their average size more | 0.5 |
+| median | 0.5 (normal range) | 0.5 |
+| quantile | 3 of the larger neighbour, for the place as rounded | 1.4 |
+| variance | 6 | 3.0 |
+| standard deviation | 4 | 1.8 |
+
+The bounds hold where no square is subnormal, so for distances above about
+`1e-145`. The largest errors are against exact rational arithmetic on 28,000
+random vectors of 2 to 300 elements in seven families, wide, narrow and
+cancelling ones among them. Equal elements give exactly that element as mean and
+a variance of zero.
+
+**Cost on the interpreter:** about 37 steps for each element for the mean, 29 for
+the median, a quantile, the minimum and the maximum, and 79 for the variance.
+
+### Same bits
+
+Native code gives the bits of the other engines when the compiler builds it: it
+calls `clang -std=c11` and writes one operation in each C statement, which keeps a
+product and a sum from being joined into one step. Compiling the emitted C
+yourself with other flags or another compiler, such as `-ffast-math` or
+`-ffp-contract=fast`, may change the last bits.
 
 ## Shared rules
 

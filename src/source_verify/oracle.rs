@@ -296,6 +296,9 @@ pub(super) fn check_expr(
                 allow_moves,
                 diagnostics,
             );
+            if !matches!(op, BinaryOp::And | BinaryOp::Or) {
+                super::loans::hold_compared_view(program, left, left_ty.as_ref(), variables, types);
+            }
             let right_ty = if matches!(op, BinaryOp::And | BinaryOp::Or) {
                 let names = variables.keys().cloned().collect::<Vec<_>>();
                 let mut right_variables = variables.clone();
@@ -325,6 +328,7 @@ pub(super) fn check_expr(
                     diagnostics,
                 )
             };
+            super::loans::release_compared_view(left, left_ty.as_ref(), variables);
             if let Some(value) = &left_ty {
                 reject_native_unit_value(program, left, value, diagnostics);
             }
@@ -519,14 +523,17 @@ pub(super) fn check_expr(
                         })
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "field `{}.{}` expects {}, received {}",
-                                type_name, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "field `{}.{}` expects {}, received {}",
+                                    type_name, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -547,6 +554,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -659,14 +667,17 @@ pub(super) fn check_expr(
                     )
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "payload `{}::{}.{}` expects {}, received {}",
-                                type_name, case_name, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "payload `{}::{}.{}` expects {}, received {}",
+                                    type_name, case_name, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -687,6 +698,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -979,14 +991,17 @@ pub(super) fn check_expr(
                         .record_field_type(&base_value.ty, declared)
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "field `{}.{}` expects {}, received {}",
-                                base_value.ty, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "field `{}.{}` expects {}, received {}",
+                                    base_value.ty, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -1007,6 +1022,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -1134,6 +1150,8 @@ pub(super) fn check_expr(
                         }
                         if let Some(actual) = actual {
                             if let Some(diagnostic) = super::expression_statement::check(program, statement, &actual) { diagnostics.push(diagnostic); }
+                            super::diagnostics::reject_borrowed_aggregate_alias(program, types, name, *name_span, &actual, diagnostics);
+                            super::diagnostics::reject_unnamed_borrowed_owner(program, types, name, *name_span, *mutable, value, &actual, diagnostics);
                             if actual.ty == Type::Str && *mutable { diagnostics.push(error(program, "SPX-T264", format!("byte-slice alias `{name}` must be immutable and cannot be reassigned"), *name_span)); }
                             let contract_local = !allow_moves && actual.mode == ParamMode::Own
                                 && super::contract_owners::fresh(value, &actual.ty, &scope);
@@ -1428,14 +1446,17 @@ pub(super) fn check_expr(
                             diagnostics,
                         );
                     } else if then_value.ty != else_value.ty {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T211",
-                            format!(
-                                "`if` branches return different types: {} and {}",
-                                then_value.ty, else_value.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T211",
+                                format!(
+                                    "`if` branches return different types: {} and {}",
+                                    then_value.ty, else_value.ty
+                                ),
+                                expr.span,
                             ),
-                            expr.span,
+                            hints::text_values::branch_help(&then_value.ty, &else_value.ty),
                         ));
                     }
                     if types.needs_drop(&then_value.ty) && then_value.mode != else_value.mode

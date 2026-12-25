@@ -139,12 +139,13 @@ fn main() -> i64
     let canonical =
         |source: &str| semaprax::format::canonical(&semaprax::check(source, "habit.spx").unwrap());
     assert_eq!(canonical(&terminated), canonical(&unterminated));
-    // Value boundaries keep their refusals: an initializer and an operator
-    // suffix are generic discarded initializers, and a final `;` has no item.
+    let direct = terminated.replace("if i==1", "let _=if i==1");
+    assert!(semaprax::check(&direct, "habit.spx").is_ok());
+    // An operator still puts the exit behind a value boundary.
     for closed in [
         terminated.replace(
             "if i==1 {continue;} else {0};",
-            "let _=if i==1 {continue;} else {0};",
+            "let _=1+if i==1 {continue;} else {0};",
         ),
         terminated.replace("else {0};0", "else {0} + 0;0"),
     ] {
@@ -538,7 +539,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
+        ("    let a = [1.5, 2];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",
@@ -565,7 +566,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "every match arm ends with `,`",
         ),
         (
-            "    print(\"hi\");\n    0",
+            "    puts(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
         ),

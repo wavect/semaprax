@@ -12,6 +12,9 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+mod growing_push;
+mod last;
+
 use super::{lazy_run, string_plus::Text, Parser};
 
 mod values;
@@ -46,6 +49,12 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        self.open_method(receiver, method, args, span);
+        if let ("unwrap_or", [fallback]) = (method, args) {
+            if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
+                return Some(value);
+            }
+        }
         if named(receiver) && args.is_empty() && matches!(method, "len" | "is_empty") {
             if let Some(element) = self.list_element(receiver) {
                 let length = call(LEN_NAME, vec![element], vec![receiver.clone()], span);
@@ -64,6 +73,14 @@ impl Parser {
                     return Some(length);
                 }
             }
+        }
+        if named(receiver) && args.is_empty() && method == "last" {
+            if let Some(last) = self.last_method(receiver, span) {
+                return Some(last);
+            }
+        }
+        if let Some(read) = self.map_method(receiver, method, args, span) {
+            return Some(read);
         }
         if args.is_empty() && self.is_char(receiver) {
             if let Some(name) = super::text_spellings::char_classes::function(method) {
@@ -102,9 +119,13 @@ impl Parser {
             ("to_string", []) => one("string_from_str", receiver.clone()),
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
-            ("split" | "ends_with" | "trim_chars" | "trim_start" | "trim_end", [other]) => {
+            (
+                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end",
+                [other],
+            ) => {
                 let name = match method {
                     "split" => super::text_spellings::split::SPLIT,
+                    "count" => super::text_spellings::words::COUNT,
                     "ends_with" => super::text_spellings::joined::ENDS_WITH,
                     "trim_chars" => "string_trim_chars",
                     "trim_start" => "string_trim_start",
@@ -122,6 +143,11 @@ impl Parser {
             }
             ("lines", []) => {
                 let name = super::text_spellings::split::LINES;
+                self.strings.text_methods.read(name, span);
+                one(name, receiver.clone())
+            }
+            ("split_whitespace" | "words", []) => {
+                let name = super::text_spellings::words::WORDS;
                 self.strings.text_methods.read(name, span);
                 one(name, receiver.clone())
             }

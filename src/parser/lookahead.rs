@@ -1,4 +1,5 @@
-//! Bounded explicit-generic lookahead shared by expression parsing.
+//! Bounded lookahead: explicit generics of an expression, and the start of an
+//! assignment statement.
 use super::*;
 /// A balanced angle list inside the token alphabet used by generic
 /// lookahead. The parser still validates every argument. In particular,
@@ -37,6 +38,16 @@ pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
                 *close = GenericClose::Other;
                 available -= 1;
             }
+            // A type list cannot run from one contract clause into the
+            // next: `requires a < b ensures c > (0)` compares twice.
+            TokenKind::Ident(ref word)
+                if matches!(word.as_str(), "requires" | "ensures" | "decreases")
+                    && index
+                        .checked_sub(1)
+                        .is_some_and(|at| matches!(tokens[at].kind, TokenKind::Ident(_))) =>
+            {
+                available = 0;
+            }
             TokenKind::Ident(_) | TokenKind::Dot | TokenKind::Comma => {}
             _ => available = 0,
         }
@@ -65,5 +76,37 @@ impl Parser {
 
     pub(super) fn looks_like_generic_function_call(&self) -> bool {
         self.generic_closes.get(self.cursor) == Some(&GenericClose::Call)
+    }
+}
+
+impl Parser {
+    pub(super) fn at_assign_statement(&self) -> bool {
+        if !matches!(&self.current().kind, TokenKind::Ident(_)) {
+            return false;
+        }
+        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
+            || self.compound_operator(self.cursor + 1).is_some()
+            || self.at_index_assignment()
+        {
+            return true;
+        }
+        // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
+        // enter the assignment statement so they can be rejected there.
+        let mut index = self.cursor + 1;
+        while matches!(
+            self.tokens.get(index).map(|token| &token.kind),
+            Some(TokenKind::Dot)
+        ) && matches!(
+            self.tokens.get(index + 1).map(|token| &token.kind),
+            Some(TokenKind::Ident(_))
+        ) {
+            match self.tokens.get(index + 2).map(|token| &token.kind) {
+                Some(TokenKind::Eq) => return true,
+                Some(TokenKind::Dot) => index += 2,
+                Some(TokenKind::LBracket) => return self.assigned_index(index + 2).is_some(),
+                _ => return self.compound_operator(index + 2).is_some(),
+            }
+        }
+        false
     }
 }

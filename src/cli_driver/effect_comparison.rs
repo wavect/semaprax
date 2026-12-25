@@ -2,7 +2,7 @@
 //! first version in both, on its declared inputs, comparing their effect calls.
 use super::*;
 use semaprax::declared_inputs::effects::{compare, Exception, Verdict};
-use semaprax::declared_inputs::{self, DeclaredTest};
+use semaprax::declared_inputs::{self, CommandSteps, DeclaredTest};
 use semaprax::diagnostic::terminal_field;
 use semaprax::hir::ResolvedProgram;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ struct Options {
     before: PathBuf,
     after: PathBuf,
     exceptions: Vec<Exception>,
-    max_steps: usize,
+    steps: CommandSteps,
     json: bool,
 }
 
@@ -95,20 +95,24 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         before,
         after,
         exceptions,
-        max_steps: steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS),
+        steps: CommandSteps::named(steps),
         json,
     })
 }
 
-fn manifest_or_source(path: PathBuf) -> PathBuf {
-    if path.is_dir() {
+pub(super) fn manifest_or_source(path: PathBuf) -> PathBuf {
+    if path.as_os_str() == "." {
+        // The CLI shorthand names the current Project. Preserve every other
+        // spelling for the manifest authority's alias checks.
+        PathBuf::from("semaprax.toml")
+    } else if path.is_dir() {
         path.join("semaprax.toml")
     } else {
         path
     }
 }
 
-fn is_manifest(path: &Path) -> bool {
+pub(super) fn is_manifest(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension == "toml")
 }
@@ -223,7 +227,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                 &label,
                 (&before, case),
                 (&after, other),
-                options.max_steps,
+                options.steps,
                 &options.exceptions,
                 &mut used,
             )

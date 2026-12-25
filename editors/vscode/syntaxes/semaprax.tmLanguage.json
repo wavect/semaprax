@@ -86,7 +86,7 @@
         },
         {
           "name": "keyword.control.semaprax",
-          "match": "\\b(if|else|elif|elseif|match|while|loop|for|in|at|unsafe|with|yield)\\b"
+          "match": "\\b(if|else|elif|elseif|match|while|loop|for|in|of|at|unsafe|with|yield)\\b"
         },
         {
           "name": "storage.modifier.semaprax",
@@ -94,7 +94,7 @@
         },
         {
           "name": "keyword.other.contract.semaprax",
-          "match": "\\b(requires|ensures|uses|effects|permits|failure|infallible|status|consumes|always|yields|follows|states|initial|endpoint|terminal|cleanup|on|via|choice|capability|selected)\\b"
+          "match": "\\b(requires|ensures|decreases|uses|effects|permits|failure|infallible|status|consumes|always|yields|follows|states|initial|endpoint|terminal|cleanup|on|via|choice|capability|selected)\\b"
         },
         {
           "name": "keyword.other.import.semaprax",

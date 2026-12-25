@@ -17,22 +17,31 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `t.is_empty()`, `t.contains(x)`, `t.starts_with(x)` | `str_is_empty(t)`, `str_contains(t, x)`, `str_starts_with(t, x)` |
 | `t.to_string()` | `string_from_str(t)` |
 | `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
+| `s.words()`, `s.split_whitespace()`, `s.count(x)` on a `string` or `str` | `string_words(s)`, `string_count(s, x)`, [likewise](TEXT-TOOLKIT-V1.md#words-and-occurrences) |
 | `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
 | `s.trim_chars(x)`, `s.trim_start(x)`, `s.trim_end(x)`, `s.chars()` | `string_trim_chars(s, x)` and so on, likewise |
 | `for c in s.chars()` | `for c in s` |
 | `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
+| `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
-| `v.push(x);` | `v = vec_push<T>(v, x);` |
+| `v.last()` for Copy elements and texts | `vec_get<T>(v, vec_len<T>(v) - 1usize)`, for a text the view `vec_str_at(v, …)` |
+| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element ([rule](VEC-POP-V1.md)) |
+| `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
+| `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
-| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)` or `x.pow(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()`, `y.atan2(x)`, `x.sinh()`, `x.cosh()`, `x.tanh()` | `f64_sin(x)` and so on, see [Angles](NUMERIC-FUNCTIONS-V1.md#angles) |
+| `x.hypot(y)`, `x.cbrt()`, `x.round_to(k)`, `x.to_degrees()`, `x.to_radians()` | `f64_hypot(x, y)`, `f64_degrees(x)` and so on, see [Constants, roots and rounding](NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) |
+| `n.gcd(k)`, `n.lcm(k)` | `i64_gcd(n, k)`, `i64_lcm(n, k)` |
 
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
 `i64` and `x` an `f64` whose type the source shows. The functions of numbers are
@@ -89,9 +98,72 @@ admits the vector methods.
 
 `v.push(x);` is a statement and needs `let mut v`. It has the rules of
 `vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
-first, and a full vector fails with `semaprax.vec.v1` code 1 instead of growing.
-It may run on one path only, as in `if hot { v.push(x); }`, inside or outside a
-[loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
+first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
+outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
+
+## Push grows
+
+A list literal has room for its elements only, and `vec_with_capacity<T>(n)`
+for `n`. The function `vec_push` fails with `semaprax.vec.v1` code 1 when the
+room is used up. The statement `v.push(x);` reserves room first when the vector
+is full, so this prints the same on the interpreter, native C11 and the web
+package:
+
+```text
+let mut squares: Vec<i64> = [];
+for i in 0..100 {
+    squares.push(i * i);
+}
+```
+
+The statement means, with three names that the file does not use:
+
+```text
+let done = {
+    let full = if vec_len<T>(v) == vec_capacity<T>(v) {
+        let n = vec_len<T>(v);
+        v = vec_reserve_exact<T>(v, if n < 8388608usize { n + 1usize } else { 16777216usize - n });
+        0
+    } else {
+        0
+    };
+    v = vec_push<T>(v, x);
+    0
+};
+```
+
+A full vector of `n` elements gets room for `2n + 1`, so any number of pushes
+copies each element fewer than two times on average. The two numbers are for a
+vector of scalars, which [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
+16777216: from half of it on the reserve asks for the limit itself, and the push
+after the last element fails with `semaprax.vec.v1` code 1. A `string` has
+1048576, and a record what its fields leave. `fmt` prints the statement in this
+explicit form.
+
+| Element of `v` | Reserve |
+| --- | --- |
+| a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
+| a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
+| `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
+
+`v` grows only where the nearest `let` of the name is a `let mut`; any other
+push is the plain assignment and is refused once (`SPX-U101`). A push in a
+function that took the vector with `own` grows the same way:
+`let mut out = v; out.push(x); out`. A vector field of a record cannot be
+changed in place: build the vector in a `let mut` name and construct the record
+from it.
+
+### A push that is certain to fail
+
+`check` refuses with `SPX-T281` a function in which a name is bound once, by
+`let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
+Nothing gives that vector room, so the first push that runs fails. This is the
+function form on any element, and `v.push(x);` on an element without a reserve.
+The help names `v.push(x);` for a Copy scalar or `string` element and
+otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
+which is right for a record of this file and of another one. A name that is also
+reserved, cleared, replaced or bound a second time is not refused.
 
 ## Names that stay refused
 
@@ -106,7 +178,9 @@ function.
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
+| `v.pop()` inside a larger expression | the rest of the expression may read `v` | `let x = v.pop();` first |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 
 The owning gate is `language::method_calls`.

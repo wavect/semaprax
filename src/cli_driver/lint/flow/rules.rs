@@ -2,9 +2,9 @@
 //!
 //! The walk and the summaries know no operation by name. To follow another kind
 //! of text, add a [`SourceKind`]; to watch another destination, add a
-//! [`SinkKind`]; to report a new pair, add a [`Rule`] and call
-//! [`collect`](super::collect) with it. A rule whose text a condition can make
-//! harmless lists those conditions in its [`Sanitizers`].
+//! [`SinkKind`]; to report a new pair, add a [`Rule`] to the list in
+//! [`collect_all`](super::collect_all). A rule lists the conditions that make
+//! its text harmless in its [`Sanitizers`].
 use super::Op;
 
 /// How checked code calls an operation.

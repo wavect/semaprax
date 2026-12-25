@@ -2,27 +2,31 @@
 //!
 //! A clone, a literal, `bytes_copy` and a single write cannot fail in the
 //! language, so the plan names no failure exit for them. A host or a budget can
-//! still refuse them. The order used then is derived here, once for all
-//! backends, and only from the plan:
+//! still refuse them. The order used then is not derived from the plan's shape.
+//! It is the state that the plan builder has at that operation, in the finalizer
+//! order of an exit there (`build/refusal_states.rs`). The builder runs again for
+//! it and must rebuild exactly the plan of the function.
 //!
-//! 1. Every finalizer vector of the plan keeps its exact relative order.
-//! 2. Owners that no vector relates follow the rule by which the plan builds
-//!    its vectors: the latest acquisition along the control flow goes first,
-//!    and owners inside a variant go after all others.
+//! One exit serves all refusals of a function if one order holds every vector of
+//! the plan and every noted state. Joins and assignments that give an owner away
+//! and take it back reorder owners, so a function can have no such order. Each
+//! refusal then releases the state noted for it.
 //!
-//! Slot and flag numbers are inventory. They only order the leaves of one
-//! acquisition, where they are the declaration order that the plan uses too.
-//! If two vectors contradict each other, no common order exists; rule 2 then
-//! decides between the owners concerned.
+//! Two owners that no vector and no state relates are never live together at a
+//! refusal. Their place in the shared order follows acquisition, latest first.
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::build::lexical_control::build_noting_refusals;
+use super::build::refusal_states::RefusalStates;
 use super::{
     BlockId, CleanupPlace, CleanupPlan, CleanupTerminator, CleanupTransition, EdgeId,
     ExitContinuation, ExitTarget, FinalizeAction, StatusLane, StorageId,
 };
 use crate::cleanup::{FieldLivenessShape, LivenessFlagId};
-use crate::hir::{DeclarationId, ExpressionId};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{DeclarationId, ExpressionId, ResolvedFunction, ResolvedProgram};
 
 struct Leaf {
     action: FinalizeAction,
@@ -31,6 +35,73 @@ struct Leaf {
 
 /// Smallest first. The last member is the index of the leaf.
 type Priority = (bool, Reverse<usize>, Reverse<LivenessFlagId>, usize);
+
+/// The release orders of a function for refusals without a planned exit.
+pub(crate) struct RefusalOrders {
+    shared: Option<Vec<FinalizeAction>>,
+    actions: BTreeMap<LivenessFlagId, FinalizeAction>,
+    notes: BTreeMap<ExpressionId, Vec<(BlockId, Vec<LivenessFlagId>)>>,
+}
+
+impl RefusalOrders {
+    pub(crate) fn of(
+        program: &ResolvedProgram,
+        function: &ResolvedFunction,
+    ) -> Result<Self, Diagnostic> {
+        let states = RefusalStates::default();
+        let rebuilt = build_noting_refusals(program, function, &states)?;
+        let plan = &function.cleanup_plan;
+        if rebuilt != *plan {
+            return Err(Diagnostic::io(
+                "SPX-H006",
+                format!(
+                    "cleanup plan: the owners at a refusal in `{}` belong to another plan",
+                    function.id
+                ),
+            ));
+        }
+        let notes = states.into_notes();
+        let orders = notes.values().flatten().map(|(_, order)| order);
+        Ok(Self {
+            shared: plan.release_order(orders),
+            actions: (plan.owned_leaves().into_iter())
+                .map(|leaf| (leaf.action.guard_flag, leaf.action))
+                .collect(),
+            notes,
+        })
+    }
+
+    /// Every owned leaf once, for the exit that all such refusals share. The
+    /// liveness flags skip those that are not live.
+    pub(crate) fn shared(&self) -> Option<&[FinalizeAction]> {
+        self.shared.as_deref()
+    }
+
+    /// Whether the shared order was made with the owners at `site`.
+    pub(crate) fn shares(&self, site: &ExpressionId) -> bool {
+        self.shared.is_some() && self.notes.contains_key(site)
+    }
+
+    /// The owners at the operation `site`. `None` if the builder noted nothing
+    /// there, or two different states in the selected context.
+    pub(crate) fn at(
+        &self,
+        plan: &CleanupPlan,
+        site: &ExpressionId,
+        resume: Option<BlockId>,
+    ) -> Option<Vec<FinalizeAction>> {
+        let mut orders = (self.notes.get(site)?.iter())
+            .filter(|(block, _)| plan.lexical_block_in_context(resume, *block))
+            .map(|(_, order)| order);
+        let order = orders.next()?;
+        if orders.any(|other| other != order) {
+            return None;
+        }
+        (order.iter())
+            .map(|flag| self.actions.get(flag).cloned())
+            .collect()
+    }
+}
 
 impl CleanupPlan {
     /// The plan's own exit for a failure of the operation at `site`.
@@ -46,9 +117,18 @@ impl CleanupPlan {
         })
     }
 
-    /// Every owned leaf once, in the order in which such a refusal releases the
-    /// live ones. The liveness flags skip the others.
-    pub(crate) fn unplanned_release_order(&self) -> Vec<FinalizeAction> {
+    /// Every owned leaf once, so that the order holds each vector of the plan and
+    /// each of `states`. `None` if they contradict each other.
+    fn release_order<'a>(
+        &self,
+        states: impl Iterator<Item = &'a Vec<LivenessFlagId>>,
+    ) -> Option<Vec<FinalizeAction>> {
+        let boundaries = (self.lexical_control.iter())
+            .flat_map(|control| &control.execution_boundaries)
+            .map(|boundary| &boundary.finalize_in_order);
+        let exits = self.exits.iter().map(|exit| &exit.finalize_in_order);
+        let planned = (exits.chain(boundaries))
+            .map(|vector| (vector.iter().map(|action| action.guard_flag)).collect::<Vec<_>>());
         let leaves = self.owned_leaves();
         let acquired = self.first_acquisitions(&leaves);
         let index = (leaves.iter().enumerate())
@@ -56,13 +136,9 @@ impl CleanupPlan {
             .collect::<BTreeMap<_, _>>();
         let mut followers = vec![BTreeSet::new(); leaves.len()];
         let mut blockers = vec![0usize; leaves.len()];
-        let boundaries = (self.lexical_control.iter())
-            .flat_map(|control| &control.execution_boundaries)
-            .map(|boundary| &boundary.finalize_in_order);
-        for vector in (self.exits.iter().map(|exit| &exit.finalize_in_order)).chain(boundaries) {
+        for vector in planned.map(Cow::Owned).chain(states.map(Cow::Borrowed)) {
             for pair in vector.windows(2) {
-                let first = index.get(&pair[0].guard_flag);
-                let (Some(first), Some(then)) = (first, index.get(&pair[1].guard_flag)) else {
+                let (Some(first), Some(then)) = (index.get(&pair[0]), index.get(&pair[1])) else {
                     continue;
                 };
                 if followers[*first].insert(*then) {
@@ -75,24 +151,21 @@ impl CleanupPlan {
             let flag = leaf.action.guard_flag;
             (leaf.in_variant, Reverse(acquired[at]), Reverse(flag), at)
         };
-        let mut waiting = (0..leaves.len()).map(priority).collect::<BTreeSet<_>>();
-        let mut ready = (waiting.iter().copied())
-            .filter(|(.., at)| blockers[*at] == 0)
+        let mut ready = (0..leaves.len())
+            .filter(|at| blockers[*at] == 0)
+            .map(priority)
             .collect::<BTreeSet<_>>();
         let mut order = Vec::with_capacity(leaves.len());
-        while let Some(next) = ready.pop_first().or_else(|| waiting.first().copied()) {
-            waiting.remove(&next);
-            let at = next.3;
+        while let Some((.., at)) = ready.pop_first() {
             order.push(leaves[at].action.clone());
             for then in &followers[at] {
                 blockers[*then] -= 1;
-                let then = priority(*then);
-                if blockers[then.3] == 0 && waiting.contains(&then) {
-                    ready.insert(then);
+                if blockers[*then] == 0 {
+                    ready.insert(priority(*then));
                 }
             }
         }
-        order
+        (order.len() == leaves.len()).then_some(order)
     }
 
     fn owned_leaves(&self) -> Vec<Leaf> {

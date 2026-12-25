@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-INVENTORY = "39f918c8607a0ce3378c17dda09262c5af3ff1e9379a70229148d5d61b3fbfc0"
+INVENTORY = "a17b407c6f16db6d47b464da835f02ec031d60e328a90e4fa0ecdf798c005b40"
 GOLDEN = Path("src/proof_export/testdata/shifted.lean.golden")
 FILES = {"shifted.spx", "shifted.lean.golden", "Refinement.lean", "observe.mjs",
          "shifted.wasm.hex", "replay.py"}

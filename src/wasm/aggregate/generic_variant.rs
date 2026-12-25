@@ -37,9 +37,62 @@ impl Emitter<'_> {
 }
 
 impl Emitter<'_> {
+    /// Hand a directly owned match result to its consumer. Only the plan's
+    /// transfers out of the result slot belong here, because the arms have
+    /// already applied the ones into their bindings.
+    pub(super) fn apply_owned_match_result_handoff(
+        &mut self,
+        expression: &ResolvedExpr,
+        value: &Value,
+    ) -> Result<(), Diagnostic> {
+        self.apply_post_transitions_from(
+            &expression.id,
+            value,
+            &crate::cleanup_plan::StorageId::Temporary(expression.id.clone()),
+        )
+    }
+
+    /// Replay the scope exit of an `own` or `borrow` arm that binds no owner.
+    /// The owned temporaries of its value identify the region.
+    pub(super) fn emit_unbound_match_arm_cleanup(
+        &mut self,
+        value: &ResolvedExpr,
+    ) -> Result<(), Diagnostic> {
+        let anchors = self.region_temporaries(value);
+        if anchors.is_empty() {
+            return Ok(());
+        }
+        let mut regions = self
+            .cleanup_plan
+            .regions
+            .iter()
+            .filter(|region| self.lexical_region_in_context(region.id))
+            .filter(|region| region.slots.iter().any(|slot| anchors.contains(slot)));
+        let region = regions
+            .next()
+            .ok_or_else(|| error("match arm temporaries have no CleanupPlan region"))?;
+        if regions.next().is_some() {
+            return Err(error(
+                "match arm temporaries map to ambiguous cleanup regions",
+            ));
+        }
+        let exit = self
+            .lexical_scope_end(region)
+            .ok_or_else(|| error("match arm region has no normal exit"))?;
+        if !matches!(
+            exit.continuation,
+            crate::cleanup_plan::ExitContinuation::Continue(_)
+        ) || exit.leaves_regions.as_slice() != [region.id]
+        {
+            return Err(error("match arm cleanup exit is not canonical"));
+        }
+        self.emit_cleanup_actions(&exit.finalize_in_order)
+    }
+
     pub(super) fn emit_owned_variant_match_cleanup(
         &mut self,
         fields: &[crate::hir::ResolvedMatchPatternField],
+        value: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
         let storage = fields
             .iter()
@@ -60,7 +113,7 @@ impl Emitter<'_> {
             .map(|field| crate::cleanup_plan::StorageId::Value(field.binding.id.clone()))
             .collect::<std::collections::BTreeSet<_>>();
         if storage.is_empty() {
-            return Ok(());
+            return self.emit_unbound_match_arm_cleanup(value);
         }
         let mut regions = self
             .cleanup_plan

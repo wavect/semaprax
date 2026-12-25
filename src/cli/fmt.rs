@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::ProjectManifest;
+use semaprax::ProjectRecords;
 
 use super::manifest_hint::MISSING_MANIFEST_HELP;
 use super::project::{is_project_manifest, resolve_positional};
@@ -149,6 +150,47 @@ pub(crate) fn editor_edit<'a>(source: &str, canonical: &'a str) -> (usize, usize
     preview::trim(source, canonical)
 }
 
+/// The sources of the Project whose `semaprax.toml`, the nearest above `path`,
+/// lists it as a source. A manifest that cannot be read as one counts and names
+/// none: the explicit text is admitted everywhere, the short text only outside
+/// a Project (`SPX-G170`).
+fn project_of(path: &Path) -> Option<Vec<PathBuf>> {
+    let absolute = std::path::absolute(path).ok()?;
+    let manifest = |root: &Path| root.join(super::project::DEFAULT_MANIFEST);
+    let root = absolute
+        .ancestors()
+        .skip(1)
+        .find(|root| manifest(root).is_file())?;
+    let project = std::fs::read_to_string(manifest(root))
+        .ok()
+        .and_then(|text| ProjectManifest::parse(&text).ok());
+    let Some(project) = project else {
+        return Some(Vec::new());
+    };
+    let sources: Vec<PathBuf> = project.sources().iter().map(|one| root.join(one)).collect();
+    sources.contains(&absolute).then_some(sources)
+}
+
+/// The records that these sources declare. A source that cannot be read has
+/// none here; the run that formats it reports it.
+fn records(sources: &[PathBuf]) -> ProjectRecords {
+    let texts: Vec<String> = sources
+        .iter()
+        .filter(|path| reject_symlink_components(path).is_ok())
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .collect();
+    ProjectRecords::of(texts.iter().map(String::as_str))
+}
+
+/// The text every format route prints for the file at `path`: what its
+/// Project admits, or the short text of a file that belongs to none.
+pub(crate) fn formatted_at(source: &str, path: &Path) -> Result<String, Diagnostic> {
+    match project_of(path) {
+        Some(sources) => semaprax::formatted_among(source, path, &records(&sources)),
+        None => semaprax::formatted(source, path),
+    }
+}
+
 /// Format or check every selected file. Diagnostics are reported through
 /// `report`, which returns the exit status for a failed run.
 pub(crate) fn run(
@@ -168,6 +210,7 @@ pub(crate) fn run(
             return format_manifest(&manifest_path, check, output, &report);
         }
     };
+    let among = manifest.as_ref().map(|_| records(&paths));
     let mut formatted = Vec::with_capacity(paths.len());
     for path in paths {
         reject_symlink_components(&path).map_err(|diagnostic| report(&[diagnostic]))?;
@@ -196,8 +239,12 @@ pub(crate) fn run(
         {
             return Err(report(&[missing]));
         }
-        let mut canonical =
-            semaprax::formatted(&source, &path).map_err(|error| report(&[error]))?;
+        // A Project admits the explicit text only.
+        let mut canonical = match &among {
+            Some(records) => semaprax::formatted_among(&source, &path, records),
+            None => formatted_at(&source, &path),
+        }
+        .map_err(|error| report(&[error]))?;
         if compact {
             semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
             canonical = super::editor_buffer::compact_source::canonical(&canonical)?;

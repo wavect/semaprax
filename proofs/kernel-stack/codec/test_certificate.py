@@ -65,15 +65,25 @@ class Certificate(unittest.TestCase):
         self.rewrite(source=SOURCE.replace("193", "192"))
         self.refused(b"lean failed")
 
-    def test_exports_outside_the_profile(self):
-        self.build(
-            SOURCE.replace("i64\n{\n    let", "i64\n    requires a > 0\n{\n    let")
+    def test_contract_and_identities(self):
+        source = SOURCE.replace(
+            "i64\n{\n    let", "i64\n    requires a > 0\n{\n    let"
         )
+        self.assertNotEqual(source, SOURCE)
+        source = source.replace('@id("app.distance")\n', "")
+        self.build(source.replace("app.main", "app.start"))
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        [row] = json.loads(result.stdout)["exports"]
+        self.assertEqual(row, dict(name="semaprax_main", status="certified"))
+
+    def test_exports_outside_the_profile(self):
+        self.build(SOURCE.replace("{ -delta }", "{ distance(b, a) }"))
         result = self.check()
         self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr)
         [row] = json.loads(result.stdout)["exports"]
         self.assertEqual(row["status"], "uncertified")
-        self.assertIn("has a contract", row["reason"])
+        self.assertIn("is recursive", row["reason"])
         # A receipt cannot claim its way into the profile.
         self.rewrite(exports=[dict(name="semaprax_main", status="claimed")])
         self.assertEqual(self.check().returncode, c.UNCERTIFIED)

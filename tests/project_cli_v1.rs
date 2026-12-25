@@ -10,6 +10,8 @@ mod boundary_answers;
 mod declared_collections;
 #[path = "project_cli_v1/declared_inputs.rs"]
 mod declared_inputs;
+#[path = "project_cli_v1/edit_scope.rs"]
+mod edit_scope;
 #[path = "project_cli_v1/effect_comparison.rs"]
 mod effect_comparison;
 #[path = "project_cli_v1/native_test.rs"]

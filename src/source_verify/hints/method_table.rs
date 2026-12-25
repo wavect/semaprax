@@ -5,6 +5,158 @@
 //! function", and before a nearest-name guess such as `string_len` for
 //! `text_lines`.
 
+mod forms;
+mod literal_push {
+    //! A push that is certain to fail: `vec_push` onto a vector that a list
+    //! literal built and that nothing gave room (#3020).
+    //!
+    //! A list literal has room for its elements only, and `vec_push` fails with
+    //! `semaprax.vec.v1` code 1 when the capacity is used up. The statement
+    //! `v.push(x);` reserves room first where the element has a reserve that
+    //! every place admits (`parser::method_calls::growing_push`): a Copy scalar,
+    //! a `string`, or a record of scalars and texts. Every other push onto a
+    //! literal-built vector is the plain function, and the first one that runs
+    //! fails. Such a program is refused here with the form to write, so that it
+    //! does not verify and then fail.
+    //!
+    //! The rule is syntactic and certain: within one function, the only `let` of
+    //! the name is a `let mut` with a list literal, and every assignment to the
+    //! name is `name = vec_push<T>(name, x);`. A name that is also reserved,
+    //! cleared, replaced or bound in another way is left to the run.
+
+    use std::collections::BTreeMap;
+
+    use crate::ast::program_source::ProgramSource;
+    use crate::ast::{Expr, ExprKind, Span, Statement, Type};
+    use crate::diagnostic::Diagnostic;
+    use crate::vec_ops::PUSH_NAME;
+
+    /// What one function does with a name.
+    #[derive(Default)]
+    struct Uses {
+        /// The element type of the literal of its `let mut`.
+        literal: Option<Type>,
+        /// Bound or assigned in a way that may give it room.
+        other: bool,
+        /// The first push onto it.
+        push: Option<Span>,
+    }
+
+    fn scalar(ty: &Type) -> bool {
+        matches!(
+            ty,
+            Type::I64
+                | Type::I32
+                | Type::U8
+                | Type::Usize
+                | Type::F64
+                | Type::F32
+                | Type::Bool
+                | Type::Char
+        )
+    }
+
+    /// Whether `v.push(x);` certainly makes room on a vector of `element`. The
+    /// parser also grows a vector of a record that the same file declares
+    /// (`Parser::reserve_of`), which it reads from the tokens of that file. The
+    /// types of a project hold the records of other files too, where it does not
+    /// grow, so a record is told the declaration, which is right for both.
+    fn grows(element: &Type) -> bool {
+        *element == Type::String || scalar(element)
+    }
+
+    fn record(uses: &mut BTreeMap<String, Uses>, statement: &Statement) {
+        match statement {
+            Statement::Let {
+                name,
+                mutable,
+                value,
+                ..
+            } => {
+                let entry = uses.entry(name.clone()).or_default();
+                match &value.kind {
+                    ExprKind::VecConstructor { element, .. }
+                        if *mutable && entry.literal.is_none() =>
+                    {
+                        entry.literal = Some(element.clone());
+                    }
+                    _ => entry.other = true,
+                }
+            }
+            Statement::Assign {
+                name,
+                field,
+                value,
+                span,
+                ..
+            } => {
+                let entry = uses.entry(name.clone()).or_default();
+                let pushes = field.is_none()
+                    && matches!(&value.kind, ExprKind::Call { name: callee, args, .. }
+                    if callee == PUSH_NAME
+                        && matches!(args.first().map(|first| &first.kind),
+                            Some(ExprKind::Var(pushed)) if pushed == name));
+                if pushes {
+                    entry.push.get_or_insert(*span);
+                } else {
+                    entry.other = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn refusals(program: &dyn ProgramSource, body: &Expr, found: &mut Vec<Diagnostic>) {
+        let mut uses = BTreeMap::new();
+        body.visit_all_nodes(&mut |node| {
+            if let ExprKind::Block { statements, .. } = &node.kind {
+                for statement in statements {
+                    record(&mut uses, statement);
+                }
+            }
+        });
+        for (name, entry) in uses {
+            let (Some(element), false, Some(push)) = (entry.literal, entry.other, entry.push)
+            else {
+                continue;
+            };
+            let help = if grows(&element) {
+                format!(
+                    "write `{name}.push(…);`, which makes room as it goes; the function \
+                 `vec_push` needs the room first, as `let mut {name}: Vec<{element}> = \
+                 vec_with_capacity<{element}>(64usize);` gives it"
+                )
+            } else {
+                format!(
+                    "declare the room first and push every element: `let mut {name}: \
+                 Vec<{element}> = vec_with_capacity<{element}>(64usize);` then \
+                 `{name}.push(…);`, with a capacity up to 8192 that covers the most \
+                 elements the vector will hold"
+                )
+            };
+            found.push(
+                crate::source_verify::diagnostics::error(
+                    program,
+                    "SPX-T281",
+                    format!(
+                        "`{name}` is built from a list literal, which has room for its elements \
+                     only: this `vec_push` fails when it runs"
+                    ),
+                    push,
+                )
+                .with_help(help),
+            );
+        }
+    }
+
+    /// Add the refusal of this module for every function of `program`.
+    pub(super) fn refuse(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
+        for function in program.functions().iter() {
+            refusals(program, &function.body, diagnostics);
+        }
+    }
+}
+
 /// What the method is called on.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Receiver {
@@ -20,12 +172,9 @@ pub(super) enum Receiver {
 /// the other spellings.
 const SPLIT: &str = "write `string_split(text, sep)`, a `Vec<string>` of every field with the \
                      empty ones; `text.split(sep)` is the same call on a named text";
-/// Not `string_split(text, " ")` alone: two neighbouring spaces hold an empty
-/// field, and a tab or a line end is no separator.
-const WORDS: &str = "there is no split at runs of whitespace: write `let fields = \
-                     string_split(text, \" \");` and skip the empty fields that two \
-                     neighbouring spaces leave, as in `for field in fields { if \
-                     string_len(field) > 0 { … } }`; a tab or a line end does not separate";
+const WORDS: &str = "write `string_words(text)`, a `Vec<string>` of the parts between runs of \
+                     whitespace, none of them empty; `text.words()` and \
+                     `text.split_whitespace()` are the same call on a named text";
 const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
                      `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
 const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
@@ -35,7 +184,8 @@ const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None
 const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
                          text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
                          `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
-const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
+const MAP_KEYS: &str = "write `for (k, v) in m { … }`, `for k in m.keys() { … }` or `for v in \
+                        m.values() { … }` over a named map, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
 /// Receiver, the spellings, and the form to write. `{T}` is the element type
@@ -78,7 +228,18 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
         &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
         "write `char_is_lower(c)`, true for `'a'` to `'z'`; `c.is_lower()` is the same call on a name declared `char`",
     ),
-    (Receiver::Text, &["split_whitespace", "words"], WORDS),
+    (
+        Receiver::Text,
+        &["split_whitespace", "splitWhitespace", "words"],
+        WORDS,
+    ),
+    (
+        Receiver::Text,
+        &["count", "count_of", "occurrences"],
+        "write `string_count(text, part)`, how often `part` stands in `text` without overlap; \
+         `text.count(part)` is the same call on a named text. The number of characters is \
+         `string_len_chars(text)`",
+    ),
     (
         Receiver::Text,
         &["repeat", "repeated", "times"],
@@ -200,13 +361,21 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     ),
     (
         Receiver::Vector,
+        &["pop", "pop_back", "remove", "delete", "shift", "pop_front"],
+        "no operation takes one element out: for a stack keep the length in `let mut top = \
+         0usize;`, take `top -= 1usize;` then `v[top]`, and put `if top < v.len() { v[top] = x; } \
+         else { v.push(x); }` then `top += 1usize;`; for a queue move a `usize` index forward",
+    ),
+    (
+        Receiver::Vector,
         &["insert", "unshift", "push_front"],
         "a vector grows only at its end: `v = vec_push<{T}>(v, x);` on a `let mut` name",
     ),
     (
         Receiver::Vector,
-        &["keys", "values", "iter", "enumerate"],
-        "write `for x in v { … }`, or `for i in 0usize..vec_len<{T}>(v) { … }` with `v[i]`",
+        &["keys", "values", "iter", "enumerate", "rev", "into_iter"],
+        "write `for x in v { … }`, `for (i, x) in v.enumerate() { … }` or `for x in v.rev() { … \
+         }` over a named vector, or `for i in 0usize..vec_len<{T}>(v) { … }` with `v[i]`",
     ),
     (
         Receiver::Map,
@@ -216,12 +385,24 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     (
         Receiver::Map,
         &["contains", "contains_key", "has", "includes", "has_key"],
-        "write `map_has(m, key)`",
+        "write `map_has(m, key)`; `m.contains_key(key)` is the same call on a named map",
     ),
     (
         Receiver::Map,
         &["get", "at", "lookup"],
-        "write `m[key]`, which fails when the key is missing, or `map_get_or(m, key, fallback)`",
+        "write `m[key]`, which fails when the key is missing, `map_get_or(m, key, fallback)`, or \
+         `m.get(key)`, an `Option`, on a named map",
+    ),
+    (
+        Receiver::Map,
+        &["remove", "delete", "pop", "erase"],
+        "write the statement `m.remove(key);` on a `let mut` name, which is `m = map_remove(m, \
+         key);`; read `m[key]` before it to keep the value",
+    ),
+    (
+        Receiver::Map,
+        &["clear"],
+        "there is no clear: declare a second map, `let mut fresh: Map<K, V> = map_new(8usize);`",
     ),
     (
         Receiver::Map,
@@ -247,8 +428,8 @@ pub(super) fn method(receiver: Receiver, method: &str, element: &str) -> Option<
 /// The help of a method call on a map.
 pub(super) fn map_help(name: &str) -> String {
     match method(Receiver::Map, name, "") {
-        Some(form) => format!("maps have no methods; {form}"),
-        None => "maps have no methods; call a compiler-owned `map_*` function with the map as \
+        Some(form) => format!("a map has no such method here; {form}"),
+        None => "a map has no such method; call a compiler-owned `map_*` function with the map as \
                  its argument, such as `map_len(m)`, `map_has(m, key)` or `map_get_or(m, key, \
                  fallback)`"
             .to_owned(),
@@ -264,6 +445,10 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
         .unwrap_or(name);
+    // `count(x)` alone is more likely a function that the file lacks.
+    if name == "count" {
+        return None;
+    }
     TABLE
         .iter()
         .find(|(family, names, _)| {
@@ -291,7 +476,10 @@ pub(in crate::source_verify) fn settle(
     program: &dyn crate::ast::program_source::ProgramSource,
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
 ) {
+    literal_push::refuse(program, diagnostics);
     drop_cascades(program, diagnostics);
+    drop_transcript_cascade(program, diagnostics);
+    forms::settle(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.
     if diagnostics.iter().any(|row| row.code == "SPX-O001") {
@@ -519,9 +707,12 @@ fn ownership_help(message: &str) -> Option<String> {
                 .to_owned(),
         );
     }
-    let name = message
-        .strip_prefix("ownership of `")?
-        .strip_suffix("` changes inside a while loop, which is not yet admitted")?;
+    let changed = message.strip_prefix("ownership of `")?;
+    let name = changed
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")
+        .or_else(|| {
+            changed.strip_suffix("` changes inside a for loop, which is not yet admitted")
+        })?;
     Some(format!(
         "the loop would give `{name}` away in its first pass: for a text declare the parameter \
          `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \
@@ -562,6 +753,34 @@ const COPY_SCALARS: &[&str] = &["i64", "i32", "u8", "usize", "bool", "char", "f6
 /// spelling that reads it, a `for` over it and the item of that loop are
 /// refused for that alone. Each of these rows disappears with the first one;
 /// the refused value keeps its row, so the program stays refused.
+/// `SPX-T269` beside an `SPX-E102` of the same function is not reported: the
+/// transcript of a function is not measured before its effects are declared,
+/// and the missing effect is the one edit to make.
+fn drop_transcript_cascade(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    if !diagnostics.iter().any(|row| row.code == "SPX-E102") {
+        return;
+    }
+    // A refusal belongs to the first function that ends behind its start.
+    let ends: Vec<usize> = (program.functions().iter())
+        .map(|function| function.span.end)
+        .collect();
+    let owner = |row: &crate::diagnostic::Diagnostic| {
+        // A refusal of the whole file has no place.
+        let span = row.span.filter(|span| span.end > 0)?;
+        ends.iter().copied().filter(|end| *end >= span.start).min()
+    };
+    let refused: Vec<usize> = (diagnostics.iter())
+        .filter(|row| row.code == "SPX-E102")
+        .filter_map(&owner)
+        .collect();
+    diagnostics.retain(|row| {
+        row.code != "SPX-T269" || owner(row).is_none_or(|function| !refused.contains(&function))
+    });
+}
+
 fn drop_cascades(
     program: &dyn crate::ast::program_source::ProgramSource,
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
@@ -622,7 +841,7 @@ fn drop_cascades(
             ExprKind::Call { name, args, .. } => {
                 let spelling =
                     name == "println" || super::text_methods::spelling_help(name).is_some();
-                if spelling && args.iter().any(|argument| reads(argument)) {
+                if spelling && args.iter().any(&reads) {
                     calls.push((node.span.start, node.span.end));
                 }
             }
@@ -636,7 +855,7 @@ fn drop_cascades(
                         ..
                     } = statement
                     {
-                        if reads(&**values) {
+                        if reads(values) {
                             loops.push((
                                 span.start,
                                 span.end,
@@ -716,6 +935,12 @@ fn row_help(
         };
         for statement in statements {
             if let Statement::For {
+                item: held,
+                values,
+                body,
+                ..
+            }
+            | Statement::ForBorrow {
                 item: held,
                 values,
                 body,

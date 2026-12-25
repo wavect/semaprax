@@ -210,14 +210,14 @@ fn value_index() -> i64
 @id("coll.capacity")
 fn capacity() -> i64
 {
-    let huge = map_new(65537usize);
+    let huge = map_new(1048577usize);
     0
 }
 
 @id("coll.max_capacity")
 fn max_capacity() -> i64
 {
-    let mut largest = map_new(65536usize);
+    let mut largest = map_new(1048576usize);
     largest = map_add(largest, "k", 2);
     map_get_or(largest, "k", 0)
 }

@@ -12,6 +12,8 @@ pub(super) struct FileState<'a> {
     provider: &'a mut dyn FileProvider,
     operations: u64,
     reserved: u64,
+    /// Whether a file that is read adds to the step budget (`CommandSteps`).
+    pub(super) grows_steps: bool,
 }
 impl<'a> FileState<'a> {
     pub(super) fn new(provider: &'a mut dyn FileProvider) -> Self {
@@ -19,6 +21,7 @@ impl<'a> FileState<'a> {
             provider,
             operations: 0,
             reserved: 0,
+            grows_steps: false,
         }
     }
     pub(super) fn settle(self) {
@@ -37,6 +40,12 @@ impl<'a> FileState<'a> {
             return Err(failure(FileFailure::CapacityExceeded));
         }
         Ok(())
+    }
+    /// Count a `file_status` call, which never fails. True while the read it
+    /// stands before is still within the operations of the run.
+    fn counts_status(&mut self) -> bool {
+        self.operations = self.operations.saturating_add(1);
+        self.operations < ops::MAX_OPERATIONS
     }
 }
 fn failure(error: FileFailure) -> Flow {
@@ -139,6 +148,10 @@ impl Evaluator<'_> {
                 }
                 self.next_byte_allocation = next;
                 self.allocated_byte_payload += bytes.len() as u64;
+                if state.grows_steps {
+                    self.budget =
+                        super::source_command::steps_after_input(self.budget, bytes.len());
+                }
                 Ok(Value::Bytes(OwnedBytesValue {
                     allocation: next,
                     bytes: Arc::<[u8]>::from(bytes).into(),
@@ -245,7 +258,42 @@ impl Evaluator<'_> {
         if bytes.len() as u64 > max {
             return Err(failure(FileFailure::CapacityExceeded));
         }
+        if state.grows_steps {
+            self.budget = super::source_command::steps_after_input(self.budget, bytes.len());
+        }
         Ok(bytes)
+    }
+
+    /// `file_status`: what `file_read_text` of `path` would meet, as a value.
+    /// Zero for a regular file that opens for reading within the bound of one
+    /// file, otherwise the `semaprax.filesystem.v1` code. It is one file
+    /// operation, noted as the read it stands for, and answers 4 when the read
+    /// after it would be one operation too many. The provider's `stat` does not
+    /// open the file, so it cannot tell that a read is refused; the read can.
+    pub(super) fn file_status(&mut self, path: &[u8]) -> i64 {
+        let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
+        effect_trace::note(crate::string_ops::FILE_READ_TEXT_NAME, || {
+            vec![EffectOperand::Bytes(path.to_vec())]
+        });
+        let Some(state) = self
+            .command_input
+            .as_mut()
+            .and_then(|input| input.filesystem.as_mut())
+        else {
+            return i64::from(FileFailure::AuthorityDenied.status_code());
+        };
+        if !state.counts_status() {
+            return i64::from(FileFailure::CapacityExceeded.status_code());
+        }
+        let found = crate::filesystem_provider::validate_path(path)
+            .and_then(|()| state.provider.read(path, max as usize));
+        match found {
+            Ok(bytes) if bytes.len() as u64 > max => {
+                i64::from(FileFailure::CapacityExceeded.status_code())
+            }
+            Ok(_) => 0,
+            Err(error) => i64::from(error.status_code()),
+        }
     }
 }
 

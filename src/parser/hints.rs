@@ -20,7 +20,10 @@ use super::Parser;
 const RETURN_MESSAGE: &str =
     "`return` is not admitted in this context; a block's value is its final expression";
 const RETURN_HELP: &str =
-    "delete `return` and the trailing `;` so the value is the block's last expression";
+    "delete `return` and the trailing `;` so the value is the block's last expression; to leave \
+     the function from inside a value that is assigned or passed, bind the value with `let` \
+     first, where an arm may leave: `let parsed = match text_number { Some(n) => n, None => { \
+     return 2; }, };` then `limit = parsed;`";
 const LOOP_MESSAGE: &str = "only `while` loops are admitted";
 const LOOP_HELP: &str =
     "write `while <condition> { <statements>; <tail> }`; the condition controls repetition and \
@@ -76,8 +79,8 @@ const USE_HELP: &str = "`use` imports one declaration of a project module: `use 
 pub(super) const ARRAY_LITERAL_HELP: &str = "a byte array is `[1u8, 2u8]`; any other list is a `Vec` of a declared \
                                              element type: `let items: Vec<f64> = [1.5, 2.5];` or `vec_of<f64>(1.5, 2.5)`";
 const IF_LET_HELP: &str =
-    "there is no `while let`; use `loop { if let Some(v) = o { … } else { break; } }` \
-                           or `match` the value";
+    "a `while let` takes no `if` or `match` as its value; bind the value first, or use `loop { if \
+                           let Some(v) = o { … } else { break; } }`";
 const RANGE_PATTERN_HELP: &str = "a range pattern is `0..=9` or `0..9` with integer literals; for \
                                   other bounds guard the arm: `n if n >= low && n <= high => …,`";
 const RANGE_ALTERNATIVE_HELP: &str =

@@ -314,6 +314,173 @@ fn owned_record_rename_retains_own_signature_and_ordinary_cleanup_admission() {
     assert_eq!(fixture.bytes(), disk);
 }
 
+const CLASSES: &str = r#"
+@id("rename.base")
+class Base {
+    @id("rename.base.v")
+    v: i64,
+
+    @id("rename.base.get")
+    fn get(self: Base) -> i64
+{
+        self.v
+    }
+}
+
+@id("rename.derived")
+class Derived : Base {
+    @id("rename.derived.w")
+    w: i64,
+
+    @id("rename.derived.get")
+    fn get(self: Derived) -> i64
+{
+        super.get() + self.w
+    }
+
+    @id("rename.derived.other")
+    fn other(self: Derived, Base: i64) -> i64
+{
+        self.w + Base
+    }
+}
+
+@id("rename.class-use")
+fn class_use(n: i64) -> i64
+{
+    let base = Base { v: n };
+    let derived = Derived { v: n, w: 2 };
+    let up: Base = derived;
+    let other = Derived { v: n, w: 3 };
+    base.get() + up.get() + other.get()
+}
+"#;
+
+/// The parent of a class, the types of methods and a conversion to the parent
+/// follow the class. An equal parameter name and an import alias stay.
+#[test]
+fn class_rename_updates_subclasses_methods_and_conversions() {
+    let fixture = Fixture::new();
+    fixture.append(CLASSES);
+    let app = std::fs::read_to_string(fixture.0.path().join("src/app.spx")).unwrap();
+    let app = app.replacen(
+        "use function",
+        "use type @id(\"rename.base\") from rename.core as Root;\nuse function",
+        1,
+    );
+    fixture.write(
+        "app",
+        &format!(
+            "{app}\n@id(\"rename.leaf\") class Leaf : Root {{ @id(\"rename.leaf.n\") n:i64, }}\n"
+        ),
+    );
+    let disk = fixture.bytes();
+    let base = fixture.candidate();
+    let catalog: Value =
+        serde_json::from_str(&base.change_catalog("rename.base").unwrap()).unwrap();
+    assert!(catalog["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|operation| operation["kind"] == "rename_declaration"
+            && operation["constraints"][0] == "source_class_owner"));
+
+    let candidate = apply(&base, rename("rename.base", "Origin")).unwrap();
+    let before = source(&base, "core");
+    let expected = before
+        .replace("class Base ", "class Origin ")
+        .replace("self: Base)", "self: Origin)")
+        .replace("Derived : Base ", "Derived : Origin ")
+        .replace("base = Base {", "base = Origin {")
+        .replace("up: Base =", "up: Origin =");
+    assert_eq!(expected.matches("Base").count(), 2);
+    assert_eq!(source(&candidate, "core"), expected);
+    preserved(&base, &candidate);
+    replay(&candidate);
+
+    let candidate = apply(&base, rename("rename.derived", "Child")).unwrap();
+    assert!(source(&candidate, "core").contains("class Child : Base {"));
+    assert!(!source(&candidate, "core").contains("Derived"));
+    replay(&candidate);
+
+    // A field follows its uses in the class, a subclass and a construction.
+    let candidate = apply(&base, rename("rename.base.v", "value")).unwrap();
+    let expected = before
+        .replace("    v: i64,", "    value: i64,")
+        .replace("self.v\n", "self.value\n")
+        .replace("v: n", "value: n");
+    assert_eq!(source(&candidate, "core"), expected);
+    replay(&candidate);
+    let candidate = apply(&base, rename("rename.derived.other", "sum")).unwrap();
+    let expected = before.replace("fn other(self", "fn sum(self");
+    assert_eq!(source(&candidate, "core"), expected);
+    replay(&candidate);
+
+    // A name in use, and one of two methods that an override joins.
+    for request in [
+        rename("rename.base", "Derived"),
+        rename("rename.base", "Pair"),
+        rename("rename.base.v", "w"),
+        rename("rename.base.get", "read"),
+        rename("rename.derived.get", "read"),
+        rename("rename.derived.other", "get"),
+    ] {
+        assert!(apply(&base, request).is_err());
+    }
+    assert_eq!(fixture.bytes(), disk);
+}
+
+/// The calls of a method follow it: on the class, on a subclass and by `super`.
+#[test]
+fn method_rename_updates_calls_through_subclasses() {
+    let fixture = Fixture::new();
+    fixture.append(METHODS);
+    let base = fixture.candidate();
+    let before = source(&base, "core");
+    let candidate = apply(&base, rename("rename.meter.read", "level")).unwrap();
+    let expected = before
+        .replace("fn read(self", "fn level(self")
+        .replace(".read()", ".level()");
+    assert_eq!(expected.matches("read").count(), 3);
+    assert_eq!(source(&candidate, "core"), expected);
+    preserved(&base, &candidate);
+    replay(&candidate);
+    // A subclass has a method of the new name.
+    assert!(apply(&base, rename("rename.meter.read", "twice")).is_err());
+}
+
+const METHODS: &str = r#"
+@id("rename.meter")
+class Meter {
+    @id("rename.meter.v")
+    v: i64,
+
+    @id("rename.meter.read")
+    fn read(self: Meter) -> i64
+{
+        self.v
+    }
+}
+
+@id("rename.gauge")
+class Gauge : Meter {
+    @id("rename.gauge.twice")
+    fn twice(self: Gauge) -> i64
+{
+        self.read() * 2
+    }
+}
+
+@id("rename.meter-use")
+fn meter_use(read: i64) -> i64
+{
+    let meter = Meter { v: read };
+    let gauge = Gauge { v: 1 };
+    let other = Gauge { v: 2 };
+    meter.read() + gauge.read() + other.twice()
+}
+"#;
+
 #[test]
 fn collisions_nonowners_and_implicit_identity_reject_without_changing_sources() {
     let fixture = Fixture::new();

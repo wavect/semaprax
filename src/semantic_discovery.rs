@@ -245,7 +245,7 @@ pub fn generate_discovery_manifest(
     if overflowed {
         return Err(vec![budget_error("discovery_manifest_bytes")]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(envelope)
 }
 
@@ -530,7 +530,6 @@ pub fn compute_context_delta(
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
     let program = parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
-    let revision = graph::revision(&program);
 
     let current_document = graph::agent_context_v2_json(&program, request.symbol, request.options)?
         .ok_or_else(|| vec![target_not_found(request.symbol)])?;
@@ -542,7 +541,7 @@ pub fn compute_context_delta(
         request.options.max_bytes(),
     )?;
 
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(outcome)
 }
 

@@ -6,7 +6,7 @@ use crate::lexer::TokenKind;
 use crate::vec_ops::{PUSH_NAME, SORT_NAME, SORT_OWNED_NAME};
 
 use super::super::casts::is_scalar;
-use super::super::text_spellings::lists;
+use super::super::text_spellings::{lists, statistics};
 use super::super::Parser;
 use super::{call, named};
 
@@ -25,8 +25,30 @@ impl Parser {
             ("min", 1) => ["i64_min", "f64_min"],
             ("max", 1) => ["i64_max", "f64_max"],
             ("clamp", 2) => ["i64_clamp", "f64_clamp"],
-            ("pow", 1) => ["i64_pow", ""],
+            ("pow", 1) => ["i64_pow", "f64_pow"],
             ("powi", 1) => ["", "f64_powi"],
+            ("powf", 1) => ["", "f64_pow"],
+            ("exp", 0) => ["", "f64_exp"],
+            ("ln", 0) => ["", "f64_ln"],
+            ("sin", 0) => ["", "f64_sin"],
+            ("cos", 0) => ["", "f64_cos"],
+            ("tan", 0) => ["", "f64_tan"],
+            ("asin", 0) => ["", "f64_asin"],
+            ("acos", 0) => ["", "f64_acos"],
+            ("atan", 0) => ["", "f64_atan"],
+            ("sinh", 0) => ["", "f64_sinh"],
+            ("cosh", 0) => ["", "f64_cosh"],
+            ("tanh", 0) => ["", "f64_tanh"],
+            ("log10", 0) => ["", "f64_log10"],
+            ("log2", 0) => ["", "f64_log2"],
+            ("to_degrees", 0) => ["", "f64_degrees"],
+            ("to_radians", 0) => ["", "f64_radians"],
+            ("hypot", 1) => ["", "f64_hypot"],
+            ("cbrt", 0) => ["", "f64_cbrt"],
+            ("round_to", 1) => ["", "f64_round_to"],
+            ("gcd", 1) => ["i64_gcd", ""],
+            ("lcm", 1) => ["i64_lcm", ""],
+            ("atan2", 1) => ["", "f64_atan2"],
             ("sqrt", 0) => ["", "f64_sqrt"],
             ("floor", 0) => ["", "f64_floor"],
             ("ceil", 0) => ["", "f64_ceil"],
@@ -38,7 +60,9 @@ impl Parser {
             Type::F64 => name[1],
             _ => return None,
         };
-        if name.is_empty() {
+        // An `f64` to an `i64` power is `powi`, which the refusal names.
+        let whole = method == "pow" && name == "f64_pow";
+        if name.is_empty() || whole && self.scalar_type(&args[0]) == Some(Type::I64) {
             return None;
         }
         // A compiler-owned name is no provided function, and brings none in.
@@ -48,7 +72,8 @@ impl Parser {
         Some(call(name, Vec::new(), values, span))
     }
 
-    /// `contains`, `index_of`, `sum` and `reverse` of a named vector whose
+    /// `contains`, `index_of`, `sum`, `reverse` and the methods of
+    /// `statistics`, such as `mean`, of a named vector whose
     /// element type the source spells. `v.reverse();` stays refused: only a
     /// compiler-owned function gives a vector back to its name.
     pub(super) fn list_method(
@@ -61,7 +86,9 @@ impl Parser {
         if !named(receiver)
             || !matches!(
                 (method, args.len()),
-                ("contains" | "index_of", 1) | ("sum" | "reverse", 0)
+                ("contains" | "index_of" | "quantile", 1)
+                    | ("sum" | "reverse" | "mean" | "median", 0)
+                    | ("variance" | "stddev" | "min" | "max", 0)
             )
         {
             return None;
@@ -71,6 +98,7 @@ impl Parser {
         let name = match method {
             "contains" | "index_of" => lists::index_of(&element)?,
             "sum" => lists::sum(&element)?,
+            _ if method != "reverse" => statistics::named(method, args.len(), &element)?,
             _ if self.is_whole_statement() => return None,
             _ if element == Type::String => lists::REVERSE_STRING,
             _ if is_scalar(&element) => {
@@ -123,7 +151,9 @@ impl Parser {
             && matches!(self.before(6), Some(TokenKind::Ident(word)) if word == "in")
     }
 
-    /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`
+    /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`,
+    /// after a reserve when the vector is full (`growing_push`),
+    /// `name.pop();` as `name = vec_pop<T>(name);`,
     /// and `name.sort();` as `name = vec_sort<T>(name);`, for texts
     /// `vec_sort_owned<string>`. Any other value, and any other receiver, is
     /// returned unchanged.
@@ -145,7 +175,10 @@ impl Parser {
         let (ExprKind::Var(name), []) = (&receiver.kind, type_arguments.as_slice()) else {
             return Err(value);
         };
-        if !matches!((method.as_str(), args.len()), ("push", 1) | ("sort", 0)) {
+        if !matches!(
+            (method.as_str(), args.len()),
+            ("push", 1) | ("sort" | "pop", 0)
+        ) {
             return Err(value);
         }
         let Some(element) = self.list_element(receiver) else {
@@ -153,18 +186,28 @@ impl Parser {
         };
         let function = match method.as_str() {
             "push" => PUSH_NAME,
+            "pop" if element == Type::Bytes => return Err(value),
+            "pop" => crate::vec_ops::pop::NAME,
             _ if element == Type::String => SORT_OWNED_NAME,
             _ if is_scalar(&element) => SORT_NAME,
             _ => return Err(value),
         };
         let mut values = vec![(**receiver).clone()];
         values.extend_from_slice(args);
-        Ok(Statement::Assign {
+        let assign = Statement::Assign {
             name: name.clone(),
             name_span: receiver.span,
             field: None,
-            value: call(function, vec![element], values, value.span),
+            value: call(function, vec![element.clone()], values, value.span),
             span: value.span.merge(end),
+        };
+        // A push makes room first where the vector has a reserve (#3020).
+        let reserve = self
+            .reserve_of(&element)
+            .filter(|_| method == "push" && self.is_mutable_local(name));
+        Ok(match reserve {
+            Some(reserve) => self.growing_push(name, receiver, &element, reserve, assign),
+            None => assign,
         })
     }
 }

@@ -14,15 +14,37 @@ def lit : Val → Expr
 
 def fits (n : Int) := i64Min ≤ n ∧ n ≤ i64Max
 abbrev Env := List Val
-abbrev Result := Except Nat Val
-abbrev Results := Except Nat (List Val)
 
-def arith (op : ArithOp) (a b : Int) : Result :=
-  (CheckedArith.binary op a b).map Val.i
-def negate (a : Int) : Result := (CheckedArith.unary a).map Val.i
+/-- Why an evaluation stops early. Arithmetic keeps the code of the ABI. A
+    false contract clause is 1 for `requires` and 2 for `ensures`. -/
+inductive Fault where
+  | arithmetic (code : Nat)
+  | contract (clause : Nat)
+  deriving Repr, DecidableEq
+
+/-- A Kernel-0 function with its contract. The clauses of `requires` see the
+    parameters. In `ensures` index zero is the result, before the parameters. -/
+structure Fun where
+  params : List Ty
+  ret : Ty
+  body : Expr
+  requires : List Expr
+  ensures : List Expr
+  deriving Repr
+
+abbrev Prog := List Fun
+abbrev Result := Except Fault Val
+abbrev Results := Except Fault (List Val)
+
+def ofHost : Except Nat Int → Result
+  | .ok n => .ok (.i n)
+  | .error c => .error (.arithmetic c)
+
+def arith (op : ArithOp) (a b : Int) : Result := ofHost (CheckedArith.binary op a b)
+def negate (a : Int) : Result := ofHost (CheckedArith.unary a)
 
 mutual
-inductive Eval (P : Program) : Env → Expr → Result → Prop where
+inductive Eval (P : Prog) : Env → Expr → Result → Prop where
   | int {ρ : Env} (n : Int) (h : fits n) : Eval P ρ (.intLit n) (.ok (.i n))
   | bool {ρ : Env} (b : Bool) : Eval P ρ (.boolLit b) (.ok (.b b))
   | var {ρ : Env} {j v} (read : ρ[j]? = some v) : Eval P ρ (.var j) (.ok v)
@@ -69,11 +91,11 @@ inductive Eval (P : Program) : Env → Expr → Result → Prop where
   | bindErr {ρ : Env} {a c} (b : Expr) (l : Eval P ρ a (.error c)) :
       Eval P ρ (.letIn a b) (.error c)
   | invoke {ρ : Env} {f args fd vs r} (lookup : P[f]? = some fd) (arity : vs.length = fd.params.length)
-      (argv : Args P ρ args (.ok vs)) (body : Eval P vs fd.body r) :
+      (argv : Args P ρ args (.ok vs)) (enter : Enter P vs fd r) :
       Eval P ρ (.call f args) r
   | argErr {ρ : Env} {args c} (f : Nat) (argv : Args P ρ args (.error c)) :
       Eval P ρ (.call f args) (.error c)
-inductive Args (P : Program) : Env → List Expr → Results → Prop where
+inductive Args (P : Prog) : Env → List Expr → Results → Prop where
   | nil {ρ : Env} : Args P ρ [] (.ok [])
   | cons {ρ : Env} {a es v vs} (h : Eval P ρ a (.ok v)) (t : Args P ρ es (.ok vs)) :
       Args P ρ (a::es) (.ok (v::vs))
@@ -81,5 +103,26 @@ inductive Args (P : Program) : Env → List Expr → Results → Prop where
       Args P ρ (a::es) (.error c)
   | tailErr {ρ : Env} {a es v c} (h : Eval P ρ a (.ok v)) (t : Args P ρ es (.error c)) :
       Args P ρ (a::es) (.error c)
+/-- The clauses in source order, up to the first that does not hold. -/
+inductive Checks (P : Prog) : Nat → Env → List Expr → Except Fault Unit → Prop where
+  | done {k : Nat} {ρ : Env} : Checks P k ρ [] (.ok ())
+  | holds {k : Nat} {ρ : Env} {q qs r} (now : Eval P ρ q (.ok (.b true)))
+      (rest : Checks P k ρ qs r) : Checks P k ρ (q::qs) r
+  | broken {k : Nat} {ρ : Env} {q} (qs : List Expr) (now : Eval P ρ q (.ok (.b false))) :
+      Checks P k ρ (q::qs) (.error (.contract k))
+  | stop {k : Nat} {ρ : Env} {q c} (qs : List Expr) (now : Eval P ρ q (.error c)) :
+      Checks P k ρ (q::qs) (.error c)
+/-- A call after its arguments: `requires`, the body, then `ensures`. -/
+inductive Enter (P : Prog) : Env → Fun → Result → Prop where
+  | value {vs : Env} {fd v} (pre : Checks P 1 vs fd.requires (.ok ()))
+      (body : Eval P vs fd.body (.ok v)) (post : Checks P 2 (v::vs) fd.ensures (.ok ())) :
+      Enter P vs fd (.ok v)
+  | refused {vs : Env} {fd c} (pre : Checks P 1 vs fd.requires (.error c)) :
+      Enter P vs fd (.error c)
+  | failed {vs : Env} {fd c} (pre : Checks P 1 vs fd.requires (.ok ()))
+      (body : Eval P vs fd.body (.error c)) : Enter P vs fd (.error c)
+  | broke {vs : Env} {fd v c} (pre : Checks P 1 vs fd.requires (.ok ()))
+      (body : Eval P vs fd.body (.ok v)) (post : Checks P 2 (v::vs) fd.ensures (.error c)) :
+      Enter P vs fd (.error c)
 end
 end KernelStack

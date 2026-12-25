@@ -210,6 +210,316 @@ fn fmt_keeps_the_lines_a_program_prints() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` keeps the small forms and breaks a line of more than 100
+/// characters at its blocks (`small_forms`, `laid_out`), whatever the file
+/// wrote.
+#[test]
+fn fmt_keeps_the_small_forms() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+         if let Some(x) = found { total += x; }\n    let v: Vec<i64> = [1, 2];\n    \
+         total += v[0usize] * i64_from_usize(v.len());\n    \
+         let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+         if total > 100 { println(\"huge\"); }\n    println(name + \"!\");\n    total",
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "Option<i64>::Some { value: 4 }",
+        "let _if1 = match found { Option::Some { value: x } => { total = total + x; 0 }, _ => { 0 }, };",
+        "total = total + vec_get<i64>(v, 0usize) * i64_from_usize(vec_len<i64>(v));",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    let body = "{\n    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
+        if let Some(x) = found { total += x; }\n    \
+        let v: Vec<i64> = [1, 2];\n    total += v[0] * v.len();\n    \
+        let name = if total > 5 { \"big\" } else { \"small\" };\n    \
+        if total > 100 { println(\"huge\"); }\n    \
+        println(name + \"!\");\n    total\n}\n";
+    assert!(short.ends_with(body), "{short}");
+    // One text for the program: the same from the text with everything.
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // A `+` of numbers is no `string_concat`, and a sum behind the name is
+    // not `+=`: `fmt` leaves both.
+    // A value under a generated name goes back into the write it belongs to.
+    let map = printing(
+        "    let mut m: Map<string, i64> = map_new(8usize);\n    m[\"a\"] = 5;\n    \
+         m[\"a\"] = m[\"a\"] - 3;\n    m[\"a\"]",
+    );
+    let written = semaprax::formatted(&map, path).unwrap();
+    assert!(round_trips(&map).contains("let _if1 = m[\"a\"] - 3;"));
+    assert!(
+        written.contains("    m.insert(\"a\", 5);\n    m[\"a\"] = m[\"a\"] - 3;\n"),
+        "{written}"
+    );
+    assert!(!written.contains("_if"), "{written}");
+    // A long line takes a line for each statement and arm; what fits stays.
+    let long = printing(
+        "    let r: Result<i64, string> = Ok(3);\n    \
+         match own r { Ok(a) => { if a == 0 { println(\"zero\"); return 1; } \
+         println(string_format(\"{}\", 10 / a)); 0 }, \
+         Err(e) => { println(string_format(\"failed: {}\", e)); 2 }, }",
+    );
+    let laid = semaprax::formatted(&long, path).unwrap();
+    assert!(laid.lines().all(|line| line.len() <= 100), "{laid}");
+    assert!(
+        laid.contains("\n    match own r {\n        Ok(a) => {\n"),
+        "{laid}"
+    );
+    assert_eq!(semaprax::formatted(&laid, path).unwrap(), laid);
+    let plain = printing("    let mut n = 1;\n    n = n + 2 + 3;\n    n = 4 + n;\n    n");
+    let kept = semaprax::formatted(&plain, path).unwrap();
+    assert!(
+        kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"),
+        "{kept}"
+    );
+}
+
+/// `fmt` keeps a method, `a..=b`, a `match` arm without a value and an early
+/// `return`.
+#[test]
+fn fmt_keeps_methods_ranges_and_returns() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
+         let root = f64_sqrt(16.0);\n    let wide = 2.0;\n    let mut total = 0;\n    \
+         let last = i64_from_usize(parts.len());\n    for n in 1..=last { total += n; }\n    \
+         for n in 0..3 { total += n; }\n    let found: Option<i64> = Some(4);\n    \
+         match found { Some(n) => { total += n; }, None => { total -= 1; }, }\n    \
+         if text.starts_with(\"a\") && wide.sqrt() < root { println(parts.join(\"-\")); }\n    \
+         total",
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "string_split(string_as_str(text), str\",\")",
+        "for n in 1..last + 1 {",
+        "Option::Some { value: n } => { total = total + n; 0 },",
+        "string_starts_with(text, \"a\") && f64_sqrt(wide) < root",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    // A method stands behind a name alone, and `0..3` has no other spelling.
+    let body = "{\n    let text = \"a,b,c\";\n    let parts: Vec<string> = text.split(\",\");\n    \
+        let root = f64_sqrt(16.0);\n    let wide = 2.0;\n    let mut total = 0;\n    \
+        let last = i64_from_usize(parts.len());\n    for n in 1..=last {\n        total += n;\n    }\n    \
+        for n in 0..3 {\n        total += n;\n    }\n    let found: Option<i64> = Some(4);\n    \
+        match found { Some(n) => { total += n; }, None => { total -= 1; }, };\n    \
+        if text.starts_with(\"a\") && wide.sqrt() < root { println(parts.join(\"-\")); }\n    \
+        total\n}\n";
+    assert!(short.ends_with(body), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // The `if` that holds the rest of a function goes back to `return`; the
+    // `if` with two values stays.
+    let early = printing(
+        "    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
+         let mut total = 0;\n    for k in 0..n { total += k; }\n    \
+         if total > 9 { return 1; }\n    println(string_format(\"{}\", total));\n    \
+         if total == 3 { 0 } else { 5 }",
+    );
+    let nested = round_trips(&early);
+    assert!(nested.contains("if n == 0 { "), "{nested}");
+    assert!(
+        nested.contains("; 2 } else { let mut total = 0; for k in 0..n {"),
+        "{nested}"
+    );
+    let written = semaprax::formatted(&early, path).unwrap();
+    let body = "{\n    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
+        let mut total = 0;\n    for k in 0..n {\n        total += k;\n    }\n    \
+        if total > 9 { return 1; }\n    println(\"{total}\");\n    \
+        if total == 3 { 0 } else { 5 }\n}\n";
+    assert!(written.ends_with(body), "{written}");
+    assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
+    assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
+}
+
+/// `fmt` keeps a text that is read, `parts[0]`, `n as f64`, `v.sort()`, and
+/// the `let` of a `match` whose other arm returns.
+#[test]
+fn fmt_keeps_read_texts_and_bound_matches() {
+    let path = Path::new("printing.spx");
+    let body = "{\n    let text = \"3,4\\n5,x\";\n    let lines: Vec<string> = text.lines();\n    \
+        let mut total = 0;\n    let mut longest = 0;\n    for line in lines {\n        \
+        let parts: Vec<string> = line.split(\",\");\n        \
+        if string_len(line) > longest { longest = string_len(line); }\n        \
+        if line.contains(\"x\") { println(line); }\n        let mark = \",\";\n        \
+        if line.contains(mark) { total += 1; }\n        \
+        if let Some(n) = string_to_i64(parts[0]) { total += n; }\n    }\n    \
+        let mut names: Vec<string> = [\"b\", \"a\"];\n    names.sort();\n    \
+        println(names[0]);\n    \
+        println(string_format(\"{:.1}\", total as f64 / names.len() as f64));\n    \
+        total + longest\n}\n";
+    let source = printing(
+        body.strip_prefix("{\n")
+            .unwrap()
+            .strip_suffix("\n}\n")
+            .unwrap(),
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "if str_len_bytes(line) > longest { longest = str_len_bytes(line); }",
+        "if { let _if4 = \"x\"; str_contains(line, string_as_str(_if4)) } {",
+        "string_to_i64(string_from_str(vec_str_at(parts, 0usize)))",
+        "names = vec_sort_owned<string>(names);",
+        "f64_from_i64(total) / f64_from_i64(i64_from_usize(vec_len<string>(names)))",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(short.ends_with(body), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // The `match` that holds the rest of a function goes back to the `let`
+    // of the name its arm binds.
+    let bound = printing(
+        "    let n = match string_to_i64(\"21\") { Some(n) => n, \
+         None => { println(\"bad\"); return 2; }, };\n    \
+         let m = match string_to_i64(\"2\") { Some(v) => v, None => { return 3; }, };\n    \
+         println(string_format(\"{}\", n * m));\n    0",
+    );
+    let nested = round_trips(&bound);
+    assert!(
+        nested.contains(
+            "match string_to_i64(\"21\") { Option::Some { value: n } => { \
+             match string_to_i64(\"2\") { Option::Some { value: m } => { "
+        ),
+        "{nested}"
+    );
+    let written = semaprax::formatted(&bound, path).unwrap();
+    let body = "{\n    let n = match string_to_i64(\"21\") { Some(n) => n, \
+        None => { println(\"bad\"); return 2; }, };\n    \
+        let m = match string_to_i64(\"2\") { Some(m) => m, None => { return 3; }, };\n    \
+        println(string_format(\"{}\", n * m));\n    0\n}\n";
+    assert!(written.ends_with(body), "{written}");
+    assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
+    assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
+}
+
+/// `fmt` keeps the `match` that gives a variant, the `match` that assigns,
+/// an arm that is one write, and breaks a long list at its elements.
+#[test]
+fn fmt_keeps_matches_and_breaks_lists() {
+    let path = Path::new("printing.spx");
+    let parse_text = "fn parse(text: string) -> Result<i64, string>\n{\n    \
+        match string_to_i64(text) { Some(n) => Ok(n), None => Err(\"not a number: \" + text), }\n}\n";
+    let declarations = format!(
+        "@id(\"p.item\")\nrecord Item {{ @id(\"p.item.name\") name: string, \
+         @id(\"p.item.price\") price: i64 }}\n@id(\"p.parse\")\n{parse_text}"
+    );
+    let body = "{\n    let items: Vec<Item> = [\n        Item { name: \"pen\", price: 3 },\n        \
+        Item { name: \"book\", price: 12 },\n        Item { name: \"cup\", price: 7 },\n    ];\n    \
+        let mut total = 0;\n    let mut bad = 0;\n    for borrow item in items {\n        \
+        match string_to_i64(item.name) { Some(k) => total += k, None => bad += 1, }\n        \
+        total += item.price;\n    }\n    let mut limit = 10;\n    \
+        limit = match string_to_i64(\"7\") { Some(n) => n, None => { println(\"bad\"); return 2; }, };\n    \
+        let shown: string = match own parse(\"x\") { Ok(m) => string_from_i64(m), Err(e) => e, };\n    \
+        println(shown);\n    total + bad + limit\n}\n";
+    let source = main_with(
+        "process.stdout.write",
+        &declarations,
+        body.strip_prefix("{\n")
+            .unwrap()
+            .strip_suffix("\n}\n")
+            .unwrap(),
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "let _if1 = string_to_i64(text);\n    let _if2 = match _if1 { \
+         Option::Some { value: n } => 0, Option::None {} => 1, };\n    \
+         if _if2 == 0 { Result<i64, string>::Ok { value: match _if1 {",
+        "{ Option::Some { value: k } => { total = total + k; 0 }, \
+         Option::None {} => { bad = bad + 1; 0 }, };",
+        "match string_to_i64(\"7\") { Option::Some { value: n } => { limit = n; let shown: string",
+        "vec_of<Item>(Item { name: \"pen\", price: 3 }, ",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(short.contains(parse_text), "{short}");
+    assert!(short.ends_with(body), "{short}");
+    assert!(!short.contains("_if"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// `fmt` keeps the fields of `string_format` and `string_from_f64`.
+#[test]
+fn fmt_keeps_format_fields() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let pi = 3.14159;\n    let n = 42;\n    \
+         let line: string = string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n);\n    \
+         println(line);\n    \
+         println(string_format(\"{:<8}|{:.3}\", \"left\", pi) + string_from_f64(pi));\n    0",
+    );
+    let explicit = round_trips(&source);
+    assert!(
+        explicit.contains("f64_fixed_text(pi, 1000.0)"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    for kept in [
+        "string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n)",
+        "string_format(\"{:<8}|{:.3}\", \"left\", pi)",
+        "string_from_f64(pi)",
+    ] {
+        assert!(short.contains(kept), "{kept}\n{short}");
+    }
+    assert!(!short.contains("f64_fixed_text"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// A width with a precision, and a field without either, are kept as written.
+/// A value whose type the source does not spell needs the precision of six.
+#[test]
+fn fmt_keeps_a_width_with_a_precision() {
+    let path = Path::new("printing.spx");
+    for (written, kept, other) in [
+        (
+            "string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)",
+            "println(\"{pi:>8.2}|{pi:<8.0}|{pi:08.3}\")",
+            "",
+        ),
+        (
+            "string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)",
+            "println(\"{pi}|{pi:>12}|{pi:.2}\")",
+            "",
+        ),
+        (
+            "string_format(\"{:.6}|{:>12.6}\", item.price, item.price)",
+            "println(\"{item.price:.6}|{item.price:>12.6}\")",
+            "item",
+        ),
+    ] {
+        let bind = if other.is_empty() {
+            "    let pi = 3.14159;\n"
+        } else {
+            "    let item = Item { price: 2.0 };\n"
+        };
+        let source = printing(&format!("{bind}    println({written});\n    0")).replacen(
+            "@id(",
+            "@id(\"p.item\")\nrecord Item {\n    @id(\"p.item.price\")\n    price: f64,\n}\n\n@id(",
+            1,
+        );
+        let explicit = round_trips(&source);
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains(kept), "{kept}\n{short}");
+        assert!(!short.contains("f64_fixed_text"), "{short}");
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
 /// One write per path keeps the write that cannot fail.
 #[test]
 fn single_writes_are_unchanged() {
@@ -286,7 +596,12 @@ fn a_failed_run_publishes_no_line() {
     let full = format!("{}\n", "x".repeat(1023)).repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    // The budget of a single file is its own 16 MiB (#3036): one line more
+    // than fits. NOT RUN where it was written.
+    assert_eq!(semaprax::source_command::OUTPUT_BYTES, 16_384 * 1024);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    let (_, _, stderr) = run(&lines(16_385), false);
+    assert!(stderr.contains("at most 16777216 bytes"), "{stderr}");
 }
 
 pub(super) const HELPERS: &str = r#"@id("p.each")
@@ -360,16 +675,18 @@ fn a_loop_may_call_functions_that_print() {
     }
 }
 
-/// `show(text: string)` takes its own text and a loop item is a view: the help
-/// of the refusal names both ways to write it, and both work.
+/// `show(text: string)` takes its own text and a loop item is a view: the call
+/// copies it (#3032), as the written copy does. `borrow str` copies nothing. In
+/// a contract the refusal names both ways to write it.
 #[test]
-fn a_view_passed_as_a_string_names_both_repairs() {
+fn a_view_passed_as_a_string_is_copied() {
     let source = |parameter: &str, argument: &str| {
         let helper = format!("@id(\"p.show\")\nfn show(text: {parameter})\n    uses {{ process.stdout.write }}\n{{\n    println(text);\n}}\n\n");
         let body = format!("    let items: Vec<string> = vec_of<string>(\"a\", \"b\");\n    for x in items {{ show({argument}); }}\n    0");
         main_with("process.stdout.write", &helper, &body)
     };
-    let found = errors(&source("string", "x"));
+    prints(&source("string", "x"), 0, "a\nb\n0\n");
+    let found = errors("module test.p;\n@id(\"p.size\")\nfn size(text: string) -> i64\n{\n    string_len(text)\n}\n@id(\"p.f\")\nfn f(x: borrow str) -> i64\n    requires size(x) > 0\n{\n    1\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T205");
     let help = found[0].help.as_deref().unwrap();
@@ -406,7 +723,7 @@ fn functions_called_from_a_loop_share_the_budget() {
     let full = format!("<{line}>\n").repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
     fails(
         &main_with(
             "process.stdout.write",
@@ -431,20 +748,23 @@ fn one_text_over_the_budget_is_the_same_failure() {
     let exact = printing(&format!("{}{write}", text(64)));
     assert!(round_trips(&exact).contains("stdout_write("));
     prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
+    // A text holds at most the 16 MiB that one run may write, so one text is
+    // over the budget only after another byte (#3036).
     fails(
-        &printing(&format!("{}{write}", text(65))),
-        OVER_BUDGET,
-        OVER_BUDGET,
-    );
-    fails(
-        &printing(&format!("{}    println(text);\n    0", text(64))),
+        &printing(&format!(
+            "{}    print(\"y\");\n    print(text);\n    0",
+            text(16_384)
+        )),
         OVER_BUDGET,
         OVER_BUDGET,
     );
     let command = main_with(
         "process.args.read, process.stderr.write",
         "",
-        &format!("{}{}", text(65), write.replace("stdout", "stderr")),
+        &format!(
+            "{}    eprint(\"y\");\n    eprint(text);\n    0",
+            text(16_384)
+        ),
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&command, native);

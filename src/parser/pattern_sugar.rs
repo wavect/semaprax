@@ -11,6 +11,9 @@ use crate::lexer::TokenKind;
 use super::for_loop::binary;
 use super::Parser;
 
+pub(super) mod let_else;
+pub(super) mod while_let;
+
 const IF_LET_VALUE_HELP: &str =
     "end every `if let` branch with a value, or add the result after it";
 

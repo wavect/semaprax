@@ -27,7 +27,82 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     let labels = super::contract_labels(program, &resolved);
     let profile = super::NativeOutputProfile::SourceCommand;
     let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    let source = single_file_limits(source)?;
     super::native_clock::attach(&resolved, source)
+}
+
+/// Give one emitted single-file program the profile's own input and output
+/// limits (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`). The runtime and
+/// the adapter are those of the Project source command, which keeps the shared
+/// 65,536 bytes and its exact bytes: only this route rewrites the two capacity
+/// definitions and the three sentences that state a limit. The definitions and
+/// the failure table stand in the runtime, ahead of any text of the program,
+/// and the argument refusal in the adapter, after all of it, so a program that
+/// prints the same words keeps them. The buffers the definitions size are
+/// static: the staging state and the stdin snapshot of `main`. The two checks
+/// of a held owned `Bytes` value get the input bound as well, because the
+/// bytes of standard input are such a value; the bound of a value the program
+/// makes stays the shared one.
+fn single_file_limits(source: String) -> Result<String, Diagnostic> {
+    const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
+    const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
+    const SHARED_MEANING: &str =
+        "\"one run may write at most 65536 bytes to stdout and stderr together\"";
+    const SHARED_ARGUMENTS: &str =
+        "\"SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\\n\"";
+    let missing =
+        || super::backend_error("single-file command runtime has no shared limit to replace");
+    let input = format!(
+        "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C({})\n",
+        crate::source_command::INPUT_BYTES
+    );
+    let output = format!(
+        "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C({})\n",
+        crate::source_command::OUTPUT_BYTES
+    );
+    if !source.contains(SHARED_INPUT) || !source.contains(SHARED_OUTPUT) {
+        return Err(missing());
+    }
+    let mut source = source
+        .replacen(SHARED_INPUT, &input, 1)
+        .replacen(SHARED_OUTPUT, &output, 1)
+        .replacen(
+            SHARED_MEANING,
+            &format!("\"{}\"", crate::source_command::OUTPUT_MEANING),
+            1,
+        );
+    // The bytes of standard input are one owned `Bytes` value the host made, as
+    // long as the input limit allows. Holding and viewing that value get the
+    // input bound; making a value (`bytes_copy`, `bytes_zeroed`) keeps the
+    // bound of every engine, and a copy of a longer view is refused with
+    // `semaprax.byte-buffer.v1` 2 before the allocator is called.
+    let owned = super::native_byte_data::OWNED_BOUND_DEFINITION_C;
+    if source.contains(owned) {
+        source = source.replacen(
+            owned,
+            &format!(
+                "{owned}#define SPX_HOST_BYTES_MAX_BYTES UINT64_C({})\n",
+                crate::source_command::INPUT_BYTES
+            ),
+            1,
+        );
+        for check in super::native_byte_data::HELD_BOUND_CHECKS_C {
+            if !source.contains(check) {
+                return Err(missing());
+            }
+            source = source.replacen(
+                check,
+                &check.replace("SPX_OWNED_BYTES_MAX_BYTES", "SPX_HOST_BYTES_MAX_BYTES"),
+                1,
+            );
+        }
+    }
+    // A program that only prints has no argument loop and no such refusal.
+    if let Some(at) = source.rfind(SHARED_ARGUMENTS) {
+        let own = format!("\"{}\\n\"", crate::source_command::ARGUMENTS_REFUSAL);
+        source.replace_range(at..at + SHARED_ARGUMENTS.len(), &own);
+    }
+    Ok(source)
 }
 
 /// Emit the argument, two-channel output, and file-text runtime.
@@ -58,9 +133,7 @@ _Static_assert(
 
 "#,
     );
-    if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
-        output.push_str(FILE_TEXT_RUNTIME_C);
-    }
+    emit_file_runtime(output, program);
 }
 
 pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
@@ -135,7 +208,7 @@ int main(void) {{
     .expect("writing the native printing adapter cannot fail");
 }
 
-pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
+const FILE_SHARED_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -183,7 +256,9 @@ static uint32_t spx_source_errno_status_v1(int error) {
 }
 #endif
 
-static spx_status_token spx_host_file_read_text_v1(
+"#;
+
+const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host_file_read_text_v1(
     struct spx_context *spx_ctx, spx_str_v1 path, char **result_out
 ) {
     if (spx_ctx == NULL || spx_ctx->target_state == NULL || result_out == NULL)
@@ -268,6 +343,83 @@ static spx_status_token spx_host_file_read_text_v1(
 }
 
 "#;
+
+/// `file_status`: the open-and-`fstat` half of `file_read_text`, with the same
+/// path grammar, walk below the file root and classification. Its answer is a
+/// value, so it records no status. It is one file operation and answers 4 when
+/// the read after it would be one too many.
+const FILE_STATUS_RUNTIME_C: &str = r#"static int64_t spx_host_file_status_v1(struct spx_context *spx_ctx, spx_str_v1 path) {
+    if (spx_ctx == NULL || spx_ctx->target_state == NULL)
+        spx_runtime_invariant_failure("file_status state is unavailable");
+    /* Only the read records a status; name its helper so it is never unused. */
+    (void)&spx_source_file_status_v1;
+    struct spx_source_command_state_v1 *state =
+        (struct spx_source_command_state_v1 *)spx_ctx->target_state;
+    if (state->file_operations < UINT64_MAX) state->file_operations += UINT64_C(1);
+    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1) return INT64_C(4);
+    if (!spx_source_path_valid_v1(path)) return INT64_C(1);
+#if defined(_WIN32)
+    return INT64_C(6);
+#else
+    if (state->file_root < 0) return INT64_C(6);
+    char component[SPX_SOURCE_FILE_PATH_MAX_V1 + 1u];
+    int parent = dup(state->file_root);
+    if (parent < 0) return (int64_t)spx_source_errno_status_v1(errno);
+    uint64_t start = UINT64_C(0);
+    int file = -1;
+    for (uint64_t index = UINT64_C(0); index <= path.len; ++index) {
+        if (index != path.len && path.data[index] != (uint8_t)'/') continue;
+        uint64_t width = index - start;
+        memcpy(component, path.data + start, (size_t)width);
+        component[width] = '\0';
+        if (index == path.len) {
+            file = openat(parent, component, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+        } else {
+            int next = openat(parent, component,
+                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+            if (next < 0) {
+                uint32_t code = spx_source_errno_status_v1(errno);
+                (void)close(parent);
+                return (int64_t)code;
+            }
+            (void)close(parent);
+            parent = next;
+        }
+        start = index + UINT64_C(1);
+    }
+    uint32_t code = UINT32_C(0);
+    if (file < 0) code = spx_source_errno_status_v1(errno);
+    (void)close(parent);
+    if (code != UINT32_C(0)) return (int64_t)code;
+    struct stat metadata;
+    if (fstat(file, &metadata) != 0) code = spx_source_errno_status_v1(errno);
+    else if (!S_ISREG(metadata.st_mode)) code = UINT32_C(7);
+    else if (metadata.st_size < 0 || (uint64_t)metadata.st_size > SPX_SOURCE_FILE_TEXT_MAX_V1)
+        code = UINT32_C(4);
+    (void)close(file);
+    return (int64_t)code;
+#endif
+}
+
+"#;
+
+/// The file runtime of a single-file command: the shared path grammar and
+/// status helpers, then only the operations `program` reaches, so a program
+/// that only reads text keeps its exact bytes.
+pub(super) fn emit_file_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
+    use crate::string_ops::{program_uses_op, StringOp};
+    let reads = program_uses_op(program, StringOp::FileReadText);
+    let asks = program_uses_op(program, StringOp::FileStatus);
+    if reads || asks {
+        output.push_str(FILE_SHARED_RUNTIME_C);
+    }
+    if reads {
+        output.push_str(FILE_TEXT_RUNTIME_C);
+    }
+    if asks {
+        output.push_str(FILE_STATUS_RUNTIME_C);
+    }
+}
 
 /// Standard input of a program that permits `process.stdin.read`: read whole
 /// before the root runs, within the bytes the arguments left of the shared

@@ -51,6 +51,12 @@ pub(in crate::wasm) fn written_bytes(expression: &ResolvedExpr) -> Option<&Resol
     write(expression).map(|(_, bytes)| bytes)
 }
 
+/// Whether `expression` writes to stderr, and the bytes operand, when it writes
+/// output.
+pub(in crate::wasm) fn stream(expression: &ResolvedExpr) -> Option<(bool, &ResolvedExpr)> {
+    write(expression).map(|(flags, bytes)| (flags & STDERR != 0, bytes))
+}
+
 pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
     effect == STDOUT_WRITE_EFFECT || effect == STDERR_WRITE_EFFECT
 }
@@ -64,26 +70,22 @@ pub(in crate::wasm) fn selected<'a>(
         .any(|function| function.effects.iter().any(|effect| is_effect(effect)))
 }
 
-/// Whether the default Web package can publish what `program` writes: it has
-/// no other effect, no List module and no owned export.
-pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
-    !owned_exports
-        && program.permits.iter().all(|effect| is_effect(effect))
-        && !crate::list_ops::resolved_program_uses_list(program)
+/// Whether the default Web package can publish what `program` writes and supply
+/// the arguments, standard input, files, environment and time it reads: it has no
+/// other effect.
+pub(in crate::wasm) fn web_admits(program: &ResolvedProgram) -> bool {
+    program
+        .permits
+        .iter()
+        .all(|effect| is_effect(effect) || web_input::is_effect(effect))
 }
 
-/// The default Web module of a program that writes output or uses only text.
+/// The default Web module of a program that writes output, reads its input or uses
+/// only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(
-        program,
-        false,
-        false,
-        writes(program),
-        &[],
-        Some(static_utf8),
-    )
+    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
 }
 
 /// Packages without a staging runtime refuse a program that writes output and
@@ -95,7 +97,7 @@ pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> 
             "this WebAssembly package has no way to publish program output",
         )
         .with_help(
-            "a file that permits only `process.stdout.write` and `process.stderr.write` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
+            "a file that permits only `process.stdout.write`, `process.stderr.write`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `clock.read` and `fs.read` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         )
     })
 }
@@ -120,7 +122,9 @@ pub(in crate::wasm) fn writes(program: &ResolvedProgram) -> bool {
     false
 }
 
-fn import_id() -> FunctionExecutionId {
+/// Where the emitter finds the function that stages a write: the import, or the
+/// function of `output_memory.txt` before it.
+pub(super) fn import_id() -> FunctionExecutionId {
     FunctionExecutionId::Monomorphic(DeclarationId::new(crate::host_io_ops::STDOUT_WRITE_ID))
 }
 
@@ -171,7 +175,7 @@ impl Emitter<'_> {
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            self.fail_unplanned_if(OVER_BUDGET_STATUS)?;
+            self.fail_unplanned_if(OVER_BUDGET_STATUS, &expression.id)?;
         } else {
             self.output.push(0x22); // local.tee
             write_u32(self.output, self.plan.status);
@@ -199,30 +203,35 @@ impl Emitter<'_> {
         })
     }
 
-    /// Fails an operation that has no exit in the cleanup plan. The frame's
-    /// capacity exit settles it, as for a refused String allocation.
-    pub(super) fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+    /// As `refuse_if`, for a module that otherwise has no capacity exit.
+    pub(super) fn fail_unplanned_if(
+        &mut self,
+        status: i32,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         self.unplanned_failure = true;
-        let source = self.failure_expression.take();
-        let result = self.fail_if(status);
-        self.failure_expression = source;
-        result
+        self.refuse_if(status, site)
     }
 
-    /// Whether texts of this module can be longer than a buffer.
+    /// Whether texts or `Bytes` of this module can be longer than a buffer.
     pub(super) fn holds_long_texts(&self) -> bool {
         use crate::string_ops::StringOp;
         !self.standalone_strings
-            && [StringOp::Concat, StringOp::FileReadText]
-                .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
-                .iter()
-                .any(|operation| self.function_indexes.contains_key(operation))
+            && (self.takes_web_input()
+                || [StringOp::Concat, StringOp::FileReadText]
+                    .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
+                    .iter()
+                    .any(|operation| self.function_indexes.contains_key(operation)))
     }
 
-    /// A text of the default package can be longer than a buffer. A copy of its
-    /// bytes is refused as in the other engines. Programs without the text
-    /// runtime have no such text.
-    pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
+    /// A text of the default package, and its standard input, can be longer than a
+    /// buffer. A copy of the bytes is refused as in the other engines. Programs
+    /// without the text runtime and without input have none so long.
+    pub(super) fn text_copy_bound(
+        &mut self,
+        view: &Value,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         if !self.holds_long_texts() {
             return Ok(());
         }
@@ -233,7 +242,7 @@ impl Emitter<'_> {
             crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
         );
         self.output.push(0x4b); // i32.gt_u
-        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
+        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED, site)
     }
 
     /// Extends the condition of the frame's capacity exit with the other

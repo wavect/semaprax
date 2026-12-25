@@ -11,7 +11,8 @@
 //!
 //! Both bounds are evaluated once, left to right. The counter advances before
 //! the body, so `continue` cannot skip the step, and it cannot overflow because
-//! it is below the limit when it advances. `a..=b` is `a..b + 1`.
+//! it is below the limit when it advances. `a..=b` is `a..b + 1`. `sources`
+//! reads the headers of other languages, such as `v.enumerate()`.
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type, UnaryOp,
@@ -22,6 +23,16 @@ use crate::lexer::TokenKind;
 use super::bit_operators::Compound;
 
 use super::Parser;
+
+// The parent names this file by a path, so its modules need one too.
+#[path = "for_loop/sources.rs"]
+mod sources;
+
+use sources::{Form, Source, Step};
+
+const OTHER_HEADERS: &str = "there is one `for`: `for x in items { … }`, `for i in 0..n { … }`, \
+                             `for (i, x) in items.enumerate() { … }` or `for (key, value) in map \
+                             { … }`";
 
 /// Append one parsed `for` to its block: one traversal statement, or the three
 /// statements of a normalized range loop.
@@ -35,11 +46,27 @@ pub(super) fn parse(
     if consuming || borrowing {
         parser.bump();
     }
-    if !consuming && !borrowing && parser.at(&TokenKind::LParen) {
+    if !consuming && !borrowing && parser.at_c_header() {
+        return Err(parser
+            .error_here("SPX-P106", "a `for` has no counter clauses")
+            .with_help(OTHER_HEADERS));
+    }
+    if !consuming && !borrowing && parser.at_pair() {
         let items = parser.entry_pattern()?;
         parser.keyword("in")?;
+        if let Source::Loop = parser.foreign_source(statements, start, &items)? {
+            return Ok(());
+        }
         let values = parser.expression_with_record_literals(0, false)?;
-        let Some(map) = parser.traversed_map(&values) else {
+        if let Some(Source::Loop) = parser.computed_source(statements, start, &items, &values)? {
+            return Ok(());
+        }
+        let values = parser.named_source(statements, values);
+        if parser.tuple_rows(statements, start, &items, &values)? {
+            return Ok(());
+        }
+        let map = parser.traversed_map(&values);
+        let Some(map) = map.filter(|_| items.len() == 2) else {
             return Err(Diagnostic::error(
                 "SPX-T284",
                 "`for (key, value)` visits a named map whose type is declared",
@@ -47,8 +74,9 @@ pub(super) fn parse(
             )
             .at_path(&parser.path)
             .with_help(
-                "bind the map first: `let entries: Map<K, V> = …;`; count positions of a list \
-                 with `for i in 0usize..vec_len<T>(items)` and read `items[i]`",
+                "bind the map first: `let entries: Map<K, V> = …;`; the positions of a named list \
+                 are `for (i, x) in items.enumerate() { … }`, and `for (a, b) in pairs { … }` reads \
+                 a named `Vec<(i64, string)>`",
             ));
         };
         return parser.map_for(statements, start, &items, map, &values);
@@ -61,12 +89,29 @@ pub(super) fn parse(
     } else {
         None
     };
+    if parser.at_keyword("of") {
+        return Err(parser
+            .error_here("SPX-P104", "expected `in`")
+            .with_help(OTHER_HEADERS));
+    }
     parser.keyword("in")?;
-    let values = parser.expression_with_record_literals(0, false)?;
+    let source = if consuming || borrowing {
+        Source::Other
+    } else {
+        parser.foreign_source(statements, start, &[(item.clone(), item_span)])?
+    };
+    let values = match source {
+        Source::Loop => return Ok(()),
+        Source::Name(values) => values,
+        Source::Other => parser.expression_with_record_literals(0, false)?,
+    };
     if !consuming && !borrowing && parser.at_range_dots() {
         parser.bump();
         parser.bump();
-        return range(parser, statements, start, (item, item_span), values);
+        let inclusive = parser.take(&TokenKind::Eq);
+        let limit = parser.expression_with_record_literals(0, false)?;
+        let bounds = (values, limit, inclusive);
+        return counted(parser, statements, start, (item, item_span), bounds, None);
     }
     if !consuming && !borrowing {
         if let Some(text) = parser.certain_text(&values) {
@@ -80,6 +125,16 @@ pub(super) fn parse(
             );
         }
     }
+    let values = if consuming || borrowing {
+        values
+    } else {
+        let items = [(item.clone(), item_span)];
+        match parser.computed_source(statements, start, &items, &values)? {
+            Some(Source::Loop) => return Ok(()),
+            Some(Source::Name(values)) => values,
+            _ => parser.named_source(statements, values),
+        }
+    };
     if !consuming && !borrowing {
         if let Some(map) = parser.traversed_map(&values) {
             return parser.map_for(statements, start, &[(item, item_span)], map, &values);
@@ -89,15 +144,8 @@ pub(super) fn parse(
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
     // A cast names the binder: the traversal index counts in `usize` and an
-    // item of a declared scalar vector has its element type.
-    let element = match &values.kind {
-        ExprKind::Var(name) if !consuming => parser
-            .strings
-            .element(name, parser.cursor)
-            .filter(|ty| super::casts::is_scalar(ty))
-            .cloned(),
-        _ => None,
-    };
+    // item of a declared vector of scalars or records has its element type.
+    let element = parser.item_type(&values).filter(|_| !consuming);
     let binders = element
         .as_ref()
         .map(|ty| (item.as_str(), ty))
@@ -107,7 +155,13 @@ pub(super) fn parse(
                 .as_ref()
                 .map(|index| (index.name.as_str(), &Type::Usize)),
         );
-    parser.declare_parameters(binders);
+    let texts = if consuming {
+        Vec::new()
+    } else {
+        parser.lent_texts(&item, &values)
+    };
+    let views = texts.iter().map(|view| (view.as_str(), &Type::Str));
+    parser.declare_parameters(binders.chain(views));
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.
@@ -142,17 +196,17 @@ pub(super) fn parse(
     Ok(())
 }
 
-fn range(
+/// The loop over `first..limit`, or `first..=limit`, one by one unless `by`
+/// says otherwise.
+fn counted(
     parser: &mut Parser,
     statements: &mut Vec<Statement>,
     start: Span,
     (item, item_span): (String, Span),
-    first: Expr,
+    (mut first, mut limit, inclusive): (Expr, Expr, bool),
+    by: Option<Step>,
 ) -> Result<(), Diagnostic> {
-    let inclusive = parser.take(&TokenKind::Eq);
-    let mut limit = parser.expression_with_record_literals(0, false)?;
     // `0..values.len()`: a literal bound takes the other bound's `usize`.
-    let mut first = first;
     let usize_bound =
         |parser: &Parser, value: &Expr| parser.scalar_type(value) == Some(Type::Usize);
     if usize_bound(parser, &limit) {
@@ -201,6 +255,25 @@ fn range(
     parser.declare_parameters(std::iter::once((item.as_str(), &counted)));
     let mut body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
+    if let Some(by) = by {
+        let form = Form {
+            span,
+            at: first_span.merge(limit_span),
+        };
+        let names = [counter_name.as_str(), limit_name.as_str()];
+        let bounds = (first, limit);
+        let item = (item, item_span);
+        let Some(steps) = form.stepped(names, bounds, &item, by, &counted, body) else {
+            return Err(Diagnostic::error(
+                "SPX-P105",
+                format!("the step does not fit the type `{counted}` this range counts in"),
+                form.at,
+            )
+            .at_path(&parser.path));
+        };
+        statements.extend(steps);
+        return Ok(());
+    }
     let var = |name: &str, span| Expr {
         kind: ExprKind::Var(name.to_owned()),
         span,
@@ -302,6 +375,25 @@ pub(super) fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
 }
 
 impl Parser {
+    /// `(key, value)`, or `i, x` without the parentheses.
+    fn at_pair(&self) -> bool {
+        self.at(&TokenKind::LParen)
+            || self
+                .tokens
+                .get(self.cursor + 1)
+                .is_some_and(|token| token.kind == TokenKind::Comma)
+    }
+
+    /// `(let i = 0; …)`, `(i = 0; …)` or `(int i = 0; …)`.
+    fn at_c_header(&self) -> bool {
+        self.at(&TokenKind::LParen)
+            && (2..=6).any(|ahead| {
+                self.tokens
+                    .get(self.cursor + ahead)
+                    .is_some_and(|token| token.kind == TokenKind::Eq)
+            })
+    }
+
     /// `..` lexes as two dots; a projection never follows one dot by another.
     pub(super) fn at_range_dots(&self) -> bool {
         self.at(&TokenKind::Dot)

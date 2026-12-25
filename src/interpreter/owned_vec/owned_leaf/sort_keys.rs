@@ -26,40 +26,33 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        for index in 1..vector.values.len() {
-            let mut at = index;
-            while at > 0 {
-                let (Value::Record(left), Value::Record(right)) =
-                    (&vector.values[at], &vector.values[at - 1])
-                else {
-                    return Err(Flow::Guard("explicit sort element is not a record"));
+        let order = stable_order(vector.values.len(), |a, b| {
+            let (Value::Record(left), Value::Record(right)) =
+                (&vector.values[a], &vector.values[b])
+            else {
+                return Err(Flow::Guard("explicit sort element is not a record"));
+            };
+            for key in &descriptor.keys {
+                let a = left
+                    .fields
+                    .get(&key.field)
+                    .ok_or(Flow::Guard("missing explicit sort field"))?;
+                let b = right
+                    .fields
+                    .get(&key.field)
+                    .ok_or(Flow::Guard("missing explicit sort field"))?;
+                let order = if key.descending {
+                    leaf_compare(b, a, &mut self.fused)?
+                } else {
+                    leaf_compare(a, b, &mut self.fused)?
                 };
-                let mut order = std::cmp::Ordering::Equal;
-                for key in &descriptor.keys {
-                    let a = left
-                        .fields
-                        .get(&key.field)
-                        .ok_or(Flow::Guard("missing explicit sort field"))?;
-                    let b = right
-                        .fields
-                        .get(&key.field)
-                        .ok_or(Flow::Guard("missing explicit sort field"))?;
-                    order = if key.descending {
-                        leaf_compare(b, a, &mut self.fused)?
-                    } else {
-                        leaf_compare(a, b, &mut self.fused)?
-                    };
-                    if !order.is_eq() {
-                        break;
-                    }
+                if !order.is_eq() {
+                    return Ok(order);
                 }
-                if !order.is_lt() {
-                    break;
-                }
-                vector.values.swap(at, at - 1);
-                at -= 1;
             }
-        }
+            Ok(std::cmp::Ordering::Equal)
+        })?;
+        rearrange(&mut vector.values, order);
         vector.generation = vector
             .generation
             .checked_add(1)

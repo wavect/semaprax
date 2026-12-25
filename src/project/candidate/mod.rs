@@ -91,6 +91,7 @@ mod rebase;
 mod record_field;
 mod recovery;
 mod schemas;
+mod source_comments;
 mod source_review;
 mod source_type;
 mod strict_law_assurance;
@@ -469,8 +470,8 @@ impl ProjectCandidate {
         let generic_rename = generic_rename::plan(&self.revision, &programs, &change.intent)?;
         let (summary, addition) = match change.intent.get("kind").and_then(Value::as_str) {
             Some("rename_declaration")
-                if type_rename::eligible(
-                    &self.revision,
+                if type_rename::selects(
+                    &programs,
                     change.intent["target"].as_str().unwrap_or(""),
                 )? =>
             {
@@ -622,7 +623,14 @@ impl ProjectCandidate {
                 "intent changed permits, effects, or contract inventory",
             ));
         }
-        let sources = materialize(&self.revision, &programs)?;
+        let sources = materialize(
+            &self.revision,
+            &programs,
+            nominal_rename
+                .as_ref()
+                .map_or(&[], type_rename::NominalRename::sources),
+        )?;
+        source_comments::require_own_sources(&self.revision, &sources)?;
         // Candidate meaning must re-enter through canonical human source, never
         // through mutated HIR/graph fields. build_owned performs real Phase A,
         // ownership/cleanup replay, linkage and manifest-profile admission.
@@ -969,7 +977,7 @@ impl ProjectCandidate {
                 "core_targets": {"base": base_targets.as_ref(), "candidate": targets},
                 "requirements": SEMANTIC_CHANGE_REQUIREMENTS,
                 "required_gates": ["affected_project_tests", "native_and_wasm_runtime_conformance", "full_quality_profile"],
-                "nonclaims": ["no_commit_or_filesystem_authority", "not_external_consumer_compatibility", "not_behavioral_equivalence", "impact_uses_six_cross_file_edge_families", "no_target_or_test_execution", "no_typed_holes_or_semantic_merge_yet"],
+                "nonclaims": ["no_commit_or_filesystem_authority", "not_external_consumer_compatibility", "not_behavioral_equivalence", "impact_uses_six_cross_file_edge_families_and_calls_inside_one_file", "no_target_or_test_execution", "no_typed_holes_or_semantic_merge_yet"],
             }),
             MAX_PROJECT_CANDIDATE_BYTES,
         )?;
@@ -999,6 +1007,15 @@ fn require_revision(revision: &ProjectRevision, expected: &str) -> Result<(), Ve
     Ok(())
 }
 
+/// The rule of a method rename in a candidate, for a rename in an editor.
+pub(super) fn method_rename_stands_alone(
+    revision: &ProjectRevision,
+    target: &str,
+    name: &str,
+) -> Result<(), Vec<Diagnostic>> {
+    type_rename::method_stands_alone(&parse_revision(revision)?, target, name)
+}
+
 fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagnostic>> {
     revision
         .sources()
@@ -1026,10 +1043,12 @@ fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagno
 /// source at the same path. That holds for every source an intent did not
 /// mutate, and it fails closed -- any intent that changes what canonical
 /// source a program renders to falls through to the re-derived bytes and
-/// their round-trip check, exactly as before.
+/// their round-trip check, then gets back the comments of the base source
+/// (`source_comments`). `planned` are sources an intent wrote itself.
 fn materialize(
     base: &ProjectRevision,
     programs: &[Program],
+    planned: &[SemanticWorkspaceSource],
 ) -> Result<Vec<SemanticWorkspaceSource>, Vec<Diagnostic>> {
     let base_sources = base
         .sources()
@@ -1053,12 +1072,32 @@ fn materialize(
                     crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
                         crate::format::canonical(&reparsed)
                     });
-                if overflow || roundtrip != derived {
+                if overflow {
                     return Err(stale(
                         "candidate source is not an exact canonical round trip",
                     ));
                 }
-                derived
+                let settled = if roundtrip == derived {
+                    derived
+                } else {
+                    // The parser read a short form of the intention (`+` on
+                    // texts, a lent `str` joined to a `string`) and printed
+                    // its explicit form. That text is the candidate when it
+                    // is canonical itself; the checks that follow read it.
+                    let settled = crate::parse(&roundtrip, &program.path).map_err(|d| vec![d])?;
+                    let (again, overflow) =
+                        crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
+                            crate::format::canonical(&settled)
+                        });
+                    if overflow || again != roundtrip {
+                        return Err(stale(
+                            "candidate source is not an exact canonical round trip",
+                        ));
+                    }
+                    roundtrip
+                };
+                let base_source = base_sources.get(program.path.as_str()).copied();
+                source_comments::kept(base_source, planned, program, &settled).unwrap_or(settled)
             }
         };
         total = total

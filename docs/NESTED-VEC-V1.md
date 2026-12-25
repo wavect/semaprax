@@ -56,8 +56,8 @@ To change one cell, copy its row, change the copy and replace the row, as
 `main` does. There is no in-place cell write.
 
 To build rows in a loop, return each row from a helper and push it:
-`grid = vec_push<Vec<i64>>(grid, make_row(i));`. Constructing a vector directly
-in a loop body stays refused with `SPX-T283`.
+`grid = vec_push<Vec<i64>>(grid, make_row(i));`. A loop body may also construct
+a vector of an admitted element type directly.
 
 A record field and a two-case outcome may hold a nested vector under the same
 rules as `Vec<string>`.
@@ -77,7 +77,8 @@ rules as `Vec<string>`.
   The row bound is checked before the column bound.
 - A row is never lent out, so no view of a row can outlive the outer vector.
 - `vec_clone_at` keeps the row's length and capacity.
-- The outer capacity is at most 8192 rows; each row keeps its own 8192 bound.
+- The outer capacity is at most 8192 rows; a row holds what
+  a vector of its scalar [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds).
 - Failures use `semaprax.vec.v1`: code 1 for a push beyond capacity, code 2 for
   an index out of bounds, code 3 for a refused allocation.
 - No engine limits the number of live vectors. The 256-frame call depth bounds

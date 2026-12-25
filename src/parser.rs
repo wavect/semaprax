@@ -17,7 +17,9 @@ mod agent_tests;
 mod agents;
 mod assertions;
 mod bit_operators;
+mod branch_texts;
 mod byte_array_literal;
+mod captured;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -31,6 +33,7 @@ mod for_loop;
 mod format_fields;
 mod function_paths;
 mod hints;
+mod implied_output;
 #[path = "parser/inferred.rs"]
 mod inferred;
 mod int_alias;
@@ -40,11 +43,13 @@ mod lazy_run;
 mod let_exit;
 mod lexical_exit;
 mod list_syntax;
+mod list_values;
 mod lookahead;
 mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod open_lists;
 mod owned_arms;
 mod owned_match;
 mod pattern_sugar;
@@ -52,8 +57,12 @@ mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+pub(crate) mod project_records;
+mod record_identities;
 mod repeated_writes;
 mod return_flow;
+mod row_fields;
+mod row_writes;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -197,8 +206,10 @@ impl Parser {
             agents,
             functions,
         })?;
+        implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         self.inferred_spellings(&mut program);
+        record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {
@@ -208,11 +219,9 @@ impl Parser {
         Ok((program, self.tokens))
     }
 
-    /// Protocol Projection v1 fail-closed structural gates: protocol names are
-    /// unique module-wide, method names are unique inside one protocol, every
-    /// protocol declares at least one method, and protocol/method stable ids
-    /// never repeat. (There is no `impl` syntax in v1, so implements cycles
-    /// cannot be expressed; conformance stays explicitly empty.)
+    /// Protocol Projection v1 requires unique module-wide protocol names and unique
+    /// protocol and method IDs. Each protocol needs one or more distinct method names.
+    /// Without `impl` syntax, conformance is empty and cycles are unrepresentable.
     fn reject_duplicate_protocols(
         &self,
         protocols: &[ProtocolDeclaration],
@@ -890,6 +899,7 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
@@ -1174,7 +1184,15 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.open_call(&name, &type_arguments, &args, span);
+                self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1277,14 +1295,7 @@ impl Parser {
                 "generic arguments require a call; use `.method::<T>(...)`",
             ));
         }
-        Ok(Expr {
-            kind: ExprKind::Project {
-                base: Box::new(expression),
-                field,
-                field_span,
-            },
-            span: start.merge(field_span),
-        })
+        Ok(self.field_read(expression, field, field_span))
     }
 
     fn block(&mut self, description: &str) -> Result<Expr, Diagnostic> {
@@ -1337,10 +1348,14 @@ impl Parser {
         if let Some(declared) = &declared {
             self.expect_constructors(&mut value, declared)?;
         }
+        let declared = declared.or_else(|| self.branched_text(&value));
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1350,35 +1365,6 @@ impl Parser {
             value,
             span: statement_start.merge(end),
         })
-    }
-
-    fn at_assign_statement(&self) -> bool {
-        if !matches!(&self.current().kind, TokenKind::Ident(_)) {
-            return false;
-        }
-        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
-            || self.compound_operator(self.cursor + 1).is_some()
-            || self.at_index_assignment()
-        {
-            return true;
-        }
-        // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
-        // enter the assignment statement so they can be rejected there.
-        let mut index = self.cursor + 1;
-        while matches!(
-            self.tokens.get(index).map(|token| &token.kind),
-            Some(TokenKind::Dot)
-        ) && matches!(
-            self.tokens.get(index + 1).map(|token| &token.kind),
-            Some(TokenKind::Ident(_))
-        ) {
-            match self.tokens.get(index + 2).map(|token| &token.kind) {
-                Some(TokenKind::Eq) => return true,
-                Some(TokenKind::Dot) => index += 2,
-                _ => return self.compound_operator(index + 2).is_some(),
-            }
-        }
-        false
     }
 
     /// Explicit Mutation v1 admits no mutable parameters: parameters are
@@ -1408,6 +1394,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",
@@ -1525,28 +1514,6 @@ impl Parser {
             audit,
             audit_span: attribute_span.merge(audit_end),
             body: Box::new(body),
-            span,
-        })
-    }
-
-    /// Resumable Effects v1 (issue #204): `yield <expr>`. The operand parses
-    /// at the lowest precedence (record literals admitted) so `yield Prompt
-    /// { seed }` parses the whole construction, matching how a `let` value
-    /// or tail expression is parsed. Whether this appears in a `yields`-
-    /// declaring function, at most once, and only at statement/tail
-    /// position, is a resolver/verifier concern (`SPX-T297`/`SPX-T298`), not
-    /// a parse-time one -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-    fn yield_expression(
-        &mut self,
-        start: Span,
-        allow_record_literals: bool,
-    ) -> Result<Expr, Diagnostic> {
-        let request = self.expression_with_record_literals(0, allow_record_literals)?;
-        let span = start.merge(request.span);
-        Ok(Expr {
-            kind: ExprKind::Yield {
-                request: Box::new(request),
-            },
             span,
         })
     }

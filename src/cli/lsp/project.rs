@@ -6,16 +6,19 @@
 use super::super::super::lint;
 use super::text;
 use semaprax::diagnostic::Diagnostic;
+use semaprax::project::references::editor::{self, RenamedSource};
 use semaprax::project::{
-    self, ProjectFrontendBuild, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest,
+    self, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, ProjectRevision,
     MAX_MANIFEST_BYTES, MAX_TOTAL_SOURCE_BYTES,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const MANIFEST_FILE: &str = "semaprax.toml";
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
+#[derive(Clone)]
 pub(super) struct Source {
     pub(super) relative: String,
     pub(super) uri: String,
@@ -23,6 +26,29 @@ pub(super) struct Source {
     edited: bool,
 }
 
+impl Source {
+    fn is_at(&self, path: &Path) -> bool {
+        text::path(&self.uri).as_deref() == Some(path)
+    }
+}
+
+/// What the server keeps of checked projects: the modules of the last builds, and
+/// the last project that passed, which answers every request until a text changes.
+pub(super) struct Checked {
+    cache: ProjectFrontendCache,
+    last: Option<Arc<ProjectRevision>>,
+}
+
+impl Checked {
+    pub(super) fn new() -> Self {
+        Self {
+            cache: ProjectFrontendCache::new_with_semantic_cache(),
+            last: None,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Project {
     /// The project directory with every link resolved.
     real: PathBuf,
@@ -121,9 +147,9 @@ impl Project {
 
     /// Check the complete project with the open documents in place. A project
     /// without errors has the warnings of `semaprax check --lint`.
-    pub(super) fn check(&self, cache: &mut ProjectFrontendCache, limit: usize) -> Vec<Diagnostic> {
-        match self.build(cache) {
-            Ok(build) => lint::project_warnings(build.revision(), |_| true, limit)
+    pub(super) fn check(&self, checked: &mut Checked, limit: usize) -> Vec<Diagnostic> {
+        match self.build(checked) {
+            Ok(revision) => lint::project_warnings(&revision, |_| true, limit)
                 .map_or_else(|errors| errors, |(warnings, ..)| warnings),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
@@ -139,27 +165,84 @@ impl Project {
     /// The checked edits for the lint findings in `range` of one source.
     pub(super) fn fixes(
         mut self,
-        cache: &mut ProjectFrontendCache,
+        checked: &mut Checked,
         path: &Path,
         range: std::ops::Range<usize>,
     ) -> Vec<lint::Fix> {
-        let named = |source: &Source| text::path(&source.uri).as_deref() == Some(path);
-        let Some(index) = self.sources.iter().position(named) else {
+        let Some(index) = self.sources.iter().position(|s| s.is_at(path)) else {
             return Vec::new();
         };
-        let Ok(build) = self.build(cache) else {
+        let Ok(revision) = self.build(checked) else {
             return Vec::new();
         };
         let relative = self.sources[index].relative.clone();
-        lint::project_fixes(build.revision(), &relative, range, |text| {
+        lint::project_fixes(&revision, &relative, range, |text| {
             self.sources[index].text = text.to_owned();
-            let build = self.build(cache).ok()?;
-            Some(build.into_revision())
+            // A trial: the project that the client shows stays the last one.
+            self.compile(&mut checked.cache).ok()
         })
     }
 
+    pub(super) fn source_at(&self, path: &Path) -> Option<&Source> {
+        self.sources.iter().find(|source| source.is_at(path))
+    }
+
+    pub(super) fn source_named(&self, relative: &str) -> Option<&Source> {
+        self.sources.iter().find(|s| s.relative == relative)
+    }
+
+    /// The new texts of a checked rename. The client applies them next, so the
+    /// renamed project becomes the last one.
+    pub(super) fn rename(
+        &self,
+        checked: &mut Checked,
+        relative: &str,
+        offset: usize,
+        name: &str,
+    ) -> Result<Vec<RenamedSource>> {
+        let revision = self.build(checked)?;
+        let mut last = None;
+        let renamed = editor::rename(&revision, relative, offset, name, |renamed| {
+            let mut next = self.clone();
+            for source in &mut next.sources {
+                if let Some(file) = renamed.iter().find(|file| file.path == source.relative) {
+                    source.text.clone_from(&file.text);
+                }
+            }
+            let revision = next.compile(&mut checked.cache)?;
+            last = Some(Arc::clone(&revision));
+            Ok(revision)
+        })?;
+        if last.is_some() {
+            checked.last = last;
+        }
+        Ok(renamed)
+    }
+
     /// The checked project with the open documents in place.
-    pub(super) fn build(&self, cache: &mut ProjectFrontendCache) -> Result<ProjectFrontendBuild> {
+    pub(super) fn build(&self, checked: &mut Checked) -> Result<Arc<ProjectRevision>> {
+        // The files of a package are not listed, so they are read again.
+        let last = checked
+            .last
+            .take()
+            .filter(|last| self.manifest.dependency_sources().is_empty() && self.is_text_of(last));
+        let revision = match last {
+            Some(last) => last,
+            None => self.compile(&mut checked.cache)?,
+        };
+        checked.last = Some(Arc::clone(&revision));
+        Ok(revision)
+    }
+
+    fn is_text_of(&self, revision: &ProjectRevision) -> bool {
+        *revision.manifest() == self.manifest
+            && self.sources.iter().all(|own| {
+                let mut sources = revision.sources().iter();
+                sources.any(|s| s.path() == own.relative && s.source() == own.text)
+            })
+    }
+
+    fn compile(&self, cache: &mut ProjectFrontendCache) -> Result<Arc<ProjectRevision>> {
         let mut inputs = self
             .sources
             .iter()
@@ -171,14 +254,18 @@ impl Project {
             let saved = project::with_authenticated_project(&manifest, |snapshot| {
                 Ok(snapshot.retain_revision())
             })?;
+            if self.is_text_of(&saved) {
+                saved.check()?;
+                return Ok(saved);
+            }
             for source in saved.sources() {
                 if !self.sources.iter().any(|s| s.relative == source.path()) {
                     inputs.push(ProjectFrontendSource::new(source.path(), source.source())?);
                 }
             }
         }
-        let build = cache.build(&self.manifest, &inputs)?;
-        build.revision().check()?;
-        Ok(build)
+        let revision = cache.build(&self.manifest, &inputs)?.into_revision();
+        revision.check()?;
+        Ok(revision)
     }
 }

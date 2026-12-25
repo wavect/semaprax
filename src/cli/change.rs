@@ -11,7 +11,7 @@ use semaprax::project::{
     SemanticTransactionAddContract, SemanticTransactionAddDeclaration,
     SemanticTransactionMergeOrder, SemanticTransactionRenameDisplayName,
     SemanticTransactionReplaceExpression, SemanticTransactionV2, SemanticTransactionV2Workflow,
-    SemanticWorkspaceService, SemanticWorkspaceStructuralDiff,
+    SemanticWorkspaceSnapshot, SemanticWorkspaceStructuralDiff,
     MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS, SEMANTIC_QUERY_AVAILABLE_OPERATIONS_SCHEMA,
 };
 
@@ -447,35 +447,34 @@ pub(crate) fn run(command: ChangeCommand, report: impl Fn(&[Diagnostic]) -> u8) 
 
 fn run_preview(options: ChangePreview) -> Result<String, Vec<Diagnostic>> {
     project::with_authenticated_project(&options.manifest, |snapshot| {
-        let service = SemanticWorkspaceService::open(snapshot.retain_revision())?;
-        let expected = selected_revision(&service, options.revision.as_deref());
+        let view = SemanticWorkspaceSnapshot::derive(snapshot.retain_revision())?;
+        let expected = selected_revision(&view, options.revision.as_deref());
         let transaction = match options.operation {
             PreviewOperation::RenameDisplayName { target, new_name } => {
-                rename_transaction(&service, &expected, &target, &new_name)?
+                rename_transaction(&view, &expected, &target, &new_name)?
             }
             PreviewOperation::AddContract {
                 target,
                 phase,
                 predicate,
-            } => add_contract_transaction(&service, &expected, &target, &phase, predicate)?,
+            } => add_contract_transaction(&view, &expected, &target, &phase, predicate)?,
             PreviewOperation::AddDeclaration {
                 target,
                 declaration,
-            } => add_declaration_transaction(&service, &expected, &target, declaration)?,
+            } => add_declaration_transaction(&view, &expected, &target, declaration)?,
             PreviewOperation::ReplaceExpression {
                 target,
                 expression_id,
                 replacement,
             } => {
                 let transaction = replace_expression_transaction(
-                    &service,
+                    &view,
                     &expected,
                     &target,
                     &expression_id,
                     replacement,
                 )?;
-                let artifacts =
-                    service.validate_transaction_v2(transaction.to_json().as_bytes())?;
+                let artifacts = view.validate_transaction_v2(transaction.to_json().as_bytes())?;
                 return match options.output {
                     PreviewOutput::Result => Ok(artifacts.result().to_owned()),
                     PreviewOutput::Evidence => Ok(artifacts.evidence().to_owned()),
@@ -488,7 +487,7 @@ fn run_preview(options: ChangePreview) -> Result<String, Vec<Diagnostic>> {
                 };
             }
         };
-        let artifacts = service.validate_transaction(transaction.to_json().as_bytes())?;
+        let artifacts = view.validate_transaction(transaction.to_json().as_bytes())?;
         match options.output {
             PreviewOutput::Result => Ok(artifacts.result().to_owned()),
             PreviewOutput::Evidence => Ok(artifacts.evidence().to_owned()),
@@ -503,20 +502,20 @@ fn run_preview(options: ChangePreview) -> Result<String, Vec<Diagnostic>> {
 }
 
 fn replace_expression_transaction(
-    service: &SemanticWorkspaceService,
+    view: &SemanticWorkspaceSnapshot,
     expected: &str,
     target: &str,
     expression_id: &str,
     replacement: serde_json::Value,
 ) -> Result<SemanticTransactionV2, Vec<Diagnostic>> {
-    if expected != service.active_generation().workspace_revision() {
+    if expected != view.generation().workspace_revision() {
         return Err(vec![Diagnostic::io(
             "SPX-G527",
             "ReplaceExpression requested workspace revision is stale",
         )]);
     }
     replace_expression_transaction_against(
-        service.active_generation().revision(),
+        view.generation().revision(),
         expected,
         target,
         expression_id,
@@ -526,10 +525,10 @@ fn replace_expression_transaction(
 
 /// Build one v2 ReplaceExpression transaction by looking up `target`'s
 /// expression catalog directly against `revision`, rather than against a
-/// service's currently active generation. `change workflow`'s steps after
+/// snapshot's generation. `change workflow`'s steps after
 /// the first select their expression identity and old-source precondition
 /// against the exact intermediate revision the prior step produced, which
-/// has no `SemanticWorkspaceService` of its own.
+/// has no `SemanticWorkspaceSnapshot` of its own.
 fn replace_expression_transaction_against(
     revision: &Arc<ProjectRevision>,
     expected: &str,
@@ -618,14 +617,13 @@ fn replace_expression_transaction_against(
 fn run_rebase(options: ChangeRebase) -> Result<String, Vec<Diagnostic>> {
     project::with_authenticated_project(&options.base_manifest, |base_snapshot| {
         let original_base = base_snapshot.retain_revision();
-        let service = SemanticWorkspaceService::open(original_base.clone())?;
-        let expected = selected_revision(&service, options.revision.as_deref());
-        let transaction =
-            rename_transaction(&service, &expected, &options.target, &options.new_name)?;
+        let view = SemanticWorkspaceSnapshot::derive(original_base.clone())?;
+        let expected = selected_revision(&view, options.revision.as_deref());
+        let transaction = rename_transaction(&view, &expected, &options.target, &options.new_name)?;
         project::with_authenticated_project(&options.onto_manifest, |onto_snapshot| {
             let onto = onto_snapshot.retain_revision();
-            let onto_service = SemanticWorkspaceService::open(onto.clone())?;
-            let expected_onto = selected_revision(&onto_service, options.onto_revision.as_deref());
+            let onto_view = SemanticWorkspaceSnapshot::derive(onto.clone())?;
+            let expected_onto = selected_revision(&onto_view, options.onto_revision.as_deref());
             Ok(transaction
                 .rebase(original_base, onto, &expected_onto)?
                 .to_json()
@@ -637,16 +635,16 @@ fn run_rebase(options: ChangeRebase) -> Result<String, Vec<Diagnostic>> {
 fn run_merge(options: ChangeMerge) -> Result<String, Vec<Diagnostic>> {
     project::with_authenticated_project(&options.manifest, |snapshot| {
         let base = snapshot.retain_revision();
-        let service = SemanticWorkspaceService::open(base.clone())?;
-        let expected = selected_revision(&service, options.revision.as_deref());
+        let view = SemanticWorkspaceSnapshot::derive(base.clone())?;
+        let expected = selected_revision(&view, options.revision.as_deref());
         let left = rename_transaction(
-            &service,
+            &view,
             &expected,
             &options.left_target,
             &options.left_new_name,
         )?;
         let right = rename_transaction(
-            &service,
+            &view,
             &expected,
             &options.right_target,
             &options.right_new_name,
@@ -668,15 +666,15 @@ fn run_merge(options: ChangeMerge) -> Result<String, Vec<Diagnostic>> {
 /// final candidate by construction, not by trusting this loop alone).
 fn run_workflow(options: ChangeWorkflow) -> Result<String, Vec<Diagnostic>> {
     project::with_authenticated_project(&options.manifest, |snapshot| {
-        let service = SemanticWorkspaceService::open(snapshot.retain_revision())?;
-        let expected = selected_revision(&service, options.revision.as_deref());
-        if expected != service.active_generation().workspace_revision() {
+        let view = SemanticWorkspaceSnapshot::derive(snapshot.retain_revision())?;
+        let expected = selected_revision(&view, options.revision.as_deref());
+        if expected != view.generation().workspace_revision() {
             return Err(vec![Diagnostic::io(
                 "SPX-G527",
                 "workflow requested workspace revision is stale",
             )]);
         }
-        let base = service.active_generation().revision().clone();
+        let base = view.generation().revision().clone();
         let mut current_revision = base.clone();
         let mut current_workspace_revision = expected;
         let mut transactions = Vec::with_capacity(options.steps.len());
@@ -704,20 +702,20 @@ fn run_workflow(options: ChangeWorkflow) -> Result<String, Vec<Diagnostic>> {
     })
 }
 
-fn selected_revision(service: &SemanticWorkspaceService, requested: Option<&str>) -> String {
+fn selected_revision(view: &SemanticWorkspaceSnapshot, requested: Option<&str>) -> String {
     requested
-        .unwrap_or_else(|| service.active_generation().workspace_revision())
+        .unwrap_or_else(|| view.generation().workspace_revision())
         .to_owned()
 }
 
 fn rename_transaction(
-    service: &SemanticWorkspaceService,
+    view: &SemanticWorkspaceSnapshot,
     expected: &str,
     target: &str,
     new_name: &str,
 ) -> Result<SemanticTransaction, Vec<Diagnostic>> {
     let discovery = SemanticQuery::available_operations(expected, target)?;
-    let discovery = service.query(discovery.to_json().as_bytes())?;
+    let discovery = view.query(&discovery)?;
     let payload: serde_json::Value = serde_json::from_str(discovery.payload()).map_err(|_| {
         vec![Diagnostic::io(
             "SPX-G531",
@@ -747,10 +745,15 @@ fn rename_transaction(
                 "available operations payload has no operation entry",
             )]
         })?;
-    let old_name = operation
+    let Some(old_name) = operation
         .get("expected_old_value")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+    else {
+        return Err(vec![Diagnostic::io(
+            "SPX-G525",
+            "rename-display-name renames a function; `project-candidate-preview` with a `rename_declaration` intention renames a record, a variant, a case or a field",
+        )]);
+    };
     SemanticTransaction::rename_display_name(
         expected,
         SemanticTransactionRenameDisplayName::new(target, old_name, new_name),
@@ -758,14 +761,14 @@ fn rename_transaction(
 }
 
 fn add_contract_transaction(
-    service: &SemanticWorkspaceService,
+    view: &SemanticWorkspaceSnapshot,
     expected: &str,
     target: &str,
     phase: &str,
     predicate: serde_json::Value,
 ) -> Result<SemanticTransaction, Vec<Diagnostic>> {
     let discovery = SemanticQuery::available_operations(expected, target)?;
-    let discovery = service.query(discovery.to_json().as_bytes())?;
+    let discovery = view.query(&discovery)?;
     let payload: serde_json::Value = serde_json::from_str(discovery.payload()).map_err(|_| {
         vec![Diagnostic::io(
             "SPX-G531",
@@ -798,13 +801,13 @@ fn add_contract_transaction(
 }
 
 fn add_declaration_transaction(
-    service: &SemanticWorkspaceService,
+    view: &SemanticWorkspaceSnapshot,
     expected: &str,
     target: &str,
     declaration: serde_json::Value,
 ) -> Result<SemanticTransaction, Vec<Diagnostic>> {
     let discovery = SemanticQuery::available_operations(expected, target)?;
-    let discovery = service.query(discovery.to_json().as_bytes())?;
+    let discovery = view.query(&discovery)?;
     let payload: serde_json::Value = serde_json::from_str(discovery.payload()).map_err(|_| {
         vec![Diagnostic::io(
             "SPX-G531",

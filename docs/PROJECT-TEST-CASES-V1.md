@@ -194,6 +194,12 @@ permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
 
+Without `--max-steps`, a run on declared inputs has 10,000,000 steps and 200 more
+for each byte of the arguments, standard input, the environment and each file it
+reads, up to 50,000,000
+([Steps and input](TEXT-TOOLKIT-V1.md#steps-and-input)). Boundary answers and the
+comparison of two versions have the same budget. `--max-steps N` is exactly `N`.
+
 ### Several answers
 
 An input with more than one text has several answers, and the test runs once for
@@ -462,6 +468,66 @@ The comparison uses the interpreter.
 Agreement covers the declared inputs only. A file operation counts as a call also
 when it is refused, such as one with an invalid path.
 
+### Keep a change inside its scope
+
+```sh
+semaprax test before.spx --against after.spx --only app.greet,app.test_ann
+semaprax test old-project --against . --only-file scope.txt --json
+```
+
+With `--only`, the two versions are not run. Their declarations are compared, and
+the command fails when a declaration that the scope does not list differs
+(#3024). `--only` takes stable IDs separated by commas, `--only-file` a file of
+stable IDs separated by commas, spaces or line ends; both may be repeated, up to
+4,096 IDs. `--allow` and `--max-steps` do not go with them.
+
+```text
+in scope: changed app.greet at after.spx:11
+outside scope: changed app.main at after.spx:5
+outside scope: added app.helper at after.spx:24
+2 of 3 differing declarations are outside the scope
+```
+
+A declaration is everything from its attributes to its closing `}` or `;`, named
+by its `@id`. Members of a record or class belong to their declaration. It is
+`changed` when its tokens differ, `added` when only the second version has it and
+`removed` when only the first has it; a removed declaration is located in the
+first version, every other one in the second.
+
+| Difference | Counts |
+| --- | --- |
+| Comments, blank lines, line breaks, indentation | no |
+| A body, a contract, a signature, an attribute | yes |
+| A new name for a declaration that keeps its `@id`, in the declaration and where others name it | no |
+| Moving a declaration within its file or to another module file | no |
+| `module`, `permit` and `use` lines, as `module:<module name>` | yes |
+| A `main` without `@id`, as `main:<module name>` | yes |
+
+A name stands for an `@id` when exactly one function, record, class, variant, law
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
+two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
+with `semaprax fmt` first.
+
+The exit status is 0 when no declaration outside the scope differs, 1 otherwise,
+and 2 for a wrong option. A listed ID that neither version declares is reported
+and does not fail the run. `--json` prints one object on one line:
+
+```text
+schema   "semaprax.edit-scope.v1"
+passed   true exactly when the exit status is 0
+only     the stable IDs of the scope, sorted
+changes  one entry for each differing declaration, sorted by stable ID
+outside  the number of entries that are not in the scope
+unknown  listed IDs that neither version declares
+```
+
+Every entry of `changes` has `stable_id`, `change` (`changed`, `added` or
+`removed`), `in_scope`, `path`, `line`, and `before` and `after`: the
+`sha256:` fingerprint of the declaration in that version, or `null` where it is
+absent. The fingerprints are comparable only within one report. Both versions
+must check; a source that does not prints its diagnostics instead.
+
 ## Human report
 
 `semaprax test` prints exactly one of:
@@ -496,7 +562,9 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.

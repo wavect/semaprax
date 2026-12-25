@@ -229,8 +229,8 @@ fn same_typed_field_substitution_cannot_rebind_authored_row_projection() {
 
 #[test]
 fn constructor_items_keep_the_ordinary_block_record_read_identity() {
-    // A constructor inside a traversal body is a Vec allocation in a bounded
-    // loop body and keeps its source refusal.
+    // A constructor inside a traversal body is a Vec allocation that belongs
+    // to the iteration; it no longer has a loop refusal of its own.
     let mut looped = sources();
     looped[1] = canonical_source(
         "app.spx",
@@ -240,11 +240,9 @@ fn constructor_items_keep_the_ordinary_block_record_read_identity() {
         ),
     );
     assert!(looped[1].source.contains("vec_of<i64>(row.left)"));
-    assert!(build_owned(looped)
-        .err()
-        .expect("loop-body constructor remains refused")
+    assert!(!build_owned(looped).err().is_some_and(|refused| refused
         .iter()
-        .any(|diagnostic| diagnostic.code == "SPX-T283"));
+        .any(|diagnostic| diagnostic.code == "SPX-T283")));
     // Admitted constructor items supply the traversed rows; reads through the
     // constructor-built binding keep the ordinary row read identity.
     let mut input = sources();
@@ -329,6 +327,84 @@ fn operation_projection_authenticates_constructor_provenance_and_children() {
         panic!("marker")
     };
     *count += 1;
+    assert_eq!(
+        super::super::operation_sidecar::build_operation_sidecar(
+            &programs,
+            &input,
+            &build.hir.modules,
+            &authored
+        )
+        .unwrap_err()[0]
+            .code,
+        "SPX-G173"
+    );
+}
+
+#[test]
+fn operation_projection_binds_each_literal_key_to_its_checked_field() {
+    let input = vec![
+        sources().remove(0),
+        canonical_source(
+            "keys.spx",
+            r#"module keys;
+@id("keys.row") record Row { @id("keys.row.left") left:i64, @id("keys.row.right") right:i64, }
+@id("keys.left") fn by_left(rows:own Vec<Row>)->Vec<Row> { vec_sort_by<Row>(rows,"left:asc") }
+@id("keys.right") fn by_right(rows:own Vec<Row>)->Vec<Row> { vec_sort_by<Row>(rows,"right:asc") }
+@id("keys.main") fn main()->i64 {0}
+"#,
+        ),
+    ];
+    let programs = input
+        .iter()
+        .map(|source| crate::parse(&source.source, Path::new(&source.path)).unwrap())
+        .collect::<Vec<_>>();
+    let (mut build, _) =
+        build_owned_retaining_sources_for_operations(input.clone(), MAX_BUILDER_BYTES, 67_108_864)
+            .unwrap();
+    let authored = super::super::index_authored(&programs).unwrap();
+    let sidecar = super::super::operation_sidecar::build_operation_sidecar(
+        &programs,
+        &input,
+        &build.hir.modules,
+        &authored,
+    )
+    .unwrap();
+    for (field, name) in [("keys.row.left", "left"), ("keys.row.right", "right")] {
+        let declaration = sidecar
+            .declarations
+            .iter()
+            .find(|declaration| declaration.id == field)
+            .unwrap();
+        assert_eq!(declaration.occurrences.len(), 2);
+        for occurrence in &declaration.occurrences {
+            let span = occurrence.span;
+            assert_eq!(&input[1].source[span.start..span.end], name);
+        }
+    }
+    // The checked calls of the two functions change places, the text does not.
+    let mut keys = build
+        .hir
+        .modules
+        .iter_mut()
+        .find(|module| module.module == "keys")
+        .unwrap()
+        .functions
+        .iter_mut()
+        .filter_map(|function| {
+            let hir::ResolvedExprKind::Block { tail, .. } = &mut function.body.kind else {
+                return None;
+            };
+            match &mut tail.kind {
+                hir::ResolvedExprKind::Call { callee, .. } => Some(callee),
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    let [left, right] = keys.as_mut_slice() else {
+        panic!("two sorts")
+    };
+    std::mem::swap(*left, *right);
+    drop(keys);
     assert_eq!(
         super::super::operation_sidecar::build_operation_sidecar(
             &programs,

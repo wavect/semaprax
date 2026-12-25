@@ -374,7 +374,7 @@
         },
         {
           "fix": "{}, {:.2}, {:>6}, {:<4}, {:05}: string_format(\"{:.2} {:>6} {:<4}{:05}\", 19.987, 42, 7, 7)",
-          "wrote": "{:x}, {0}, {name}, {:8.3} in string_format"
+          "wrote": "{:x}, {0}, {:?}, {:8.3} in string_format"
         }
       ]
     },
@@ -586,7 +586,7 @@
       "rows": [
         {
           "fix": "Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)",
-          "wrote": "Vec capacity >8192"
+          "wrote": "Vec capacity >16777216"
         }
       ]
     },

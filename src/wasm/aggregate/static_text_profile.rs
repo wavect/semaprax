@@ -5,8 +5,9 @@ use super::*;
 pub(in crate::wasm) fn emit_with_static_text(
     program: &ResolvedProgram,
     selected: bool,
+    web_package: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, false, false, false, &[], Some(selected))
+    emit_profile_with_scalar_exports(program, false, false, web_package, &[], Some(selected))
 }
 
 pub(in crate::wasm) fn emit_scalar_exports_with_static_text(

@@ -1,3 +1,8 @@
+## Path proofs follow lengths (2026-12-25)
+
+- The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
+  that pass records, vectors or views use the callee's proved clauses (#3013).
+
 ## No verdict counterexample through a failing callee (2026-12-25)
 
 - The contract verdict no longer reports a counterexample for a clause on a

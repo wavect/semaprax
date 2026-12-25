@@ -736,3 +736,70 @@ fn a_failing_callee_postcondition_is_no_counterexample_of_its_caller() {
         .unwrap();
     assert_ne!(target["status"], "counterexample", "{value}");
 }
+
+const LENGTHS: &str = r#"module len.file;
+
+@id("len.header")
+fn header_end(response: borrow Slice<u8>) -> usize
+    ensures result <= byte_len(response)
+{
+    if byte_len(response) >= 4usize { 4usize } else { byte_len(response) }
+}
+
+@id("len.body")
+fn body_len(response: borrow Slice<u8>) -> usize
+    ensures result <= byte_len(response)
+{
+    byte_len(response) - header_end(response)
+}
+
+@id("len.pair")
+fn pair(value: i64) -> Vec<i64>
+    ensures vec_len<i64>(result) == 2usize
+{
+    vec_push<i64>(vec_push<i64>(vec_with_capacity<i64>(4usize), value), value)
+}
+
+@id("len.first")
+fn first(view: borrow Slice<u8>) -> i64
+    ensures result >= 0 && result <= 255
+{
+    match byte_get(view, 0usize) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, }
+}
+
+@id("len.open")
+fn open(view: borrow Slice<u8>) -> usize
+    ensures result < byte_len(view)
+{
+    byte_len(view)
+}
+
+@id("len.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_follow_vector_and_byte_lengths() {
+    let fixture = Fixture::new("verdict-lengths");
+    fs::write(fixture.root.join("len.spx"), LENGTHS).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "len.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in ["len.header", "len.body", "len.pair", "len.first"] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    assert_ne!(status("len.open"), "proved_statically", "{value}");
+}

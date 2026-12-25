@@ -8,19 +8,23 @@
 //! path only from its own conditions, from operations that it completed, from
 //! the types, and from `ensures` clauses of callees that are proved. A record
 //! is a value whose fields are values; nothing here assigns a field, and no
-//! record reaches a call. A variant value is its case and its fields; `match`
-//! follows the arms. More than
+//! callee may take a shared argument. A variant value is its case and its
+//! fields; `match` follows the arms. `ops` follows vector and byte lengths.
+//! More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
-use super::{apply, conversion, judged, literal, Callees, Range};
+use super::{apply, conversion, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, UnaryOp};
 use semaprax::hir::{
-    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind as E, ResolvedFieldInitializer,
-    ResolvedFunction, ResolvedStatement as S, ResolvedType, ValueId,
+    DeclarationId, OwnershipMode, PlaceProjection, ResolvedExpr, ResolvedExprKind as E,
+    ResolvedFieldInitializer, ResolvedFunction, ResolvedParam, ResolvedStatement as S,
+    ResolvedType, ValueId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "paths/matching.rs"]
 mod matching;
+#[path = "paths/ops.rs"]
+mod ops;
 
 const PATHS: usize = 64;
 /// Expressions walked for one function, over all paths.
@@ -56,6 +60,9 @@ enum Term {
     Record(Vec<(DeclarationId, Value)>),
     Field(Value, DeclarationId),
     Case(DeclarationId, Vec<(DeclarationId, Value)>),
+    /// What a vector or byte operation gave for these arguments.
+    Made(String, Vec<Value>),
+    Length(Value),
 }
 
 #[derive(Clone)]
@@ -383,6 +390,20 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
             }
             found
         }
+        // A view has the elements of what it views.
+        E::BorrowPlace { place, .. } => {
+            let mut value = *path.env.get(&place.root)?;
+            for projection in &place.projections {
+                let PlaceProjection::Field(field) = projection else {
+                    return None;
+                };
+                value = walk.field(value, field);
+            }
+            vec![(path, value)]
+        }
+        E::Call { callee, args, .. } if ops::known(callee.as_str()) => {
+            ops::call(walk, callee.as_str(), args, every, path, clause)?
+        }
         E::Call {
             callee,
             type_arguments,
@@ -423,7 +444,7 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                 } else if clause {
                     return None;
                 } else {
-                    found.extend(returned(walk, path, callee.as_str(), values, every?)?);
+                    found.extend(returned(walk, path, callee.as_str(), values, every)?);
                     if found.len() > PATHS {
                         return None;
                     }
@@ -555,16 +576,25 @@ fn returned(
     mut path: Path,
     callee: &str,
     args: Vec<Value>,
-    every: Range,
+    every: Option<Range>,
 ) -> Option<Paths> {
     let callees = walk.callees;
     let row = callees.get(callee)?;
     let function = row.function;
-    if !judged(function) || function.params.len() != args.len() {
+    // An argument that the callee may only read or own is the same value after
+    // the call; a shared one may not be.
+    let shared = |param: &ResolvedParam| param.ownership == OwnershipMode::Shared;
+    if !function.effects.is_empty()
+        || function.yields.is_some()
+        || function.params.iter().any(shared)
+        || function.params.len() != args.len()
+    {
         return None;
     }
     let result = walk.name(Term::Call(callee.to_owned(), args.clone()));
-    within(&mut path, result, every);
+    if let Some(every) = every {
+        within(&mut path, result, every);
+    }
     let caller = path.env.clone();
     for (param, value) in function.params.iter().zip(&args) {
         path.env.insert(param.id.clone(), *value);

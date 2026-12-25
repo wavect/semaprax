@@ -288,5 +288,9 @@ differences between values, so `clamp` bounds and `result == left + right`
 are decided. Fields of record parameters, constructed records and record
 results are values of their own; record invariants are not assumed. `match`
 follows its arms, patterns and guards, over numbers, bools, variants and
-records. More than 64 paths, field assignment, a record or variant passed to a
-call, loops, `?` and effects decide nothing.
+records. A callee may take records, vectors and views that it cannot share.
+Lengths of byte views and vectors are followed through `bytes_zeroed`,
+`bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
+`byte_get` and `vec_get` give an unknown element. More than 64 paths, field
+assignment, other vector and byte operations, loops, `?`, recursion and effects
+decide nothing.

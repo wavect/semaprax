@@ -96,6 +96,14 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## A variant case may list its types (#3036, 2026-12-25)
+
+- `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,
+  `Token::Number(n) => …` and `Token::Symbol('(') => …` are accepted. They were
+  `SPX-P106`. The canonical text names the fields: `Number { value: i64 }`, and
+  `first` to `fourth` for more than one. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
+
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 
 - `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the

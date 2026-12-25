@@ -604,7 +604,7 @@ fn path_imports_show_the_declaration_import_form() {
 #[test]
 fn tuple_variant_cases_show_the_named_field_form() {
     let diagnostic = rejection(
-        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(radius: i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert!(

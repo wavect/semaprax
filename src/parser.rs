@@ -21,6 +21,7 @@ mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
 mod captured;
+mod case_values;
 mod casts;
 mod cell_writes;
 mod closures;

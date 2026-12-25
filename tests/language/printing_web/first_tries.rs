@@ -418,3 +418,62 @@ fn a_sort_by_a_function_names_the_key() {
         );
     }
 }
+
+/// A case may list types without names; its values are `value`, or `first` to
+/// `fourth`, and a literal in a pattern is a condition of the arm.
+#[test]
+fn a_variant_case_lists_its_types() {
+    let source = r#"module m;
+@id("m.token")
+variant Token {
+    @id("m.token.number")
+    Number(i64),
+    @id("m.token.symbol")
+    Symbol(char),
+    @id("m.token.span")
+    Span(i64, i64),
+    @id("m.token.end")
+    End,
+}
+fn show(t: Token) -> i64 {
+    match t {
+        Token::Symbol('+' | '-') => 1,
+        Token::Symbol(_) => 2,
+        Token::Span(-1, b) if b > 5 || b == 3 => 3,
+        Token::Span(a, _) => a,
+        Token::Number(3) => 5,
+        Token::Number(n) => n,
+        Token::End => 0,
+    }
+}
+fn main() {
+    println("{} {} {}", show(Token::Symbol('-')), show(Token::Symbol('x')), show(Token::End));
+    println("{} {} {}", show(Token::Span(-1, 3)), show(Token::Span(-1, 4)), show(Token::Span(9, 6)));
+    let t = Token::Number(4);
+    if let Token::Number(n) = t { println("{} {}", n, show(Token::Number(3))); }
+}
+"#;
+    default_prints(source, 0, "1 2 0\n3 -1 9\n4 5\n");
+    let text = canonical(source);
+    default_prints(&text, 0, "1 2 0\n3 -1 9\n4 5\n");
+    for part in [
+        "@id(\"m.token.number.value\")",
+        "@id(\"m.token.span.second\")",
+        "Token::Number { value: 4 }",
+        "(_part1 == '+' || _part1 == '-')",
+    ] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+    // Names in the list, and another number of values, stay refused.
+    for (case, value, code) in [
+        ("Number(n: i64)", "Token::Number { n: 1 }", "SPX-P106"),
+        ("Number(i64)", "Token::Number(1, 2)", "SPX-P202"),
+    ] {
+        let source = format!(
+            "variant Token {{ {case}, End }}\nfn main() {{\n    let t = {value};\n    \
+             println(\"{{}}\", 1);\n}}\n"
+        );
+        let error = parse(&source, Path::new("first.spx")).unwrap_err();
+        assert_eq!(error.code, code, "{error}");
+    }
+}

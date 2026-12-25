@@ -31,7 +31,9 @@ pub(super) mod record_shape;
 mod record_shape_before;
 
 pub(crate) fn verify(program: &dyn ProgramSource) -> Vec<Diagnostic> {
-    verify_selected(program, None, None)
+    super::declared_type::string_record::checking_owned_invariants(|| {
+        verify_selected(program, None, None)
+    })
 }
 
 /// [`verify`] with a Workspace Graph private layout presentation bound to

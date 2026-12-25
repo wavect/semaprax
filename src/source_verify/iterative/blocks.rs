@@ -431,12 +431,27 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                     if let Some(declared) = declared {
                                         // The store would write into an owner.
                                         if self.types.needs_drop(&binding_ty) {
+                                            let stated = match &binding_ty {
+                                                crate::ast::Type::Named { name, .. } => self
+                                                    .types
+                                                    .declarations
+                                                    .get(name.as_str())
+                                                    .and_then(|record| record.invariants().first())
+                                                    .map(|clause| {
+                                                        format!(
+                                                            ", and `requires {}` is checked on the new record",
+                                                            crate::format::expr(clause, 0)
+                                                        )
+                                                    }),
+                                                _ => None,
+                                            };
                                             self.diagnostics.push(
                                                 error(
                                                     self.program,
                                                     "SPX-U109",
                                                     format!(
-                                                        "cannot assign to a field of `{name}`: a record that owns a value is updated as a whole"
+                                                        "cannot assign to a field of `{name}`: a record that owns a value is updated as a whole{}",
+                                                        stated.unwrap_or_default()
                                                     ),
                                                     field.span,
                                                 )

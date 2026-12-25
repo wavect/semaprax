@@ -6,6 +6,23 @@ use crate::ast::program_source::ProgramSource;
 use crate::ast::{Span, Type, TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 
+thread_local! {
+    static OWNED_INVARIANTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `verify` for a program whose resolution checks the invariants of records
+/// that own a `string`: a single file. The linked workspace does not yet.
+pub(in crate::source_verify) fn checking_owned_invariants<T>(verify: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OWNED_INVARIANTS.set(self.0);
+        }
+    }
+    let _restore = Restore(OWNED_INVARIANTS.replace(true));
+    verify()
+}
+
 pub(in crate::source_verify) fn runtime_admitted(root: &Type, types: &TypeTable<'_>) -> bool {
     admitted(root, types) || super::collection_record::admitted(root, types)
 }
@@ -160,7 +177,12 @@ fn layout<'t>(root: &Type, types: &TypeTable<'t>) -> Option<Option<&'t TypeDecla
                 if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
                     return None;
                 }
-                if !declaration.invariants().is_empty() {
+                // Checked where produced only when it is the value itself.
+                if !declaration.invariants().is_empty()
+                    && !(depth == 1
+                        && OWNED_INVARIANTS.get()
+                        && crate::hir::record_invariants::owned_checkable(declaration))
+                {
                     blocked = blocked.or(Some(declaration));
                 }
                 let TypeDeclarationKind::Record { fields: declared } = &declaration.kind else {

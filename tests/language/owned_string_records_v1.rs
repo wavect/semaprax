@@ -355,8 +355,19 @@ fn owned_string_record_layout_cannot_silently_drop_record_invariants() {
     assert!(semaprax::verify::verify(&ast).is_empty());
     let document = semaprax::graph::to_json(&ast).unwrap();
     assert!(document.contains("packet#invariant"));
+    // A clause that does more than read scalars and lengths of texts keeps the
+    // record out; otherwise it is checked where it is produced.
+    let produced = format!("{declaration} @id(\"main\") fn main()->i64{{let packet = Packet {{ label: \"a\", quantity: 1 }}; packet.quantity}}");
+    let ast = semaprax::parse(&produced, "invariant-checked.spx").unwrap();
+    assert!(semaprax::verify::verify(&ast).is_empty());
+    assert!(semaprax::hir::resolve(&ast)
+        .unwrap()
+        .functions
+        .iter()
+        .any(|function| function.id.as_str() == "packet#check"));
+    let beyond = declaration.replace("quantity>0", "quantity>string_len(\"a\")");
     let executable =
-        format!("{declaration} fn pass(value:own Packet)->Packet{{value}} fn main()->i64{{0}}");
+        format!("{beyond} fn pass(value:own Packet)->Packet{{value}} fn main()->i64{{0}}");
     let ast = semaprax::parse(&executable, "invariant-executable.spx").unwrap();
     assert!(semaprax::verify::verify(&ast)
         .iter()

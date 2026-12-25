@@ -124,8 +124,13 @@ fn assert_contract_failure(outcome: &serde_json::Value) {
 
 #[test]
 fn invariants_verify_and_round_trip_canonically() {
-    // Invariant-bearing String records are schema-only; production remains closed.
-    let executable = TEAM.replace(
+    // A clause that does more than read scalars and lengths of texts keeps a
+    // record with a text out of executable code.
+    let beyond = TEAM.replace(
+        "    requires seats >= 1\n",
+        "    requires seats >= 1\n    requires seats + string_len(\"x\") >= 2\n",
+    );
+    let executable = beyond.replace(
         "    count\n}",
         "    let team = Team { name: \"core\", seats: count };\n    team.seats\n}",
     );
@@ -142,6 +147,19 @@ fn invariants_verify_and_round_trip_canonically() {
         .as_deref()
         .is_some_and(|help| help.contains("remove the `requires` of `Team`")));
     assert!(semaprax::hir::resolve(&refused).is_err());
+    // Otherwise it is checked where it is produced.
+    let produced = TEAM.replace(
+        "    count\n}",
+        "    let team = Team { name: \"core\", seats: count };\n    team.seats\n}",
+    );
+    let produced = parse(&produced, Path::new("invariant-string-checked.spx")).unwrap();
+    assert!(verify::verify(&produced).is_empty());
+    let resolved = semaprax::hir::resolve(&produced).unwrap();
+    assert!(resolved
+        .functions
+        .iter()
+        .any(|function| function.id.as_str() == "team.team#check"));
+
     for source in [RANGE, UPDATE, TEAM] {
         let program = parse(source, Path::new("invariant.spx")).unwrap();
         assert!(verify::verify(&program).is_empty());
@@ -505,6 +523,66 @@ fn checked(value: i64) -> i64
         }
         if let Some(output) = run_wasm(&source, "nested-chain-wasm") {
             assert_eq!(output, "contract-failure");
+        }
+    }
+}
+
+const OWNED: &str = r#"module app.owned;
+
+@id("owned.row")
+record Row {
+    @id("owned.row.s")
+    s: string,
+    @id("owned.row.t")
+    t: string,
+    @id("owned.row.n")
+    n: i64,
+}
+    requires n >= 0
+    requires string_len(s) > 0
+
+@id("app.main")
+fn main() -> i64
+{
+BODY
+}
+"#;
+
+/// A record that owns a text is checked at a literal, the positional form and a
+/// `with` update; a failed clause releases the texts that were built.
+#[test]
+fn a_record_that_owns_a_text_is_checked_where_it_is_produced() {
+    for (stem, body, expected) in [
+        ("owned-pass", "    let row = Row(\"a\", \"b\", 1);\n    row.n", Some("1")),
+        ("owned-literal", "    let row = Row { s: \"a\", t: \"b\", n: 0 - 1 };\n    row.n", None),
+        ("owned-text", "    let row = Row(\"\", \"b\", 1);\n    row.n", None),
+        (
+            "owned-update",
+            "    let row = Row(\"a\", \"b\", 1);\n    let next = row with { n: 0 - 1 };\n    next.n",
+            None,
+        ),
+        (
+            "owned-loop",
+            "    let mut i = 0;\n    let mut total = 0;\n    while i < 5 {\n        let row = Row(\"a\", \"b\", 3 - i);\n        total = total + row.n;\n        i = i + 1;\n        i < 5\n    }\n    total",
+            None,
+        ),
+    ] {
+        let source = OWNED.replace("BODY", body);
+        let program = parse(&source, Path::new("owned.spx")).unwrap();
+        assert!(verify::verify(&program).is_empty(), "{stem}");
+        let interpreted = interpret_main(&source, stem);
+        match expected {
+            Some(value) => assert_eq!(interpreted["value"], value, "{stem}: {interpreted}"),
+            None => assert_contract_failure(&interpreted),
+        }
+        if let Some((success, stdout, stderr)) = run_native(&source, stem) {
+            match expected {
+                Some(value) => assert_eq!((success, stdout.as_str()), (true, value), "{stderr}"),
+                None => assert!(
+                    !success && stderr.contains("owned.row#check"),
+                    "{stem}: {stderr}"
+                ),
+            }
         }
     }
 }

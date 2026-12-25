@@ -1597,7 +1597,7 @@ Project profile controls runtime. Qualification pending.
 
 - Monomorphic acyclic records may own String/Bytes, Copy scalars and nested
   records. Pass with `own` or `borrow`; results own their leaves. Generic,
-  resource/view/class and invariant-bearing String records are `SPX-T309`;
+  resource/view/class and most invariant-bearing String records are `SPX-T309`;
   see [String records](OWNED-STRING-RECORDS-V1.md).
 - Whole-subtree binding (source implementation; qualification pending):
   `match own packet { Envelope { left, right, sequence } => sequence, }`

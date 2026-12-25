@@ -83,7 +83,8 @@ match find(c) { Some(value) => { if value % 2 == 0 { let half = value / 2; half 
 
 A pattern name that the moved code also uses gets a new name, such as `n_1`. The
 checks are those of the form shown, so the function must be able to end in such a
-`match`: a result of `Bytes`, a vector or a variant that owns stays `SPX-T258`, and
+`match`: a result of `Bytes`, a vector or a variant that owns stays `SPX-T258`, except
+for the two-arm `match` on scalars of [Pattern Sugar](PATTERN-SUGAR-V1.md), and
 a generic function stays `SPX-T226`. An assignment takes the same value,
 `limit = match find(c) { Some(n) => n, None => { return 5; }, };`, also as `+=`
 and for a field, and stands in the arm that goes on:

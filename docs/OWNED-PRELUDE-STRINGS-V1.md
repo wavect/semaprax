@@ -62,7 +62,9 @@ other generic type gains a `string` argument.
 - Postfix `?` accepts an admitted `Result` in a function that returns an
   admitted `Result` with the same error type. The success type may change only
   when the error is `string`. No other owned value may be live across `?`
-  (`SPX-T218`).
+  (`SPX-T218`). A `?` that yields a scalar with a scalar error, in a function whose
+  result owns data, is written as [its two arms](PATTERN-SUGAR-V1.md) instead and
+  has neither limit.
 - An unused value is dropped at the end of its scope.
 - [Loop bodies](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string) may construct,
   receive and consume them, and a declared variant that owns a `string` as

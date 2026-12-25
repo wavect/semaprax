@@ -1,3 +1,14 @@
+## `?` on a scalar in a function that returns a text (#3030, 2026-12-25)
+
+- `let v = f(n)?; Ok(string_from_i64(v))` with `f` returning
+  `Result<i64, i64>` or `Option<i64>` runs in a function whose own result holds a
+  text, bytes, a list or a map. Before, it was refused with `SPX-H006` or
+  `SPX-T218`. The `?` may stand in an operand or in a branch that ends the
+  function; `let`, `=`, `+=` and `f(n)?;` also work in loops.
+- `let v = match f(n) { Ok(v) => v, Err(e) => { return Err(e); }, };` and
+  `let Ok(v) = f(n) else { return Err(3); };` work there too. Before, `SPX-T258`.
+- `fmt` writes the two paths out.
+
 ## A row of a list is an ordinary value (#3043, 2026-12-25)
 
 - `let row = grid[i];`, `total(grid[i])`, `for x in grid[i]` and

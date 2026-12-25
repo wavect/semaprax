@@ -90,6 +90,20 @@ admits. Canonical text prints the explicit form.
   and `if _if2 == 0 { let n: i64 = match _if1 { Some(n) => n, None => 0, }; … }
   else { return Err("no"); }`. The source has to show the scalar: `string_to_i64`,
   `string_to_f64`, a function of the file, or a name with a type. It was `SPX-T258`.
+  A `match` on a `Result` of two scalars is the same where the function returns an
+  `Option` or a `Result` that owns data, and `let Ok(n) = v else { … };` with it.
+- `f(n)?` that yields a scalar in such a function is that `match`:
+  `let v = f(n)?; Ok(string_from_i64(v))` is
+  `match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`. `f` is a
+  function of the file whose error is the scalar error of the function around it.
+  The `?` may stand in an operand, an argument, a condition, a block or a branch
+  that ends the function; an owned value may be live, and it is released on both
+  paths. It moves in front of its statement only past names, literals and
+  comparisons, so evaluation keeps its order: `1 / d + f(n)?` stays `SPX-H006`,
+  whose help names the arms. In a loop or a statement `if`, `let v = f(n)?;`,
+  `v = f(n)?;`, `v += f(n)?;` and `f(n)?;` leave by `return Err(e);`; an operand there
+  stays `SPX-T252` or `SPX-T218`. `f32` payloads stay refused. Each `?` nests the rest of its
+  block, so long chains are refused.
 - An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - `if let` and a plain `match` consume an owned `Option` or `Result` such as

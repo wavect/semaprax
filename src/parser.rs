@@ -916,6 +916,7 @@ impl Parser {
         let mut body = self.function_return_body()?;
         self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
+        self.copy_try_paths(&mut body, &return_type);
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
         Self::measure_body(&mut body, measure);

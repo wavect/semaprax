@@ -35,6 +35,8 @@ pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
+    /// `test --fail-undecided`: a law that is neither proved nor refuted fails.
+    pub(crate) fail_undecided: bool,
     /// Report unreached functions and branches after the test result.
     pub(crate) coverage: bool,
     /// Print this many functions by interpreter steps after a run.
@@ -187,6 +189,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut manifest = None::<PathBuf>;
     let mut json = false;
     let mut summary = false;
+    let mut fail_undecided = false;
     let mut coverage = false;
     let mut step_profile = None;
     let mut max_steps = None;
@@ -270,6 +273,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             "--summary" if command == "test" && !summary => {
                 summary = true;
+                index += 1;
+            }
+            "--fail-undecided" if command == "test" && !fail_undecided => {
+                fail_undecided = true;
                 index += 1;
             }
             "--step-profile" if allow_source && step_profile.is_none() => {
@@ -647,6 +654,13 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
+    let chosen = test_selection
+        .as_ref()
+        .is_some_and(|selection| selection.affected_by.is_empty());
+    if fail_undecided && (native_test.is_some() || chosen || coverage) {
+        eprintln!("test --fail-undecided judges the laws of a whole suite on the interpreter; it does not combine with --target, --list, --case or --coverage");
+        return Err(2);
+    }
     if !grants.is_empty() && command != "run" {
         eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run`; a test declares its inputs");
         return Err(2);
@@ -661,6 +675,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         input,
         json,
         summary,
+        fail_undecided,
         coverage,
         step_profile,
         max_steps,
@@ -741,6 +756,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: None,
@@ -761,6 +777,7 @@ mod tests {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: None,
@@ -792,6 +809,7 @@ mod tests {
                 ))),
                 json: true,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(4096),
@@ -820,6 +838,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(4096),
@@ -868,6 +887,7 @@ mod tests {
                 ))),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(1),

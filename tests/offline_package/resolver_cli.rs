@@ -123,7 +123,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         (
-            "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--target interpreter]\n",
+            "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--fail-undecided] [--max-steps N] [--max-bytes N] [--target interpreter]\n",
             "semaprax test [semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]\n",
         ),
         (
@@ -231,7 +231,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         (
-            "semaprax test <file.spx> [--json|--summary] [--max-steps N] [--target native|wasm [--native-timeout-ms N]]\n",
+            "semaprax test <file.spx> [--json|--summary] [--fail-undecided] [--max-steps N] [--target native|wasm [--native-timeout-ms N]]\n",
             "",
         ),
         (

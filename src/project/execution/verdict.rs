@@ -82,6 +82,8 @@ struct Clause {
     unran: Option<String>,
     /// The function's name, when a test can call it with literals.
     call: Option<String>,
+    /// A `requires` of a law, which chooses its samples.
+    guard: bool,
 }
 
 impl Clause {
@@ -90,6 +92,17 @@ impl Clause {
         self.proof
             .as_ref()
             .filter(|proof| proof.rests_on.is_empty())
+    }
+
+    /// A law's `requires` is evaluated on every sample (#3072): say how many
+    /// of the seeded ones it let through.
+    fn chose(&mut self, sampled: u64, filtered: u64) {
+        if self.guard && sampled != 0 && self.evaluated.is_empty() {
+            let met = sampled.saturating_sub(filtered);
+            self.evaluated.push(format!(
+                "the `requires` of this law let {met} of {sampled} sampled inputs through"
+            ));
+        }
     }
 
     fn status(&self) -> &'static str {
@@ -196,6 +209,7 @@ fn clauses_of(
                 at: clause.span.start,
                 unran: None,
                 call: call.map(str::to_owned),
+                guard: false,
             });
         }
     };
@@ -227,6 +241,16 @@ fn clauses_of(
             add(&function.stable_id, call, "ensures", proposition);
         } else {
             add(&function.stable_id, call, "ensures", &function.ensures);
+        }
+    }
+    for law in program
+        .functions
+        .iter()
+        .filter(|function| function.is_law())
+    {
+        for clause in found.iter_mut() {
+            let of_law = clause.owner == law.stable_id && clause.path == path;
+            clause.guard |= of_law && clause.phase == "requires";
         }
     }
 }
@@ -383,16 +407,15 @@ fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> 
         };
         // Sampling only keeps inputs that meet `requires`.
         if clause.phase != "ensures" {
+            let count = |name: &str| row[name].as_u64().unwrap_or_default();
+            clause.chose(count("cases_attempted"), count("filtered_cases"));
             continue;
         }
         let counterexample = &row["counterexample"];
         if counterexample.is_null() {
-            let held = row["discharged_cases"].as_u64().unwrap_or_default();
-            if held != 0 {
-                clause
-                    .evaluated
-                    .push(format!("held on {held} sampled inputs"));
-            }
+            let count = |name: &str| row[name].as_u64().unwrap_or_default();
+            let held = held_on(count("discharged_cases"), count("boundary_held"));
+            clause.evaluated.extend(held);
         } else if counterexample["index"] == clause.index && clause.violated.is_none() {
             let types: BTreeMap<&str, &str> = row["signature"]["params"]
                 .as_array()
@@ -438,8 +461,26 @@ fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, V
     Ok(sampled)
 }
 
+/// What the inputs that held say: the seeded ones, and those at the constants
+/// that a law compares with (#3072).
+fn held_on(sampled: u64, at_constants: u64) -> Option<String> {
+    match (sampled, at_constants) {
+        (0, 0) => None,
+        (sampled, 0) => Some(format!("held on {sampled} sampled inputs")),
+        (sampled, near) => Some(format!(
+            "held on {sampled} sampled inputs and {near} inputs at its constants"
+        )),
+    }
+}
+
 fn sampled_laws(laws: Vec<LawSample>, clauses: &mut [Clause]) {
     for law in laws {
+        let (sampled, filtered) = law.guarded();
+        for clause in clauses.iter_mut() {
+            if clause.owner == law.stable_id() && clause.phase == "requires" {
+                clause.chose(sampled, filtered);
+            }
+        }
         let open = clauses.iter_mut().find(|clause| {
             clause.owner == law.stable_id()
                 && clause.phase == "ensures"
@@ -451,7 +492,7 @@ fn sampled_laws(laws: Vec<LawSample>, clauses: &mut [Clause]) {
         match law.failure() {
             None => clause
                 .evaluated
-                .push(format!("held on {} sampled inputs", law.held())),
+                .extend(held_on(law.held(), law.held_at_constants())),
             Some(failure) if law.has_counterexample() => clause.violated = Some(failure),
             Some(_) => {}
         }

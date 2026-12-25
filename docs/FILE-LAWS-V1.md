@@ -1,6 +1,6 @@
 # File Laws v1
 
-Status: `law` declarations sampled by `semaprax test` and `semaprax properties`; no static proof.
+Status: `law` declarations sampled by `semaprax test` and `semaprax properties`; `test` also proves a law over calls of integer functions without loops or recursion.
 
 Audience: language users, agent authors, and compiler contributors.
 
@@ -61,6 +61,37 @@ its dependencies. A law passes when at least one sample held and none was false:
 law arithmetic.add.commutes held on 64 samples, not proved
 ```
 
+A seeded sample seldom lands in a short range such as `total >= 5000 && total <
+5010`. After the seeded samples a law is therefore evaluated at every integer
+literal that it, and each function that it calls directly or through others,
+compares a value with, and at both neighbours of that literal: each `i64` or
+`i32` input alone at each of these values, then all of them at one value, at
+most 256 inputs from at most 32 literals. The line counts those that held
+apart, `held on 64 samples and 12 inputs at its constants`, and every number of
+the 64 seeded samples is the one it was. A false one fails the law like a false
+sample. `properties` reports them in `boundary_cases` and `boundary_held`.
+
+## Decisions
+
+`test` gives every law one of three decisions; `--json` has it in `decision`.
+
+| Decision | When | Line |
+| --- | --- | --- |
+| `refuted` | an input that the reference interpreter evaluated is false | `failed <id>: … is false for total = 5000` |
+| `proved` | the body reading of [`--contract-verdict`](CONTRACTS-AND-TESTS-FACTS-V1.md#contract-verdict) proves the proposition on every path through the law and the functions that it calls | `law <id> proved (body_paths): it holds wherever it returns a value; held on …` |
+| `undecided` | neither | `law <id> held on …, not proved` |
+
+A proof covers every input that meets `requires` and for which the law returns
+a value; an input that stops at run time, for example by an overflow, is not
+one. It is reached for calls of functions over integers and `bool` without
+loops or recursion; any other law is undecided. Nothing is refuted without a
+run: the only refutation is an input that the interpreter evaluated.
+
+`test --fail-undecided` makes an undecided law fail with exit status 1. It
+applies to a whole suite on the interpreter and does not combine with
+`--target`, `--list`, `--case` or `--coverage`. `--case <law-id>`,
+`properties` and the MCP tool sample a law and do not try the proof.
+
 It fails, with exit status 1, when
 
 - a sample is false; the line names the reduced arguments;
@@ -79,7 +110,7 @@ counterexample. The line of the law counts these samples.
 | `test --summary` | the added line `laws N passed M failed` |
 | `test <file.spx> --json` | the member `laws`; `passed` includes them |
 | `test <project> --json` | lines on stderr; the envelope keeps its bytes |
-| `check <project> --contract-verdict` | the clause `ensures[0]` of the law |
+| `check <project> --contract-verdict` | the clause `ensures[0]` of the law; for `requires`, how many of the seeded samples it let through |
 
 With declared test inputs a Project prints the same report as a file.
 
@@ -103,13 +134,14 @@ the entry or the test module reaches. In other profiles such a law fails with
 
 ## Nonclaims and next step
 
-Samples are no proof. No law reaches the Z3 or Lean routes: those take a
+Samples are no proof, and the proof above is the body reading alone. No law
+reaches the Z3 or Lean routes: those take a
 [native law](NATIVE-LAW-DECLARATIONS-V1.md) or a [Law Set](LAW-SET-V1.md), whose
 propositions have no calls. The next step is a resolved-call profile for them:
 replace each call of an effect-free, non-recursive scalar function by its body,
 keep its checked arithmetic and `requires` as obligations, and export the result
-as a relational law. A call outside that profile must stay sampled, never count
-as proved.
+as a relational law. A call outside that profile must stay undecided, never
+count as proved.
 
 ## Evidence
 

@@ -106,7 +106,10 @@ overrides.
 - Single inheritance over non-generic classes. Generic parents, generic
   children, and interface conformance remain closed (protocol_check is
   untouched).
-- Class members carrying `string` — directly or transitively — are rejected.
+- Members carrying `string` — directly or transitively — are rejected in a class
+  that has a parent or is one, and in a class with type parameters. Every other
+  class that owns a text, a list, a map or a set is read as a record and functions
+  ([objects that change](METHOD-CALLS-V1.md#objects-that-change)).
   Rationale: the string runtime deliberately keeps strings out of the
   resource-lifecycle inventory (backends free top-level strings inline), so
   an aggregate carrying one has no finalizer representation yet. Classes fail

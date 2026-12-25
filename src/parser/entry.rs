@@ -33,6 +33,7 @@ impl Parser {
     ) -> Result<Self, Diagnostic> {
         let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
         let file = tokens.clone();
+        let (tokens, lowered) = super::field_changes::methods::normalize(tokens, &path)?;
         let tokens = super::case_values::plain_lists(tokens);
         let tokens = super::list_chains::normalize(super::known_forms::calls(tokens));
         let open = super::open_lists::OpenLists::of(&tokens);
@@ -81,7 +82,7 @@ impl Parser {
             type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
-            reordered: moved || parted || renewed,
+            reordered: lowered || moved || parted || renewed,
         })
     }
 

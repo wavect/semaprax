@@ -417,7 +417,10 @@ impl<'a> Writer<'_, 'a> {
         let after = self.calls[outer].end;
         // The value of an arm gets a block.
         let arm = at > 0 && file.is(at - 1, &TokenKind::FatArrow);
+        let ending = &self.methods[self.calls[outer].method];
+        let silent = ending.kind == Kind::Changes && ending.result.is_none();
         let ends = file.is(after, &TokenKind::Semicolon)
+            || silent && file.is(after, &TokenKind::RBrace)
             || arm && (file.is(after, &TokenKind::Comma) || file.is(after, &TokenKind::RBrace));
         let chain: Vec<usize> = (self.starts[&start].iter().copied())
             .filter(|index| self.calls[*index].end <= after)
@@ -731,6 +734,14 @@ impl<'a> Writer<'_, 'a> {
                 break;
             }
             if file.word(found) != Some(name) || !free_word(file, found) {
+                continue;
+            }
+            // A binding of a block that ended before.
+            let over = file.layout.enclosing[found]
+                .filter(|open| file.is(*open, &TokenKind::LBrace))
+                .and_then(|open| file.layout.partner[open])
+                .is_some_and(|close| close < at);
+            if over {
                 continue;
             }
             let help = match file.word(found - 1) {

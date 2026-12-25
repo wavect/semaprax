@@ -634,7 +634,8 @@ fn shapes_outside_the_profile_stay_refused() {
         ("@id(\"r\") fn r<T>(v: own Result<T, string>) -> Result<T, string> { v }", "0", "SPX-T224"),
         ("@id(\"r\") fn r() -> Result<Bytes, string> { Err(\"x\") }", "0", "SPX-T268"),
         ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, @id(\"p.y\") y: [u8; 2], }", "0", "SPX-T223"),
-        ("@id(\"p\") class P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T234"),
+        // A class without a parent is read as a record (`class_members`).
+        ("@id(\"a\") class A { @id(\"a.n\") n: i64, } @id(\"p\") class P : A { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T234"),
         ("@id(\"p\") variant P { @id(\"p.a\") A { @id(\"p.a.x\") x: Option<string>, }, }", "0", "SPX-T215"),
         ("", "let v = vec_with_capacity<Option<string>>(1usize); 0", "SPX-T281"),
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),

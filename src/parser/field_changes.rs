@@ -383,7 +383,8 @@ impl<'a> File<'a> {
             if word != Some(name) {
                 continue;
             }
-            if self.word(found - 1) == Some("for") && self.word(found + 1) == Some("in") {
+            let row = !self.methods.is_empty() && self.word(found - 1) == Some("for");
+            if row && self.word(found + 1) == Some("in") {
                 match self.row_type(found, at, depth) {
                     Some(ty) => return Some(ty),
                     None => continue,

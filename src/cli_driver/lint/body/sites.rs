@@ -28,7 +28,20 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) type Facts = BTreeMap<(usize, usize), bool>;
 
 /// The provided calls that read one element and stop outside the list.
-const INDEX: [&str; 4] = ["vec_get", "vec_str_at", "vec_field", "byte_get"];
+/// A resolved call has the identity of the operation, not its name.
+const INDEX: [&str; 11] = [
+    "core.vec.get",
+    "core.vec.set",
+    "core.vec.str-at",
+    "core.vec.str-at-bytes",
+    "core.vec.clone-at",
+    "core.vec.replace",
+    "core.bytes.get",
+    "core.bytes.set",
+    "core.str.byte-at",
+    "core.str.char-at",
+    "core.string.byte_at",
+];
 
 /// Where a run stopped.
 pub(super) struct Fault {
@@ -209,6 +222,7 @@ fn kind(expr: &ResolvedExpr) -> Option<&'static str> {
             op: UnaryOp::Neg, ..
         } if integer => Some("arithmetic"),
         E::Call { callee, .. } if INDEX.contains(&callee.as_str()) => Some("index"),
+        E::VecFieldRead { .. } => Some("index"),
         _ => None,
     }
 }
@@ -223,6 +237,32 @@ pub(super) fn guarded(
         if let Some(kind) = kind(expr) {
             let place = (path.to_owned(), expr.span.start, expr.span.end);
             found.push((place, row("site_guarded", kind, None)));
+        }
+    });
+    found
+}
+
+/// The sites of a body, and of its `ensures` when those are shown too, that
+/// the loop invariants show never to stop a run.
+pub(super) fn shown(
+    path: &str,
+    function: &ResolvedFunction,
+    ensures: bool,
+    settled: &BTreeSet<Place>,
+) -> Vec<(Place, ProjectDecidedClause)> {
+    let mut left_out: Vec<Span> = function.requires.iter().map(|clause| clause.span).collect();
+    if !ensures {
+        left_out.extend(function.ensures.iter().map(|clause| clause.span));
+    }
+    let mut found = Vec::new();
+    semaprax::hir::function_value::walk(function, |expr| {
+        let (start, end) = (expr.span.start, expr.span.end);
+        let inside = |span: &Span| span.start <= start && end <= span.end;
+        let place = (path.to_owned(), start, end);
+        if let Some(kind) = kind(expr) {
+            if !left_out.iter().any(inside) && !settled.contains(&place) {
+                found.push((place, row("site_proved", kind, None)));
+            }
         }
     });
     found

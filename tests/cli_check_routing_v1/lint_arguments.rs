@@ -159,6 +159,13 @@ fn a_stop_that_is_certain_is_a_warning_and_the_verdict_counts_the_sites() {
     assert!(report["sites"]["rows"][0]["evidence"]
         .as_str()
         .is_some_and(|text| text.contains("does not fit its type")));
+
+    const INDEXED: &str = "module p.at;\n@id(\"p.at.of\") pub fn of(xs: borrow Vec<i64>, i: usize) -> i64 { xs[i] }\n@id(\"p.at.main\") fn main() -> i64 { of([1], 0usize) }\n";
+    let report: serde_json::Value = serde_json::from_str(&verdict(INDEXED, true)).unwrap();
+    let rows = report["sites"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["kind"], "index");
+    assert_eq!(rows[0]["status"], "guarded");
     fs::remove_dir_all(root).unwrap();
 }
 

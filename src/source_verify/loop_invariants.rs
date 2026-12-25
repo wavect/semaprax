@@ -20,6 +20,7 @@ pub(super) fn check_loop_invariants(
     {
         return;
     }
+    name_the_clause(diagnostics);
     for function in program.functions() {
         check_body(
             program,
@@ -36,6 +37,36 @@ pub(super) fn check_loop_invariants(
             }
         }
     }
+}
+
+/// What the checks of the bodies said of the call of a check, in the words of
+/// the source. The clause is read once at entry and once after a pass, and is
+/// refused once.
+fn name_the_clause(diagnostics: &mut Vec<Diagnostic>) {
+    let mut seen = std::collections::BTreeSet::new();
+    diagnostics.retain_mut(|diagnostic| {
+        let Some(text) = in_source_words(&diagnostic.message) else {
+            return true;
+        };
+        let start = diagnostic.span.map(|span| span.start);
+        diagnostic.message = text.clone().into();
+        // It would lead to a declaration that no source has.
+        diagnostic.related = None;
+        seen.insert((diagnostic.code, start, text))
+    });
+}
+
+/// `message` without the name of a check, or nothing when it has none.
+fn in_source_words(message: &str) -> Option<String> {
+    let (before, rest) = message.split_once("`loop_invariant")?;
+    let (name, after) = rest.split_once('`')?;
+    if !name.ends_with("_entry") && !name.ends_with("_pass") {
+        return None;
+    }
+    let before = before
+        .strip_suffix("argument `invariant` to ")
+        .unwrap_or(before);
+    Some(format!("{before}a loop `invariant`{after}"))
 }
 
 fn check_body(
@@ -83,4 +114,18 @@ fn check_body(
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_source_words;
+
+    #[test]
+    fn a_message_names_the_clause() {
+        let of_check =
+            "argument `invariant` to `loop_invariant_1_entry` expects bool, received i64";
+        let words = "a loop `invariant` expects bool, received i64";
+        assert_eq!(in_source_words(of_check).as_deref(), Some(words));
+        assert_eq!(in_source_words("`loop_invariant` is unknown"), None);
+    }
 }

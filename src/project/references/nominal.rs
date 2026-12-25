@@ -52,9 +52,9 @@ pub(super) fn sites<'a>(
                 .iter()
                 .find(|module| module.path() == source.path())
                 .ok_or_else(|| invalid(REFUSAL))?;
-            let kept = super::callables(module)
-                .map(|f| f.id)
-                .collect::<BTreeSet<_>>();
+            let functions = module.functions().iter().map(|f| f.id.as_str());
+            let templates = module.function_templates().iter().map(|f| f.id.as_str());
+            let kept = functions.chain(templates).collect::<BTreeSet<_>>();
             program
                 .functions
                 .retain(|f| kept.contains(f.stable_id.as_str()));

@@ -16,6 +16,8 @@
 //! callee clause which is not itself proved here is not counted as proved: it
 //! is reported as resting on that clause. A callee `requires` is reported as
 //! violated only after its caller was run into the violation.
+#[path = "body/invariants.rs"]
+mod invariants;
 #[path = "body/paths.rs"]
 mod paths;
 #[path = "body/sites.rs"]
@@ -23,7 +25,7 @@ mod sites;
 pub(super) use sites::certain;
 
 use super::vacuous;
-use semaprax::ast::{BinaryOp as B, UnaryOp};
+use semaprax::ast::{loop_invariants, BinaryOp as B, UnaryOp};
 use semaprax::hir::{
     ResolvedExpr, ResolvedExprKind as E, ResolvedFunction, ResolvedStatement as S,
     ResolvedType as T, ValueId,
@@ -1065,6 +1067,17 @@ pub(super) fn decide<'a>(
                 None => decisions.push((at, decision)),
             }
         }
+        // What the loop invariants show says also that no operation stops.
+        let reading = invariants::decide(function, &callees);
+        for (at, decision) in reading.iter().flat_map(|reading| &reading.rows) {
+            match decisions.iter_mut().find(|(known, _)| known == at) {
+                Some((_, known)) if known.witness.is_none() && decision.rests_on.is_empty() => {
+                    *known = decision.clone();
+                }
+                Some(_) => {}
+                None => decisions.push((*at, decision.clone())),
+            }
+        }
         let proved = function.ensures.iter().enumerate().filter(|(_, clause)| {
             vacuous::proof(clause).is_some()
                 || decisions.iter().any(|(at, decision)| {
@@ -1093,6 +1106,9 @@ pub(super) fn decide<'a>(
             &mut left,
             &mut settled,
         ));
+        if let Some(reading) = reading.filter(|reading| reading.body) {
+            found.extend(sites::shown(path, function, reading.ensures, &settled));
+        }
     }
     found
 }
@@ -1148,10 +1164,12 @@ fn refused(
             format!(" with {shown}")
         };
         let call = call_of(function, &env);
-        let witness = format!(
-            "`{}`{given} calls `{callee}` with {arguments}{call}",
-            function.id.as_str()
-        );
+        let caller = function.id.as_str();
+        // A run stops before it goes into a loop.
+        let witness = match loop_invariants::check(&callee) {
+            Some(_) => format!("`{caller}`{given} makes this loop invariant false at entry{call}"),
+            None => format!("`{caller}`{given} calls `{callee}` with {arguments}{call}"),
+        };
         found.insert(
             at,
             ProjectDecidedClause {

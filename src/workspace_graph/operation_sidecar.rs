@@ -11,7 +11,10 @@ pub(crate) use language::is_language_operation;
 use std::collections::BTreeMap;
 use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
 
-use crate::ast::{Expr, ExprKind, ModuleUseKind, Program, Span, Type, TypeDeclarationKind};
+use crate::ast::{
+    loop_invariants, Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type,
+    TypeDeclarationKind,
+};
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 
@@ -191,7 +194,8 @@ fn build_sidecar(
                 interface.span,
             )?;
         }
-        for function in &program.functions {
+        let written = |function: &&Function| !loop_invariants::is_check(function);
+        for function in program.functions.iter().filter(written) {
             push_operation_declaration(
                 &mut declarations,
                 &mut declaration_index,
@@ -837,6 +841,23 @@ fn collect_operation_expr_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     use hir::ResolvedExprKind as R;
+    if let Some(clause) = language::invariant_clause(source, resolved) {
+        // The check at entry reads the text that the one after a pass reads.
+        let Some((source, resolved)) = clause else {
+            return Ok(());
+        };
+        return collect_operation_expr_occurrences(
+            program,
+            source,
+            resolved,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
     if matches!(source.kind, ExprKind::VecConstructor { .. })
         || matches!(resolved.kind, R::VecConstructor { .. })
     {

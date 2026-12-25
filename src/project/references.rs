@@ -3,6 +3,7 @@
 //! Source tokens supply positions only. No path in a selector is opened.
 use super::semantic_query::{capacity, invalid};
 use super::{ProjectRevision, ProjectSource};
+use crate::ast::loop_invariants::{check as loop_check, Step};
 use crate::ast::{ModuleUseKind, Span};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExprKind};
@@ -114,7 +115,9 @@ fn template(template: &hir::ResolvedFunctionTemplate) -> Callable<'_> {
 
 fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
     let functions = module.functions().iter().map(callable);
-    functions.chain(module.function_templates().iter().map(template))
+    let functions = functions.chain(module.function_templates().iter().map(template));
+    // No source spells the check of a loop invariant.
+    functions.filter(|function| loop_check(function.id).is_none())
 }
 
 /// The invariant clauses of each record, with the record as the caller.
@@ -142,7 +145,9 @@ impl ProjectRevision {
                     .chain(f.ensures)
                 {
                     hir::visit_resolved_calls(root, &mut |callee, _, _| {
-                        calls.insert((caller, callee.as_str()));
+                        if loop_check(callee.as_str()).is_none() {
+                            calls.insert((caller, callee.as_str()));
+                        }
                     });
                 }
             }
@@ -274,6 +279,9 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
         };
         for f in declared() {
             let id = f.stable_id.as_str();
+            if loop_check(id).is_some() {
+                continue;
+            }
             // The build drops the unused functions of a dependency.
             if !own_source && !owners.contains_key(id) {
                 continue;
@@ -367,6 +375,15 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
                 let mut pending = vec![root];
                 while let Some(expr) = pending.pop() {
                     match &expr.kind {
+                        // The clause is read once, by its check after a pass.
+                        ResolvedExprKind::Call { callee, .. }
+                            if loop_check(callee.as_str())
+                                .is_some_and(|check| check.step == Step::Entry) =>
+                        {
+                            continue
+                        }
+                        ResolvedExprKind::Call { callee, .. }
+                            if loop_check(callee.as_str()).is_some() => {}
                         ResolvedExprKind::Call { callee, .. }
                             if !owners.contains_key(callee.as_str())
                                 && is_language_operation(callee.as_str())

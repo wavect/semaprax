@@ -155,6 +155,10 @@ fn run_declared(program: &Program, resolved: &ResolvedProgram, clauses: &mut [Cl
 }
 
 fn violated(clauses: &mut [Clause], failure: &ContractFailureDetail, when: &str) {
+    let is_clause = |clause: &Clause| clause.at == failure.clause_span.start;
+    if super::invariants::violated(clauses, &failure.function_id, when, is_clause) {
+        return;
+    }
     let arguments = failure
         .arguments
         .iter()

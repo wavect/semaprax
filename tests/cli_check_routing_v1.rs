@@ -1241,6 +1241,8 @@ mod inferred_refusals;
 mod contract_certificates;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]
 mod lint_arguments;
+#[path = "cli_check_routing_v1/loop_proofs.rs"]
+mod loop_proofs;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
 mod lint_arms;
 #[path = "cli_check_routing_v1/lint_conditions.rs"]

@@ -900,7 +900,7 @@ impl<'a> Analyzer<'a> {
                     match self.evaluate(clause, &mut frame, depth + 1) {
                         Outcome::Value(Value::Bool(true)) => {}
                         Outcome::Value(Value::Bool(false)) => {
-                            return Outcome::Runtime(RuntimeReason::CalleeRequiresViolated);
+                            return Outcome::Runtime(data::refused_by(&callee.stable_id));
                         }
                         other => return other,
                     }

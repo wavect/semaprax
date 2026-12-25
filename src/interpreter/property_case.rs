@@ -22,7 +22,8 @@ pub(crate) enum CaseOutcome {
         clause: usize,
         result: String,
     },
-    CalleeRequires,
+    /// The `requires` of this callee was false.
+    CalleeRequires(String),
     CalleeEnsures {
         function: String,
         clause: usize,
@@ -141,7 +142,7 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
     };
     match (detail.phase, detail.entry) {
         (ContractPhase::Requires, true) => CaseOutcome::Filtered,
-        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires,
+        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires(detail.function_id.clone()),
         (ContractPhase::Ensures, true) => CaseOutcome::Failed {
             clause: detail.clause_index,
             result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),

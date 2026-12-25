@@ -79,7 +79,9 @@ Each candidate tuple is classified exactly once:
    violations surface as the `callee_requires_violated` runtime reason. A
    callee's postconditions are not evaluated. Runtime reasons are closed:
    `arithmetic_overflow`, `division_by_zero`, `remainder_by_zero`,
-   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`.
+   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`, and
+   `loop_invariant_violated` for a false loop `invariant` of the function or
+   one that it calls; `--strict` fails on the last.
    Width-specific overflow statuses collapse into `arithmetic_overflow`.
    Floats never select a runtime failure: division by zero yields an
    infinity, exactly like the interpreter engine. Every loop iteration

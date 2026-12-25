@@ -73,6 +73,23 @@ pub(super) struct Strings {
     pub(super) written: super::captured::Written,
 }
 
+/// Methods of other languages that give a text and have no exact counterpart
+/// (`docs/METHOD-CALLS-V1.md`, "Names that stay refused").
+const REFUSED_TEXTS: [&str; 12] = [
+    "trim",
+    "strip",
+    "upper",
+    "lower",
+    "to_uppercase",
+    "to_lowercase",
+    "toUpperCase",
+    "toLowerCase",
+    "capitalize",
+    "substring",
+    "substr",
+    "reverse",
+];
+
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
     match tokens.get(index).map(|token| &token.kind) {
         Some(TokenKind::Ident(word)) => Some(word),
@@ -561,10 +578,16 @@ impl Parser {
             // A method of a class of this file, by the result every `fn` of
             // that name in the file declares.
             ExprKind::MethodCall {
+                receiver,
                 method,
                 type_arguments,
                 ..
-            } if type_arguments.is_empty() => self.declared_text(method),
+            } if type_arguments.is_empty() => self.declared_text(method).or_else(|| {
+                // Refused with the function to write; a use of the result is
+                // not refused before that for an unknown type.
+                (REFUSED_TEXTS.contains(&method.as_str()) && self.certain_text(receiver).is_some())
+                    .then_some(Text::Owned)
+            }),
             // `row.name` in a loop that lends the rows of a record vector.
             ExprKind::Project { base, field, .. } => match &base.kind {
                 ExprKind::Var(row) if self.strings.lends_field(row, field, self.cursor) => {

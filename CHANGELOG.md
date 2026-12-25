@@ -112,6 +112,8 @@
   [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
 - `n as f64` is accepted for the `n` of `Some(n)` and `Ok(n)` where the source shows its
   type, and for a name bound to a `match` or `if`. It was `SPX-P106`.
+- `let line = raw.trim();` stays refused, now as `SPX-T203` at `trim` with `string_trim(raw)`
+  in the help; a later `parts[0]` was `SPX-P106` before it.
 - A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
   function to move it into.
 

@@ -517,3 +517,20 @@ fn main() {
     default_prints(source, 0, shown);
     default_prints(&canonical(source), 0, shown);
 }
+
+/// A refused method on a text is the first thing refused, not a later read of
+/// what it would give.
+#[test]
+fn a_refused_text_method_is_refused_where_it_stands() {
+    let body = r#"    let raw = " a = 1 ";
+    let line = raw.trim();
+    let parts = line.split("=");
+    println("[{}] [{}]", parts[0], parts[1]);"#;
+    let (code, help) = refused(body);
+    assert_eq!(code, "SPX-T203");
+    assert!(help.contains("string_trim("), "{help}");
+    prints(
+        &body.replace("raw.trim()", "string_trim(raw)"),
+        "[a ] [ 1]\n",
+    );
+}

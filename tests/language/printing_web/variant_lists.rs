@@ -135,3 +135,55 @@ fn a_list_of_chains_is_a_parameter_on_every_engine() {
         "4 6\n",
     );
 }
+
+/// A stack of trees: `while let Some(x) = stack.pop()` takes a row whose words
+/// are the addresses of nodes, and the arm pushes the children (#3055).
+#[test]
+fn a_stack_of_trees_is_popped_in_a_loop_on_every_engine() {
+    default_prints(
+        "variant Tree { Leaf, Node { left: Tree, value: i64, right: Tree } }\n\n\
+         fn insert(t: Tree, v: i64) -> Tree {\n    match t {\n        Tree::Leaf => Tree::Node { left: Tree::Leaf, value: v, right: Tree::Leaf },\n        Tree::Node { left, value, right } => if v < value {\n            Tree::Node { left: insert(left, v), value: value, right: right }\n        } else {\n            Tree::Node { left: left, value: value, right: insert(right, v) }\n        },\n    }\n}\n\n\
+         fn main() -> i64 {\n    let mut t = Tree::Leaf;\n    for v in [5, 2, 8, 1, 9, 3] {\n        t = insert(t, v);\n    }\n    let mut stack: Vec<Tree> = [t];\n    let mut sum = 0;\n    let mut n = 0;\n    while let Some(x) = stack.pop() {\n        match x {\n            Tree::Leaf => {}\n            Tree::Node { left, value, right } => {\n                sum += value;\n                n += 1;\n                stack.push(left);\n                stack.push(right);\n            }\n        }\n    }\n    println(\"{} {}\", sum, n);\n    0\n}\n",
+        0,
+        "28 6\n",
+    );
+}
+
+/// `first`, `last`, `let t = v.pop();`, `v.pop().unwrap_or(d)`, `if let` and
+/// `while let` on a list of cases and on a list of `Option<i64>`.
+#[test]
+fn a_list_of_cases_is_read_at_its_ends_and_popped_on_every_engine() {
+    default_prints(
+        "variant Dir { Up, Down { by: i64 } }\n\n\
+         fn score(d: Dir) -> i64 {\n    match d {\n        Dir::Up => 1,\n        Dir::Down { by } => by,\n    }\n}\n\n\
+         fn main() -> i64 {\n    let mut ds = [Dir::Down { by: 3 }, Dir::Down { by: 5 }, Dir::Down { by: 7 }, Dir::Up];\n    println(\"{} {}\", score(ds.first()), score(ds.last()));\n    let t = ds.pop();\n    println(\"{}\", score(t));\n    println(\"{}\", score(ds.pop().unwrap_or(Dir::Up)));\n    if let Some(d) = ds.pop() {\n        println(\"{}\", score(d));\n    }\n    let mut memo: Vec<Option<i64>> = [None; 2];\n    memo[1] = Some(9);\n    while let Some(m) = memo.pop() {\n        match m {\n            Some(v) => println(\"some {}\", v),\n            None => println(\"none\"),\n        }\n    }\n    println(\"{} {}\", ds.len(), memo.len());\n    0\n}\n",
+        0,
+        "3 1\n1\n7\n5\nsome 9\nnone\n1 0\n",
+    );
+}
+
+/// An arm that binds a list knows its element from the declaration of the
+/// case: `steps.len()` and `steps[i]` read it (#3055).
+#[test]
+fn an_arm_reads_the_list_that_it_binds_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         @id(\"made\")\nvariant Made { Built { value: Vec<Step> }, Refused { code: i64 } }\n\n\
+         fn build(count: i64) -> Made {\n    if count < 0 {\n        return Made::Refused { code: 7 };\n    }\n    let mut steps = [Step::Stop];\n    for i in 0..count {\n        steps.push(Step::Add { n: i });\n    }\n    Made::Built { value: steps }\n}\n\n\
+         fn show(count: i64) -> i64 {\n    match own build(count) {\n        Made::Built { value: steps } => {\n            let mut total = 0;\n            for i in 0usize..steps.len() {\n                total += match steps[i] {\n                    Step::Add { n } => n,\n                    Step::Scale { by, then } => by + then,\n                    Step::Stop => 100,\n                };\n            }\n            total\n        }\n        Made::Refused { code: code } => code,\n    }\n}\n\n\
+         fn main() -> i64 {\n    println(\"{} {}\", show(3), show(0 - 1));\n    0\n}\n",
+        0,
+        "103 7\n",
+    );
+}
+
+/// `[Dir::Up; n]`: a list of one case, with a literal count and a computed one.
+#[test]
+fn a_case_is_repeated_on_every_engine() {
+    default_prints(
+        "variant Dir { Up, Down { by: i64 } }\n\n\
+         fn main() -> i64 {\n    let n = 3;\n    let mut ds = [Dir::Up; 4];\n    ds[2] = Dir::Down { by: 6 };\n    let more = [Dir::Down { by: 2 }; n];\n    let mut total = 0;\n    for i in 0usize..ds.len() {\n        total += match ds[i] {\n            Dir::Up => 1,\n            Dir::Down { by } => by,\n        };\n    }\n    for i in 0usize..more.len() {\n        total += match more[i] {\n            Dir::Up => 1,\n            Dir::Down { by } => by,\n        };\n    }\n    println(\"{} {} {}\", ds.len(), more.len(), total);\n    0\n}\n",
+        0,
+        "4 3 15\n",
+    );
+}

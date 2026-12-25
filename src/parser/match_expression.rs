@@ -46,7 +46,9 @@ impl Parser {
             let texts = self.node_texts(&pattern);
             let from = self.cursor;
             self.strings.lend(&texts, from);
-            let scalars = self.case_scalars(&pattern);
+            let mut scalars = self.case_scalars(&pattern, mode);
+            // A text of a node is lent above.
+            scalars.retain(|(name, _)| !texts.contains(name));
             let until = self.strings.closing(from);
             for (name, ty) in &scalars {
                 self.strings.learn(name, from, until, ty.clone());

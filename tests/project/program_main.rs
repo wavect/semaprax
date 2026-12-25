@@ -375,9 +375,7 @@ use function @id("shop.make") from shop.core as make;
 @id("shop.size")
 fn size(line: own Line) -> i64
 {
-    match own line {
-        Line { n, note } => match own note { Some(x) => n + string_len(x), None => n, },
-    }
+    match own line { Line { n, note } => match own note { Option::Some { value: x } => n + string_len(x), Option::None {} => n, }, }
 }
 
 @id("shop.main")
@@ -399,7 +397,7 @@ record Row {
 @id("shop.make")
 fn make(n: i64) -> Row
 {
-    if n > 0 { Row { n: n, note: Some("tea") } } else { Row { n: n, note: None } }
+    if n > 0 { Row { n: n, note: Option<string>::Some { value: "tea" } } } else { Row { n: n, note: Option<string>::None {} } }
 }
 "#;
     let fixture = project("program-main-noted", NOTED_APP, NOTED_CORE);
@@ -730,7 +728,11 @@ fn a_selection_has_the_report_of_a_project() {
     let stale = format!("sha256:{}", "0".repeat(64));
     let refused = cli(root, &[&selected[..], &[&stale, "--json"]].concat());
     assert_eq!(refused.status.code(), Some(1));
-    assert!(stdout(&refused).is_empty() && stderr(&refused).contains("SPX-F117"));
+    assert!(
+        stdout(&refused).contains("\"code\":\"SPX-F117\"") && !stdout(&refused).contains("cases"),
+        "{}",
+        stdout(&refused)
+    );
 
     let other = replace_exactly_once(PRINTING_TESTS, "tea 6", "tea 7");
     fs::write(root.join("src/tests.spx"), other).unwrap();

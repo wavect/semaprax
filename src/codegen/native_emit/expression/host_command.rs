@@ -48,9 +48,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     && self.output_profile != NativeOutputProfile::FilesystemCommandIoV2
                     && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
                 {
-                    return Err(backend_error(
-                        "command I/O operation requires the native language-command profile",
-                    )
+                    return Err(backend_error(format!(
+                        "`{}` needs a host that this native build does not have",
+                        crate::command_io_ops::name(call.operation)
+                    ))
                     .with_help(crate::source_command::PROFILE_HELP));
                 }
                 if call.expression != expr.id {

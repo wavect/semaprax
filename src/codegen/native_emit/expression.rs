@@ -700,7 +700,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let previous = self.active_expression.replace(expr.id.clone());
         let result = self.emit_expr_in_context(expr);
         self.active_expression = previous;
-        result
+        result.map_err(|refusal| refusal.placed(expr.span))
     }
 
     fn emit_expr_in_context(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
@@ -788,10 +788,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             // backend has no such control-transfer mechanism, so a
             // `yields`-declaring function is not admitted for this target
             // at all -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-            ResolvedExprKind::Yield { .. } => Err(Diagnostic::io(
-                "SPX-B116",
-                "`yield` is not yet lowered by the native backend; a `yields`-declaring \
-                 function is not admitted for this target",
+            ResolvedExprKind::Yield { .. } => Err(crate::build_refusal::no_yield(
+                "SPX-B116", "native", expr.span,
             )),
         }
     }

@@ -93,7 +93,9 @@ pub(in crate::wasm) fn refuse_unimplemented_collections(
                         && !conversions::admitted(*operation)
                         && !text_toolkit::admitted(*operation))
             }) {
-                return Err(crate::string_ops::text_toolkit_wasm_refusal(operation));
+                return Err(
+                    crate::string_ops::text_toolkit_wasm_refusal(operation).placed(expression.span)
+                );
             }
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
@@ -398,7 +400,12 @@ impl Emitter<'_> {
                 crate::string_ops::StringOp::Compare.resolved_id(),
             ))
             .copied()
-            .ok_or_else(|| error("aggregate String comparison import is not indexed"))?;
+            .ok_or_else(|| {
+                error("this profile has no order of texts").with_help(
+                    "`--profile text-toolkit-v1` has it, and so has `--target web` without a \
+                     profile",
+                )
+            })?;
         self.get_scalar(left);
         self.get_scalar(right);
         self.output.push(0x10);

@@ -465,9 +465,9 @@ semaprax context examples/ownership.spx buffer.pipeline --depth 1 --filters owne
 begins and ends. `pipeline` first borrows the buffer for `inspect`, then
 transfers it to `consume`.
 
-This example proves checking, not resource execution. `semaprax run
-examples/ownership.spx` rejects with `SPX-B104` because native resource
-lowering requires lifecycle declarations and the verified cleanup ABI. Check
+This example proves checking, not resource execution. `semaprax build
+examples/ownership.spx --target native` rejects with `SPX-B104`, because a
+program never makes a resource itself, only its host does. Check
 the [completion matrix](COMPLETION-MATRIX.md) before assuming a resource path
 executes.
 

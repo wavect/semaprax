@@ -52,8 +52,12 @@ pub(in crate::workspace_graph) fn retain_legacy_useful_data_dependency_closure(
         {
             return Err(vec![super::super::graph_error(
                 "SPX-G172",
-                super::super::package::import_profile_refusal(),
-            )]);
+                format!(
+                    "function `{}` cannot be linked into this Project: it takes or returns a type that its profile does not pass between modules",
+                    linked.function.id
+                ),
+            )
+            .with_help(super::super::package::import_help())]);
         }
         if !retained.insert(id) {
             continue;

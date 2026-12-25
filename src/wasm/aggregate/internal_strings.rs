@@ -34,6 +34,24 @@ fn canonical_cleanup_emission_work(
     })
 }
 
+/// Whether a call of `id` may reach `id` again.
+fn calls_itself(
+    id: &FunctionExecutionId,
+    calls: &BTreeMap<FunctionExecutionId, std::collections::BTreeSet<FunctionExecutionId>>,
+) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending = calls.get(id).into_iter().flatten().collect::<Vec<_>>();
+    while let Some(callee) = pending.pop() {
+        if callee == id {
+            return true;
+        }
+        if seen.insert(callee) {
+            pending.extend(calls.get(callee).into_iter().flatten());
+        }
+    }
+    false
+}
+
 pub(in crate::wasm) fn emit(
     program: &ResolvedProgram,
     exports: &[Export],
@@ -120,6 +138,20 @@ pub(in crate::wasm) fn emit(
     }
     canonical_cleanup_emission_work(cleanup_action_counts)
         .ok_or_else(|| error("standalone String cleanup emission exceeds its work bound"))?;
+    if let Some((_, function)) = selected
+        .iter()
+        .find(|(id, _)| calls_itself(id, closure.calls()))
+    {
+        return Err(error(format!(
+            "function `{}` is recursive, and a String profile reserves its stack before it runs",
+            function.name
+        ))
+        .with_help(
+            "write the recursion as a loop, or build the whole program from `main` with \
+             `--target web` and neither `--profile` nor `--export`",
+        )
+        .placed(function.span));
+    }
     let frame_paths = owned_stack::longest_paths(&frames, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
     let owner_paths = owned_stack::longest_paths(&owners, closure.calls())
@@ -138,8 +170,12 @@ pub(in crate::wasm) fn emit(
         .filter(|value| *value <= 65_536)
         .ok_or_else(|| error("standalone String owner capacity exceeds 65536"))?;
     if stack > SHADOW_STACK_TOP {
-        return Err(error(
-            "standalone String selected stack exceeds 65536 bytes",
+        return Err(error(format!(
+            "the exports need {stack} bytes of stack, and a String profile has {SHADOW_STACK_TOP}"
+        ))
+        .with_help(
+            "use smaller byte arrays and fewer values in one function, or build the whole program \
+             from `main` with `--target web` and neither `--profile` nor `--export`",
         ));
     }
     if owner_limit.is_some_and(|limit| limit == 0 || limit > capacity) {
@@ -402,7 +438,10 @@ pub(in crate::wasm) fn emit(
             true,
             toolkit_byte_get.then_some(selected_import_count - 1),
             None,
-        )?;
+        )
+        .map_err(|refusal| {
+            crate::build_refusal::emitted(refusal, "the String profile", program, function)
+        })?;
         append_body(&mut code, body)?;
     }
     for export in exports {
@@ -716,19 +755,6 @@ impl Emitter<'_> {
                     .contains_key(&FunctionExecutionId::Monomorphic(operation.resolved_id())) =>
             {
                 self.function_indexes[&FunctionExecutionId::Monomorphic(operation.resolved_id())]
-            }
-            StringOp::FromI64
-            | StringOp::FromUsize
-            | StringOp::Slice
-            | StringOp::Find
-            | StringOp::ToI64
-            | StringOp::Trim
-            | StringOp::ByteAt
-            | StringOp::FileReadText => {
-                return Err(Diagnostic::io(
-                    "SPX-W116",
-                    "numeric-to-text operations require the scalar Core-Wasm string lane",
-                ));
             }
             _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(operation)),
         };

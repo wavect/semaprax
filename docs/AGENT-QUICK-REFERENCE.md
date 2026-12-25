@@ -1001,7 +1001,9 @@ Borrowing needs a named carrier: `let values = make();` then
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
 
-A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
+A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, `v.last()` and
+`v.first()`, also of cases, trees and `Option<S>`: `while let Some(t) =
+stack.pop() { match t { … } }`.
 `v.pop()` is the element wherever a value stands and fails on an empty vector;
 `while let Some(x) = v.pop() { … }` ends there ([Vec Pop](VEC-POP-V1.md)).
 
@@ -1052,6 +1054,7 @@ scalar is stored too: `let mut memo: Vec<Option<i64>> = [None; 50];`,
 `memo[i] = Some(v);`, `match memo[i] { Some(v) => …, None => … }`. So is a
 recursive variant of scalars and nodes of itself: `let mut trees: Vec<Tree> =
 [];` for `variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }`.
+`[Dir::Up; n]` repeats a case.
 
 `for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and

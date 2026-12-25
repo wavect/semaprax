@@ -688,8 +688,12 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     };
                     let joins = matches!(options.target.as_str(), "native" | "web" | "wasm");
                     let hints = |errors| {
-                        let errors =
+                        let mut errors =
                             cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
+                        // A place without its file says nothing in a Project.
+                        for error in errors.iter_mut().filter(|error| error.path.is_none()) {
+                            error.span = None;
+                        }
                         if joins {
                             errors
                         } else {

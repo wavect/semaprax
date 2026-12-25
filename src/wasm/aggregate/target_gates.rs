@@ -23,7 +23,7 @@ pub(super) fn reject_unsupported_profiles(program: &ResolvedProgram) -> Result<(
         .iter()
         .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }))
     {
-        return Err(super::resource_gate());
+        return Err(super::resource_gate(program));
     }
     Ok(())
 }

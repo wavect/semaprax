@@ -129,9 +129,24 @@ fn hidden_calls(
         binding < call && call <= until
     };
     let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+    // Whether the arguments around `at` are those of a method.
+    let of_method = |at: usize| {
+        let mut depth = 0usize;
+        for open in (2..at).rev() {
+            match kind(open) {
+                Some(TokenKind::RParen) => depth += 1,
+                Some(TokenKind::LParen) if depth > 0 => depth -= 1,
+                Some(TokenKind::LParen) => return kind(open - 2) == Some(&TokenKind::Dot),
+                Some(TokenKind::Semicolon | TokenKind::LBrace) => return false,
+                _ => {}
+            }
+        }
+        false
+    };
     for index in 1..tokens.len() {
         // `name(…)`, `name<…>(…)`, and `name` as an argument, which a method
-        // such as `map` calls.
+        // such as `map` calls. An argument of a function is a value: the
+        // canonical `vec_len<string>(names)` reads the local list.
         let used = match kind(index + 1) {
             Some(TokenKind::LParen | TokenKind::Lt) => true,
             Some(TokenKind::RParen | TokenKind::Comma) => {
@@ -145,6 +160,10 @@ fn hidden_calls(
         let Some(bindings) = written.get(name) else {
             continue;
         };
+        let called = matches!(kind(index + 1), Some(TokenKind::LParen | TokenKind::Lt));
+        if !called && !of_method(index) {
+            continue;
+        }
         if before(index) != Some("fn")
             && !hidden.contains(name)
             && bindings.iter().any(|binding| sees(*binding, index))

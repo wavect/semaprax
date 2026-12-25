@@ -63,7 +63,7 @@ pub(super) fn read_type(mut value: &Expr) -> Option<&Type> {
 /// `Map<string, i64>`. A map takes storage as its entries come.
 const ROOM: u64 = 65_536;
 
-fn call(op: MapOp, entry: &[Type; 2], args: Vec<Expr>, span: Span) -> Expr {
+fn call(op: MapOp, entry: &[Type], args: Vec<Expr>, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Call {
             name: op.name().to_owned(),
@@ -140,6 +140,21 @@ impl Parser {
         match &map.kind {
             ExprKind::Var(name) => self.entry_of(name),
             _ => self.path_map(map).as_ref().and_then(entry),
+        }
+    }
+
+    /// The type of the keys in the set that a name or a field of a record holds.
+    fn held_key(&mut self, set: &Expr) -> Option<Type> {
+        let ty = match &set.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor)?.clone(),
+            _ => self.path_set(set)?,
+        };
+        match ty {
+            Type::Named {
+                name,
+                mut arguments,
+            } if name == "Set" && arguments.len() == 1 => arguments.pop(),
+            _ => None,
         }
     }
 

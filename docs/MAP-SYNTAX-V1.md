@@ -132,6 +132,57 @@ The body cannot assign the map it visits (`SPX-T284`), and it cannot move it
 (`SPX-T252`). Every other value and every other map can change. A failure in
 the body releases the key, the value and all maps.
 
+## Maps of records and of lists
+
+`Map<K, Row>`, where `Row` is a record of the file or a `Vec` of scalars, of
+`string` or of records of the file, and `K` is `string`, `i64` or `bool`:
+
+```text
+let mut teams: Map<string, Team> = {};
+teams["a"] = Team { name: "Ay", points: 1, scores: [1] };
+teams["a"].points += 2;
+teams["a"].scores.push(3);
+match teams.get("b") { Some(team) => println(team.name), None => println("none") }
+for (key, team) in teams { println("{} {}", key, team.points); }
+teams.remove("a");
+```
+
+No engine keeps an owner with fields inside a map. The parser writes three names
+in the place of the map `m`, and `fmt` prints them:
+
+| Name | Type | Holds |
+| --- | --- | --- |
+| `m_at` | `Map<K, i64>` | the place of each row |
+| `m_keys` | `Vec<K>` | the key of each row |
+| `m_rows` | `Vec<Row>` | the rows |
+
+So the text that `fmt` writes and the graph show a map and two lists, not one
+value; a second `fmt` changes nothing. Order, a missing key (code 2 of the domain
+of `m_at`) and the release of every owner are those of the map and of the lists.
+
+- A parameter and a field of map type are three as well. An `@id("x.teams")` of
+  the field gives `x.teams.at`, `x.teams.keys` and `x.teams.rows`. A function that
+  returns such a map returns the record `MapOfStringToTeam` with the fields `at`,
+  `keys` and `rows`, and `let m = made();` opens it.
+- A row that is a list of texts or of records stands in a record with the one
+  field `items`, `ItemsOfString`, since a list of such lists has no form.
+- `m[k]`, a row in a loop and `m.get(k)` copy the row. A change behind `m[k]`
+  copies it, changes the copy and puts it back, as `teams[i].scores.push(3)` does
+  in a `Vec<Team>`.
+- `m.remove(k);` moves the last row and its key to the place of the removed one.
+  So it copies one row, and it can fail for want of memory, which the removal from
+  a plain map cannot.
+
+The forms are `{}`, `{"a": row}`, `m[k] = row;`, a change behind `m[k]`, `m[k]`,
+`m.insert(k, row);`, `m.remove(k);`, `m.len()`, `m.is_empty()`,
+`m.contains_key(k)`, `m.get(k)` with `match`, `if let`, `unwrap`, `unwrap_or`,
+`is_some` or `is_none`, `m.get_or(k, row)`, the loops above, and the map as an
+argument, a field, the value of a `let` and a result. The key of `match m.get(k)`
+and of `unwrap_or` is a name, a path or a literal. Every other use is `SPX-T274`
+with the form to write; so are such a map in a class, a variant or a `Vec`, rows of
+a record of another module, and `m = made();`, which has no form for a plain map
+either.
+
 ## Refused forms
 
 | Written | Code | Write |

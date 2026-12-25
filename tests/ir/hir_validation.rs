@@ -262,7 +262,7 @@ fn main() -> i64 { 0 }
         wasm_hir.message,
         "a Web build cannot compile function `passthrough`, which takes or returns a resource"
     );
-    assert_eq!(wasm_hir.span.map(|span| span.line), Some(8));
+    assert_eq!(wasm_hir.span.map(|span| span.line), Some(9));
 
     assert_eq!(codegen::emit_c(&ast).unwrap_err().code, "SPX-B104");
     assert_eq!(wasm::emit_module(&ast).unwrap_err().code, "SPX-W111");

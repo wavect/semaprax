@@ -126,6 +126,8 @@ impl Parser {
         if super::taken::taken(value)
             .is_some_and(|(list, _)| !matches!(&list.kind, ExprKind::Var(list) if list == name))
         {
+            // The name of the block goes back: it has no statement here.
+            self.release_taken(value);
             if let ExprKind::Block { statements, .. } = &mut value.kind {
                 let shortened = statements.pop();
                 if let Some(Statement::Let { value: last, .. }) = statements.pop() {

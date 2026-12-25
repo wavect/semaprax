@@ -10,6 +10,29 @@
 - The names that no text shows (that of an `if` statement) are numbered without
   gaps, so a file and its canonical text have one graph.
 
+## Methods of a set, and repairs of a test run (2026-12-25)
+
+- `seen.add(k)`, `insert`, `remove`, `contains`, `has`, `len` and `is_empty` on a
+  `Set<K>` of a declared type, also the reads in a field. Before, `SPX-T203`.
+- A loop body makes and moves a list of records of scalars: `teams.push(Team { members: [] })`.
+  Before, `SPX-T252`.
+- `match mark(n) { Ok(x) => println("{}", x), … }` prints a `char` or an `f64` of a
+  `Result` of two scalars. Before, `SPX-T205`.
+- `fmt` keeps `let names = names();` beside a local `names` in that function, and
+  the names it gives after `let last = list.pop().unwrap();`.
+  Not built and not tested.
+
+## Maps of records and of lists (#3043, #3058, 2026-12-25)
+
+- `Map<string, Team>` and `Map<string, Vec<i64>>`, also of texts and of records in
+  the list, with `string`, `i64` and `bool` keys. Before, `SPX-T274`. `m["a"] = row`,
+  `m["a"].points += 2`, `g["x"].push(2)`, `m.get(k)`, `for (k, v) in m` and
+  `m.remove(k)` run, in locals, parameters, fields and results.
+- The parser writes a `Map<K, i64>` of places, a list of keys and a list of rows in
+  its place, so no runtime changed. `fmt` prints the three
+  ([maps of records and of lists](docs/MAP-SYNTAX-V1.md#maps-of-records-and-of-lists)).
+  Not built and not tested.
+
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
 - A local named `result` in a function without `ensures` is read as `outcome`.

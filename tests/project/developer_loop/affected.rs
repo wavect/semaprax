@@ -514,3 +514,33 @@ law same(a: i64)
     })
     .unwrap();
 }
+
+#[test]
+fn compact_decisions_keep_the_complete_report_byte_boundary() {
+    let fixture = project("selected-decision-boundary");
+    let mut source = TESTS.to_owned();
+    for index in 0..24 {
+        source.push_str(&format!(
+            "\n@id(\"aff.tests.extra{index}\")\nfn test_extra{index}() -> i64 {{ add(0, 0) }}\n"
+        ));
+    }
+    fs::write(fixture.root.join("src/tests.spx"), source).unwrap();
+    let run = |flags: &[&str]| {
+        cli(
+            &fixture.root,
+            &[&["test", "--affected-by", "aff.add"][..], flags].concat(),
+        )
+    };
+    let full = run(&["--json"]);
+    assert!(full.status.success(), "{full:?}");
+    let size = full.stdout.len();
+    assert!(size > 2048);
+    let exact = run(&["--decisions", "--max-bytes", &size.to_string()]);
+    assert!(exact.status.success(), "{exact:?}");
+    assert_eq!(stdout(&exact).lines().count(), 26);
+    assert!(exact.stdout.len() < size);
+    let short = run(&["--decisions", "--max-bytes", &(size - 1).to_string()]);
+    assert_eq!(short.status.code(), Some(1), "{short:?}");
+    assert!(short.stdout.is_empty());
+    assert!(stderr(&short).contains("SPX-F104"));
+}

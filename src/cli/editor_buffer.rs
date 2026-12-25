@@ -364,7 +364,7 @@ fn check_projection(
 }
 
 /// The edits of a checked field or case rename, or without a name its places.
-pub(super) fn member_edits(source: &str, offset: usize, name: Option<&str>) -> Option<Value> {
+pub(super) fn member_edits(source: &str, offset: usize, name: Option<&str>) -> Option<serde_json::Value> {
     Some(member_rename::project(source, offset, name)?["edits"].take())
 }
 

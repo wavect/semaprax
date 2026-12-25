@@ -534,3 +534,24 @@ fn a_refused_text_method_is_refused_where_it_stands() {
         "[a ] [ 1]\n",
     );
 }
+
+#[test]
+fn a_list_is_copied_and_a_macro_is_a_list() {
+    let text = prints(
+        r#"    let mut v = vec![3, 1, 2];
+    let before = v.clone();
+    v.sort();
+    let names = ["b", "a"];
+    let mut more = names.clone();
+    more.push("c");
+    let mut zeros = vec![0; v.len() + 1];
+    zeros[1] += 5;
+    println("{} {} {}", before[0], v[0], zeros[1]);
+    println("{} {} {}", names.len(), more.len(), more[1]);
+    let digit = 7;
+    println("{}", ('0' as u8 + digit as u8) as char);"#,
+        "3 1 5\n2 3 a\n7\n",
+    );
+    assert!(text.contains("vec_copied_i64(v)"), "{text}");
+    assert!(text.contains("vec_copied_string(names)"), "{text}");
+}

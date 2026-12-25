@@ -35,6 +35,18 @@ pub(in crate::parser) fn sum(element: &Type) -> Option<&'static str> {
     })
 }
 
+/// The function that copies a vector of `element`.
+pub(in crate::parser) fn copied(element: &Type) -> Option<&'static str> {
+    Some(match element {
+        Type::I64 => "vec_copied_i64",
+        Type::F64 => "vec_copied_f64",
+        Type::Bool => "vec_copied_bool",
+        Type::Char => "vec_copied_char",
+        Type::String => "vec_copied_string",
+        _ => return None,
+    })
+}
+
 /// The elements in the other order, in the same storage.
 const REVERSE_SOURCE: &str = r#"
 @id("MODULE.vec_reverse")
@@ -67,6 +79,44 @@ fn vec_reverse_string(values: own Vec<string>) -> Vec<string>
         turned = vec_push<string>(turned, string_from_str(vec_str_at(values, at)));
     }
     turned
+}
+"#;
+
+/// The same elements in a vector of its own.
+macro_rules! copied_source {
+    ($element:literal) => {
+        concat!(
+            "\n@id(\"MODULE.vec_copied_",
+            $element,
+            "\")\nfn vec_copied_",
+            $element,
+            "(values: borrow Vec<",
+            $element,
+            ">) -> Vec<",
+            $element,
+            ">\n{\n    let mut copy = vec_with_capacity<",
+            $element,
+            ">(vec_len<",
+            $element,
+            ">(values));\n    for value in values {\n        copy = vec_push<",
+            $element,
+            ">(copy, value);\n    }\n    copy\n}\n"
+        )
+    };
+}
+
+const COPIED_STRING_SOURCE: &str = r#"
+@id("MODULE.vec_copied_string")
+fn vec_copied_string(values: borrow Vec<string>) -> Vec<string>
+{
+    let size = vec_len<string>(values);
+    let mut copy = vec_with_capacity<string>(size);
+    let mut at = 0usize;
+    while at < size {
+        copy = vec_push<string>(copy, string_from_str(vec_str_at(values, at)));
+        at = at + 1usize;
+    }
+    copy
 }
 "#;
 
@@ -151,7 +201,7 @@ fn vec_string_at(values: borrow Vec<string>, index: usize) -> string
 "#;
 
 /// Name, the methods that `method_calls` reads for it, and source.
-pub(super) const FUNCTIONS: [Function; 9] = [
+pub(super) const FUNCTIONS: [Function; 14] = [
     (REVERSE, "reverse", REVERSE_SOURCE),
     (REVERSE_STRING, "reverse", REVERSE_STRING_SOURCE),
     ("vec_index_of_i64", FIND, index_of_source!("i64")),
@@ -161,6 +211,11 @@ pub(super) const FUNCTIONS: [Function; 9] = [
     ("vec_sum_i64", "sum", SUM_I64_SOURCE),
     ("vec_sum_f64", "sum", SUM_F64_SOURCE),
     (STRING_AT, "", STRING_AT_SOURCE),
+    ("vec_copied_i64", "clone", copied_source!("i64")),
+    ("vec_copied_f64", "clone", copied_source!("f64")),
+    ("vec_copied_bool", "clone", copied_source!("bool")),
+    ("vec_copied_char", "clone", copied_source!("char")),
+    ("vec_copied_string", "clone", COPIED_STRING_SOURCE),
 ];
 
 const FIND: &str = "index_of|contains";

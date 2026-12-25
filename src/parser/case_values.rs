@@ -30,6 +30,25 @@ fn fields(count: usize) -> Option<&'static [&'static str]> {
     }
 }
 
+/// `vec![…]` is the list `[…]`. No name `vec` stands before `![`.
+pub(super) fn plain_lists(tokens: Vec<Token>) -> Vec<Token> {
+    let macros: BTreeSet<usize> = (0..tokens.len())
+        .filter(|at| {
+            word(&tokens, *at) == Some("vec")
+                && is(&tokens, at + 1, &TokenKind::Bang)
+                && is(&tokens, at + 2, &TokenKind::LBracket)
+        })
+        .flat_map(|at| [at, at + 1])
+        .collect();
+    if macros.is_empty() {
+        return tokens;
+    }
+    let kept = tokens.into_iter().enumerate();
+    kept.filter(|(at, _)| !macros.contains(at))
+        .map(|(_, token)| token)
+        .collect()
+}
+
 /// The `)` of the `(` at `open`, and the start of each part between its commas.
 /// Between types a comma inside `<…>` splits nothing.
 fn parts(tokens: &[Token], open: usize, types: bool) -> Option<(usize, Vec<usize>)> {

@@ -51,6 +51,7 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
         (Type::U8, Type::Char) => &["char_from_u8"],
         (Type::U8, Type::F64) => &["i64_from_u8", "f64_from_i64"],
         (Type::Char, Type::I64) => &["i64_from_char"],
+        (Type::Char, Type::U8) => &["i64_from_char", "u8_from_i64"],
         (Type::Char, Type::Usize) => &["i64_from_char", "usize_from_i64"],
         (Type::I32, Type::I64) => &["i64_from_i32"],
         (Type::I32, Type::F64) => &["i64_from_i32", "f64_from_i64"],

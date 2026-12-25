@@ -35,7 +35,7 @@ pub fn analyze(program: &Program) -> crate::hir::Analysis {
 fn braced_names(program: &Program) -> impl Iterator<Item = Diagnostic> + '_ {
     crate::parser::braced_names(program)
         .into_iter()
-        .map(|(span, name)| {
+        .map(move |(span, name)| {
             Diagnostic::warning(
                 "SPX-S115",
                 format!("this text prints `{{{name}}}` as written, not the value of `{name}`"),

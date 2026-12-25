@@ -225,7 +225,7 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
     let source = main_with(
         "process.stderr.write, process.stdout.write",
         "",
-        "    let name = \"é\";\n    eprintln(\"warn \" + name);\n    println(\"out\");\n    \
+        "    let name = \"é\";\n    eprintln(\"warn \" + string_from_str(string_as_str(name)));\n    println(\"out\");\n    \
          for i in 0..2 {\n        eprintln(name);\n    }\n    0",
     );
     let text = canonical(&source);
@@ -247,15 +247,19 @@ fn eprintln_writes_lines_to_standard_error_on_every_engine() {
             assert_eq!(outcome["stderr"], stderr, "{outcome}");
         }
     }
-    // The effect stays required, and a file's own function keeps its name.
-    let unpermitted = printing("    eprintln(\"x\");\n    0");
+    // Output effects are implied in source, and explicit in the graph.
+    let implied = printing("    eprintln(\"x\");\n    0");
+    let explicit = canonical(&implied);
     assert!(
-        codes(&unpermitted)
-            .iter()
-            .any(|code| code.starts_with("SPX-E10")),
-        "{:?}",
-        codes(&unpermitted)
+        explicit.contains("permit { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
     );
+    assert!(
+        explicit.contains("uses { process.stderr.write, process.stdout.write }"),
+        "{explicit}"
+    );
+    let missing = printing("    let input = stdin_read();\n    0");
+    assert!(codes(&missing).iter().any(|code| code == "SPX-E102"));
     let own = main_with(
         "process.stdout.write",
         "@id(\"p.own\")\nfn eprintln(text: string) -> i64\n{\n    string_len(text)\n}\n",
@@ -280,7 +284,8 @@ fn a_nested_index_reads_a_cell_on_every_engine() {
     ] {
         assert!(text.contains(cell), "{cell}\n{text}");
     }
-    prints(&source, 0, "423\n");
+    super::toolkit_refuses(&source);
+    super::default_prints(&source, 0, "423\n");
 }
 
 #[test]
@@ -313,4 +318,17 @@ fn an_unspelled_argument_keeps_its_refusal_with_help() {
     assert_eq!(error.code, "SPX-P106");
     let shown = error.help.clone().unwrap_or_default();
     assert!(shown.contains("vec_cell<Vec<T>>"), "{shown}");
+}
+
+#[test]
+fn a_local_before_a_block_remains_visible_only_in_its_enclosing_scope() {
+    let source = printing(
+        r#"    let text = "a";
+    { 0 };
+    { for c in text { 0 } 0 };
+    0"#,
+    );
+    canonical(&source);
+    let hidden = source.replace("let text = \"a\";", "{ let text = \"a\"; 0 };");
+    assert!(codes(&hidden).iter().any(|code| code == "SPX-T202"));
 }

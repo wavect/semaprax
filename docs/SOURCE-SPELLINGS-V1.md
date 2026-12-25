@@ -91,7 +91,7 @@ Names that start with `_` are generated.
 | `let r = t.to_string();` | `let r = string_from_str(t);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.len();` | `let r = vec_len<i64>(v);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.is_empty();` | `let r = vec_len<i64>(v) == 0usize;` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
-| `v.push(n);` | `v = vec_push<i64>(v, n);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
+| `v.push(n);` | `let _if8 = { let _if7 = if vec_len<i64>(v) == vec_capacity<i64>(v) { let _if6 = vec_len<i64>(v); v = vec_reserve_exact<i64>(v, if _if6 < 4096usize { _if6 + 1usize } else { 8192usize - _if6 }); 0 } else { 0 }; v = vec_push<i64>(v, n); 0 };` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = m["k"];` | `let r = if map_has<string, i64>(m, "k") { map_get_or<string, i64>(m, "k", 0) } else { map_value_at<string, i64>(m, map_len<string, i64>(m)) };` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `m["k"] = n;` | `m = map_set<string, i64>(m, "k", n);` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `for (key, value) in m { x += value; }` | `let mut _if6 = 0usize; let _if7 = map_len<string, i64>(m); while _if6 < _if7 { let key = map_key_at<string, i64>(m, _if6); let value = map_value_at<string, i64>(m, _if6); _if6 = _if6 + 1usize; x = x + value; 0 }` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
@@ -143,6 +143,8 @@ Names that start with `_` are generated.
 | `@id("app.t") fn t(n: i64) -> (i64, bool) { return (n, true); }` | `@id("app.t") fn t(n: i64) -> TupleI64Bool { TupleI64Bool { first: n, second: true } }` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Ok(n) } else { Err("low") } }` | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Result<i64, string>::Ok { value: n } } else { Result<i64, string>::Err { error: "low" } } }` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `@id("app.one") fn test_one() -> i64 { let n = 1; assert(n == 1); assert_eq(n, 1); 0 }` | `@id("app.one") fn test_one() -> i64 { let n = 1; if !(n == 1) { 1 } else { if n != 1 { 2 } else { 0 } } }` | 0.13.0 | [assertions](PROJECT-TEST-CASES-V1.md) |
+| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 
 ## A whole file
 
@@ -152,5 +154,3 @@ The file is `spelling.spx`.
 | --- | --- | --- | --- |
 | `module app.x; fn main() -> i64 { 0 }` | `module app.x; @id("app.x.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `fn main() -> i64 { 0 }` | `module spelling; @id("spelling.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
-| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
-| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |

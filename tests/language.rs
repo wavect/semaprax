@@ -99,8 +99,6 @@ mod copy_payloads;
 mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
-#[path = "language/try_then_owned.rs"]
-mod try_then_owned;
 #[path = "language/explicit_mutation.rs"]
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
@@ -143,6 +141,8 @@ mod internal_refusals;
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
 mod interpreter_scalar_widen;
+#[path = "language/let_exits.rs"]
+mod let_exits;
 #[path = "language/list_syntax.rs"]
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
@@ -173,12 +173,10 @@ mod owned_bounded_vec_v1;
 mod owned_byte_buffer_v1;
 #[path = "language/owned_match.rs"]
 mod owned_match;
-#[path = "language/owned_prelude_strings.rs"]
-mod owned_prelude_strings;
-#[path = "language/let_exits.rs"]
-mod let_exits;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_prelude_strings.rs"]
+mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
 #[path = "language/owned_record_updates.rs"]
@@ -193,6 +191,8 @@ mod owned_string_loops_v2;
 mod ownership;
 #[path = "language/ownership_control_flow.rs"]
 mod ownership_control_flow;
+#[path = "language/ownership_help.rs"]
+mod ownership_help;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
 #[path = "language/printing_programs.rs"]
@@ -273,6 +273,8 @@ mod text_for;
 mod text_toolkit_v1;
 #[path = "language/text_views.rs"]
 mod text_views;
+#[path = "language/try_then_owned.rs"]
+mod try_then_owned;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]
@@ -283,8 +285,6 @@ mod variant_members;
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
-#[path = "language/ownership_help.rs"]
-mod ownership_help;
 #[path = "language/verifier_hints.rs"]
 mod verifier_hints;
 #[path = "language/wasm_scalar_export_widen.rs"]
@@ -327,6 +327,8 @@ mod stream_text_command;
 mod owned_string_records_v1;
 #[path = "language/string_operand_reads.rs"]
 mod string_operand_reads;
+#[path = "language/string_ordering.rs"]
+mod string_ordering;
 #[path = "language/wasm_read_windows.rs"]
 mod wasm_read_windows;
 #[path = "language/wasm_text_memory.rs"]
@@ -335,8 +337,6 @@ mod wasm_text_memory;
 mod wasm_leaf_memory;
 #[path = "language/wasm_vec_memory.rs"]
 mod wasm_vec_memory;
-#[path = "language/string_ordering.rs"]
-mod string_ordering;
 
 #[path = "language/owned_text_loop_exits.rs"]
 mod owned_text_loop_exits;

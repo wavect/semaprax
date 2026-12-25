@@ -1031,7 +1031,11 @@ fn guided_intersects_reversed_bounds_and_exclusions_to_find_rare_failure() {
         ensures result != 10003 { x }",
     );
     let v1 = generate_value(&path, &PropertyTestOptions::new(4, 1, 65536, 42).unwrap());
-    assert_eq!(function_entry(&v1, "target")["filtered_cases"], 4);
+    // Sampling now places integers inside stated bounds. One case
+    // passes the remaining guards, but only the guided domain finds 10003.
+    let sampled = function_entry(&v1, "target");
+    assert_eq!(sampled["filtered_cases"], 3);
+    assert_eq!(sampled["discharged_cases"], 1);
     let r = guided(&path, 4, 3);
     assert_eq!(r["mode"], "product");
     assert_eq!(r["total"], "4");

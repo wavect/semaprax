@@ -232,6 +232,7 @@ fn digit_sum(value: i64) -> i64
     while remaining > 0 {
         total = total + remaining % 10;
         remaining = remaining / 10;
+        0
     }
     total
 }

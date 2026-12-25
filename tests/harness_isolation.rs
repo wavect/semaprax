@@ -153,6 +153,10 @@ fn modules_of_a_harness_do_not_share_a_fixture_prefix() {
 /// the key stops matching, and the gate fires — which is the point.
 const SELF_INVOKING: &[(&str, &str)] = &[
     (
+        "tests/projections/related_locations.rs",
+        "the shared diagnostic table needs an isolated process. The selector includes `related_locations::` and the parent checks that one test passed",
+    ),
+    (
         "tests/native/string_settlement/bulk_utf8/collection_writer.rs",
         "current_exe only locates the executable for a SHA-256 receipt; the module \
          reads its bytes and never invokes the test binary or selects a helper",

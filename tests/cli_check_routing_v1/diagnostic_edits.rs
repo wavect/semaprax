@@ -189,14 +189,19 @@ fn diagnostic_edits_are_withheld_when_not_certain() {
         main_with("    let row1 = 1;\n    row2\n"),
         // The near name has the wrong type, so the edit adds an error.
         main_with("    let flag = true;\n    flga + 1\n"),
-        // A parameter has no `let` to change.
+        // Assignment to a parameter now verifies without any diagnostic edit.
         main_with("    add(1, 2)\n").replace("    count + step", "    count = 1;\n    count + step"),
         // The exit fix exposes an unrelated type error.
         main_with("    let mut i = 0;\n    while i < 9 {\n        i = i + 1;\n        if i > 3 { break }\n    }\n    true\n"),
     ] {
         for row in rows(&root, &before) {
             assert!(row.get("fix").is_none(), "{before}\n{row}");
-            assert_eq!(keys(&row), 6);
+            if row["status"] == "verified" {
+                assert!(before.contains("count = 1;"));
+                assert_eq!(keys(&row), 3);
+            } else {
+                assert_eq!(keys(&row), 6);
+            }
         }
         let output = fix(&root, &[&digest(&before)]);
         assert!(output.status.success());

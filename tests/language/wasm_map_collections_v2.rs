@@ -191,8 +191,12 @@ if (i === 0) {
   const marker = 'const collectionShift = (map, to, from, count) => {';
   const grow = 'const collectionGrow = map => {';
   if (js.split(marker).length !== 2 || js.split(grow).length !== 2) throw Error('missing move counter site');
+  // The unmodified module above owns its maps. Leave the arena unopened
+  // on this second instance to measure the host fallback's actual moves.
+  const open = '      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);';
+  if (js.split(open).length !== 2) throw Error('missing module arena initialization');
   const measured = 'export let growth=0, shifts=0;\n' +
-    js.replace(marker, marker+' shifts += count;').replace(grow, grow+' if (map.order !== null) growth += map.size;');
+    js.replace(open, '').replace(marker, marker+' shifts += count;').replace(grow, grow+' if (map.order !== null) growth += map.size;');
   const probe = await import('data:text/javascript;base64,'+Buffer.from(measured).toString('base64'));
   const check = await probe.instantiateBytes(bytes);
   if (check.instance.exports.semaprax_main() !== expected ||

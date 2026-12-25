@@ -320,7 +320,7 @@ fn if_let_exits_nests_and_mixes_with_else_if_on_every_engine() {
     }
 }
 
-/// An exit never leaves an initializer, and an `if` before the `if let` may
+/// A direct initializer can exit, and an `if` before the `if let` may
 /// return while the other arms go on.
 #[test]
 fn if_let_exits_keep_the_ordinary_exit_rules() {
@@ -328,7 +328,9 @@ fn if_let_exits_keep_the_ordinary_exit_rules() {
     let crossing = body(&format!(
         "{option}    let x = if let Some(v) = o {{ return v; }} else {{ 2 }};\n    x"
     ));
-    let errors = verify::verify(&program(&crossing));
+    assert!(verify::verify(&program(&crossing)).is_empty());
+    let nested = crossing.replace("let x = if let", "let x = 1 + if let");
+    let errors = verify::verify(&program(&nested));
     assert!(errors.iter().any(|error| error.code == "SPX-T312"));
     let mixed = body(&format!(
         "{option}    if n == 2 {{ return 1; }} else if let Some(v) = o {{ n += v; }}\n    n"

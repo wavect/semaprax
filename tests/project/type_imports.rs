@@ -126,7 +126,7 @@ const RETURNED: i64 = 1_254_370;
 fn project(label: &str, shapes: &str, app: &str) -> Fixture {
     let fixture = Fixture::new(label);
     fs::create_dir(fixture.root.join("src")).unwrap();
-    let manifest = format!("schema = \"semaprax.project.v1\"\nname = \"shop\"\nentry = \"shop.main\"\nsources = [\"src/app.spx\", \"src/main.spx\", \"src/shapes.spx\", \"src/tests.spx\"]\nweb_exports = [\"shop.zero\"]\ntests = [\"shop.tests\"]\n");
+    let manifest = "schema = \"semaprax.project.v1\"\nname = \"shop\"\nentry = \"shop.main\"\nsources = [\"src/app.spx\", \"src/main.spx\", \"src/shapes.spx\", \"src/tests.spx\"]\nweb_exports = [\"shop.zero\"]\ntests = [\"shop.tests\"]\n";
     fs::write(fixture.root.join("semaprax.toml"), manifest).unwrap();
     for (file, source) in [
         ("app.spx", app),

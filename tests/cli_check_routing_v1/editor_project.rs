@@ -188,7 +188,7 @@ fn rejected_overlay_spans_are_bound_to_attempted_bytes_only() {
     let root = overlay_project();
     let disk_before = disk(&root);
     let app = fs::read_to_string(root.join("src/app.spx")).unwrap();
-    let invalid = app.replace("add(multiply", "?(multiply");
+    let invalid = app.replace("add(multiply", "$(multiply");
     let req = overlay_input(&root, json!([{"path":"src/app.spx","source":invalid}]));
     let rejection = report(overlay(&root, &req), 1);
     assert_eq!(rejection["status"], "rejected");
@@ -200,7 +200,7 @@ fn rejected_overlay_spans_are_bound_to_attempted_bytes_only() {
     let first = &rejection["diagnostics"][0];
     assert_eq!(first["doc"], 0, "{first}");
     assert!(first["code"].as_str().unwrap().starts_with("SPX-"));
-    assert_eq!(first["start"], invalid.find('?').unwrap());
+    assert_eq!(first["start"], invalid.find('$').unwrap());
     assert!(first["end"].as_u64().unwrap() as usize <= invalid.len());
     assert_eq!(disk(&root), disk_before);
     fs::remove_dir_all(root).unwrap();

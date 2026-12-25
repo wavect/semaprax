@@ -40,7 +40,10 @@ pub(crate) fn refuse(label: &str, source: &str, status: &str) {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(73), "{label}: {out:?}");
         assert!(stderr.contains(status), "{label}: {stderr}");
-        assert!(stderr.ends_with("live 0\n"), "{label}: {stderr}");
+        assert!(
+            crate::long_writes::without_live_report(&stderr).is_some(),
+            "{label}: {stderr}"
+        );
     }
 }
 
@@ -98,7 +101,10 @@ fn a_long_text_view_passes_through_a_slice_parameter_in_a_resource_command() {
         assert_eq!(out.status.code() == Some(0), code == 0, "{label}: {stderr}");
         assert!(out.status.code().is_some(), "{label}: {stderr}");
         assert_eq!(out.stdout.is_empty(), code != 0, "{label}");
-        assert!(stderr.ends_with("live 0\n"), "{label}: {stderr}");
+        assert!(
+            crate::long_writes::without_live_report(&stderr).is_some(),
+            "{label}: {stderr}"
+        );
     }
 }
 
@@ -120,7 +126,7 @@ fn a_contract_failure_with_many_arguments_keeps_its_status() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(70), "{stderr}");
         assert!(stderr.contains("a0 = -9223372036854775807, a1"), "{stderr}");
-        assert!(stderr.contains("...\n"), "{stderr}");
+        assert!(stderr.lines().any(|line| line.ends_with("...")), "{stderr}");
     }
 }
 
@@ -171,7 +177,7 @@ fn the_interpreter_reaches_the_frame_limit_inside_deep_expressions() {
         )
         .replace(
             "i64 { f(254)",
-            "i64 uses { process.stdout.write } { print(\"x\"); f(254) % 2",
+            "i64 uses { process.stdout.write } { println(\"x\"); f(254) % 2",
         );
     for source in [nested, printed] {
         let out = interpret(&source);

@@ -31,8 +31,10 @@ impl Parser {
         let cursor = self.cursor;
         let checkpoint = self.discards.checkpoint();
         let legacy = self.acyclic_function_return_body();
-        if legacy.is_ok() {
-            self.discards.finish(checkpoint, false);
+        // A terminal choice that returns from every arm has no continuation.
+        // Retrying as a statement match would silently admit unreachable code.
+        if legacy.is_ok() || legacy.as_ref().is_err_and(|error| error.code == "SPX-P209") {
+            self.discards.finish(checkpoint, legacy.is_err());
             self.explicit_lexical_exits = before;
             return legacy;
         }

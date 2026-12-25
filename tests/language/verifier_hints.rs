@@ -659,11 +659,15 @@ fn integer_and_mixed_type_mistakes_name_the_types_and_the_conversion() {
         "{mixed}"
     );
 
+    assert!(diagnostics(&main("    let n = 3usize;\n    if n == 3 { 0 } else { 1 }")).is_empty());
     let literal = only(
-        &main("    let n = 3usize;\n    if n == 3 { 0 } else { 1 }"),
+        &main("    let n = 3usize;\n    if n == -3 { 0 } else { 1 }"),
         "SPX-T207",
     );
-    assert!(help(&literal).contains("`3usize`"), "{literal}");
+    assert!(
+        help(&literal).contains("comparing `usize` with `i64`"),
+        "{literal}"
+    );
 }
 
 #[test]
@@ -1327,7 +1331,7 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "    let values = vec_of<u8>(1u8, 2u8);\n    if values.contains(2u8) { 1 } else { 0 }",
             "compare any other in a loop",
         ),
         (

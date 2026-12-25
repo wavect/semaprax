@@ -527,7 +527,7 @@ fn relation(
             function.name, function.return_type, function.name_span.line, function.name_span.column
         ),
         ExprKind::Call { name, args, .. } => {
-            let index = args.iter().position(|argument| is(argument)).unwrap_or(0);
+            let index = args.iter().position(&is).unwrap_or(0);
             match declared_function(program, name).and_then(|callee| {
                 let parameter = callee.params.get(index)?;
                 Some(format!(
@@ -673,11 +673,11 @@ pub fn explain_types(program: &crate::ast::Program, diagnostics: &mut [Diagnosti
 
 /// The function whose body holds an expression of exactly these bytes, and
 /// that expression; the body itself for the bytes of the whole function.
-pub(crate) fn locate<'a>(
-    program: &'a dyn ProgramSource,
+pub(crate) fn locate(
+    program: &dyn ProgramSource,
     start: usize,
     end: usize,
-) -> Option<(&'a Function, &'a Expr)> {
+) -> Option<(&Function, &Expr)> {
     let methods = program
         .types()
         .iter()
@@ -810,7 +810,7 @@ fn step(
         } if is(value) => Some(known(return_type.cloned())),
         ExprKind::Call { name, args, .. } => args
             .iter()
-            .position(|argument| is(argument))
+            .position(&is)
             .map(|index| known(parameter_type(program, name, index))),
         ExprKind::Unary { op, value } if is(value) => Some(match op {
             UnaryOp::Not => Step::Type(Type::Bool),

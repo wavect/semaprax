@@ -178,7 +178,10 @@ fn engines(source: &str, expected: i64) -> String {
 }
 
 fn derived(loader: &str) -> bool {
-    loader.contains("const maxLiveBytes = 67108864;")
+    assert!(loader.contains("const maxLiveBytes = 67108864;"));
+    loader.lines().any(|line| {
+        line.contains("options.maxOwnedByteEntries, ") && line.contains("owned-byte-entry")
+    })
 }
 
 #[test]

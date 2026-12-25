@@ -3,7 +3,7 @@
 //! C11 and the web package, far past the 8192 elements that every vector was
 //! once held to, and a vector that is full keeps the status of `vec_push`.
 
-use super::{fails, prints};
+use super::{default_fails as fails, default_prints as prints, toolkit_refuses};
 use semaprax::{format, parse, verify};
 use std::path::Path;
 
@@ -108,6 +108,7 @@ fn body(statements: &str) -> String {
 /// names, 20 pairs, 10 rows and 2 reals; 40 squares fill room for 63.
 #[test]
 fn a_push_makes_room_on_every_engine() {
+    toolkit_refuses(LISTS);
     prints(LISTS, 0, "20950 4 47 63\n");
     // The explicit form that `fmt` prints is the same program.
     let printed = format::canonical(&parse(LISTS, Path::new("growing.spx")).unwrap());

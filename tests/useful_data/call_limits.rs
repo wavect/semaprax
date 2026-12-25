@@ -41,7 +41,19 @@ fn web(source: &str, expected: &str) {
     let dir = TempDir::new("call-limits-web");
     let checked = semaprax::check(source, "limits.spx").unwrap();
     wasm::build_web(&checked, &dir.join("web")).unwrap();
+    // Give the host the documented 8 MiB stack so the program reaches
+    // its semantic call-depth boundary even under baseline Wasm compilation.
     let out = Command::new("node")
+        .args([
+            "-e",
+            r#"
+          const { Worker } = require("node:worker_threads");
+          const worker = new Worker(process.argv[1], {
+            argv: process.argv.slice(2), resourceLimits: { stackSizeMb: 8 }
+          });
+          worker.on("exit", code => { process.exitCode = code; });
+        "#,
+        ])
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs"))
         .arg(dir.join("web"))
         .arg(expected)
@@ -69,7 +81,10 @@ fn returns(label: &str, source: &str) {
         let out = binary.command().output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(String::from_utf8_lossy(&out.stdout), value, "{stderr}");
-        assert!(stderr.ends_with("live 0\n"), "{label}: {stderr}");
+        assert!(
+            crate::long_writes::without_live_report(&stderr).is_some(),
+            "{label}: {stderr}"
+        );
     }
 }
 

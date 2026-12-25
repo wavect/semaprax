@@ -148,6 +148,7 @@ impl Sources {
                     read(repository, "src/cli_driver/declared_tests.rs"),
                     read(repository, "src/cli_driver/declared_tests/boundary.rs"),
                     read(repository, "src/cli_driver/doc_examples.rs"),
+                    read(repository, "src/cli_driver/edit_scope.rs"),
                     read(repository, "src/cli_driver/effect_comparison.rs"),
                     read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
@@ -207,6 +208,8 @@ impl Sources {
                 read(repository, "src/cli_driver/report_options.rs"),
                 read(repository, "src/cli_driver/report_options/guided.rs"),
                 read(repository, "src/cli_driver/report_options/tests.rs"),
+                read(repository, "src/cli_driver/sarif.rs"),
+                read(repository, "src/cli_driver/sarif/render.rs"),
                 [
                     read(repository, "src/cli_driver/source_execution.rs"),
                     read(

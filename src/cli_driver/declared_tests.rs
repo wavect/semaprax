@@ -97,20 +97,45 @@ fn run_compiled(
                 .seal()
                 .map_err(|error| host("seal native test executable", error))
         })
-        .map(|()| {
-            let command = if limits.wasm {
-                node(scratch.path())
-            } else {
-                std::process::Command::new(scratch.path())
+        .and_then(|()| {
+            let run = |command, stdin| {
+                native_test::run_report(
+                    command,
+                    stdin,
+                    directory,
+                    NativeTestLimits {
+                        max_output_bytes: REPORT_BYTES,
+                        ..limits
+                    },
+                )
             };
-            native_test::run_report(
-                command,
-                directory,
-                NativeTestLimits {
-                    max_output_bytes: REPORT_BYTES,
-                    ..limits
-                },
+            if !limits.wasm {
+                return Ok(run(
+                    std::process::Command::new(scratch.path()),
+                    std::process::Stdio::null(),
+                ));
+            }
+            // The browser runtime exceeds the Windows command-line limit.
+            // Keep it in its own identity-checked scratch file like the module.
+            let mut runner = native_scratch::Scratch::create(
+                "runner.cjs",
+                Some(declared_inputs::wasm_runner().as_bytes()),
             )
+            .map_err(|error| host("create WebAssembly test runner", error))?;
+            let report = runner
+                .seal()
+                .map_err(|error| host("seal WebAssembly test runner", error))
+                // Node's main-module loader cannot resolve Windows verbatim
+                // scratch paths. Let Rust open the sealed script as stdin.
+                .and_then(|()| {
+                    std::fs::File::open(runner.path())
+                        .map_err(|error| host("open WebAssembly test runner", error))
+                })
+                .map(|file| run(node(scratch.path()), file.into()));
+            runner
+                .discard()
+                .map_err(|error| host("remove WebAssembly test runner", error))?;
+            report
         });
     scratch
         .discard()
@@ -131,10 +156,7 @@ fn node(module: &Path) -> std::process::Command {
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
-    command
-        .args(["--input-type=commonjs", "--eval"])
-        .arg(declared_inputs::wasm_runner())
-        .arg(module);
+    command.args(["--input-type=commonjs", "-"]).arg(module);
     command
 }
 

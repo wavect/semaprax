@@ -212,11 +212,9 @@ impl Parser {
         Ok((program, self.tokens))
     }
 
-    /// Protocol Projection v1 fail-closed structural gates: protocol names are
-    /// unique module-wide, method names are unique inside one protocol, every
-    /// protocol declares at least one method, and protocol/method stable ids
-    /// never repeat. (There is no `impl` syntax in v1, so implements cycles
-    /// cannot be expressed; conformance stays explicitly empty.)
+    /// Protocol Projection v1 requires unique module-wide protocol names and unique
+    /// protocol and method IDs. Each protocol needs one or more distinct method names.
+    /// Without `impl` syntax, conformance is empty and cycles are unrepresentable.
     fn reject_duplicate_protocols(
         &self,
         protocols: &[ProtocolDeclaration],

@@ -309,7 +309,7 @@ class Plain : Gauge {
             let place = shown("source: ");
             (
                 shown("contract: "),
-                place.rsplit('/').next().unwrap().to_owned(),
+                place.rsplit(['/', '\\']).next().unwrap().to_owned(),
             )
         });
         assert_eq!(interpreted, native, "{body}");

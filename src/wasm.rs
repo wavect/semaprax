@@ -1129,6 +1129,15 @@ fn emit_resolved_module_internal(
     scalar_exports: &[scalar_exports::ScalarExportPlan],
     text_exports: &[text_exports::TextExportPlan],
 ) -> Result<Vec<u8>, Diagnostic> {
+    emit_for_runtime(program, scalar_exports, text_exports, false)
+}
+
+fn emit_for_runtime(
+    program: &ResolvedProgram,
+    scalar_exports: &[scalar_exports::ScalarExportPlan],
+    text_exports: &[text_exports::TextExportPlan],
+    web_package: bool,
+) -> Result<Vec<u8>, Diagnostic> {
     let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
@@ -1159,7 +1168,7 @@ fn emit_resolved_module_internal(
             ));
         }
         return if scalar_exports.is_empty() {
-            aggregate::emit_with_static_text(program, static_utf8)
+            aggregate::emit_with_static_text(program, static_utf8, web_package)
         } else {
             aggregate::emit_scalar_exports_with_static_text(program, scalar_exports, static_utf8)
         };
@@ -1200,7 +1209,7 @@ fn emit_resolved_module_internal(
             ));
         }
         return if scalar_exports.is_empty() {
-            aggregate::emit_with_static_text(program, static_utf8)
+            aggregate::emit_with_static_text(program, static_utf8, web_package)
         } else {
             aggregate::emit_scalar_exports_with_static_text(program, scalar_exports, static_utf8)
         };
@@ -1231,7 +1240,7 @@ fn emit_resolved_module_internal(
                 "Public Scalar Export Profile v1 does not admit aggregate or variant lowering",
             ));
         }
-        return aggregate::emit_with_static_text(program, static_utf8);
+        return aggregate::emit_with_static_text(program, static_utf8, web_package);
     }
     let owned_plans = owned::plan(program)?;
     if has_public_profile && !owned_plans.is_empty() {
@@ -2191,7 +2200,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let wasm_bytes = if writes_output || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
-        emit_resolved_module(&resolved)?
+        emit_for_runtime(&resolved, &[], &[], true)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans

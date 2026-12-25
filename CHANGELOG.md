@@ -1,3 +1,9 @@
+## Programs that one target refused (#3051, 2026-12-25)
+
+- A Web build takes a `for own` loop whose body has a `continue` and no path to
+  its end: `if a { continue; } ..; break;`. Before: `SPX-W110`.
+  Not built and not tested.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

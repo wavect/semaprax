@@ -363,3 +363,26 @@ fn owned_string_record_layout_cannot_silently_drop_record_invariants() {
         .any(|error| error.code == "SPX-T309"));
     assert!(semaprax::hir::resolve(&ast).is_err());
 }
+
+/// A field store into a record that owns a text passed source verification and
+/// stopped in HIR validation with the internal `SPX-H006`.
+#[test]
+fn a_field_of_a_record_that_owns_a_text_is_not_assigned() {
+    for store in ["row.n = 2;", "row.n += 2;"] {
+        let source = format!(
+            r#"module assign.owned; @id("row") record Row {{@id("row.s") s:string,@id("row.n") n:i64,}} @id("main") fn main()->i64{{let mut row = Row {{ s: "a", n: 1 }}; {store} row.n}}"#
+        );
+        let ast = semaprax::parse(&source, "assign-owned.spx").unwrap();
+        let diagnostics = semaprax::verify::verify(&ast);
+        let refused = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "SPX-U109")
+            .unwrap_or_else(|| panic!("{store}: {diagnostics:?}"));
+        assert!(
+            refused
+                .message
+                .starts_with("cannot assign to a field of `row`"),
+            "{refused:?}"
+        );
+    }
+}

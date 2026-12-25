@@ -429,6 +429,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         .iter()
                                         .find(|candidate| candidate.name == field.name);
                                     if let Some(declared) = declared {
+                                        // The store would write into an owner.
+                                        if self.types.needs_drop(&binding_ty) {
+                                            self.diagnostics.push(
+                                                error(
+                                                    self.program,
+                                                    "SPX-U109",
+                                                    format!(
+                                                        "cannot assign to a field of `{name}`: a record that owns a value is updated as a whole"
+                                                    ),
+                                                    field.span,
+                                                )
+                                                .with_help(format!(
+                                                    "bind the result of an update to a new name: `let next = {name} with {{ {}: … }};`",
+                                                    field.name
+                                                )),
+                                            );
+                                        }
                                         let field_ty = self
                                             .types
                                             .record_field_type(&binding_ty, declared)

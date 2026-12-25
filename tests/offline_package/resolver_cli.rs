@@ -115,7 +115,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax run <file>\n",
         ),
         (
-            "semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--native] [-- <arg>...]\n",
+            "semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]\n",
             "semaprax run [semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]\n",
         ),
         (
@@ -139,6 +139,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // Authenticate the new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
+        ("semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--native] [-- <arg>...]\n", "semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]\n"),
         ("semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]\n", ""),
         ("semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
         ("semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]\n", ""),

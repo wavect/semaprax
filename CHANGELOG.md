@@ -1,10 +1,9 @@
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
 - A map in a Web package finds its keys by a hash index instead of a search in key
-  order. 100,000 lookups among 20,000 integer keys take 6 to 7 ms of CPU time in Node.js
+  order. 100,000 lookups among 20,000 integer keys take 5 to 6 ms of CPU time in Node.js
   instead of 17, and text keys gain about as much. Keys that were chosen to collide
-  are searched as before. A map with room for at most 8 entries has no index; a loop
-  that makes many of these takes about a third longer.
+  are searched as before. A map with room for at most 8 entries has no index.
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
 

@@ -6,6 +6,15 @@
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
 
+## A character as the key of a map (#3036, 2026-12-25)
+
+- `counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a
+  `Map<string, i64>`: a `char` where a map takes a `string` is
+  `string_from_char(c)`. It was `SPX-T205`. `let mut counts = map_new();` learns
+  that type from it. See [Map Syntax](docs/MAP-SYNTAX-V1.md).
+- `Map<char, V>` stays refused. Its help names `Map<string, V>`, and the one for
+  `usize`, `i32` and `u8` keys names `Map<i64, V>`.
+
 ## A row's text is read where it lies (#3036, 2026-12-25)
 
 - The interpreter copied the text of `row.name` at every read. It no longer does

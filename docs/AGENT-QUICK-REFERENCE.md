@@ -953,7 +953,8 @@ fn main() -> i64
   `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
   parameter or local declared as a map: `m = map_set(m,1,"one");`,
   `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
-  `map_add` needs `i64` values and checks overflow.
+  `map_add` needs `i64` values and checks overflow. A `char` key or value is its
+  text in a map of `string`: `counts[c] = counts.get_or(c, 0) + 1;`.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;

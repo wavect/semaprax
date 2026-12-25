@@ -164,23 +164,32 @@ impl Parser {
     /// instantiation. Any other spelling, including a bare `Map`, is refused
     /// here with one stable diagnostic that names the admitted form.
     fn string_map_type(&mut self) -> Result<Type, Diagnostic> {
-        let refusal = |parser: &Self, found: String| {
+        let refusal = |parser: &Self, found: String, help: &str| {
             parser
                 .error_previous(
                     "SPX-T274",
                     format!("Map v2 requires string/i64/bool keys and scalar/String values, not `{found}`"),
                 )
-                .with_help(
-                    "write `Map<K, V>` with K string/i64/bool and V string or a scalar",
-                )
+                .with_help(help)
         };
+        let forms = "write `Map<K, V>` with K string/i64/bool and V string or a scalar";
         if !self.at(&TokenKind::Lt) {
-            return Err(refusal(self, "Map".to_owned()));
+            return Err(refusal(self, "Map".to_owned(), forms));
         }
         let arguments = self.type_arguments()?;
         if arguments.as_slice() == [Type::String, Type::I64] {
             return Ok(Type::StringMap);
         }
+        let help = match arguments.first() {
+            Some(Type::Char) => {
+                "write `Map<string, V>`: a `char` is a key of it as the text of that one \
+                 character, as in `m[c] = m.get_or(c, 0) + 1;`"
+            }
+            Some(Type::Usize | Type::I32 | Type::U8) => {
+                "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
+            }
+            _ => forms,
+        };
         let found = Type::Named {
             name: "Map".to_owned(),
             arguments,
@@ -188,7 +197,7 @@ impl Parser {
         if crate::map_ops::ast_collection(&found) {
             return Ok(found);
         }
-        Err(refusal(self, found.to_string()))
+        Err(refusal(self, found.to_string(), help))
     }
 
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {

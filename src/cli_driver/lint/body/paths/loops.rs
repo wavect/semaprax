@@ -9,7 +9,7 @@
 //! nothing changes. `continue` returns to the head as the end of the body does.
 //! What remains holds on entry and at every return to the head, so it holds
 //! wherever the condition turns false, and `break` leaves from a state that the
-//! body reached from it.
+//! body reached from it. The `return`s are those of the last, stable round.
 use super::{constant, eval, fact, within, Path, Range, Term, Value, Walk, PATHS};
 use semaprax::ast::LexicalExitKind;
 use semaprax::hir::{ResolvedExpr, ResolvedType, ValueId};
@@ -195,12 +195,14 @@ pub(super) fn run(
 ) -> Option<Vec<Path>> {
     let site = std::ptr::from_ref(condition) as usize;
     let mut changed = BTreeSet::new();
+    let before = walk.returns.len();
     'assigned: loop {
         let mut entry = entry.clone();
         let shape = Shape::new(walk, site, &mut entry, &changed)?;
         let mut head = Head::new();
         cover(&shape, walk, &mut head, &entry)?;
         for _ in 0..ROUNDS {
+            walk.returns.truncate(before);
             let mut stable = true;
             let mut ends = Vec::new();
             for (key, bounds) in head.clone() {

@@ -192,7 +192,7 @@
   It finds bounds on the differences between the assigned numbers and vector
   lengths and the unchanged values that hold at every head of the loop, apart for
   each value of the assigned `bool`s. No invariant is written. Range `for`,
-  `break` and `continue` are followed. A loop with `return` or an assigned field,
+  `break`, `continue` and `return` are followed. A loop with an assigned field,
   a `for` over values, and a clause about a product are still left open. See
   [contracts and tests](docs/CONTRACTS-AND-TESTS-FACTS-V1.md).
 

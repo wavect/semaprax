@@ -888,6 +888,34 @@ fn short(limit: usize, at: usize) -> usize
     index
 }
 
+@id("loop.find")
+fn find(limit: i64, at: i64) -> i64
+    requires limit >= 0
+    ensures result >= -1 && result < limit
+{
+    let mut index = 0;
+    while index < limit {
+        if index == at { return index; }
+        index = index + 1;
+        index < limit
+    }
+    -1
+}
+
+@id("loop.over")
+fn over(limit: i64, at: i64) -> i64
+    requires limit >= 0
+    ensures result < limit
+{
+    let mut index = 0;
+    while index < limit {
+        if index == at { return limit; }
+        index = index + 1;
+        index < limit
+    }
+    -1
+}
+
 @id("loop.main")
 fn main() -> i64 {
     0
@@ -912,10 +940,10 @@ fn paths_find_what_holds_at_a_while_head() {
             .unwrap()["status"]
             .clone()
     };
-    for function in ["loop.scan", "loop.fill", "loop.range", "loop.stop"] {
+    for function in ["loop.scan", "loop.fill", "loop.range", "loop.stop", "loop.find"] {
         assert_eq!(status(function), "proved_statically", "{function}: {value}");
     }
-    for function in ["loop.past", "loop.short"] {
+    for function in ["loop.past", "loop.short", "loop.over"] {
         assert_ne!(status(function), "proved_statically", "{function}: {value}");
     }
 }

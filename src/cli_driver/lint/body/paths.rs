@@ -11,7 +11,7 @@
 //! callee may take a shared argument. A variant value is its case and its
 //! fields; `match` follows the arms. `ops` follows vector and byte lengths,
 //! and `loops` finds what holds at the head of a `while` or a range `for`, with
-//! `break` and `continue`.
+//! `break`, `continue` and `return`.
 //! More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
 use super::{apply, conversion, literal, Callees, Range};
@@ -99,6 +99,8 @@ struct Walk<'c, 'a> {
     types: BTreeMap<ValueId, ResolvedType>,
     /// The paths that reached `break` or `continue`, waiting for their loop.
     exits: Vec<(ExpressionId, LexicalExitKind, Path)>,
+    /// The paths that reached `return`, with what they return.
+    returns: Paths,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -391,6 +393,19 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
         } => {
             walk.exits.push((site.clone(), *kind, path));
             if walk.exits.len() > PATHS {
+                return None;
+            }
+            Vec::new()
+        }
+        // `prove` takes it up with the paths that reach the end.
+        E::LexicalExit {
+            kind: LexicalExitKind::Return,
+            value: Some(value),
+            ..
+        } => {
+            let returned = eval(walk, value, path, clause)?;
+            walk.returns.extend(returned);
+            if walk.returns.len() > PATHS {
                 return None;
             }
             Vec::new()
@@ -732,6 +747,7 @@ fn proved(
         work,
         types: BTreeMap::new(),
         exits: Vec::new(),
+        returns: Vec::new(),
     };
     let mut entry = Path {
         env: BTreeMap::new(),
@@ -769,6 +785,10 @@ fn proved(
         if returns.len() > PATHS {
             return None;
         }
+    }
+    returns.append(&mut walk.returns);
+    if returns.len() > PATHS {
+        return None;
     }
     // When nothing meets `requires` and returns, nothing is claimed.
     if returns.is_empty() {

@@ -19,9 +19,10 @@ fn limit(code: u32) -> NormalizedStatus {
 
 /// The nodes that this run made, oldest first. A node refers only to older
 /// ones, so releasing the newest first never follows a chain: the depth of the
-/// data does not become a depth of the host stack.
+/// data does not become a depth of the host stack. A text has no reference to
+/// follow: the nodes that hold it keep it, and the store counts its bytes.
 #[derive(Default)]
-pub(super) struct NodeStore(Vec<Arc<OwnedVariantValue>>);
+pub(super) struct NodeStore(Vec<Arc<OwnedVariantValue>>, usize);
 
 impl Drop for NodeStore {
     fn drop(&mut self) {
@@ -56,6 +57,40 @@ impl Evaluator<'_> {
         Ok(value)
     }
 
+    /// The text of one field of a recursive variant: a copy that the nodes
+    /// share. The operand stays with its owner, or is released as the operand
+    /// of every operation that reads a `string`.
+    fn evaluate_node_text(
+        &mut self,
+        args: &[ResolvedExpr],
+        environment: &mut Environment,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let [argument] = args else {
+            return Err(Flow::Guard("invalid recursive variant text shape"));
+        };
+        let mut value = self.evaluate(argument, environment, depth)?;
+        let text = match &value {
+            Value::String(text) => text.as_str(),
+            Value::CheckedString(text) => text.as_str(),
+            _ => return Err(Flow::Guard("a recursive variant text is not a string")),
+        };
+        let total = self
+            .nodes
+            .1
+            .checked_add(text.len())
+            .filter(|total| *total <= crate::recursive_variants::MAX_TEXT_BYTES as usize)
+            .ok_or_else(|| Flow::Failure(limit(crate::recursive_variants::LIMIT_CODE)))?;
+        self.charge_utf8_materialization(text.len())?;
+        let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
+        self.nodes.1 = total;
+        self.retain_completed_string_value(argument, &mut value, environment)?;
+        Ok(Value::BorrowedStr(BorrowedStrValue {
+            invocation_root: ValueId::intrinsic_parameter(list_ops::TEXT_ID, 0).into(),
+            bytes: bytes.into(),
+        }))
+    }
+
     pub(super) fn evaluate_list_op(
         &mut self,
         op: ListOp,
@@ -72,7 +107,8 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("invalid immutable list operation shape"));
         }
         match op {
-            ListOp::Node | ListOp::Text => Err(Flow::Guard("invalid immutable list operation shape")),
+            ListOp::Node => Err(Flow::Guard("invalid immutable list operation shape")),
+            ListOp::Text => self.evaluate_node_text(args, environment, depth),
             ListOp::Nil => Ok(Value::List(ImmutableList::nil())),
             ListOp::Cons => {
                 // Both arguments are immutable values. The source remains live

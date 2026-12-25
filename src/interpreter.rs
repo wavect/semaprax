@@ -2627,6 +2627,8 @@ fn variant_constructor_is_admitted(
                     declared_ty,
                 ) {
                     hir::OwnershipMode::Own
+                } else if *declared_ty == ResolvedType::Str {
+                    hir::OwnershipMode::Borrow
                 } else {
                     hir::OwnershipMode::Value
                 }
@@ -2729,6 +2731,9 @@ fn variant_pattern_is_admitted(
                         hir::ResolvedMatchMode::Borrow => hir::OwnershipMode::Borrow,
                         hir::ResolvedMatchMode::Value => return false,
                     }
+                } else if *declared_ty == ResolvedType::Str {
+                    // A text of the node store.
+                    hir::OwnershipMode::Borrow
                 } else {
                     hir::OwnershipMode::Value
                 };

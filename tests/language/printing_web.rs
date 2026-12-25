@@ -1120,6 +1120,8 @@ mod joined;
 mod list_values;
 #[path = "printing_web/loops.rs"]
 mod loops;
+#[path = "printing_web/map_rows.rs"]
+mod map_rows;
 #[path = "printing_web/number.rs"]
 mod number;
 #[path = "printing_web/open_lists.rs"]

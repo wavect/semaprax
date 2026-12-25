@@ -108,6 +108,12 @@ impl HirValidator<'_> {
                             &expression.ty,
                         )
                         || crate::loop_calls::resolved_string_vec(&expression.ty)
+                        // A list of records of scalars that an iteration makes
+                        // or moves, as a list literal and a field of a row.
+                        || crate::hir::copy_record_collection::is_vec(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
                         || crate::loop_calls::resolved_text_variant(
                             &self.program.declarations,
                             &expression.ty,

@@ -53,6 +53,7 @@ mod list_chains;
 mod list_syntax;
 mod list_values;
 mod lookahead;
+mod map_rows;
 mod map_syntax;
 mod match_expression;
 mod member_sugar;

@@ -24,7 +24,8 @@
   a checked-in table with its digest; the formatted bytes are unchanged (#2998).
 - The laws of a Project compare `decreases` measures, as those of a single file
   do (#3013).
-- The text of `check --contract-verdict` states its `scope:` and `premises:`.
+- `check --contract-verdict`, `--replay-only` and contract certificates state
+  their `scope` and `premises`, in text and JSON.
 - Sums, differences and products with a constant are compared term by term,
   so `result == value * 2` of `value + value` under a bounded `requires` is
   proved (#3017).

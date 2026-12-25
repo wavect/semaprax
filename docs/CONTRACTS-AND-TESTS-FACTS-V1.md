@@ -297,7 +297,8 @@ it then, and only for functions they called while all of them passed. The
 human report starts every `run_time` row with `sampled, not proved:`.
 Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
-`semaprax.project-contract-verdict.v1` object. The owning gate is
+`semaprax.project-contract-verdict.v1` object, with the same `scope` and
+`premises` as the text. The owning gate is
 `project::developer_loop::verdict`.
 
 ### Path by path (`body_paths`)

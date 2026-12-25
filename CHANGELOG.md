@@ -775,6 +775,11 @@
   printed the `match` that writes `limit` in an arm, `None => bad += 1,` for
   `None => { bad += 1; },`, and no `;` behind a statement `match`. A long
   line without a block is broken at the elements of its list.
+- `fmt` of a large file takes fewer parses. Where the small forms of a file
+  do not all fit, the declarations are searched side by side, so one parse
+  answers for each of them, a kind tells its places apart in at most six
+  parses, and a file over 25,000 bytes takes fewer than 40 parses, down to 8,
+  so that about 1,000,000 bytes of candidates are parsed for one file at most.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

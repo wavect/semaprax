@@ -367,7 +367,14 @@ fn later_owner<'a, E>(
                         continue;
                     }
                     if owner.id == binding.id {
-                        (declared, later) = (true, false);
+                        declared = true;
+                        // A renewed update keeps the binding before later owners.
+                        // Even if every arm of a nested branch updates it again,
+                        // those arms must still agree with the outer sibling.
+                        later = later
+                            && kept
+                            && matches!(statement, ResolvedStatement::Assign { value, .. }
+                                if reopens(value));
                         if matches!(statement, ResolvedStatement::Let { .. }) {
                             after = None;
                         }

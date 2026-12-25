@@ -466,3 +466,41 @@ fn main() -> i64
         "21",
     );
 }
+
+#[test]
+fn nested_updates_keep_the_outer_lists_cleanup_position() {
+    // All paths update v. The two inner paths still have to join the outer
+    // path, where v was renewed in front of w (#3081).
+    let source = r#"module app.paths;
+@id("app.pick")
+fn pick(n: i64) -> i64 {
+    let mut v: Vec<i64> = [0];
+    let w: Vec<i64> = [4];
+    if n == 0 {
+        v[0] = 1;
+    } else {
+        v[0] = 2;
+        if n == 1 { v[0] = 3; } else { v[0] = 4; }
+    }
+    v[0] * 10 + w[0]
+}
+@id("app.main")
+fn main() -> i64 { pick(0) * 10000 + pick(1) * 100 + pick(2) }
+"#;
+    let program = semaprax::check(source, "paths.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let reparsed = semaprax::check(&canonical, "paths.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&reparsed), canonical);
+    let graph = semaprax::graph::to_json(&program).unwrap();
+    semaprax::graph::verify_json(&program, &graph).unwrap();
+    assert_eq!(graph, semaprax::graph::to_json(&reparsed).unwrap());
+    let document: serde_json::Value = serde_json::from_str(&graph).unwrap();
+    let updates = document["vec_loop_renewal"]["updates"].as_array().unwrap();
+    assert_eq!(updates.len(), 4);
+    assert!(updates.iter().all(|update| update["function"] == "app.pick"));
+    same_everywhere(source, "143444");
+
+    let invalid = source.replace("v[0] = 3;", "v = v;");
+    let errors = semaprax::check(&invalid, "paths.spx").unwrap_err();
+    assert!(errors.iter().any(|d| d.code == "SPX-U105"), "{errors:?}");
+}

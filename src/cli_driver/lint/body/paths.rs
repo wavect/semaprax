@@ -90,8 +90,8 @@ impl Walk<'_, '_> {
     /// contradict each other.
     fn distances(&self, path: &Path, from: Option<usize>) -> Option<Vec<Option<i128>>> {
         let names = self.terms.len() + 1;
-        let start = if from.is_some() { None } else { Some(0) };
-        let mut distance = vec![start; names];
+        let start = if from.is_some() { None } else { Some(0i128) };
+        let mut distance: Vec<Option<i128>> = vec![start; names];
         if let Some(from) = from {
             distance[from] = Some(0);
         }

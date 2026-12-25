@@ -10,6 +10,15 @@
 - `while map_len(counts(i)) > 0usize { … }` runs: the map ends before each
   outcome, as a text made there does. `check` refused it with `SPX-H006`.
 
+## Comparisons between commas are no type arguments (2026-12-25)
+
+- `f(a < b, b > (0))`, `[a < b, b > (0)]` and `assert_eq(a < b, b > (0));` were
+  read as `a<b, b>(0)`, a call with type arguments, in a contract clause as in a
+  body. A list that names a parameter, field, `let` or `for` name of the file,
+  or `result`, is now two comparisons (#3035).
+- The table of `f64_round_to` in the tests follows the rule for exact halves
+  that `f64_round_to(0.125, 2) == 0.12` has had since #3036.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

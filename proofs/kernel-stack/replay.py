@@ -145,7 +145,8 @@ def alteration(raw, functions):
 
 def spelling(name):
     need(
-        type(name) is str and re.fullmatch(r"[a-zA-Z0-9_.-]+", name), "unsupported name"
+        type(name) is str and re.fullmatch(r"(auto:)?[a-zA-Z0-9_.-]+", name),
+        "unsupported name",
     )
     return '"' + name + '"'
 

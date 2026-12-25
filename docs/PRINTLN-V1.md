@@ -51,8 +51,14 @@ An `if` or `match` whose every value is one of these is such an argument too:
 the names in its branches keep theirs. A name that a branch itself binds is not
 known here.
 
+With a template and values, `println("{} of {}", n, name)` is
+`println(string_format("{} of {}", n, name))`, with the fields, precision and
+width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
+of a record are copied here too. The template is a literal that holds a field:
+one argument alone is printed as it is, braces included.
+
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
-and `string_from_i64(n)`. A file that declares its own `println` keeps its
+`string_from_i64(n)` and a template. A file that declares its own `println` keeps its
 meaning.
 
 ## Standard error

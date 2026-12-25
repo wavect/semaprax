@@ -39,8 +39,8 @@ mod number;
 mod printed_fields;
 mod printed_lines;
 pub(super) mod replace;
-mod short_forms;
 mod roots;
+mod short_forms;
 pub(super) mod split;
 pub(super) mod statistics;
 mod transcendental;
@@ -145,13 +145,16 @@ impl Parser {
         if name == super::env_text::NAME {
             return self.env_get_or(args, span);
         }
+        match name {
+            EPRINTLN => return self.println(args, span, "stderr_write"),
+            PRINT => return self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => return self.printed(args, span, "stderr_write", false),
+            _ => {}
+        }
         let [argument] = args else {
             return None;
         };
         match name {
-            EPRINTLN => self.println(args, span, "stderr_write"),
-            PRINT => self.printed(args, span, super::println::STDOUT, false),
-            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
             _ => None,

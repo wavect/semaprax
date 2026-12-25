@@ -33,6 +33,10 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `println("{} of {}", n, name)` prints `string_format` of the same arguments,
+  and so do `print`, `eprintln` and `eprint`. A `string` name stays usable. One
+  argument alone is printed as it is, as before
+  ([rule](docs/PRINTLN-V1.md#arguments)).
 - `let Some(n) = value else { return 2; };`, also with `Ok`, `break` and
   `continue`, goes on with the payload. It is the `let` with a `match` whose
   other arm leaves; a block that does not leave is refused with the form to write

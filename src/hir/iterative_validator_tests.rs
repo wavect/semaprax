@@ -635,8 +635,7 @@ fn checkpoint_validator_preserves_full_saved_iterative_success_corpus() {
     }
 }
 
-// Issues #3027 and #3033. Written by reading; the source verifies on a
-// released binary, the tests themselves have not been run.
+// Ownership agreement fixtures for #3027, #3033 and #3048.
 const PINS: &str = r#"
 module test.validator_oracle_pins;
 permit { process.stdin.read, fs.read }
@@ -655,6 +654,18 @@ fn assigned_move(token: own Token) -> i64 {
     let mut total = 0;
     total = total + consume(token);
     total
+}
+
+@id("pin.scalar_move")
+fn scalar_move(n: i64, token: own Token) -> i64 {
+    match n { 0 => consume(token), _ => consume(token), }
+}
+
+@id("pin.renew_vector")
+fn renew_vector(text: own string) -> usize {
+    let mut items = vec_with_capacity<string>(1usize);
+    items = vec_push<string>(items, text);
+    vec_len<string>(items)
 }
 
 @id("pin.scalar_guard")
@@ -774,11 +785,41 @@ fn validator_copies_keep_a_move_inside_an_assigned_value() {
     assert_eq!(scope["token"], Availability::Moved);
 }
 
+/// The arm scopes must feed the surrounding scope even for a Copy scrutinee.
+#[test]
+fn validator_copies_join_scalar_arm_moves() {
+    let scope = validate_body_agreeing(&pins(), "pin.scalar_move");
+    assert_eq!(scope["token"], Availability::Moved);
+    assert_eq!(scope["n"], Availability::Available);
+}
+
+/// Reading the new vector must succeed. The text passed to the same call
+/// remains moved, so restoring the entire pre-assignment scope would fail.
+#[test]
+fn validator_copies_renew_only_the_vector_target() {
+    let scope = validate_body_agreeing(&pins(), "pin.renew_vector");
+    assert_eq!(scope["text"], Availability::Moved);
+}
+
 /// `reader = stdin_stream_next(reader)`: the host command takes its reader and
 /// the assignment reopens it, in every copy.
 #[test]
 fn validator_copies_agree_on_a_host_command_that_takes_its_owner() {
-    validate_body_agreeing(&pins(), "pin.host_command");
+    let program = pins();
+    let function = &program.functions[function_index(&program, "pin.host_command")];
+    let ResolvedExprKind::Block { statements, .. } = &function.body.kind else {
+        unreachable!()
+    };
+    let ResolvedStatement::Assign { value, .. } = &statements[1] else {
+        unreachable!()
+    };
+    let ResolvedExprKind::HostCommandCall(call) = &value.kind else {
+        unreachable!()
+    };
+    assert_eq!(call.operation, ResolvedHostCommandOperation::StdinStreamNext);
+    assert_eq!(call.args[0].ownership, OwnershipMode::Own);
+    // reopen_reader requires the argument to have been moved exactly once.
+    validate_body_agreeing(&program, "pin.host_command");
 }
 
 /// A scalar guard that consumes an owner of outside is refused by every copy.

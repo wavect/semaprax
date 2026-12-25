@@ -1,3 +1,14 @@
+## Forms of other languages in a first try (#3054, 2026-12-25)
+
+- A local named `result` in a function without `ensures` is read as `outcome`.
+  Before: `SPX-T201`.
+- `enum` and `struct` declare a `variant` and a `record`. Before: `SPX-P104`.
+- `text.parse::<i64>()` reads `string_to_i64(text)`, `c.to_digit(10)` the number
+  of a digit, `let names = m.keys();` and `m.values()` a list.
+- `hi = mid;` and `Some(mid)` convert an `i64` to the `usize` of the place, as an
+  index is converted: a negative value stops the program. Before: `SPX-U102`,
+  `SPX-T215`. An argument and a declared `usize` keep their refusal.
+
 ## `?` with an error of the program, and `_` more than once (#3054, 2026-12-25)
 
 - `let left = withdraw(have)?;` where the error or the value is a record or a

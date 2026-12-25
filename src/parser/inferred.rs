@@ -1104,6 +1104,9 @@ impl Pass<'_> {
                     Some(_) => None,
                 };
                 self.value(value, ty.as_ref());
+                if ty == Some(Type::Usize) {
+                    self.counted(value);
+                }
             }
             Statement::Unsafe { body, .. } => self.value(body, None),
             Statement::While {

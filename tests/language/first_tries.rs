@@ -91,6 +91,105 @@ fn main() -> i64
 }
 "#;
 
+const FORMS_VALUE: i64 = 1_462_119;
+
+const FORMS: &str = r#"module test.known_forms;
+
+@id("k.light")
+enum Light { @id("k.light.red") Red, @id("k.light.green") Green { @id("k.light.left") left: i64 }, }
+
+@id("k.point")
+struct Point { @id("k.point.x") x: i64, @id("k.point.total") total: i64, }
+
+@id("k.read")
+fn read(text: string) -> Result<i64, string>
+{
+    let n = match text.parse::<i64>() { Ok(n) => n, Err(_) => { return Err("no number"); }, };
+    if let Ok(m) = "3".parse::<i64>() { Ok(n * m - n) } else { Ok(0) }
+}
+
+@id("k.digits")
+fn digits(text: string) -> i64
+{
+    let mut result = 0;
+    for c in text.chars() { result = result * 3 + c.to_digit(10).unwrap_or(5); }
+    result
+}
+
+@id("k.search")
+fn search(items: Vec<i64>, target: i64) -> Option<usize>
+{
+    let mut lo = 0;
+    let mut hi = items.len();
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if items[mid] == target {
+            return Some(mid);
+        } else if items[mid] < target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    None
+}
+
+@id("k.held")
+fn held(n: i64) -> i64
+{
+    let mut counts: Map<string, i64> = map_new();
+    counts.insert("b", n);
+    counts.insert("a", 4);
+    let names = counts.keys();
+    let held = counts.values();
+    let result = Point { x: string_len(names[0] + names[1]), total: held[0] * 10 + held[1] };
+    let light = if n > 3 { Light::Green { left: n } } else { Light::Red };
+    result.x * 1000 + result.total + match light { Light::Red => 0, Light::Green { left } => left * 100, }
+}
+
+@id("k.failure")
+fn failure() -> i64 { 1 / (digits("0") + 0) }
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut out = "40".parse::<i64>().unwrap_or(1) + "x".parse::<i64>().unwrap_or(2);
+    out += match read("21") { Ok(n) => n * 100, Err(e) => string_len(e), };
+    out += match read("2x") { Ok(n) => n, Err(e) => string_len(e) * 10000, };
+    out = out * 100 + digits("12a");
+    for target in [7, 4, 11, 1] {
+        out = (out * 7 + match search([1, 3, 5, 7, 9, 11], target) { Some(i) => i as i64, None => 9, }) % 1000003;
+    }
+    out * 3 + held(2) + held(5)
+}
+"#;
+
+#[test]
+fn forms_of_other_languages_run_on_every_engine() {
+    agrees(FORMS, "k", FORMS_VALUE);
+    let path = Path::new("known-forms.spx");
+    let program = parse(FORMS, path).unwrap();
+    let text = format::canonical(&program);
+    for word in ["enum ", "struct ", "let result", ".parse", "to_digit"] {
+        assert!(!text.contains(word), "{word}: {text}");
+    }
+    let again = parse(&text, path).unwrap();
+    assert_eq!(text, format::canonical(&again));
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
+}
+
+#[test]
+fn a_parsed_f64_names_the_function() {
+    let source =
+        "module t; @id(\"app.main\") fn main() -> i64 { let x = \"1.5\".parse::<f64>(); 0 }";
+    let error = parse(source, Path::new("t.spx")).unwrap_err();
+    assert_eq!(error.code, "SPX-P204");
+    assert!(error.help.unwrap_or_default().contains("string_to_f64"));
+}
+
 #[test]
 fn first_tries_run_on_every_engine() {
     agrees(SOURCE, "f", EXPECTED);

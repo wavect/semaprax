@@ -88,6 +88,10 @@ impl Parser {
         if let ExprKind::Var(name) = &scrutinee.kind {
             return owned_prelude(self.strings.owned(name, self.cursor)?);
         }
+        // `match text.ok_or("…") { … }`.
+        if let Some(ty) = super::method_calls::ok_or::built(scrutinee) {
+            return owned_prelude(ty);
+        }
         owned_prelude(&self.prelude_result(scrutinee)?)
     }
 

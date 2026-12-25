@@ -23,6 +23,14 @@ impl Pass<'_> {
         !literal_only(value) && self.certain(value) == Some(Type::I64)
     }
 
+    /// `hi = mid;` where the first value of `hi` was a length, and `Some(mid)`
+    /// in a function that returns `Option<usize>`: converted as an index is.
+    pub(super) fn counted(&self, value: &mut Expr) {
+        if self.counts_in_i64(value) && self.builtin(CONVERSION) {
+            converted(value);
+        }
+    }
+
     /// The indexes among the arguments of the call `name`. A literal keeps the
     /// rule it had: `v[-1]` stays refused.
     pub(super) fn indexes(&self, name: &str, args: &mut [Expr]) {

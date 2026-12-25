@@ -122,6 +122,10 @@ fn module(body: &str) -> String {
     )
 }
 
+fn reserved(body: &str) -> String {
+    module(body).replacen("fn main() -> i64 {", "fn main() -> i64 ensures true {", 1)
+}
+
 /// A span derived from one unique named literal site in `source`.
 fn span_at(source: &str, literal: &str, offset: usize, text: &str) -> Span {
     assert_eq!(
@@ -312,7 +316,8 @@ fn corrected_arm_comma_bodies_keep_original_full_receiver_and_declaration_parity
 
 #[test]
 fn original_reserved_local_result_keeps_full_old_and_current_sequences() {
-    let text = module(RESULT_ORIGINAL);
+    // Without `ensures` the parser names the local `outcome`.
+    let text = reserved(RESULT_ORIGINAL);
     let root = authored(
         T232,
         "declared binding type `bool` does not accept value type `i64`",
@@ -572,7 +577,7 @@ fn negative_and_counterpart_full_receivers_release_actual_storage_through_drop()
     let held = crate::prelude::declarations();
     let identity = (held.as_ptr(), held.len());
     for text in [
-        module(RESULT_ORIGINAL),
+        reserved(RESULT_ORIGINAL),
         module(OUTCOME),
         owned_view_original(),
         owned_view_corrected(),

@@ -327,6 +327,15 @@ impl Pass<'_> {
                 None
             };
             self.value(&mut field.value, expected.as_ref());
+            let counts = match (ty, case, arguments) {
+                ("Option", Some("Some"), [held]) | ("Result", Some("Ok"), [held, _]) => {
+                    *held == Type::Usize
+                }
+                _ => false,
+            };
+            if counts {
+                self.counted(&mut field.value);
+            }
         }
     }
 

@@ -346,3 +346,38 @@ The work is bounded. It counts terms compared, facts scanned and path entries
 carried: at most 40,000,000 for a function and 200,000,000 for all functions of
 a file, taken callees first. A clause past either stays undecided, the same way
 on every machine.
+
+## Contract certificates
+
+`semaprax check <file|project> --emit-certificate` writes one
+`semaprax.contract-certificate.v1` object to standard output: a certificate for
+each `ensures` clause that the rule `linear-paths.v1` shows. It writes no file;
+a Project keeps it as `semaprax.proof.json` beside `semaprax.toml`.
+
+The object has `schema`, `rule`, `scope`, `premises` and `certificates`. A
+certificate has:
+
+- `function`, the stable id, and `clause`, the `ensures` counted from 0;
+- `clause_digest`, the SHA-256 of
+  `semaprax.contract-clause.v1\0<function>\0<clause as written>`;
+- `source_digest`, the SHA-256 of the whole source file;
+- `obligations`, one `{"facts":[[index,multiplier],..],"goal":d}` for each
+  thing to show, in order. It holds neither a compiler version nor a solver
+  trace.
+
+A replayer walks the function, taking every branch in source order. On each
+path it lists linear facts `f <= 0` (parameter and result ranges, `requires`,
+the branches taken, `+`, `-` and multiplication by a constant) and, at the end,
+what must be shown, `g <= 0`; `1 <= 0` says that no run takes a path on which
+the clause is false. Arithmetic inside an `ensures` must also be shown to stay
+in range. An obligation is replayed when the sum of `multiplier * fact` minus
+`d * g` is a constant `k` with `k + d >= 1`. That is one addition: a replayer
+does not search.
+
+The rule reads pure functions over integers and `bool` with `let`, `if`,
+comparisons, `&&`, `||`, `!` and the arithmetic above. A called function, and
+a product or quotient of two variables, is any value of its type. A clause of
+anything else, including a loop, `match` or a record, gets no certificate,
+whatever `--contract-verdict` says of it. The run-time guard stays.
+
+The source of the format is `src/proof_export/contract.rs`.

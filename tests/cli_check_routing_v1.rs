@@ -1237,6 +1237,8 @@ mod editor_project;
 mod editor_session;
 #[path = "cli_check_routing_v1/inferred_refusals.rs"]
 mod inferred_refusals;
+#[path = "cli_check_routing_v1/contract_certificates.rs"]
+mod contract_certificates;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]
 mod lint_arguments;
 #[path = "cli_check_routing_v1/lint_arms.rs"]

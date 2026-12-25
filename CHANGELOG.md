@@ -13,6 +13,8 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- `check --emit-certificate` writes replayable certificates for the linear
+  `ensures` clauses it can show (`semaprax.contract-certificate.v1`, #3017).
 - `check`, `build` and `run` no longer replay the formatter's kernel before
   printing the first literal. It is replayed in the tests of the build, against
   a checked-in table with its digest; the formatted bytes are unchanged (#2998).

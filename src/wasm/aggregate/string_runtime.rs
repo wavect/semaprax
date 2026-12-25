@@ -148,7 +148,9 @@ fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
             return true;
         }
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
-            if crate::string_ops::by_id(callee.as_str()).is_some_and(requires_runtime) {
+            if crate::string_ops::by_id(callee.as_str()).is_some_and(requires_runtime)
+                || callee.as_str() == crate::list_ops::TEXT_ID
+            {
                 return true;
             }
         }

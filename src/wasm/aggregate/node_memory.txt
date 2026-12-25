@@ -2,18 +2,18 @@
 ;; `docs/RECURSIVE-VARIANTS-V1.md` says what a node is.
 ;;
 ;; A node never changes and nothing frees one: the next call of the program frees
-;; the blocks. They are those of `list_memory.txt`, with the number of all nodes
-;; in the first word after the four of the block. The nodes follow at the next
-;; eighth byte.
+;; the blocks. They are those of `list_memory.txt`. After the four words of the block
+;; are the number of all nodes, the newest entry of `node_text_memory.txt`, the bytes
+;; of all its texts and an unused word. The nodes follow, each at an eighth byte.
 
 const MOST_NODES 1048576
 const NODE_ROOM 65520
 ;; The newest block, or 0.
 at NODES 4716
 
-;; The address of a copy of the `size` bytes at `source`, or 0 when there are
-;; MOST_NODES already or there is no room.
-fn node_new source:i32 size:i32 = i32 | newest:i32 used:i32 count:i32 at:i32
+;; `size` bytes that count as one node, or 0 when there are MOST_NODES already or
+;; there is no room.
+fn node_space size:i32 = i32 | newest:i32 used:i32 count:i32 at:i32
   local.get size i32.const 7 i32.add i32.const -8 i32.and local.set size
   i32.const NODES i32.load 0 local.tee newest
   if -
@@ -25,19 +25,28 @@ fn node_new source:i32 size:i32 = i32 | newest:i32 used:i32 count:i32 at:i32
   local.get used local.get size i32.add i32.const NODE_ROOM i32.gt_u i32.or
   if -
     ;; A frame, which holds the value, is smaller than a block.
-    local.get size i32.const NODE_ROOM i32.const 8 i32.sub i32.gt_u if - i32.const 0 return end
+    local.get size i32.const NODE_ROOM i32.const 16 i32.sub i32.gt_u if - i32.const 0 return end
     ;; A host that does not know this memory has not placed the first block.
     i32.const BUMP i32.load 0 i32.eqz if - i32.const 0 return end
     i32.const NODE_ROOM call block local.tee at i32.eqz if - i32.const 0 return end
     local.get at i32.const 1 i32.store 4
     local.get at local.get newest i32.store 12
+    local.get at i64.const 0 i64.store 20
+    local.get newest
+    if -
+      local.get at local.get newest i64.load 20 i64.store 20
+    end
     i32.const NODES local.get at local.tee newest i32.store 0
-    i32.const 8 local.set used
+    i32.const 16 local.set used
   end
   local.get newest local.get count i32.const 1 i32.add i32.store 16
   local.get newest local.get used local.get size i32.add i32.store 8
-  local.get newest i32.const 16 i32.add local.get used i32.add local.tee at
-  local.get source local.get size memory.copy
+  local.get newest i32.const 16 i32.add local.get used i32.add
+
+;; The address of a copy of the `size` bytes at `source`, or 0.
+fn node_new source:i32 size:i32 = i32 | at:i32
+  local.get size call node_space local.tee at
+  if - local.get at local.get source local.get size memory.copy end
   local.get at
 
 ;; Frees the nodes of the call before.

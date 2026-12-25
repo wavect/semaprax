@@ -20,9 +20,16 @@ fn limit(code: u32) -> NormalizedStatus {
 /// The nodes that this run made, oldest first. A node refers only to older
 /// ones, so releasing the newest first never follows a chain: the depth of the
 /// data does not become a depth of the host stack. A text has no reference to
-/// follow: the nodes that hold it keep it, and the store counts its bytes.
+/// follow: the nodes that hold it keep it, and the store counts their bytes and
+/// their number.
 #[derive(Default)]
-pub(super) struct NodeStore(Vec<Arc<OwnedVariantValue>>, usize);
+pub(super) struct NodeStore(Vec<Arc<OwnedVariantValue>>, usize, usize);
+
+impl NodeStore {
+    fn is_full(&self) -> bool {
+        self.0.len() + self.2 >= crate::recursive_variants::MAX_NODES as usize
+    }
+}
 
 impl Drop for NodeStore {
     fn drop(&mut self) {
@@ -50,7 +57,7 @@ impl Evaluator<'_> {
         if node.ty != *ty {
             return Err(Flow::Guard("a recursive variant node has another type"));
         }
-        if self.nodes.0.len() >= crate::recursive_variants::MAX_NODES as usize {
+        if self.nodes.is_full() {
             return Err(Flow::Failure(limit(crate::recursive_variants::LIMIT_CODE)));
         }
         self.nodes.0.push(Arc::clone(node));
@@ -80,10 +87,12 @@ impl Evaluator<'_> {
             .1
             .checked_add(text.len())
             .filter(|total| *total <= crate::recursive_variants::MAX_TEXT_BYTES as usize)
+            .filter(|_| !self.nodes.is_full())
             .ok_or_else(|| Flow::Failure(limit(crate::recursive_variants::LIMIT_CODE)))?;
         self.charge_utf8_materialization(text.len())?;
         let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
         self.nodes.1 = total;
+        self.nodes.2 += 1;
         self.retain_completed_string_value(argument, &mut value, environment)?;
         Ok(Value::BorrowedStr(BorrowedStrValue {
             invocation_root: ValueId::intrinsic_parameter(list_ops::TEXT_ID, 0).into(),

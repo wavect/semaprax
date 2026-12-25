@@ -21,7 +21,7 @@ use crate::hir::{
 };
 use std::collections::BTreeSet;
 
-/// Nodes that one call of the host may make.
+/// Nodes, and texts copied for them, that one call of the host may make.
 pub(crate) const MAX_NODES: u32 = 1_048_576;
 /// UTF-8 bytes that the texts of these nodes may hold together.
 pub(crate) const MAX_TEXT_BYTES: u32 = 67_108_864;

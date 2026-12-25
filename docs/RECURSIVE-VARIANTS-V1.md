@@ -97,7 +97,8 @@ tree, a key in a table, a text in a JSON value.
 - **Release.** With the nodes, block by block, when the call returns. A text needs
   no cleanup of its own, and no release follows a chain.
 - **Limits.** The texts of one call by the host hold at most **67,108,864 bytes**
-  together, beside the 1,048,576 nodes. The next one ends the run with
+  together, and each copied text counts as one of the 1,048,576 nodes. The next one
+  over either limit ends the run with
   `semaprax.runtime.v1` code 4, on every engine.
 
 The parser reads the field type as `str`. The resolver wraps the initializer in

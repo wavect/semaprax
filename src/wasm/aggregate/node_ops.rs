@@ -33,6 +33,11 @@ pub(super) fn new_id() -> DeclarationId {
     DeclarationId::new("core.node.wasm.new.v1")
 }
 
+/// The function that gives a node a text.
+pub(super) fn text_id() -> DeclarationId {
+    DeclarationId::new("core.node.wasm.text.v1")
+}
+
 /// The function that frees the nodes of the call before.
 pub(super) fn reset_id() -> DeclarationId {
     DeclarationId::new("core.node.wasm.reset.v1")
@@ -84,6 +89,37 @@ impl Emitter<'_> {
         self.emit_vec_failure_if(expr, STATUS_NODE_LIMIT)?;
         Ok(Value::Aggregate {
             pointer: handle,
+            ty: expr.ty.clone(),
+        })
+    }
+
+    /// The text of one field: a `str` that the module keeps for the node. The
+    /// operand stays with its owner or in its planned temporary.
+    pub(super) fn emit_node_text(
+        &mut self,
+        expr: &ResolvedExpr,
+        value: &ResolvedExpr,
+    ) -> Result<Value, Diagnostic> {
+        let make = *self
+            .function_indexes
+            .get(&FunctionExecutionId::Monomorphic(text_id()))
+            .ok_or_else(|| error("recursive variant text function is missing"))?;
+        let source = self.emit_expr(value)?;
+        if matches!(source, Value::Bottom) {
+            return Ok(source);
+        }
+        self.require_scalar(&source, &ResolvedType::String, "recursive variant text")?;
+        self.apply_call_commit(&expr.id)?;
+        let local = self.plan.expr_scalar(expr)?;
+        self.get_scalar(&source);
+        self.output.push(0x10);
+        write_u32(self.output, make);
+        self.output.push(0x22); // local.tee
+        write_u32(self.output, local);
+        self.output.push(0x50); // i64.eqz
+        self.emit_vec_failure_if(expr, STATUS_NODE_LIMIT)?;
+        Ok(Value::Scalar {
+            local,
             ty: expr.ty.clone(),
         })
     }

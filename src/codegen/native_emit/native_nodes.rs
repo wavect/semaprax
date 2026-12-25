@@ -60,15 +60,20 @@ static __attribute__((unused)) spx_status_token spx_node_new(
     return SPX_STATUS_SUCCESS;
 }
 
-/* A copy of a text that nodes share. An empty one needs no room. */
+/* A copy of a text that nodes share. It counts as one of them, and an empty one
+   needs no room. */
 static __attribute__((unused)) spx_status_token spx_node_text(
     struct spx_context *ctx, const char *text, uint64_t length,
     const uint8_t **data, uint64_t *len
 ) {
     static const uint8_t none[1] = {0};
+    if (ctx->node_count >= UINT32_C(@LIMIT@)) return spx_node_failure(ctx);
     *data = none;
     *len = length;
-    if (length == UINT64_C(0)) return SPX_STATUS_SUCCESS;
+    if (length == UINT64_C(0)) {
+        ++ctx->node_count;
+        return SPX_STATUS_SUCCESS;
+    }
     if (length > (uint64_t)(UINT32_C(@TEXTS@) - ctx->node_text_bytes)) {
         return spx_node_failure(ctx);
     }
@@ -77,6 +82,7 @@ static __attribute__((unused)) spx_status_token spx_node_text(
     memcpy(place, text, (size_t)length);
     *data = place;
     ctx->node_text_bytes += (uint32_t)length;
+    ++ctx->node_count;
     return SPX_STATUS_SUCCESS;
 }
 

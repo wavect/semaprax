@@ -1,0 +1,59 @@
+;; Texts that the nodes of `node_memory.txt` refer to, for a program that has them.
+;;
+;; Such a text is a module text like any other, or one of the host where the module
+;; has none, so every reader of a `str` knows it. It has no owner in the program. An
+;; entry of 16 bytes among the nodes, which counts as one of them, says that the next
+;; call ends it:
+;;   the carrier, the entry before, unused
+;; It counts beside the texts that the program may own: MAX_ENTRIES and MAX_BYTES are
+;; higher by what it takes. The host subtracts the same from what it counts.
+
+const MOST_NODE_TEXT 67108864
+
+;; A `str` with the bytes of `carrier`, whose owner keeps it, or 0 at a limit.
+fn node_text carrier:i64 = i64 | length:i32 newest:i32 at:i32 made:i64
+  local.get carrier i32.wrap_i64 local.set length
+  i32.const NODES i32.load 0 local.tee newest
+  if - local.get newest i32.load 24 local.set at end
+  local.get length i32.const MOST_NODE_TEXT local.get at i32.sub i32.gt_u
+  if - i64.const 0 return end
+  i32.const 16 call node_space local.tee at i32.eqz if - i64.const 0 return end
+  i32.const NODES i32.load 0 local.set newest
+  i32.const MAX_ENTRIES i32.const MAX_ENTRIES i32.load 0 i32.const 1 i32.add i32.store 0
+  i32.const MAX_BYTES i32.const MAX_BYTES i32.load 0 local.get length i32.add i32.store 0
+  local.get carrier call own local.tee made i64.eqz
+  if -
+    local.get carrier call host.copy local.tee made i64.eqz
+    if - local.get length call node_text_less i64.const 0 return end
+  end
+  local.get at local.get made i64.store 0
+  local.get at local.get newest i32.load 20 i32.store 8
+  local.get newest local.get at i32.store 20
+  local.get newest local.get newest i32.load 24 local.get length i32.add i32.store 24
+  local.get made
+
+;; Takes one text of `length` bytes from what the module admits. The host stops new
+;; texts with a MAX_ENTRIES of 0, which stays.
+fn node_text_less length:i32 = -
+  i32.const MAX_ENTRIES i32.load 0
+  if -
+    i32.const MAX_ENTRIES i32.const MAX_ENTRIES i32.load 0 i32.const 1 i32.sub i32.store 0
+  end
+  i32.const MAX_BYTES i32.const MAX_BYTES i32.load 0 local.get length i32.sub i32.store 0
+
+;; Ends the texts of the call before, then frees its nodes.
+fn node_text_reset = - | at:i32 made:i64
+  i32.const NODES i32.load 0 local.tee at
+  if -
+    local.get at i32.load 20 local.set at
+    loop -
+      local.get at
+      if -
+        local.get at i64.load 0 local.tee made i32.wrap_i64 call node_text_less
+        local.get made call drop
+        local.get at i32.load 8 local.set at
+        br 1
+      end
+    end
+  end
+  call node_reset

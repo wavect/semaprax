@@ -149,6 +149,10 @@ impl Emitter<'_> {
             require_type(&expr.ty, ty, "recursive variant node")?;
             return self.emit_node(expr, value);
         }
+        if let (ListOp::Text, [], [value]) = (op, type_arguments, args) {
+            require_type(&expr.ty, &ResolvedType::Str, "recursive variant text")?;
+            return self.emit_node_text(expr, value);
+        }
         if !type_arguments.is_empty() || args.len() != op.argument_count() {
             return Err(error("immutable List operation has invalid resolved shape"));
         }

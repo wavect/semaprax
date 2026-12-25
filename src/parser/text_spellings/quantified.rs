@@ -4,7 +4,7 @@
 //! program. The text with everything has the clause already, so the texts of
 //! a Project and every shorter text have it.
 
-use crate::ast::quantifiers::{named, respelled, Spelling, Written, AT};
+use crate::ast::quantifiers::{named, plain, respelled, Spelling, Written, AT};
 
 /// The identity that the parser gives a function of a quantifier, as a text
 /// with everything has it: no text of an author.
@@ -110,18 +110,34 @@ pub(crate) fn clauses_written(
     let mut tried: Vec<String> = Vec::new();
     for spelling in SPELLINGS {
         let mut output = String::with_capacity(lowered.len());
+        let mut readable = String::with_capacity(lowered.len());
         let lines = kept.iter().try_for_each(|line| {
-            output.push_str(&respelled(line, &clauses, spelling, 0)?);
+            let spelled = respelled(line, &clauses, spelling, 0)?;
+            // A canonical result read uses vec_get/vec_len. Prefer the
+            // indexed spelling and inferred usize only on reconstructed
+            // lines and only when the complete lowered program agrees.
+            if spelled != *line {
+                readable.push_str(&plain(&spelled));
+            } else {
+                readable.push_str(line);
+            }
+            readable.push('\n');
+            output.push_str(&spelled);
             output.push('\n');
             Some(())
         });
-        if lines.is_none() || tried.contains(&output) {
+        if lines.is_none() {
             continue;
         }
-        if again(&output).as_deref() == Some(lowered.as_str()) {
-            return Ok(output);
+        for candidate in [readable, output] {
+            if tried.contains(&candidate) {
+                continue;
+            }
+            if again(&candidate).as_deref() == Some(lowered.as_str()) {
+                return Ok(candidate);
+            }
+            tried.push(candidate);
         }
-        tried.push(output);
     }
     Err(())
 }

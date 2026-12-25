@@ -255,7 +255,7 @@ pub fn expanded(program: &Program, label: String, text: impl Fn(&Expr) -> String
 /// `text`, which a report quotes, with the reads of a list as an author
 /// writes them: `v[i]` for `vec_get<i64>(v, i)`, `v.len()` for
 /// `vec_len<i64>(v)` and `1` for `1usize`.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

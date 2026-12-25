@@ -317,7 +317,7 @@ fn refused_uses_say_what_to_write() {
         ),
         (
             tree("    let trees: Vec<Tree> = [];\n    0"),
-            "SPX-T223",
+            "SPX-T281",
             "variant TreeList { End, Item { first: Tree, rest: TreeList } }",
         ),
         (

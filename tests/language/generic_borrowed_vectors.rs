@@ -3,7 +3,6 @@
 use super::owned_text_loop_exits::{
     assert_interpreter, assert_native_settlement, assert_roundtrip, program,
 };
-use super::payload_free_variants::run_wasm;
 use semaprax::hir::{self, OwnershipMode, ResolvedExprKind, ResolvedStatement, ResolvedType};
 
 const SOURCE: &str = r#"module test.generic_borrow;
@@ -234,8 +233,9 @@ fn generic_borrowed_vectors_native_settlement() {
 
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
-    if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "6082964");
+    // `chars()` reads a text, so the module runs with the host of its package.
+    if crate::backend_tools::command_available("node") {
+        super::owned_match_handoffs::web_repeats(&[SOURCE, MAIN].concat(), 6_082_964);
     }
 }
 

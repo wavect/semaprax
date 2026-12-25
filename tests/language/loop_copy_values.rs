@@ -36,11 +36,15 @@ fn swap(pair: Pair<i64, bool>) -> Pair<bool, i64>
     Pair<bool, i64> { first: pair.second, second: pair.first }
 }
 
+@id("copy.point")
 record Point {
+    @id("copy.point.x")
     x: i64,
+    @id("copy.point.y")
     y: i64,
 }
 
+@id("copy.moved")
 fn moved(point: Point, by: i64) -> Point
 {
     point with { x: point.x + by }

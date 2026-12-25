@@ -554,7 +554,7 @@ fn a_by_value_arm_yields_one_owner_handle_on_interpreter_and_native() {
 
 /// The Web package of `source` gives `expected` in each of many calls of one
 /// instance: 1,000 calls pass the 4,096 live boxes a leaked arm would leave.
-fn web_repeats(source: &str, expected: i64) {
+pub(super) fn web_repeats(source: &str, expected: i64) {
     let program = semaprax::check(source, "owner-arms.spx").unwrap();
     let root = crate::temp_dir::TempDir::new("owner-arms-web");
     let package = root.path().join("web");
@@ -672,17 +672,18 @@ fn a_scalar_match_yields_one_owner_handle_on_every_engine() {
     web_repeats(SCALAR_OWNER_ARMS, 83_705);
 }
 
-/// An own-mode match and an arm that yields a record with an owned field keep
-/// `SPX-T258`.
+/// An arm that only writes a record with a text is divided over its fields; an
+/// arm that binds a name first keeps `SPX-T258`.
 #[test]
 fn an_arm_that_yields_a_record_with_an_owner_stays_refused() {
-    let source = format!(
-        "{DECLARATIONS}
+    let source = |zero: &str| {
+        format!(
+            "{DECLARATIONS}
 @id(\"h.made\")
 fn made(n: i64) -> Text
 {{
     match n {{
-        0 => Text {{ value: \"a\", n: 0 }},
+        0 => {zero},
         _ => Text {{ value: \"b\", n: 1 }},
     }}
 }}
@@ -693,7 +694,13 @@ fn main() -> i64
     0
 }}
 "
+        )
+    };
+    semaprax::check(&source("Text { value: \"a\", n: 0 }"), "record-arms.spx").unwrap();
+    let named = source("{ let made = \"a\"; Text { value: made, n: 0 } }");
+    let errors = semaprax::check(&named, "record-arms.spx").unwrap_err();
+    assert!(
+        errors.iter().any(|error| error.code == "SPX-T258"),
+        "{errors:?}"
     );
-    let errors = semaprax::check(&source, "record-arms.spx").unwrap_err();
-    assert!(errors.iter().any(|error| error.code == "SPX-T258"), "{errors:?}");
 }

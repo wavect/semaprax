@@ -532,6 +532,25 @@ impl Parser {
         self.conditional(condition, statements, span)
     }
 
+    /// `if condition { …; return … }` around parser-generated statements:
+    /// `exit` leaves, so it stays the last item of the branch.
+    pub(super) fn leaving(
+        &mut self,
+        condition: Expr,
+        statements: Vec<Statement>,
+        exit: Expr,
+        span: Span,
+    ) -> Statement {
+        let body = Branch {
+            statements,
+            tail: Some(exit),
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, None, syntax)
+    }
+
     /// `if condition { … }` around parser-generated statements.
     pub(super) fn conditional(
         &mut self,

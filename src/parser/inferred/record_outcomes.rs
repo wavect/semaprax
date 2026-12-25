@@ -30,6 +30,8 @@ use crate::parser::{prelude_constructor, Parser};
 
 use super::{binding, each_child, each_statement_child, is_scalar, take, variable};
 
+#[path = "record_outcomes/carriers.rs"]
+mod carriers;
 #[path = "record_outcomes/variant_payloads.rs"]
 mod variant_payloads;
 
@@ -129,9 +131,14 @@ pub(in crate::parser) fn provided(declaration: &TypeDeclaration) -> bool {
     [("OptionOf", ".option_"), ("ResultOf", ".result_")]
         .iter()
         .any(|(name, id)| {
+            // A record is the form for a list, a map or another owner
+            // (`carriers`).
             declaration.name.starts_with(name)
                 && declaration.stable_id.contains(id)
-                && matches!(declaration.kind, TypeDeclarationKind::Variant { .. })
+                && matches!(
+                    declaration.kind,
+                    TypeDeclarationKind::Variant { .. } | TypeDeclarationKind::Record { .. }
+                )
         })
 }
 
@@ -185,6 +192,9 @@ struct Lowering<'a> {
     names: BTreeMap<String, Type>,
     borrowed: BTreeSet<String>,
     result: Option<Type>,
+    /// The records that stand for an outcome with a list, a map or another
+    /// owner.
+    carriers: carriers::Tables,
 }
 
 impl Parser {
@@ -202,9 +212,8 @@ impl Parser {
             .iter()
             .find(|token| token.kind == TokenKind::Semicolon)
             .map(|token| token.span);
-        let Some(header) =
-            header.filter(|_| mentioned && !(records.is_empty() && variants.is_empty()))
-        else {
+        // A list or a map in an outcome needs no record of the file.
+        let Some(header) = header.filter(|_| mentioned) else {
             return;
         };
         let mut functions = BTreeMap::new();
@@ -234,6 +243,7 @@ impl Parser {
             names: BTreeMap::new(),
             borrowed: BTreeSet::new(),
             result: None,
+            carriers: carriers::Tables::of(program),
         };
         for function in &mut program.functions {
             lowering.function(function);
@@ -265,6 +275,10 @@ impl Parser {
         program
             .types
             .extend(used.values().map(|shape| shape.declaration(span)));
+        let carriers = lowering.carriers.used;
+        program
+            .types
+            .extend(carriers.values().map(|carrier| carrier.declaration(span)));
     }
 }
 
@@ -330,6 +344,14 @@ impl Lowering<'_> {
             self.used.insert(shape.name.clone(), shape);
             return;
         }
+        if let Some(carrier) = self.carrier(ty) {
+            *ty = Type::Named {
+                name: carrier.name.clone(),
+                arguments: Vec::new(),
+            };
+            self.carriers.used.insert(carrier.name.clone(), carrier);
+            return;
+        }
         if let Type::Named { arguments, .. } = ty {
             for argument in arguments {
                 self.lower(argument);
@@ -386,7 +408,8 @@ impl Lowering<'_> {
 
     /// `Some(p)` where the source declares a place to hold `expected`.
     fn expect(&mut self, value: &mut Expr, expected: Option<Type>) {
-        if let Some(ty) = expected.filter(|ty| self.shape(ty).is_some()) {
+        let held = |ty: &Type| self.shape(ty).is_some() || self.carrier(ty).is_some();
+        if let Some(ty) = expected.filter(held) {
             let _ = self.parser.expect_constructors(value, &ty);
         }
     }
@@ -395,9 +418,25 @@ impl Lowering<'_> {
         self.question(value);
         match &mut value.kind {
             ExprKind::Block { statements, tail } => {
-                for statement in statements {
-                    self.statement(statement);
+                // A statement may put others before it (`carriers`).
+                let mut done = Vec::with_capacity(statements.len());
+                for mut statement in std::mem::take(statements) {
+                    if let Statement::Let { value, .. } | Statement::Assign { value, .. } =
+                        &mut statement
+                    {
+                        for mut first in self.hoisted(value) {
+                            self.statement(&mut first);
+                            done.push(first);
+                        }
+                    }
+                    self.statement(&mut statement);
+                    done.push(statement);
                 }
+                for mut first in self.hoisted(tail) {
+                    self.statement(&mut first);
+                    done.push(first);
+                }
+                *statements = done;
                 self.value(tail);
                 return;
             }
@@ -427,10 +466,18 @@ impl Lowering<'_> {
                 }
                 self.lower(return_type);
             }
-            ExprKind::Match { .. } => self.choice(value),
+            ExprKind::Match { .. } => {
+                if !self.carrier_choice(value) {
+                    self.choice(value);
+                }
+            }
+            ExprKind::MethodCall { .. } => self.carrier_or(value),
             _ => {}
         }
         each_child(value, &mut |child| self.value(child));
+        if self.carrier_constructor(value) {
+            return;
+        }
         self.constructor(value);
     }
 

@@ -587,6 +587,11 @@ impl Parser {
                         .filter(|ty| super::list_syntax::vec_element(ty).is_some())
                 })
                 .or_else(|| self.outcome_result(value))
+                // `let v = evens(n)?;` of a `Result<Vec<i64>, string>`.
+                .or_else(|| match &value.kind {
+                    ExprKind::Try { operand } => self.held_collection(operand, "", "Ok"),
+                    _ => None,
+                })
         });
         if ty.is_none() {
             let noted = self.noted_scalar(value);

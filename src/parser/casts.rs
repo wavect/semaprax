@@ -351,6 +351,10 @@ impl Parser {
         if let Some(record) = self.held_record(scrutinee, type_name, case_name) {
             return Some((field.binding.clone(), record));
         }
+        // A list or a map of an outcome is the type of the name (#3068).
+        if let Some(held) = self.held_collection(scrutinee, type_name, case_name) {
+            return Some((field.binding.clone(), held));
+        }
         let ty = match (type_name.as_str(), case_name.as_str()) {
             ("Option", "Some") => match self
                 .optional_scalar(scrutinee)
@@ -367,7 +371,11 @@ impl Parser {
             ("Result", "Ok" | "Err") => {
                 let declared = match &scrutinee.kind {
                     ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
-                    _ => self.prelude_result(scrutinee),
+                    // Also the text beside a list: `Result<Vec<i64>, string>`.
+                    _ => match self.prelude_result(scrutinee) {
+                        Some(owned) => Some(owned),
+                        None => self.outcome_result(scrutinee),
+                    },
                 };
                 let Some(Type::Named { name, arguments }) = declared else {
                     return None;
@@ -382,6 +390,28 @@ impl Parser {
                 if self.strings.owned(name, self.cursor).is_none())
         };
         (is_scalar(&ty) || ty == Type::String && !lent()).then(|| (noted(&field.binding), ty))
+    }
+
+    /// The list or the map that a case of an `Option` or a `Result` holds, and
+    /// the one that `operand?` gives where `case` is `Ok` or `Some`.
+    pub(super) fn held_collection(
+        &mut self,
+        scrutinee: &Expr,
+        owner: &str,
+        case: &str,
+    ) -> Option<Type> {
+        let declared = match &scrutinee.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
+            _ => self.outcome_result(scrutinee),
+        };
+        let Some(Type::Named { name, arguments }) = declared else {
+            return None;
+        };
+        let held = arguments.into_iter().nth(usize::from(case == "Err"))?;
+        let collection = matches!(&held, Type::StringMap)
+            || matches!(&held, Type::Named { name, arguments }
+                if matches!(name.as_str(), "Vec" | "Map") && !arguments.is_empty());
+        (collection && (owner.is_empty() || name == owner)).then_some(held)
     }
 
     /// The record that a case of an `Option` or a `Result` holds. Only

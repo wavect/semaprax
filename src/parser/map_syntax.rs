@@ -61,7 +61,7 @@ pub(super) fn read_type(mut value: &Expr) -> Option<&Type> {
 
 /// The keys that `map_new()` admits: the most of every map but a
 /// `Map<string, i64>`. A map takes storage as its entries come.
-const ROOM: u64 = 65_536;
+pub(super) const ROOM: u64 = 65_536;
 
 fn call(op: MapOp, entry: &[Type; 2], args: Vec<Expr>, span: Span) -> Expr {
     Expr {

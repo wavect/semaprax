@@ -106,3 +106,29 @@ variant Shape { Square { side: i64 }, Point }
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// SARIF carries the rows of the command without `--sarif`.
+#[test]
+fn sarif_carries_the_refuted_clause_of_check_and_lint() {
+    const REFUTED: &str = r#"module p.s114;
+@id("next") fn next(n: i64) -> i64 requires n >= 0 && n <= 10 ensures result > 100 { n + 1 }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    fs::write(root.join("lint.spx"), REFUTED).unwrap();
+    for arguments in [
+        &["lint.spx", "--sarif"][..],
+        &["lint.spx", "--lint", "--sarif"],
+    ] {
+        let result = cli(&root, arguments);
+        assert!(result.status.success(), "{result:?}");
+        let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let rows = report["runs"][0]["results"].as_array().unwrap();
+        assert!(
+            rows.iter()
+                .any(|row| row["ruleId"] == "SPX-S114" && row["level"] == "warning"),
+            "{report}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}

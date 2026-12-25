@@ -107,9 +107,19 @@ fn file(path: &Path, lint: bool, fatal: bool) -> Report {
     let analysis = semaprax::verify::analyze(&program);
     report.diagnostics = analysis.diagnostics;
     errors_with_fixes(&mut report, &text, path);
-    let Some(resolved) = analysis.resolved.filter(|_| lint) else {
+    let Some(resolved) = analysis.resolved else {
         return report;
     };
+    // The refuted clauses that `check` and `check --lint` report.
+    if !report.failed {
+        for warning in lint::file_refutations(&program.path, &text, &resolved) {
+            report.fixes.push(None);
+            report.diagnostics.push(warning);
+        }
+    }
+    if !lint {
+        return report;
+    }
     let (warnings, _) = lint::file(&program, &resolved, &text, usize::MAX);
     let fixes: BTreeMap<_, _> = lint::file_fixes(&label, &text, 0..text.len())
         .iter()
@@ -185,16 +195,21 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
                 .iter()
                 .map(|source| (source.path().to_owned(), source.source().to_owned()))
                 .collect();
+            let chosen = |path: &str| {
+                only.as_ref().is_none_or(|only| {
+                    snapshot.root().join(path).canonicalize().ok().as_ref() == Some(only)
+                })
+            };
+            let revision = snapshot.retain_revision();
+            let mut refuted = lint::project_refutations(&revision)?;
             let rows = if lint {
-                let chosen = |path: &str| {
-                    only.as_ref().is_none_or(|only| {
-                        snapshot.root().join(path).canonicalize().ok().as_ref() == Some(only)
-                    })
-                };
-                let revision = snapshot.retain_revision();
-                lint::project_warnings(&revision, chosen, usize::MAX)?.0
+                refuted.retain(|warning| warning.path.as_deref().is_none_or(chosen));
+                refuted.extend(lint::project_warnings(&revision, chosen, usize::MAX)?.0);
+                refuted
             } else {
-                cli::project_lock::contract_warnings(snapshot)
+                let mut rows = cli::project_lock::contract_warnings(snapshot);
+                rows.extend(refuted);
+                rows
             };
             Ok((sources, rows))
         },

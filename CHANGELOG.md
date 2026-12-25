@@ -7,7 +7,8 @@
 
 ## `check` warns of a clause known to be false (#3036, 2026-12-25)
 
-- `check` and `check --lint` report `SPX-S114`, with the call that reproduces it,
+- `check` and `check --lint`, their `--sarif` form and the language server
+  report `SPX-S114`, with the call that reproduces it,
   for a clause that a run of the body refutes. The exit status is unchanged
   without `--fatal-warnings`.
 

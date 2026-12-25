@@ -149,8 +149,14 @@ impl Project {
     /// without errors has the warnings of `semaprax check --lint`.
     pub(super) fn check(&self, checked: &mut Checked, limit: usize) -> Vec<Diagnostic> {
         match self.build(checked) {
-            Ok(revision) => lint::project_warnings(&revision, |_| true, limit)
-                .map_or_else(|errors| errors, |(warnings, ..)| warnings),
+            Ok(revision) => lint::project_refutations(&revision)
+                .and_then(|mut rows| {
+                    let (warnings, ..) = lint::project_warnings(&revision, |_| true, limit)?;
+                    rows.extend(warnings);
+                    rows.truncate(limit);
+                    Ok(rows)
+                })
+                .unwrap_or_else(|errors| errors),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
                 let manifest = self.real.join(MANIFEST_FILE);

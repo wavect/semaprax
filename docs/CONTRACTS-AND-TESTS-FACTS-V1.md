@@ -254,7 +254,8 @@ view or an infinite float) and for a method, a
 law, a record invariant or a function with a type parameter or a borrowed
 parameter.
 
-Plain `check` and `check --lint` report the refutations from the body, and only
+Plain `check`, `check --lint`, their `--sarif` form and the language server
+report the refutations from the body, and only
 those, as `SPX-S114` warnings on the clause beside `verified`; the exit status
 is unchanged without `--fatal-warnings`. No test or sample runs for this and no
 path is walked. Nothing runs for a file, or a Project's listed sources,

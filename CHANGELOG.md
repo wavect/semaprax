@@ -1,3 +1,9 @@
+## A repeated rename in the editor checks nothing again (#3034, 2026-12-25)
+
+- `semaprax lsp` kept only the renamed project after a rename, so the next request
+  on the unchanged text checked the project from the start. It now keeps the
+  project before and after the rename.
+
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 ## Many texts in a Web package (#3036, 2026-12-25)
 

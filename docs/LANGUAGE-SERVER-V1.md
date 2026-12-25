@@ -105,8 +105,9 @@ refuses links to files and folders outside the opened folder. It writes no
 file, starts no process and opens no connection. It does not replay law proofs:
 use `semaprax check` or `semaprax verify` for a verdict on a protected project.
 
-The server keeps the last project that passed. Hierarchies, references, quick
-fixes and renames use it until the manifest or a source text changes. The texts
+The server keeps the last two projects that passed: after a rename, the one
+before and the one after it. Hierarchies, references, quick fixes and renames
+use them until the manifest or a source text changes. The texts
 are read and compared for each request. A project with package dependencies is checked
 again each time, because its package files are not compared.
 

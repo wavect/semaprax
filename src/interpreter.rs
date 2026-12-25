@@ -4073,7 +4073,7 @@ struct Evaluator<'a> {
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
     string_appends: HashMap<usize, bool>,
     map_updates: map_update::Sites,
-    frame_facts: call_frame::FrameFactCache,
+    frame_facts: call_frame::FrameFactCache<'a>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
 }

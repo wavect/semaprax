@@ -1,3 +1,10 @@
+## Reads of a record's field in a vector (#3036, 2026-12-25)
+
+- The interpreter looked the record up in the declarations at every `row.field` of
+  a `for borrow` loop and every `rows[i].field`. It does so once for each place in
+  the program, and then checks only the row. Values, steps and failures are
+  unchanged.
+
 ## `file_status` in a program without texts builds natively (2026-12-25)
 
 - `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran

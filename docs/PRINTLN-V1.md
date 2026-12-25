@@ -255,7 +255,8 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 Nothing is published early because the
 [success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
 unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. A failed run exits with 1 and prints one line about the failure to
+succeed. All output of a run therefore appears together at its end, also after a
+long run, and an interrupted run shows none. A failed run exits with 1 and prints one line about the failure to
 stderr. The interpreter adds
 [where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
 

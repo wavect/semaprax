@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::hir::{FunctionInstanceId, ResolvedExpr, ResolvedExprKind, ResolvedType};
 
-use super::{Environment, Evaluator, Flow, Value};
+use super::{Environment, Evaluator, Flow, OwnedRecordValue, Value};
 
 pub(super) fn is_collection_type(ty: &ResolvedType) -> bool {
     crate::iterator_ops::is_iter(ty)
@@ -137,7 +137,18 @@ pub(super) fn element_value_matches_type(
     }) {
         return false;
     }
-    fields.len() == record.fields.len()
+    record_matches_fields(record, declaration, fields)
+}
+
+/// The part of [`element_value_matches_type`] that a record decides, once its
+/// declaration is known to be admitted with exactly `fields`.
+pub(super) fn record_matches_fields(
+    record: &OwnedRecordValue,
+    declaration: &crate::hir::DeclarationId,
+    fields: &[crate::hir::ResolvedFieldDeclaration],
+) -> bool {
+    record.record == *declaration
+        && fields.len() == record.fields.len()
         && fields.iter().all(|field| {
             record
                 .fields

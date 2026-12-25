@@ -125,11 +125,11 @@ fn desugar_with_identity(
         if !checked.contains_key(declaration.stable_id.as_str()) {
             continue;
         }
-        // A record that owns a text is checked only where one is produced, so
-        // that declaring it alone adds nothing that runs.
+        // A record that owns a text is checked only where the program has a
+        // value of it, so that declaring it alone adds nothing that runs.
         let check = if !owned_checkable(declaration) {
             check_function(declaration, fields)
-        } else if produced.contains(&declaration.name) {
+        } else if produced.contains(&declaration.name) || sites.held.contains(&declaration.name) {
             owned_check_function(declaration, fields)
         } else {
             continue;
@@ -156,6 +156,12 @@ pub(super) fn clause_program(program: &Program) -> Option<Program> {
                 augmented
                     .functions
                     .push(invariant_function(declaration, fields));
+                // The check is what admits a record that owns a text.
+                if owned_checkable(declaration) {
+                    augmented
+                        .functions
+                        .push(owned_check_function(declaration, fields));
+                }
             }
         }
     }
@@ -224,6 +230,8 @@ struct Sites {
     records: BTreeSet<String>,
     productions: BTreeMap<(usize, usize), String>,
     assignments: BTreeMap<(usize, usize), Assignment>,
+    /// The records that an authored function takes, returns or computes.
+    held: BTreeSet<String>,
 }
 
 struct Assignment {
@@ -241,6 +249,7 @@ impl Sites {
             records: checked.values().map(|(name, _)| name.clone()).collect(),
             productions: BTreeMap::new(),
             assignments: BTreeMap::new(),
+            held: BTreeSet::new(),
         };
         let checked_name = |ty: &ResolvedType| match ty {
             ResolvedType::Nominal {
@@ -258,17 +267,28 @@ impl Sites {
                 .iter()
                 .map(|item| &item.function),
         ) {
+            // Only the check of a record that owns a text is here already, and
+            // its own value is not one that the program holds.
+            if function.name.ends_with("#check") {
+                continue;
+            }
+            for param in &function.params {
+                sites
+                    .held
+                    .extend(checked_name(&param.ty).map(|(name, _)| name));
+            }
             pending.push(&function.body);
             pending.extend(function.requires.iter().chain(&function.ensures));
         }
         while let Some(expression) = pending.pop() {
             let key = (expression.span.start, expression.span.end);
-            match &expression.kind {
-                ResolvedExprKind::UpdateRecord { .. } => {
-                    if let Some((name, _)) = checked_name(&expression.ty) {
-                        sites.productions.insert(key, name);
-                    }
+            if let Some((name, _)) = checked_name(&expression.ty) {
+                if matches!(expression.kind, ResolvedExprKind::UpdateRecord { .. }) {
+                    sites.productions.insert(key, name.clone());
                 }
+                sites.held.insert(name);
+            }
+            match &expression.kind {
                 ResolvedExprKind::Block { statements, .. }
                 | ResolvedExprKind::VecConstructor { statements, .. } => {
                     for statement in statements {

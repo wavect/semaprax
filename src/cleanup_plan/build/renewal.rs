@@ -2,6 +2,7 @@ use super::*;
 #[cfg(test)]
 mod join_trace;
 const TEMPORARY_HELP: &str = "an owned value was created after the replaced one on only one path; name that value with `let` before the branch, then assign the replacement";
+const OUTCOME_HELP: &str = "one path moves an owning variant, such as `Option<string>`, and the other keeps it; take it on every path, as in `if keep { note } else { let rest = note; None }`";
 impl PlanBuilder<'_> {
     pub(super) fn merge_states(
         &self,
@@ -91,9 +92,10 @@ impl PlanBuilder<'_> {
             || right_variants.len() != right.conditional_variants.len()
             || left_variants.keys().ne(right_variants.keys())
         {
-            return Err(plan_error(
-                "branch join disagrees on conditional variant roots",
-            ));
+            return Err(
+                plan_error("branch join disagrees on conditional variant roots")
+                    .with_help(OUTCOME_HELP),
+            );
         }
         let mut conditional_variants = Vec::with_capacity(left_variants.len());
         for (root, left_variant) in left_variants {

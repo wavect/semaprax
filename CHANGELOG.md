@@ -8,6 +8,23 @@
   texts, or of records with texts, in such a row is still refused, with the form to
   write. Not built and not tested.
 
+## An arm of a record match gives an `Option` or `Result` (#2990, 2026-12-25)
+
+- `match own row { Row { id, note } => note, }` with `note: Option<string>`
+  builds natively, as does an arm that makes `Some(name)`, `None` or `Err(id)`.
+  `check`, the interpreter and Web accepted it; native ended in `SPX-B103`.
+- A branch that takes an owning `Option` or `Result` on one path only is still
+  refused; the message now shows `else { let rest = note; None }`.
+
+## A `requires` on a record that owns a value (#2990, #3036, 2026-12-25)
+
+- In a single file, `record Row { s: string, n: i64, } requires n >= 0` passed
+  the source checks and ended in the internal `SPX-H006`. It is now built,
+  passed and checked as described.
+- On a record with an owning `Option` or `Result` (or `Bytes`, a `Map`) the
+  answer is one `SPX-C104` at the clause. It names what to write; the
+  `SPX-T309` at each use of the record is gone.
+
 ## Collections as other languages begin them (#3056, 2026-12-25)
 
 - `let mut m: Map<string, i64> = {};`, `{"a": 1, "b": 2}`, `Map::new()`,
@@ -119,8 +136,8 @@
   bytes, lists, maps and other records. Before, it was refused with `SPX-T223`
   or `SPX-T268`.
 - `match own row { Row { id, note } => … }` takes the value out and
-  `row with { note: … }` replaces it. `row.note` in place, a borrow of the field
-  and an arm that gives `note` itself are refused with the form to write.
+  `row with { note: … }` replaces it. `row.note` in place and a borrow of the field
+  are refused with the form to write.
 - A `Vec`, an `Option` or a case of a variant does not store such a record; the
   help names the fields `note: string, has_note: bool`.
 

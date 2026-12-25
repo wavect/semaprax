@@ -79,6 +79,16 @@ pub(in crate::source_verify) fn reject(
     };
     // A record that only its `requires` keeps out is told so.
     let blocked = match layout(ty, types) {
+        // The clause itself is refused then (`SPX-C104`); one message is enough.
+        Some(Some(TypeDeclaration {
+            name,
+            kind: TypeDeclarationKind::Record { fields },
+            ..
+        })) if program.types().iter().any(|item| item.name == *name)
+            && crate::source_verify::record_invariants::owns_beyond_text(fields, types) =>
+        {
+            return true;
+        }
         Some(Some(declaration)) => declaration
             .invariants()
             .first()

@@ -65,18 +65,20 @@ The record owns the field as one leaf with the lifecycle `core.variant.drop`,
 whichever case it holds. Scope exit, a failed argument and a replaced field
 release the live payload once. The value enters by construction or
 `row with { note: … }` and leaves by `match own row`; whole records move and are
-borrowed as before, and `row.id` reads the other fields.
+borrowed as before, and `row.id` reads the other fields. An arm of
+`match own row` may give such a value: `note` itself, one built there
+(`Some(name)`, `None`, `Err(id)`), or the result of a call, a block or a branch.
 
 | Form | Diagnostic | What to write |
 | --- | --- | --- |
 | `row.note` | `SPX-O117` | `match own row { Row { id, note } => … }` |
 | `match borrow row { Row { id, note } => … }` | `SPX-O117` | the same with an owned `row` |
 | `row.note = …;` | `SPX-U109` | `let next = row with { note: … };` |
-| An arm of `match own row` that gives `note` itself | `SPX-T216` | use `note` inside the arm, or give the whole record |
+| An arm that gives `note` on one path of a branch and keeps it on the other | `SPX-H006` | take it on both: `if keep { note } else { let rest = note; None }` |
 | `Vec<Row>`, `Option<Row>`, `Result<Row, E>` | `SPX-T223` | `note: string, has_note: bool` |
 | A case field of type `Row` or `Option<string>` | `SPX-T215`, `SPX-T268` | the fields in the case, with `note: string, has_note: bool` |
 | The field in a class, in a generic record or beside `[u8; N]` | `SPX-T234`, `SPX-T223`, `SPX-T268` | a record without type parameters |
-| `requires` on the record | `SPX-T309` | the rule on the functions that take the values |
+| `requires` on the record | `SPX-C104` | the rule on the functions that take the values |
 | `use type` of the record where modules are linked one by one | `SPX-G172` | `note: string, has_note: bool`, or a Project without a `profile` |
 
 The gates are `language::owning_record_outcomes` and

@@ -92,8 +92,12 @@ fn joins_in_place_are_the_calls_for_every_budget() {
             let outcome = evaluator.call_frame(function, values, 0);
             (format!("{outcome:?}"), outcome.ok(), evaluator.steps)
         };
-        let (_, value, steps) = run(10_000, PreparedCancellation::Never);
-        assert_eq!(value, text.map(|text| Value::String(text.to_owned())));
+        let (outcome, value, steps) = run(10_000, PreparedCancellation::Never);
+        assert_eq!(
+            value,
+            text.map(|text| Value::String(text.to_owned())),
+            "{id} {arguments:?}: {outcome}"
+        );
         for budget in 0..=steps {
             assert_eq!(
                 run(budget, PreparedCancellation::Never),

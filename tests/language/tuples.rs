@@ -364,18 +364,11 @@ fn strings_can_be_swapped() {
     ] {
         owned_engines_return(&split_main(statements), expected);
     }
-    let moved =
-        split_main("let mut a = string_from_i64(12); let t = a + \"x\"; a = t; string_len(a)");
-    let errors = verify::verify(&program(&moved));
-    let refusal = errors
-        .iter()
-        .find(|error| error.code == "SPX-O101")
-        .unwrap();
-    assert!(refusal
-        .help
-        .as_deref()
-        .unwrap_or_default()
-        .contains("string_as_str(a)"));
+    // A name that is taken and then assigned gives a copy away.
+    owned_engines_return(
+        &split_main("let mut a = string_from_i64(12); let t = a + \"x\"; a = t; string_len(a)"),
+        "3",
+    );
 }
 
 #[test]

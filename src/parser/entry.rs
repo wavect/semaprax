@@ -21,6 +21,16 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        Self::from_tokens_after(tokens, path, &Default::default())
+    }
+
+    /// `earlier` is what a round before put into `tokens`: a provided function
+    /// is no text of the file in a later round either.
+    fn from_tokens_after(
+        tokens: Vec<Token>,
+        path: String,
+        earlier: &super::text_spellings::split::Provided,
+    ) -> Result<Self, Diagnostic> {
         let tokens = super::case_values::plain_lists(tokens);
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
@@ -35,7 +45,9 @@ impl Parser {
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);
-        let mut strings = super::string_plus::Strings::inventory(&tokens, &provided);
+        let mut strings = super::string_plus::Strings::inventory(&tokens, |span| {
+            provided.brought(span) || earlier.brought(span)
+        });
         strings.provided = provided;
         Ok(Self {
             tokens,
@@ -114,7 +126,7 @@ impl Parser {
         // for. The compiler provides a fixed list of them, so there is at most
         // one round for each.
         while let Some(tokens) = provided.again(&methods, &path) {
-            let mut next = Self::from_tokens(tokens, path.clone())?;
+            let mut next = Self::from_tokens_after(tokens, path.clone(), &provided)?;
             next.strings.imported = imported.clone();
             next.lists.open.found = found.clone();
             methods = next.strings.text_methods.clone();

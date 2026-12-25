@@ -100,7 +100,7 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 impl Strings {
     pub(super) fn inventory(
         tokens: &[Token],
-        provided: &super::text_spellings::split::Provided,
+        brought: impl Fn(crate::diagnostic::Span) -> bool,
     ) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();
@@ -147,7 +147,7 @@ impl Strings {
                     .is_some_and(|token| token.kind == TokenKind::Colon)
             {
                 bound.insert(name.to_owned());
-                if !provided.brought(tokens[index].span) {
+                if !brought(tokens[index].span) {
                     written.insert(name.to_owned());
                 }
             }

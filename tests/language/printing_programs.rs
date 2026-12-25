@@ -284,7 +284,9 @@ fn fmt_keeps_the_small_forms() {
     let laid = semaprax::formatted(&long, path).unwrap();
     assert!(laid.lines().all(|line| line.len() <= 100), "{laid}");
     assert!(
-        laid.contains("\n    match own r {\n        Ok(a) => {\n"),
+        laid.contains(
+            "\n    match r {\n        Ok(a) => { if a == 0 { println(\"zero\"); return 1; }"
+        ),
         "{laid}"
     );
     assert_eq!(semaprax::formatted(&laid, path).unwrap(), laid);

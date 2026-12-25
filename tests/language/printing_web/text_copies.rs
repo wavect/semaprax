@@ -572,11 +572,8 @@ fn a_text_field_without_an_identity_is_read_in_place() {
         assert!(errors(source).is_empty(), "{:?}\n{source}", errors(source));
         super::default_prints(source, 10, "tea\ntea\ntea\ntea\ntea\n");
     }
-    // The view still guards its owner: the field does not leave under it.
-    let moved = bare.replace("println(gone);", "println(gone);\n    println(sale.item);");
-    assert!(
-        errors(&moved).iter().any(|item| item.code == "SPX-O109"),
-        "{:?}",
-        errors(&moved)
-    );
+    // A field that is read again after it was given away gives a copy away.
+    let kept = bare.replace("println(gone);", "println(gone);\n    println(sale.item);");
+    assert!(errors(&kept).is_empty(), "{:?}\n{kept}", errors(&kept));
+    super::default_prints(&kept, 10, "tea\ntea\ntea\ntea\ntea\ntea\n");
 }

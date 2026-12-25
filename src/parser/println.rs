@@ -13,7 +13,8 @@
 //!
 //! `println("{} of {}", a, b)`, and so the other three, is the line
 //! `string_format("{} of {}", a, b)`. A template is a literal with a field and
-//! at least one value after it, so one argument alone keeps its text.
+//! at least one value after it, so one argument alone keeps its text. A field
+//! that holds its value, `{a}`, has it after the template already (`captured`).
 //!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
@@ -79,21 +80,6 @@ impl Parser {
     ) -> Option<Expr> {
         if !self.in_function_body {
             return None;
-        }
-        if let [Expr {
-            kind: ExprKind::String(text),
-            span,
-        }] = args
-        {
-            if text.contains('{') {
-                let call = match (write == STDOUT, newline) {
-                    (true, true) => NAME,
-                    (true, false) => "print",
-                    (false, true) => "eprintln",
-                    (false, false) => "eprint",
-                };
-                self.strings.lines.insert(span.start, call);
-            }
         }
         let line = self.template_line(args, span);
         let argument = match (&line, args) {

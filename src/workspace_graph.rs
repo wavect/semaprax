@@ -19,6 +19,7 @@ mod import_validation;
 use checked_value_retention::retained_signature_type_facts;
 mod constructor_failure;
 mod dependency_pruning;
+pub(crate) use dependency_pruning::keeping_all;
 pub(crate) mod diagnostics;
 mod expected_projection;
 #[cfg(test)]
@@ -1644,32 +1645,13 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        if profile == crate::project::ProjectProfile::ScalarV1 {
-            // Both scalar linker variants returned a validated program.
-            self.attach_agents_to_checked(&mut linked)?;
-        } else {
-            self.attach_project_agents(&mut linked)?;
-        }
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
-    /// Attach to a program that its linker returned validated, with nothing
-    /// changed since. The paid selection always runs; that validation is
-    /// repeated only when the selected inventory changes the program.
+    /// Attach to a program that its linker returned validated, as every linker
+    /// does, with nothing changed since. The paid selection always runs; that
+    /// validation is repeated only when the selected inventory changes the program.
     fn attach_agents_to_checked(
-        &self,
-        linked: &mut hir::ResolvedProgram,
-    ) -> Result<(), Vec<Diagnostic>> {
-        let selected = retained_vectors::project_agents(&self.hir.modules, linked)?;
-        if linked.agents.is_empty() && selected.is_empty() {
-            return Ok(());
-        }
-        linked.agents = selected;
-        hir::validate(linked).map_err(|error| vec![error])
-    }
-    /// Every linker returns a program that it validated, and `linked` must be
-    /// that program unchanged. The selection always runs. The validation is
-    /// reused only if attaching the selected agents cannot change the program.
-    fn attach_project_agents(
         &self,
         linked: &mut hir::ResolvedProgram,
     ) -> Result<(), Vec<Diagnostic>> {
@@ -2060,11 +2042,7 @@ impl WorkspaceGraphBuild {
             web_roots.dependency_anchors,
             Some(&entry_program),
         )?;
-        if web_roots.profile.is_owned_api() {
-            self.attach_agents_to_checked(&mut web_program)?;
-        } else {
-            self.attach_project_agents(&mut web_program)?;
-        }
+        self.attach_agents_to_checked(&mut web_program)?;
         let test_program = retained_validation::stream_test_program(
             &self,
             web_roots.profile,

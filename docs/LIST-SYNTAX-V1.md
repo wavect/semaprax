@@ -12,6 +12,7 @@ the explicit form.
 | Written | Normalized to |
 | --- | --- |
 | `[a, b]` | `vec_of<T>(a, b)` |
+| `vec![a, b]`, `vec![0; n]` | `[a, b]`, `[0; n]` |
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
@@ -70,7 +71,10 @@ A `Vec` keeps rows by the identity of their record. In a file that writes no
 and a record that holds a `Vec`, the identities `module.Record` and
 `module.Record.field`. `fmt` prints them, and from then on a rename keeps them. A
 file that writes one of them says itself what has an identity: there a missing
-one is refused with the declaration it belongs to. A Project admits only the
+one is refused with the declaration it belongs to. One record is filled in: with an
+`@id("geo.city")` of its own and none on any field, its fields are `geo.city.name`
+where the file sorts its rows by a field (`vec_sort_by`) or writes a field of one
+(`vec_update_field`), which need them. A Project admits only the
 printed text, so its identities are always written.
 
 `City("Graz", 292)` builds a record of the file with one value for each field, in
@@ -136,6 +140,21 @@ replace the row with `vec_replace`. As the only statement of a match arm,
 `Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
 its place declares a `Vec<T>` or a later use shows one.
 
+## A list of equal elements
+
+| Written | Meaning |
+| --- | --- |
+| `[0; 25]`, `[0.0; n]`, `[true; n]`, `['.'; n]` | `vec_filled_i64(0, 25usize)` and so on by element type |
+| `[""; n]` | `vec_filled_string("", usize_from_i64(n))`, `n` copies of the text |
+| `[[0; width]; height]` | `vec_filled_rows_i64(0, …, …)`, a `Vec<Vec<i64>>` |
+
+These are [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines). The value is
+evaluated once, before the count. The count is a `usize`, or an `i64` that
+`usize_from_i64` converts: a negative one fails with `semaprax.convert.v1` code 1.
+A count beyond the capacity of a `Vec` fails as `vec_with_capacity` does.
+`let v: Vec<usize> = [0; 3];` makes the literal a `usize`. An element of another
+type, such as a record or a tuple, is `SPX-T262`: push it in a loop.
+
 ## An empty list
 
 `let mut out = [];` takes the type of the first later use that shows one, and
@@ -153,6 +172,10 @@ its place declares a `Vec<T>` or a later use shows one.
 second binding of the name is not read. Where a method needs the type and no use
 shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
 such program was refused before.
+
+`let mut rows: Vec<Vec<i64>> = [];` with a later `rows.push(row)` begins with room
+for the 8,192 rows that a vector of vectors may have, because no reserve makes room
+in one: it is `vec_with_capacity<Vec<i64>>(8192usize)`. The push was `SPX-T281`.
 
 ## Rules of the functions
 
@@ -195,6 +218,7 @@ results already did.
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
+| `s[1]`, `s[0..3]` on a text: a character in Python, a byte in Go | `SPX-P106` | `let chars = s.chars();` and `chars[1]`, `string_byte_at(s, 1)`, `string_slice(s, 0, 3)` |
 | `v[i]` and `v[i] = x` on `Vec<Bytes>` | `SPX-P106` | a record around the bytes: `chunks[i].data` |
 | `v[f(x)] += y` | `SPX-P106` | `let at = f(x); v[at] += y;` |
 | `v[i] = x` on `Vec<string>` as the only statement of a match arm | `SPX-P106` | put it in a block |

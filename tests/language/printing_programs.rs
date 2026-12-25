@@ -332,7 +332,7 @@ fn fmt_keeps_methods_ranges_and_returns() {
     let written = semaprax::formatted(&early, path).unwrap();
     let body = "{\n    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
         let mut total = 0;\n    for k in 0..n {\n        total += k;\n    }\n    \
-        if total > 9 { return 1; }\n    println(string_format(\"{}\", total));\n    \
+        if total > 9 { return 1; }\n    println(\"{total}\");\n    \
         if total == 3 { 0 } else { 5 }\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
@@ -353,7 +353,7 @@ fn fmt_keeps_read_texts_and_bound_matches() {
         if let Some(n) = string_to_i64(parts[0]) { total += n; }\n    }\n    \
         let mut names: Vec<string> = [\"b\", \"a\"];\n    names.sort();\n    \
         println(names[0]);\n    \
-        println(string_format(\"{:.1}\", total as f64 / names.len() as f64));\n    \
+        println(\"{:.1}\", total as f64 / names.len() as f64);\n    \
         total + longest\n}\n";
     let source = printing(
         body.strip_prefix("{\n")
@@ -396,10 +396,169 @@ fn fmt_keeps_read_texts_and_bound_matches() {
     let body = "{\n    let n = match string_to_i64(\"21\") { Some(n) => n, \
         None => { println(\"bad\"); return 2; }, };\n    \
         let m = match string_to_i64(\"2\") { Some(m) => m, None => { return 3; }, };\n    \
-        println(string_format(\"{}\", n * m));\n    0\n}\n";
+        println(\"{}\", n * m);\n    0\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
     assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
+}
+
+/// `fmt` keeps the `match` that gives a variant, the `match` that assigns,
+/// an arm that is one write, and breaks a long list at its elements.
+#[test]
+fn fmt_keeps_matches_and_breaks_lists() {
+    let path = Path::new("printing.spx");
+    let parse_text = "fn parse(text: string) -> Result<i64, string>\n{\n    \
+        match string_to_i64(text) { Some(n) => Ok(n), None => Err(\"not a number: \" + text), }\n}\n";
+    let declarations = format!(
+        "@id(\"p.item\")\nrecord Item {{ @id(\"p.item.name\") name: string, \
+         @id(\"p.item.price\") price: i64 }}\n@id(\"p.parse\")\n{parse_text}"
+    );
+    let body = "{\n    let items: Vec<Item> = [\n        Item { name: \"pen\", price: 3 },\n        \
+        Item { name: \"book\", price: 12 },\n        Item { name: \"cup\", price: 7 },\n    ];\n    \
+        let mut total = 0;\n    let mut bad = 0;\n    for borrow item in items {\n        \
+        match string_to_i64(item.name) { Some(k) => total += k, None => bad += 1, }\n        \
+        total += item.price;\n    }\n    let mut limit = 10;\n    \
+        limit = match string_to_i64(\"7\") { Some(n) => n, None => { println(\"bad\"); return 2; }, };\n    \
+        let shown: string = match own parse(\"x\") { Ok(m) => string_from_i64(m), Err(e) => e, };\n    \
+        println(shown);\n    total + bad + limit\n}\n";
+    let source = main_with(
+        "process.stdout.write",
+        &declarations,
+        body.strip_prefix("{\n")
+            .unwrap()
+            .strip_suffix("\n}\n")
+            .unwrap(),
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "let _if1 = string_to_i64(text);\n    let _if2 = match _if1 { \
+         Option::Some { value: n } => 0, Option::None {} => 1, };\n    \
+         if _if2 == 0 { Result<i64, string>::Ok { value: match _if1 {",
+        "{ Option::Some { value: k } => { total = total + k; 0 }, \
+         Option::None {} => { bad = bad + 1; 0 }, };",
+        "match string_to_i64(\"7\") { Option::Some { value: n } => { limit = n; let shown: string",
+        "vec_of<Item>(Item { name: \"pen\", price: 3 }, ",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(short.contains(parse_text), "{short}");
+    assert!(short.ends_with(body), "{short}");
+    assert!(!short.contains("_if"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// A `match` over texts with an arm that leaves is the statement `if` that
+/// its text with everything is read as, so `fmt` settles in one run. The `;`
+/// after it, the end of a loop body and a later arm that leaves are the same.
+#[test]
+fn fmt_settles_a_text_match_that_leaves() {
+    let path = Path::new("printing.spx");
+    for (arms, end) in [
+        (
+            "\"stop\" => { break; }\n            \"go\" => { count += 1; }",
+            "",
+        ),
+        (
+            "\"go\" => { count += 1; }\n            \"stop\" => { continue; }",
+            ";",
+        ),
+        (
+            "\"stop\" => { return 3; }\n            \"go\" => { count += 1; }",
+            "\n        count += 2;",
+        ),
+    ] {
+        let source = printing(&format!(
+            "    let words: Vec<string> = [\"go\", \"stay\", \"stop\", \"after\"];\n    \
+             let mut count = 0;\n    for word in words {{\n        match word {{\n            \
+             {arms}\n            _ => {{ count += 10; }}\n        }}{end}\n    }}\n    \
+             println(\"{{count}}\");\n    count"
+        ));
+        assert!(errors(&source).is_empty(), "{source}");
+        let explicit = round_trips(&source);
+        assert!(explicit.contains("        if word == str\""), "{explicit}");
+        assert!(!explicit.contains("} };"), "{explicit}");
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains("        if word == \""), "{short}");
+        assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
+/// A `match` over texts that leaves, as an arm of another `match`: the
+/// source is the program that its text with everything is read as.
+#[test]
+fn fmt_settles_a_text_match_that_is_an_arm() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let words: Vec<string> = [\"go\", \"stop\", \"after\"];\n    \
+         let mut count = 0;\n    for word in words {\n        match count {\n            \
+         0 => match word { \"stop\" => { break; } \"go\" => { count += 1; } \
+         _ => { count += 10; } },\n            _ => { count += 100; }\n        }\n    }\n    \
+         println(\"{count}\");\n    count",
+    );
+    assert!(errors(&source).is_empty(), "{source}");
+    let explicit = round_trips(&source);
+    assert!(
+        explicit.contains("{ if word == str\"stop\" { break; } else {"),
+        "{explicit}"
+    );
+    assert!(!explicit.contains("} };"), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// `fmt` writes no text that is not read back: a `let` with `else` on a
+/// `pop` in a branch has none, and the file keeps its bytes.
+#[test]
+fn fmt_leaves_a_file_whose_text_is_not_read_back() {
+    let source = "fn evaluate(n: i64) -> Result<i64, string>\n{\n    \
+        let mut stack: Vec<i64> = [4];\n    for token in 0..n {\n        \
+        if token == 1 { let Some(b) = stack.pop() else { return Err(\"m\"); }; stack.push(b); }\n    \
+        }\n    Ok(stack.len())\n}\n\nfn main()\n{\n    \
+        match evaluate(3) { Ok(v) => println(\"{v}\"), Err(e) => println(\"{e}\"), }\n}\n";
+    let refused = semaprax::formatted(source, Path::new("left.spx")).unwrap_err();
+    assert_eq!(refused.code, "SPX-T312", "{refused}");
+    let directory = crate::temp_dir::TempDir::new("fmt-not-read-back");
+    let file = directory.join("left.spx");
+    std::fs::write(&file, source).unwrap();
+    for arguments in [&["fmt"][..], &["fmt", "--check"][..]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(arguments)
+            .arg(&file)
+            .output()
+            .unwrap();
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{arguments:?}");
+        assert!(error.contains("SPX-T312"), "{arguments:?}: {error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+    }
+}
+
+/// `fmt` keeps the loop over a value that is not a name.
+#[test]
+fn fmt_keeps_a_loop_over_a_value() {
+    let path = Path::new("printing.spx");
+    let body = "    let text = \"a b\";\n    let mut count = 0;\n    \
+        for word in text.words() {\n        count += 1;\n    }\n    \
+        for n in [4, 49, 1994] {\n        count += n;\n    }\n    println(\"{count}\");\n    count";
+    let source = printing(body);
+    let explicit = round_trips(&source);
+    assert!(explicit.contains("    for word in _if"), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(
+        short.contains("    for word in text.words() {\n"),
+        "{short}"
+    );
+    assert!(short.contains("    for n in [4, 49, 1994] {\n"), "{short}");
+    assert!(!short.contains("_if"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
@@ -436,11 +595,20 @@ fn fmt_keeps_format_fields() {
 #[test]
 fn fmt_keeps_a_width_with_a_precision() {
     let path = Path::new("printing.spx");
-    for (kept, other) in [
-        ("string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)", ""),
-        ("string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)", ""),
+    for (written, kept, other) in [
+        (
+            "string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)",
+            "println(\"{pi:>8.2}|{pi:<8.0}|{pi:08.3}\")",
+            "",
+        ),
+        (
+            "string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)",
+            "println(\"{pi}|{pi:>12}|{pi:.2}\")",
+            "",
+        ),
         (
             "string_format(\"{:.6}|{:>12.6}\", item.price, item.price)",
+            "println(\"{item.price:.6}|{item.price:>12.6}\")",
             "item",
         ),
     ] {
@@ -449,7 +617,7 @@ fn fmt_keeps_a_width_with_a_precision() {
         } else {
             "    let item = Item { price: 2.0 };\n"
         };
-        let source = printing(&format!("{bind}    println({kept});\n    0")).replacen(
+        let source = printing(&format!("{bind}    println({written});\n    0")).replacen(
             "@id(",
             "@id(\"p.item\")\nrecord Item {\n    @id(\"p.item.price\")\n    price: f64,\n}\n\n@id(",
             1,
@@ -716,7 +884,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
     }
 }
 
-/// Conditions, call cycles, single writes in loops and mixed explicit
+/// Conditions, repeated writes of a program that does not print and mixed explicit
 /// operations stay refused, and the help names a form that compiles.
 #[test]
 fn unsupported_repetition_stays_refused_with_a_way_out() {
@@ -742,12 +910,12 @@ fn unsupported_repetition_stays_refused_with_a_way_out() {
         "{found:?}"
     );
 
-    let cycle = main_with(
-        "process.stdout.write",
-        "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    println(\"-\");\n    if n == 0 { 0 } else { down(n - 1) }\n}\n",
-        "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    n",
-    );
-    assert_eq!(errors(&cycle)[0].code, "SPX-T269");
+    // `main` does not print, so the recursive write is one that cannot repeat.
+    let cycle = "module test.p;\npermit { process.stdout.write }\n@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n@id(\"main\")\nfn main() -> i64 { 0 }\n";
+    let found = errors(cycle);
+    assert_eq!(found[0].code, "SPX-T269");
+    let help = found[0].help.as_deref().unwrap();
+    assert!(help.contains("whose `main` prints"), "{help}");
 
     let mixed = printing("    let text = \"x\";\n    let bytes = str_as_bytes(string_as_str(text));\n    let a = stdout_write(bytes);\n    let b = stdout_append(bytes);\n    0");
     let found = errors(&mixed);

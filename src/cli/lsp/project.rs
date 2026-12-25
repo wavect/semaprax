@@ -38,6 +38,8 @@ impl Source {
 pub(super) struct Checked {
     cache: ProjectFrontendCache,
     last: Vec<Arc<ProjectRevision>>,
+    /// The warnings of the last revision that was checked for them.
+    found: Option<(Arc<ProjectRevision>, Vec<Diagnostic>)>,
 }
 
 impl Checked {
@@ -45,6 +47,7 @@ impl Checked {
         Self {
             cache: ProjectFrontendCache::new_with_semantic_cache(),
             last: Vec::new(),
+            found: None,
         }
     }
 }
@@ -99,6 +102,36 @@ fn read(path: &Path, limit: usize) -> Result<String> {
     Ok(text)
 }
 
+/// The warnings of `revision`: what its build showed, else those already found
+/// for it, and only else those of a second check of it.
+fn warnings(
+    checked: &mut Checked,
+    revision: &Arc<ProjectRevision>,
+    observed: Option<std::result::Result<lint::Observed, Vec<Diagnostic>>>,
+    limit: usize,
+) -> Vec<Diagnostic> {
+    let read = match observed {
+        Some(Ok(read)) if read.is_of(revision) => Ok(read.rows),
+        Some(Err(errors)) => Err(errors),
+        _ => match &checked.found {
+            Some((of, rows)) if Arc::ptr_eq(of, revision) => Ok(rows.clone()),
+            _ => lint::project_refutations(revision).and_then(|mut rows| {
+                let (warnings, ..) = lint::project_warnings(revision, |_| true, limit)?;
+                rows.extend(warnings);
+                Ok(rows)
+            }),
+        },
+    };
+    match read {
+        Ok(mut rows) => {
+            rows.truncate(limit);
+            checked.found = Some((Arc::clone(revision), rows.clone()));
+            rows
+        }
+        Err(errors) => errors,
+    }
+}
+
 impl Project {
     /// `open` returns the URI and text of a document the client has open.
     pub(super) fn load(
@@ -149,9 +182,10 @@ impl Project {
     /// Check the complete project with the open documents in place. A project
     /// without errors has the warnings of `semaprax check --lint`.
     pub(super) fn check(&self, checked: &mut Checked, limit: usize) -> Vec<Diagnostic> {
-        match self.build(checked) {
-            Ok(revision) => lint::project_warnings(&revision, |_| true, limit)
-                .map_or_else(|errors| errors, |(warnings, ..)| warnings),
+        let all: lint::Chosen = Box::new(|_| true);
+        let (built, observed) = lint::observing(Some((all, limit)), || self.build(checked));
+        match built {
+            Ok(revision) => warnings(checked, &revision, observed, limit),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
                 let manifest = self.real.join(MANIFEST_FILE);

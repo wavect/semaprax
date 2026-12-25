@@ -557,6 +557,11 @@ impl<W: Write> Server<W> {
                 match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
+                            warnings.extend(lint::file_refutations(
+                                &program.path,
+                                &text,
+                                &resolved,
+                            ));
                             warnings
                                 .extend(lint::file(&program, &resolved, &text, MAX_DIAGNOSTICS).0);
                         }

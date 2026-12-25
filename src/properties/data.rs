@@ -376,10 +376,10 @@ impl<'a> Analyzer<'a> {
         let (Some(arguments), Some(cases)) = (arguments, cases) else {
             return Case::Unsupported(REASON_UNSUPPORTED_CALLEE);
         };
-        let fuel = MAX_TOTAL_STEPS.saturating_sub(self.steps);
+        let fuel = self.limit.saturating_sub(self.steps);
         let (steps, outcome) = cases.run(entry, &arguments, fuel);
         self.steps += steps.max(1);
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Case::Exhausted;
         }
         match outcome {

@@ -33,6 +33,10 @@ such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
 field, and the text of the program has the block that pads and the call of the
 provided function `f64_fixed_text` that prints an `f64`.
 
+A line of a template is `println("{n} of {}", v.len())` in `fmt` of a single
+file: a name or a field of one stands in the braces, and every other value behind
+the template. `string_format` outside such a line keeps its values behind it.
+
 `fmt` of a single file also keeps the small forms: `x += 1`, `a + b` for
 `string_concat`, `Some(x)`, `None`, `Ok(x)` and `Err(e)`, `v.len()`,
 `m.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`,
@@ -46,6 +50,21 @@ prints the text of the program byte for byte, so a `+` of numbers stays. What
 `fmt` prints depends on the program alone: two files of one program, and the
 text with everything, are printed alike. It still writes `permit`, `uses` and
 `@id`.
+
+`fmt` writes no text that is not read back as the same program. Where the
+text with everything of a file is not, `fmt` and `fmt --check` fail and the
+file keeps its bytes: with the refusal that `check` has for the source, or
+with `SPX-P106` at the function whose text is not read.
+
+It writes `} else if c { … }` for `} else { if c { … } }`, and
+`const SIZE: i64 = 5;` with `SIZE` for `fn SIZE() -> i64 { 5 }` with `SIZE()`:
+the declarations and every use together, or none of them.
+
+It writes `v[i].f` for `vec_field<T>(v, i, "f")`, `v[i].f += x`,
+`if let Some(x) = v.pop() { … }` and `v.pop().unwrap_or(d)` for the `if` that
+takes the last element off, `v.len() as i64`, `match f(x)` for `match own f(x)`,
+`|x| e` for `fn(x: T) -> U { e }`, and a character among the values of a format
+without `string_from_char`.
 
 It keeps four more forms by the same rule. A method stands for its function
 behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
@@ -71,6 +90,14 @@ A text that is read is printed without `string_from_str(…)`, and
 name that held it. Each is kept only where the parser puts the long spelling
 back, so an owned text, a size that is meant as an `i64` and an index that is
 a `usize` by itself stay as they are written.
+
+A `match` whose arms give a variant each is printed as that `match`, for the
+generated names that hold its subject and the number of its variant. A
+statement `match` whose arms write one name or leave is printed as
+`limit = match … { Some(n) => n, None => { …; return 2; }, };`, an arm that
+is one write as `None => bad += 1,`, and a statement `match` has no `;`
+behind it. A line of more than 100 characters without a block is broken at
+the elements of its list, one line each with a `,` behind it.
 
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.
@@ -160,6 +187,7 @@ Names that start with `_` are generated.
 | `let r: string = t;` | `let r: string = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{n} {t}");` | `let r = string_format("{} {}", n, string_from_str(t));` | 0.13.0 | [value in a field](PRINTLN-V1.md) |
 | `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |

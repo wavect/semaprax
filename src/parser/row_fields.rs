@@ -40,11 +40,7 @@ impl Parser {
 
     /// The `{` of `record name { … }` in this file.
     pub(super) fn record_opens(&self, name: &str) -> Option<usize> {
-        (2..self.tokens.len()).find(|index| {
-            self.tokens[*index].kind == TokenKind::LBrace
-                && self.ident_at(index - 1) == Some(name)
-                && self.ident_at(index - 2) == Some("record")
-        })
+        self.strings.record(name)
     }
 
     /// The fields that the record `name` of this file, or one it imports from

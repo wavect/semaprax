@@ -161,9 +161,9 @@ fn main()\n\
     let mut total = 0;\n\
     for score in scores {\n\
         total += score;\n\
-        println(\"{} is {}\", score, label(score));\n\
+        println(\"{score} is {}\", label(score));\n\
     }\n\
-    println(\"total {}\", total);\n\
+    println(\"total {total}\");\n\
 }\n\
 ```\n\
 \n\
@@ -181,8 +181,8 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.\n\
 - Text: `text.split(\",\")`, `string_lines(text)`, `text.words()`, `text.count(\",\")`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5\")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.\n\
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.\n\
-- A `match` arm cannot yield or return a `Result` or `Option`: write `if let Some(n) = string_to_i64(text) { return Ok(n); }` and end the function with `Err(\"bad number\")`. `let Some(n) = arg_i64(0) else { return 2; };` exits early.\n\
-- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.\n\
+- `let Some(n) = string_to_i64(text) else { return Err(\"bad number\"); };` exits early. In a loop no `match` takes a `Result` or `Option` that holds a `string`: put it into a function and call that.\n\
+- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.\n\
 - A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env(\"N\", \"v\")` answers `env_get_or(\"N\", \"none\")` in tests only.\n\
 - There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.\n\
 \n\

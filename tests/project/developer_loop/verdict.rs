@@ -353,7 +353,7 @@ fn next(value: i64) -> i64
     assert_eq!(rows[3]["status"], "counterexample");
     assert_eq!(
         rows[3]["evidence"],
-        "refuted from the body: value = 0 gives result = 1"
+        "refuted from the body: value = 0 gives result = 1; to reproduce, call `next(0)`"
     );
 }
 
@@ -446,7 +446,7 @@ fn caller(value: i64) -> i64
     assert_eq!(row["status"], "counterexample");
     assert_eq!(
         row["evidence"],
-        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
+        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1; to reproduce, call `caller(-1)`"
     );
 }
 
@@ -802,4 +802,187 @@ fn paths_follow_vector_and_byte_lengths() {
         assert_eq!(status(function), "proved_statically", "{function}: {value}");
     }
     assert_ne!(status("len.open"), "proved_statically", "{value}");
+}
+
+const LOOPS: &str = r#"module loop.file;
+
+@id("loop.scan")
+fn skip(view: borrow Slice<u8>, start: usize) -> usize
+    requires start <= byte_len(view)
+    ensures result >= start && result <= byte_len(view)
+{
+    let length = byte_len(view);
+    let mut index = start;
+    let mut scanning = index < length;
+    while scanning {
+        let space = match byte_get(view, index) { Option::Some { value: byte } => byte == 32u8, Option::None {} => false, };
+        index = if space { index + 1usize } else { index };
+        scanning = space && index < length;
+        scanning
+    }
+    index
+}
+
+@id("loop.fill")
+fn fill(count: usize) -> Vec<i64>
+    requires count <= 8usize
+    ensures vec_len<i64>(result) == count
+{
+    let mut values = vec_with_capacity<i64>(count);
+    let mut index = 0usize;
+    while index < count {
+        values = vec_push<i64>(values, 0);
+        index = index + 1usize;
+        index < count
+    }
+    values
+}
+
+@id("loop.past")
+fn past(limit: usize) -> usize
+    ensures result == limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        index = index + 2usize;
+        index < limit
+    }
+    index
+}
+
+@id("loop.range")
+fn range(count: usize) -> usize
+    ensures result <= count
+{
+    let mut hits = 0usize;
+    for index in 0usize..count {
+        hits = if index % 2usize == 0usize { hits + 1usize } else { hits };
+    }
+    hits
+}
+
+@id("loop.stop")
+fn stop(limit: usize, at: usize) -> usize
+    ensures result <= limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        if index == at { break; }
+        index = index + 1usize;
+        if index == 3usize { continue; }
+        index < limit
+    }
+    index
+}
+
+@id("loop.short")
+fn short(limit: usize, at: usize) -> usize
+    ensures result == limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        if index == at { break; }
+        index = index + 1usize;
+        index < limit
+    }
+    index
+}
+
+@id("loop.find")
+fn find(limit: i64, at: i64) -> i64
+    requires limit >= 0
+    ensures result >= -1 && result < limit
+{
+    let mut index = 0;
+    while index < limit {
+        if index == at { return index; }
+        index = index + 1;
+        index < limit
+    }
+    -1
+}
+
+@id("loop.over")
+fn over(limit: i64, at: i64) -> i64
+    requires limit >= 0
+    ensures result < limit
+{
+    let mut index = 0;
+    while index < limit {
+        if index == at { return limit; }
+        index = index + 1;
+        index < limit
+    }
+    -1
+}
+
+@id("loop.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_find_what_holds_at_a_while_head() {
+    let fixture = Fixture::new("verdict-loops");
+    fs::write(fixture.root.join("loop.spx"), LOOPS).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "loop.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in [
+        "loop.scan",
+        "loop.fill",
+        "loop.range",
+        "loop.stop",
+        "loop.find",
+    ] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    for function in ["loop.past", "loop.short", "loop.over"] {
+        assert_ne!(status(function), "proved_statically", "{function}: {value}");
+    }
+}
+
+const HELD: &str = r#"module held.file;
+
+@id("held.range")
+record Range {
+    @id("held.range.lo")
+    lo: i64,
+    @id("held.range.hi")
+    hi: i64,
+}
+    requires lo <= hi
+
+@id("held.main")
+fn main() -> i64 {
+    let range = Range { lo: 1, hi: 2 };
+    range.hi - range.lo - 1
+}
+"#;
+
+#[test]
+fn a_main_that_returns_speaks_for_a_record_invariant() {
+    let fixture = Fixture::new("verdict-held");
+    fs::write(fixture.root.join("held.spx"), HELD).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "held.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let clause = &value["clauses"][0];
+    assert_eq!(clause["phase"], "invariant", "{value}");
+    assert_eq!(clause["status"], "run_time", "{value}");
+    assert_eq!(clause["evidence"], "held when main ran", "{value}");
 }

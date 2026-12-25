@@ -243,8 +243,32 @@ step profile, cancellation, or a materialization budget. Before the first use in
 an evaluation, the operation and the source run on fixed arguments, uncounted;
 if value, steps or work differ, that function keeps its source.
 
-`string_to_i64_radix`, the generic `vec_reverse<T>`, and the decimal, number,
+`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the decimal, number,
 statistics and mathematics functions always run their source.
+
+## Scalar functions
+
+A function whose parameters, result, bindings and calls are all `i64`, `i32`,
+`u8`, `usize`, `char`, `f64` or `bool` runs in a second form: instructions over
+registers, lowered once in an evaluation. It covers arithmetic, comparisons,
+`&&`, `||`, `!`, `if`, `while`, `for` over a range, `break`, `continue`,
+`return`, calls of such functions, `requires` and `ensures`, the bit operators
+`&`, `|` and `^`, and checked conversions. A function with anything else keeps
+the walk over its resolved source, and so do all functions that call it.
+
+The form gives the value, `steps_used` and stage semantic work of the source. It
+answers only calls that succeed. Where the source would fail, find a clause
+false, or pass the step budget, the stage work or the call-depth limit, the form
+gives up and the source runs from the first step of that call; such a function
+has no effect, so nothing has to be undone. Every status, position and operand is
+therefore that of the source. A trace, a contract trace, a step profile,
+cancellation, a `decreases` check, a decision of a test, or a metered command
+keeps every function on its source.
+
+One outcome can differ, and only in one direction. The form needs no machine
+stack for calls. Where the source would end with `call_depth_exceeded` because
+the machine stack ran out before 256 frames, the form can succeed. It never
+refuses a call that the source admits. The 256-frame limit is the same.
 
 ## Admission model
 

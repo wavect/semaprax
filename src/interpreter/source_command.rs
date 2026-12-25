@@ -15,6 +15,8 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) evaluation: ResolvedEvaluation,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
+    /// What a failed run had staged, as one line for a person.
+    pub(crate) unpublished: Option<String>,
 }
 
 /// The step budget of one command-line program.
@@ -252,6 +254,7 @@ fn evaluate_admitted<'a>(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
@@ -287,7 +290,9 @@ fn evaluate_admitted<'a>(
     };
     let mut stdout = evaluator.stdout_transcript.take().unwrap_or_default();
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
+    let mut unpublished = None;
     if !matches!(outcome, ResolvedEvaluationOutcome::ReturnedI64(_)) {
+        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
         stdout.clear();
         stderr.clear();
     }
@@ -301,6 +306,7 @@ fn evaluate_admitted<'a>(
         },
         stdout,
         stderr,
+        unpublished,
     })
 }
 

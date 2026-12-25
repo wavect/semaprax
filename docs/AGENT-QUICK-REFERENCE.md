@@ -279,8 +279,9 @@ fn main() -> i64
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
-- Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`).
+- Bindings are immutable unless `let mut`. Assignment is a statement
+  (`x += 1;`, `point.x = 5;`). Scalar and `string` parameters and an `own` `Vec`,
+  `Map` or `Set` take it too: `v.push(x);`.
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
@@ -306,8 +307,8 @@ active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`, or that
+each build one tuple or record of scalars and `string`; for other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
 yield `string`; only the selected one is built.
 
 Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
@@ -702,8 +703,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
   and effect of `stdout_write`; a file may omit both, `fmt` adds them.
-  Repeats, also in loops, to 65,536 bytes a run; a failed run writes
-  nothing. Web too.
+  Repeats, also in loops, to 65,536 bytes a run. Output appears when the
+  run ends; a failed run writes nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
@@ -866,7 +867,7 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   values as arguments. `env_get_or("NAME", "fallback")` under
   `process.environment.read` answers in `semaprax test` and on the web
   (`SPX-F102`, `SPX-B103` under `run`).
-- `SPX-T269`: a loop condition or a call cycle cannot write.
+- `SPX-T269`: a loop condition cannot write.
   [Text Toolkit](TEXT-TOOLKIT-V1.md),
   [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).
 
@@ -1006,8 +1007,8 @@ Borrowing needs a named carrier: `let values = make();` then
 immutable binding before traversing it.
 
 A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
-`v.pop()` is a statement or the whole value of a `let`, not part of a larger
-expression. On an empty vector they fail ([Vec Pop](VEC-POP-V1.md)).
+`v.pop()` is the element wherever a value stands and fails on an empty vector;
+`while let Some(x) = v.pop() { … }` ends there ([Vec Pop](VEC-POP-V1.md)).
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
@@ -1239,7 +1240,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | reuse after own|SPX-O101|Callee borrow or fresh value|
 | plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
-| missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
+| missing arm comma|SPX-P106|Arm commas; last arm/field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|
@@ -1265,12 +1266,12 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
-| writes in a loop condition, a call cycle or a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
+| writes in a loop condition, or repeated in a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
-| {:x}, {0}, {name}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
+| {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|

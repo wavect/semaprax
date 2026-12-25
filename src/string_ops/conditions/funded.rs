@@ -111,7 +111,7 @@ mod tests {
                 let (cleanup, _, _) =
                     assert_every_boundary(|reserve| needs_cleanup_funded(expression, reserve));
                 assert_eq!(cleanup, needs_cleanup(expression));
-                pending.extend(crate::interpreter::trace_child_expressions(expression));
+                crate::interpreter::push_trace_child_expressions(expression, &mut pending);
             }
         }
         assert!(total >= 3, "the corpus must exercise condition reads");

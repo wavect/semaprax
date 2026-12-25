@@ -318,6 +318,40 @@ fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
     );
 }
 
+/// A program that only lends literal paths makes no text of its own; the native
+/// build still needs the text runtime that the file helpers call. NOT RUN.
+#[test]
+fn a_file_status_without_any_owned_text_runs_on_every_engine() {
+    let program = Program::new(
+        r#"module repro.status;
+
+permit { fs.read }
+
+@id("repro.status.state")
+fn state(path: borrow str) -> i64
+    uses { fs.read }
+{
+    match file_status(path) { 0 => 1, 2 => 20, code => code + 100, }
+}
+
+@id("repro.status.main")
+fn main() -> i64
+    uses { fs.read }
+{
+    state(str"present.txt") + state(str"absent.txt")
+}
+"#,
+    );
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (21, String::new(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
 /// A result of `string_lines` or `string_split` past the list limit names
 /// that limit on both engines, at the call (#3036). The words are those of
 /// `semaprax.vec.v1/3` after the list limit was raised to 1,048,576 texts;

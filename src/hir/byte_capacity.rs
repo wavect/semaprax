@@ -45,6 +45,12 @@ pub(super) fn inline_array_payload_bytes(
     program: &ResolvedProgram,
     ty: &ResolvedType,
 ) -> Result<u32, Diagnostic> {
+    // Only a nominal type has parts and needs a worklist.
+    match ty {
+        ResolvedType::ArrayU8(length) => return Ok(*length),
+        ResolvedType::Nominal { .. } | ResolvedType::TypeParameter { .. } => {}
+        _ => return Ok(0),
+    }
     let mut total = 0_u32;
     let mut pending = vec![ty.clone()];
     let mut expanded = 0_usize;

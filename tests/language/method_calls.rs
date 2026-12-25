@@ -327,6 +327,25 @@ fn push_may_run_on_one_path_only() {
     agree(&crossing, "31020");
 }
 
+/// Two lists that both may grow, in either order and with an owner between
+/// them: the first push leaves its list behind the second one.
+#[test]
+fn two_lists_grow_one_after_the_other() {
+    let source = |statements: &str| {
+        format!(
+            "module test.p;\n@id(\"main\")\nfn main() -> i64\n{{\n    let mut a = [1];\n    let mut b: Vec<string> = [];\n    let mut c: Vec<i64> = [];\n{statements}\n    a[a.len() - 1usize] * 1000 + i64_from_usize(a.len()) * 100 + i64_from_usize(b.len()) * 10 + i64_from_usize(c.len())\n}}\n"
+        )
+    };
+    for statements in [
+        "    a.push(3);\n    b.push(\"x\");\n    c.push(4);",
+        "    c.push(4);\n    b.push(\"x\");\n    a.push(3);",
+        "    b.push(\"x\");\n    let t = \"y\";\n    a.push(string_len(t) + 2);\n    if a.len() > 1usize { c.push(4); }",
+        "    let k = { a.push(3); let mut d = [5]; d.push(6); d.len() };\n    if k == 2usize { b.push(\"x\"); }\n    c.push(4);",
+    ] {
+        agree(&source(statements), "3211");
+    }
+}
+
 #[test]
 fn reading_methods_do_not_consume_the_receiver() {
     assert_explicit(

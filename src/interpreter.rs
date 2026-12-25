@@ -81,6 +81,7 @@ pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
+use field_map::FieldMap;
 use static_text::{BorrowedRoot, Utf8Backing};
 pub mod effect_trace;
 pub(crate) mod environment;
@@ -90,6 +91,7 @@ mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
+mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
@@ -121,10 +123,12 @@ pub(crate) mod property_case;
 mod provided_text;
 mod public_api_argument;
 mod row_loan;
+mod scalar_form;
 mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+mod map_update;
 pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
@@ -147,7 +151,7 @@ use api_admission::{
     resolved_signature_is_admitted, validate_flat_owned_record_result_shape,
     validate_public_api_borrowed_input_bound,
 };
-use expression_children::child_expressions;
+use expression_children::{child_expressions, push_child_expressions};
 pub use failure_detail::{
     ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
 };
@@ -178,9 +182,9 @@ use crate::{graph, hir, parse, patch, verify};
 
 pub(crate) use prepared::{
     evaluate_prepared_resolved_zero_arg_i64, prepare_resolved_zero_arg_i64,
-    trace_child_expressions, PreparedCancellation, PreparedResolvedEvaluation,
-    PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
-    MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
+    push_trace_child_expressions, trace_child_expressions, PreparedCancellation,
+    PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome, PreparedResolvedI64,
+    ResolvedTraceEvent, ResolvedTracePhase, MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
@@ -3111,7 +3115,7 @@ fn resolved_function_value_types(function: &ResolvedFunction) -> BTreeMap<ValueI
             }
             _ => {}
         }
-        pending.extend(child_expressions(expression));
+        push_child_expressions(expression, &mut pending);
     }
     values
 }
@@ -3606,6 +3610,7 @@ fn execute_prepared_hosted_command(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
@@ -3701,7 +3706,9 @@ enum Value {
     String(String),
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
-    BorrowedSlice(BorrowedSliceValue),
+    /// Shared, because it is more than twice as large as any other value: every
+    /// element of a vector and every field of a row would take its room.
+    BorrowedSlice(Arc<BorrowedSliceValue>),
     /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
     /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
@@ -3730,7 +3737,7 @@ struct BorrowedStrValue {
 #[derive(Debug, PartialEq)]
 struct OwnedRecordValue {
     record: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 #[derive(Debug, PartialEq)]
@@ -3738,7 +3745,7 @@ struct OwnedVariantValue {
     ty: ResolvedType,
     variant: hir::DeclarationId,
     case: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 fn borrowed_text(value: &Value) -> Option<&str> {
@@ -4069,6 +4076,7 @@ struct Evaluator<'a> {
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
     string_appends: HashMap<usize, bool>,
+    map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
@@ -4145,6 +4153,7 @@ impl Evaluator<'_> {
             in_contract: false,
             self_tail: Default::default(),
             string_appends: Default::default(),
+            map_updates: Default::default(),
             frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
@@ -4252,7 +4261,7 @@ impl Evaluator<'_> {
             ));
         }
         let identity = record.record.clone();
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         for (id, existing) in &record.fields {
             let copied = if id == field {
                 None
@@ -4417,10 +4426,10 @@ impl Evaluator<'_> {
                     Value::String(inner.clone())
                 }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(
+                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
-                    ))
+                    )))
                 }
                 (ty, ArgumentValue::ListI64(inner))
                     if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
@@ -5421,7 +5430,7 @@ fn main() -> i64 { 0 }
             root.clone(),
             Value::Record(Arc::new(OwnedRecordValue {
                 record: hir::DeclarationId::new("test.packet"),
-                fields: BTreeMap::from([
+                fields: FieldMap::from([
                     (
                         left.clone(),
                         Value::Bytes(left_value.borrow_alias().unwrap()),
@@ -5606,9 +5615,9 @@ fn main() -> i64 { 0 }
         for (case, fields) in [
             (
                 hir::DeclarationId::new("hostile.variant.case"),
-                BTreeMap::new(),
+                FieldMap::new(),
             ),
-            (hir::DeclarationId::new("sum.choice.data"), BTreeMap::new()),
+            (hir::DeclarationId::new("sum.choice.data"), FieldMap::new()),
         ] {
             let mut evaluator = Evaluator {
                 admitted: FunctionLookup::Borrowed(&admitted),
@@ -5638,6 +5647,7 @@ fn main() -> i64 { 0 }
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5734,6 +5744,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5746,7 +5757,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                         ty,
                         variant: declaration.clone(),
                         case,
-                        fields: BTreeMap::new(),
+                        fields: FieldMap::new(),
                     })),
                 )],
                 0,

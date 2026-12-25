@@ -79,6 +79,16 @@ pub(super) fn whole(text: &str) -> bool {
     balanced_end(text) == Some(text.len())
 }
 
+/// Where the literal that begins `text` ends.
+pub(super) fn end_of_literal(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = 1;
+    while *bytes.get(at)? != b'"' {
+        at += if bytes[at] == b'\\' { 2 } else { 1 };
+    }
+    Some(at + 1)
+}
+
 /// The argument of the `println` whose line is the value `line`; with `named`,
 /// the copy of a name is the name.
 fn line_argument(line: &str, named: bool) -> Option<String> {
@@ -145,6 +155,13 @@ fn call_at(text: &str, start: usize, named: bool) -> Option<(usize, String)> {
         let name = cursor.name()?;
         cursor.eat(&format!(" = {bytes}; "))?;
         bytes = name.to_owned();
+    }
+    // Alone in the call, this text would be a template (`captured`).
+    let literal = argument.starts_with('"')
+        && end_of_literal(&argument) == Some(argument.len())
+        && crate::parser::captured::is_template(&argument.replace("\\\"", "\""));
+    if literal {
+        return None;
     }
     let spelled = match (cursor.name()?, newline) {
         ("stdout_write" | "stdout_append", true) => "println",

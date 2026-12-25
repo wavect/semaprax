@@ -127,7 +127,7 @@ is outside the arithmetic theorem and fails admission.
 The model lowers every call to a call. The compiler now lowers a
 [direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
 so replay refuses such a module. The next section covers the source meaning
-of that loop.
+of that loop. [One file at a time](#one-file-at-a-time) covers modules with loops.
 
 ## Self tail calls
 
@@ -308,11 +308,14 @@ from the instructions.
 
 ## Printing literals and numbers in the scalar layout
 
-The compiler has this module shape (`src/wasm/print_calls.rs`). The proof does
-not have it yet: `render` and the certifier refuse a program that prints. A
-module whose only texts are printed keeps the scalar layout and calls two
-imports with the literal in a constant. The second function layout of the plan
-above is then not needed for such a program.
+The compiler has this module shape (`src/wasm/print_calls.rs`). A module whose
+only texts are printed keeps the scalar layout and calls two imports with the
+literal in a constant. The second function layout of the plan above is then not
+needed for such a program.
+
+[One file at a time](#one-file-at-a-time) covers such modules. There is no theorem about
+all printing programs, and `replay.py`, the codec and the total proof refuse a
+program that prints.
 
 ### Which programs qualify
 
@@ -361,7 +364,7 @@ the same bytes. The call depth counts the frames of the program as written.
 
 ### Assumptions about printing
 
-These are assumptions, not proved facts. The proof can be about the calls that
+These are assumptions, not proved facts. The proof is about the calls that
 the module makes and their arguments. Nothing proves that the JavaScript behaves
 like this. The tests compare it with the interpreter.
 
@@ -388,39 +391,97 @@ Assumptions 1 to 4 are of the same kind as those about the seven present
 imports. Assumption 5 is new: this code is outside the module. The assumptions
 of the plan about tokens, drops and memory access are not needed.
 
-### What the proof adds
+## One file at a time
 
-1. **Source.** `Expr` stays that of Kernel-0. A print is a new kind of entry in
-   the function table, with a stream and pieces. A piece is a literal or a
-   parameter. A print statement is `letIn` of a call to it. The
-   translation into Kernel-0 gives that entry the body `0`, so the
-   small-step theorem stays. `Eval` gets the list of written bytes as one more
-   result, and `Fault` gets `output`.
-2. **Observation.** It gets the bytes of both streams, empty after a fault. The
-   trace check compares them with `output()` in Node.
-3. **Lowering and simulation.** One new case: the pieces, then the constant 0.
-4. **Decoder and writer.** Import count 7 or 9.
+[print](print/) is a second proof beside the general one. It covers programs with
+statements: prints of literals and `i64`, assignments, `while` and `for` over a range,
+`break`, `continue`, `return`, and self tail calls, which the module runs as a loop. The
+values are still `i64` and `bool`. A module has seven imports, or nine when it prints.
 
-### What the certifier has to check
+### What is proved
 
-1. The graph has only `i64` and `bool` values, except in the exact expression that
-   the compiler makes from a print statement: the text, its two views and the
-   write. The hidden names `_if1`, `_if2` and so on occur nowhere else.
-2. `render` gives the canonical source, now with the `permit` and `uses` lines, the
-   print statements and the escapes in literals. The canonical form has `println`
-   exactly for a text that ends in a newline literal. A first version can refuse
-   literals that are not ASCII.
-3. The writer gives exactly the bytes of the module.
-4. The JavaScript is the pinned template of a package with these two imports.
+[Say](print/Say.lean) gives a program a meaning: the result and the bytes written on
+each stream, in order. The numbers of a print are evaluated before its bytes are
+written. [Page](print/Page.lean) compares the tokens of the source text with the
+program. [Heard](print/Heard.lean) decodes a module and executes it, with the print
+imports as assumed above.
+
+For all programs:
+
+- `quiet_eval`: when a program has no assignment, loop or early exit, `quiet` gives it
+  as a Kernel-0 program in which each print only evaluates its numbers. Both have
+  the same result, and `source_steps` gives the small-step result.
+- `say_more` and `perform_more`: more fuel changes neither a result nor its output.
+- `perform_reset`: the depth that an earlier call left has no influence.
+
+For one file, `Heard` is proved for the module of a build with `--certify` and for the
+one of a plain build:
+
+- the tokens of the source file are those of the program, apart from a `permit` or
+  `uses` line that the source leaves out and the compiler adds,
+- for every larger fuel the source has the stated result, and the decoded module
+  returns it or ends with its status, from every initial depth,
+- the bytes that the module writes on each stream are those of the source, and
+  the output read by a caller is empty after a fault.
+
+`main` has no input, so this covers every run of the file. These are the limits:
+
+- It is an evaluation of that file in Lean, not a simulation theorem.
+- For a program with an assignment, a loop or an early exit, `say` is itself the
+  definition of the meaning. Nothing connects it with the rules of Kernel-0. For the
+  others `kernel` says that `quiet_eval` applies.
+- That the compiler reads two texts with the same tokens alike is assumed, and so is
+  the list of tokens in `Page.lean`. A function identity and a text literal are one token.
+- That the module is valid Wasm is checked by the engine in Node. The decoder is
+  strict about sections and instructions, but the model checks types only of the
+  values that a run meets.
+- The fuel is 4096. With 2 GB for Lean a run can have about a hundred turns of a loop
+  with ten operations. A longer run is refused.
+
+### Check a file
+
+```sh
+"$PY" -I -B proofs/kernel-stack/print/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --source /absolute/path/example.spx
+"$PY" -B proofs/kernel-stack/print/test_print.py -v
+```
+
+Without `--source` it checks [the cases](print/cases), and also that a module with one
+changed letter writes something else, that a print with count 0 has no result, and
+that a source with one more token is not the program. There is no stored receipt.
+It refuses, among others:
+
+1. A graph with a value outside `i64` and `bool`, except in the exact expression that
+   the compiler makes from a print statement: the text, its views and the write.
+   No expression can read the count that a print returns.
+2. A literal with other characters than printable ASCII, tab, newline and carriage
+   return.
+3. JavaScript that differs from the pinned text of such a package, and a run in
+   Node with another result, output or list of import calls.
+4. A source with parentheses that the order of the operators does not need, a function
+   with `decreases`, and a permit that the compiler adds to an existing line.
 
 ### What it brings
+
+Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several
+are versions of one program. 36 have only constructs of the model, and 25 of these
+are proved. The other 11:
+
+| Reason | Files |
+| --- | ---: |
+| Run too long for 2 GB, or for a limit of 100 seconds for each Lean file in this count | 5 |
+| Source text: `decreases` (2), `assert_eq`, extra parentheses, an added permit | 5 |
+| Ends at the call depth limit, which the source meaning does not have | 1 |
+
+The other 269 files use other types or library functions. The plan for them:
 
 Counted by script over `graph` output of 163 valid single-file probe programs from
 seven probe rounds. "Inside" means that every construct has a model.
 
 | Proof covers | Inside, of 163 | Share |
 | --- | ---: | ---: |
-| Today | 2 | 1.2% |
+| `replay.py` | 2 | 1.2% |
 | Literals, scalar layout | 4 | 2.5% |
 | Literals and numbers, scalar layout | 9 | 5.5% |
 | Second layout, with the same source forms | 9 | 5.5% |

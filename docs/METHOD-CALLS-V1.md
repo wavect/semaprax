@@ -25,14 +25,20 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
+| `v.clone()` of scalars or texts | `vec_copied_i64(v)`, by element type, likewise; `v` keeps its elements |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
+| `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |
+| `s.push(c);` for a `char`, `s.push_str(t);` | `s += c;`, `s += t;` ([String Plus](STRING-PLUS-V1.md)) |
+| `n.to_string()` for `i64`, `usize` and `char` | `string_from_i64(n)`, `string_from_usize(n)`, `string_from_char(n)` |
+| `v.clear();` | `v = vec_clear<T>(v);` |
+| `v.sort_by("n:desc");` for a flat record | `v = vec_sort_by<T>(v, "n:desc");` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.last()` for Copy elements and texts | `vec_get<T>(v, vec_len<T>(v) - 1usize)`, for a text the view `vec_str_at(v, …)` |
-| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element ([rule](VEC-POP-V1.md)) |
+| `v.pop();`, `let x = v.pop();`, `x = v.pop();` | `v = vec_pop<T>(v);`, after the read of the last element; anywhere else a value that does the same ([rule](VEC-POP-V1.md)) |
 | `v.push(x);` | `v = vec_push<T>(v, x);`, after a reserve when `v` is full (see "Push grows") |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
@@ -70,6 +76,21 @@ fn main() -> i64
 
 This returns `20`.
 
+## Functions of other languages
+
+| Written | Meaning |
+| --- | --- |
+| `max(a, b)`, `min(a, b)`, also with more arguments | `a.max(b)`, `a.min(b)`, then the next argument |
+| `abs(x)` | `x.abs()` |
+| `max(v)`, `min(v)`, `sum(v)` on a named vector | `v.max()`, `v.min()`, `v.sum()` |
+| `len(v)` on a named vector or map | `v.len()` |
+| `str(n)` | `n.to_string()` |
+
+The source shows the type of the arguments; otherwise the call stays `SPX-T203`. A
+function or a name of the file with that word keeps its own meaning, also one that
+`use function … as max;` brings in. `len(s)` of a text and `str(x)` of an `f64` stay
+refused, because languages differ in what they count and how many digits they print.
+
 ## When a receiver is known
 
 The parser uses only what the source declares, by the rules of
@@ -96,7 +117,7 @@ profile has the `string_*` functions and refuses `str_contains`,
 `str_starts_with` and `str_is_empty`; it has no vectors. A generated Web package
 admits the vector methods.
 
-`v.push(x);` is a statement and needs `let mut v`. It has the rules of
+`v.push(x);` is a statement and needs `let mut v` or a parameter `v: own Vec<T>`. It has the rules of
 `vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
 first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
 outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
@@ -145,21 +166,38 @@ explicit form.
 | a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
 | a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
 | `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
+| a tuple of those, where `v` was a list literal and the file reserves for no such tuple | as for a record |
 | anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
 
 `v` grows only where the nearest `let` of the name is a `let mut`; any other
 push is the plain assignment and is refused once (`SPX-U101`). A push in a
-function that took the vector with `own` grows the same way:
-`let mut out = v; out.push(x); out`. A vector field of a record cannot be
+function that took the vector with `own` grows the same way,
+`fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { v.push(x); v }`, because
+[assigning a parameter](DECLARATION-SUGAR-V1.md#assigning-to-a-parameter) means
+`let mut out = v;` and `out` in the rest of the body. A vector field of a record cannot be
 changed in place: build the vector in a `let mut` name and construct the record
 from it.
 
 ### A push that is certain to fail
 
-`check` refuses with `SPX-T281` a function in which a name is bound once, by
-`let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
+`check` refuses with `SPX-T281` a `vec_push` onto a list literal, as in
+`vec_push<i64>([1], 2)`, and onto a name that is bound once, by `let` to a list
+literal, and assigned only by `name = vec_push<T>(name, x);`.
 Nothing gives that vector room, so the first push that runs fails. This is the
 function form on any element, and `v.push(x);` on an element without a reserve.
+A function of the module that hands an `own` parameter to `vec_push` on every path
+is such a push where it is called:
+
+```text
+fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { vec_push<i64>(v, x) }
+
+let none: Vec<i64> = [];
+let one = add(none, 1);      // SPX-T281
+```
+
+A push on one path only is left to the run, where it fails with
+`semaprax.vec.v1` code 1, because the call may be right.
+
 The help names `v.push(x);` for a Copy scalar or `string` element and
 otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
 which is right for a record of this file and of another one. A name that is also
@@ -180,7 +218,6 @@ function.
 | `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
 | `m.insert(k, x)` or `m.remove(k)` as a value | the old value, or nothing, by language | the statement, after `m[k]` or `m.get(k)` |
 | `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
-| `v.pop()` inside a larger expression | the rest of the expression may read `v` | `let x = v.pop();` first |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 
 The owning gate is `language::method_calls`.

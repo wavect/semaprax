@@ -18,7 +18,8 @@ canonical text prints that record.
 | `for (a, b) in pairs { … }` with `pairs: Vec<(string, i64)>` | `for borrow _if1 in pairs { let a = _if1.first; let b = _if1.second; … }` |
 
 Elements are `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool` and
-`string`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
+`string`, and a variant that the file declares without type parameters:
+`(Light, i64)`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
 
 ## The record
 
@@ -33,6 +34,12 @@ record TupleI64Bool {
     second: bool,
 }
 ```
+
+A variant is `Of<Name>_` in the name, `TupleOfLight_I64`, and a variant with a
+`_` in its name is no element. A tuple of scalars and variants of scalars may be
+returned, bound and assigned in a loop as a tuple of scalars is; no vector holds
+one (`SPX-T281`), and one that also holds a `string` stays outside loops
+(`SPX-T252`).
 
 The identities consist of the module name and the element types, so they do not
 depend on order or position. If the module already declares this record or
@@ -63,6 +70,22 @@ A loop over a vector of tuples names two to four elements. Each row is lent, so 
 `pairs[i].0` reads one element of any row, a `string` as a `str`, as
 [fields of a row](LIST-SYNTAX-V1.md#fields-of-a-row) do.
 
+A `match` or `if let` whose every arm builds the same tuple or record, one that
+holds a `string`, becomes that record with a `match` for each field, because an
+arm yields no value that owns a text (`SPX-T258`):
+
+```text
+match l { Red => ("red", 3), Green => ("green", 2), }
+TupleStringI64 { first: match l { Red => "red", Green => "green", },
+                 second: match l { Red => 3, Green => 2, } }
+```
+
+Only the values of the chosen arm are evaluated, in the order of the fields. The
+matched value is a scalar, or an `Option`, `Result` or variant of scalars; a
+computed one gets a name first. A field is a scalar, a `string` or such a variant.
+An arm with a guard or a statement keeps `SPX-T258`. `let (name, n) = match …;`
+needs no type.
+
 `return (a, b);` returns a tuple, and `return (x);` returns `x`. Only a file that
 introduces the name `return` itself keeps reading this as a call.
 
@@ -79,6 +102,31 @@ own it. Where a value of the list is such a name, or joins one with `+`, the
 parser reads it through a copy: `(a, b) = (b, a);` over strings prints
 `let _if1 = string_from_str(string_as_str(b));`. Other uses that move the name,
 such as passing it to a function, report `SPX-O101`.
+
+## Names for a list
+
+`let (a, b) = line.split(",");` and `let [a, b] = values;` name the elements of a
+vector whose element type the source shows. A `Vec` has as many elements as it has
+at run time, so the count is checked there:
+
+```text
+let _if1: Vec<string> = string_split(line, ",");
+let _if2 = list_fits_names(vec_len<string>(_if1), 2usize);
+let a = vec_str_at(_if1, 0usize);
+let b = vec_str_at(_if1, 1usize);
+```
+
+`list_fits_names(elements, names)` is a
+[provided function](TEXT-TOOLKIT-V1.md#split-and-lines) that `requires` both to be
+equal. Another count fails with `semaprax.contract.v1` code 1 before any name is
+bound, and `semaprax run` prints both numbers (`elements = 3usize, names =
+2usize`). A program that may see another count tests `parts.len()` first.
+
+`(…)` takes two to four names and `[…]` one to sixteen; `_` skips an element. A
+text is a `str`, and an owned copy with `mut a`. A named list is read in place and
+stays usable. `[a, b]` of a tuple or of a value whose type the source does not
+show, a rest pattern, a `Vec<Bytes>` and the assignment `(a, b) = list;` stay
+`SPX-P106`. `let (a, b)` of a list was `SPX-P106` before.
 
 ## Outside this profile
 

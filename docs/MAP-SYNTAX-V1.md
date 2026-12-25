@@ -23,6 +23,7 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has(m, key)` |
 | `map_len(m)` and every other `map_*` call without type arguments | the same call |
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
+| `map_new()` | `map_new(65536usize)`; storage grows with the entries, so the room costs nothing |
 | `let mut m = map_new(n);` and then `m.insert(7, "x");` | `let mut m: Map<i64, string> = map_new(n);` ([rule](LIST-SYNTAX-V1.md#an-empty-list)) |
 | `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |
 | `map_remove(m, key);` | `m = map_remove(m, key);` |
@@ -121,7 +122,6 @@ the body releases the key, the value and all maps.
 | `m[key] += n;` and other compound assignments | `SPX-P106` | `m = map_add(m, key, n);` inserts a missing key; `m[key] = m[key] + n;` needs it |
 | `f(x)[key]`, `r.map[key]`, `for (k, v) in f(x)` | `SPX-P106`, `SPX-T284` | bind it: `let m: Map<K, V> = …;` |
 | `m[key]` in a contract | `SPX-P106` | `map_has(m, key)` and `map_get_or(m, key, default)` |
-| `map_new<K, V>()` | `SPX-T204` | pass the capacity: `map_new<K, V>(64usize)` |
 
 A compound assignment is refused because other languages disagree about a
 missing key: some insert it and some fail.

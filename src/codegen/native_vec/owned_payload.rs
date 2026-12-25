@@ -70,7 +70,7 @@ typedef struct {
     uint32_t authority;
 } spx_vec_v1;
 
-static __attribute__((unused)) struct spx_vec_authority_entry *spx_vec_require_valid(
+static __attribute__((unused, always_inline)) inline struct spx_vec_authority_entry *spx_vec_require_valid(
     struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag
 ) {
     if (spx_ctx == NULL || spx_ctx->state != SPX_CONTEXT_INITIALIZED || value == NULL
@@ -91,7 +91,7 @@ static __attribute__((unused)) struct spx_vec_authority_entry *spx_vec_require_v
     return entry;
 }
 
-static __attribute__((unused)) uint64_t spx_vec_next_generation(struct spx_context *spx_ctx) {
+static __attribute__((unused, always_inline)) inline uint64_t spx_vec_next_generation(struct spx_context *spx_ctx) {
     if (spx_ctx->vec_next_generation == UINT64_C(0)
         || spx_ctx->vec_next_generation == UINT64_MAX) {
         spx_runtime_invariant_failure("bounded Vec generation authority exhausted");
@@ -114,7 +114,7 @@ static __attribute__((unused)) uint32_t spx_vec_register(
     return UINT32_C(0);
 }
 
-static __attribute__((unused)) spx_status_token spx_vec_failure(
+static __attribute__((unused, cold, noinline)) spx_status_token spx_vec_failure(
     struct spx_context *spx_ctx, uint32_t code
 ) {
     spx_status_token token = SPX_STATUS_SUCCESS;
@@ -125,7 +125,7 @@ static __attribute__((unused)) spx_status_token spx_vec_failure(
     return token;
 }
 
-static __attribute__((unused)) void spx_vec_transfer_result(
+static __attribute__((unused, always_inline)) inline void spx_vec_transfer_result(
     struct spx_context *spx_ctx, spx_vec_v1 *source,
     struct spx_vec_authority_entry *entry, spx_vec_v1 *result
 ) {
@@ -134,7 +134,7 @@ static __attribute__((unused)) void spx_vec_transfer_result(
     source->generation = spx_vec_next_generation(spx_ctx);
     entry->ptr = (void *)source->ptr; entry->len = source->len;
     entry->capacity = source->capacity; entry->generation = source->generation;
-    *result = *source; *source = (spx_vec_v1){0};
+    result->ptr = source->ptr; result->len = source->len; result->capacity = source->capacity; result->generation = source->generation; result->type_tag = source->type_tag; result->authority = source->authority; *source = (spx_vec_v1){0};
 }
 
 static __attribute__((unused)) spx_status_token spx_vec_bytes_with_capacity(
@@ -280,16 +280,16 @@ static __attribute__((unused)) spx_status_token spx_vec_record_clear(
     spx_vec_transfer_result(spx_ctx, source, entry, result); return SPX_STATUS_SUCCESS;
 }
 
-static __attribute__((unused)) uint64_t spx_vec_len(
+static __attribute__((unused, always_inline)) inline uint64_t spx_vec_len(
     struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag
 ) { (void)spx_vec_require_valid(spx_ctx, value, tag); return value->len; }
-static __attribute__((unused)) uint64_t spx_vec_capacity(
+static __attribute__((unused, always_inline)) inline uint64_t spx_vec_capacity(
     struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag
 ) { (void)spx_vec_require_valid(spx_ctx, value, tag); return value->capacity; }
-static __attribute__((unused)) spx_vec_v1 spx_vec_move(struct spx_context *spx_ctx, spx_vec_v1 *source) {
+static __attribute__((unused, always_inline)) inline spx_vec_v1 spx_vec_move(struct spx_context *spx_ctx, spx_vec_v1 *source) {
     if (source == NULL) spx_runtime_invariant_failure("invalid bounded Vec Bytes move source");
     (void)spx_vec_require_valid(spx_ctx, source, source->type_tag);
-    spx_vec_v1 moved = *source; *source = (spx_vec_v1){0}; return moved;
+    spx_vec_v1 moved; moved.ptr = source->ptr; moved.len = source->len; moved.capacity = source->capacity; moved.generation = source->generation; moved.type_tag = source->type_tag; moved.authority = source->authority; *source = (spx_vec_v1){0}; return moved;
 }
 static __attribute__((unused)) void spx_vec_drop(struct spx_context *spx_ctx, spx_vec_v1 *value) {
     if (value == NULL) spx_runtime_invariant_failure("invalid bounded Vec Bytes drop source");
@@ -315,9 +315,9 @@ static __attribute__((unused)) uint32_t spx_vec_register_scalar(struct spx_conte
 static __attribute__((unused)) spx_status_token spx_vec_with_capacity(struct spx_context *c,uint32_t tag,uint64_t n,spx_vec_v1 *r) {
     if(c==NULL||c->state!=SPX_CONTEXT_INITIALIZED||r==NULL||tag<UINT32_C(1)||tag>UINT32_C(8))spx_runtime_invariant_failure("invalid bounded Vec allocation request"); *r=(spx_vec_v1){0}; if(n>SPX_VEC_MAX_CAPACITY)return spx_vec_failure(c,UINT32_C(3)); spx_bytes_v1*p=n==UINT64_C(0)?NULL:(spx_bytes_v1*)calloc((size_t)n,sizeof(uint64_t)); if(n&&p==NULL)return spx_vec_failure(c,UINT32_C(3)); uint64_t g=spx_vec_next_generation(c);uint32_t a=spx_vec_register_scalar(c,p,n,tag,g);if(!a){free(p);return spx_vec_failure(c,UINT32_C(3));} r->ptr=p;r->capacity=n;r->generation=g;r->type_tag=tag;r->authority=a;return SPX_STATUS_SUCCESS;
 }
-static __attribute__((unused)) spx_status_token spx_vec_push(struct spx_context*c,uint32_t tag,spx_vec_v1*s,uint64_t b,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);if(r==NULL||r==s)spx_runtime_invariant_failure("invalid bounded Vec push result");if(s->len==s->capacity)return spx_vec_failure(c,UINT32_C(1));((uint64_t*)(void*)s->ptr)[s->len++]=b;spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_push(struct spx_context*c,uint32_t tag,spx_vec_v1*s,uint64_t b,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);if(r==NULL||r==s)spx_runtime_invariant_failure("invalid bounded Vec push result");if(s->len==s->capacity)return spx_vec_failure(c,UINT32_C(1));((uint64_t*)(void*)s->ptr)[s->len++]=b;spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
 static __attribute__((unused)) spx_status_token spx_vec_reserve_exact(struct spx_context*c,uint32_t tag,spx_vec_v1*s,uint64_t add,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);if(r==NULL||r==s)spx_runtime_invariant_failure("invalid bounded Vec reserve result");if(add>UINT64_MAX-s->len)return spx_vec_failure(c,UINT32_C(3));uint64_t need=s->len+add,target=s->capacity>need?s->capacity:need;if(target>SPX_VEC_MAX_CAPACITY)return spx_vec_failure(c,UINT32_C(3));if(target!=s->capacity){spx_bytes_v1*p=(spx_bytes_v1*)SPX_VEC_REALLOC(s->ptr,(size_t)target*sizeof(uint64_t));if(!p)return spx_vec_failure(c,UINT32_C(3));s->ptr=p;s->capacity=target;}spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
-static __attribute__((unused)) spx_status_token spx_vec_set(struct spx_context*c,uint32_t tag,spx_vec_v1*s,uint64_t i,uint64_t b,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);if(r==NULL||r==s)spx_runtime_invariant_failure("invalid bounded Vec set result");if(i>=s->len)return spx_vec_failure(c,UINT32_C(2));((uint64_t*)(void*)s->ptr)[i]=b;spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_set(struct spx_context*c,uint32_t tag,spx_vec_v1*s,uint64_t i,uint64_t b,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);if(r==NULL||r==s)spx_runtime_invariant_failure("invalid bounded Vec set result");if(i>=s->len)return spx_vec_failure(c,UINT32_C(2));((uint64_t*)(void*)s->ptr)[i]=b;spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
 static __attribute__((unused)) spx_status_token spx_vec_clear(struct spx_context*c,uint32_t tag,spx_vec_v1*s,spx_vec_v1*r) { if(tag>=UINT32_C(9))spx_runtime_invariant_failure("owned Vec payload requires v2 operation");struct spx_vec_authority_entry*e=spx_vec_require_valid(c,s,tag);s->len=UINT64_C(0);spx_vec_transfer_result(c,s,e,r);return SPX_STATUS_SUCCESS; }
-static __attribute__((unused)) spx_status_token spx_vec_get(struct spx_context*c,const spx_vec_v1*s,uint32_t tag,uint64_t i,uint64_t*r) { (void)spx_vec_require_valid(c,s,tag);if(tag>=UINT32_C(9)||r==NULL)spx_runtime_invariant_failure("owned Vec payload cannot be copied");if(i>=s->len)return spx_vec_failure(c,UINT32_C(2));*r=((uint64_t*)(void*)s->ptr)[i];return SPX_STATUS_SUCCESS; }
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_get(struct spx_context*c,const spx_vec_v1*s,uint32_t tag,uint64_t i,uint64_t*r) { (void)spx_vec_require_valid(c,s,tag);if(tag>=UINT32_C(9)||r==NULL)spx_runtime_invariant_failure("owned Vec payload cannot be copied");if(i>=s->len)return spx_vec_failure(c,UINT32_C(2));*r=((uint64_t*)(void*)s->ptr)[i];return SPX_STATUS_SUCCESS; }
 "#;

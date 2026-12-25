@@ -1,3 +1,10 @@
+## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+
+- The guide of `project-candidate-git-publish` names the source of the approved
+  digest and the Git commands that make an admitted bare repository. A plain
+  `git clone --bare` is refused for its remote and its shared object files, and
+  on macOS a new bare repository is refused for two settings of its config.
+
 ## Invariant clauses in references and renames (#3034, 2026-12-25)
 
 - `query <project> references` left out the uses of a record field in the

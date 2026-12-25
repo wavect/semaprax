@@ -126,9 +126,12 @@ profile has the `string_*` functions and refuses `str_contains`,
 `str_starts_with` and `str_is_empty`; it has no vectors. A generated Web package
 admits the vector methods.
 
-`v.push(x);` is a statement and needs `let mut v` or a parameter `v: own Vec<T>`. It has the rules of
-`vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
-first. It may run on one path only, as in `if hot { v.push(x); }`, inside or
+`v.push(x);` is a statement and needs `let mut v` or a parameter `v: own Vec<T>`. When `x` reads `v`, as in
+`v.push(v[0]);`, the parser binds the value once before reserving room and
+pushing it. A borrowed text element is copied. Passing the list to a function
+that consumes it still leaves no list to update. An explicit `vec_push` call
+continues to take its vector before evaluating the other operands. A push
+may run on one path only, as in `if hot { v.push(x); }`, inside or
 outside a [loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops).
 
 ## Push grows

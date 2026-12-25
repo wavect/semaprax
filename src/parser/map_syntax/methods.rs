@@ -171,13 +171,19 @@ impl Parser {
             self.own_entry(&mut operand, ty);
             operands.push(operand);
         }
-        Ok(Ok(Statement::Assign {
+        let prefix = if op == MapOp::Set {
+            self.stage_collection_reads(map, &mut operands[1..], &entry)
+        } else {
+            Vec::new()
+        };
+        let update = Statement::Assign {
             name: map.clone(),
             name_span: receiver.span,
             field: None,
             value: call(op, &entry, operands, value.span),
             span: value.span.merge(end),
-        }))
+        };
+        Ok(Ok(self.staged_update(prefix, update, value.span.merge(end))))
     }
 
     /// `name[key] += amount;`, with the cursor at the operator and the `[` of

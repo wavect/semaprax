@@ -356,3 +356,86 @@ fn a_push_onto_a_literal_is_refused_through_names_and_calls() {
         assert!(errors(&source).is_empty(), "{:?}\n{source}", errors(&source));
     }
 }
+
+/// A value read from the list or the map that takes it is read first.
+#[test]
+fn a_push_reads_the_list_that_it_changes() {
+    prints(
+        "record Row { n: i64, s: string }
+record Shop { items: Vec<i64>, n: i64 }
+fn grown(v: Vec<i64>) -> i64 { v.push(v[0] + v.len() as i64); v[v.len() - 1] }
+fn show(shop: own Shop) -> i64 { shop.items.push(shop.items[1] - shop.n); shop.items[2] }
+fn main() {
+    let mut fib = [1, 1];
+    for i in 2..8 { fib.push(fib[i - 1] + fib[i - 2]); }
+    fib.push(fib[0]);
+    fib.push(fib[7] * 2);
+    println(fib);
+    let mut names = [\"a\", \"b\"];
+    names.push(names[0]);
+    names.push(names[1] + names[2]);
+    println(names.join(\" \"));
+    let mut rows = [Row { n: 1, s: \"x\" }];
+    rows.push(rows[0]);
+    rows.push(Row { n: rows[1].n + 1, s: rows[0].s + \"y\" });
+    println(\"{} {}\", rows[2].n, rows[2].s);
+    let mut m = {\"a\": 1};
+    m.insert(\"b\", m[\"a\"] + 1);
+    println(m[\"b\"]);
+    println(\"{} {}\", grown([4, 5]), show(Shop { items: [7, 8], n: 2 }));
+}
+",
+        0,
+        "[1, 1, 2, 3, 5, 8, 13, 21, 1, 42]\na b a ba\n2 xy\n2\n6 6\n",
+    );
+}
+
+#[test]
+fn insert_evaluates_the_key_once_before_reading_the_map() {
+    // The effectful key runs before the value. A simple key also needs a
+    // snapshot when the value changes it. Generated names must avoid _if1.
+    let source = r#"module lists.order;
+permit { process.stdout.write }
+@id("order.mark")
+fn mark(n: i64) -> i64 uses { process.stdout.write } {
+    println("mark {}", n);
+    n
+}
+@id("order.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let _if1 = 10;
+    let mut m: Map<i64, i64> = map_new(8usize);
+    m.insert(1, _if1);
+    m.insert(mark(2), mark(m[1] + 1));
+    let mut key = 3;
+    m.insert(key, if true { key = 9; m[2] + 1 } else { 0 });
+    let mut v: Vec<i64> = [2];
+    v.push(v[0] + _if1);
+    println("{} {} {} {} {}", _if1, m[2], m[3], key, v[1]);
+    0
+}
+"#;
+    let path = Path::new("order.spx");
+    let program = semaprax::check(source, path).unwrap();
+    let canonical = format::canonical(&program);
+    let parsed = semaprax::check(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&parsed), canonical);
+    let graph = semaprax::graph::to_json(&program).unwrap();
+    semaprax::graph::verify_json(&program, &graph).unwrap();
+    assert_eq!(graph, semaprax::graph::to_json(&parsed).unwrap());
+    prints(source, 0, "mark 2\nmark 11\n10 11 12 9 12\n");
+}
+
+#[test]
+fn push_cannot_reuse_a_list_moved_to_its_operand() {
+    let source = r#"module lists.moves;
+@id("lists.take") fn take(v: own Vec<i64>) -> i64 { v[0] }
+@id("lists.main") fn main() -> i64 {
+    let mut v: Vec<i64> = [1];
+    v.push(take(v));
+    0
+}
+"#;
+    let found = errors(source);
+    assert!(found.iter().any(|d| d.code == "SPX-O101"), "{found:?}");
+}

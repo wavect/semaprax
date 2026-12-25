@@ -1,3 +1,9 @@
+## Reading a collection during an update (#3085)
+
+- `fib.push(fib[i - 1] + fib[i - 2]);` and `m.insert(k, m[j] + 1);`
+  evaluate reads before the update takes ownership of the collection.
+  Canonical formatting shows the temporary bindings in evaluation order.
+
 ## Bounded `forall` and `exists` (#3076, 2026-12-25)
 
 - `forall i in a..b: p`, `exists i in a..b: p` and `forall x in items: p` in

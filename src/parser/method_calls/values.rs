@@ -242,6 +242,11 @@ impl Parser {
                 return Err(value);
             }
         }
+        let prefix = if method == "push" {
+            self.stage_collection_reads(name, &mut values[1..], std::slice::from_ref(&element))
+        } else {
+            Vec::new()
+        };
         let assign = Statement::Assign {
             name: name.clone(),
             name_span: receiver.span,
@@ -254,9 +259,10 @@ impl Parser {
             .reserve_of(&element)
             .filter(|_| method == "push" && self.is_mutable_local(name))
             .filter(|_| self.room_is_open(name, &element));
-        Ok(match reserve {
+        let update = match reserve {
             Some(reserve) => self.growing_push(name, receiver, &element, reserve, assign),
             None => assign,
-        })
+        };
+        Ok(self.staged_update(prefix, update, value.span.merge(end)))
     }
 }

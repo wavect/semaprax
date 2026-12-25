@@ -1,3 +1,11 @@
+## Two lists that both grow, and rows copied by index (2026-12-25)
+
+- `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the
+  list declared last was refused with the internal code `SPX-H006` ("branch join has
+  conflicting cleanup initialization histories") after a push onto an earlier one.
+- `points[i] = points[j];` and `points[i] = Point(points[j].x, 5);` work for rows of
+  plain values, as `numbers[i] = numbers[j];` did. They were refused with `SPX-O101`.
+
 ## Loops read record texts and row bytes directly (2026-12-25)
 
 - `let c: string = string_as_str(sale.item);`, `byte_len(rows[i].data)` and

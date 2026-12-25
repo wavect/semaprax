@@ -82,7 +82,7 @@ A compiler that lists such an export as `uncertified` is too careful: the check 
 for itself.
 
 [statements.spx](statements.spx) has the forms of the second profile: assignments,
-loops, early exits and recursion. Prints belong to it as well. Its theorem in
+loops, early exits, recursion and self tail calls. Prints belong to it as well. Its theorem in
 [Statements.lean](Statements.lean) is about each run that ends in the source. The report
 says for each export whether the end is proved:
 
@@ -93,7 +93,8 @@ semaprax build statements.spx --target wasm --certify -o web \
 
 `app.power` has a `for`, so its row has `"ends":"proved"`. For the `while` in `app.gcd`
 and the recursion in `app.fib` it is `"not claimed"`, and `app.fib` has
-`"depth_limit":"can be reached"`. The document has
+`"depth_limit":"can be reached"`. `app.total` ends in a call of itself, which the module
+runs as a loop: `"not claimed"` and `"not reached"`. The document has
 [the exact statements](../../../docs/WASM-KERNEL-RECEIPT-V1.md#assignments-loops-early-exits-prints-and-recursion).
 
 A plain build computes `i64` arithmetic inside the module (#2996). `--certify`

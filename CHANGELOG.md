@@ -91,7 +91,9 @@
   it had `total = total + i;` for `total += i;`, so `--source` refused such a file.
 - A function whose source text the model does not read is `uncertified` with that
   reason, and the other exports keep their proof.
-- A function that ends in a call of itself stays outside.
+- A function that ends in a call of itself is certified as the loop that the compiler
+  makes of it, also with assignments, loops and `return`. `depth_limit` is then
+  `not reached` unless other calls can nest too deeply.
 - `semaprax certificate export-checker DIR` writes the scripts and Lean files of the
   checker to a new directory, with their SHA-256 digests.
 

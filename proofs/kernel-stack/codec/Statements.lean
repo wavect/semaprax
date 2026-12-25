@@ -158,14 +158,15 @@ private def bounded (S : List Nat) (base : Nat) (ops : List Ins) : Bool :=
 /-- The functions `S` of the program are the defined functions with the same numbers in
     the file, and they call each other and the host only. The other members of the
     program stand for functions about which nothing is said. With `ranks` the calls
-    cannot nest too deeply. -/
-def covers (raw : CoreBytes.Bytes) (P : List TalkFun) (ranks : Option (List Nat)) (S : List Nat) :
-    Bool :=
+    cannot nest too deeply. The functions in `tails` start again where they end in a call
+    of themselves, which is then no nested call. -/
+def covers (raw : CoreBytes.Bytes) (P : List TalkFun) (ranks : Option (List Nat))
+    (tails S : List Nat) : Bool :=
   match scanned raw with
   | none => false
   | some (n, p) =>
     let m := p.program n
-    match functions ⟨P, n, ranks, true⟩ false 0 P with
+    match functions ⟨P, n, ranks, true, tails⟩ false 0 P with
     | none => false
     | some fs => decide (7 ≤ n) && S.all fun i =>
       match fs[i]? with
@@ -250,9 +251,9 @@ private theorem pushed (M : CoreBytes.Program) : ∀ (vs : Env) (s : State),
     have := one v _ _ rest
     cases v <;> simpa [pushes] using this
 
-private theorem covered {raw : CoreBytes.Bytes} {P : List TalkFun} {ranks S}
-    (h : covers raw P ranks S = true) : ∃ n p fs, scanned raw = some (n, p) ∧
-      Speak.Linked ⟨P, n, ranks, true⟩ ⟨n, fs⟩ (ranks = none) ∧
+private theorem covered {raw : CoreBytes.Bytes} {P : List TalkFun} {ranks tails S}
+    (h : covers raw P ranks tails S = true) : ∃ n p fs, scanned raw = some (n, p) ∧
+      Speak.Linked ⟨P, n, ranks, true, tails⟩ ⟨n, fs⟩ (ranks = none) ∧
       ∀ i ∈ S, ∃ f, fs[i]? = some f ∧ (p.program n).funcs[i]? = some f ∧ Within S n f.code := by
   unfold covers at h
   split at h <;> try contradiction
@@ -345,8 +346,8 @@ private theorem returned {ty : Ty} {v : Val} (good : Good ty v) (d : BitVec 32)
       BitVec.toInt_ofInt_eq_self (by decide : 0 < 64) fits.1 (Int.lt_of_le_sub_one fits.2)
     simp [settled, word, eq, shown]
 
-theorem agrees {raw : CoreBytes.Bytes} {P : List TalkFun} {S : List Nat} {ranks : Option (List Nat)}
-    {name : CoreBytes.Bytes} {j : Nat} (functions : covers raw P ranks S = true)
+theorem agrees {raw : CoreBytes.Bytes} {P : List TalkFun} {S tails : List Nat}
+    {ranks : Option (List Nat)} {name : CoreBytes.Bytes} {j : Nat} (functions : covers raw P ranks tails S = true)
     (exported : offered raw P ranks S name j = true) : Agrees raw name P j ranks.isNone := by
   obtain ⟨base, p, fs, file, linked, own⟩ := covered functions
   unfold offered at exported
@@ -385,12 +386,12 @@ theorem agrees {raw : CoreBytes.Bytes} {P : List TalkFun} {S : List Nat} {ranks 
     case inr => exact absurd ⟨vs, words, typed⟩ none
     have ⟨load, quiet⟩ := carriedRun (M := p.program base) load
     simp only [carried, happened] at load quiet
-    have made : expr ⟨P, base, ranks, true⟩
+    have made : expr ⟨P, base, ranks, true, tails⟩
         { slots := some (s.locals.map laneOf), way := none, room := 256 } [] [] 0
         (.call j (vs.map lit)) = some ⟨fd.ret, [], pushes vs ++ [.op (.call (base + j))]⟩ := by
-      have small : (⟨P, base, ranks, true⟩ : World).rank j < 256 := rank
+      have small : (⟨P, base, ranks, true, tails⟩ : World).rank j < 256 := rank
       simp only [expr, literal typed, Option.bind_some, found, small, or_true, and_self, ↓reduceIte]
-    have told := (follow linked fuel).expr (W := ⟨P, base, ranks, true⟩) said rfl made s
+    have told := (follow linked fuel).expr (W := ⟨P, base, ranks, true, tails⟩) said rfl made s
       ⟨⟨rfl, .nil, by change (0 : Nat) ≤ 256; omega⟩, rfl, by change 0 + 256 ≤ 256; omega⟩
     have shift {g} (run : Walks ⟨base, fs⟩ (pushes vs ++ [.op (.call (base + j))]) s g) :
         Walks (p.program base) [.op (.call (base + j))]
@@ -585,36 +586,36 @@ private theorem turnEnds {P : List TalkFun} {body rest : Talk} {Γ : Context} {h
 
 private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (below : Below W S.room) :
     ∀ (t : Talk) {value inside L Γ ρ i x held},
-    talk W S L Γ i t = some x → endsWith value t = true → steady held t = true →
+    L.over = none → talk W S L Γ i t = some x → endsWith value t = true → steady held t = true →
     (L.back.isSome = true → inside = true) → Speak.Typed Γ ρ →
     Settles (fun n => sayBody W.P n ρ t) (Ended Γ held ρ inside S.home.2 value x.ty)
-  | .done e, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .done e, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
-    simp only [talk, Option.map_eq_some_iff] at made
+    simp only [talk, ended_plain once, Option.map_eq_some_iff] at made
     obtain ⟨x, made, rfl⟩ := made
     exact .next (exprSettles ranked below e made typed) fun v good =>
       .value ⟨ends, _, rfl, good⟩
-  | .close, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .close, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     exact .value ⟨by simpa [endsWith] using ends, [], ρ, rfl, typed, fun _ _ => rfl⟩
-  | .leave again, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .leave again, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
     obtain ⟨k, back, _⟩ := made
     exact .value ⟨loop (by rw [back]; rfl), [], ρ, rfl, typed, fun _ _ => rfl⟩
-  | .give e, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .give e, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
-    simp only [talk, Option.bind_eq_some_iff] at made
+    simp only [talk, ended_plain once, Option.bind_eq_some_iff] at made
     obtain ⟨x, mx, k, _, made⟩ := made
     split at made
     case isFalse => contradiction
     rename_i side
     exact .next (exprSettles ranked below e mx typed) fun v good => .value (side.2.1 ▸ good)
-  | .fork c a b, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .fork c a b, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -628,10 +629,10 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
       simpa [Labels.deeper] using loop
     refine .next (exprSettles ranked below c mg typed) fun v good => ?_
     exact .test (side ▸ good)
-      ((talkEnds ranked below a mx ends.1 calm.1 loop' typed).weaken fun _ => .meets fun _ => (meets joint).1)
-      ((talkEnds ranked below b my ends.2 calm.2 loop' typed).weaken fun _ => .meets fun _ => (meets joint).2)
-  | .bind e rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed
-  | .act e rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+      ((talkEnds ranked below a (Labels.deeper_plain once 1) mx ends.1 calm.1 loop' typed).weaken fun _ => .meets fun _ => (meets joint).1)
+      ((talkEnds ranked below b (Labels.deeper_plain once 1) my ends.2 calm.2 loop' typed).weaken fun _ => .meets fun _ => (meets joint).2)
+  | .bind e rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed
+  | .act e rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -640,9 +641,9 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     case isFalse => contradiction
     cases made
     exact .next (exprSettles ranked below e mx typed) fun v good =>
-      (talkEnds ranked below rest my ends calm loop (.cons (a := (_, x.ty)) good typed)).weaken
+      (talkEnds ranked below rest once my ends calm loop (.cons (a := (_, x.ty)) good typed)).weaken
         fun _ h => h.maps fun _ => Moved.under
-  | .set j e rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .set j e rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -656,10 +657,10 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     refine .next (exprSettles ranked below e mx typed) fun v good => ?_
     obtain ⟨short, typed'⟩ := setTyped typed (side.2.1 ▸ good) found
     simp only [short, ↓reduceIte]
-    refine (talkEnds ranked below rest my ends calm.2 loop typed').weaken fun _ h =>
+    refine (talkEnds ranked below rest once my ends calm.2 loop typed').weaken fun _ h =>
       h.maps fun _ => Moved.from fun k m => ?_
     exact List.getElem?_set_ne (fun eq => calm.1 (by rw [eq]; exact m))
-  | .print err line message rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .print err line message rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -669,10 +670,10 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     cases made
     exact .next (numbersSettle ranked below message.parts mx typed) fun bytes _ =>
       .next (.value (T := fun _ => True) trivial) fun _ _ =>
-      (talkEnds ranked below rest my ends calm loop
+      (talkEnds ranked below rest once my ends calm loop
         (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed)).weaken
         fun _ h => h.maps fun _ => Moved.under
-  | .when c a b rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .when c a b rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -687,9 +688,9 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
       simpa [Labels.deeper] using loop
     refine .next (.next (exprSettles ranked below c mg typed) fun v good =>
       .test (T := Ended Γ held ρ inside S.home.2 false (some .int)) (bool ▸ good)
-        ((talkEnds ranked below a mx left calm.1.1 loop' typed).weaken fun _ => .meets fun _ =>
+        ((talkEnds ranked below a (Labels.deeper_plain once 1) mx left calm.1.1 loop' typed).weaken fun _ => .meets fun _ =>
           (meets joint).1)
-        ((talkEnds ranked below b my right calm.1.2 loop' typed).weaken fun _ => .meets fun _ =>
+        ((talkEnds ranked below b (Labels.deeper_plain once 1) my right calm.1.2 loop' typed).weaken fun _ => .meets fun _ =>
           (meets joint).2)) fun last ended => ?_
     match last, ended with
     | .value _, ⟨no, _⟩ => contradiction
@@ -698,10 +699,10 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     | .past _, ⟨_, more, σ, rfl, typed', same⟩ =>
       have long : ρ.length = σ.length := (lengths typed).symm.trans (lengths typed')
       simp only [KernelStack.resume, long, same_outer]
-      exact (talkEnds ranked below rest mz ends calm.2 loop
+      exact (talkEnds ranked below rest once mz ends calm.2 loop
         (.cons (a := (_, .int)) (b := .i 0) KernelStack.zero typed')).weaken
         fun _ h => h.maps fun _ m => .from same m.under
-  | .count low high body rest, value, inside, L, Γ, ρ, i, x, held, made, ends, calm, loop, typed => by
+  | .count low high body rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
     refine .later ?_
     simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
@@ -717,13 +718,14 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     refine .next (exprSettles ranked below high my (.cons (a := (_, .int)) hp typed)) fun v good => ?_
     rw [side.2.2.1] at good
     obtain ⟨q, rfl, hq⟩ := asInt good
-    exact turnEnds (fun t => talkEnds ranked below body mz side.2.2.2.2.2.2.2.2 calm.1 (fun _ => rfl) t)
-      (fun t => talkEnds ranked below rest mu ends calm.2 loop t) _ p q ρ (Nat.le_refl _) hp hq typed
-  | .loop .., _, _, _, _, _, _, _, _, _, _, calm, _, _
-  | .turn .., _, _, _, _, _, _, _, _, _, _, calm, _, _ => by simp [steady] at calm
+    exact turnEnds (fun t => talkEnds ranked below body (L := L.inside)
+        (Labels.deeper_plain once 2) mz side.2.2.2.2.2.2.2.2 calm.1 (fun _ => rfl) t)
+      (fun t => talkEnds ranked below rest once mu ends calm.2 loop t) _ p q ρ (Nat.le_refl _) hp hq typed
+  | .loop .., _, _, _, _, _, _, _, _, _, _, _, calm, _, _
+  | .turn .., _, _, _, _, _, _, _, _, _, _, _, calm, _, _ => by simp [steady] at calm
 
 private theorem steadyBelow {W : World} {M : CoreBytes.Program} {free : Prop}
-    (linked : Speak.Linked W M free) (ranked : W.ranks ≠ none)
+    (linked : Speak.Linked W M free) (ranked : W.ranks ≠ none) (once : W.tails = [])
     (calm : W.P.all (steady [] ·.body) = true) : ∀ room, Below W room
   | 0 => fun _ _ _ _ no => absurd no (Nat.not_lt_zero _)
   | room + 1 => by
@@ -731,7 +733,8 @@ private theorem steadyBelow {W : World} {M : CoreBytes.Program} {free : Prop}
     obtain ⟨S, extra, _, same, compiled, _⟩ := linked.each f fd found
     simp only [Speak.framed, Option.map_eq_some_iff] at compiled
     obtain ⟨code, compiled, _⟩ := compiled
-    simp only [inner, Option.bind_eq_some_iff] at compiled
+    simp only [core, once, List.contains_nil, Bool.false_eq_true, ↓reduceIte, inner,
+      Option.bind_eq_some_iff] at compiled
     obtain ⟨pre, mpre, x, mx, post, mpost, compiled⟩ := compiled
     split at compiled
     case isFalse => contradiction
@@ -739,14 +742,14 @@ private theorem steadyBelow {W : World} {M : CoreBytes.Program} {free : Prop}
     have less : Below W ({ S with slots := some ((fd.params ++ fd.ret :: extra).map tag) } :
         Site).room := by
       intro g gd ws at' lt aligned
-      exact steadyBelow linked ranked calm room g gd ws at' (by simp only at lt; omega) aligned
+      exact steadyBelow linked ranked once calm room g gd ws at' (by simp only at lt; omega) aligned
     have typed := paramsTyped given
     have quiet := List.all_eq_true.mp calm fd (List.mem_of_getElem? found)
     refine .next (demandsSettle ranked less _ mpre typed) fun _ _ => ?_
     refine .next (T := Good fd.ret) (.next (talkEnds ranked (S := { S with
         slots := some ((fd.params ++ fd.ret :: extra).map tag)
         home := (fd.params.length, fd.ret)
-        held := (paramCtx fd.params).map Prod.fst }) less _ (inside := false) mx side.2.2 quiet
+        held := (paramCtx fd.params).map Prod.fst }) less _ (inside := false) rfl mx side.2.2 quiet
         (by intro no; cases no) typed)
       fun last ended => ?_) fun v good => ?_
     · match last, ended with
@@ -791,13 +794,13 @@ private theorem literals (P : List TalkFun) {ts : List Ty} {vs : Env} (typed : A
     rfl
 
 theorem ends {raw : CoreBytes.Bytes} {P : List TalkFun} {S : List Nat} {ranks : List Nat} {j : Nat}
-    (functions : covers raw P (some ranks) S = true) (calm : P.all (steady [] ·.body) = true)
+    (functions : covers raw P (some ranks) [] S = true) (calm : P.all (steady [] ·.body) = true)
     (low : decide (j < P.length ∧ ranks[j]?.getD 0 < 256) = true) : Ends P j := by
   obtain ⟨base, p, fs, _, linked, _⟩ := covered functions
   obtain ⟨short, small⟩ := of_decide_eq_true low
   have found : P[j]? = some P[j] := List.getElem?_eq_getElem short
   refine ⟨_, found, fun vs typed => ?_⟩
-  obtain ⟨r, w, _, k, run⟩ := steadyBelow linked (by simp) calm 256 j _ vs found small typed
+  obtain ⟨r, w, _, k, run⟩ := steadyBelow linked (by simp) rfl calm 256 j _ vs found small typed
   refine ⟨r, w, max k (vs.length + 2) + 1, ?_⟩
   rintro (_|n) h
   · omega

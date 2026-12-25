@@ -135,10 +135,15 @@ Recursion can reach the limit of 256 nested calls. The source model has no limit
 the theorem says that the run agrees or is refused with that failure, and the row has
 `depth_limit: can be reached`.
 
-Outside are a call of the function itself as its last step, for which the compiler
-makes a loop ([self tail calls](SELF-TAIL-CALLS-V1.md)), and a `let` inside an
-expression. Such an export is `uncertified` with this reason, and so is one whose
-source text the model does not read as the function of the graph.
+A call of the function itself as its last step is a jump to the start of the function
+([self tail calls](SELF-TAIL-CALLS-V1.md)). The compiler of `functions` makes the same
+loop, and the theorem is about the call that the source has. Such a call goes no deeper,
+so a function without other recursion has `depth_limit: not reached`. That the calls come
+to an end is `not claimed`.
+
+Outside is a `let` inside an expression. Such an export is `uncertified` with this
+reason, and so is one whose source text the model does not read as the function of the
+graph.
 
 If a certified function prints, the module has two more imports, and this is assumed:
 

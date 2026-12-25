@@ -181,11 +181,11 @@ class Certificate(Case):
         )
 
     def test_exports_outside_the_profile(self):
-        self.build(SOURCE.replace("{ -delta }", "{ distance(b, a) }"))
-        self.uncertified("ends in a call of itself")
+        self.build(SOURCE.replace("{ -delta }", "{ if 0.5 < 1.0 { delta } else { 0 } }"))
+        self.uncertified("is outside the profile (")
         # A receipt cannot claim its way into the profile.
         self.rewrite(exports=[dict(name="semaprax_main", status="claimed")])
-        self.uncertified("ends in a call of itself")
+        self.uncertified("is outside the profile (")
 
     def test_the_entry_of_a_module_with_another_function(self):
         """The function outside the profile and a comment do not reach `main`."""
@@ -362,6 +362,7 @@ class Statements(Case):
             "app.gcd",
             "app.larger",
             "app.power",
+            "app.total",
         ]
         self.module_of_exports(*names)
         mine = self.work / "mine.spx"
@@ -376,6 +377,7 @@ class Statements(Case):
                 "app.gcd": ("not claimed", "not reached"),
                 "app.larger": ("proved", "not reached"),
                 "app.power": ("proved", "not reached"),
+                "app.total": ("not claimed", "not reached"),
             },
         )
 
@@ -398,6 +400,12 @@ class Statements(Case):
         self.module_of_exports("app.fib")
         # `n < 2` becomes `n < 3`.
         self.changed(b"\x42\x02\x53", b"\x42\x03\x53")
+        self.refused(self.OTHER)
+
+    def test_a_changed_byte_in_a_self_tail_call(self):
+        self.module_of_exports("app.total")
+        # The two arguments go to each other's parameter.
+        self.changed(b"\x21\x01\x21\x00\x0c\x01", b"\x21\x00\x21\x01\x0c\x01")
         self.refused(self.OTHER)
 
     def test_a_loop_cannot_claim_that_it_ends(self):

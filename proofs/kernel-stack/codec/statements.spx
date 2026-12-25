@@ -43,6 +43,14 @@ fn fib(n: i64) -> i64
     if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
 }
 
+// It starts again instead of calling itself, so it has no such limit.
+@id("app.total")
+fn total(n: i64, sum: i64) -> i64
+    requires n >= 0
+{
+    if n == 0 { sum } else { total(n - 1, sum + n) }
+}
+
 @id("app.larger")
 fn larger(a: i64, b: i64) -> i64
 {

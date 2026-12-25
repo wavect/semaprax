@@ -2,7 +2,7 @@
    imports, which are assumed to behave as `put` says. The package README lists the
    assumptions. A module without prints has seven imports, one with prints nine.
 
-   Follow has the general simulation theorem, which excludes self tail calls. The
+   Follow has the general simulation theorem. The
    theorem at the end is about one file, whose program takes no input: the source and the decoded module both run to an end, for all larger fuel,
    and agree. That the module is valid Wasm is checked by the engine. The decoder is
    strict about the sections and the instruction set, but types only the values that

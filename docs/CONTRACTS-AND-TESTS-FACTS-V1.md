@@ -304,3 +304,8 @@ then dropped, until an iteration from the described head stays inside it. What
 remains holds on entry and after every iteration, so it holds where the
 condition turns false. A clause about a sum or product of an unbounded number of
 iterations is not decided.
+
+The work is bounded. It counts terms compared, facts scanned and path entries
+carried: at most 40,000,000 for a function and 200,000,000 for all functions of
+a file, taken callees first. A clause past either stays undecided, the same way
+on every machine.

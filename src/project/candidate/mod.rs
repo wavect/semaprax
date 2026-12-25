@@ -112,7 +112,6 @@ pub(super) fn validate_transaction_value(value: &Value) -> Result<(), Vec<Diagno
     wire::validate_value(value)
 }
 
-use derivation::Derivation;
 pub use abi_delta::{
     MAX_PROJECT_CANDIDATE_ABI_DELTA_BYTES, PROJECT_CANDIDATE_ABI_DELTA_SCHEMA,
     PROJECT_CANDIDATE_ABI_DELTA_VERIFICATION_SCHEMA,
@@ -180,6 +179,7 @@ pub use deployment_contract_evidence::{
     PROJECT_CANDIDATE_DEPLOYMENT_CONTRACT_DECLARATION_SCHEMA,
     PROJECT_CANDIDATE_DEPLOYMENT_CONTRACT_EVIDENCE_SCHEMA,
 };
+use derivation::Derivation;
 pub use environment_consumer_review::{
     MAX_PROJECT_CANDIDATE_ENVIRONMENT_CONSUMER_REVIEW_BYTES,
     PROJECT_CANDIDATE_ENVIRONMENT_CONSUMER_COVERAGE_SCHEMA,

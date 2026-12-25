@@ -383,11 +383,7 @@ fn project_build_rejections_happen_before_any_output_clobber() {
         ],
     );
     assert_eq!(v1_npm.status.code(), Some(1), "{v1_npm:?}");
-    assert!(
-        stderr(&v1_npm).contains("npm facade requires the useful-text-consumer.v1 Project profile"),
-        "{}",
-        stderr(&v1_npm)
-    );
+    assert!(stderr(&v1_npm).contains("SPX-I307"), "{}", stderr(&v1_npm));
     assert_eq!(std::fs::read(&blocked_output).unwrap(), sentinel);
 
     let existing_native = cli(
@@ -568,4 +564,61 @@ fn unknown_function_hint_names_the_exact_import_line() {
         help.contains("from std.data.csv.decode as csv_record_field_into;"),
         "{help}"
     );
+}
+
+#[test]
+fn a_scalar_project_builds_an_npm_package_that_node_imports_by_name() {
+    let fixture = fixture("scalar-npm");
+    let consumer = fixture.root.join("consumer");
+    let output = consumer.join("node_modules/calculator");
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    let built = cli(
+        &fixture.root,
+        &[
+            "build",
+            "semaprax.toml",
+            "--target",
+            "npm",
+            "-o",
+            output.to_str().unwrap(),
+        ],
+    );
+    assert!(built.status.success(), "{}", stderr(&built));
+
+    let files = package_files(&output);
+    let package: serde_json::Value = serde_json::from_slice(&files["package.json"]).unwrap();
+    assert_eq!(package["name"], "calculator");
+    assert_eq!(package["version"], "0.0.0");
+    assert_eq!(package["private"], true);
+    let exports: serde_json::Value =
+        serde_json::from_slice(&files["semaprax.scalar-exports.json"]).unwrap();
+    for artifact in exports["artifacts"].as_array().unwrap() {
+        let path = artifact["path"].as_str().unwrap();
+        assert_eq!(
+            artifact["sha256"],
+            sha256::sha256_hex(&files[path]),
+            "{path}"
+        );
+    }
+
+    if !backend_tools::command_available("node") {
+        return;
+    }
+    std::fs::write(
+        consumer.join("main.mjs"),
+        r#"import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { instantiateBytes } from "calculator";
+const wasm = readFileSync(fileURLToPath(import.meta.resolve("calculator/app.wasm")));
+const { functions } = await instantiateBytes(wasm);
+const { ok, value } = functions["calculator.add"](2n, 3n);
+if (!ok || value !== 5n) throw new Error("calculator.add");
+"#,
+    )
+    .unwrap();
+    let run = std::process::Command::new("node")
+        .arg(consumer.join("main.mjs"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", stderr(&run));
 }

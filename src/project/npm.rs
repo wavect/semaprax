@@ -21,6 +21,7 @@ pub use publication_plan::ProjectNpmPublication;
 mod publication;
 mod semantic_recipe_lexical_v1;
 mod semantic_recipe_v8;
+mod snapshot;
 mod validation;
 
 use std::path::Path;

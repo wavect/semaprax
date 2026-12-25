@@ -176,7 +176,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
 | `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
 | `string_repeat(text, count)` | `text` `count` times | 308 |
-| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,465, and 5,744 for `f64_near_decimal`, `f64_text_rounds_up` and `f64_long_product` |
 | `string_to_i64_radix(text, radix: i64)` | the `Option<i64>` that digits of a radix from 2 to 36 spell | 950 |
 | `string_trim_chars(text, set)` | `text` without the characters of `set` at both ends | 504 |
 | `string_trim_start(text, set)`, `string_trim_end(text, set)` | the same at one end | 463, 415 |
@@ -218,11 +218,17 @@ module name adds its length once.
   `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
   number whose type the source shows, the same words convert it as `x as i64`
   does. A function of the file with one of these names is called instead.
-- `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
-  with 1 to 54 digits. The digits before the point are an `i64`. The value is
-  the nearest `f64`, the even one of two equally near, which is what the same
-  digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
-  `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
+- `string_to_f64(text)` reads an optional `-`, digits, optionally a point with
+  digits, and optionally an `e` or `E` with an optional `+` or `-` and digits:
+  `12`, `-0.5`, `1e+16`, `1E-5`, `2.5e3`. Every text that `string_from_f64`
+  writes for a finite value reads back as the same bits. The value is the
+  nearest `f64` to the whole text, however long it is, and the even one of two
+  equally near, also below `2.2250738585072014e-308`. As Python's `float` does,
+  it gives `inf` from `1.7976931348623159e308` on, where the nearest `f64` would
+  need a larger exponent, and `0.0` for `1e-400`; both keep the sign.
+- `None` answers every other text: `""`, `.5`, `5.`, `1.e5`, `1e`, `+1`, `inf`,
+  `NaN`, `0x10`, `1_000`, and a text with a space anywhere. `f64(text)` and
+  `float(text)` fail for these.
 - `string_to_i64_radix(text, radix)` reads an optional `-` and digits in either
   case, without a `0x`. It reads every `i64`; `None` answers a larger number and
   every other text. Another `radix` is a contract failure.

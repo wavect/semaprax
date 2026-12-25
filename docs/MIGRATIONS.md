@@ -1322,5 +1322,6 @@ and negotiation to the exact graph schema and reject v71 as an older version.
 `string_from_f64(x)` and an `f64` in a `{}` of `string_format` or `println` printed six
 decimals, `7.500000`. They print the shortest text that reads back as the same value,
 `7.5`, `0.30000000000000004`, `1e+20`. Write `{:.6}` where a consumer reads six decimals.
-`string_to_f64` reads no exponent, so a value below `0.0001` or from `1e16` on needs a
-field with decimals to be read back by it.
+`string_to_f64` reads each of them, with its exponent, as the same value. It also reads
+texts that were `None`: `1e5`, a number from `9223372036854775808` on, and more than 54
+digits behind the point.

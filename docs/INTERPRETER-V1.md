@@ -157,8 +157,10 @@ Native code keeps only the kind of a failure. After such a failure,
 text it compiled and within the default step budget, and prints the location
 as found by that replay. The status of `run --native` is then 1, as on the
 interpreter ([rule](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)). Programs with
-effects are never replayed. Command-line programs, native Project tests and
-executables made by `build` print the kind only.
+effects are never replayed: the program itself says, after the kind, that
+`semaprax run <file>` with the same arguments and input reports the place, and
+that this performs its effects again. Native Project tests and executables made
+by `build` print the kind only.
 
 A contract failure needs no replay for its clause: every native executable
 prints the clause of the function or class method and the arguments. For a
@@ -243,7 +245,24 @@ step profile, cancellation, or a materialization budget. Before the first use in
 an evaluation, the operation and the source run on fixed arguments, uncounted;
 if value, steps or work differ, that function keeps its source.
 
-`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the decimal, number,
+`f64_shortest_text`, the text of an `f64`, and `string_to_f64` have a fixed
+charge instead. Their sources take up to several thousand steps for one long
+number, and how many depends on its digits.
+
+| Call | Steps |
+| --- | --- |
+| `f64_shortest_text(value)` | 100 |
+| `string_to_f64(text)` | 100, and one for each byte of `text` |
+
+These are the steps on every route, watched or not. The value is that of the
+source: where a text budget or reported stage work counts what happens inside,
+the source gives it, and its steps are left out. Everywhere else the operation
+is compared with the source at its first use, and
+[`check_f64_text.py`](../scripts/check_f64_text.py) compares both with Python on
+millions of values. Neither takes call depth below its own frame. A file that
+declares one of these functions itself runs, and pays for, what it declares.
+
+`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the other decimal,
 statistics and mathematics functions always run their source.
 
 ## Scalar functions

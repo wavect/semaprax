@@ -63,14 +63,28 @@ fn an_f64_prints_the_shortest_text_on_every_engine() {
     prints(&printing(&(body + "    0")), 0, &lines);
 }
 
-/// The text names the value again, where it has no exponent.
+/// What is printed reads back as the same value, by every spelling.
 #[test]
-fn a_text_without_an_exponent_reads_back_as_the_same_value() {
-    let source = printing(
-        "    let x = 0.1 + 0.2;\n    let text = string_from_f64(x);\n    \
-         match string_to_f64(string_as_str(text)) { Some(y) => println(\"{}\", x == y), None => println(\"none\"), }\n    0",
+fn a_printed_text_reads_back_as_the_same_value() {
+    let same = "\n@id(\"p.same\")\nfn same(x: f64) -> string\n{\n    let text = string_from_f64(x);\n    \
+         match string_to_f64(string_as_str(text)) { Some(y) => if y == x { \"=\" } else { \"!\" }, None => \"none\", }\n}\n";
+    let body: String = TEXTS
+        .iter()
+        .map(|(literal, _)| format!("    out = out + same({literal});\n"))
+        .collect();
+    let source = printing(&format!(
+        "    let mut out = \"\";\n{body}    println(out);\n    0"
+    ));
+    prints(
+        &(source + same),
+        0,
+        &format!("{}\n", "=".repeat(TEXTS.len())),
     );
-    prints(&source, 0, "true\n");
+    let source = printing(
+        "    let x = 1.5e-7;\n    let text = string_from_f64(x);\n    \
+         println(\"{} {} {}\", f64(text) == x, float(\"1e+16\"), f64(\"2.5E3\"));\n    0",
+    );
+    prints(&source, 0, "true 1e+16 2500.0\n");
 }
 
 #[test]

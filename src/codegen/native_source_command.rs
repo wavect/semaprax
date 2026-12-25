@@ -492,6 +492,7 @@ int main(int argc, char **argv) {{
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
         spx_source_command_unpublished_v1(&state.command.output);
+        spx_source_command_help_v1();
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{

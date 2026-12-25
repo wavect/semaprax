@@ -16,15 +16,22 @@ pub(super) struct SemanticMeter {
     used: u64,
     limit: Option<u64>,
     exhausted: bool,
+    /// Whether the caller reads the count, which every backend has to share.
+    reported: bool,
 }
 
 impl SemanticMeter {
-    pub(super) const fn limited(limit: u64) -> Self {
+    pub(super) const fn reported(limit: Option<u64>) -> Self {
         Self {
             used: 0,
-            limit: Some(limit),
+            limit,
             exhausted: false,
+            reported: true,
         }
+    }
+
+    pub(super) const fn is_reported(self) -> bool {
+        self.reported
     }
 
     /// Counts `units` charges at once, or none when one of them would fail.

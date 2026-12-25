@@ -1,3 +1,26 @@
+
+
+## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
+
+- `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,
+  `1E-5`, `2.5e3`. Every text that `string_from_f64` writes for a finite value gives the
+  same bits back. A number may have any number of digits. The value is the nearest `f64`,
+  the even one of two, over the whole range; `1e400` is `inf` and `1e-400` is `0.0`, as
+  Python's `float` has it. `None` stays for `inf`, `nan`, `0x10`, `1_000`, `+1`, `.5`,
+  `5.` and a text with a space.
+- In the interpreter `string_from_f64(x)` of a long number took about 3,400 steps. It
+  takes 100, and reading a number takes 100 and one for each byte, whatever the value is
+  ([Interpreter](docs/INTERPRETER-V1.md#provided-text-functions)). **Changed steps:** a
+  run that reads or prints an `f64` reports fewer `steps_used`.
+- `scripts/check_f64_text.py` compares reading and printing with Python, for the sources
+  that every engine runs and, with `--interpreter`, for the operations in their place.
+
+## A failed command says how to find the place natively (2026-12-25)
+
+- A file with a permit that fails under `run --native` ends its report with a help line:
+  `semaprax run <file>` with the same arguments and input reports the place, and performs
+  the effects again. Nothing is run twice unasked. Executables of `build` do not have it.
+
 ## A form brings its provided function in every file (#3036, #3043, 2026-12-25)
 
 - `a == b` on two lists and `for name in t.names` over the texts of a field were

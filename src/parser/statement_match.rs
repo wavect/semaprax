@@ -34,6 +34,9 @@
 //!
 //! A `match` on string literals is an `if` chain; with an arm without a value
 //! it is discarded like the value chain followed by `;`, its canonical form.
+//! With an arm that leaves, `"stop" => { break; }`, that text is read as a
+//! statement `if` without the `;`, and the `match` is that statement
+//! (`statement_if::exit_chain`), except as the last item of an `if` branch.
 
 use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -106,10 +109,28 @@ impl Parser {
         &mut self,
         value: Expr,
         optional_tail: bool,
+        branch: bool,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
         self.statement_match.at = None;
         let value_end = self.statement_match.value_end.take();
-        let Some(end) = self.statement_match.unit_end.take() else {
+        let unit_end = self.statement_match.unit_end.take();
+        if value_end.or(unit_end) == Some(self.cursor) && leaves(&value) {
+            // The canonical text is the `if` chain, and a chain that leaves
+            // is read as a statement where an item or the end of a loop body
+            // or arm follows. The `match` is that statement, so that the text
+            // is the program. A chain that ends a branch stays a value.
+            let terminated = usize::from(self.at(&TokenKind::Semicolon));
+            let next = self.cursor + terminated;
+            let closes = self.kind_at(next) == Some(&TokenKind::RBrace)
+                && !branch
+                && (terminated == 1 || (optional_tail && unit_end.is_some()));
+            let item = terminated == 1 || self.begins_item(next);
+            if closes || (item && self.separate_from(next)) {
+                let end = (terminated == 1).then(|| self.bump().span);
+                return Ok(Ok(self.exit_chain(value, end)));
+            }
+        }
+        let Some(end) = unit_end else {
             // Every arm has a value and the next block item begins directly
             // after the `}`: the value is discarded, as with the `;` that
             // canonical text prints. Before, this was `SPX-P106`.
@@ -538,6 +559,16 @@ impl Parser {
             }
         }
     }
+}
+
+/// Whether `value` is an `if` chain with a lexical exit that may also
+/// complete: what a `match` over texts with an arm such as `{ break; }` is.
+fn leaves(value: &Expr) -> bool {
+    let block = |branch: &Expr| matches!(branch.kind, ExprKind::Block { .. });
+    matches!(&value.kind, ExprKind::If { then_branch, else_branch, .. }
+        if block(then_branch) && block(else_branch))
+        && value.contains_lexical_exit()
+        && !crate::ast::has_no_normal_completion(value)
 }
 
 fn block(statements: Vec<Statement>, tail: Expr, span: Span) -> Expr {

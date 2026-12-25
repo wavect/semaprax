@@ -450,6 +450,44 @@ fn fmt_keeps_matches_and_breaks_lists() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// A `match` over texts with an arm that leaves is the statement `if` that
+/// its text with everything is read as, so `fmt` settles in one run. The `;`
+/// after it, the end of a loop body and a later arm that leaves are the same.
+#[test]
+fn fmt_settles_a_text_match_that_leaves() {
+    let path = Path::new("printing.spx");
+    for (arms, end) in [
+        (
+            "\"stop\" => { break; }\n            \"go\" => { count += 1; }",
+            "",
+        ),
+        (
+            "\"go\" => { count += 1; }\n            \"stop\" => { continue; }",
+            ";",
+        ),
+        (
+            "\"stop\" => { return 3; }\n            \"go\" => { count += 1; }",
+            "\n        count += 2;",
+        ),
+    ] {
+        let source = printing(&format!(
+            "    let words: Vec<string> = [\"go\", \"stay\", \"stop\", \"after\"];\n    \
+             let mut count = 0;\n    for word in words {{\n        match word {{\n            \
+             {arms}\n            _ => {{ count += 10; }}\n        }}{end}\n    }}\n    \
+             println(\"{{count}}\");\n    count"
+        ));
+        assert!(errors(&source).is_empty(), "{source}");
+        let explicit = round_trips(&source);
+        assert!(explicit.contains("        if word == str\""), "{explicit}");
+        assert!(!explicit.contains("} };"), "{explicit}");
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains("        if word == \""), "{short}");
+        assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
 #[test]
 fn fmt_keeps_format_fields() {

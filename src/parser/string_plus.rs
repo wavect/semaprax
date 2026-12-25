@@ -55,6 +55,8 @@ pub(super) struct Strings {
     functions: BTreeMap<String, Option<usize>>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
+    /// The `{` of the first `record name {` of each record name.
+    records: BTreeMap<String, usize>,
     /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
     /// The records of other files of the Project that this file imports.
@@ -84,11 +86,19 @@ impl Strings {
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
         let mut declares_println = false;
+        let mut records = BTreeMap::new();
         for index in 0..tokens.len() {
             let Some(name) = word(tokens, index) else {
                 continue;
             };
             let before = index.checked_sub(1).and_then(|before| word(tokens, before));
+            if before == Some("record")
+                && tokens
+                    .get(index + 1)
+                    .is_some_and(|token| token.kind == TokenKind::LBrace)
+            {
+                records.entry(name.to_owned()).or_insert(index + 1);
+            }
             declares_println |= name == super::println::NAME && before == Some("fn");
             if before == Some("fn") {
                 functions
@@ -134,6 +144,7 @@ impl Strings {
             introduced,
             functions,
             closes,
+            records,
             names: BTreeMap::new(),
             imported: Default::default(),
             declares_println,
@@ -163,6 +174,12 @@ impl Strings {
             owned: true,
         };
         self.declare(name, scope);
+    }
+
+    /// The `{` of `record name { … }` in this file. A name is asked for at
+    /// every list and every `push`, so the file is read for them once.
+    pub(super) fn record(&self, name: &str) -> Option<usize> {
+        self.records.get(name).copied()
     }
 
     /// The token closing the block that `open` opens.

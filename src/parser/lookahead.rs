@@ -1,6 +1,9 @@
 //! Bounded lookahead: explicit generics of an expression, and the start of an
 //! assignment statement.
+use std::collections::HashSet;
+
 use super::*;
+
 /// A balanced angle list inside the token alphabet used by generic
 /// lookahead. The parser still validates every argument. In particular,
 /// malformed `f<A,>(x)` must select the generic diagnostic, as before.
@@ -17,7 +20,8 @@ pub(super) enum GenericClose {
 /// backwards needs one integer even for a million sibling comparisons.
 /// The forward depth check resolves the qualifier following each close
 /// with a stack bounded by MAX_SOURCE_NESTING. A touching `<<` is a shift:
-/// type arguments never start with `<`.
+/// type arguments never start with `<`. A list that names a value is no type
+/// list: `f(a < b, b > (0))` passes two comparisons.
 pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
     let mut closes = vec![GenericClose::Unmatched; tokens.len()];
     let mut available = 0usize;
@@ -28,6 +32,7 @@ pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
                 .is_some_and(|next| next.kind == TokenKind::Lt)
             && bit_operators::touches(tokens, index)
     };
+    let values = value_names(tokens);
     for (index, close) in closes.iter_mut().enumerate().rev() {
         match tokens[index].kind {
             TokenKind::Lt if shift(index) || index.checked_sub(1).is_some_and(shift) => {
@@ -48,11 +53,60 @@ pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
             {
                 available = 0;
             }
+            TokenKind::Ident(ref word) if values.contains(word.as_str()) => available = 0,
             TokenKind::Ident(_) | TokenKind::Dot | TokenKind::Comma => {}
             _ => available = 0,
         }
     }
     closes
+}
+
+/// Lowercase names that the file gives to values and never to a type:
+/// parameters, fields, `let` and `for` names, and `result`. The use of a
+/// constant is a call or a literal by now, which ends a list by itself.
+fn value_names(tokens: &[Token]) -> HashSet<&str> {
+    let word = |index: usize| match tokens.get(index).map(|token| &token.kind) {
+        Some(TokenKind::Ident(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let mut values = HashSet::from(["result"]);
+    let mut types = HashSet::from([
+        "i64", "i32", "u8", "usize", "char", "f32", "f64", "bool", "string", "str",
+    ]);
+    for index in 0..tokens.len() {
+        let Some(name) = word(index) else { continue };
+        match index.checked_sub(1).and_then(word) {
+            Some("record" | "variant" | "class" | "resource" | "type" | "as") => {
+                types.insert(name);
+            }
+            before => {
+                let bound = matches!(before, Some("let" | "mut" | "for"))
+                    || tokens
+                        .get(index + 1)
+                        .is_some_and(|next| next.kind == TokenKind::Colon);
+                if bound && name.starts_with(|first: char| first.is_ascii_lowercase()) {
+                    values.insert(name);
+                }
+            }
+        }
+        // The type parameters of a declaration are types in it.
+        if index
+            .checked_sub(1)
+            .and_then(word)
+            .is_some_and(|before| matches!(before, "fn" | "record" | "variant" | "class" | "type"))
+            && tokens
+                .get(index + 1)
+                .is_some_and(|next| next.kind == TokenKind::Lt)
+        {
+            let mut at = index + 2;
+            while let Some(parameter) = word(at) {
+                types.insert(parameter);
+                at += 2;
+            }
+        }
+    }
+    values.retain(|name| !types.contains(name));
+    values
 }
 
 impl Parser {

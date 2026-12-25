@@ -36,8 +36,11 @@ impl Emitter<'_> {
                             &self.program.declarations,
                             &expression.ty,
                         )))
-                    || (expression.ty == ResolvedType::String
-                        && expression.ownership == hir::OwnershipMode::Own)))
+                    || (expression.ownership == hir::OwnershipMode::Own
+                        && hir::collection_outcome::arm_owner_leaf(
+                            &self.program.declarations,
+                            &expression.ty,
+                        ))))
     }
 
     pub(super) fn emit_expr_inner(&mut self, expr: &ResolvedExpr) -> Result<Value, Diagnostic> {
@@ -88,6 +91,7 @@ impl Emitter<'_> {
                         &scrutinee.ty,
                         &expr.ty,
                     )
+                    && !crate::iterator_ops::is_iter(&expr.ty)
                 {
                     return Err(error("copy match result must be i64 or bool"));
                 }

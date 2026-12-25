@@ -8,8 +8,9 @@
   `string` arm does.
 - A record or variant with an owned field, and any arm of `match own` or
   `match borrow` outside the earlier rules, keep `SPX-T258`.
-- The Web build refuses such a match with `SPX-W132` and names the `if` form
-  that builds.
+- The Web build admits the same arms: over an `Option` or a Copy variant, and
+  over a scalar with literals, or-patterns and guards. An `Iter`, which takes
+  two words, moves through the storage of the match.
 
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 

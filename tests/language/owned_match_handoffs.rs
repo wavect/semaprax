@@ -540,13 +540,124 @@ fn a_by_value_arm_yields_one_owner_handle_on_interpreter_and_native() {
     }
 }
 
-/// The Web build names what it lacks until its arm handoff exists.
+/// The Web package of `source` gives `expected` in each of many calls of one
+/// instance: 1,000 calls pass the 4,096 live boxes a leaked arm would leave.
+fn web_repeats(source: &str, expected: i64) {
+    let program = semaprax::check(source, "owner-arms.spx").unwrap();
+    let root = crate::temp_dir::TempDir::new("owner-arms-web");
+    let package = root.path().join("web");
+    semaprax::wasm::build_web(&program, &package).unwrap();
+    std::fs::write(
+        package.join("probe.mjs"),
+        format!(
+            r#"import {{readFile}} from 'node:fs/promises';
+import {{instantiateBytes}} from './semaprax.js';
+const {{instance}}=await instantiateBytes(await readFile('./app.wasm'));
+for(let i=0;i<1000;i++) {{ const actual=instance.exports.semaprax_main(); if(actual!=={expected}n) throw Error(`call ${{i}}: ${{actual}}`); }}
+"#
+        ),
+    )
+    .unwrap();
+    let output = std::process::Command::new("node")
+        .arg("probe.mjs")
+        .current_dir(&package)
+        .output()
+        .expect("Node is required for the Web package");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+}
+
 #[test]
-fn a_by_value_arm_that_yields_an_owner_handle_is_refused_for_the_web_by_name() {
-    let program = semaprax::check(OWNER_ARMS, "owner-arms.spx").unwrap();
-    let error = semaprax::wasm::emit_module(&program).unwrap_err();
-    assert_eq!(error.code, "SPX-W132", "{}", error.message);
-    assert!(error.help.unwrap().contains("select with `if`"));
+fn a_by_value_arm_yields_one_owner_handle_on_the_web() {
+    web_repeats(OWNER_ARMS, 61_016_108);
+}
+
+/// The same handles over a scalar scrutinee, which has a lowering of its own:
+/// literals, an or-pattern, a guard, an arm that returns and a nested `if`.
+const SCALAR_OWNER_ARMS: &str = r#"module test.scalar_owner_arms;
+
+@id("s.picked")
+fn picked(n: i64) -> Box<i64>
+{
+    match n {
+        0 => box_new<i64>(3),
+        k if k > 4 => box_new<i64>(k * 2),
+        _ => if n > 2 { box_new<i64>(n) } else { box_new<i64>(string_len(string_from_i64(n))) },
+    }
+}
+
+@id("s.held")
+fn held(n: i64) -> Box<Bytes>
+{
+    let made = match n {
+        0 | 1 => box_new<Bytes>(bytes_zeroed(4usize)),
+        _ => box_new<Bytes>(bytes_zeroed(2usize)),
+    };
+    made
+}
+
+@id("s.walk")
+fn walk(n: i64) -> Iter<i64>
+{
+    match n {
+        0 => vec_into_iter<i64>(vec_of<i64>(8, 1)),
+        k if k > 4 => vec_into_iter<i64>(vec_of<i64>(k)),
+        _ => vec_into_iter<i64>(vec_of<i64>(9)),
+    }
+}
+
+@id("s.kept")
+fn kept(n: i64) -> Vec<i64>
+{
+    match n {
+        0 => vec_of<i64>(1),
+        3 => { return vec_of<i64>(5, 6); },
+        _ => vec_of<i64>(n, 2),
+    }
+}
+
+@id("s.size")
+fn size(v: own Bytes) -> i64
+{
+    let view = bytes_as_slice(v);
+    i64_from_usize(byte_len(view))
+}
+
+@id("s.first")
+fn first(v: own Iter<i64>) -> i64
+{
+    match own iter_next<i64>(v) { IterStep::Done {} => 0, IterStep::Yield { item, rest } => item, }
+}
+
+@id("s.failure")
+fn failure() -> i64
+{
+    let a = picked(0);
+    let b = held(1);
+    let c = walk(2);
+    box_get<i64>(a) / (vec_get<i64>(kept(0), 0usize) - 1)
+}
+
+@id("s.one")
+fn one(n: i64) -> i64
+{
+    let v = kept(n);
+    let unused = picked(n);
+    box_into_inner<i64>(picked(n)) + size(box_into_inner<Bytes>(held(n))) * 10
+        + first(walk(n)) * 100 + vec_get<i64>(v, 0usize) * 1000
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    one(0) + one(1) * 3 + one(3) * 5 + one(6) * 7
+}
+"#;
+
+#[test]
+fn a_scalar_match_yields_one_owner_handle_on_every_engine() {
+    agrees(SCALAR_OWNER_ARMS, "s", 83_705);
+    web_repeats(SCALAR_OWNER_ARMS, 83_705);
 }
 
 /// An own-mode match and an arm that yields a record with an owned field keep

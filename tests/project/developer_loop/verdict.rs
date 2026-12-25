@@ -557,3 +557,81 @@ fn a_single_file_gets_a_verdict_without_a_manifest() {
     assert_eq!(row("one.half", "requires")["status"], "run_time");
     assert_ne!(row("one.left", "ensures")["status"], "proved_statically");
 }
+
+const PATHS: &str = r#"module path.file;
+
+@id("path.span")
+record Span {
+    @id("path.span.low")
+    low: i64,
+    @id("path.span.high")
+    high: i64,
+}
+
+@id("path.clamp")
+fn clamp(value: i64, low: i64, high: i64) -> i64
+    requires low <= high
+    ensures result >= low && result <= high
+{
+    if value < low { low } else { if value > high { high } else { value } }
+}
+
+@id("path.add")
+fn add(left: i64, right: i64) -> i64
+    ensures result == left + right
+{
+    left + right
+}
+
+@id("path.width")
+fn width(span: Span) -> i64
+    requires span.low >= 0 && span.high >= span.low && span.high <= 100
+    ensures result >= 0 && result <= 100
+{
+    span.high - span.low
+}
+
+@id("path.unit")
+fn unit(at: i64) -> Span
+    requires at >= 0 && at < 100
+    ensures result.high == at + 1
+{
+    Span { low: at, high: at + 1 }
+}
+
+@id("path.open")
+fn open(value: i64) -> i64
+    ensures result > value
+{
+    value
+}
+
+@id("path.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_prove_relations_and_record_fields() {
+    let fixture = Fixture::new("verdict-paths");
+    fs::write(fixture.root.join("path.spx"), PATHS).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "path.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in ["path.clamp", "path.add", "path.width", "path.unit"] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    assert_ne!(status("path.open"), "proved_statically", "{value}");
+}

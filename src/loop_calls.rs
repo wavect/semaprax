@@ -76,7 +76,7 @@ fn ast_scalar_function(ty: &Type) -> bool {
 }
 
 /// The resolved twin of [`ast_scalar_function`].
-fn resolved_scalar_function(ty: &ResolvedType) -> bool {
+pub(crate) fn resolved_scalar_function(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Function { parameters, result }
         if parameters.iter().all(crate::hir::is_scalar_resolved_type)
             && crate::hir::is_scalar_resolved_type(result))

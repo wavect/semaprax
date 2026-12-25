@@ -61,7 +61,57 @@
 - The help for an index of a `Vec<Bytes>` named `vec_clone_at<Bytes>` and
   `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
 - `SPX-T320` says that the record and its fields need an `@id`.
+
+## Lists beside other values in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a file that has a `List<i64>` beside
+  texts, records, vectors, closures or output, and gives the results of
+  `semaprax run`. It was refused with `SPX-W130`, or with `SPX-W116` as if the
+  output were at fault. A file with nothing beside its lists keeps its module.
+- A Web package with a `Map` or `Set` beside a `List` reported the limit of a list
+  for fewer than 8,192 items. Its list cells had the memory of the other values.
+  A raw module or an `--export` package with both is now refused with `SPX-W130`.
+
+## The time of a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits
+  `clock.read`. `instantiate` and `instantiateBytes` take the option `clockMs`, the
+  time that `clock_read` returns. A program that reads the clock does not load
+  without it, as no engine starts it without a time. The page of the package
+  supplies the time of its load. Every permit of a single-file command-line program
+  now has a web form.
+
+## Environment of a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits
+  `process.environment.read`. `instantiate` and `instantiateBytes` take the option
+  `env`, an object of strings by name; an absent one is empty, and the runtime
+  never reads the environment of the process. Order, limits and the failure of an
+  index past the last variable are those of the other engines. `semaprax run`
+  still refuses such a file.
+
+## Files in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits `fs.read`.
+  `instantiate` and `instantiateBytes` take the option `files`, an object with the
+  contents of each file, a `Uint8Array` or a string, by its path; the program
+  reads no other file. `file_read_text` and `file_status` have the limits and
+  codes of `semaprax run`. Such a file was refused with `SPX-W116` if it printed,
+  read arguments or called `file_status`. The option `fileReadText` stays.
+
 ## Types of record fields, and more loop sources (#3036, 2026-12-25)
+## A loop body may pass a callback (2026-12-25)
+
+- `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
+  `for` body were `SPX-T252` "call `apply` is not admitted in loop bodies",
+  and the call had to move into a helper function. A by-value parameter of
+  a function type over Copy scalars, such as `fn(i64) -> i64`, is now an
+  admitted loop-call parameter: a named function or a closure owns nothing,
+  so the iteration has nothing to release. HIR validation's
+  loop place rule also takes a name that holds such a function
+  (`let step = inc;` before the loop, `twice(step, total)` inside).
+
+## A loop body may hold an `Option<string>` or `Result<T, string>` (2026-12-25)
 
 - The parser knows the scalar fields of the records of a file: `sale.count as f64`,
   `counts[sale.day]` with an `i64` field, and `println(row.price)` in a loop. The
@@ -104,6 +154,25 @@
   16,777,216 bytes. A value the program makes keeps 131,072 bytes on every
   engine, and a copy of a longer view of standard input is refused with
   `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
+
+## Environment of a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits
+  `process.environment.read`. `instantiate` and `instantiateBytes` take the option
+  `env`, an object of strings by name; an absent one is empty, and the runtime
+  never reads the environment of the process. Order, limits and the failure of an
+  index past the last variable are those of the other engines. `semaprax run`
+  still refuses such a file.
+
+## Files in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a single file that also permits `fs.read`.
+  `instantiate` and `instantiateBytes` take the option `files`, an object with the
+  contents of each file, a `Uint8Array` or a string, by its path; the program
+  reads no other file. `file_read_text` and `file_status` have the limits and
+  codes of `semaprax run`. Such a file was refused with `SPX-W116` if it printed,
+  read arguments or called `file_status`. The option `fileReadText` stays.
+
 
 ## Arguments and standard input in a Web package (#3036, 2026-12-25)
 
@@ -182,6 +251,11 @@
   method calls, and a record as the caller of the functions in its invariant
   clauses. The `check --editor-project` report is unchanged.
 
+## The contract verdict proves path by path (2026-12-25)
+
+- `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
+  and clauses over record fields are proved as `body_paths` (#3013).
+
 ## The contract verdict takes a single file and dependencies (2026-12-25)
 
 - `check <file> --contract-verdict` judges a single file without a manifest.
@@ -204,15 +278,6 @@
   block the emitter released every `string` name the block introduced, also
   one that only names a borrowed text, and wrote `(*field)_live`, which is
   not C. Such names are now left out of the release.
-
-## A loop body may pass a callback (2026-12-25)
-
-- `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
-  `for` body were `SPX-T252` "call `apply` is not admitted in loop bodies",
-  and the call had to move into a helper function. A by-value parameter of
-  a function type over Copy scalars, such as `fn(i64) -> i64`, is now an
-  admitted loop-call parameter: a named function or a closure owns nothing,
-  so the iteration has nothing to release.
 
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 

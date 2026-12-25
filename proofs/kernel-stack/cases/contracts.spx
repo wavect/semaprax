@@ -1,6 +1,5 @@
 module fees;
 
-@id("f.pos")
 fn pos(n: i64) -> bool
 {
     n > 0

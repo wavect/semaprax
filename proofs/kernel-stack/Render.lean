@@ -129,10 +129,15 @@ private def clauseText (decls : Declarations) (env : List Spelling) (fuel : Nat)
   guard (ty == .bool)
   return "    ".toList ++ (keyword.toList ++ ' ' :: (text ++ ['\n']))
 
-private def declarationText (decls : Declarations) (fuel : Nat)
+-- A function without `@id` gets this identity. The source has no line for it.
+private def automatic (moduleName name : String) : Text :=
+  "auto:".toList ++ (moduleName.toList ++ '.' :: name.toList)
+
+private def declarationText (moduleName : String) (decls : Declarations) (fuel : Nat)
     (item : Names × Fun) : Option Text := do
   let (info, fn) := item
-  guard (dotted info.id && identifier info.name)
+  let derived := info.id.toList == automatic moduleName info.name
+  guard ((derived || dotted info.id) && identifier info.name)
   if info.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
   let vars := info.params ++ info.locals
   guard (vars.all identifier && distinctNames vars)
@@ -142,9 +147,10 @@ private def declarationText (decls : Declarations) (fuel : Nat)
   let pre ← fn.requires.mapM (clauseText decls env fuel "requires")
   let post ← fn.ensures.mapM (clauseText decls (("result".toList, fn.ret) :: env) fuel "ensures")
   let body ← bodyText decls fn.ret fuel env info.locals fn.body
-  return "@id(\"".toList ++ (info.id.toList ++ ("\")\nfn ".toList ++ (info.name.toList ++
+  let identity := if derived then [] else "@id(\"".toList ++ (info.id.toList ++ "\")\n".toList)
+  return identity ++ ("fn ".toList ++ (info.name.toList ++
     '(' :: (", ".toList.intercalate params ++ (") -> ".toList ++ ((tyText fn.ret).toList ++
-    '\n' :: (pre.flatten ++ (post.flatten ++ ("{\n".toList ++ (body ++ "}\n".toList))))))))))
+    '\n' :: (pre.flatten ++ (post.flatten ++ ("{\n".toList ++ (body ++ "}\n".toList)))))))))
 
 /-- Fuel bounds syntax depth, including the leading let chain. Recursive
     calls resolve by index without unfolding their targets. -/
@@ -155,7 +161,7 @@ def render (fuel : Nat) (moduleName : String) (names : List Names) (P : Prog) :
   let displays := names.map Names.name
   guard (displays.contains "main" && distinctNames ids && distinctNames displays)
   let decls := names.zip P
-  let functions ← decls.mapM (declarationText decls fuel)
+  let functions ← decls.mapM (declarationText moduleName decls fuel)
   let text := "module ".toList ++ (moduleName.toList ++ (";\n\n".toList ++
     ['\n'].intercalate functions))
   return text.map Char.toNat
@@ -181,6 +187,12 @@ example : render 4 "app" [mainNames, ⟨"app.half", "half", ["n"], []⟩]
       "    ensures result <= n\n{\n    n / 2\n}\n").toList.map Char.toNat) := by decide
 example : render 3 "app" [mainNames] [⟨[], .int, .intLit 1, [.intLit 1], []⟩] = none := by decide
 example : render 3 "app" [mainNames] [⟨[], .int, .intLit 1, [.var 0], []⟩] = none := by decide
+example : render 2 "app" [⟨"auto:app.main", "main", [], []⟩] [⟨[], .int, .intLit 1, [], []⟩] =
+    some ("module app;\n\nfn main() -> i64\n{\n    1\n}\n".toList.map Char.toNat) := by decide
+example : render 2 "app" [⟨"auto:lib.main", "main", [], []⟩] [⟨[], .int, .intLit 1, [], []⟩] =
+    none := by decide
+example : render 2 "app" [⟨"auto:app.start", "main", [], []⟩] [⟨[], .int, .intLit 1, [], []⟩] =
+    none := by decide
 example : render 2 "app.if" [mainNames] [⟨[], .int, .intLit 1, [], []⟩] = none := by decide
 
 end KernelStack

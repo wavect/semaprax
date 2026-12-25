@@ -113,9 +113,9 @@ the positive cases and changed inputs by ordinary kernel reduction.
 The proof inventory disallows extra axioms beyond `propext`,
 `Classical.choice` and `Quot.sound`.
 
-The replay profile requires an ASCII scalar module with explicit stable
-IDs, a zero-argument function named `main` returning `i64` and no effects or
-ownership. The entry can have any stable ID. The renderer supports initial let chains in each function
+The replay profile requires an ASCII scalar module with a zero-argument function named `main` returning `i64` and no effects or
+ownership. The entry can have any stable ID. A function without `@id` has the
+identity `auto:<module>.<name>`, and the renderer prints no line for it. The renderer supports initial let chains in each function
 with distinct local and parameter names, and a restricted identifier
 and integer spelling grammar. Arbitrarily nested lets are covered by
 the symbolic theorem. Input source is bounded to 64 KiB, the Wasm file
@@ -306,10 +306,128 @@ from the instructions.
 3. `string_from_i64` and concatenation: two imports, assumption 4.
 4. Format strings: `spx_format_step_v1` and its helper functions.
 
-A smaller step would be possible in the compiler. If a module that prints only
-literals kept the scalar layout and called one import with an address and a
-length, step 1 would shrink to a data segment, and the import would be the only
-new assumption.
+## Design: literal output in the scalar layout
+
+This is a proposal for the compiler and the proof. Neither has it. A module whose
+only text is printed literals keeps the scalar layout and calls one import with
+an address and a length. The first step of the plan above, the second function
+layout, is then not needed for such a program.
+
+### Which programs qualify
+
+The compiler decides for the whole module. All of these must hold, otherwise it
+emits the module that it emits today.
+
+1. Without its print statements the program takes the scalar lowering today.
+2. Each print is a statement: `print`, `println` or their standard error forms.
+   Its value is not used. Its argument is one string literal. `println` adds the
+   newline to the literal at compile time.
+3. The only effects are writes to standard output and standard error.
+4. All distinct literals together have at most 65,536 bytes.
+5. The build is the default Web package with the entry as its only export.
+
+### Module shape
+
+Only these parts differ from the scalar module. `D` is the literals in order of
+first use, each stored once.
+
+| Section | Content |
+| --- | --- |
+| Type | One more signature, `(i32, i32, i32) -> ()`, directly after the signature of `spx_contract_fail` |
+| Import | An eighth import, `env.spx_print_literal_v1`, index 7. The first seven stay |
+| Function | Unchanged, but the first defined function has index 8 |
+| Memory | One memory, minimum and maximum 1 page |
+| Global | Unchanged: the depth |
+| Export | `semaprax_main`, then the memory as `__spx_literal_memory` |
+| Code | A print statement is `i32.const address`, `i32.const length`, `i32.const stream`, `call 7`. No other new instruction, no new local, no load or store |
+| Data | One active segment at address 0 with the bytes `D` |
+
+`stream` is 0 for standard output and 1 for standard error. A program without a
+print keeps its present bytes. Contract codes, depth guard, entry wrapper and
+inline arithmetic do not change.
+
+### What is assumed about the import
+
+`W0` and `W1` are the bytes written so far to each stream in this call, and `M`
+is the memory. For `address + length <= 65536` and `stream` 0 or 1:
+
+- If the lengths of `W0` and `W1` and `length` add up to at most 65,536, the
+  import appends `M[address .. address + length)` to `W` of `stream` and returns.
+- Otherwise it throws `semaprax.command-output.v1`, code 1.
+- It changes nothing else, in particular not `M`.
+
+The seven present imports have an assumption of the same kind. Two assumptions
+about the host as a whole remain from the list above: nobody writes to the
+exported memory during a call, and the wrapper in the JavaScript publishes `W`
+after a return and drops it after a throw. The assumptions about tokens, drops
+and free memory are not needed.
+
+The memory can be avoided. `spx_print_word_v1(word: i64, count: i32)` would get up
+to eight literal bytes in the word and the stream in bit 4 of the count. The
+module then has no memory, data segment or second export, the assumption does not
+mention `M`, and nobody can change the literal. A literal of `n` bytes needs
+`n / 8` calls, rounded up, and at most 15 bytes of code for each. This form is
+less to prove. The address form is smaller for long texts.
+
+### What the proof adds
+
+1. **Source.** `Expr` stays that of Kernel-0. A literal is a new kind of entry in
+   the function table, without parameters and with a stream and bytes. A print
+   statement is `letIn` of a call to it. The translation into Kernel-0 gives that
+   entry the body `0`, so the small-step theorem stays. `Eval` gets the list
+   of written bytes as one more result, and `Fault` gets `output`.
+2. **Observation.** It gets the bytes of both streams, empty after a fault. The
+   trace check compares them with `output()` in Node.
+3. **Lowering and simulation.** One new case: three constants and a call. It
+   needs that `M` is `D`, which holds because the profile has no store.
+4. **Decoder and writer.** Import count 7 or 8, the memory and data sections, the
+   second export. The word form needs only the import count.
+
+### What the certifier has to check
+
+1. The graph has only `i64` and `bool` values, except in the exact expression that
+   the compiler makes from a print statement: the literal, its two views and the
+   write. The hidden names `_if1`, `_if2` and so on occur nowhere else.
+2. `render` gives the canonical source, now with the `permit` and `uses` lines, the
+   print statements and the escapes in literals. The canonical form has `println`
+   exactly for a literal that ends in a newline. A first version can refuse
+   literals that are not ASCII.
+3. The writer gives exactly the bytes of the module. This covers each address and
+   length, the data and the import list.
+4. The JavaScript is the pinned template with the new import.
+
+### Numbers
+
+Few programs print only literals. Most small programs print a line with numbers,
+such as `println("n = " + string_from_i64(n))`. The same layout can print it in
+pieces, with a second import `spx_print_i64_v1(value: i64, stream: i32)`. It is
+assumed to append the decimal digits of the signed value, with the same budget.
+The pieces are not observable: the output of a failed call is dropped, and the
+budget counts the same total. All arguments are evaluated before the first piece.
+A program qualifies if each argument is built from literals, `string_from_i64`,
+`+`, and `string_format` with plain `{}` on `i64`.
+
+### What it brings
+
+Counted by script over `graph` output of 163 valid single-file probe programs from
+seven probe rounds. "Inside" means that every construct has a model.
+
+| Proof covers | Inside, of 163 | Share |
+| --- | ---: | ---: |
+| Today | 2 | 1.2% |
+| Literals, this design | 4 | 2.5% |
+| Literals and numbers, this design | 9 | 5.5% |
+| Second layout, with the same source forms | 9 | 5.5% |
+| Second layout and text values | 12 | 7.4% |
+| Second layout, text values and records | 24 | 14.7% |
+
+Two of the 9 programs use recursion that is not a tail call. The theorem about
+finite evaluations covers them, but the receipt check refuses a call cycle, so it
+would certify 7.
+
+The second layout brings nothing more until values other than `i64` and `bool`
+are modeled. It is needed for all of those, so this design postpones it and does
+not replace it.
 
 ## Limits
 

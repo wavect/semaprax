@@ -11,9 +11,11 @@ const MEASURED_STEPS: usize = 20_000_000;
 
 /// The larger budget worth trying after `budget` steps were not enough.
 pub(crate) fn measurement(budget: usize) -> Option<usize> {
-    let larger = budget
-        .saturating_mul(4)
-        .clamp(MEASURED_STEPS, MAX_STEPS_LIMIT);
+    let larger = if budget < MEASURED_STEPS {
+        MEASURED_STEPS
+    } else {
+        budget.saturating_mul(4).min(MAX_STEPS_LIMIT)
+    };
     (larger > budget).then_some(larger)
 }
 

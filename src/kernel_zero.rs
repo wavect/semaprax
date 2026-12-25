@@ -105,10 +105,10 @@ pub(crate) fn reifies_into_kernel_zero(program: &ResolvedProgram, id: &Declarati
     function_reifies(program, id, &mut visiting)
 }
 
-/// Why the function `id` is outside the bounded Kernel-0 translation.
+/// Why the function `id` is outside the profile of the Wasm proofs.
 pub(crate) fn refusal(program: &ResolvedProgram, id: &DeclarationId) -> Option<&'static str> {
     use reify::Refusal as R;
-    Some(match reify::translation_refusal(program, id)? {
+    Some(match reify::proof_refusal(program, id)? {
         R::Capacity => "is larger than the profile admits",
         R::Effects => "declares effects",
         R::Contracts => "has a contract",

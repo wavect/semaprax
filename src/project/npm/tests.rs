@@ -87,6 +87,23 @@ fn useful_text_npm_inventory_and_metadata_are_exact_and_deterministic() {
 }
 
 #[test]
+fn a_streaming_command_names_its_profile_and_the_target_that_builds_it() {
+    let manifest = ProjectManifest::parse(include_str!(
+        "../../../examples/stream-utf8-owned-json-project/semaprax.toml"
+    ))
+    .unwrap();
+    let error = render_useful_text_npm_package(&manifest, b"\0asm", &[export()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W120");
+    assert!(error
+        .message
+        .contains("`language-command-io.owned-data.v1`"));
+    assert_eq!(
+        error.help.as_deref(),
+        Some("build it with `--target native`")
+    );
+}
+
+#[test]
 fn npm_renderer_rejects_v1_unsorted_and_non_text_inputs() {
     let v1 = ProjectManifest::parse(
             "schema = \"semaprax.project.v1\"\nname = \"config-validator\"\nentry = \"config.app\"\nsources = [\"a/app.spx\", \"z/tests.spx\"]\nweb_exports = [\"config.valid\"]\ntests = [\"config.tests\"]\n",
@@ -142,6 +159,35 @@ fn semantic_recipe_renders_contracts_that_replay_byte_for_byte() {
     let reparsed = crate::parse(&recipe, std::path::Path::new("recipe.spx")).unwrap();
     let replayed = crate::hir::resolve(&reparsed).unwrap();
     assert_eq!(render_semantic_recipe(&replayed).unwrap(), recipe);
+}
+
+/// The owned-data recipe keeps the contracts of the entry closure, a borrowed
+/// record precondition included, and refuses effects as before.
+#[test]
+fn owned_data_recipe_renders_contracts_that_replay_exactly() {
+    let resolve = |source: &str| {
+        let ast = crate::parse(source, std::path::Path::new("owned-contracts.spx")).unwrap();
+        crate::hir::resolve(&ast).unwrap()
+    };
+    let program = resolve(
+        "module data.app;\n@id(\"data.window\") record Window { @id(\"data.window.data\") data: Bytes, @id(\"data.window.at\") at: usize, }\n@id(\"data.rest\") fn rest(window: borrow Window) -> usize requires match borrow window { Window { data, at } => at <= byte_len(bytes_as_slice(data)), } ensures result <= 9usize { match borrow window { Window { data, at } => byte_len(bytes_as_slice(data)) - at, } }\n@id(\"main\") fn main() -> i64 { 0 }\n",
+    );
+    let recipe = render_owned_data_semantic_recipe(&program).unwrap();
+    assert!(
+        recipe.contains("    requires match borrow window { "),
+        "{recipe}"
+    );
+    assert!(
+        recipe.contains("    ensures (result <= 9usize)\n{ "),
+        "{recipe}"
+    );
+    let replayed = semantic_recipe_v8::replay_against(&program, &recipe).unwrap();
+    assert_eq!(
+        render_owned_data_semantic_recipe(&replayed).unwrap(),
+        recipe
+    );
+    let weakened = recipe.replacen("result <= 9usize", "result <= 8usize", 1);
+    assert!(semantic_recipe_v8::replay_against(&program, &weakened).is_err());
 }
 
 #[test]

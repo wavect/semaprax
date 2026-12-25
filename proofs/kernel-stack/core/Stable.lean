@@ -121,6 +121,20 @@ theorem stableBasic (m : Image) (room : Nat) (op : Op) (h : Basic op) :
     · exact stableDivide s false
     · exact stableBind (fun _ => rfl)
 
+-- The same import refuses a deep call, but with its own code.
+theorem stableDemand (m : Image) (room : Nat) {clause : Nat} (known : clause = 1 ∨ clause = 2) :
+    Stable m (demandCode clause) room := by
+  refine (stableBasic m room (.simple 69) trivial).append (b := [.branch none _ []]) ⟨2, ?_⟩
+  intro n hn s _
+  obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+  change StableEnd s.depth (CoreBytes.branch (CoreBytes.execute m (k+1)) none _ [] s)
+  unfold CoreBytes.branch
+  split
+  · split
+    · rfl
+    · rcases known with rfl | rfl <;> exact fun impossible => by contradiction
+  · trivial
+
 -- Straight code and flag or value blocks, without a call of a module function.
 def calm : List Op → Bool
   | [] => true

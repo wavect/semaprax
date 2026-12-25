@@ -69,7 +69,7 @@ fn names_a_type(text: &str, open: usize) -> bool {
 
 /// The outermost blocks of code of `line` outside parentheses, as the places
 /// of their braces.
-fn blocks(line: &str) -> Vec<(usize, usize)> {
+pub(super) fn blocks(line: &str) -> Vec<(usize, usize)> {
     let bytes = line.as_bytes();
     let mut found = Vec::new();
     let mut round = 0i64;
@@ -98,7 +98,7 @@ fn blocks(line: &str) -> Vec<(usize, usize)> {
 
 /// The statements of a block, or the arms of a `match`, and whether they are
 /// arms.
-fn pieces(content: &str) -> (Vec<&str>, bool) {
+pub(super) fn pieces(content: &str) -> (Vec<&str>, bool) {
     let bytes = content.as_bytes();
     let mut ends: Vec<(u8, usize)> = Vec::new();
     let mut arms = false;

@@ -15,7 +15,7 @@
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
 //! other scalar is copied. `string_from_f64` prints the nearest number of six
-//! decimals, a tie away from zero, by a function that the compiler provides as source
+//! decimals, a tie to the even digit, by a function that the compiler provides as source
 //! (`decimals`), so every backend prints the same bytes. A call is rewritten
 //! only where the source spells the type of its argument and the file
 //! introduces no such name.
@@ -37,6 +37,7 @@ pub(super) mod joined;
 mod laid_out;
 pub(super) mod left_out;
 pub(super) mod lists;
+mod method_forms;
 mod number;
 mod printed_fields;
 mod printed_lines;
@@ -161,6 +162,10 @@ impl Parser {
         match name {
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
+            // The view of a `str` is that `str`.
+            "string_as_str" if self.certain_text(argument) == Some(Text::View) => {
+                Some(argument.clone())
+            }
             _ => None,
         }
     }

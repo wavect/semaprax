@@ -56,8 +56,8 @@ To change one cell, copy its row, change the copy and replace the row, as
 `main` does. There is no in-place cell write.
 
 To build rows in a loop, return each row from a helper and push it:
-`grid = vec_push<Vec<i64>>(grid, make_row(i));`. Constructing a vector directly
-in a loop body stays refused with `SPX-T283`.
+`grid = vec_push<Vec<i64>>(grid, make_row(i));`. A loop body may also construct
+a vector of an admitted element type directly.
 
 A record field and a two-case outcome may hold a nested vector under the same
 rules as `Vec<string>`.

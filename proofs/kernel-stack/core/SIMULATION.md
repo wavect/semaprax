@@ -10,7 +10,7 @@
 The conclusion provides **one observation** and a sufficient nesting
 budget. For every larger budget and every incoming 32-bit depth, the
 independent [interpreter](Machine.lean) returns that observation. It is
-the source integer at depth zero, the matching arithmetic exception,
+the source integer at depth zero, the matching arithmetic or contract exception,
 or a depth exception at 257 ending with the guard callback and tag 18.
 No runtime trace, expected output or concrete fuel is an input to
 this theorem.
@@ -23,7 +23,9 @@ locations, result type and instruction list. The argument relation
 `Pack` requires parameters in declaration order. It concatenates the
 argument code in evaluation order. Both arms of every branch need
 evidence. The proof of a call checks the callee lookup and argument
-types without unfolding its body.
+types without unfolding its body. `Demands` relates the clauses of a contract to
+their instructions. The locals of a function follow the order preconditions,
+body, postconditions.
 
 [Table](Table.lean) lifts a pointwise alignment of function lists to
 indexed lookups. The [witness generator](witness.py) builds Lean
@@ -62,7 +64,7 @@ solely by supplying the expected runtime output.
 ## Excluding depth exceptions without a trace
 
 The [source check](Budget.lean) reads every function's `callTargets`
-from Kernel-0. For every edge from `i` to `j` it requires
+from its translation into Kernel-0, which includes the clauses. For every edge from `i` to `j` it requires
 `rank[j] < rank[i]`. Missing targets, wrong table lengths and entry
 ranks of 256 or more fail. The [generator](ranks.py) proposes the
 longest downward path length for each function, starting at zero
@@ -104,7 +106,7 @@ entirely in Lean, starting from the same indexed source table.
 4. [Finite evaluation](Finite.lean) uses induction on the call rank
    and then on typing. The function theorem accepts arbitrary typed,
    representable arguments. Either evaluation returns a value of the
-   declared type or it stops with the first arithmetic fault.
+   declared type or it stops with the first fault. A false clause is a fault.
 5. [Totality](Total.lean) combines the construction, finite evaluation
    and depth bound. The only premises of `Bridge.Build.total` are
    source admission and a checked rank vector. It produces an image,

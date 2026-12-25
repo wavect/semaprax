@@ -257,15 +257,16 @@ impl Parser {
         result
     }
 
-    /// `name[index]` where `name` is a vector of a declared element type.
+    /// `name[index]` or `name.field[index]`, a vector of a declared element type.
     pub(super) fn index_read(&mut self, base: &Expr) -> Result<Option<Expr>, Diagnostic> {
-        let ExprKind::Var(name) = &base.kind else {
+        let element = match &base.kind {
+            ExprKind::Var(name) => self.strings.element(name, self.cursor).cloned(),
+            _ => self.path_element(base),
+        };
+        let Some(element) = element else {
             return Ok(None);
         };
-        let Some(element) = self.strings.element(name, self.cursor).cloned() else {
-            return Ok(None);
-        };
-        if element == Type::Bytes {
+        if let (Type::Bytes, ExprKind::Var(name)) = (&element, &base.kind) {
             return Err(self
                 .error_here("SPX-P106", "an index does not read owned elements")
                 .with_help(format!(
@@ -427,5 +428,7 @@ fn returns_the_vector(op: VecOp) -> bool {
             | VecOp::Replace
             | VecOp::ReserveOwned
             | VecOp::SortOwned
+            | VecOp::SortBy
+            | VecOp::UpdateField
     )
 }

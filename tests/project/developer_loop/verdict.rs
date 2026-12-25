@@ -449,3 +449,189 @@ fn caller(value: i64) -> i64
         "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
     );
 }
+
+#[test]
+fn the_body_decides_the_other_integer_types_and_compound_comparisons() {
+    let functions = r#"
+@id("aff.digit")
+fn digit(byte: u8) -> i64
+    ensures result >= -1 && result <= 9
+{
+    if byte == 48u8 { 0 } else { if byte == 57u8 { 9 } else { -1 } }
+}
+
+@id("aff.width")
+fn width(scalar: i32) -> u8
+    ensures result <= 4u8
+    ensures result > 4u8
+{
+    let bytes: usize = if scalar < 128i32 { 1usize } else { 4usize };
+    u8_from_i64(i64_from_usize(bytes))
+}
+
+@id("aff.next")
+fn next(value: u8) -> u8
+    ensures result >= 1u8
+{
+    value + 1u8
+}
+"#;
+    let core = format!("{CORE}{functions}");
+    let fixture = project("verdict-integers", &core, TESTS);
+    lock(&fixture);
+    let (value, _) = verdict(&fixture);
+    let status = |function: &str, index: u64| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["index"] == index)
+            .unwrap()["status"]
+            .clone()
+    };
+    assert_eq!(status("aff.digit", 0), "proved_statically", "{value}");
+    assert_eq!(status("aff.width", 0), "proved_statically", "{value}");
+    assert_eq!(status("aff.width", 1), "counterexample", "{value}");
+    // `value + 1u8` can overflow, so the analysis knows nothing of the sum.
+    assert_ne!(status("aff.next", 0), "proved_statically", "{value}");
+}
+
+/// A record parameter is outside every Project profile, and a single file
+/// takes it.
+const ALONE: &str = r#"module one.file;
+
+@id("one.pair")
+record Pair {
+    @id("one.pair.left")
+    left: i64,
+}
+
+@id("one.left")
+fn left_of(pair: Pair) -> i64
+    ensures result == pair.left
+{
+    pair.left
+}
+
+@id("one.half")
+fn half(value: i64) -> i64
+    requires value >= 0
+    ensures result >= 0
+{
+    value / 2
+}
+
+@id("one.test-half")
+fn test_half() -> i64 {
+    half(4) - 2
+}
+
+@id("one.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn a_single_file_gets_a_verdict_without_a_manifest() {
+    let fixture = Fixture::new("verdict-single");
+    fs::write(fixture.root.join("one.spx"), ALONE).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "one.spx", "--contract-verdict", "--json"],
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    assert_eq!(value["lock"], "not_applicable", "{value}");
+    assert_eq!(value["tests"]["status"], "passed", "{value}");
+    let row = |function: &str, phase: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == phase)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row("one.half", "ensures")["status"], "proved_statically");
+    assert_eq!(row("one.half", "requires")["status"], "run_time");
+    assert_ne!(row("one.left", "ensures")["status"], "proved_statically");
+}
+
+const PATHS: &str = r#"module path.file;
+
+@id("path.span")
+record Span {
+    @id("path.span.low")
+    low: i64,
+    @id("path.span.high")
+    high: i64,
+}
+
+@id("path.clamp")
+fn clamp(value: i64, low: i64, high: i64) -> i64
+    requires low <= high
+    ensures result >= low && result <= high
+{
+    if value < low { low } else { if value > high { high } else { value } }
+}
+
+@id("path.add")
+fn add(left: i64, right: i64) -> i64
+    ensures result == left + right
+{
+    left + right
+}
+
+@id("path.width")
+fn width(span: Span) -> i64
+    requires span.low >= 0 && span.high >= span.low && span.high <= 100
+    ensures result >= 0 && result <= 100
+{
+    span.high - span.low
+}
+
+@id("path.unit")
+fn unit(at: i64) -> Span
+    requires at >= 0 && at < 100
+    ensures result.high == at + 1
+{
+    Span { low: at, high: at + 1 }
+}
+
+@id("path.open")
+fn open(value: i64) -> i64
+    ensures result > value
+{
+    value
+}
+
+@id("path.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_prove_relations_and_record_fields() {
+    let fixture = Fixture::new("verdict-paths");
+    fs::write(fixture.root.join("path.spx"), PATHS).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "path.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in ["path.clamp", "path.add", "path.width", "path.unit"] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    assert_ne!(status("path.open"), "proved_statically", "{value}");
+}

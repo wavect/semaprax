@@ -224,10 +224,14 @@ impl VecOp {
         )
     }
 
+    /// A loop body may create a vector: `let row: Vec<i64> = [i, i + 1];`.
+    /// The new owner belongs to the iteration and settles at its end and at
+    /// every exit, as a vector that a called function returns there does.
     pub(crate) const fn admitted_in_while(self) -> bool {
         matches!(
             self,
-            Self::Push
+            Self::WithCapacity
+                | Self::Push
                 | Self::Len
                 | Self::Capacity
                 | Self::Get

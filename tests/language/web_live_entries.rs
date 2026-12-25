@@ -118,7 +118,7 @@ const peakOf = async (marker, value) => {{
 }};
 const limits = [
   ["maxOwnedByteEntries", /options\.maxOwnedByteEntries, (\d+), /, "    entries.set(token, owned);\n", "entries.size"],
-  ["maxOwnedCollections", /options\.maxOwnedCollections, (\d+), /, "chunks: null, starts: null }});", "collections.size"],
+  ["maxOwnedCollections", /options\.maxOwnedCollections, (\d+), /, "firsts: null, prefix: null }});", "collections.size"],
 ];
 for (const [option, pattern, marker, value] of limits) {{
   const found = text.match(pattern);

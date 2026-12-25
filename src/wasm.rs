@@ -38,6 +38,7 @@ mod generic_function_component_v9;
 mod generic_record_component_v7;
 mod host_output;
 mod http_io;
+mod input_web;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
@@ -1174,7 +1175,9 @@ fn emit_for_runtime(
         };
     }
     aggregate::conversions::validate_public_profile(program, has_public_profile)?;
-    if crate::list_ops::resolved_program_uses_list(program) {
+    let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && (!web_package || has_public_profile || aggregate::list_ops::is_closed(program))
+    {
         return aggregate::list_ops::emit_closed_list(program, has_public_profile);
     }
     if !scalar_exports.is_empty() && !text_exports.is_empty() {
@@ -1220,6 +1223,7 @@ fn emit_for_runtime(
         || has_authored_aggregate
         || !concrete_variants.is_empty()
         || uses_aggregate_operations(program)
+        || uses_list
     {
         if has_public_profile {
             if !scalar_exports.is_empty()
@@ -1243,6 +1247,9 @@ fn emit_for_runtime(
         return aggregate::emit_with_static_text(program, static_utf8, web_package);
     }
     let owned_plans = owned::plan(program)?;
+    if !has_public_profile && owned_plans.is_empty() && reads_borrowed_text(program) {
+        return aggregate::emit_with_static_text(program, static_utf8, web_package);
+    }
     if has_public_profile && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W115",
@@ -2148,6 +2155,15 @@ fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
     })
 }
 
+/// Without public text exports the scalar lowering has no `str` operations.
+fn reads_borrowed_text(program: &ResolvedProgram) -> bool {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    !aggregate_uses_strings(program)
+        && (program.functions.iter().chain(instances))
+            .flat_map(|function| &function.params)
+            .any(|param| param.ty == ResolvedType::Str)
+}
+
 /// Operations that only the aggregate lowering has.
 fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
     program_uses_byte_data(program)
@@ -2184,10 +2200,16 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     })?;
     let writes_output = aggregate::text_output::writes(&resolved);
     let owned_plans = owned::plan(&resolved)?;
-    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+    let hosted = aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty());
+    if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
-    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
+    let needs = aggregate::web_input::Needs::of(&resolved);
+    let reads_input = needs.has_imports();
+    if reads_input && !hosted {
+        return Err(needs.refusal());
+    }
+    let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
     if only_text && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W116",
@@ -2197,7 +2219,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         ));
     }
-    let wasm_bytes = if writes_output || only_text {
+    let wasm_bytes = if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
         emit_for_runtime(&resolved, &[], &[], true)?
@@ -2212,11 +2234,20 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
     }
+    if web_import_inventory::uses_box(&wasm_bytes) {
+        runtime = owned_vec_web::splice_box(&runtime);
+    }
     runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
     let mut page = browser_html().to_owned();
     if writes_output {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
+    }
+    if reads_input || needs.files {
+        runtime = input_web::splice(&runtime, needs, writes_output);
+    }
+    if needs.clock {
+        page = input_web::page(&page);
     }
     let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let runtime = runtime
@@ -2450,6 +2481,24 @@ impl ProjectWebBuild {
 
 impl PreparedProjectWeb {
     pub(crate) fn publish(self, output: &Path) -> Result<(), Diagnostic> {
+        self.publish_package(PROJECT_WEB_PACKAGE, output)
+    }
+
+    /// Publish the same package with a `package.json` that npm can install.
+    pub(crate) fn publish_npm(mut self, package: &str, output: &Path) -> Result<(), Diagnostic> {
+        let row = |package: &str| {
+            format!(
+                "{{\"path\":\"package.json\",\"sha256\":\"{:x}\"}}",
+                crate::digest_hex::LowerHex(Sha256::digest(package.as_bytes()))
+            )
+        };
+        self.manifest = self
+            .manifest
+            .replace(&row(PROJECT_WEB_PACKAGE), &row(package));
+        self.publish_package(package, output)
+    }
+
+    fn publish_package(self, package: &str, output: &Path) -> Result<(), Diagnostic> {
         let index = scalar_browser_html();
         let artifacts: [(&str, &[u8]); 7] = [
             ("app.wasm", &self.wasm_bytes),
@@ -2457,7 +2506,7 @@ impl PreparedProjectWeb {
             ("semaprax.bindings.js", self.bindings.as_bytes()),
             ("semaprax.bindings.d.ts", self.declarations.as_bytes()),
             ("semaprax.scalar-exports.json", self.manifest.as_bytes()),
-            ("package.json", PROJECT_WEB_PACKAGE.as_bytes()),
+            ("package.json", package.as_bytes()),
             ("index.html", index.as_bytes()),
         ];
         publish_scalar_package(output, &artifacts)

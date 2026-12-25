@@ -8,6 +8,20 @@ use semaprax::project;
 use super::super::declared_tests;
 use super::super::source_execution::project_program;
 
+/// Only the opt-in projection needs verdicts for failed laws. Their full
+/// v1 report contains a human reason, which must never be parsed as a verdict.
+#[derive(Default)]
+pub(crate) struct Decisions(std::collections::BTreeMap<String, &'static str>);
+
+impl Decisions {
+    pub(crate) fn record(&mut self, laws: &[semaprax::properties::LawSample]) {
+        self.0.extend(
+            laws.iter()
+                .map(|law| (law.stable_id().to_owned(), law.decision())),
+        );
+    }
+}
+
 pub(crate) fn execute_held(
     command: &str,
     manifest_path: &Path,
@@ -30,11 +44,17 @@ pub(crate) fn execute_held(
             return execute_affected(manifest_path, selection, options, &execution_options);
         }
         let selected = project::with_authenticated_project(manifest_path, |snapshot| {
+            let mut decisions = selection.decisions.then(Decisions::default);
             let (mut output, passed) = snapshot.select_test_cases_with_laws(
                 &selection.cases,
                 selection.revision.as_deref(),
                 &execution_options,
-                super::super::lint::prove_project_laws,
+                |revision, laws| {
+                    super::super::lint::prove_project_laws(revision, laws);
+                    if let Some(decisions) = &mut decisions {
+                        decisions.record(laws);
+                    }
+                },
             )?;
             if selection.brief || selection.lines || options.summary {
                 output = project_selection(
@@ -42,6 +62,7 @@ pub(crate) fn execute_held(
                     execution_options.max_bytes,
                     selection.lines,
                     options.summary,
+                    decisions.as_ref(),
                 )?;
             }
             Ok((output, passed))
@@ -265,10 +286,16 @@ fn execute_affected(
             affected.available,
             affected.available - affected.cases.len()
         );
+        let mut decisions = selection.decisions.then(Decisions::default);
         let (mut output, passed) = revision.run_affected_test_cases_with_laws(
             &affected.cases,
             execution_options,
-            super::super::lint::prove_project_laws,
+            |revision, laws| {
+                super::super::lint::prove_project_laws(revision, laws);
+                if let Some(decisions) = &mut decisions {
+                    decisions.record(laws);
+                }
+            },
         )?;
         if selection.lines || options.summary {
             output = project_selection(
@@ -276,6 +303,7 @@ fn execute_affected(
                 execution_options.max_bytes,
                 selection.lines,
                 options.summary,
+                decisions.as_ref(),
             )?;
         }
         Ok(Ok((output, passed)))
@@ -316,6 +344,7 @@ pub(crate) fn project_selection(
     max_bytes: usize,
     lines: bool,
     summary: bool,
+    decisions: Option<&Decisions>,
 ) -> Result<String, Vec<Diagnostic>> {
     use serde_json::{json, Value};
     let invalid = || {
@@ -367,6 +396,7 @@ pub(crate) fn project_selection(
             if index != 0 {
                 output.push('\n');
             }
+            let decision = decisions.and_then(|table| table.0.get(id)).copied();
             if row["mode"] == "list" {
                 output.push_str(id);
             } else if failures.peek().is_some_and(|item| item["index"] == index) {
@@ -389,9 +419,20 @@ pub(crate) fn project_selection(
                         .join(" "),
                     _ => kind.to_owned(),
                 };
-                output.push_str(&format!("FAIL {id} {reason}"));
+                let label = match decision {
+                    Some("refuted") => "REFUTED",
+                    Some("not_evaluated") => "NOT_EVALUATED",
+                    None => "FAIL",
+                    _ => return Err(invalid()),
+                };
+                output.push_str(&format!("{label} {id} {reason}"));
             } else {
-                output.push_str("PASS ");
+                output.push_str(match decision {
+                    Some("proved") => "PROVED ",
+                    Some("undecided") => "UNDECIDED ",
+                    None => "PASS ",
+                    _ => return Err(invalid()),
+                });
                 output.push_str(id);
             }
         }

@@ -413,6 +413,22 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     assert_eq!(brief["failures"][0]["index"], 1);
     assert_eq!(brief["failures"][0]["kind"], "law_failed");
 
+    let label = if proved { "PROVED" } else { "UNDECIDED" };
+    let failed = failure.replacen("FAIL ", "REFUTED ", 1);
+    let compact = run(&[&both[..], &["--decisions"]].concat(), 1).0;
+    assert_eq!(compact, format!("{label} aff.add.commutes\n{failed}"));
+    let full = run(&[&both[..], &["--json"]].concat(), 1).0;
+    assert!(compact.len() < full.len());
+    let affected = run(&["--affected-by", "aff.add", "--decisions"], 1).0;
+    assert_eq!(
+        affected,
+        format!("{compact}PASS aff.tests.test_add\nPASS aff.tests.test_sum\n")
+    );
+    let (_, refusal) = run(&["--list", "--decisions"], 2);
+    assert!(refusal.contains("--decisions"));
+    let (_, refusal) = run(&["--case", "aff.add.commutes", "--decisions", "--json"], 2);
+    assert!(refusal.contains("--decisions"));
+
     let (lines, note) = run(&["--affected-by", "aff.add"], 1);
     assert_eq!(
         lines,

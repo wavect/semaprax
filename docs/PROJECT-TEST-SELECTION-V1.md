@@ -120,6 +120,21 @@ This mode omits revisions, evidence digests, skipped declarations,
 fuel counts and clause details. Use JSON for an audit or to obtain a
 revision. Combining `--lines` with `--json` or `--brief` is a usage error.
 
+## Compact law decisions
+
+Run `semaprax test --case calculator.add.commutes --decisions` for one
+verdict per selected ID. The same flag works with `--affected-by`. Ordinary
+cases keep their `PASS` and `FAIL` lines. A law prints `PROVED`, `UNDECIDED`,
+`REFUTED` or `NOT_EVALUATED` followed by its stable ID. A failed law also
+prints its reason on that line. A proof covers returning inputs under the
+[law decision rules](FILE-LAWS-V1.md#decisions). A passing sample alone
+remains undecided. The flag changes neither exit status nor evaluation.
+
+This mode uses the complete selection's byte limit and stable ordering. It
+cannot be combined with discovery or another output mode. Where reachability
+requires the whole suite, the command still reports the fallback on stderr
+and prints the whole suite's ordinary decisions.
+
 ## Bounds and diagnostics
 
 `--max-steps` has a default of 10,000,000 and a range of

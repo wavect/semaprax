@@ -227,6 +227,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
         ("semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]\n", ""),
         (
+            "semaprax test [<dir>|semaprax.toml|--manifest-path path] --case|--affected-by <stable-id>... --decisions [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
+            "",
+        ),
+        (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] --affected-by <stable-id>... [--summary|--json] [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
             "",
         ),

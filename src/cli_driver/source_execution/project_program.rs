@@ -197,6 +197,9 @@ fn test_selected(
     let max_bytes = options
         .max_bytes
         .unwrap_or_else(|| project::ProjectExecutionOptions::default().max_bytes);
+    let mut decisions = selection
+        .decisions
+        .then(cli::project_runtime::Decisions::default);
     let selected = linked.select_test_cases_with_laws(
         &selection.cases,
         selection.revision.as_deref(),
@@ -205,6 +208,9 @@ fn test_selected(
         |program, laws| {
             let whole = semaprax::project::CheckedModule::from(program.whole());
             lint::prove_laws(vec![whole], laws);
+            if let Some(decisions) = &mut decisions {
+                decisions.record(laws);
+            }
         },
     );
     let (output, passed) = selected
@@ -217,6 +223,7 @@ fn test_selected(
                 max_bytes,
                 selection.lines,
                 options.summary,
+                decisions.as_ref(),
             )
             .map(|output| (output, passed))
         })

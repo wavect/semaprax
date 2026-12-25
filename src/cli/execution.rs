@@ -62,6 +62,7 @@ pub(crate) struct TestSelection {
     pub(crate) affected_by: Vec<String>,
     pub(crate) brief: bool,
     pub(crate) lines: bool,
+    pub(crate) decisions: bool,
     pub(crate) cases: Vec<String>,
     pub(crate) revision: Option<String>,
 }
@@ -206,6 +207,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut list = false;
     let mut brief = false;
     let mut lines = false;
+    let mut decisions = false;
     let mut cases = Vec::new();
     let mut affected_by: Vec<String> = Vec::new();
     let mut revision = None;
@@ -300,6 +302,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             "--brief" if command == "test" && !brief => {
                 brief = true;
+                index += 1;
+            }
+            "--decisions" if command == "test" && !decisions => {
+                decisions = true;
                 index += 1;
             }
             "--lines" if command == "test" && !lines => {
@@ -613,9 +619,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
         return Err(2);
     }
+    if decisions
+        && (json
+            || lines
+            || list
+            || brief
+            || summary
+            || (cases.is_empty() && affected_by.is_empty()))
+    {
+        eprintln!("test --decisions requires --case or --affected-by and no other report mode");
+        return Err(2);
+    }
     let test_selection = if !affected_by.is_empty() {
         if list || !cases.is_empty() || brief || lines || native_test.is_some() {
-            eprintln!("test --affected-by combines only with --summary or --json, --if-revision, --max-steps and --max-bytes, without a native target");
+            eprintln!("test --affected-by combines only with --summary, --decisions or --json, --if-revision, --max-steps and --max-bytes, without a native target");
             return Err(2);
         }
         Some(TestSelection {
@@ -624,9 +641,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             revision,
             brief,
             lines: !summary && !json,
+            decisions,
         })
     } else if list || !cases.is_empty() || revision.is_some() || brief || lines {
-        if (!summary && json == lines)
+        if (!summary && !decisions && json == lines)
             || (lines && brief)
             || list != cases.is_empty()
             || native_test.is_some()
@@ -639,7 +657,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             cases,
             revision,
             brief,
-            lines,
+            lines: lines || decisions,
+            decisions,
         })
     } else {
         None

@@ -87,6 +87,67 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
+/// The cases of a variant that a vector can store in the rows of words of
+/// this profile (#3055): a declared variant without type parameters whose
+/// every payload is a Copy scalar. A row is the number of the case and then
+/// one word for each payload of each case, in the order of the declaration,
+/// so its width is [`variant_width`] and at most [`MAX_FIELDS`]. A word of a
+/// case that the value is not holds zero. `Option`, `Result` and a variant
+/// with a node, a text or another aggregate have no such row.
+///
+/// No engine and no check asks this yet: [`admitted`] still answers for
+/// records only, and so does every pass that asks it.
+#[allow(dead_code)] // Issue #3055: joined by the admission, the engines and the checks.
+pub(crate) fn variant_cases<'a>(
+    index: &'a DeclarationIndex,
+    ty: &ResolvedType,
+) -> Option<&'a [super::ResolvedVariantCaseDeclaration]> {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return None;
+    };
+    let item = index.declaration(declaration)?;
+    if !arguments.is_empty()
+        || item.kind != DeclarationKind::Variant
+        || !authored(item)
+        || !index.type_parameters(declaration)?.is_empty()
+    {
+        return None;
+    }
+    let cases = index.variant_cases(declaration)?;
+    let mut payloads = cases.iter().flat_map(|case| &case.fields);
+    if cases.is_empty()
+        || variant_width(cases) > MAX_FIELDS
+        || payloads.any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+    {
+        return None;
+    }
+    Some(cases)
+}
+
+/// The words of one row of a variant: the case, then every payload.
+#[allow(dead_code)] // Issue #3055: see `variant_cases`.
+pub(crate) fn variant_width(cases: &[super::ResolvedVariantCaseDeclaration]) -> usize {
+    1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
+}
+
+/// The word of the payload `field` of the case at `case`, counted in the row.
+#[allow(dead_code)] // Issue #3055: see `variant_cases`.
+pub(crate) fn variant_word(
+    cases: &[super::ResolvedVariantCaseDeclaration],
+    case: usize,
+    field: usize,
+) -> usize {
+    1 + cases[..case]
+        .iter()
+        .map(|earlier| earlier.fields.len())
+        .sum::<usize>()
+        + field
+}
+
 /// A record without type arguments that has at least one field and whose
 /// every field is a Copy scalar. It reads the declared fields only, never a
 /// computed type fact, so the walks that compute those facts may ask it.

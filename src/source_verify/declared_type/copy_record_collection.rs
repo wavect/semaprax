@@ -136,6 +136,20 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
             && fields.iter().all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
 }
 
+/// The source twin of `hir::copy_record_collection::variant_cases`: a variant
+/// without type parameters whose every payload is a Copy scalar and whose row,
+/// the case and every payload, has at most `MAX_FIELDS` words (#3055).
+#[allow(dead_code)] // Issue #3055: asked once every stage admits the element.
+pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
+    declaration.type_parameters.is_empty()
+        && matches!(&declaration.kind, TypeDeclarationKind::Variant { cases }
+            if !cases.is_empty()
+            && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
+                <= crate::hir::copy_record_collection::MAX_FIELDS
+            && cases.iter().flat_map(|case| &case.fields)
+                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
+}
+
 pub(crate) fn source_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && program.types().iter().any(|declaration| declaration.name == *name && declaration_admitted(declaration)))

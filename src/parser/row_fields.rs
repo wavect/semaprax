@@ -39,7 +39,7 @@ impl Parser {
     }
 
     /// The `{` of `record name { … }` in this file.
-    fn record_opens(&self, name: &str) -> Option<usize> {
+    pub(super) fn record_opens(&self, name: &str) -> Option<usize> {
         (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && self.ident_at(index - 1) == Some(name)

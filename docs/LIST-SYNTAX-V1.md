@@ -49,12 +49,34 @@ A list literal takes its type from the first rule that applies:
    `i64`;
 3. every element is certainly a `string` or a `str`, as in `["a", "b"]` and
    `[w, "x"]`: the list is a `Vec<string>`, and a `str` is
-   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared).
+   [copied](STRING-PLUS-V1.md#a-view-where-a-string-is-declared);
+4. every element shows the same scalar, record, tuple or vector type, as in
+   `[1.5, 2.5]`, `[City("Graz", 292)]`, `[("a", 1), ("b", 2)]` and
+   `[[1.5], [2.5]]`. `[1.5, 2]` has two types and stays refused.
+
+A `vec_*` call takes its type argument from the vector it is given:
+`vec_sort_by(cities, "people:desc")` is `vec_sort_by<City>(cities, "people:desc")`.
+`vec_with_capacity<T>(n)` has no vector to take it from.
 
 An indexed name must be a parameter or local whose vector type is spelled: a
 declared `Vec<T>`, a list literal, a `vec_*<T>` call that returns the vector, a
 call to a function of the same file that declares a `Vec<T>` result, or another
 such name. Parameters are also indexable in contracts.
+
+## Records without `@id`
+
+A `Vec` keeps rows by the identity of their record. In a file that writes no
+`@id` on any type, field or case, the parser gives a record that a `Vec` holds,
+and a record that holds a `Vec`, the identities `module.Record` and
+`module.Record.field`. `fmt` prints them, and from then on a rename keeps them. A
+file that writes one of them says itself what has an identity: there a missing
+one is refused with the declaration it belongs to. A Project admits only the
+printed text, so its identities are always written.
+
+`City("Graz", 292)` builds a record of the file with one value for each field, in
+the order of the declaration. Canonical text names the fields:
+`City { name: "Graz", people: 292 }`. A file that has a function of that name
+calls the function, and another number of values is `SPX-P106`.
 
 ## Fields of a row
 
@@ -131,7 +153,7 @@ results already did.
 
 | Written | Code | Write |
 | --- | --- | --- |
-| `[x, y]`, `[1.5]`, `["a", x]` without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]`, `r.items[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
 | `v[i]` read on `Vec<Bytes>` | `SPX-P106` | `vec_clone_at<Bytes>(v, i)` |

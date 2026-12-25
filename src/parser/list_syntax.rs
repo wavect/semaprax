@@ -4,8 +4,9 @@
 //! The explicit forms need the element type, so a spelling is accepted only
 //! where the source declares it: the vector's own declaration, a declared
 //! `let` type, a declared function result, an unsuffixed integer literal,
-//! which is always `i64`, or elements that are all texts, which a `Vec<string>`
-//! holds. Nothing is inferred from later uses. A literal that starts with a
+//! which is always `i64`, elements that are all texts, which a `Vec<string>`
+//! holds, or elements that all show one scalar, record or vector type. Nothing
+//! is inferred from later uses. A literal that starts with a
 //! `u8` literal stays the byte array it always was, and an empty `[]` stays one
 //! unless its place declares a `Vec<T>`.
 
@@ -86,14 +87,24 @@ impl Parser {
             .span;
         let span = start.merge(end);
         let text = self.are_texts(&items);
-        let typed = text || is_integer_literal(&items[0]);
+        let integer = is_integer_literal(&items[0]);
+        let shown = if text || integer {
+            None
+        } else {
+            self.shown_element(&items)
+        };
+        let typed = text || integer || shown.is_some();
         let declare = match &items[0].kind {
             ExprKind::String(_) => Some("let items: Vec<string> = [\"a\", \"b\"];"),
             ExprKind::Bool(_) => Some("let items: Vec<bool> = [true, false];"),
             ExprKind::Char(_) => Some("let items: Vec<char> = ['a', 'b'];"),
             _ => None,
         };
-        let element = if text { Type::String } else { Type::I64 };
+        let element = if text {
+            Type::String
+        } else {
+            shown.unwrap_or(Type::I64)
+        };
         let literal = self.vec_constructor(vec![element], items, span)?;
         self.lists.literals.push(Literal {
             span,
@@ -245,6 +256,21 @@ impl Parser {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// The element type of a vector operation that leaves it out, where the
+    /// source declares the vector it reads or takes: `vec_len(v)`.
+    pub(super) fn vec_call(&mut self, name: &str, type_arguments: &mut Vec<Type>, args: &[Expr]) {
+        let typed = match by_name(name) {
+            Some(op) => !matches!(op, VecOp::WithCapacity | VecOp::StrAt),
+            None => name == crate::vec_field::NAME,
+        };
+        if !typed || !type_arguments.is_empty() || self.introduces(name) {
+            return;
+        }
+        if let Some(element) = args.first().and_then(|vector| self.list_element(vector)) {
+            type_arguments.push(element);
         }
     }
 

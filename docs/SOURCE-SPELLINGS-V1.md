@@ -95,6 +95,7 @@ Names that start with `_` are generated.
 | `let (a, b) = pair;` | `let _if6 = pair; let a = _if6.first; let b = _if6.second;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `(x, x) = (n, x);` | `let _if6 = n; let _if7 = x; x = _if6; x = _if7;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `let r: Vec<i64> = [1, 2];` | `let r: Vec<i64> = vec_of<i64>(1, 2);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = string_to_i64(t).unwrap_or(0);` | `let r = match string_to_i64(t) { Option::Some { value: _if6 } => _if6, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = v[0];` | `let r = vec_get<i64>(v, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `v[0] = n;` | `v = vec_set<i64>(v, 0usize, n);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |

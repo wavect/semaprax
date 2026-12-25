@@ -227,12 +227,12 @@ fn a_name_is_a_list_only_in_its_scope() {
 fn undeclared_element_types_are_refused_with_the_fix() {
     for (statements, code, fix) in [
         (
-            "    let v = [1.5, 2.5];\n    0",
+            "    let v = [1.5, 2];\n    0",
             "SPX-T262",
             "`let items: Vec<f64> = [1.5, 2.5];`",
         ),
         (
-            "    let x = 1;\n    let v = [x, 2];\n    0",
+            "    let v = [1.5, true];\n    0",
             "SPX-T262",
             "vec_of<f64>",
         ),

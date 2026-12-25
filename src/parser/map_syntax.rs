@@ -419,15 +419,20 @@ impl Parser {
     }
 
     /// `(key, value)`, or `key, value`, after `for`.
-    pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
+    /// `(key, value)` or `key, value`, and up to four names for the parts of a
+    /// tuple.
+    pub(super) fn entry_pattern(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
         let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
-        let value = self.ident("map value binding")?;
+        let mut names = vec![key, self.ident("map value binding")?];
+        while names.len() < 4 && self.take(&TokenKind::Comma) {
+            names.push(self.ident("tuple element binding")?);
+        }
         if closed {
             self.expect(&TokenKind::RParen, "`)` after map value binding")?;
         }
-        Ok([key, value])
+        Ok(names)
     }
 
     /// The map a `for` visits: a name whose map type the source declares.

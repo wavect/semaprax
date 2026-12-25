@@ -173,6 +173,11 @@ impl Strings {
         *self.functions.get(name)?
     }
 
+    /// Whether the file has a function `name`, declared once or more.
+    pub(super) fn declares_function(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
+    }
+
     /// The innermost declaration of `name` that covers `cursor`.
     fn scope(&self, name: &str, cursor: usize) -> Option<&Scope> {
         self.names

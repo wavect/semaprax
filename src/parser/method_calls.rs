@@ -48,6 +48,11 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        if let ("unwrap_or", [fallback]) = (method, args) {
+            if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
+                return Some(value);
+            }
+        }
         if named(receiver) && args.is_empty() && matches!(method, "len" | "is_empty") {
             if let Some(element) = self.list_element(receiver) {
                 let length = call(LEN_NAME, vec![element], vec![receiver.clone()], span);

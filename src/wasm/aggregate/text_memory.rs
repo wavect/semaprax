@@ -485,13 +485,11 @@ impl TextMemory {
             if sorts || keys || holds_leaves(program) {
                 let (sorting, more) = parse(SORT, base);
                 constants.extend(more);
-                functions.extend(sorting.into_iter().filter(|function| {
-                    match function.name {
-                        "vec_sort" => sorts,
-                        "sort_by" | "sort_bind" => keys,
-                        "unique_by" => unique,
-                        _ => true,
-                    }
+                functions.extend(sorting.into_iter().filter(|function| match function.name {
+                    "vec_sort" => sorts,
+                    "sort_by" | "sort_bind" => keys,
+                    "unique_by" => unique,
+                    _ => true,
                 }));
                 if !holds_leaves(program) {
                     functions.extend(parse(SORT_WITHOUT_TEXTS, base).0);

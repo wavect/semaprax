@@ -42,6 +42,7 @@ mod lazy_run;
 mod let_exit;
 mod lexical_exit;
 mod list_syntax;
+mod list_values;
 mod lookahead;
 mod map_syntax;
 mod member_sugar;
@@ -55,6 +56,7 @@ mod prefix_atoms;
 mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
+mod record_identities;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
@@ -204,6 +206,7 @@ impl Parser {
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         self.inferred_spellings(&mut program);
+        record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {
@@ -1177,7 +1180,14 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);

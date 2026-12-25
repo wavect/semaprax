@@ -62,7 +62,11 @@ pub(super) fn parse(
             return Ok(());
         }
         let values = parser.named_source(statements, values);
-        let Some(map) = parser.traversed_map(&values) else {
+        if parser.tuple_rows(statements, start, &items, &values)? {
+            return Ok(());
+        }
+        let map = parser.traversed_map(&values);
+        let Some(map) = map.filter(|_| items.len() == 2) else {
             return Err(Diagnostic::error(
                 "SPX-T284",
                 "`for (key, value)` visits a named map whose type is declared",
@@ -71,7 +75,8 @@ pub(super) fn parse(
             .at_path(&parser.path)
             .with_help(
                 "bind the map first: `let entries: Map<K, V> = …;`; the positions of a named list \
-                 are `for (i, x) in items.enumerate() { … }`",
+                 are `for (i, x) in items.enumerate() { … }`, and `for (a, b) in pairs { … }` reads \
+                 a named `Vec<(i64, string)>`",
             ));
         };
         return parser.map_for(statements, start, &items, map, &values);

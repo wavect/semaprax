@@ -259,44 +259,30 @@ impl<O: COutput> CEmitter<'_, O> {
         Ok(())
     }
 
-    /// `text = string_concat(text, string_from_char(character))` writes the bytes
-    /// of the character into `text`. The slots that the plan holds for the text of
-    /// one character stay empty. Gives `None` for `args` of another form.
+    /// The character that `text = string_concat(text, string_from_char(character))`
+    /// appends, for the call `expression` with `args`. Its bytes go into `text`, and
+    /// the slots that the plan holds for a text of its own stay empty.
+    pub(super) fn appended_character<'e>(
+        &self,
+        args: &'e [ResolvedExpr],
+        expression: &ExpressionId,
+    ) -> Option<&'e ResolvedExpr> {
+        if !self.string_appends.contains(expression) {
+            return None;
+        }
+        args.get(1).and_then(one_character)
+    }
+
+    /// Append `scalar` to `left`. The caller applies the plan to `temporary`.
     pub(super) fn emit_character_append(
         &mut self,
-        args: &[ResolvedExpr],
-        expression: &ExpressionId,
-    ) -> Result<Option<CValue>, Diagnostic> {
-        let [text, piece] = args else {
-            return Ok(None);
-        };
-        let Some(character) = one_character(piece) else {
-            return Ok(None);
-        };
-        if !self.string_appends.contains(expression) {
-            return Ok(None);
-        }
-        let value = self.emit_expr(text)?;
-        self.require_type(
-            &value.ty,
-            &ResolvedType::String,
-            "string operation argument",
-        )?;
-        let own = hir::OwnershipMode::Own;
-        let left = self
-            .stage_bytes_call_argument(expression, 0, text, own, value)?
-            .code;
-        let scalar = self.emit_expr(character)?;
-        self.require_type(&scalar.ty, &ResolvedType::Char, "string operation argument")?;
-        let scalar = scalar.code;
-        let temporary = self.string_result(&ResolvedType::String, expression)?;
+        temporary: &str,
+        left: &str,
+        scalar: &str,
+    ) -> Result<(), Diagnostic> {
         let size = format!("spx_scalar_size_v1({scalar})");
-        self.emit_text_size_check(&left, &size, None)?;
+        self.emit_text_size_check(left, &size, None)?;
         let call = format!("spx_string_append_char({left}, {scalar})");
-        self.emit_append_call(&temporary, &left, &call, None)?;
-        Ok(Some(CValue {
-            code: temporary,
-            ty: ResolvedType::String,
-        }))
+        self.emit_append_call(temporary, left, &call, None)
     }
 }

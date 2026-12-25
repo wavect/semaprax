@@ -36,16 +36,22 @@ const RUNTIME: &str = include_str!("text_memory.js");
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 /// The base in [`RUNTIME`], for a module without read windows.
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
-/// The same for the size of the table of texts, and for whether the module has
-/// the functions of [`LEAVES`].
-const RUNTIME_ENTRIES: &str = "  const ENTRY_COUNT = 2048, KEEPS_LEAVES = true;\n";
+/// The same for the sizes of the tables of texts and of vectors, and for whether
+/// the module has the functions of [`LEAVES`].
+const RUNTIME_ENTRIES: &str =
+    "  const ENTRY_COUNT = 2048, VEC_COUNT = 4096, KEEPS_LEAVES = true;\n";
 /// Most memory pages of a module with texts, as in [`RUNTIME`]: 16 MiB for texts
 /// and maps, 512 MiB for vectors, and the tables. The option `maxMemoryBytes` of
 /// `instantiateBytes` lowers it. A page that nothing reached takes no memory.
 pub(super) const MAX_PAGES: u32 = 8475;
-/// Bytes from the base to the table of texts: the counts, the free lists, the
-/// table of maps, one map entry, and the table of vectors.
-const TABLES: u32 = 192 + 256 * 16 + 32 + 4096 * 16;
+/// Bytes from the base to the table of vectors: the counts, the free lists, the
+/// table of maps, one map entry, and the descriptors for sorting. The table of
+/// texts follows.
+const TABLES: u32 = 192 + 256 * 16 + 32 + 384;
+/// Vectors that a module keeps, as in [`VECTORS`].
+const VEC_COUNT: u32 = 4096;
+/// The same with vectors of vectors, each of up to 8,192.
+const ROW_VEC_COUNT: u32 = 16_384;
 /// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
 const ENTRY_COUNT: u32 = 2048;
 /// The same with such vectors. The host keeps the texts beyond them.
@@ -119,7 +125,7 @@ const MAP_EDITS: [(&str, &str); 6] = [
     ),
     (
         "  const collectionOut = (output, tag, atom) =>",
-        "  // Moves a map of the module here, under the same token.\n  const collectionAdopt = token => {\n    const taken = texts.takeMap(token, maxCollectionBytes);\n    if (taken === null) return undefined;\n    const { kind, capacity, edge, bytes, rows } = taken;\n    const map = { keyTag: kind & 255, valueTag: (kind >>> 8) & 255, legacy: (kind & 65536) !== 0, capacity, entries: rows, order: null, head: 0, size: rows.length, edge, chunks: null, starts: null };\n    collections.set(token, map);\n    collectionBytes += bytes;\n    return map;\n  };\n  const collectionNoted = operation => (...values) => {\n    try { return operation(...values); }\n    finally { texts.noteMaps(collections.size, collectionBytes, 0); }\n  };\n  const collectionOut = (output, tag, atom) =>",
+        "  // Moves a map of the module here, under the same token.\n  const collectionAdopt = token => {\n    const taken = texts.takeMap(token, maxCollectionBytes);\n    if (taken === null) return undefined;\n    const { kind, capacity, edge, bytes, rows } = taken;\n    const map = { keyTag: kind & 255, valueTag: (kind >>> 8) & 255, legacy: (kind & 65536) !== 0, capacity, entries: rows, order: null, head: 0, size: rows.length, edge, chunks: null, starts: null, firsts: null, prefix: null };\n    collections.set(token, map);\n    collectionBytes += bytes;\n    return map;\n  };\n  const collectionNoted = operation => (...values) => {\n    try { return operation(...values); }\n    finally { texts.noteMaps(collections.size, collectionBytes, 0); }\n  };\n  const collectionOut = (output, tag, atom) =>",
     ),
     (
         "    spx_collection_checked_v2: collectionChecked,\n    spx_collection_drop_v2: collectionDrop,\n",
@@ -199,6 +205,14 @@ fn entry_count(program: &ResolvedProgram) -> u32 {
     }
 }
 
+fn vec_count(program: &ResolvedProgram) -> u32 {
+    if crate::vec_ops::nested::resolved_uses(program) {
+        ROW_VEC_COUNT
+    } else {
+        VEC_COUNT
+    }
+}
+
 /// Where the memory of the texts starts: after the windows, if there are any.
 fn base(program: &ResolvedProgram) -> u32 {
     if read_windows::reads_bytes(program) {
@@ -238,8 +252,9 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     let base = format!("  const BASE = {};\n", base(program));
     replace(&mut text, RUNTIME_BASE, &base);
     let entries = format!(
-        "  const ENTRY_COUNT = {}, KEEPS_LEAVES = {};\n",
+        "  const ENTRY_COUNT = {}, VEC_COUNT = {}, KEEPS_LEAVES = {};\n",
         entry_count(program),
+        vec_count(program),
         holds_leaves(program)
     );
     replace(&mut text, RUNTIME_ENTRIES, &entries);
@@ -471,7 +486,7 @@ impl TextMemory {
                 functions.extend(parse(SORT, base).0.into_iter().filter(|function| {
                     match function.name {
                         "vec_sort" => sorts,
-                        "sort_by" => keys,
+                        "sort_by" | "sort_bind" => keys,
                         "unique_by" => unique,
                         _ => true,
                     }
@@ -494,6 +509,18 @@ impl TextMemory {
         let entries = entry_count(program);
         constants.insert("ENTRY_COUNT", i64::from(entries));
         constants.insert("ENTRY_MASK", i64::from(entries) - 1);
+        let vectors = vec_count(program);
+        for (name, value) in [
+            ("VEC_BYTES", vectors * 16),
+            ("VEC_MASK", vectors - 1),
+            ("VEC_NEXT", vectors),
+        ] {
+            constants.insert(name, i64::from(value));
+        }
+        for name in ["TABLE", "TABLE_BLOCK", "TABLE_ADDRESS"] {
+            *constants.get_mut(name).expect("text memory table address") +=
+                i64::from((vectors - VEC_COUNT) * 16);
+        }
         let types = functions
             .iter()
             .map(|function| intern_type(function.signature.clone(), types, indexes))
@@ -504,7 +531,7 @@ impl TextMemory {
             types,
             vec_base: vec_import_base(program),
             leaf_imports,
-            pages: (base + TABLES + entries * 16).div_ceil(65_536),
+            pages: (base + TABLES + (vectors + entries) * 16).div_ceil(65_536),
         })
     }
 
@@ -763,6 +790,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.sub" => (&[0x6b], NONE),
         "i32.mul" => (&[0x6c], NONE),
         "i32.div_u" => (&[0x6e], NONE),
+        "i32.rem_u" => (&[0x70], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
         "i32.shr_u" => (&[0x76], NONE),

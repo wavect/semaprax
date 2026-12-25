@@ -1,13 +1,13 @@
 namespace Bridge.Build
 open Kernel0 KernelStack CoreBytes
 
-def Selects (way : Way) (P : Program) (types : List Ty) (e : Expr) (ty : Ty) : Prop :=
+def Selects (way : Way) (P : Prog) (types : List Ty) (e : Expr) (ty : Ty) : Prop :=
   Sized e → ∀ {Γ n}, Live Γ types n →
     (lower way P Γ n e).ty = ty ∧
     ∀ {slots}, Fits way slots n (lower way P Γ n e).extra →
       Layout P slots Γ e ty (lower way P Γ n e).ops
 
-def SelectsArgs (way : Way) (P : Program) (types : List Ty) (es : List Expr) (ts : List Ty) : Prop :=
+def SelectsArgs (way : Way) (P : Prog) (types : List Ty) (es : List Expr) (ts : List Ty) : Prop :=
   SizedArgs es → ∀ {Γ n}, Live Γ types n →
     (lowerArgs way P Γ n es).ty = ts ∧
     ∀ {slots}, Fits way slots n (lowerArgs way P Γ n es).extra →
@@ -15,7 +15,7 @@ def SelectsArgs (way : Way) (P : Program) (types : List Ty) (es : List Expr) (ts
 
 -- Sibling cursors advance by the total storage of the preceding subtree,
 -- even when evaluation will skip part of that subtree.
-theorem selection {way P types e ty} (typed : HasType P types e ty) : Selects way P types e ty := by
+theorem selection {way P types e ty} (typed : HasType (kernel P) types e ty) : Selects way P types e ty := by
   induction typed using HasType.rec
       (motive_2 := fun ctx args ts _ => SelectsArgs way P ctx args ts) with
   | intLit =>
@@ -91,10 +91,11 @@ theorem selection {way P types e ty} (typed : HasType P types e ty) : Selects wa
     intro slots mem
     obtain ⟨first, rest⟩ := mem.cut
     exact .bind _ rest.bind.1 next.fresh ((l safe.1 live).2 first) (tail.2 rest.bind.2)
-  | call found _ args =>
+  | call inKernel _ args =>
     intro safe Γ n live
+    obtain ⟨fd, found, rfl⟩ := kernelFrom inKernel
     simp only [lower, found, Option.map_some, Option.getD_some]
-    exact ⟨trivial, fun mem => .call found ((args safe live).2 mem)⟩
+    exact ⟨rfl, fun mem => .call found ((args safe live).2 mem)⟩
   | nil =>
     intro _ Γ n _
     exact ⟨rfl, fun _ => .nil⟩
@@ -106,5 +107,16 @@ theorem selection {way P types e ty} (typed : HasType P types e ty) : Selects wa
     refine ⟨trivial, ?_⟩
     intro slots mem
     exact .cons ((l safe.1 live).2 mem.cut.1) ((r safe.2 next).2 mem.cut.2)
+
+theorem demandSelection {way P types clause qs} (typed : ∀ q ∈ qs, Typed P types q .bool) :
+    ∀ {Γ n}, Live Γ types n → ∀ {slots}, Fits way slots n (lowerDemands way P Γ n clause qs).extra →
+      Demands P slots Γ clause qs (lowerDemands way P Γ n clause qs).ops := by
+  induction qs with
+  | nil => exact fun _ _ _ => .nil
+  | cons q qs ih =>
+    intro Γ n live slots mem
+    have first := typed q List.mem_cons_self
+    exact .cons ((selection first.1 first.2 live).2 mem.cut.1)
+      (ih (fun q member => typed q (List.mem_cons_of_mem _ member)) (live.shift _) mem.cut.2)
 
 end Bridge.Build

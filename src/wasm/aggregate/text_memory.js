@@ -7,11 +7,11 @@
 // ends and makes too.
 function createTextMemory() {
   const BASE = 262144;
-  const ENTRY_COUNT = 2048, KEEPS_LEAVES = true;
+  const ENTRY_COUNT = 2048, VEC_COUNT = 4096, KEEPS_LEAVES = true;
   const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
   const MOST_PAGES = BASE + 188;
-  const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32,
-    TABLE = VEC_TABLE + 4096 * 16, ARENA = TABLE + ENTRY_COUNT * 16;
+  const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32 + 384,
+    TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
@@ -89,7 +89,7 @@ function createTextMemory() {
   // Where a live module vector is.
   const vector = handle => {
     if (memory === null || typeof handle !== "bigint") return null;
-    const at = VEC_TABLE + Number(handle & 4095n) * 16, block = load(at + 8);
+    const at = VEC_TABLE + Number(handle & BigInt(VEC_COUNT - 1)) * 16, block = load(at + 8);
     const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
     return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 && tag !== LEAF_TAG ? null : { at, block, tag };
   };
@@ -226,7 +226,7 @@ function createTextMemory() {
       const found = vector(handle);
       if (found === null) return;
       free(found.block);
-      words().setBigInt64(found.at, handle + 4096n, true);
+      words().setBigInt64(found.at, handle + BigInt(VEC_COUNT), true);
       store(found.at + 8, 0);
       store(found.at + 12, load(VEC_FREE));
       store(VEC_FREE, found.at);
@@ -238,7 +238,7 @@ function createTextMemory() {
       const order = tag === LEAF_TAG ? places(shape) : null;
       const size = order === null ? Number(capacity) * 8 : 16 + Number(capacity) * order.length * 8;
       const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;
-      if (known === 0 && used === 4096 * 16) return 0n;
+      if (known === 0 && used === VEC_COUNT * 16) return 0n;
       expect(at >= VEC_TABLE && at < ARENA && at % 16 === 0);
       const block = claim(size);
       if (block === 0) return 0n;

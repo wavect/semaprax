@@ -1,8 +1,9 @@
 //! Decide contract clauses from the bodies of functions, for
 //! `check --contract-verdict`.
 //!
-//! The class is small: `i64` and `bool` values, `let`, assignment, `if`, the
-//! operators and calls of functions of the same kind, with no recursion, loop,
+//! The class is small: `i64`, `i32`, `u8`, `usize` and `bool` values, `let`,
+//! assignment, `if`, the operators, the checked conversions between the
+//! integers and calls of functions of the same kind, with no recursion, loop,
 //! early exit or effect. Each named value gets an interval. `requires` narrows the parameters, a branch narrows by
 //! its condition, and an operation that could fail for some value of its
 //! operands gives every value of its type, never a wrapped one. A clause is
@@ -24,8 +25,6 @@ use semaprax::hir::{
 use semaprax::project::ProjectDecidedClause;
 use std::collections::{BTreeMap, BTreeSet};
 
-const MIN: i128 = i64::MIN as i128;
-const MAX: i128 = i64::MAX as i128;
 /// Argument tuples tried to confirm one refutation.
 const WITNESSES: usize = 256;
 /// Expressions evaluated, and calls nested, in one concrete run.
@@ -70,23 +69,21 @@ impl Range {
 
     /// Every value of the type, `None` for a type outside the class.
     fn of(ty: &T) -> Option<Self> {
-        match ty {
-            T::I64 => Some(Self {
-                low: MIN,
-                high: MAX,
-            }),
-            T::Bool => Some(Self { low: 0, high: 1 }),
-            _ => None,
-        }
+        let (low, high) = match ty {
+            T::I64 => (i64::MIN.into(), i64::MAX.into()),
+            T::I32 => (i32::MIN.into(), i32::MAX.into()),
+            T::U8 => (0, u8::MAX.into()),
+            T::Usize => (0, u64::MAX.into()),
+            T::Bool => (0, 1),
+            _ => return None,
+        };
+        Some(Self { low, high })
     }
 
-    /// An exact interval, or every `i64` when some value does not fit.
-    fn fit(low: i128, high: i128) -> Self {
-        if low < MIN || high > MAX {
-            Self {
-                low: MIN,
-                high: MAX,
-            }
+    /// An exact interval, or all of `every` when some value does not fit.
+    fn fit(low: i128, high: i128, every: Self) -> Self {
+        if low < every.low || high > every.high {
+            every
         } else {
             Self { low, high }
         }
@@ -110,31 +107,38 @@ impl Range {
     }
 }
 
-fn corners(values: [i128; 4]) -> Range {
+fn corners(values: [i128; 4], every: Range) -> Range {
     let [a, b, c, d] = values;
-    Range::fit(a.min(b).min(c).min(d), a.max(b).max(c).max(d))
+    Range::fit(a.min(b).min(c).min(d), a.max(b).max(c).max(d), every)
 }
 
-/// The values of `left op right` over two intervals.
-fn apply(op: B, left: Range, right: Range) -> Range {
+/// The values of `left op right` over two intervals. `every` holds the values
+/// of the type of the result.
+fn apply(op: B, left: Range, right: Range, every: Range) -> Range {
     let (a, b, c, d) = (left.low, left.high, right.low, right.high);
     let truth = |always: bool, never: bool| Range {
         low: i128::from(always),
         high: i128::from(!never),
     };
-    let every = Range {
-        low: MIN,
-        high: MAX,
-    };
-    // Division by zero, and the one quotient that does not fit, fail.
-    let fails = right.has(0) || (left.has(MIN) && right.has(-1));
+    // Division by zero, and the one signed quotient that does not fit, fail.
+    let fails = right.has(0) || (every.low < 0 && left.has(every.low) && right.has(-1));
     match op {
-        B::Add => Range::fit(a + c, b + d),
-        B::Sub => Range::fit(a - d, b - c),
-        B::Mul => corners([a * c, a * d, b * c, b * d]),
+        B::Add => Range::fit(a + c, b + d, every),
+        B::Sub => Range::fit(a - d, b - c, every),
+        // Two `usize` bounds can multiply past `i128`, which saturation keeps
+        // out of every type.
+        B::Mul => corners(
+            [
+                a.saturating_mul(c),
+                a.saturating_mul(d),
+                b.saturating_mul(c),
+                b.saturating_mul(d),
+            ],
+            every,
+        ),
         B::Div | B::Rem if fails => every,
         // The divisor keeps its sign, so the quotient is monotone in both.
-        B::Div => corners([a / c, a / d, b / c, b / d]),
+        B::Div => corners([a / c, a / d, b / c, b / d], every),
         B::Rem if a == b && c == d => Range::point(a % c),
         B::Rem => {
             // The remainder has the sign of the dividend and is smaller than
@@ -162,8 +166,34 @@ fn apply(op: B, left: Range, right: Range) -> Range {
     }
 }
 
-fn negate(value: Range) -> Range {
-    Range::fit(-value.high, -value.low)
+fn negate(value: Range, every: Range) -> Range {
+    Range::fit(-value.high, -value.low, every)
+}
+
+/// The checked conversions between the integer types. Each keeps the value or
+/// fails.
+fn conversion(callee: &str) -> bool {
+    matches!(
+        callee,
+        "core.num.usize_from_i64"
+            | "core.num.i64_from_usize"
+            | "core.num.i64_from_u8"
+            | "core.num.i64_from_i32"
+            | "core.num.usize_from_u8"
+            | "core.num.u8_from_i64"
+    )
+}
+
+/// The value of a written integer or truth value.
+fn literal(kind: &E) -> Option<i128> {
+    Some(match kind {
+        E::Int(value) => i128::from(*value),
+        E::Int32(value) => i128::from(*value),
+        E::Uint8(value) => i128::from(*value),
+        E::Usize(value) => i128::from(*value),
+        E::Bool(value) => i128::from(*value),
+        _ => return None,
+    })
 }
 
 fn join(mut left: Env, right: &Env) -> Env {
@@ -179,13 +209,14 @@ fn join(mut left: Env, right: &Env) -> Env {
 fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Range> {
     let every = Range::of(&expr.ty)?;
     Some(match &expr.kind {
-        E::Int(value) => Range::point(i128::from(*value)),
-        E::Bool(value) => Range::point(i128::from(*value)),
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) => {
+            Range::point(literal(&expr.kind)?)
+        }
         E::Place(place) if place.projections.is_empty() => *env.get(&place.root)?,
         E::Unary { op, value } => {
             let value = eval(value, env, calls)?;
             match op {
-                UnaryOp::Neg => negate(value),
+                UnaryOp::Neg => negate(value, every),
                 UnaryOp::Not => Range {
                     low: 1 - value.high,
                     high: 1 - value.low,
@@ -219,7 +250,7 @@ fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Ran
         E::Binary { op, left, right } => {
             let left = eval(left, env, calls)?;
             let right = eval(right, env, calls)?;
-            apply(*op, left, right).meet(every)?
+            apply(*op, left, right, every).meet(every)?
         }
         E::If {
             condition,
@@ -277,7 +308,11 @@ fn eval(expr: &ResolvedExpr, env: &mut Env, calls: &mut Summaries) -> Option<Ran
             for arg in args {
                 values.push(eval(arg, env, calls)?);
             }
-            returned(callee.as_str(), &values, calls)?
+            match values[..] {
+                // A conversion that returns kept the value.
+                [value] if conversion(callee.as_str()) => value.meet(every).unwrap_or(every),
+                _ => returned(callee.as_str(), &values, calls)?,
+            }
         }
         _ => return None,
     })
@@ -337,7 +372,7 @@ fn judged(function: &ResolvedFunction) -> bool {
 /// Nothing inside assigns, so a name has one value throughout.
 fn plain(expr: &ResolvedExpr) -> bool {
     match &expr.kind {
-        E::Int(_) | E::Bool(_) | E::Place(_) => true,
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) | E::Place(_) => true,
         E::Unary { value, .. } => plain(value),
         E::Binary { left, right, .. } => plain(left) && plain(right),
         _ => false,
@@ -347,19 +382,45 @@ fn plain(expr: &ResolvedExpr) -> bool {
 /// A written value or a name, with the name when it is one.
 fn operand(expr: &ResolvedExpr, env: &Env) -> Option<(Range, Option<ValueId>)> {
     match &expr.kind {
-        E::Int(value) => Some((Range::point(i128::from(*value)), None)),
-        E::Bool(value) => Some((Range::point(i128::from(*value)), None)),
         E::Unary {
             op: UnaryOp::Neg,
             value,
-        } => match value.kind {
-            E::Int(value) if value != i64::MIN => Some((Range::point(-i128::from(value)), None)),
-            _ => None,
-        },
+        } => {
+            let value = -literal(&value.kind)?;
+            let every = Range::of(&expr.ty)?;
+            every.has(value).then(|| (Range::point(value), None))
+        }
         E::Place(place) if place.projections.is_empty() => {
             Some((*env.get(&place.root)?, Some(place.root.clone())))
         }
-        _ => None,
+        kind => Some((Range::point(literal(kind)?), None)),
+    }
+}
+
+/// Comparisons of names and written values, joined by `!`, `&&` and `||`.
+/// Evaluating such a clause cannot fail. The names are collected in order.
+fn total(expr: &ResolvedExpr, env: &Env, names: &mut Vec<ValueId>) -> bool {
+    match &expr.kind {
+        E::Unary {
+            op: UnaryOp::Not,
+            value,
+        } => total(value, env, names),
+        E::Binary { op, left, right } => {
+            !matches!(op, B::Add | B::Sub | B::Mul | B::Div | B::Rem)
+                && total(left, env, names)
+                && total(right, env, names)
+        }
+        _ => {
+            let Some((_, name)) = operand(expr, env) else {
+                return false;
+            };
+            if let Some(name) = name {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            true
+        }
     }
 }
 
@@ -433,16 +494,17 @@ fn compared(op: B, left: &ResolvedExpr, right: &ResolvedExpr, env: &mut Env, wan
     let (Some((a, first)), Some((b, second))) = (read(left, env), read(right, env)) else {
         return true;
     };
-    if apply(op, a, b) == Range::point(0) {
+    let truth = Range { low: 0, high: 1 };
+    if apply(op, a, b, truth) == Range::point(0) {
         return false;
     }
     let below = |limit: i128| Range {
-        low: MIN,
+        low: i128::MIN,
         high: limit,
     };
     let above = |limit: i128| Range {
         low: limit,
-        high: MAX,
+        high: i128::MAX,
     };
     // A bound equal to the only excluded value moves inward by one.
     let without = |range: Range, other: Range| {
@@ -488,22 +550,20 @@ fn run(
     env: &mut BTreeMap<ValueId, i128>,
     machine: &mut Machine,
 ) -> Result<i128, Stop> {
-    Range::of(&expr.ty).ok_or(Stop::Fails)?;
+    let every = Range::of(&expr.ty).ok_or(Stop::Fails)?;
+    let fitting = |value: Option<i128>| value.filter(|v| every.has(*v)).ok_or(Stop::Fails);
     machine.steps = machine.steps.checked_sub(1).ok_or(Stop::Fails)?;
     Ok(match &expr.kind {
-        E::Int(value) => i128::from(*value),
-        E::Bool(value) => i128::from(*value),
+        E::Int(_) | E::Int32(_) | E::Uint8(_) | E::Usize(_) | E::Bool(_) => {
+            literal(&expr.kind).ok_or(Stop::Fails)?
+        }
         E::Place(place) if place.projections.is_empty() => {
             *env.get(&place.root).ok_or(Stop::Fails)?
         }
         E::Unary { op, value } => {
             let value = run(value, env, machine)?;
             match op {
-                UnaryOp::Neg => i64::try_from(value)
-                    .ok()
-                    .and_then(i64::checked_neg)
-                    .map(i128::from)
-                    .ok_or(Stop::Fails)?,
+                UnaryOp::Neg => fitting(value.checked_neg())?,
                 UnaryOp::Not => 1 - value,
             }
         }
@@ -516,18 +576,14 @@ fn run(
                 _ => {}
             }
             let b = run(right, env, machine)?;
-            let checked = |operation: fn(i64, i64) -> Option<i64>| {
-                let pair = i64::try_from(a).ok().zip(i64::try_from(b).ok());
-                pair.and_then(|(a, b)| operation(a, b))
-                    .map(i128::from)
-                    .ok_or(Stop::Fails)
-            };
+            // The remainder of the least signed value by -1 fails too.
+            let overflows = every.low < 0 && a == every.low && b == -1;
             match op {
-                B::Add => checked(i64::checked_add)?,
-                B::Sub => checked(i64::checked_sub)?,
-                B::Mul => checked(i64::checked_mul)?,
-                B::Div => checked(i64::checked_div)?,
-                B::Rem => checked(i64::checked_rem)?,
+                B::Add => fitting(a.checked_add(b))?,
+                B::Sub => fitting(a.checked_sub(b))?,
+                B::Mul => fitting(a.checked_mul(b))?,
+                B::Div => fitting(a.checked_div(b))?,
+                B::Rem => fitting(a.checked_rem(b).filter(|_| !overflows))?,
                 B::Eq => i128::from(a == b),
                 B::Ne => i128::from(a != b),
                 B::Lt => i128::from(a < b),
@@ -580,7 +636,10 @@ fn run(
             for arg in args {
                 values.push(run(arg, env, machine)?);
             }
-            call(callee.as_str(), &values, machine)?
+            match values[..] {
+                [value] if conversion(callee.as_str()) => fitting(Some(value))?,
+                _ => call(callee.as_str(), &values, machine)?,
+            }
         }
         _ => return Err(Stop::Fails),
     })
@@ -910,7 +969,7 @@ fn pass(
         rests: BTreeSet::new(),
     };
     let result = eval(&function.body, &mut entry.clone(), &mut summaries)?;
-    let rests: Vec<String> = summaries.rests.into_iter().collect();
+    let rests: Vec<String> = summaries.rests.iter().cloned().collect();
     // With no unproved clause, the first pass has said everything.
     if assume && rests.is_empty() {
         return None;
@@ -929,18 +988,11 @@ fn pass(
 
     let mut found = Vec::new();
     for clause in &function.ensures {
-        let E::Binary { op, left, right } = &clause.kind else {
-            continue;
-        };
-        if matches!(op, B::And | B::Or) {
+        let mut named = Vec::new();
+        if !matches!(clause.kind, E::Binary { .. }) || !total(clause, &at_end, &mut named) {
             continue;
         }
-        let (Some((a, first)), Some((b, second))) =
-            (operand(left, &at_end), operand(right, &at_end))
-        else {
-            continue;
-        };
-        let value = apply(*op, a, b);
+        let value = eval(clause, &mut at_end.clone(), &mut summaries)?;
         let witness = if value == Range::point(0) {
             witness(function, &entry, clause, callees)
         } else {
@@ -949,15 +1001,14 @@ fn pass(
         if value != Range::point(1) && witness.is_none() {
             continue;
         }
-        let mut derivation = Vec::new();
-        for (name, range) in [(first, a), (second, b)] {
-            let Some((name, _)) = name.and_then(|name| names.get(&name)) else {
-                continue;
-            };
-            let low = i64::try_from(range.low).ok()?;
-            let high = i64::try_from(range.high).ok()?;
-            derivation.push(((*name).to_owned(), low, high));
-        }
+        let derivation = named
+            .iter()
+            .filter_map(|id| {
+                let (name, _) = names.get(id)?;
+                let range = at_end.get(id)?;
+                Some(((*name).to_owned(), range.low, range.high))
+            })
+            .collect();
         // A refutation was run, so it rests on nothing.
         let rests_on = match witness {
             Some(_) => Vec::new(),

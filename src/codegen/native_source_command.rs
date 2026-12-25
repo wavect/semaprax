@@ -39,7 +39,10 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
 /// the failure table stand in the runtime, ahead of any text of the program,
 /// and the argument refusal in the adapter, after all of it, so a program that
 /// prints the same words keeps them. The buffers the definitions size are
-/// static: the staging state and the stdin snapshot of `main`.
+/// static: the staging state and the stdin snapshot of `main`. The two checks
+/// of a held owned `Bytes` value get the input bound as well, because the
+/// bytes of standard input are such a value; the bound of a value the program
+/// makes stays the shared one.
 fn single_file_limits(source: String) -> Result<String, Diagnostic> {
     const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
@@ -68,16 +71,29 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
             &format!("\"{}\"", crate::source_command::OUTPUT_MEANING),
             1,
         );
-    // The bytes of standard input are held as owned bytes and read through a
-    // slice, so both bounds follow the input limit of a single file.
-    for name in ["SPX_SLICE_U8_MAX_BYTES", "SPX_OWNED_BYTES_MAX_BYTES"] {
-        for shared in ["65536", "131072"] {
-            source = source.replace(
-                &format!("#define {name} UINT64_C({shared})\n"),
-                &format!(
-                    "#define {name} UINT64_C({})\n",
-                    crate::source_command::INPUT_BYTES
-                ),
+    // The bytes of standard input are one owned `Bytes` value the host made, as
+    // long as the input limit allows. Holding and viewing that value get the
+    // input bound; making a value (`bytes_copy`, `bytes_zeroed`) keeps the
+    // bound of every engine, and a copy of a longer view is refused with
+    // `semaprax.byte-buffer.v1` 2 before the allocator is called.
+    let owned = super::native_byte_data::OWNED_BOUND_DEFINITION_C;
+    if source.contains(owned) {
+        source = source.replacen(
+            owned,
+            &format!(
+                "{owned}#define SPX_HOST_BYTES_MAX_BYTES UINT64_C({})\n",
+                crate::source_command::INPUT_BYTES
+            ),
+            1,
+        );
+        for check in super::native_byte_data::HELD_BOUND_CHECKS_C {
+            if !source.contains(check) {
+                return Err(missing());
+            }
+            source = source.replacen(
+                check,
+                &check.replace("SPX_OWNED_BYTES_MAX_BYTES", "SPX_HOST_BYTES_MAX_BYTES"),
+                1,
             );
         }
     }

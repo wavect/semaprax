@@ -137,6 +137,21 @@ fn record_text_in_a_traversal_is_copied_directly() {
     compiles("let items: Vec<Item> = [Item { name: \"a\" }]; let mut t = 0; for borrow item in items { let text = string_from_str(item.name); t += string_len(text); } t");
 }
 
+/// The code after a `let` with a leaving arm moves into a discarded `match`;
+/// a vector update there keeps the vector's place among the owners (#2917).
+#[test]
+fn vector_updates_behind_a_leaving_match_arm_keep_their_position() {
+    for exit in ["return 1;", "break;", "continue;"] {
+        compiles(&format!("let mut s: Vec<i64> = [0, 0]; for i in 0..3 {{ let n = match string_to_i64(\"4\") {{ Some(n) => n, None => {{ {exit} }}, }}; s.push(n + i); }} s[0]"));
+        compiles(&format!("let mut s: Vec<i64> = [0, 0]; for i in 0..3 {{ match string_to_i64(\"4\") {{ Some(n) => {{ s.push(n + i); }}, None => {{ {exit} }}, }} }} s[0]"));
+    }
+    for exit in ["return 1;", "break;"] {
+        compiles(&format!("let t = \"1 2\"; let mut s: Vec<i64> = [0]; let ws = t.split(\" \"); for w in ws {{ let n = match string_to_i64(w) {{ Some(n) => n, None => {{ {exit} }}, }}; s[0] = n; }} s[0]"));
+    }
+    // The later owner need not be text that the loop read.
+    compiles("let mut s: Vec<i64> = [0]; let w = \"x\"; for i in 0..3 { let n = match i { 1 => { break; }, _ => i, }; s.push(n); } s[0] + string_len(w)");
+}
+
 #[test]
 fn a_str_name_with_two_sources_names_its_value() {
     advises(

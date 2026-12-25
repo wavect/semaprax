@@ -29,7 +29,107 @@
   `string_format` of its own was refused with `SPX-T203`, unknown function
   `f64_fixed_text`.
 
+## A copy of long standard input keeps the bound of owned bytes (#3036, 2026-12-25)
+
+- A native single-file program held the bytes of standard input under the
+  131,072-byte bound of an owned `Bytes` value, and the first repair raised
+  that bound for every byte operation of the program, so `bytes_copy` of a
+  524,288-byte text succeeded natively where the interpreter and the web
+  refuse it. Now only holding and viewing a value follow the input limit of
+  16,777,216 bytes. A value the program makes keeps 131,072 bytes on every
+  engine, and a copy of a longer view of standard input is refused with
+  `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
+
+## A Web package writes 16 MiB (#3036, 2026-12-25)
+
+- A run of the default Web package of a single file writes 16,777,216 bytes to
+  stdout and stderr together, as `semaprax run` does; it was 65,536. Over the
+  limit the error has the same status and the same sentence on every engine.
+  The module and its memory are unchanged. `--profile text-toolkit-v1` keeps
+  65,536 bytes.
+
+## `day.sales[i].name`, and rows of a record from another file (2026-12-25)
+
+- A vector in a record field is indexed: `day.hours[i]`, `day.sales[i].name`,
+  `week.first.sales[i].n`. It was a parse error (`SPX-P106`).
+- `semaprax fmt` of a Project reads the records of its other files, so
+  `rows[i].name` of an imported record prints `vec_field<Sale>(rows, i, "name")`.
+  It printed `vec_get`, which was then refused (`SPX-T281`). The same holds for
+  the texts a loop over such rows lends
+  ([rule](docs/LIST-SYNTAX-V1.md#fields-of-a-row)).
+
+## `run` and `test` have 10,000,000 steps without `--max-steps` (2026-12-25)
+
+- 70,000 insertions into a `Map<string, i64>` take 1,190,313 interpreter steps,
+  more than the default of 1,000,000, so `run` stopped a program without input.
+  The default of `run` and `test` is 10,000,000, and still 200 more for each byte
+  of input up to 50,000,000. `--max-steps` and its limit are unchanged, and so is
+  the default of the library, `interpret`, MCP and a run under `--policy`
+  ([rule](docs/TEXT-TOOLKIT-V1.md#steps-and-input)).
+- A loop that never ends stops after about two seconds instead of half a second.
+
+## Text views and string maps in type renames (#3034, 2026-12-25)
+
+- `vec_str_at`, the bytes of a `string`, a `Map<string, i64>` type and
+  `stdin_stream_chunk` no longer make a Project refuse the references and the
+  renames of its types and members.
+
+## Renames in Projects with laws (#3034, 2026-12-25)
+
+- `change preview` and the semantic transactions refused every Project with a
+  law source, because they read it as a program. They now leave it as it is, and
+  so does a rename of a type or a member.
+- The occurrence proof of type references and renames now reads `yield` and the
+  types of a `yields` clause.
+
+## Consuming loops and function values in type renames (#3034, 2026-12-25)
+
+- A `for own` loop, a closure, a function named as a value or a call of a
+  function value no longer makes a Project refuse the references and the renames
+  of its types and members.
+
+## Rename the fields and methods of classes (#3034, 2026-12-25)
+
+- `rename_declaration` now selects a field or a method of a class and updates
+  every use, also through subclasses and `super`. `member_kind` in the change
+  catalog adds `class_field` and `method`. A method that overrides or is
+  overridden is refused, because only its name joins the two.
+
+## Call hierarchy with methods, invariants and laws (#3034, 2026-12-25)
+
+- The call hierarchy of `semaprax lsp` was empty in every Project of several
+  files with a class method, a record invariant or a law source. It now shows
+  method calls, and a record as the caller of the functions in its invariant
+  clauses. The `check --editor-project` report is unchanged.
+
+## The contract verdict takes a single file and dependencies (2026-12-25)
+
+- `check <file> --contract-verdict` judges a single file without a manifest.
+  `--include-dependencies` judges the clauses of a Project's dependencies.
+- A source that cannot be sampled no longer refuses the whole command (#3013).
+
+## The contract verdict judges more integer types and compound clauses (2026-12-25)
+
+- The body decision now covers `i32`, `u8` and `usize` with the checked
+  conversions between them and `i64`, and `ensures` clauses that join
+  comparisons with `!`, `&&` and `||` (#3013).
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
+## A list update behind a leaving `match` arm is planned (2026-12-25)
+
+- `let n = match string_to_i64(w) { Some(n) => n, None => { continue; }, };`
+  followed by `v.push(n)` or `v[0] = n` in a loop was accepted by `check` and
+  then stopped with `SPX-H006` "branch join has conflicting cleanup
+  initialization histories" or "lexical loop iteration does not restore
+  exact entry ownership" whenever another owner was created after the list.
+  The rest of the block moves into the arm that goes on, as a discarded
+  `match`, and the plan's collector of vector updates did not look inside
+  that statement, so the update was planned as a new owner. It now visits
+  the statement like its twins in `src/hir/vec_loop_renewal*`. Programs of
+  this shape that were accepted before (no later owner) now record a renewal
+  in their plan in place of a transfer.
+
+## A loop body may build a list (2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved
   digest and the Git commands that make an admitted bare repository. A plain
@@ -92,7 +192,7 @@
 
 - Adding 1,048,576 keys in random order to a `Map<string, i64>` took 95 s in
   native code and 22 s on the web host, because one insertion moved up to half
-  of the map. It takes 1 to 2 s and 7 to 9 s. Maps and sets divide their sorted
+  of the map. It takes 1 to 2 s and 2 to 3 s. Maps and sets divide their sorted
   entries into chunks and a change moves entries of one chunk, in the
   interpreter, native code and the web hosts
   ([storage](docs/STRING-COLLECTIONS-V2.md#ordered-construction)).
@@ -192,6 +292,17 @@
 - `file_exists`, `path_exists`, `is_file` and similar names are answered with
   the form to write.
 
+## `fmt` keeps methods, `a..=b` and the early `return` (2026-12-25)
+
+- `semaprax fmt` of a single file prints `text.split(",")`, `c.is_digit()`,
+  `x.exp()` and sixteen more methods behind a name where it printed the
+  function, `for n in a..=b` where it printed `a..b + 1`, an arm of a
+  statement `match` without its `0`, and `if c { …; return 2; }` followed by
+  the statements where it printed the `if` with the rest of the function in
+  its `else`. Each is kept only where a parse of the result prints the text of
+  the program, within the 40 parses of the small forms. See
+  [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 
 - `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,
@@ -203,11 +314,35 @@
   forms, 40 for the small forms, one for the lines, and two and one for each
   provided function.
 
+## A `Box` of one scalar builds for the Web (2026-12-25)
+
+- `semaprax build --target web` refused every program with a `Box` (`SPX-W131`,
+  "do not supply the required runtime import env.spx_box_new"): the generated
+  loader had no `Box` at all. It now supplies `box_new`, `box_get`,
+  `box_into_inner` and the drop for a `Box` of one scalar, with the 4,096 live
+  limit and `semaprax.box.v1` status of the other engines. A `Box<Bytes>` stays
+  refused, and the message says so.
+- A `List` beside a record, text, a `Vec` or a `Box` stays refused for the Web
+  (`SPX-W130`); the help now names what the module has that the `List` profile
+  lacks, and the `Vec<i64>` that builds beside it.
+
+## An `if` that yields a `Box` or an `Iter` runs natively (2026-12-25)
+
 - `if c { box_new<i64>(n) } else { box_new<i64>(7) }`, and the same with
   `vec_into_iter`, aborted the native executable with `owned plan transfer
   liveness`, or failed to build with `SPX-B104` as a call argument; the
   interpreter ran it. The native `if` now hands the selected branch to its
   own slot for these two owners as it does for a `Vec` (#3019).
+
+## A loop body may build a list (2026-12-25)
+
+- `let row: Vec<i64> = [i, i + 1];` in a `while` or `for` body was `SPX-T283`
+  "only exact typed scalar Vec update/read operations are admitted in while
+  bodies", and a program had to return the list from a helper, which ran on
+  every engine. `vec_with_capacity`, and with it list literals and `vec_of`,
+  is admitted in loop bodies for the element types that `vec_push` already
+  takes there. HIR validation now also scans the capacity argument.
+
 ## A native `if` or block may select a borrowed owner (2026-12-25)
 
 - `let mine = if first { a } else { b };` and `let mine = { a };` for

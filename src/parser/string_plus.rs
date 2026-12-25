@@ -57,6 +57,8 @@ pub(super) struct Strings {
     closes: Vec<usize>,
     /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
+    /// The records of other files of the Project that this file imports.
+    pub(super) imported: super::project_records::Imported,
     /// The file declares its own `println`, which keeps its meaning.
     pub(super) declares_println: bool,
     /// The `println` calls this parse rewrote.
@@ -131,6 +133,7 @@ impl Strings {
             functions,
             closes,
             names: BTreeMap::new(),
+            imported: Default::default(),
             declares_println,
             printed: Default::default(),
             provided: Default::default(),

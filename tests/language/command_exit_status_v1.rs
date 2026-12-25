@@ -418,6 +418,70 @@ fn a_single_file_reads_standard_input_on_every_engine() {
     }
 }
 
+/// The bytes of standard input are one owned `Bytes` value as long as the
+/// input limit allows, and a view of it is read at that length. A value the
+/// program makes keeps the bound of an owned `Bytes` on every engine: a copy
+/// of a view one byte over 131,072 is refused with `semaprax.byte-buffer.v1`
+/// 2 on both (#3036). The web has the same bound for a copy of a long text
+/// (`printing_web.rs`); it has no standard input of this length.
+/// NOT RUN where it was written.
+#[test]
+fn a_copy_of_long_standard_input_keeps_the_bound_of_owned_bytes() {
+    let program = |body: &str| {
+        Program::new(&format!(
+            "module repro.copy;\n\npermit {{ process.stdin.read }}\n\n@id(\"repro.copy.main\")\nfn main() -> i64\n    uses {{ process.stdin.read }}\n{{\n    let input = stdin_read();\n{body}    0\n}}\n"
+        ))
+    };
+    let length = "println(string_from_usize(byte_len(bytes_as_slice(kept))));\n";
+    let copy = program(&format!(
+        "    let kept = bytes_copy(bytes_as_slice(input));\n    {length}"
+    ));
+    // The same copy in a program with a view of a text, whose native runtime
+    // reads long views through another check.
+    let with_text = program(&format!(
+        "    let text: string = \"t\";\n    let seen = byte_len(str_as_bytes(string_as_str(text)));\n    let kept = bytes_copy(bytes_as_slice(input));\n    println(string_from_usize(seen));\n    {length}"
+    ));
+    // Reading, ranging and indexing the long value itself is no copy.
+    let view = program(
+        "    let all = bytes_as_slice(input);\n    let tail = byte_range(all, 131072usize, byte_len(all));\n    println(string_from_usize(byte_len(tail)));\n",
+    );
+    let bound = 131_072;
+    let input = vec![b'x'; 300_000];
+    for &native in engines() {
+        assert_eq!(
+            copy.run(native, &[], &input[..bound]),
+            (0, "131072\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        assert_eq!(
+            with_text.run(native, &[], &input[..bound]),
+            (0, "1\n131072\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        assert_eq!(
+            view.run(native, &[], &input),
+            (0, "168928\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        for program in [&copy, &with_text] {
+            for over in [bound + 1, input.len()] {
+                let (code, stdout, stderr) = program.run(native, &[], &input[..over]);
+                assert_eq!(
+                    (code, stdout.as_str()),
+                    (1, ""),
+                    "native={native} {over}: {stderr}"
+                );
+                let status = if native {
+                    "semaprax.byte-buffer.v1/2"
+                } else {
+                    "\"domain_id\":\"semaprax.byte-buffer.v1\",\"code\":2"
+                };
+                assert!(stderr.contains(status), "native={native} {over}: {stderr}");
+            }
+        }
+    }
+}
+
 const UPPER: &str = "module repro.upper;\n\npermit { process.stdin.read, process.stdout.write }\n\n@id(\"repro.main\")\nfn main() -> i64\n    uses { process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    let text: string = string_from_utf8(bytes_as_slice(input));\n    println(string_to_upper(text));\n    0\n}\n";
 
 /// Work on every character of a text needs more steps for a longer one: the
@@ -455,6 +519,22 @@ fn the_default_step_budget_grows_with_the_input() {
         piped.run(false, &["--max-steps", needed], text.as_bytes()),
         printed
     );
+}
+
+/// 70,000 insertions of a program without input took 1,190,313 steps, more than
+/// the default of 1,000,000.
+#[test]
+fn the_default_step_budget_builds_a_large_map() {
+    let program = Program::new(
+        "module app.counts;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let mut m = map_new<string, i64>(70000usize);\n    let mut i = 0;\n    while i < 70000 {\n        m = map_add<string, i64>(m, string_from_i64((i * 40503) % 70000), 1);\n        i = i + 1;\n        0\n    }\n    println(string_from_usize(map_len<string, i64>(m)));\n    0\n}\n",
+    );
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (0, "70000\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
 }
 
 /// A program that reads standard input prints as often as one that does not:

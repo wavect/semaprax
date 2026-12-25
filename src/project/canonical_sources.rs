@@ -14,7 +14,14 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Comments;
 
-use super::ProjectRevision;
+use super::{ProjectRevision, ProjectSource};
+
+/// The sources that hold declarations of the language. A law source has a
+/// grammar of its own, and no operation selects or rewrites it.
+pub(super) fn program_sources(revision: &ProjectRevision) -> impl Iterator<Item = &ProjectSource> {
+    let sources = revision.sources().iter();
+    sources.filter(|source| source.source_graph_schema() != "semaprax.native-law.v1")
+}
 
 /// Canonical source is required of exactly the sources an operation
 /// **rewrites**, not of the complete workspace (issue #274, #277), and every

@@ -206,12 +206,16 @@ field uniqueness, scalar field updates, clear and consuming iteration, with the
 element limits and `semaprax.vec.v1` status codes of the other engines, and
 bounds live owned values as [below](#live-owned-values).
 
+A module that imports `env.spx_box_new`, `spx_box_get`, `spx_box_into_inner` or
+`spx_box_drop` gets a `Box` of one scalar: at most 4,096 live at once, with the
+`semaprax.box.v1` status of the other engines beyond that.
+
 The message of `SPX-W131` names the import and, for the known shapes, the value
 that needs it:
 
 | Refused shape | Rewrite |
 | --- | --- |
-| `Box<T>` | a local, a parameter or a record field |
+| `Box<T>` that owns `Bytes` | a local, a parameter or a record field |
 | `Vec` of records with two `Bytes` fields and one scalar field | `string` fields |
 | consuming iterator over `Vec<Bytes>` | `Vec<string>` |
 

@@ -1,10 +1,12 @@
 //! Source-only nominal and member display renames through the shared authenticated
 //! Operations occurrence planner. No second index or publication route.
-use crate::ast::{Program, TypeDeclarationKind};
+use crate::ast::{ModuleUseKind, Program, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
+use crate::project::canonical_sources::program_sources;
 use crate::project::ProjectRevision;
 use crate::semantic_workspace::SemanticWorkspaceSource;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use super::{intent, parse_revision};
 
@@ -103,14 +105,90 @@ fn selection<'a>(programs: &'a [Program], target: &str) -> Result<Option<Selecti
                         }
                     }
                 }
-                TypeDeclarationKind::Class { .. } => {
+                TypeDeclarationKind::Class { fields, methods } => {
                     retain(&declaration.stable_id, true, &declaration.name, None)?;
+                    for field in fields {
+                        retain(
+                            &field.stable_id,
+                            field.explicit_id,
+                            &field.name,
+                            Some("class_field"),
+                        )?;
+                    }
+                    for method in methods {
+                        retain(
+                            &method.stable_id,
+                            method.explicit_id,
+                            &method.name,
+                            Some("method"),
+                        )?;
+                    }
                 }
                 TypeDeclarationKind::Resource { .. } => {}
             }
         }
     }
     Ok(found)
+}
+
+/// An override has the name of the method it replaces, and nothing else joins
+/// the two. A rename of one of them would separate them, and a new name that an
+/// ancestor or a descendant uses would join two methods. No call shows either.
+fn method_stands_alone(programs: &[Program], target: &str, name: &str) -> Result<()> {
+    let mut classes = BTreeMap::new();
+    let mut found = None;
+    for program in programs {
+        for declaration in &program.types {
+            let TypeDeclarationKind::Class { methods, .. } = &declaration.kind else {
+                continue;
+            };
+            let id = declaration.stable_id.as_str();
+            if let Some(method) = methods.iter().find(|method| method.stable_id == target) {
+                found = Some((id, method.name.as_str()));
+            }
+            let parent = match &declaration.extends {
+                Some(Type::Named { name, .. }) => {
+                    let local = program.types.iter().find(|ty| ty.name == *name);
+                    let import = program
+                        .module_uses
+                        .iter()
+                        .find(|import| import.kind == ModuleUseKind::Type && import.alias == *name);
+                    let parent = local
+                        .map(|ty| ty.stable_id.as_str())
+                        .or(import.map(|import| import.persistent_id.as_str()));
+                    Some(parent.ok_or_else(|| invalid("candidate method rename has no parent"))?)
+                }
+                Some(_) => return Err(invalid("candidate method rename has no parent")),
+                None => None,
+            };
+            classes.insert(id, (parent, methods));
+        }
+    }
+    let Some((owner, old)) = found else {
+        return Ok(());
+    };
+    let extends = |mut child: &str, ancestor: &str| {
+        for _ in 0..classes.len() {
+            match classes.get(child).and_then(|(parent, _)| *parent) {
+                Some(parent) if parent == ancestor => return true,
+                Some(parent) => child = parent,
+                None => return false,
+            }
+        }
+        false
+    };
+    for (id, (_, methods)) in &classes {
+        if (extends(*id, owner) || extends(owner, *id))
+            && methods
+                .iter()
+                .any(|method| method.name == old || method.name == name)
+        {
+            return Err(invalid(
+                "candidate method rename would split or join an override: an ancestor or a descendant of the class declares a method of the old or the new name",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn apply(
@@ -152,10 +230,11 @@ pub(super) fn apply(
             "candidate declaration rename must change its display name",
         ));
     }
+    if old.member_kind == Some("method") {
+        method_stands_alone(programs, target, name)?;
+    }
     let sources = crate::semantic_workspace_operations::derive_nominal_rename(
-        revision
-            .sources()
-            .iter()
+        program_sources(revision)
             .map(|source| SemanticWorkspaceSource {
                 path: source.path().to_owned(),
                 source: source.source().to_owned(),
@@ -192,11 +271,11 @@ pub(super) fn apply(
 }
 
 pub(super) fn validate(after: &ProjectRevision, rename: &NominalRename) -> Result<()> {
-    if rename.sources.len() != after.sources().len()
+    if rename.sources.len() != program_sources(after).count()
         || rename
             .sources
             .iter()
-            .zip(after.sources())
+            .zip(program_sources(after))
             .any(|(expected, actual)| {
                 expected.path != actual.path() || expected.source != actual.source()
             })

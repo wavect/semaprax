@@ -381,7 +381,7 @@ pub use exact_program_context::{
 };
 pub use execution::{
     verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
+    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
     ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
     ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
     SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
@@ -1038,36 +1038,6 @@ impl ProjectSnapshot {
         self.recheck()?;
         prepared.publish(output).map_err(|error| vec![error])?;
         self.published_subject = Some(WEB_PUBLICATION_SUBJECT);
-        self.recheck()
-            .map_err(|drift| self.publication_uncertainty(drift))
-    }
-
-    /// Build and publish the exact installable schema-selected npm package.
-    pub fn build_npm(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
-        if self.manifest.project_profile().is_source_local_future() {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "source-local-future.v1 has no npm emitter",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "public-generic-wasm-provider.v1 has no npm/package provider route yet",
-            )]);
-        }
-        let prepared = npm::prepare(
-            &self.manifest,
-            &self.public_api_program,
-            &self.project_revision,
-            &self.workspace_revision,
-            self.semantic.graph_digest(),
-            MAX_PROJECT_NPM_BUILD_BYTES,
-        )
-        .map_err(|error| vec![error])?;
-        self.recheck()?;
-        prepared.publish(output).map_err(|error| vec![error])?;
-        self.published_subject = Some(NPM_PUBLICATION_SUBJECT);
         self.recheck()
             .map_err(|drift| self.publication_uncertainty(drift))
     }

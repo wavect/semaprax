@@ -35,8 +35,8 @@ pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 pub const INPUT_BYTES: usize = 16_777_216;
 
 /// The most bytes a single-file run writes to stdout and stderr together, on
-/// the interpreter and in native C11. The Project command profiles and the
-/// Web target keep `command_io_ops::MAX_OUTPUT_BYTES`.
+/// the interpreter, in native C11 and in its Web package. The Project command
+/// profiles and the text-toolkit-v1 module keep `command_io_ops::MAX_OUTPUT_BYTES`.
 pub const OUTPUT_BYTES: usize = 16_777_216;
 
 /// What both engines print, before status 2, when standard input does not fit

@@ -1,12 +1,12 @@
 namespace Bridge
 open Kernel0 KernelStack CoreBytes
 
-def Bound (P : Program) (main : Nat) (raw : CoreBytes.Bytes) : Prop :=
+def Bound (P : Prog) (main : Nat) (raw : CoreBytes.Bytes) : Prop :=
   ∃ m, decode raw = some m ∧ Linked P m ∧
     entryCode m = some [.c32 0, .globalSet, .call (7+main)]
 
 private theorem index {P F fs} (aligned : Aligned (Located P) F fs)
-    (tail : List Func) (i : Nat) (fd : FunDef) (h : F[i]? = some fd) :
+    (tail : List Func) (i : Nat) (fd : Fun) (h : F[i]? = some fd) :
     ∃ f, (fs ++ tail)[i]? = some f ∧ Located P fd f := by
   induction aligned generalizing i with
   | nil => simp at h
@@ -18,7 +18,7 @@ private theorem index {P F fs} (aligned : Aligned (Located P) F fs)
       exact ⟨b, rfl, head⟩
     | succ i => exact ih i h
 
-theorem table {P : Program} {main : Nat} {raw : CoreBytes.Bytes} {fs : List Func}
+theorem table {P : Prog} {main : Nat} {raw : CoreBytes.Bytes} {fs : List Func}
     (aligned : Aligned (Located P) P fs)
     (bytes : decode raw = some ⟨fs ++ [⟨[],126,[],[.c32 0,.globalSet,.call (7+main)]⟩],
         7+fs.length⟩) : Bound P main raw := by

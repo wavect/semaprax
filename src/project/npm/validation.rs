@@ -1,3 +1,21 @@
+/// The profiles that reach the npm lowering without one of their own.
+pub(super) fn unsupported_profile(
+    manifest: &crate::project::ProjectManifest,
+) -> crate::diagnostic::Diagnostic {
+    let Some(name) = manifest.profile() else {
+        return super::package_error(
+            "npm facade requires the useful-text-consumer.v1 Project profile",
+        );
+    };
+    let refusal = super::package_error(format!(
+        "a Project with profile `{name}` has no Web, WebAssembly or npm package yet"
+    ));
+    if manifest.project_profile().is_filesystem() {
+        return refusal;
+    }
+    refusal.with_help("build it with `--target native`")
+}
+
 pub(super) fn valid_package_name(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value.bytes().enumerate().all(|(index, byte)| {

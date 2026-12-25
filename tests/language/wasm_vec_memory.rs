@@ -355,10 +355,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("inserted", "ok|485953", 0),
     ("grown", "ok|73544040956", 0),
     ("flags", "ok|932646", 0),
-    // The host notes the fields of the records, once for each vector.
+    // The host notes the fields of the records, once for each type.
     ("records", "ok|921093", 1),
     ("sorted", "ok|464747", 0),
-    ("stable", "ok|965624", 210),
+    ("stable", "ok|965624", 1),
     ("capped", "ok|573375", 0),
     // The host owns the table and its rows. A copy of a row belongs to the module.
     ("rows", "ok|-133781", 110),

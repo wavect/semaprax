@@ -7,8 +7,6 @@
   positions and step counts do not change. See
   [scalar loops](docs/INTERPRETER-V1.md#scalar-loops).
 
-
-
 ## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
 
 - `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,

@@ -1,3 +1,13 @@
+## Refused Web exports and policies say what to write (#3046, 2026-12-25)
+
+- `SPX-W115` for a parameter, result or local value that cannot cross the
+  export boundary has a help line for its type. A `usize` was told to build a
+  record; it now names `n as usize` and `n as i64`. Texts, vectors and records
+  each have their own.
+- `run --caps --policy` whose `entry` names no `fn() -> bool` gives one
+  message on the interpreter, `--native` and `--wasm`, with status 2, and
+  names the way to run an ordinary `main`.
+
 ## A refused text method names its function (#3047, 2026-12-25)
 
 - `line.to_upper()`, `line.lower()` and `line.trim()` on a `str` name

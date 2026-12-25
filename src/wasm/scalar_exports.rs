@@ -317,19 +317,20 @@ pub(super) fn prepare(
                 params: function
                     .params
                     .iter()
-                    .map(|parameter| scalar_type(&parameter.ty))
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| {
-                        admission(format!(
-                            "selected scalar export identity `{stable_id}` has a non-scalar parameter"
-                        ))
-                        .with_help("take each field as a parameter and build the record in the body")
-                    })?,
+                    .map(|parameter| {
+                        scalar_type(&parameter.ty).ok_or_else(|| {
+                            admission(format!(
+                                "selected scalar export identity `{stable_id}` has a non-scalar parameter"
+                            ))
+                            .with_help(crossing_help(&parameter.ty, true))
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
                 result: scalar_type(&function.return_type).ok_or_else(|| {
                     admission(format!(
                         "selected scalar export identity `{stable_id}` has a non-scalar result"
                     ))
-                    .with_help("return one field, and select one export for each field you need")
+                    .with_help(crossing_help(&function.return_type, false))
                 })?,
                 stable_id,
             })
@@ -476,14 +477,16 @@ fn validate_function_profile(
             return Err(admission(format!(
                 "Public Scalar Export Profile v1 function `{}` has a non-value scalar parameter",
                 function.id
-            )));
+            ))
+            .with_help(crossing_help(&parameter.ty, true)));
         }
     }
     if !admitted(&function.return_type) {
         return Err(admission(format!(
             "Public Scalar Export Profile v1 function `{}` has a non-scalar result",
             function.id
-        )));
+        ))
+        .with_help(crossing_help(&function.return_type, false)));
     }
     for expression in function
         .requires
@@ -608,7 +611,8 @@ fn validate_expression_profile(
                         {
                             return Err(admission(format!(
                                 "Public Scalar Export Profile v1 function `{function_id}` binds a non-value scalar"
-                            )));
+                            ))
+                            .with_help(crossing_help(&binding.ty, true)));
                         }
                     }
                     for index in 0..statement.child_count() {
@@ -679,6 +683,33 @@ fn internal_scalar_type(ty: &ResolvedType) -> bool {
 /// A value inside a body, which may also be a Copy `Option` or `Result`.
 fn internal_value_type(ty: &ResolvedType) -> bool {
     internal_scalar_type(ty) || hir::generic_result::copy_outcome(ty)
+}
+
+/// What to write where a type that is no public scalar meets this profile.
+fn crossing_help(ty: &ResolvedType, parameter: bool) -> &'static str {
+    match ty {
+        ResolvedType::Usize => {
+            "a `usize` is as wide as its host: take and return an `i64`, and convert in the body \
+             with `n as usize` and `n as i64`"
+        }
+        ResolvedType::String | ResolvedType::Str => {
+            "no text crosses this boundary: export a function of scalars, whose body may use \
+             texts with `--profile text-toolkit-v1`; a program that prints is built without \
+             `--export`"
+        }
+        ResolvedType::Nominal { declaration, .. }
+            if parameter && !declaration.as_str().starts_with("core.") =>
+        {
+            "take each field as a parameter and build the record in the body"
+        }
+        ResolvedType::Nominal { declaration, .. } if !declaration.as_str().starts_with("core.") => {
+            "return one field, and select one export for each field you need"
+        }
+        _ => {
+            "only `i64`, `i32`, `u8`, `char`, `f32`, `f64` and `bool` cross this boundary; a \
+             program that works on other data is built without `--export` and runs from `main`"
+        }
+    }
 }
 
 fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {

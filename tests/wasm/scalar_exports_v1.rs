@@ -785,3 +785,43 @@ fn cli_repeated_exports_succeed_and_malformed_duplicate_or_wrong_target_fail_clo
         .contains("--export is only valid with --target web"));
     assert!(!wrong_target_path.exists());
 }
+
+/// A refused export says what to write for the type it met.
+#[test]
+fn a_refused_export_names_a_form_for_its_type() {
+    for (function, text) in [
+        ("fn read(n: usize) -> i64 { 1 }", "`n as usize`"),
+        ("fn read(n: i64) -> usize { 1usize }", "`n as i64`"),
+        (
+            "fn read(n: string) -> i64 { 1 }",
+            "`--profile text-toolkit-v1`",
+        ),
+        (
+            "fn read(n: borrow str) -> i64 { 1 }",
+            "`--profile text-toolkit-v1`",
+        ),
+        (
+            "fn read(n: borrow Vec<i64>) -> i64 { 1 }",
+            "built without `--export`",
+        ),
+        ("fn read(n: Value) -> i64 { 1 }", "take each field"),
+        (
+            "fn read(n: i64) -> Value { Value { field: n } }",
+            "return one field",
+        ),
+    ] {
+        let record = if function.contains("Value") {
+            "@id(\"value.type\") record Value { @id(\"value.field\") field: i64, }"
+        } else {
+            ""
+        };
+        let program = parsed(&format!(
+            "module scalar.crossing; {record} @id(\"scalar.read\") {function} @id(\"app.main\") fn main() -> i64 {{ 0 }}"
+        ));
+        let error = wasm::emit_module_with_scalar_exports(&program, &["scalar.read".to_owned()])
+            .unwrap_err();
+        assert_eq!(error.code, "SPX-W115", "{function}: {error}");
+        let help = error.help.as_deref().unwrap_or_default();
+        assert!(help.contains(text), "{function}: {help}");
+    }
+}

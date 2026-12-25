@@ -291,8 +291,8 @@ A call that writes over 16,777,216 bytes ends with `semaprax.command-output.v1`
 code 1, also for a single text. A text of this package holds up to 16 MiB, and
 all live values together 64 MiB.
 
-A file that also permits `process.args.read` or `process.stdin.read` takes its
-[arguments and standard input](TEXT-TOOLKIT-V1.md#arguments-and-standard-input-in-a-web-package)
+A file that also permits `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read` or `clock.read` takes its [input](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package)
 as options of `instantiateBytes`.
 
 To call functions other than `main`, use the
@@ -324,9 +324,8 @@ embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
 
 Still refused on Core Wasm:
 
-- every other package, a file with further permits such as `fs.read` or
-  `clock.read`, `List`, and a file with
-  owned resource exports, with `SPX-W116` and help that names both packages;
+- every other package, a file with further permits such as `fs.write`,
+  and a file with owned resource exports, with `SPX-W116` and help that names both packages;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

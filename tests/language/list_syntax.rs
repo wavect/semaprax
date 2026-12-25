@@ -741,6 +741,9 @@ fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
             web.status.success(),
             "{}",
             String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
 
 const DAYS: &str = r#"module test.days;
 

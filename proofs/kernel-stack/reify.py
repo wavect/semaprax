@@ -69,7 +69,7 @@ def binding(obj, expected_id):
     return obj["id"], scalar(obj, expected_id)
 
 
-def signature(fn, entry):
+def signature(fn, entry, module):
     fields(
         fn,
         {
@@ -91,9 +91,15 @@ def signature(fn, entry):
         },
     )
     owner = fn["id"]
+    # A function without `@id` has an identity derived from its module and name.
+    derived = fn["identity_origin"] == "automatic"
     need(
-        fn["persistent"] is True and fn["identity_origin"] == "explicit",
-        "unstable function",
+        (derived or fn["identity_origin"] == "explicit")
+        and fn["persistent"] is not derived
+        and type(fn["persistent"]) is bool
+        and derived == (owner == f"auto:{module}.{fn['name']}")
+        and derived == owner.startswith("auto:"),
+        "function identity",
     )
     need(fn["effects"] == [], "effects")
     cleanup = fn["cleanup"]
@@ -311,7 +317,8 @@ def reify(graph: dict) -> list[dict]:
             "missing declarations",
         )
         signatures = {
-            fn["id"]: (i, *signature(fn, entry)) for i, fn in enumerate(functions)
+            fn["id"]: (i, *signature(fn, entry, name(graph["module"])))
+            for i, fn in enumerate(functions)
         }
         for _, params, ret in signatures.values():
             need(

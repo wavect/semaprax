@@ -9,7 +9,7 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         use crate::hir::ResolvedHostCommandOperation as Op;
 
-        if self.takes_web_input() && super::web_input::position(call.operation).is_some() {
+        if self.web_supplies(call.operation) {
             return self.emit_web_input(expr, call);
         }
         if self.standalone_strings || self.stages_output() {

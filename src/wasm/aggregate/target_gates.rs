@@ -35,16 +35,16 @@ pub(in crate::wasm) fn host_command_refusal() -> Diagnostic {
         "this WebAssembly package cannot read arguments, standard input, the environment or files, or use the network or processes",
     )
     .with_help(
-        "run the file with `semaprax run <file>`; for WebAssembly, name the function in `command` of a Project `semaprax.toml` with a command `profile` such as `language-command-io.v1`, and build that Project with `--target web`",
+        "`--target web` without `--export` builds a single file that permits only `clock.read`, `fs.read`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `process.stdout.write` and `process.stderr.write`; run any other file with `semaprax run <file>`, or name the function in `command` of a Project `semaprax.toml` with a command `profile` such as `language-command-io.v1`, and build that Project with `--target web`",
     )
 }
 
 /// Refuse command input, files, network and processes in a module without the
 /// imports and globals of the command lane. Output has its own refusal, and with
-/// `web_input` the default Web package supplies arguments and standard input.
+/// `web_input` the default Web package supplies what the program needs of it.
 pub(super) fn reject_host_commands(
     program: &ResolvedProgram,
-    web_input: bool,
+    web_input: super::web_input::Needs,
 ) -> Result<(), Diagnostic> {
     for (function, _) in super::executable_functions(program) {
         let mut pending = vec![&function.body];
@@ -53,7 +53,7 @@ pub(super) fn reject_host_commands(
             let supplied = match &expression.kind {
                 ResolvedExprKind::HostCommandCall(call) => {
                     super::text_output::written_bytes(expression).is_some()
-                        || web_input && super::web_input::position(call.operation).is_some()
+                        || web_input.admits(call.operation)
                 }
                 ResolvedExprKind::Call { callee, .. } => {
                     crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_none()
@@ -61,7 +61,7 @@ pub(super) fn reject_host_commands(
                 _ => true,
             };
             if !supplied {
-                return Err(super::web_input::refusal());
+                return Err(host_command_refusal());
             }
             crate::hir::push_resolved_expression_children_in_authored_order(
                 expression,

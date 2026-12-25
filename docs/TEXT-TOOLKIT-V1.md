@@ -467,8 +467,9 @@ in one call.
   In a recording and in an `@expect` call rule it is a `file_read` call.
 - The reference interpreter opens and reads the file to answer; native C11
   opens it and reads its size (`fstat`), without following links, exactly as
-  the first half of its `file_read_text`. Core Wasm and the browser refuse a
-  program that calls it (`SPX-W116`).
+  the first half of its `file_read_text`. The default Web package asks for the
+  [supplied files](#input-files-and-environment-of-a-web-package); every
+  other WebAssembly module refuses a program that calls it (`SPX-W116`).
 
 ### Limits of one run
 
@@ -569,16 +570,20 @@ printf 'hello\n' | semaprax run count.spx --native
   that permits `process.stdin.read` is refused with `SPX-T273` if any function
   calls them, even one that `main` does not reach.
 
-### Arguments and standard input in a Web package
+### Input, files and environment of a Web package
 
 `semaprax build app.spx --target web -o web` builds a single file that permits
-nothing beyond `process.args.read`, `process.stdin.read`, `process.stdout.write`
-and `process.stderr.write`. The program that loads the package supplies the input:
+nothing beyond `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read`, `clock.read`, `process.stdout.write` and
+`process.stderr.write`. The program that loads the package supplies the input:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes, {
   args: ['--upper', 'word'],
   stdin: 'one\ntwo\n',
+  files: { 'data/words.txt': 'one\n' },
+  env: { LANG: 'en' },
+  clockMs: Date.now(),
 });
 const status = instance.exports.semaprax_main();
 ```
@@ -592,9 +597,31 @@ const status = instance.exports.semaprax_main();
   other engines. Every call of `semaprax_main` reads the same input again.
 - The value of `semaprax_main` is what `run` would take as the exit status. Nothing
   checks its range, and the program does not end the process.
-- The page of the package gives no input.
-- A file that also permits `fs.read` or `clock.read` is refused, with `SPX-W116` if
-  it prints and `SPX-W114` otherwise. Other Web packages take no input.
+- The page of the package supplies the time of its load and no other input.
+- `files` is an object with the contents of each file, a `Uint8Array` or a string,
+  by its path. The package copies them when it loads and reads nothing else: no
+  request, no disk. A path that `file_read_text` refuses, such as `./a` or `/a`,
+  fails the load.
+- `file_read_text` and `file_status` answer as in the other engines: 2 for a path
+  that is not in `files`, 7 for a directory of a supplied file, 4 for a file over
+  1 MiB or an operation past the 64 of one call of `semaprax_main`. Paths are
+  compared byte by byte, also where the disk of `run` ignores case.
+- Without `files` the program may read nothing, and each read fails with 6. The
+  option [`fileReadText`](WASM-TEXT-TOOLKIT-V1.md) supplies a function instead; the
+  two exclude each other.
+- `env` is an object of strings by name; an absent one is empty. `env_len`,
+  `env_name_utf8`, `env_value_utf8` and `env_get_or` read it, in the
+  [order and with the limits](BOUNDED-ENVIRONMENT-IO-V1.md#snapshot-contract) of
+  the other engines: 256 variables, 65,536 bytes of names and values. The runtime
+  never looks at the environment of the process. `semaprax run` still refuses such
+  a file; `semaprax test` answers it from `@given_env`.
+- `clockMs` is the time that `clock_read` returns, an integer of milliseconds since
+  1970. Every call on one instance reads the same time; load the package again for
+  another. A program that reads the clock does not load without a time, or with one
+  outside the [bounds](#read-the-clock).
+- A file with any other permit is refused, with `SPX-W116` if it prints and
+  `SPX-W114` otherwise. Other Web packages take no arguments, no standard
+  input and no environment.
 
 ### Steps and input
 
@@ -663,7 +690,9 @@ clock. A test fixes the time: with
 command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
 with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
 [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
-`declared_inputs::tests_at`. The web profiles do not admit `clock.read`.
+`declared_inputs::tests_at`. A default Web package
+takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
+profiles do not admit `clock.read`.
 
 #### Time in a Project
 

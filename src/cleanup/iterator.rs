@@ -143,7 +143,6 @@ pub(crate) fn primitive_leaf_lifecycle_identity(ty: &ResolvedType) -> Option<Com
 /// admitted instances are exactly those that exist as standalone values, since
 /// a field is only ever filled from one and moved out into one. The answer
 /// depends on the position: callers ask only for a direct field of a record.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn sealed_outcome_lifecycle(ty: &ResolvedType) -> Option<CompilerDeclaration> {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if crate::hir::admitted_owned_byte_prelude_instance(declaration, arguments))

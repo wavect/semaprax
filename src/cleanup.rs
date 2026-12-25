@@ -34,11 +34,9 @@ pub(crate) use inventory_builder::{
 mod iterator;
 #[cfg(test)]
 mod owned_capacity;
-#[cfg(test)]
-pub(crate) use iterator::sealed_outcome_lifecycle;
 pub(crate) use iterator::{
-    primitive_leaf_lifecycle, primitive_leaf_lifecycle_identity, variant_leaf_identity,
-    variant_leaf_lifecycle, variant_record_field,
+    primitive_leaf_lifecycle, primitive_leaf_lifecycle_identity, sealed_outcome_lifecycle,
+    variant_leaf_identity, variant_leaf_lifecycle, variant_record_field,
 };
 #[cfg(test)]
 use owned_capacity::resolved_type_owned_capacity;
@@ -315,6 +313,7 @@ pub(crate) fn cleanup_shape_profile(
                         BYTES_DROP_LIFECYCLE_ID
                             | STRING_DROP_LIFECYCLE_ID
                             | crate::map_ops::DROP_ID
+                            | VARIANT_DROP_LIFECYCLE_ID
                     );
             }
             FieldLivenessShape::Record { fields, .. } => {

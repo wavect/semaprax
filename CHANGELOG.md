@@ -1,3 +1,10 @@
+## Native `text += a + b` without a text for `a + b` (#3036, 2026-12-25)
+
+- `out += string_from_i64(n) + ","` built the joined piece, copied it into `out` and
+  released it, with up to four allocations. Native programs now write the pieces into
+  `out` directly. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
 ## Reads of a record's field in a vector (#3036, 2026-12-25)
 
 - The interpreter looked the record up in the declarations at every `row.field` of

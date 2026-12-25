@@ -1244,7 +1244,8 @@ pub(super) fn report_all(errors: &[Diagnostic], json: bool) {
         let stderr = std::io::stderr();
         let mut stream = stderr.lock();
         let mut output = IoWriter::new(&mut stream);
-        let _ = write_lines(&mut output, errors, false);
+        let shown = cli::identity_notes::folded(errors);
+        let _ = write_lines(&mut output, &shown, false);
     }
 }
 

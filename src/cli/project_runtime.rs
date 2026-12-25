@@ -681,10 +681,12 @@ pub(crate) fn report_build_success(
 }
 
 fn report(errors: &[Diagnostic], json: bool) -> u8 {
-    for error in errors {
-        if json {
+    if json {
+        for error in errors {
             println!("{}", error.json());
-        } else {
+        }
+    } else {
+        for error in super::identity_notes::folded(errors).iter() {
             eprintln!("{error}");
         }
     }

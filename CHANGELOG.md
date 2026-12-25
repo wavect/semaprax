@@ -1,3 +1,9 @@
+## One line for names without an identity (2026-12-25)
+
+- The readable output of `check` and `run` counts the warnings for automatic
+  identities in one line for each file. One error in a ten-line file came with
+  44 such lines. `--json` keeps every warning.
+
 ## `f"…"` (#3002, 2026-12-25)
 
 - `f"p{n}"` is another spelling of `string_format("p{n}")` wherever a text is

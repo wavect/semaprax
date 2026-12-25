@@ -4,14 +4,17 @@
 //!
 //! `stdout_write` cannot fail because one path executes it once. When a
 //! program whose `main` prints writes twice on a path, inside a loop or in a
-//! function that calls itself, its writes become the existing status-bearing appends, which share one runtime
-//! budget. Every program this rewrites was refused with `SPX-T269` before, so
+//! function that calls itself, its writes become the existing status-bearing
+//! appends, which share one runtime budget. Every program this rewrites was refused with `SPX-T269` before, so
 //! no accepted program changes. A loop needs a named byte view; the rewrite
 //! names it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Expr, ExprKind, Function, LetSyntax, Program, Statement, TypeDeclarationKind};
+use crate::ast::{
+    Expr, ExprKind, Function, LetSyntax, Program, Statement, Type, TypeDeclaration,
+    TypeDeclarationKind,
+};
 use crate::command_io_ops::{
     STDERR_APPEND_NAME, STDERR_WRITE_EFFECT, STDERR_WRITE_NAME, STDOUT_APPEND_NAME,
     STDOUT_WRITE_EFFECT,
@@ -63,16 +66,26 @@ impl Writes {
     }
 }
 
-/// A name, and whether it names class methods. Methods of several classes share
-/// their name and count as the largest.
-type Callee<'a> = (bool, &'a str);
+/// The class that declares a method, `None` for a function, and the name.
+type Callee<'a> = (Option<&'a str>, &'a str);
+
+/// Which functions a function calls. Every callee has an entry too.
+type Calls<'a> = BTreeMap<Callee<'a>, BTreeSet<Callee<'a>>>;
 
 struct Census<'a> {
-    functions: BTreeMap<Callee<'a>, Vec<&'a Function>>,
+    functions: BTreeMap<Callee<'a>, &'a Function>,
+    types: BTreeMap<&'a str, &'a TypeDeclaration>,
+    /// The function whose body is being read.
+    current: Callee<'a>,
+    /// Names in scope with the record or class that they hold, where it is
+    /// certain. No name shadows another one, so a name found here is this one.
+    scope: Vec<(&'a str, &'a str)>,
     /// `None` while a function is being counted, so a call cycle ends.
     known: BTreeMap<Callee<'a>, Option<Writes>>,
-    /// Functions called while they are being counted. The first function
-    /// counted of a call cycle is one, and its count holds the whole cycle.
+    /// The calls whose callee is certain.
+    edges: Calls<'a>,
+    /// Functions on a call cycle, or between two. The first function counted of
+    /// a call cycle holds the writes of the whole cycle.
     cycles: BTreeSet<Callee<'a>>,
     /// Open calls, bounded by [`MAX_CALLS`].
     calls: usize,
@@ -81,35 +94,155 @@ struct Census<'a> {
 /// A run stops at 256 nested calls, so no deeper call chain is followed.
 const MAX_CALLS: usize = 256;
 
+/// The calls without the functions that reach no cycle, each turned around.
+/// Done twice, it leaves the cycles and what lies between two of them.
+fn turned<'a>(calls: &Calls<'a>) -> Calls<'a> {
+    let mut callers = Calls::new();
+    let mut open = BTreeMap::new();
+    let mut ready = Vec::new();
+    for (caller, callees) in calls {
+        callers.entry(*caller).or_default();
+        for callee in callees {
+            callers.entry(*callee).or_default().insert(*caller);
+        }
+        open.insert(*caller, callees.len());
+        if callees.is_empty() {
+            ready.push(*caller);
+        }
+    }
+    while let Some(done) = ready.pop() {
+        for caller in callers.remove(&done).unwrap_or_default() {
+            if let Some(left) = open.get_mut(&caller) {
+                *left -= 1;
+                if *left == 0 {
+                    ready.push(caller);
+                }
+            }
+        }
+    }
+    callers
+}
+
+fn type_name(ty: &Type) -> Option<&str> {
+    match ty {
+        Type::Named { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
 impl<'a> Census<'a> {
+    /// What `find` gives for the class `name` or its nearest ancestor.
+    fn inherited<T>(
+        &self,
+        name: &'a str,
+        find: impl Fn(&'a TypeDeclaration) -> Option<T>,
+    ) -> Option<T> {
+        let mut name = name;
+        // A chain is no longer than the types; an inheritance cycle ends here.
+        for _ in 0..self.types.len() {
+            let declaration = *self.types.get(name)?;
+            if let Some(found) = find(declaration) {
+                return Some(found);
+            }
+            name = type_name(declaration.extends.as_ref()?)?;
+        }
+        None
+    }
+
+    fn declaring(&self, class: &'a str, method: &'a str) -> Option<Callee<'a>> {
+        self.inherited(class, |declaration| {
+            let callee = (Some(declaration.name.as_str()), method);
+            self.functions.contains_key(&callee).then_some(callee)
+        })
+    }
+
+    /// The record or class that `value` certainly is.
+    fn class(&self, value: &'a Expr) -> Option<&'a str> {
+        match &value.kind {
+            ExprKind::Var(name) => {
+                let bound = self.scope.iter().rev().find(|(known, _)| known == name);
+                bound.map(|(_, class)| *class)
+            }
+            ExprKind::ConstructRecord { type_name, .. } => Some(type_name),
+            ExprKind::Project { base, field, .. } => {
+                self.inherited(self.class(base)?, |declaration| match &declaration.kind {
+                    TypeDeclarationKind::Record { fields, .. }
+                    | TypeDeclarationKind::Class { fields, .. } => fields
+                        .iter()
+                        .find(|known| known.name == *field)
+                        .and_then(|known| type_name(&known.ty)),
+                    _ => None,
+                })
+            }
+            ExprKind::Call { name, .. } => {
+                let callee: Callee<'a> = (None, name);
+                type_name(&self.functions.get(&callee)?.return_type)
+            }
+            ExprKind::MethodCall {
+                receiver, method, ..
+            } => {
+                let callee = self.declaring(self.class(receiver)?, method)?;
+                type_name(&self.functions.get(&callee)?.return_type)
+            }
+            _ => None,
+        }
+    }
+
+    /// The call of a method. Where the class of the receiver is not certain,
+    /// the methods of this name count as the largest and make no cycle.
+    fn method(&mut self, class: Option<&'a str>, method: &'a str, in_loop: bool) -> Writes {
+        if let Some(callee) = class.and_then(|class| self.declaring(class, method)) {
+            return self.call(callee, in_loop);
+        }
+        let named: Vec<_> = self
+            .functions
+            .keys()
+            .filter(|(owner, name)| owner.is_some() && *name == method)
+            .copied()
+            .collect();
+        if let [callee] = named[..] {
+            return self.call(callee, in_loop);
+        }
+        let mut writes = Writes::default();
+        for callee in named {
+            writes = writes.or(self.function(callee));
+        }
+        writes.looped |= in_loop && writes.any();
+        writes
+    }
+
     fn call(&mut self, callee: Callee<'a>, in_loop: bool) -> Writes {
+        if self.functions.contains_key(&callee) {
+            self.edges.entry(self.current).or_default().insert(callee);
+            self.edges.entry(callee).or_default();
+        }
         let mut writes = self.function(callee);
         writes.looped |= in_loop && writes.any();
         writes
     }
 
     fn function(&mut self, name: Callee<'a>) -> Writes {
-        let Some(functions) = self.functions.get(&name) else {
+        let Some(function) = self.functions.get(&name).copied() else {
             return Writes::default();
         };
         if let Some(known) = self.known.get(&name) {
-            // Methods of one name in several classes may call each other
-            // without a cycle; the capacity analysis tells them apart.
-            if known.is_none() && functions.len() == 1 {
-                self.cycles.insert(name);
-            }
             return known.unwrap_or_default();
         }
         if self.calls == MAX_CALLS {
             return Writes::default();
         }
         self.calls += 1;
-        let functions = functions.clone();
         self.known.insert(name, None);
-        let mut writes = Writes::default();
-        for function in functions {
-            writes = writes.or(self.expression(&function.body, false));
-        }
+        let params = function
+            .params
+            .iter()
+            .filter_map(|param| Some((param.name.as_str(), type_name(&param.ty)?)))
+            .collect();
+        let scope = std::mem::replace(&mut self.scope, params);
+        let current = std::mem::replace(&mut self.current, name);
+        let mut writes = self.expression(&function.body, false);
+        self.current = current;
+        self.scope = scope;
         self.calls -= 1;
         writes.looped |= writes.any() && self.cycles.contains(&name);
         self.known.insert(name, Some(writes));
@@ -137,6 +270,7 @@ impl<'a> Census<'a> {
                 return self.expression(scrutinee, in_loop).then(writes);
             }
             ExprKind::Block { statements, tail } => {
+                let outer = self.scope.len();
                 for statement in statements {
                     let first = statement
                         .child(0)
@@ -145,8 +279,23 @@ impl<'a> Census<'a> {
                     if let Some(body) = statement.child(1) {
                         writes = writes.then(self.expression(body, true));
                     }
+                    if let Statement::Let {
+                        name,
+                        declared,
+                        value,
+                        ..
+                    } = statement
+                    {
+                        let class = match declared {
+                            Some(declared) => type_name(declared),
+                            None => self.class(value),
+                        };
+                        self.scope.extend(class.map(|class| (name.as_str(), class)));
+                    }
                 }
-                return writes.then(self.expression(tail, in_loop));
+                writes = writes.then(self.expression(tail, in_loop));
+                self.scope.truncate(outer);
+                return writes;
             }
             ExprKind::Call { name, .. } => {
                 let write = match name.as_str() {
@@ -160,12 +309,20 @@ impl<'a> Census<'a> {
                         stderr: 1,
                         looped: in_loop,
                     },
-                    name => self.call((false, name), in_loop),
+                    name => self.call((None, name), in_loop),
                 };
                 writes = writes.then(write);
             }
-            ExprKind::MethodCall { method, .. } | ExprKind::SuperMethod { method, .. } => {
-                writes = writes.then(self.call((true, method), in_loop));
+            ExprKind::MethodCall {
+                receiver, method, ..
+            } => {
+                let class = self.class(receiver);
+                writes = writes.then(self.method(class, method, in_loop));
+            }
+            ExprKind::SuperMethod { method, .. } => {
+                let class = self.current.0.and_then(|class| self.types.get(class));
+                let parent = class.and_then(|class| type_name(class.extends.as_ref()?));
+                writes = writes.then(self.method(parent, method, in_loop));
             }
             _ => {}
         }
@@ -191,20 +348,37 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
 /// Whether `main` prints and some function writes repeatedly, or, in a
 /// program that spells `println` or `eprintln`, to both channels on one path.
 fn repeats(program: &Program, appended: bool, printed: bool) -> bool {
-    let mut functions = BTreeMap::<Callee, Vec<&Function>>::new();
-    let declared = program.functions.iter().map(|function| (false, function));
-    for (method, function) in declared.chain(methods(program).map(|item| (true, item))) {
-        let callee = (method, function.name.as_str());
-        functions.entry(callee).or_default().push(function);
+    let mut functions = BTreeMap::<Callee, &Function>::new();
+    for function in &program.functions {
+        functions.insert((None, function.name.as_str()), function);
+    }
+    for declaration in &program.types {
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                let class = Some(declaration.name.as_str());
+                functions.insert((class, method.name.as_str()), method);
+            }
+        }
     }
     let names: Vec<_> = functions.keys().copied().collect();
+    let types = program.types.iter();
     let mut census = Census {
         functions,
+        types: types.map(|item| (item.name.as_str(), item)).collect(),
+        current: (None, "main"),
+        scope: Vec::new(),
         known: BTreeMap::new(),
+        edges: Calls::new(),
         cycles: BTreeSet::new(),
         calls: 0,
     };
-    if !census.function((false, "main")).any() {
+    // The first count finds the calls, the second one knows the cycles.
+    for name in &names {
+        census.function(*name);
+    }
+    census.cycles = turned(&turned(&census.edges)).into_keys().collect();
+    census.known.clear();
+    if !census.function((None, "main")).any() {
         return false;
     }
     appended

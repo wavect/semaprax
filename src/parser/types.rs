@@ -243,9 +243,9 @@ impl Parser {
         }
         if let Some(name) = variant(value) {
             return Some(format!(
-                "a `Map` holds no variant as its value: keep the values in a `Vec<{name}>` and \
-                 the place of each in a `Map<{key}, i64>`: `m[key] = v.len() as i64; \
-                 v.push(value);`, then `match v[m[key]] {{ … }}`"
+                "`{name}` does not fit a map row. A local variant may have at most seven \
+                 payload fields across all cases, each a Copy scalar or a reference to itself. \
+                 Write `Map<{key}, i64>` with a case number for each key and keep other data separately"
             ));
         }
         match value {

@@ -389,25 +389,27 @@ fn a_result_of_a_list_names_the_outcome_that_holds_one() {
     );
 }
 
-/// A `Map` holds one scalar or one text for a key. A variant or an `Option`
+/// A `Map` holds one scalar or one text for a key. A non-Copy variant or an `Option`
 /// as its value, and a variant as its key, are refused with the form to
 /// write, which runs as written (#3055).
 #[test]
 fn a_map_of_cases_names_the_form_to_write() {
-    let declarations = "variant Shape { Circle { r: i64 }, Dot }\nvariant Dir { Up, Down }\n\n";
+    let declarations = "variant Label { Text { s: string }, Blank }\nvariant Dir { Up, Down }\n\
+                        variant Wide { A { a: i64, b: i64, c: i64, d: i64 }, \
+                        B { e: i64, f: i64, g: i64, h: i64 } }\n\n";
     let refused = |declared: &str| {
         let source = format!(
             "{declarations}fn main() -> i64 {{\n    let mut m: {declared} = Map::new();\n    0\n}}\n"
         );
-        let refusal =
-            semaprax::parse(&source, std::path::Path::new("habit.spx")).unwrap_err();
+        let refusal = semaprax::parse(&source, std::path::Path::new("habit.spx")).unwrap_err();
         assert_eq!(refusal.code, "SPX-T274", "{refusal}");
         refusal.help.unwrap_or_default()
     };
     assert_eq!(
-        refused("Map<string, Shape>"),
-        "a `Map` holds no variant as its value: keep the values in a `Vec<Shape>` and the place of each in a `Map<string, i64>`: `m[key] = v.len() as i64; v.push(value);`, then `match v[m[key]] { … }`"
+        refused("Map<string, Label>"),
+        "`Label` does not fit a map row. A local variant may have at most seven payload fields across all cases, each a Copy scalar or a reference to itself. Write `Map<string, i64>` with a case number for each key and keep other data separately"
     );
+    assert!(refused("Map<bool, Wide>").contains("at most seven payload fields"));
     assert_eq!(
         refused("Map<i64, Option<i64>>"),
         "a `Map` holds no `Option`: a key that is absent is the `None`; write `Map<i64, i64>` and read it with `match m.get(key) { Some(v) => …, None => … }`"

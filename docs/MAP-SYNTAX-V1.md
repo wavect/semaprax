@@ -135,8 +135,9 @@ the body releases the key, the value and all maps.
 
 ## Maps of records and of lists
 
-`Map<K, Row>`, where `Row` is a record of the file or a `Vec` of scalars, of
-`string` or of records of the file, and `K` is `string`, `i64` or `bool`:
+`Map<K, Row>` takes a `string`, `i64` or `bool` key. A row can be a record
+declared in the file, a local variant as described below, or a `Vec` of
+scalars, texts or local records.
 
 ```text
 let mut teams: Map<string, Team> = {};
@@ -147,6 +148,27 @@ match teams.get("b") { Some(team) => println(team.name), None => println("none")
 for (key, team) in teams { println("{} {}", key, team.points); }
 teams.remove("a");
 ```
+
+A local variant without type parameters fits a row when the tag and all
+payloads together take at most eight words. The tag takes one word. Each
+payload must be a Copy scalar or a node of the variant itself. A map uses
+the same row layout and growth rule as a vector of those cases.
+
+```text
+variant Shape { Circle { r: f64 }, Rect { w: f64, h: f64 } }
+fn area() -> f64 {
+    let mut shapes: Map<string, Shape> = {};
+    shapes["a"] = Shape::Rect { w: 2.0, h: 3.5 };
+    match shapes["a"] {
+        Shape::Circle { r } => 3.0 * r * r,
+        Shape::Rect { w, h } => w * h,
+    }
+}
+```
+
+A variant key, an oversized variant row, an owned payload such as `string`,
+and an `Option` value still give `SPX-T274`. For an optional scalar, leave
+the key absent for `None` and use `match m.get(key)` to read it.
 
 No engine keeps an owner with fields inside a map. The parser writes three names
 in the place of the map `m`, and `fmt` prints them:

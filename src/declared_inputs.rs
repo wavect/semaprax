@@ -327,7 +327,7 @@ impl DeclaredInputs {
 }
 
 /// The shape of a named test case.
-fn is_case(function: &Function) -> bool {
+pub(crate) fn is_case(function: &Function) -> bool {
     function.name.starts_with(crate::project::TEST_CASE_PREFIX)
         && function.explicit_id
         && function.params.is_empty()
@@ -353,6 +353,12 @@ impl DeclaredTest {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The same test, reported as `name`.
+    pub(crate) fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
     }
 
     /// The answers of this run, as attributes, for the inputs that have
@@ -556,9 +562,18 @@ fn select(
         .iter()
         .filter(|function| with_main && function.name == "main");
     let cases = program.functions.iter().filter(|item| is_case(item));
+    tests_of(main.chain(cases), &program.path, clock_ms)
+}
+
+/// The runs of `functions`, each a case or a `main`, of the file `path`.
+pub(crate) fn tests_of<'a>(
+    functions: impl Iterator<Item = &'a Function>,
+    path: &str,
+    clock_ms: Option<i64>,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut tests = Vec::new();
-    for function in main.chain(cases) {
+    for function in functions {
         match DeclaredInputs::of(function, clock_ms) {
             Ok(inputs) => {
                 let (runs, combinations) = answers::runs(inputs);
@@ -570,7 +585,7 @@ fn select(
                     combinations,
                 }));
             }
-            Err(error) => errors.push(error.at_path(&program.path)),
+            Err(error) => errors.push(error.at_path(path)),
         }
     }
     if errors.is_empty() {
@@ -690,6 +705,22 @@ pub fn interpret(
     interpret_with(program, test, steps, false).map(|(run, _)| run)
 }
 
+/// What the interpreter counted in one run, and the status of its failure.
+pub(crate) struct Measured {
+    pub(crate) steps_used: usize,
+    pub(crate) max_steps: usize,
+    pub(crate) status: Option<crate::conformance::NormalizedStatus>,
+}
+
+/// [`interpret`], also returning what a report of selected cases states.
+pub(crate) fn interpret_measured(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+) -> Result<(TestRun, Measured), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, false).map(|(run, _, measured)| (run, measured))
+}
+
 /// [`interpret`], also returning the effect calls when `traced`.
 fn interpret_with(
     program: &ResolvedProgram,
@@ -697,8 +728,17 @@ fn interpret_with(
     steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, traced).map(|(run, trace, _)| (run, trace))
+}
+
+fn interpret_all(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     let expects = test.expects_calls();
-    let (mut run, trace) = evaluate(
+    let (mut run, trace, measured) = evaluate_measured(
         program,
         &test.stable_id,
         Answers::of(&test.inputs),
@@ -709,7 +749,7 @@ fn interpret_with(
         run.calls = trace.calls.iter().map(calls::made).collect();
         run.more_calls = trace.truncated;
     }
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 /// The answers of one run as the bytes a host gives. Unlike the attributes,
@@ -751,6 +791,17 @@ fn evaluate(
     steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    evaluate_measured(program, stable_id, answers, steps, traced)
+        .map(|(run, trace, _)| (run, trace))
+}
+
+fn evaluate_measured(
+    program: &ResolvedProgram,
+    stable_id: &str,
+    answers: Answers,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
     let environment = answers.environment.into_iter().collect();
     let environment = crate::environment_snapshot::EnvironmentSnapshot::from_entries(environment)
@@ -792,6 +843,14 @@ fn evaluate(
             .join()
             .map_err(|_| vec![guard("the test thread panicked".to_owned())])?
     })?;
+    let measured = Measured {
+        steps_used: settled.evaluation.steps_used,
+        max_steps: settled.evaluation.max_steps,
+        status: match &settled.evaluation.outcome {
+            ResolvedEvaluationOutcome::LanguageFailure(status) => Some(status.clone()),
+            _ => None,
+        },
+    };
     let outcome = match settled.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => TestOutcome::Returned(value),
         ResolvedEvaluationOutcome::LanguageFailure(status) => match &files.undeclared {
@@ -820,7 +879,7 @@ fn evaluate(
         detail: settled.evaluation.failure,
         unpublished: settled.output_note,
     };
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 fn guard(message: String) -> Diagnostic {

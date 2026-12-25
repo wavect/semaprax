@@ -1,5 +1,5 @@
-//! `check`, `run` and `build --target native` for a Project whose `main` is an
-//! ordinary program (`docs/PROJECT-PROGRAM-V1.md`). `ProjectProgram` joins and
+//! `check`, `run`, `test` and `build --target native` for a Project whose `main` is
+//! an ordinary program (`docs/PROJECT-PROGRAM-V1.md`). `ProjectProgram` joins and
 //! verifies the modules; from there on this is the pipeline of a single file.
 
 use super::*;
@@ -8,7 +8,7 @@ use semaprax::project::ProjectProgram;
 
 /// The commands that take such a Project, for a command that does not.
 const ACCEPTED: &str = "this Project runs as one program: `semaprax check`, `semaprax run`, \
-     `semaprax run --native` and `semaprax build --target native` accept it";
+     `semaprax run --native`, `semaprax test` and `semaprax build --target native` accept it";
 
 /// `check` after the ordinary link gave `errors`.
 pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Result<(), u8> {
@@ -66,6 +66,7 @@ fn run(linked: &ProjectProgram, options: &cli::execution::ExecutionOptions) -> R
             let place = |line| linked.place(line);
             linked.authored(&contract_detail::placed(linked.text(), failure, &place))
         },
+        emitted: &|c_source| linked.authored_c(&c_source),
     };
     let checked = CheckedSource {
         program,
@@ -101,6 +102,112 @@ fn run(linked: &ProjectProgram, options: &cli::execution::ExecutionOptions) -> R
     )
 }
 
+/// `test` after the ordinary link gave `errors`: the `main` of the test module
+/// and the cases and laws of every module, reported as those of a single file.
+pub(in super::super) fn test_after_refusal(
+    manifest: &Path,
+    errors: Vec<Diagnostic>,
+    options: &cli::execution::ExecutionOptions,
+) -> Result<(), u8> {
+    let refused = |errors: Vec<Diagnostic>| report(&errors, options.json);
+    if options
+        .native_test
+        .is_some_and(|limits| limits.collection_record_pure)
+    {
+        return Err(refused(errors));
+    }
+    let linked = ProjectProgram::after_refusal(manifest, errors).map_err(refused)?;
+    if options.coverage {
+        return Err(refused(vec![Diagnostic::io(
+            "SPX-F118",
+            "a Project that runs as one program has no coverage report",
+        )
+        .with_help("run `semaprax test` without --coverage")]));
+    }
+    if let Some(selection) = &options.test_selection {
+        if selection.affected_by.is_empty() {
+            return test_selected(&linked, selection, options);
+        }
+        linked
+            .require_affected(&selection.affected_by, selection.revision.as_deref())
+            .map_err(refused)?;
+        eprintln!(
+            "affected: the whole suite runs and 0 test cases are left out: reachability is not \
+             tracked in a Project that runs as one program"
+        );
+    }
+    let tests = linked.tests().map_err(refused)?;
+    let mut laws = Vec::new();
+    if options.native_test.is_none() {
+        laws = linked.sample_laws();
+    } else if linked.declares_laws() {
+        eprintln!("note: the laws of this Project are sampled only without --target");
+    }
+    if tests.is_empty() && laws.is_empty() {
+        eprintln!(
+            "this Project has no `fn test_<name>() -> i64` with an explicit `@id`, no `law` and \
+             no `main` in its test module"
+        );
+        return Err(1);
+    }
+    let finished = declared_tests::run(
+        linked.whole(),
+        tests,
+        options.max_steps,
+        options.native_test,
+        linked.root(),
+        |failure| {
+            let place = |line| linked.place(line);
+            linked.authored(&contract_detail::placed(
+                linked.text(),
+                Some(failure),
+                &place,
+            ))
+        },
+    )
+    .map_err(|errors| refused(linked.locate(errors)))?;
+    declared_tests::publish(&finished, &laws, options)
+}
+
+/// `test --list` and `test --case`.
+fn test_selected(
+    linked: &ProjectProgram,
+    selection: &cli::execution::TestSelection,
+    options: &cli::execution::ExecutionOptions,
+) -> Result<(), u8> {
+    let max_bytes = options
+        .max_bytes
+        .unwrap_or_else(|| project::ProjectExecutionOptions::default().max_bytes);
+    let selected = linked.select_test_cases(
+        &selection.cases,
+        selection.revision.as_deref(),
+        max_bytes,
+        options.max_steps,
+    );
+    let (output, passed) = selected
+        .and_then(|(output, passed)| {
+            if !(selection.brief || selection.lines || options.summary) {
+                return Ok((output, passed));
+            }
+            cli::project_runtime::project_selection(
+                &output,
+                max_bytes,
+                selection.lines,
+                options.summary,
+            )
+            .map(|output| (output, passed))
+        })
+        .map_err(|errors| report(&errors, options.json))?;
+    if !output.is_empty() {
+        println!("{output}");
+    }
+    if passed == Some(false) {
+        Err(1)
+    } else {
+        Ok(())
+    }
+}
+
 /// `build --target native` after the ordinary link gave `errors`. The output
 /// has the name and the place of any other native Project output.
 pub(in super::super) fn build_native_after_refusal(
@@ -112,6 +219,7 @@ pub(in super::super) fn build_native_after_refusal(
     let linked = ProjectProgram::after_refusal(manifest, errors)
         .map_err(|errors| report(&errors, options.json))?;
     let c_source = native_source(linked.program())
+        .map(|c_source| linked.authored_c(&c_source))
         .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
     let output = with_native_executable_suffix(options.output.clone().unwrap_or_else(|| {
         linked.root().join(format!(
@@ -126,7 +234,8 @@ pub(in super::super) fn build_native_after_refusal(
         .map(|_| cli::build::ProjectOutputParent::prepare(&output))
         .transpose()
         .map_err(refused)?;
-    let destination = cli::build::SourceNativeOutput::prepare(&output).map_err(refused)?;
+    let destination =
+        cli::build::SourceNativeOutput::prepare_for("project", &output).map_err(refused)?;
     publish_native_source(&c_source, destination, options.json)?;
     if let Some(parent) = &mut parent {
         parent.retain().map_err(refused)?;

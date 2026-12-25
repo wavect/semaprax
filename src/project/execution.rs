@@ -14,6 +14,7 @@ pub use verdict::{
     sampled_counterexamples, source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause,
     ProjectDecidedClauses, ProjectLockStatus, PROJECT_CONTRACT_VERDICT_SCHEMA,
 };
+mod program_selection;
 mod report;
 mod selection;
 

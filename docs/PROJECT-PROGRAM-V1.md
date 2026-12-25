@@ -1,6 +1,6 @@
 # Project Program v1
 
-Status: implemented for `check`, `run`, `run --native` and
+Status: implemented for `check`, `run`, `run --native`, `test` and
 `build --target native`. The gates are `project::program_link::tests` and
 `tests/project.rs::program_main`.
 
@@ -47,20 +47,61 @@ file, with the same step budget and limits
   one `run` prints it.
 - **Places.** A diagnostic and a run-time failure name the file and the line of
   the module.
-- **Exports.** Each identity under `web` names a function with Copy scalars, as
-  before.
+- **Exports.** Each identity under `web` names an own function with Copy
+  scalars.
 
 `run` takes `-- <arg>...`, `--native` and the `--allow-*` flags for a Project.
-With one of them a scalar Project without dependencies is linked as a program
-too.
+With one of them a scalar Project is linked as a program too.
+
+## Dependencies
+
+A module may import from the packages under `[dependencies]`: `std.*` from the
+compiler, another package from the subjects that `[dependency-sources]` lists.
+These are the sources that the scalar contract authenticates; joining fetches
+nothing and reads no other file.
+
+- Only the functions that the Project can reach are joined, with the types of
+  their modules. The laws and the `test_` functions of a dependency do not run
+  here.
+- A dependency has no authority of its own. Its module permits what its
+  functions use, and the `permit` of the entry module names each effect of a
+  function that the program can reach. An effect that it does not reach needs
+  no `permit`.
+- The functions of `std.collections` and `std.mem` are other names for
+  `vec_push`, `box_new` and the like. The call becomes that operation, so a
+  report shows its name.
+- What a single file cannot do, a dependency cannot do here either: `file_read`,
+  which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
+  the `permit`. `file_read_text` works.
+
+## Tests
+
+`semaprax test` runs the `main` of the test module and each `test_` case and
+[law](FILE-LAWS-V1.md) of every module, also of the entry module. It is the
+test of a single file: a case has only the inputs that it
+[declares](PROJECT-TEST-CASES-V1.md), the report is
+`semaprax.declared-input-tests.v1`, and `--target native` or `wasm` runs the
+compiled cases. A `main` that runs as a test needs an `@id`.
+
+`--list`, `--case`, `--if-revision`, `--json`, `--brief`, `--lines` and
+`--summary` select as in [another Project](PROJECT-TEST-SELECTION-V1.md), with
+its report and these differences:
+
+- `module` and `main` name the test module; the cases may stand in any module.
+- A case that returns 0 and misses an `@expect_…`, or reads a file that it does
+  not declare, has the outcome `{"kind":"test_failed","reason":…}`.
+- A case with several answers for one input has one row. It states the first
+  failed run, with its answers in `given`.
+
+`--affected-by` checks its identities and runs the whole suite, since nothing
+tracks what a change can reach here. `--coverage` is refused with `SPX-F118`.
 
 ## Refused
 
 | Form | Diagnostic | What works |
 | --- | --- | --- |
-| a dependency, also `std.*` | `SPX-G172` at the `use` | a module of the Project |
 | an effect that no single file has, such as `network.connect` | `SPX-G172` | a `profile` |
-| `test`, and `build` for another target than `native` | the scalar refusal | the commands that its help names |
+| `build` for another target than `native` | the scalar refusal | the commands that its help names |
 | an `interface`, an `agent`, native law sources, modules that import each other | the ordinary refusal | separate files or a `profile` |
 
 The editor, the semantic workspace and the Project graph commands still show

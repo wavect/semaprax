@@ -43,8 +43,10 @@ that class. The receiver declares its class when it is a parameter, a `let` with
 a type, a `let` or an expression that constructs the class, a call of a function
 in the module, or `super`. Any other receiver type is not inferred: that method,
 and a field after `.`, resolves only when one declaration in the module and its
-imports has the name.
-A name from the standard library shows its library entry and has no location.
+imports has the name. For any other name, such as the field of a loop row or a
+field key, `definition` asks the checked project, if it has no errors.
+A name from the standard library shows its library entry; its definition is its
+`use` in the same file, because the package has no file to open.
 
 ## Hierarchies
 

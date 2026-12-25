@@ -1,3 +1,9 @@
+## Definition of a row field and of a library name in the editor (#3034, 2026-12-25)
+
+- In `semaprax lsp`, `textDocument/definition` finds the field of a loop row and
+  a field key such as `"id"` through the checked project. A name from the
+  standard library leads to its `use` in the same file. Both answered `null`.
+
 ## Calls in record invariants, and functions used as values (#3034, 2026-12-25)
 
 - A rename or a signature change of a function also changes the `requires`

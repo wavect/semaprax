@@ -396,3 +396,106 @@ fn main() -> i64
     }
     session.stop();
 }
+
+const ROWS: &str = r#"module rows.app;
+use function @id("std.text.equals") from std.text as equals;
+
+@id("rows.item")
+record Item {
+    @id("rows.item.name")
+    name: string,
+    @id("rows.item.count")
+    count: i64,
+}
+
+@id("rows.pair")
+record Pair {
+    @id("rows.pair.count")
+    count: i64,
+}
+
+@id("rows.total")
+fn total(items: borrow Vec<Item>) -> i64
+{
+    let pair = Pair { count: 0 };
+    let first = "a";
+    let mut sum = pair.count;
+    for borrow row in items {
+        let more = if equals(row.name, string_as_str(first)) { row.count } else { 0 };
+        sum = sum + more;
+        0
+    }
+    sum
+}
+
+@id("rows.half")
+fn half(value: i64) -> i64
+{
+    value / 2
+}
+
+@id("rows.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+/// The checked project names the field of a loop row. The definition of a
+/// library function is its import, and calls work beside a dependency.
+#[test]
+fn language_server_defines_row_fields_and_library_names() {
+    let root = TempDir::new("language-server rows");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("semaprax.toml"), ROWS_MANIFEST).unwrap();
+    std::fs::write(root.join("src/app.spx"), ROWS).unwrap();
+    let tests = "module rows.tests;\n\n@id(\"rows.tests.main\")\nfn main() -> i64\n{\n    0\n}\n";
+    std::fs::write(root.join("src/tests.spx"), tests).unwrap();
+    let app = uri(&root.join("src/app.spx"));
+    let mut session = Session::start(Some(&root));
+    assert_eq!(session.open(&app, ROWS), json!([]));
+    let place = |needle: &str| {
+        let at = ROWS.find(needle).unwrap();
+        let before = &ROWS[..at];
+        let column = at - before.rfind('\n').map_or(0, |line| line + 1);
+        (before.matches('\n').count(), column)
+    };
+    for (used, declared, length) in [
+        ("count } else", "count: i64,", 5),
+        ("name, string_as_str", "name: string", 4),
+        ("equals(row", "equals;", 6),
+    ] {
+        let ((line, column), (at, start)) = (place(used), place(declared));
+        assert_eq!(
+            session.at("definition", &app, line, column),
+            json!({"uri": app, "range": span(at, start, start + length)}),
+            "{used}"
+        );
+    }
+    let (line, column) = place("total(items");
+    let item = session.at("prepareCallHierarchy", &app, line, column);
+    assert_eq!(item[0]["name"], "total");
+    session.stop();
+}
+
+const ROWS_MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "rows"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "rows.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["rows.tests"]
+
+[exports]
+web = ["rows.half"]
+
+[dependencies]
+std.text = "=0.1.0"
+
+[targets]
+matrix = ["native64"]
+"#;

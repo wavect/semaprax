@@ -333,13 +333,16 @@ impl<W: Write> Server<W> {
                 }
                 let project = self.project(uri).and_then(Result::ok);
                 let sources = project.as_ref().map_or(&[][..], |p| p.sources.as_slice());
-                Module::parse(uri, source, sources).and_then(|module| {
-                    if method == "textDocument/hover" {
-                        module.hover(offset)
-                    } else {
-                        module.definition(offset)
-                    }
-                })
+                let module = Module::parse(uri, source, sources);
+                if method == "textDocument/hover" {
+                    module.and_then(|module| module.hover(offset))
+                } else {
+                    let found = module.and_then(|module| module.definition(offset));
+                    found.or_else(|| {
+                        let (project, path) = (project.as_ref()?, text::path(uri)?);
+                        names::definition(project, &mut self.checked, &path, offset)
+                    })
+                }
             }
         };
         Ok(answer.unwrap_or(Value::Null))

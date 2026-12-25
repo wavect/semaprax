@@ -10,7 +10,7 @@
 ;;
 ;; A module text has a carrier like that of a host text, with a token of its
 ;; own: bit 30 is set, and no token is used twice. The table entry at `token`
-;; modulo ENTRY_COUNT, which is zero while unused, is
+;; modulo the size of the table, which is zero while unused, is
 ;;   the carrier, the block, address of the first byte
 ;; and a block, whose size is a power of two, is
 ;;   log2 of its size, number of texts in it, bytes used (next free block), 0
@@ -38,17 +38,18 @@ at BUMP 28
 ;; First free block of each size; sizes 5 to 24 are used, and `output_memory.txt`
 ;; has the words of the smaller ones.
 at FREE 32
-;; The table of texts comes last. A module whose vectors hold texts has room for
-;; every text the host admits, and any other for ENTRY_LIMIT of them. It moves up
-;; where the table of vectors before it is longer.
-at TABLE 70240
-at TABLE_BLOCK 70248
-at TABLE_ADDRESS 70252
-const ENTRY_COUNT 2048
-const ENTRY_MASK 2047
-;; Texts that the table takes: three quarters of its entries, so that the search for
-;; an unused one passes over few on average.
-const ENTRY_LIMIT 1536
+;; The table of texts that a module starts with comes last. It moves up where the
+;; table of vectors before it is longer. Three quarters of the entries are used at
+;; most, so that the search for an unused one passes over few on average. Before
+;; that, `widen` makes a table with 8 times the entries, up to 1,048,576.
+at TABLE 70256
+at TABLE_BLOCK 70264
+at TABLE_ADDRESS 70268
+const MOST_MASK 16777200
+;; How far the present table is from the first one, and how far its last entry is from
+;; its first, which the host sets for the first table.
+at TABLE_MOVED 4704
+at TABLE_MASK 4708
 const TOKEN_BIT 1073741824
 ;; Bits 31 and 30, which mark the root of a module text.
 const ROOT_BITS -1073741824
@@ -63,11 +64,10 @@ at MOST_PAGES 188
 ;; The carrier 0, an empty view, may find an unused entry. That has no address,
 ;; so reads give the same as from the host, and no owner is 0.
 fn entry carrier:i64 = i32 | at:i32
-  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64
-  i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
-  i32.const TABLE i32.add local.tee at
+  local.get carrier i64.const 28 i64.shr_u i32.wrap_i64 i32.const TABLE_MASK i32.load 0 i32.and
+  i32.const TABLE_MOVED i32.load 0 i32.add local.tee at i32.const TABLE i32.add
   i32.const 0
-  local.get at i64.load 0 local.get carrier i64.eq
+  local.get at i64.load TABLE local.get carrier i64.eq
   select
 
 ;; Where the bytes of a module text or a literal start, or 0.
@@ -83,8 +83,28 @@ fn address carrier:i64 = i32 | found:i32 length:i32
   i32.const LITERAL_BYTES local.get length i32.sub i32.le_u i32.and
   select
 
+;; `size` bytes that nothing used yet, which are zero, or 0.
+fn room size:i32 = i32 | at:i32 next:i32 pages:i32 more:i32
+  i32.const BUMP i32.load 0 local.tee at
+  local.get size i32.add local.tee next
+  i32.const PAGE i32.const 1 i32.sub i32.add i32.const 16 i32.shr_u
+  memory.size local.tee pages i32.sub local.tee more i32.const 0 i32.gt_s
+  if -
+    ;; By what is missing or a quarter of the memory, whichever is more.
+    local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
+    if - local.get pages i32.const 2 i32.shr_u local.set more end
+    local.get more i32.const MOST_PAGES i32.load 0 local.get pages i32.sub i32.gt_u
+    if - i32.const MOST_PAGES i32.load 0 local.get pages i32.sub local.set more end
+    local.get more memory.grow i32.const -1 i32.eq
+    if - i32.const 0 return end
+    local.get next memory.size i32.const 16 i32.shl i32.gt_u
+    if - i32.const 0 return end
+  end
+  i32.const BUMP local.get next i32.store 0
+  local.get at
+
 ;; A block for `size` bytes without any text, or 0.
-fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
+fn block size:i32 = i32 | log:i32 free:i32 at:i32
   i32.const 32 local.get size i32.const 15 i32.add i32.clz i32.sub local.tee log
   i32.const 5 i32.lt_u if - i32.const 5 local.set log end
   local.get log i32.const 24 i32.gt_u if - i32.const 0 return end
@@ -93,47 +113,68 @@ fn block size:i32 = i32 | log:i32 free:i32 at:i32 next:i32 pages:i32 more:i32
   if -
     local.get free local.get at i32.load 8 i32.store 0
   else
-    i32.const BUMP i32.load 0 local.tee at
-    i32.const 1 local.get log i32.shl i32.add local.tee next
-    i32.const PAGE i32.const 1 i32.sub i32.add i32.const 16 i32.shr_u
-    memory.size local.tee pages i32.sub local.tee more i32.const 0 i32.gt_s
-    if -
-      ;; By what is missing or a quarter of the memory, whichever is more.
-      local.get pages i32.const 2 i32.shr_u local.get more i32.gt_u
-      if - local.get pages i32.const 2 i32.shr_u local.set more end
-      local.get more i32.const MOST_PAGES i32.load 0 local.get pages i32.sub i32.gt_u
-      if - i32.const MOST_PAGES i32.load 0 local.get pages i32.sub local.set more end
-      local.get more memory.grow i32.const -1 i32.eq
-      if - i32.const 0 return end
-      local.get next memory.size i32.const 16 i32.shl i32.gt_u
-      if - i32.const 0 return end
-    end
-    i32.const BUMP local.get next i32.store 0
+    i32.const 1 local.get log i32.shl call room local.tee at i32.eqz
+    if - i32.const 0 return end
   end
   local.get at local.get log i32.store 0
   local.get at i32.const 0 i32.store 4
   local.get at i32.const 0 i32.store 8
   local.get at
 
+;; Moves the texts to a larger table, and gives 0 without one. No other function may
+;; keep the address of an entry over a call of `claim`. A table that is no longer
+;; used becomes a block; the first one does not, since it is before all blocks.
+fn widen = i32 | mask:i32 old:i32 new:i32 at:i32 to:i32
+  i32.const TABLE_MASK i32.load 0 local.tee mask
+  i32.const MOST_MASK i32.ge_u if - i32.const 0 return end
+  local.get mask i32.const 16 i32.add i32.const 3 i32.shl call room local.tee new i32.eqz
+  if - i32.const 0 return end
+  i32.const TABLE_MOVED i32.load 0 i32.const TABLE i32.add local.tee old local.set at
+  loop -
+    local.get at i64.load 0 i64.eqz i32.eqz
+    if -
+      local.get at i32.load 4 i32.const 4 i32.shl
+      local.get mask i32.const 3 i32.shl i32.const 112 i32.or i32.and local.get new i32.add local.tee to
+      local.get at i64.load 0 i64.store 0
+      local.get to local.get at i64.load 8 i64.store 8
+    end
+    local.get at i32.const 16 i32.add local.tee at
+    local.get old i32.sub local.get mask i32.le_u br_if 0
+  end
+  i32.const TABLE_MASK local.get mask i32.const 3 i32.shl i32.const 112 i32.or i32.store 0
+  i32.const TABLE_MOVED local.get new i32.const TABLE i32.sub i32.store 0
+  local.get old i32.const TABLE i32.ne
+  if -
+    local.get old i32.const 32 local.get mask i32.clz i32.sub i32.store 0
+    local.get old i32.const 1 i32.store 4
+    local.get old call release
+  end
+  i32.const 1
+
 ;; The carrier of a new text of `length` bytes at `at` in `place`, or of one
 ;; with unset bytes in a new block if `place` is 0. Gives 0 if a limit is
 ;; reached or there is no room.
-fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 made:i64
+fn claim length:i32 place:i32 at:i32 = i64 | serial:i32 slot:i32 tries:i32 mask:i32 made:i64
   i32.const ENTRIES i32.load 0 i32.const HOST_ENTRIES i32.load 0 i32.add
   i32.const MAX_ENTRIES i32.load 0 i32.ge_u
-  i32.const ENTRIES i32.load 0 i32.const ENTRY_LIMIT i32.ge_u i32.or
   if - i64.const 0 return end
   i32.const BYTES i32.load 0 i32.const HOST_BYTES i32.load 0 i32.add
   local.get length i32.add i32.const MAX_BYTES i32.load 0 i32.gt_u
   if - i64.const 0 return end
+  i32.const TABLE_MASK i32.load 0 local.tee mask
+  i32.const 6 i32.shr_u i32.const 3 i32.mul i32.const ENTRIES i32.load 0 i32.le_u
+  if -
+    call widen i32.eqz if - i64.const 0 return end
+    i32.const TABLE_MASK i32.load 0 local.set mask
+  end
   i32.const NEXT i32.load 0 local.set serial
   loop -
     local.get serial i32.const TOKEN_BIT i32.ge_u
-    local.get tries i32.const ENTRY_COUNT i32.ge_u i32.or
+    local.get tries i32.const 4 i32.shl local.get mask i32.gt_u i32.or
     if - i64.const 0 return end
     local.get tries i32.const 1 i32.add local.set tries
-    local.get serial i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
-    i32.const TABLE i32.add local.set slot
+    local.get serial i32.const 4 i32.shl local.get mask i32.and
+    i32.const TABLE_MOVED i32.load 0 i32.add i32.const TABLE i32.add local.set slot
     local.get serial i32.const 1 i32.add local.set serial
     local.get slot i64.load 0 i64.eqz i32.eqz br_if 0
   end
@@ -232,8 +273,8 @@ fn view carrier:i64 = i64
 
 ;; One byte of a text or of bytes, or -1 past the end.
 fn byte carrier:i64 index:i64 = i32 | slot:i32
-  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64
-  i32.const ENTRY_MASK i32.and i32.const 4 i32.shl
+  local.get carrier i64.const 28 i64.shr_u i32.wrap_i64 i32.const TABLE_MASK i32.load 0 i32.and
+  i32.const TABLE_MOVED i32.load 0 i32.add
   local.tee slot i64.load TABLE local.get carrier i64.eq
   if i32
     local.get index local.get carrier i64.const 4294967295 i64.and i64.lt_u

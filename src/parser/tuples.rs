@@ -118,7 +118,7 @@ fn generic(name: &str, arguments: Vec<Type>) -> Type {
 
 /// The type whose first token is at `at`, a word or `Name<…>` of [`GENERICS`]
 /// with at most `depth` levels of type arguments, and the index behind it.
-fn type_at(tokens: &[Token], at: usize, depth: usize) -> Option<(Type, usize)> {
+pub(super) fn type_at(tokens: &[Token], at: usize, depth: usize) -> Option<(Type, usize)> {
     let TokenKind::Ident(word) = &tokens.get(at)?.kind else {
         return None;
     };

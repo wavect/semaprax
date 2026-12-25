@@ -161,3 +161,18 @@ fn a_list_of_cases_is_read_at_its_ends_and_popped_on_every_engine() {
         "3 1\n1\n7\n5\nsome 9\nnone\n1 0\n",
     );
 }
+
+/// An arm that binds a list knows its element from the declaration of the
+/// case: `steps.len()` and `steps[i]` read it (#3055).
+#[test]
+fn an_arm_reads_the_list_that_it_binds_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         @id(\"made\")\nvariant Made { Built { value: Vec<Step> }, Refused { code: i64 } }\n\n\
+         fn build(count: i64) -> Made {\n    if count < 0 {\n        return Made::Refused { code: 7 };\n    }\n    let mut steps = [Step::Stop];\n    for i in 0..count {\n        steps.push(Step::Add { n: i });\n    }\n    Made::Built { value: steps }\n}\n\n\
+         fn show(count: i64) -> i64 {\n    match own build(count) {\n        Made::Built { value: steps } => {\n            let mut total = 0;\n            for i in 0usize..steps.len() {\n                total += match steps[i] {\n                    Step::Add { n } => n,\n                    Step::Scale { by, then } => by + then,\n                    Step::Stop => 100,\n                };\n            }\n            total\n        }\n        Made::Refused { code: code } => code,\n    }\n}\n\n\
+         fn main() -> i64 {\n    println(\"{} {}\", show(3), show(0 - 1));\n    0\n}\n",
+        0,
+        "103 7\n",
+    );
+}

@@ -226,9 +226,15 @@ impl Parser {
         })
     }
 
-    /// The names that a pattern of a variant of this file gives to scalar
-    /// payloads, with their types: `Shape::Circle { r } => r as i64`.
-    pub(super) fn case_scalars(&self, pattern: &MatchPattern) -> Vec<(String, Type)> {
+    /// The names that a pattern of a variant of this file gives to payloads
+    /// whose type the declaration spells, with their types: a scalar, as in
+    /// `Shape::Circle { r } => r as i64`, a list, a map, a set or an `Option`,
+    /// as in `Made::Built { steps } => steps[0]`, and in `match own` a text.
+    pub(super) fn case_scalars(
+        &self,
+        pattern: &MatchPattern,
+        mode: MatchMode,
+    ) -> Vec<(String, Type)> {
         let MatchPattern::Variant {
             type_name,
             case_name,
@@ -259,7 +265,27 @@ impl Parser {
             .filter_map(|at| {
                 let name = word(at - 1)?;
                 let field = fields.iter().find(|field| field.name == name)?;
-                let ty = super::casts::scalar_word(word(at + 1)?)?;
+                let ty = match super::casts::scalar_word(word(at + 1)?) {
+                    Some(scalar) => scalar,
+                    None => {
+                        let (ty, behind) = super::tuples::type_at(&self.tokens, at + 1, 3)?;
+                        let ends = matches!(
+                            self.tokens.get(behind).map(|token| &token.kind),
+                            Some(TokenKind::Comma | TokenKind::RBrace)
+                        );
+                        let known = match &ty {
+                            // A borrowed text is a view, which the arm reads as one.
+                            Type::String => mode == MatchMode::Own,
+                            Type::StringMap => true,
+                            Type::Named { arguments, .. } => !arguments.is_empty(),
+                            _ => false,
+                        };
+                        if !ends || !known {
+                            return None;
+                        }
+                        ty
+                    }
+                };
                 (field.binding != "_").then(|| (field.binding.clone(), ty))
             })
             .collect()

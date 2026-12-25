@@ -19,7 +19,8 @@
 //! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
 //! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
 //! `match` without a value and the early `return`; `text_forms` holds what a
-//! text that is read, an index and a number between two types take.
+//! text that is read, an index and a number between two types take;
+//! `uses_lines` holds the `uses` that a single file derives.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
@@ -601,7 +602,7 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 33] = [
+const KINDS: [Kind; 34] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
@@ -635,6 +636,7 @@ const KINDS: [Kind; 33] = [
     super::text_forms::signed_sizes,
     super::text_forms::sorts,
     super::method_forms::returns,
+    super::uses_lines::derived_uses,
 ];
 
 /// `text` with the places of `kind` that fit: its two halves, and where a

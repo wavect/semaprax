@@ -47,6 +47,7 @@ mod small_forms;
 mod roots;
 pub(super) mod split;
 mod text_forms;
+mod uses_lines;
 pub(super) mod statistics;
 mod transcendental;
 mod trigonometric;

@@ -33,7 +33,8 @@ use crate::lexer::Comments;
 ///
 /// The parses of one file are bounded: two and one for each provided function
 /// that the file writes (`without_provided`), 54 for the forms (`shortest`),
-/// `small_forms::PARSES` for the small forms and one for the lines. A file
+/// `small_forms::PARSES` for the small forms, fewer in a large file, and one
+/// for the lines. A file
 /// whose forms all fit takes three.
 pub(crate) fn left_out(
     program: &Program,
@@ -46,9 +47,9 @@ pub(crate) fn left_out(
     let short = shortest(short, &fits);
     // Then the small forms, and last the lines of the blocks, with the `0`
     // that a loop body on lines of its own may leave out (`grown`).
-    let short = super::small_forms::spelled(&short, &fits).unwrap_or(short);
-    let laid = super::laid_out::spelled(&short)
-        .map(|laid| super::grown::spelled(&laid).unwrap_or(laid));
+    let short = super::small_forms::spelled(&short, &written, &explicit).unwrap_or(short);
+    let laid =
+        super::laid_out::spelled(&short).map(|laid| super::grown::spelled(&laid).unwrap_or(laid));
     match laid {
         Some(laid) if fits(&laid) => laid,
         _ => short,

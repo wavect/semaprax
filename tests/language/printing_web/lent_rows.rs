@@ -78,10 +78,13 @@ fn fmt_prints_the_copy() {
     let program = parse(ROWS, path).unwrap();
     let text = format::canonical(&program);
     assert!(
-        text.contains("found.push(vec_clone_at<Sale>(sales, "),
+        text.contains("vec_push<Sale>(found, vec_clone_at<Sale>(sales, "),
         "{text}"
     );
-    assert!(text.contains("right.push(points["), "{text}");
+    assert!(
+        text.contains("vec_push<Point>(right, vec_get<Point>(points, "),
+        "{text}"
+    );
     let again = parse(&text, path).unwrap();
     assert_eq!(text, format::canonical(&again));
     assert_eq!(

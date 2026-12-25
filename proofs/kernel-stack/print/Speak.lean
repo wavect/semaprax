@@ -1,9 +1,9 @@
 /- Append after Heard and the scalar simulation parts up to Call. The module of a
-   program without assignments, loops and early exits, as a function of the
-   program. `image` refuses a program that is not typed, has a statement of these
-   kinds, or whose calls can nest too deeply. It is written after the compiler's
-   code and is not that code: whether both give the same instructions is checked
-   for each module, by comparing `image` with the decoded file. -/
+   program as a function of the program. `image` refuses a program that is not typed,
+   or whose calls can nest too deeply, and unless `wide` is set one with assignments,
+   loops or early exits. It is written after the compiler's code and is not that code:
+   whether both give the same instructions is checked for each module, by comparing
+   `image` with the decoded file. -/
 namespace Bridge.Speak
 open Kernel0 KernelStack CoreBytes
 
@@ -25,20 +25,33 @@ def ups : List Op → List Ins
 end
 
 /-- What all functions share. The first defined function has index `base`. With
-    ranks a call must go to a function of lower rank. -/
+    ranks a call must go to a function of lower rank. `wide` admits assignments,
+    loops and early exits. -/
 structure World where
   P : List TalkFun
   base : Nat
   ranks : Option (List Nat)
+  wide : Bool
 
 def World.rank (W : World) (f : Nat) : Nat := ((W.ranks.getD [])[f]?).getD 0
 
 /-- What the code of one function may use: its locals, if they are known already,
-    the scratch locals of the arithmetic, and the rank below which calls go. -/
+    the scratch locals of the arithmetic, and the rank below which calls go. Only for
+    statements: the local of the result, and those of the parameters, which nothing may assign. -/
 structure Site where
   slots : Option Slots
   way : Way
   room : Nat
+  home : Nat × Ty := (0, .int)
+  held : List Nat := []
+
+/-- The labels that a branch can go to: the top of the nearest loop, with its end one
+    further out, and the end of the body. -/
+structure Labels where
+  back : Option Nat := none
+  out : Option Nat := none
+
+def Labels.deeper (L : Labels) (k : Nat) : Labels := ⟨L.back.map (· + k), L.out.map (· + k)⟩
 
 def Site.holds (S : Site) (i : Nat) (ty : Ty) : Bool :=
   match S.slots with
@@ -184,35 +197,55 @@ def clean : List Part → Bool
 def ending (line : Bool) : List Part := if line then [.inl [10]] else []
 
 /-- Whether all ends of a block have a value, or none of them. The arms of an `if`
-    between statements have none. -/
+    between statements have none. An early exit fits both. -/
 def endsWith (value : Bool) : Talk → Bool
   | .done _ => value
   | .close => !value
+  | .leave _ | .give _ => true
   | .fork _ a b => endsWith value a && endsWith value b
-  | .bind _ rest | .act _ rest | .print _ _ _ rest | .when _ _ _ rest => endsWith value rest
-  | _ => false
+  | .bind _ rest | .act _ rest | .print _ _ _ rest | .when _ _ _ rest | .set _ _ rest
+  | .loop _ _ rest | .count _ _ _ rest => endsWith value rest
+  | .turn .. => false
 
-/-- A block without a value leaves the number 0. -/
-def talk (W : World) (S : Site) (Γ : Context) (n : Nat) : Talk → Option (Piece Ty)
-  | .done e => expr W S [] Γ n e
-  | .close => some ⟨.int, [], [.op (.c64 0)]⟩
+/-- The type of an `if` whose arms have these, where `none` is an arm that never ends. -/
+def meet : Option Ty → Option Ty → Option (Option Ty)
+  | none, b => some b
+  | a, none => some a
+  | some a, some b => if a = b then some (some a) else none
+
+/-- The value of a turn is dropped. -/
+def again (ty : Option Ty) : List Ins := (if ty.isSome then [.drop] else []) ++ [.jump 0]
+
+/-- One turn of a `for`: test, take the number, and count. -/
+def spin (way : Way) (c e i : Nat) : List Ins :=
+  [.op (.get c), .op (.get e), .op (.simple (cmpByte .int .lt)), .op (.simple 69), .jumpIf 1,
+    .op (.get c), .op (.setLocal i), .op (.get c), .op (.c64 1)] ++
+    (ups (arithCode way .add) ++ [.op (.setLocal c)])
+
+/-- A block without a value leaves the number 0. The type is that of the value, or
+    none when the block always leaves early. -/
+def talk (W : World) (S : Site) (L : Labels) (Γ : Context) (n : Nat) :
+    Talk → Option (Piece (Option Ty))
+  | .done e => (expr W S [] Γ n e).map fun x => ⟨some x.ty, x.extra, x.ops⟩
+  | .close => some ⟨some .int, [], [.op (.c64 0)]⟩
   | .fork c a b =>
-    (expr W S [] Γ n c).bind fun g => (talk W S Γ (n + g.extra.length) a).bind fun x =>
-      (talk W S Γ (n + g.extra.length + x.extra.length) b).bind fun y =>
-      if g.ty = .bool ∧ x.ty = y.ty then
-        some ⟨x.ty, g.extra ++ (x.extra ++ y.extra),
-          g.ops ++ [.arms (some (tag x.ty)) x.ops y.ops]⟩
+    (expr W S [] Γ n c).bind fun g => (talk W S (L.deeper 1) Γ (n + g.extra.length) a).bind fun x =>
+      (talk W S (L.deeper 1) Γ (n + g.extra.length + x.extra.length) b).bind fun y =>
+      (meet x.ty y.ty).bind fun ty =>
+      if g.ty = .bool then
+        some ⟨ty, g.extra ++ (x.extra ++ y.extra),
+          g.ops ++ [.arms (ty.map tag) x.ops y.ops]⟩
       else none
   | .bind e rest | .act e rest =>
     (expr W S [] Γ n e).bind fun x =>
-      (talk W S ((n + x.extra.length, x.ty) :: Γ) (n + x.extra.length + 1) rest).bind fun y =>
+      (talk W S L ((n + x.extra.length, x.ty) :: Γ) (n + x.extra.length + 1) rest).bind fun y =>
       if S.free (Γ ++ []) (n + x.extra.length) x.ty = true then
         some ⟨y.ty, x.extra ++ (x.ty :: y.extra),
           x.ops ++ (.op (.setLocal (n + x.extra.length)) :: y.ops)⟩
       else none
   | .print err line message rest =>
     (numbers W S [] Γ n message.parts).bind fun x =>
-      (talk W S ((n + x.extra.length, .int) :: Γ) (n + x.extra.length + 1) rest).bind fun y =>
+      (talk W S L ((n + x.extra.length, .int) :: Γ) (n + x.extra.length + 1) rest).bind fun y =>
       if W.base = 9 ∧ clean (glue (x.ty ++ ending line)) = true ∧
           S.free (Γ ++ []) (n + x.extra.length) .int = true then
         some ⟨y.ty, x.extra ++ (.int :: y.extra),
@@ -220,35 +253,94 @@ def talk (W : World) (S : Site) (Γ : Context) (n : Nat) : Talk → Option (Piec
             ([.op (.c64 0)] ++ (.op (.setLocal (n + x.extra.length)) :: y.ops)))⟩
       else none
   | .when c a b rest =>
-    (expr W S [] Γ n c).bind fun g => (talk W S Γ (n + g.extra.length) a).bind fun x =>
-      (talk W S Γ (n + g.extra.length + x.extra.length) b).bind fun y =>
+    (expr W S [] Γ n c).bind fun g => (talk W S (L.deeper 1) Γ (n + g.extra.length) a).bind fun x =>
+      (talk W S (L.deeper 1) Γ (n + g.extra.length + x.extra.length) b).bind fun y =>
       let i := n + g.extra.length + x.extra.length + y.extra.length
-      (talk W S ((i, .int) :: Γ) (i + 1) rest).bind fun z =>
-      if g.ty = .bool ∧ x.ty = .int ∧ y.ty = .int ∧ S.free (Γ ++ []) i .int = true ∧
+      (talk W S L ((i, .int) :: Γ) (i + 1) rest).bind fun z =>
+      if g.ty = .bool ∧ meet x.ty y.ty = some (some .int) ∧ S.free (Γ ++ []) i .int = true ∧
           endsWith false a = true ∧ endsWith false b = true then
         some ⟨z.ty, g.extra ++ (x.extra ++ (y.extra ++ (.int :: z.extra))),
           (g.ops ++ [.arms (some 126) x.ops y.ops]) ++ (.op (.setLocal i) :: z.ops)⟩
       else none
-  | _ => none
+  | .set j e rest =>
+    (expr W S [] Γ n e).bind fun x => (Γ[j]?).bind fun p =>
+      (talk W S L Γ (n + x.extra.length) rest).bind fun y =>
+      if W.wide = true ∧ p.2 = x.ty ∧ S.holds p.1 x.ty = true ∧ S.held.contains p.1 = false ∧
+          ((Γ.eraseIdx j).map Prod.fst).contains p.1 = false then
+        some ⟨y.ty, x.extra ++ y.extra, x.ops ++ (.op (.setLocal p.1) :: y.ops)⟩
+      else none
+  | .leave more =>
+    (L.back).bind fun k =>
+      if W.wide = true then some ⟨none, [], [.jump (if more then k else k + 1)]⟩ else none
+  | .give e =>
+    (expr W S [] Γ n e).bind fun x => (L.out).bind fun k =>
+      if W.wide = true ∧ x.ty = S.home.2 ∧ S.free (Γ ++ []) S.home.1 x.ty = true then
+        some ⟨none, x.extra, x.ops ++ [.op (.setLocal S.home.1), .jump k]⟩
+      else none
+  | .loop c body rest =>
+    (expr W S [] Γ n c).bind fun g =>
+      (talk W S ⟨some 0, (L.deeper 2).out⟩ Γ (n + g.extra.length) body).bind fun x =>
+      (talk W S L Γ (n + g.extra.length + x.extra.length) rest).bind fun y =>
+      if W.wide = true ∧ g.ty = .bool ∧ endsWith false body = true then
+        some ⟨y.ty, g.extra ++ (x.extra ++ y.extra),
+          .block [.loop (g.ops ++ ([.op (.simple 69), .jumpIf 1] ++ (x.ops ++ again x.ty)))] ::
+            y.ops⟩
+      else none
+  | .count low high body rest =>
+    (expr W S [] Γ n low).bind fun x =>
+      let c := n + x.extra.length
+      (expr W S [] ((c, .int) :: Γ) (c + 1) high).bind fun y =>
+      let e := c + 1 + y.extra.length
+      let Γ' : Context := (e, .int) :: (c, .int) :: Γ
+      (talk W S ⟨some 0, (L.deeper 2).out⟩
+        ((e + 1, .int) :: Γ') (e + 2) body).bind fun z =>
+      (talk W S L Γ' (e + 2 + z.extra.length) rest).bind fun u =>
+      if W.wide = true ∧ x.ty = .int ∧ y.ty = .int ∧ S.free (Γ ++ []) c .int = true ∧
+          S.free (((c, .int) :: Γ) ++ []) e .int = true ∧
+          S.free (Γ' ++ []) (e + 1) .int = true ∧ S.scratch (((e + 1, .int) :: Γ') ++ []) = true ∧
+          S.held.contains c = false ∧ endsWith false body = true then
+        some ⟨u.ty, x.extra ++ (.int :: (y.extra ++ (.int :: .int :: (z.extra ++ u.extra)))),
+          x.ops ++ (.op (.setLocal c) :: (y.ops ++ (.op (.setLocal e) ::
+            (.block [.loop (spin S.way c e (e + 1) ++ (z.ops ++ again z.ty))] :: u.ops))))⟩
+      else none
+  | .turn .. => none
+
+/-- Whether a body has an early exit. The compiler puts such a body in a block. -/
+def leaves : Talk → Bool
+  | .leave _ | .give _ => true
+  | .fork _ a b => leaves a || leaves b
+  | .bind _ rest | .act _ rest | .print _ _ _ rest | .set _ _ rest => leaves rest
+  | .when _ a b rest => leaves a || leaves b || leaves rest
+  | .loop _ body rest | .count _ _ body rest => leaves body || leaves rest
+  | _ => false
+
+/-- The body with its value in the local `i`. -/
+def homed (exits : Bool) (i : Nat) (x : Piece (Option Ty)) : List Ins :=
+  let ops := x.ops ++ if x.ty.isSome then [.op (.setLocal i)] else []
+  if exits then [.block ops] else ops
 
 /-- The clauses and the body between the depth guard and the end. The result has
     the local after the parameters. -/
 def inner (W : World) (S : Site) (fd : TalkFun) : Option (Piece Unit) :=
   let Γ := paramCtx fd.params
   let i := fd.params.length
+  let exits := leaves fd.body
   (demands W S Γ (i + 1) 1 fd.requires).bind fun pre =>
-    (talk W S Γ (i + 1 + pre.extra.length) fd.body).bind fun x =>
+    (talk W { S with home := (i, fd.ret), held := Γ.map Prod.fst }
+      ⟨none, if exits then some 0 else none⟩ Γ (i + 1 + pre.extra.length) fd.body).bind fun x =>
     (demands W S ((i, fd.ret) :: Γ) (i + 1 + pre.extra.length + x.extra.length) 2
       fd.ensures).bind fun post =>
-    if x.ty = fd.ret ∧ S.free (Γ ++ []) i fd.ret = true ∧ endsWith true fd.body = true then
+    if (x.ty = none ∨ x.ty = some fd.ret) ∧ S.free (Γ ++ []) i fd.ret = true ∧
+        endsWith true fd.body = true then
       some ⟨(), pre.extra ++ (x.extra ++ post.extra),
-        (pre.ops ++ x.ops) ++ (.op (.setLocal i) :: post.ops)⟩
+        pre.ops ++ (homed exits i x ++ post.ops)⟩
     else none
 
 mutual
 def calls1 : Ins → List Nat
   | .op (.call i) => [i]
   | .arms _ yes no => calls yes ++ calls no
+  | .block body | .loop body => calls body
   | _ => []
 def calls : List Ins → List Nat
   | [] => []
@@ -257,7 +349,7 @@ end
 
 /-- Without knowledge of the locals: which types and calls the code has. -/
 def draft (W : World) (fd : TalkFun) : Option (Piece Unit) :=
-  inner { W with ranks := none } ⟨none, none, 0⟩ fd
+  inner { W with ranks := none } { slots := none, way := none, room := 0 } fd
 
 /-- The code of a function with these added locals. -/
 def framed (W : World) (S : Site) (fd : TalkFun) (extra : List Ty) : Option Routine :=
@@ -271,8 +363,8 @@ def framed (W : World) (S : Site) (fd : TalkFun) (extra : List Ty) : Option Rout
 def function (W : World) (inline : Bool) (f : Nat) (fd : TalkFun) : Option Routine :=
   (draft W fd).bind fun x =>
     let computes := inline && (calls x.ops).any (· < 6)
-    framed W ⟨none, if computes then some (fd.params.length + 1 + x.extra.length) else none,
-      W.rank f⟩ fd (x.extra ++ if computes then [.int, .int, .int] else [])
+    let way := if computes then some (fd.params.length + 1 + x.extra.length) else none
+    framed W { slots := none, way, room := W.rank f } fd (x.extra ++ if computes then [.int, .int, .int] else [])
 
 def functions (W : World) (inline : Bool) : Nat → List TalkFun → Option (List Routine)
   | _, [] => some []
@@ -290,19 +382,20 @@ def ranks (W : World) : List Nat :=
 def prints : Talk → Bool
   | .print .. => true
   | .fork _ a b => prints a || prints b
-  | .bind _ rest | .act _ rest => prints rest
+  | .bind _ rest | .act _ rest | .set _ _ rest => prints rest
   | .when _ a b rest => prints a || prints b || prints rest
+  | .loop _ body rest | .count _ _ body rest => prints body || prints rest
   | _ => false
 
 /-- The world of a program. A module that prints has two more imports. -/
-def world (P : List TalkFun) (ranked : Bool) : World :=
-  let W : World := ⟨P, if P.any (prints ·.body) then 9 else 7, none⟩
+def world (P : List TalkFun) (ranked wide : Bool) : World :=
+  let W : World := ⟨P, if P.any (prints ·.body) then 9 else 7, none, wide⟩
   if ranked then { W with ranks := some (ranks W) } else W
 
 /-- The module with entry `main`. With `ranked`, calls nest at most 256 deep. -/
-def image (P : List TalkFun) (main : Nat) (inline : Bool) (ranked : Bool := true) :
-    Option CoreBytes.Program :=
-  let W := world P ranked
+def image (P : List TalkFun) (main : Nat) (inline : Bool) (ranked : Bool := true)
+    (wide : Bool := false) : Option CoreBytes.Program :=
+  let W := world P ranked wide
   (P[main]?).bind fun fd =>
     (functions W inline 0 P).bind fun fs =>
     if fd.params = [] ∧ fd.ret = .int ∧ W.rank main < 256 then
@@ -374,14 +467,15 @@ private theorem sameRoutines_eq : ∀ (a b : List Routine), sameRoutines a b = t
     rw [sameCode_eq _ _ code, sameRoutines_eq xs ys rest]
 
 /-- Whether a file is the module of a program. -/
-def isImage (P : List TalkFun) (main : Nat) (inline ranked : Bool) (file : CoreBytes.Bytes) :
-    Bool :=
-  match image P main inline ranked, decodeProgram file with
+def isImage (P : List TalkFun) (main : Nat) (inline ranked : Bool) (file : CoreBytes.Bytes)
+    (wide : Bool := false) : Bool :=
+  match image P main inline ranked wide, decodeProgram file with
   | some a, some b => a.imports == b.imports && sameRoutines a.funcs b.funcs
   | _, _ => false
 
-theorem isImage_iff {P main inline ranked file} (h : isImage P main inline ranked file = true) :
-    ∃ m, image P main inline ranked = some m ∧ decodeProgram file = some m := by
+theorem isImage_iff {P main inline ranked file wide}
+    (h : isImage P main inline ranked file wide = true) :
+    ∃ m, image P main inline ranked wide = some m ∧ decodeProgram file = some m := by
   unfold isImage at h
   split at h
   · rename_i a b built read

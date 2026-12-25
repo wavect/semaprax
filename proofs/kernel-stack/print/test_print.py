@@ -64,7 +64,24 @@ class Pure(unittest.TestCase):
         again = ("done", ("ite", test, ("i", 0), ("call", 0, [])))
         self.assertIsNone(printing.general([fn(again)]))
         self.assertIsNone(printing.general([fn(("fork", test, end, again))]))
-        self.assertIsNone(printing.general([fn(("loop", test, end, end))]))
+
+    def test_programs_with_loops(self):
+        def fn(body):
+            return dict(body=body, requires=(), ensures=())
+
+        test, end, close = ("b", True), ("done", ("i", 0)), ("close",)
+        call = ("call", 0, [])
+        self.assertEqual("ending", printing.general([fn(("loop", test, close, end))]))
+        self.assertEqual("ending", printing.general([fn(("give", ("i", 0)))]))
+        inner = ("act", call, close)
+        self.assertEqual("deep", printing.general([fn(("loop", test, inner, end))]))
+        # `return` with a call of the function itself becomes a jump as well.
+        self.assertIsNone(printing.general([fn(("give", call))]))
+        early = ("when", test, ("give", call), close, end)
+        self.assertIsNone(
+            printing.general([fn(("count", *[("i", 0)] * 2, early, end))])
+        )
+        self.assertIsNone(printing.general([fn(("set", 0, test, ("done", call)))]))
 
 
 @unittest.skipUnless(os.getenv("SPX"), "set SPX to the semaprax executable")
@@ -197,7 +214,16 @@ class Live(unittest.TestCase):
         (row,) = json.loads(printing.replay(self.args))["cases"]
         names = {"PrintCase0." + n for n in ("finite", "plainFinite", "text")}
         self.assertEqual(set(row["axioms"]), names)
-        self.args.source = [HERE / "cases/loops.spx"]
+        # The step of a `for` needs no check, so a plain build can have none.
+        self.args.source = [HERE / "cases/loops.spx", HERE / "cases/returns.spx"]
+        rows = json.loads(printing.replay(self.args))["cases"]
+        for i, (row, kind) in enumerate(zip(rows, ("ending", "deep"))):
+            names = {n.removeprefix(f"PrintCase{i}.") for n in row["axioms"]}
+            self.assertEqual(
+                names - {"plainDiffers", "plain" + kind.title()}, {kind, "text"}
+            )
+            self.assertEqual(len(names), 3)
+        self.args.source = [HERE / "cases/tail.spx"]
         with self.assertRaises(ValueError):
             printing.replay(self.args)
 

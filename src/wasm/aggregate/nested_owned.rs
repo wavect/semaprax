@@ -7,6 +7,7 @@ use crate::hir::{
     DeclarationId, DeclarationKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedType,
 };
 
+use super::sealed_outcome::is_sealed;
 use super::{error, is_aggregate, layout, require_type, value_type, Emitter, Pointer, Value};
 
 enum Frame {
@@ -35,6 +36,7 @@ pub(super) fn record_contains_owned_bytes(
         match frame {
             Frame::Enter(ty, _)
                 if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
+                    || is_sealed(&ty)
                     || crate::map_ops::is_collection(&ty)
                     || crate::hir::owned_collection_record::vector(&program.declarations, &ty) =>
             {
@@ -222,6 +224,7 @@ pub(super) fn owned_record_pattern_anchors(
         match pattern {
             crate::hir::ResolvedRecordMatchFieldPattern::Binding(binding)
                 if matches!(binding.ty, ResolvedType::Bytes | ResolvedType::String)
+                    || is_sealed(&binding.ty)
                     || crate::map_ops::is_collection(&binding.ty)
                     || (binding.ownership == crate::hir::OwnershipMode::Own
                         && crate::hir::owned_record_subtree::admitted(
@@ -331,7 +334,12 @@ pub(super) fn bind_record_match_pattern(
                         "owning nested record binding reached exact destructuring lowering",
                     ));
                 }
+                let sealed = is_sealed(&binding.ty);
+                if sealed && mode != crate::hir::ResolvedMatchMode::Own {
+                    return Err(error("an owning outcome field is bound by a move only"));
+                }
                 if subtree
+                    || sealed
                     || matches!(binding.ty, ResolvedType::Bytes | ResolvedType::String)
                     || crate::map_ops::is_collection(&binding.ty)
                     || crate::hir::owned_collection_record::vector(
@@ -406,6 +414,7 @@ pub(super) fn bind_record_match_pattern(
                 let ty = value_type(&projected);
                 let nested = record_contains_owned_bytes(emitter.program, ty)?;
                 let direct = matches!(ty, ResolvedType::Bytes | ResolvedType::String)
+                    || is_sealed(ty)
                     || crate::map_ops::is_collection(ty)
                     || crate::hir::owned_collection_record::vector(
                         &emitter.program.declarations,

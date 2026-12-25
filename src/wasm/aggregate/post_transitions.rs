@@ -78,6 +78,10 @@ impl Emitter<'_> {
                         crate::cleanup_plan::CleanupTransition::Transfer {
                             destination, ..
                         }
+                        | crate::cleanup_plan::CleanupTransition::TransferVariant {
+                            destination,
+                            ..
+                        }
                         | crate::cleanup_plan::CleanupTransition::Renew { destination, .. } => {
                             bindings.contains(&destination.storage)
                         }

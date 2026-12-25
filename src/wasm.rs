@@ -394,7 +394,9 @@ fn cleanup_releases_bytes(program: &ResolvedProgram) -> bool {
         .any(|action| {
             matches!(
                 action.lifecycle_id.as_str(),
-                crate::cleanup::BYTES_DROP_LIFECYCLE_ID | crate::cleanup::STRING_DROP_LIFECYCLE_ID
+                crate::cleanup::BYTES_DROP_LIFECYCLE_ID
+                    | crate::cleanup::STRING_DROP_LIFECYCLE_ID
+                    | crate::cleanup::VARIANT_DROP_LIFECYCLE_ID
             )
         })
 }

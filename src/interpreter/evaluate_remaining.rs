@@ -387,6 +387,7 @@ impl Evaluator<'_> {
                             .extend_from_slice(bytes),
                         _ => unreachable!("command output operation was matched above"),
                     }
+                    self.publish_write(!to_stdout, bytes)?;
                     Ok(Value::Usize(bytes.len() as u64))
                 }
                 _ => Err(Flow::Guard("unknown host operation")),

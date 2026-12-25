@@ -128,7 +128,7 @@ fn in_main(body: &str) -> String {
 fn a_pop_is_a_value_where_one_stands() {
     let text = canonical(POPPED);
     default_prints(&text, 0, POPPED_OUTPUT);
-    let written = formatted(&parse(POPPED, Path::new("taken.spx")).unwrap(), POPPED);
+    let written = formatted(POPPED, Path::new("taken.spx")).unwrap();
     default_prints(&written, 0, POPPED_OUTPUT);
 }
 

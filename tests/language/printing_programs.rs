@@ -35,11 +35,13 @@ fn prints(source: &str, code: i32, stdout: &str) {
     }
 }
 
-/// The same checked failure on every engine, with no output published.
-fn fails(source: &str, interpreter: &str, native_text: &str) {
+/// The same checked failure on every engine, after `printed`.
+fn fails(source: &str, printed: &str, interpreter: &str, native_text: &str) {
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{native}: {stderr}");
+        assert_eq!(code, Some(1), "{native}: {stderr}");
+        assert!(stdout == printed, "{native}: {} bytes", stdout.len());
+        crate::probes::keeps_output(&stdout, &stderr);
         let text = if native { native_text } else { interpreter };
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
@@ -99,7 +101,11 @@ fn a_program_that_only_prints_runs_on_both_engines() {
     prints(&printing("    7"), 7, "");
     for native in engines() {
         let (code, stdout, stderr) = run(&printing("    println(\"hi\");\n    -300"), native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{native}: {stderr}");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "hi\n"),
+            "{native}: {stderr}"
+        );
         assert!(
             stderr.contains("returned -300, outside the exit status range 0..=255"),
             "{native}: {stderr}"
@@ -117,6 +123,7 @@ fn a_program_that_only_prints_runs_on_both_engines() {
     );
     fails(
         &printing("    println(\"hi\");\n    let zero = 0;\n    1 / zero"),
+        "hi\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -727,12 +734,13 @@ fn a_line_on_each_channel_is_admitted() {
 
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
 
-/// A run publishes everything or nothing: a later failure discards earlier
-/// lines, and so does the write that exceeds the budget.
+/// Each line is published when it is written: a later failure keeps the earlier
+/// ones, and so does the write that exceeds the budget (#3039).
 #[test]
-fn a_failed_run_publishes_no_line() {
+fn a_failed_run_keeps_the_lines_before_the_failure() {
     fails(
         &printing("    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0"),
+        "first\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -748,7 +756,8 @@ fn a_failed_run_publishes_no_line() {
     // The budget of a single file is its own 16 MiB (#3036): one line more
     // than fits. NOT RUN where it was written.
     assert_eq!(semaprax::source_command::OUTPUT_BYTES, 16_384 * 1024);
-    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    let most = full.repeat(256);
+    fails(&lines(16_385), &most, OVER_BUDGET, OVER_BUDGET);
     let (_, _, stderr) = run(&lines(16_385), false);
     assert!(stderr.contains("at most 16777216 bytes"), "{stderr}");
 }
@@ -861,7 +870,7 @@ fn a_loop_may_call_a_method_that_prints() {
 }
 
 /// The budget counts what functions called from a loop write, and a failure
-/// inside or after them publishes nothing.
+/// inside or after them keeps what they wrote.
 #[test]
 fn functions_called_from_a_loop_share_the_budget() {
     let line = "x".repeat(1021);
@@ -872,13 +881,14 @@ fn functions_called_from_a_loop_share_the_budget() {
     let full = format!("<{line}>\n").repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &full);
-    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    fails(&lines(16_385), &full.repeat(256), OVER_BUDGET, OVER_BUDGET);
     fails(
         &main_with(
             "process.stdout.write",
             HELPERS,
             "    let mut total = 0;\n    for i in 0..3 {\n        total += pair(i);\n        total += 1 / (1 - i);\n    }\n    total",
         ),
+        "<0>\n<->\n<1>\n<->\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -904,6 +914,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
             "{}    print(\"y\");\n    print(text);\n    0",
             text(16_384)
         )),
+        "y",
         OVER_BUDGET,
         OVER_BUDGET,
     );

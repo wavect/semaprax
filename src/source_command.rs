@@ -1,9 +1,10 @@
 //! Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`).
 //!
 //! A single `.spx` file whose module permits are a nonempty subset of
-//! [`EFFECTS`] is a command-line program. `semaprax run` and `semaprax build --target native` give it the
-//! arguments after `--` (or the built program's argv), stage stdout and
-//! stderr until `main` settles, grant `file_read_text` read-only access below
+//! [`EFFECTS`] is a command-line program. `semaprax run` and
+//! `semaprax build --target native` give it the arguments after `--` (or the
+//! built program's argv), publish each completed write to stdout and stderr at
+//! once ([`ProgramOutput`]), grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
 //! result as the process exit status. With `clock.read` they also supply the
 //! time of the invocation, and with `process.stdin.read` one bounded snapshot
@@ -59,14 +60,41 @@ pub const ARGUMENTS_REFUSAL: &str =
 pub const OUTPUT_MEANING: &str =
     "one run may write at most 16777216 bytes to stdout and stderr together";
 
-/// Why the staged output of a failed run is not shown
-/// (`docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md`, success-only publication).
+/// Where a run puts each write as soon as the program has made it
+/// (`docs/PRINTLN-V1.md`, "When output appears").
+pub trait ProgramOutput {
+    /// Take the bytes of one completed write. `false` ends the run; the sink
+    /// keeps the reason for its owner.
+    fn publish(&mut self, to_stderr: bool, bytes: &[u8]) -> bool;
+}
+
+/// The sink of one run. It borrows nothing itself, so only the reference has a
+/// lifetime, which shortens wherever the run is handed on.
+pub type ProgramSink<'a> = &'a mut (dyn ProgramOutput + 'static);
+
+/// Why the staged output of a failed `test` or `--json` run is not shown.
 pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
 
-/// The line that follows the failure report of a run which had staged output,
-/// or `None` when it had staged nothing. Native C11 prints the same text
-/// (`src/codegen/native_source_command.rs`).
+/// The line that follows the failure report of a run whose output was
+/// published as it was written, or `None` when it had written nothing. Native
+/// C11 prints the same text (`src/codegen/native_output_stream.rs`).
+pub fn published_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    Some(format!(
+        "  published before the failure: {} of output",
+        output_size(stdout, stderr)?
+    ))
+}
+
+/// The same line for a run which had staged its output and publishes none.
 pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    Some(format!(
+        "  not published: {} of output; {UNPUBLISHED_REASON}",
+        output_size(stdout, stderr)?
+    ))
+}
+
+/// The lines and bytes of both channels, or `None` for no output.
+fn output_size(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     let bytes = stdout.len() + stderr.len();
     if bytes == 0 {
         return None;
@@ -79,7 +107,7 @@ pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     let lines = lines[0] + lines[1];
     let plural = |count: usize| if count == 1 { "" } else { "s" };
     Some(format!(
-        "  not published: {lines} line{} ({bytes} byte{}) of output; {UNPUBLISHED_REASON}",
+        "{lines} line{} ({bytes} byte{})",
         plural(lines),
         plural(bytes)
     ))

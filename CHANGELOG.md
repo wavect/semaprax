@@ -1,3 +1,11 @@
+## A native `if` or block may select a borrowed owner (2026-12-25)
+
+- `let mine = if first { a } else { b };` and `let mine = { a };` for
+  borrowed vectors, maps, bytes or texts build natively: the result names
+  the selected carrier and has no plan slot. The `SPX-O118` refusal of these
+  two forms is withdrawn; a borrowed owner that a `match` selects and a
+  `let mut` one stay refused.
+
 ## A borrowed owner bound by `let` builds natively or is refused at check (2026-12-25)
 
 - `let name = r.name;` and `let items = r.items;` for a borrowed record

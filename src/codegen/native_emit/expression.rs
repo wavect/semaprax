@@ -1230,7 +1230,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         while let Some(block) = blocks.pop() {
             self.require_flow_type(&value.ty, &block.ty, "block result")?;
-            if is_direct_plan_owned(self.program, &value.ty) {
+            if self.selects_borrowed_owner(block) {
+                // `{ a }` over a borrowed owner yields that owner's carrier.
+            } else if is_direct_plan_owned(self.program, &value.ty) {
                 let plan = self.bytes_plan.ok_or_else(|| {
                     backend_error("owned Bytes block has no canonical cleanup plan")
                 })?;

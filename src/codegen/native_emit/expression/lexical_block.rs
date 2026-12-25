@@ -74,9 +74,15 @@ impl<O: COutput> CEmitter<'_, O> {
                             let names_borrowed_owner = binding.ownership
                                 == hir::OwnershipMode::Borrow
                                 && !*mutable
-                                && matches!(&value.kind,
-                                    ResolvedExprKind::Place(place)
-                                        if self.lent_parameter(&place.root).is_none());
+                                && match &value.kind {
+                                    ResolvedExprKind::Place(place) => {
+                                        self.lent_parameter(&place.root).is_none()
+                                    }
+                                    // An `if` or a block that selects one.
+                                    ResolvedExprKind::If { .. }
+                                    | ResolvedExprKind::Block { .. } => true,
+                                    _ => false,
+                                };
                             let value = self.emit_expr(value)?;
                             // An abrupt initializer has no local carrier or
                             // continuation, including a certified Yield-only match.
@@ -367,7 +373,9 @@ impl<O: COutput> CEmitter<'_, O> {
                         self.string_drop(&name);
                     }
                 }
-                if is_direct_plan_owned(self.program, &tail.ty) {
+                if self.selects_borrowed_owner(expr) {
+                    // The tail names a borrowed owner of outside the block.
+                } else if is_direct_plan_owned(self.program, &tail.ty) {
                     let plan = self.bytes_plan.ok_or_else(|| {
                         backend_error("owned Bytes block has no canonical cleanup plan")
                     })?;

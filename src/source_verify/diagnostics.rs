@@ -301,9 +301,10 @@ pub(super) fn reject_borrowed_aggregate_alias(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// A borrowed owner bound by `let` is a second name of one named place. The
-/// native program has no storage for a borrowed owner that an `if`, a `match`
-/// or a block selects, nor for a mutable one, and stopped as `SPX-B103`.
+/// A borrowed owner bound by `let` is a second name of a named place, or of
+/// the one that an `if` or a block selects. The native program has no storage
+/// for a borrowed owner that a `match` selects, nor for a mutable one, and
+/// stopped as `SPX-B103`.
 pub(super) fn reject_unnamed_borrowed_owner(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -320,11 +321,24 @@ pub(super) fn reject_unnamed_borrowed_owner(
     {
         return;
     }
-    let mut place = source;
-    while let ExprKind::Project { base, .. } = &place.kind {
-        place = base;
+    // A name, a field of it, or an `if` or a block that ends in one.
+    let mut pending = vec![source];
+    let mut named = true;
+    while let Some(mut place) = pending.pop() {
+        while let ExprKind::Project { base, .. } = &place.kind {
+            place = base;
+        }
+        match &place.kind {
+            ExprKind::Var(_) => {}
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => pending.extend([then_branch.as_ref(), else_branch.as_ref()]),
+            ExprKind::Block { tail, .. } => pending.push(tail.as_ref()),
+            _ => named = false,
+        }
     }
-    let named = matches!(place.kind, ExprKind::Var(_));
     if named && !mutable {
         return;
     }

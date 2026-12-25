@@ -1007,6 +1007,15 @@ fn require_revision(revision: &ProjectRevision, expected: &str) -> Result<(), Ve
     Ok(())
 }
 
+/// The rule of a method rename in a candidate, for a rename in an editor.
+pub(super) fn method_rename_stands_alone(
+    revision: &ProjectRevision,
+    target: &str,
+    name: &str,
+) -> Result<(), Vec<Diagnostic>> {
+    type_rename::method_stands_alone(&parse_revision(revision)?, target, name)
+}
+
 fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagnostic>> {
     revision
         .sources()

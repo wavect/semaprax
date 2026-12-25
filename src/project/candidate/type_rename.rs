@@ -157,7 +157,11 @@ fn selection<'a>(programs: &'a [Program], target: &str) -> Result<Option<Selecti
 /// An override has the name of the method it replaces, and nothing else joins
 /// the two. A rename of one of them would separate them, and a new name that an
 /// ancestor or a descendant uses would join two methods. No call shows either.
-fn method_stands_alone<'a>(programs: &'a [Program], target: &str, name: &str) -> Result<()> {
+pub(super) fn method_stands_alone<'a>(
+    programs: &'a [Program],
+    target: &str,
+    name: &str,
+) -> Result<()> {
     let mut classes = BTreeMap::new();
     let mut found = None;
     for program in programs {

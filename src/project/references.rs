@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub mod editor;
 mod members;
 mod nominal;
 
@@ -750,11 +751,16 @@ fn select<'a>(
     if let Some(id) = target(&sites) {
         return Ok((id, sites));
     }
-    Err(invalid(match selector {
+    Err(invalid(missing(selector, complete)))
+}
+
+/// Why no site was found. `complete` says whether every function has its sites.
+fn missing(selector: &Selector, complete: bool) -> &'static str {
+    match selector {
         _ if !complete => "project references require an exact declared-source inventory of functions with explicit identities whose calls all have a position",
         Selector::Id(_) => "project reference identity was not found",
         Selector::At { .. } => "position is outside a checked project reference",
-    }))
+    }
 }
 
 /// Whole-site pages only. A cursor is a public consistency check. The CLI

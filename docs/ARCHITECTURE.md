@@ -431,7 +431,9 @@ The [installed language server](LANGUAGE-SERVER-V1.md) is `src/cli/lsp.rs`.
 `file:` URIs, `lsp/project.rs` reads the listed sources of a project and
 `lsp/features.rs` answers requests from the documentation model.
 `src/editor_sites/reference.rs` resolves the name under a cursor from the
-syntax tree. The server has no write, process or network access.
+syntax tree. `lsp/names.rs` answers references and rename from
+`src/project/references/editor.rs`, which checks a renamed copy. The server has
+no write, process or network access.
 
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as

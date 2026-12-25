@@ -188,6 +188,10 @@ const DEFAULT_MAX_BYTES: usize = 64 * 1024;
 /// and contract clause consumes exactly one step.
 pub const DEFAULT_MAX_STEPS: usize = 1_000_000;
 
+/// The step budget of `semaprax run` and `semaprax test` without `--max-steps`: a loop that never
+/// ends stops after about two seconds, and 500,000 map insertions fit.
+pub const RUN_MAX_STEPS: usize = 10_000_000;
+
 /// Hard upper bound for the library-level step budget option.
 pub const MAX_STEPS_LIMIT: usize = 160_000_000;
 

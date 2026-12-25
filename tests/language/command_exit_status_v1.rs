@@ -521,6 +521,22 @@ fn the_default_step_budget_grows_with_the_input() {
     );
 }
 
+/// 70,000 insertions of a program without input took 1,190,313 steps, more than
+/// the default of 1,000,000.
+#[test]
+fn the_default_step_budget_builds_a_large_map() {
+    let program = Program::new(
+        "module app.counts;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let mut m = map_new<string, i64>(70000usize);\n    let mut i = 0;\n    while i < 70000 {\n        m = map_add<string, i64>(m, string_from_i64((i * 40503) % 70000), 1);\n        i = i + 1;\n        0\n    }\n    println(string_from_usize(map_len<string, i64>(m)));\n    0\n}\n",
+    );
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (0, "70000\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
 /// A program that reads standard input prints as often as one that does not:
 /// its repeated `println` becomes the appends (#3018; it was `SPX-T269`).
 #[test]

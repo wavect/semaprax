@@ -741,6 +741,103 @@ fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
             web.status.success(),
             "{}",
             String::from_utf8_lossy(&web.stderr)
+
+const DAYS: &str = r#"module test.days;
+
+permit { process.stdout.write }
+
+@id("days.sale")
+record Sale { @id("days.sale.name") name: string, @id("days.sale.n") n: i64 }
+
+@id("days.day")
+record Day { @id("days.day.sales") sales: Vec<Sale>, @id("days.day.hours") hours: Vec<i64> }
+
+@id("days.week")
+record Week { @id("days.week.first") first: Day }
+
+@id("days.opened")
+fn opened(day: borrow Day) -> i64
+    requires vec_len<i64>(day.hours) > 0usize && day.hours[0] > 0
+{
+    day.hours[0]
+}
+
+@id("main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut rows: Vec<Sale> = vec_with_capacity<Sale>(4usize);
+    rows.push(Sale { name: "pear", n: 3 });
+    rows.push(Sale { name: "fig", n: 4 });
+    let day = Day { sales: rows, hours: [8, 9] };
+    let mut total = opened(day);
+    for i in 0..2 {
+        total += day.sales[i].n;
+        if day.sales[i].name == "fig" {
+            total += day.hours[i];
+        }
+    }
+    println(day.sales[0].name);
+    let week = Week { first: day };
+    total + week.first.sales[1].n
+}
+"#;
+
+/// A vector in a field is indexed as a named one is.
+#[test]
+fn a_vector_in_a_record_field_is_indexed() {
+    assert_explicit(
+        DAYS,
+        &[
+            "vec_get<i64>(day.hours, 0usize) > 0",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"n\")",
+            "vec_field<Sale>(day.sales, usize_from_i64(i), \"name\") == str\"fig\"",
+            "vec_get<i64>(day.hours, usize_from_i64(i))",
+            "vec_field<Sale>(week.first.sales, 1usize, \"n\")",
+        ],
+    );
+    // 8 opened, 3 + 4, 9 hours, 4.
+    let printed = "pear\n28";
+    assert_eq!(run(DAYS, "days", false), (true, printed.to_owned()));
+    if command_available("clang") {
+        assert_eq!(run(DAYS, "days", true), (true, printed.to_owned()));
+    }
+}
+
+/// `fmt` of a Project knows the records of its other files: the short spelling
+/// prints the committed explicit reads, which need no other file.
+#[test]
+fn a_row_of_an_imported_record_prints_the_explicit_read() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for (project, file, explicit, short) in [
+        (
+            "shiftsim-typed-record-successor",
+            "schedule",
+            "vec_field<Worker>(workers, index, \"free_at\")",
+            "workers[index].free_at",
+        ),
+        (
+            "catalog-scoped-record-successor",
+            "order",
+            "vec_field<InputItem>(items, index - 1usize, \"id\")",
+            "items[index - 1usize].id",
+        ),
+    ] {
+        let source = |name: &str| {
+            std::fs::read_to_string(root.join(project).join(format!("src/{name}.spx"))).unwrap()
+        };
+        let (model, request, committed) = (source("model"), source("request"), source(file));
+        let written = committed.replace(explicit, short);
+        assert_ne!(written, committed);
+        let records = semaprax::ProjectRecords::of([model.as_str(), &request, &written]);
+        assert_eq!(
+            semaprax::formatted_among(&written, "row.spx", &records).unwrap(),
+            committed
+        );
+        // Alone, the file does not say that the rows own a text.
+        assert_ne!(
+            semaprax::formatted_in_project(&written, "row.spx").unwrap(),
+            committed
         );
     }
 }

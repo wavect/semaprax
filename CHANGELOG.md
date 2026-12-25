@@ -33,6 +33,26 @@
   The module and its memory are unchanged. `--profile text-toolkit-v1` keeps
   65,536 bytes.
 
+## `day.sales[i].name`, and rows of a record from another file (2026-12-25)
+
+- A vector in a record field is indexed: `day.hours[i]`, `day.sales[i].name`,
+  `week.first.sales[i].n`. It was a parse error (`SPX-P106`).
+- `semaprax fmt` of a Project reads the records of its other files, so
+  `rows[i].name` of an imported record prints `vec_field<Sale>(rows, i, "name")`.
+  It printed `vec_get`, which was then refused (`SPX-T281`). The same holds for
+  the texts a loop over such rows lends
+  ([rule](docs/LIST-SYNTAX-V1.md#fields-of-a-row)).
+
+## `run` and `test` have 10,000,000 steps without `--max-steps` (2026-12-25)
+
+- 70,000 insertions into a `Map<string, i64>` take 1,190,313 interpreter steps,
+  more than the default of 1,000,000, so `run` stopped a program without input.
+  The default of `run` and `test` is 10,000,000, and still 200 more for each byte
+  of input up to 50,000,000. `--max-steps` and its limit are unchanged, and so is
+  the default of the library, `interpret`, MCP and a run under `--policy`
+  ([rule](docs/TEXT-TOOLKIT-V1.md#steps-and-input)).
+- A loop that never ends stops after about two seconds instead of half a second.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 
@@ -111,7 +131,7 @@
 
 - Adding 1,048,576 keys in random order to a `Map<string, i64>` took 95 s in
   native code and 22 s on the web host, because one insertion moved up to half
-  of the map. It takes 1 to 2 s and 7 to 9 s. Maps and sets divide their sorted
+  of the map. It takes 1 to 2 s and 2 to 3 s. Maps and sets divide their sorted
   entries into chunks and a change moves entries of one chunk, in the
   interpreter, native code and the web hosts
   ([storage](docs/STRING-COLLECTIONS-V2.md#ordered-construction)).

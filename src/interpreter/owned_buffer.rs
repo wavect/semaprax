@@ -37,6 +37,20 @@ pub(super) fn zeroed(
     next_byte_allocation: &mut u32,
     allocated_byte_payload: &mut u64,
 ) -> Result<OwnedBytesValue, Flow> {
+    zeroed_with(
+        capacity,
+        next_byte_allocation,
+        allocated_byte_payload,
+        Vec::try_reserve_exact,
+    )
+}
+
+fn zeroed_with(
+    capacity: u64,
+    next_byte_allocation: &mut u32,
+    allocated_byte_payload: &mut u64,
+    reserve: impl FnOnce(&mut Vec<u8>, usize) -> Result<(), std::collections::TryReserveError>,
+) -> Result<OwnedBytesValue, Flow> {
     if capacity > crate::byte_ops::MAX_BUFFER_CAPACITY_BYTES {
         return Err(Flow::Guard(
             "owned byte buffer capacity exceeds the verified profile limit",
@@ -58,11 +72,18 @@ pub(super) fn zeroed(
     if next_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES {
         return Err(Flow::Guard("owned byte payload exceeds verified capacity"));
     }
+    // Keep verifier limits ahead of the physical request. Reserve the zeroed
+    // staging buffer before publishing either counter. The shared slice still
+    // has a separate, infallible Arc allocation on our supported Rust version.
+    let mut staged = Vec::new();
+    reserve(&mut staged, length).map_err(|_| super::string_operations::no_memory())?;
+    staged.resize(length, 0);
+    let bytes = Arc::<[u8]>::from(staged.as_slice()).into();
     *next_byte_allocation = next_count;
     *allocated_byte_payload = next_payload;
     Ok(OwnedBytesValue {
         allocation: next_count,
-        bytes: Arc::<[u8]>::from(vec![0u8; length].as_slice()).into(),
+        bytes,
     })
 }
 
@@ -406,6 +427,44 @@ mod tests {
         OwnedBytesValue {
             allocation: 1,
             bytes: Arc::<[u8]>::from(vec![0; capacity]).into(),
+        }
+    }
+
+    #[test]
+    fn zeroed_staging_failure_keeps_the_allocation_identity_and_budget() {
+        let (mut sites, mut payload) = (2, 9);
+        let refused = zeroed_with(8, &mut sites, &mut payload, |bytes, length| {
+            assert_eq!(length, 8);
+            // Capacity overflow is a real TryReserveError without a host request.
+            bytes.try_reserve_exact(usize::MAX)
+        });
+        let Err(Flow::Failure(status)) = refused else {
+            panic!("a refused staging request must select the allocation status");
+        };
+        assert_eq!(status.domain_id(), "semaprax.allocation.v1");
+        assert_eq!(status.code(), 1);
+        assert_eq!((sites, payload), (2, 9));
+
+        let owner = zeroed(8, &mut sites, &mut payload).unwrap();
+        assert_eq!(owner.allocation, 3);
+        assert_eq!(&owner.bytes[..], &[0; 8]);
+        assert_eq!((sites, payload), (3, 17));
+    }
+
+    #[test]
+    fn zeroed_logical_refusals_precede_host_requests() {
+        use crate::byte_data_capacity::{MAX_BYTES_COPY_SITES, MAX_OWNED_BYTE_PAYLOAD_BYTES};
+        for (capacity, count, bytes) in [
+            (crate::byte_ops::MAX_BUFFER_CAPACITY_BYTES + 1, 0, 0),
+            (1, MAX_BYTES_COPY_SITES, 0),
+            (1, 0, MAX_OWNED_BYTE_PAYLOAD_BYTES),
+        ] {
+            let (mut sites, mut payload) = (count, bytes);
+            let result = zeroed_with(capacity, &mut sites, &mut payload, |_, _| {
+                panic!("an inadmissible request reached the allocator")
+            });
+            assert!(matches!(result, Err(Flow::Guard(_))));
+            assert_eq!((sites, payload), (count, bytes));
         }
     }
 

@@ -392,7 +392,10 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     assert_eq!(outcome["kind"], "law_held");
     assert_eq!(outcome["held"], 64);
     // The guard names 0 and 9, and values beside them meet it.
-    assert!(outcome["held_at_constants"].as_u64() >= Some(4), "{outcome}");
+    assert!(
+        outcome["held_at_constants"].as_u64() >= Some(4),
+        "{outcome}"
+    );
     // The selected law has the decision that the whole suite prints (#3072).
     let whole = run(&[], 1).0;
     let proved = whole.contains("law aff.add.commutes proved (");

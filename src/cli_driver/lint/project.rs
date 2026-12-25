@@ -242,6 +242,32 @@ fn refutation_warnings(
         .collect()
 }
 
+/// The stops that are certain when `main` runs (#3071), as warnings: a
+/// division by zero or a result that does not fit, at the operation.
+fn certain_stops(modules: &[CheckedModule<'_>], chosen: impl Fn(&str) -> bool) -> Vec<Diagnostic> {
+    let functions: Vec<_> = modules
+        .iter()
+        .flat_map(|module| {
+            let path = module.path;
+            module
+                .functions
+                .iter()
+                .map(move |function| (path, *function))
+        })
+        .collect();
+    let stops = body::certain(&functions, chosen);
+    stops
+        .into_iter()
+        .map(|(path, span, failure)| {
+            let message = format!("this operation stops the program: {failure}");
+            let help = "pass a value for which the operation is defined, or state the \
+                        condition in `requires` and handle the other case before the call";
+            let warning = Diagnostic::warning("SPX-S114", message, span).with_help(help);
+            warning.at_path(&path)
+        })
+        .collect()
+}
+
 /// Whether the source may state a `requires` or `ensures` clause. Without one
 /// there is nothing to refute, so nothing is judged or run.
 fn states_contracts(source: &str) -> bool {
@@ -274,14 +300,16 @@ pub(in super::super) fn file_refutations(
     source: &str,
     program: &hir::ResolvedProgram,
 ) -> Vec<Diagnostic> {
-    if !states_contracts(source) {
-        return Vec::new();
-    }
     let mut module = CheckedModule::from(program);
     module.path = path;
-    let mut budget = SAMPLE_STEPS;
-    let sampled = samples(path, source, &mut budget).collect();
-    refutation_warnings(&[module], |_| true, sampled)
+    let modules = [module];
+    let mut found = certain_stops(&modules, |_| true);
+    if states_contracts(source) {
+        let mut budget = SAMPLE_STEPS;
+        let sampled = samples(path, source, &mut budget).collect();
+        found.extend(refutation_warnings(&modules, |_| true, sampled));
+    }
+    found
 }
 
 /// Every function of a source, methods included.
@@ -376,7 +404,9 @@ fn listed_refutations(
             sampled.extend(samples(path, text, &mut budget));
         }
     }
-    refutation_warnings(modules, chosen, sampled)
+    let mut found = certain_stops(modules, chosen);
+    found.extend(refutation_warnings(modules, chosen, sampled));
+    found
 }
 
 /// [`refutation_warnings`] of the sources of a checked Project. A Project in

@@ -387,3 +387,38 @@ fn a_parenthesized_return_leaves_a_loop() {
         engines_return(&source, body, expected + 200);
     }
 }
+
+const MEMO: &str = "fn fib(n: i64, memo: Vec<Option<i64>>) -> (i64, Vec<Option<i64>>) {\n    let mut m = memo;\n    if n < 2 { return (n, m); }\n    if let Some(v) = m[n] { return (v, m); }\n    let (a, m1) = fib(n - 1, m);\n    let (b, m2) = fib(n - 2, m1);\n    let mut out = m2;\n    out[n] = Some(a + b);\n    (a + b, out)\n}\n\nfn make(n: i64) -> (Vec<i64>, Map<string, i64>, string) {\n    let mut xs: Vec<i64> = [];\n    let mut m: Map<string, i64> = Map::new();\n    for i in 0..n { xs.push(i); }\n    m[\"n\"] = n;\n    (xs, m, \"made\")\n}\n\nfn main() {\n    let memo: Vec<Option<i64>> = [None; 60];\n    let (v, m) = fib(50, memo);\n    println(v);\n    println(m[10].unwrap_or(-1));\n    println(m[59].is_none());\n    let (xs, counts, name) = make(3);\n    println(\"{} {} {}\", xs.len(), counts[\"n\"], name);\n}\n";
+
+/// A tuple holds a list, a map, a set or an `Option` (#3055): the record of
+/// the tuple has that field, and the destructuring moves it out once.
+#[test]
+fn a_tuple_holds_a_list_and_a_map() {
+    let text = canonical(MEMO);
+    for explicit in [
+        "record TupleI64InVec1_InOption1_I64 {",
+        "second: Vec<Option<i64>>,",
+        "record TupleInVec1_I64InMap2_StringI64String {",
+        "second: Map<string, i64>,",
+    ] {
+        assert!(text.contains(explicit), "{explicit}\n{text}");
+    }
+    assert_eq!(canonical(&text), text);
+    let printed = semaprax::formatted(MEMO, "tuples.spx").unwrap();
+    assert!(printed.contains("-> (i64, Vec<Option<i64>>)"), "{printed}");
+    assert!(!printed.contains("record Tuple"), "{printed}");
+    assert_eq!(
+        graph::to_json(&program(MEMO)).unwrap(),
+        graph::to_json(&program(&printed)).unwrap()
+    );
+    let expected = "12586269025\n55\ntrue\n3 3 made";
+    let output = run_cli(MEMO, "memo tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(MEMO, "memo tuples");
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, expected);
+    }
+}

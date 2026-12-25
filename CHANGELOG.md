@@ -1,3 +1,25 @@
+## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
+
+- `stack.pop()` where a value stands, `let t = stack.pop();`,
+  `stack.pop().unwrap_or(d)`, `if let` and `while let Some(t) = stack.pop()`,
+  and `stack.last()` read a list of a variant, of a recursive variant and of
+  `Option<S>`. Before: `SPX-T203`. `v.first()` is new for every list and is
+  `v[0]`. Not built and not tested.
+- A tuple holds a `Vec`, `Map`, `Set` or `Option` of scalars, texts and
+  variants: `fn fib(n: i64, memo: Vec<Option<i64>>) -> (i64,
+  Vec<Option<i64>>)`, `return (n, m);`, `let (a, m1) = fib(n - 1, m);`. Before:
+  `SPX-P105`. The destructuring moves the list out once and gives each name
+  its type. `memo[i].unwrap_or(d)` and `memo[i].is_none()` read an element of
+  a `Vec<Option<S>>`. Not built and not tested.
+- An arm that binds a list, a map, a set or an `Option`, and in `match own`
+  a text, knows its type from the declaration of the case: `Made::Built {
+  value: steps } => steps[i]` and `steps.len()`. Before, only scalar payloads
+  were known. Not built and not tested.
+- `[Dir::Up; n]` repeats a case of a variant that a vector stores. It is a
+  block with a loop, since no provided function can name the variant, and
+  `fmt` prints the literal again. Before: `SPX-T262`. Not built and not
+  tested.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

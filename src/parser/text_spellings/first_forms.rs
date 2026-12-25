@@ -80,7 +80,7 @@ fn generic_call<'a>(code: &'a str, key: &str) -> Option<(Vec<&'a str>, &'a str)>
 
 /// An index or a count as a writer has it: `1usize` is `1` and
 /// `usize_from_i64(i)` is `i`.
-fn plain(index: &str) -> &str {
+pub(super) fn plain(index: &str) -> &str {
     const SIZED: &str = "usize_from_i64(";
     if let Some(digits) = index.strip_suffix("usize") {
         if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {

@@ -249,19 +249,15 @@ impl Parser {
                     ExprKind::Unary { value, .. } => value.as_ref(),
                     _ => fallback,
                 };
-                let settled = matches!(
-                    plain.kind,
-                    ExprKind::Int(_)
-                        | ExprKind::Int32(_)
-                        | ExprKind::Uint8(_)
-                        | ExprKind::Usize(_)
-                        | ExprKind::Float32(_)
-                        | ExprKind::Float64(_)
-                        | ExprKind::Bool(_)
-                        | ExprKind::Char(_)
-                        | ExprKind::String(_)
-                ) || matches!(plain.kind, ExprKind::Var(_))
-                    && super::super::casts::is_scalar(element);
+                let settled = literal(plain)
+                    || matches!(plain.kind, ExprKind::Var(_))
+                        && (super::super::casts::is_scalar(element)
+                            || self.case_element(element))
+                    // A case whose payloads are literals or names (#3055).
+                    || self.case_element(element)
+                        && matches!(&plain.kind, ExprKind::ConstructVariant { fields, .. }
+                            if fields.iter().all(|field| literal(&field.value)
+                                || matches!(field.value.kind, ExprKind::Var(_))));
                 settled.then(|| {
                     choose(
                         holds(list, element, span),
@@ -364,6 +360,22 @@ impl Parser {
         };
         Some(choose(condition, taken, branch(none.value), span))
     }
+}
+
+/// A literal of a scalar or a text.
+fn literal(value: &Expr) -> bool {
+    matches!(
+        value.kind,
+        ExprKind::Int(_)
+            | ExprKind::Int32(_)
+            | ExprKind::Uint8(_)
+            | ExprKind::Usize(_)
+            | ExprKind::Float32(_)
+            | ExprKind::Float64(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Char(_)
+            | ExprKind::String(_)
+    )
 }
 
 /// `vec_len<T>(list) != 0usize`.

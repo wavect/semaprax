@@ -8,12 +8,29 @@
 //! ```
 //!
 //! The value is evaluated once, then the count. `[0u8; 8]` stays the byte array.
+//!
+//! A case of a variant of the file that a vector stores has no provided
+//! function, whose text would name the variant; the list is a block (#3055):
+//!
+//! ```text
+//! [Dir::Up; n]          { let value = Dir::Up {};
+//!                         let total = usize_from_i64(n);
+//!                         let mut list = vec_with_capacity<Dir>(total);
+//!                         let mut index = 0usize;
+//!                         while index < total {
+//!                             list = vec_push<Dir>(list, value);
+//!                             index = index + 1usize;
+//!                             0
+//!                         }
+//!                         list }
+//! ```
 
-use crate::ast::{Expr, ExprKind, Span, Type};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
+use crate::vec_ops::{PUSH_NAME, WITH_CAPACITY_NAME};
 
-use super::text_spellings::filled;
+use super::text_spellings::{filled, At};
 use super::Parser;
 
 const HELP: &str = "a list repeats a scalar that is an `i64`, `f64`, `bool`, `char` or `usize`, a \
@@ -136,6 +153,9 @@ impl Parser {
                     None => self.shown_value(&item),
                 };
                 let Some((name, _)) = element.as_ref().and_then(filled::of) else {
+                    if let Some(element) = self.repeated_case_type(&item) {
+                        return Ok(self.repeated_case(item, element, count, span));
+                    }
                     let refusal = Diagnostic::error(
                         "SPX-T262",
                         "the source shows no element type that `[value; count]` repeats",
@@ -145,10 +165,10 @@ impl Parser {
                     // A case of a variant: the loop that fills the list.
                     return Err(match &item.kind {
                         ExprKind::ConstructVariant { type_name, .. } => refusal.with_help(format!(
-                            "a list repeats no case of a variant: fill it in a loop, `let \
-                                 mut list: Vec<{type_name}> = [];` and `for _ in 0..n {{ \
-                                 list.push(…); }}`; `[None; n]` fills a declared \
-                                 `Vec<Option<i64>>`"
+                            "a list repeats a case only of a variant that a vector stores \
+                                 in words; fill this one in a loop, `let mut list: \
+                                 Vec<{type_name}> = [];` and `for _ in 0..n {{ list.push(…); }}`; \
+                                 `[None; n]` fills a declared `Vec<Option<i64>>`"
                         )),
                         _ => refusal.with_help(HELP),
                     });
@@ -165,6 +185,81 @@ impl Parser {
                 args,
             },
             span,
+        })
+    }
+
+    /// The variant of `item` where it is a case of a variant of this file that
+    /// a vector stores.
+    fn repeated_case_type(&self, item: &Expr) -> Option<Type> {
+        let ExprKind::ConstructVariant {
+            type_name,
+            type_arguments,
+            ..
+        } = &item.kind
+        else {
+            return None;
+        };
+        let element = Type::Named {
+            name: type_name.clone(),
+            arguments: Vec::new(),
+        };
+        (type_arguments.is_empty() && self.case_element(&element)).then_some(element)
+    }
+
+    /// `[item; count]` of a case, as the block of the module comment.
+    fn repeated_case(&mut self, item: Expr, element: Type, count: Expr, span: Span) -> Expr {
+        let at = At(span);
+        let [value, total, list, index] = std::array::from_fn(|_| self.discard_name());
+        let call = |name: &str, args: Vec<Expr>| {
+            at.at(ExprKind::Call {
+                name: name.to_owned(),
+                type_arguments: vec![element.clone()],
+                args,
+            })
+        };
+        let assign = |name: &str, value: Expr| Statement::Assign {
+            name: name.to_owned(),
+            name_span: span,
+            field: None,
+            value,
+            span,
+        };
+        let pushed = call(PUSH_NAME, vec![at.var(&list), at.var(&value)]);
+        let next = at.binary(BinaryOp::Add, at.var(&index), at.at(ExprKind::Usize(1)));
+        let body = vec![assign(&list, pushed), assign(&index, next)];
+        let statements = vec![
+            at.bind(&value, false, item),
+            at.bind(&total, false, count),
+            at.bind(&list, true, call(WITH_CAPACITY_NAME, vec![at.var(&total)])),
+            at.bind(&index, true, at.at(ExprKind::Usize(0))),
+            Statement::While {
+                condition: Box::new(at.binary(BinaryOp::Lt, at.var(&index), at.var(&total))),
+                body: Box::new(at.block(body, super::statement_if::zero_at_end(span))),
+                span,
+            },
+        ];
+        at.block(statements, at.var(&list))
+    }
+
+    /// The element of a block that ends in a list it made with
+    /// `vec_with_capacity<T>`, as the block of a repeated case does.
+    pub(super) fn filled_block_element(value: &Expr) -> Option<Type> {
+        let ExprKind::Block { statements, tail } = &value.kind else {
+            return None;
+        };
+        let ExprKind::Var(list) = &tail.kind else {
+            return None;
+        };
+        statements.iter().find_map(|statement| match statement {
+            Statement::Let { name, value, .. } if name == list => match &value.kind {
+                ExprKind::Call {
+                    name,
+                    type_arguments,
+                    ..
+                } if name == WITH_CAPACITY_NAME => type_arguments.first().cloned(),
+                _ => None,
+            },
+            _ => None,
         })
     }
 }

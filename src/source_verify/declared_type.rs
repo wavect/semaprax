@@ -1307,6 +1307,7 @@ pub(super) fn check_record_pattern(
                 let field_ty = types
                     .record_field_type(&expected, declared)
                     .unwrap_or_else(|| declared.ty.clone());
+                let owner = expected.clone();
                 frames.push(Frame::Fields {
                     pattern_type,
                     fields,
@@ -1340,6 +1341,15 @@ pub(super) fn check_record_pattern(
                                 *span,
                             ));
                         } else {
+                            if mode == MatchMode::Borrow {
+                                diagnostics.extend(sealed_outcome::borrow_refusal(
+                                    program,
+                                    types,
+                                    &owner,
+                                    (declared.name.as_str(), &field_ty),
+                                    *span,
+                                ));
+                            }
                             variables.insert(
                                 name.clone(),
                                 Binding {
@@ -1416,6 +1426,7 @@ pub(super) mod generic_result;
 pub(super) mod collection_record;
 pub(crate) mod generic_plain;
 pub(super) mod generic_variant;
+pub(super) mod sealed_outcome;
 pub(super) mod string_record;
 
 pub(crate) mod collection_outcome;

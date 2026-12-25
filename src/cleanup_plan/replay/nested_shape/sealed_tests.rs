@@ -1,8 +1,7 @@
 //! The shape of an owning `Option` or `Result` in a record field.
 //!
-//! No source program reaches these walkers with such a field: `check` refuses
-//! it. The tests therefore change one field of a checked record and derive the
-//! inventory and the plan again.
+//! The tests change one field of a checked record and derive the inventory and
+//! the plan again, so that a forged shape can follow.
 use super::super::paid_type_facts::inventory_summary;
 use super::*;
 use crate::cleanup::{STRING_DROP_LIFECYCLE_ID, VARIANT_DROP_LIFECYCLE_ID};
@@ -240,18 +239,15 @@ fn a_forged_lifecycle_of_a_sealed_field_is_refused() {
 }
 
 #[test]
-fn check_still_refuses_an_owning_outcome_in_a_record_field() {
-    for (field, code) in [
-        ("Option<string>", "SPX-T223"),
-        ("Result<string, i64>", "SPX-T223"),
-        ("Option<Bytes>", "SPX-T268"),
-        ("Result<Bytes, i64>", "SPX-T268"),
+fn check_admits_an_owning_outcome_in_a_record_field() {
+    for field in [
+        "Option<string>",
+        "Result<string, i64>",
+        "Option<Bytes>",
+        "Result<Bytes, i64>",
     ] {
         let source = SOURCE.replace("note: Option<i64>", &format!("note: {field}"));
-        let refused = crate::check(&source, "sealed-leaf.spx").unwrap_err();
-        assert!(
-            refused.iter().any(|diagnostic| diagnostic.code == code),
-            "{field}: {refused:?}"
-        );
+        let checked = crate::check(&source, "sealed-leaf.spx").unwrap();
+        crate::hir::resolve(&checked).unwrap_or_else(|error| panic!("{field}: {error:?}"));
     }
 }

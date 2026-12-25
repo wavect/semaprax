@@ -1,5 +1,6 @@
 //! Why a record cannot be a `Vec` element here, or how to read one that is.
 use super::super::declared_type::owned_leaf_collection::declaration_admitted;
+use super::super::declared_type::sealed_outcome;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclarationKind};
 
@@ -38,6 +39,9 @@ pub(in crate::source_verify) fn help(
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };
+    if let Some(help) = sealed_outcome::element_help(name, fields) {
+        return Some(help);
+    }
     Some(if !declaration.explicit_id {
         format!(
             "a vector stores only records with their own identity: add \

@@ -633,7 +633,7 @@ fn shapes_outside_the_profile_stay_refused() {
         ("@id(\"p\") record Q { @id(\"p.x\") x: i64, } @id(\"q\") record P { @id(\"q.x\") x: Q, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
         ("@id(\"r\") fn r<T>(v: own Result<T, string>) -> Result<T, string> { v }", "0", "SPX-T224"),
         ("@id(\"r\") fn r() -> Result<Bytes, string> { Err(\"x\") }", "0", "SPX-T268"),
-        ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T223"),
+        ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, @id(\"p.y\") y: [u8; 2], }", "0", "SPX-T223"),
         ("@id(\"p\") class P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T234"),
         ("@id(\"p\") variant P { @id(\"p.a\") A { @id(\"p.a.x\") x: Option<string>, }, }", "0", "SPX-T215"),
         ("@id(\"r\") fn r(v: Result<i64, string>) -> i64 { 0 }", "0", "SPX-T263"),

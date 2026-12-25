@@ -96,6 +96,11 @@ pub(crate) fn admitted<'a>(
             Frame::Enter(ResolvedType::Bytes, _) => {
                 leaves += 1;
             }
+            // An owning `Option` or `Result` in a field is one sealed leaf.
+            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(ty).is_some() => {
+                text = true;
+                leaves += 1;
+            }
             Frame::Enter(ty, _) if crate::hir::generic_result::copy_field(declarations, ty) => {}
             Frame::Enter(
                 ResolvedType::I64
@@ -187,7 +192,10 @@ pub(crate) fn contains_string<'a>(
     let mut inline = Some(Cow::Borrowed(root));
     while let Some(ty) = inline.take().or_else(|| pending.pop()) {
         let node: &ResolvedType = &ty;
-        if node == &ResolvedType::String || crate::map_ops::is_collection(node) {
+        if node == &ResolvedType::String
+            || crate::map_ops::is_collection(node)
+            || crate::cleanup::sealed_outcome_lifecycle(node).is_some()
+        {
             return Ok(true);
         }
         // Revisiting a type without record children pushes nothing, so only

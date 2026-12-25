@@ -4,7 +4,9 @@
 use crate::ast::{MatchMode, MatchPattern, ParamMode, Type};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding};
-use crate::source_verify::declared_type::generic_function_has_owned_record_composition;
+use crate::source_verify::declared_type::{
+    generic_function_has_owned_record_composition, sealed_outcome,
+};
 use crate::source_verify::diagnostics::{
     error, reject_aggregate_match_result, reject_native_unit_value, source_identifier,
 };
@@ -80,12 +82,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 || matches!(&value.ty, Type::Named { name, arguments }
                                     if arguments.is_empty() && generic_template.is_some_and(|function| function.payload().type_parameters.iter().any(|parameter| parameter.name == *name)))))))
         }) {
-            self.diagnostics.push(error(
+            let refusal = error(
                 self.program,
                 "SPX-T216",
                 "record match arm must return a Copy i64 or bool value",
                 arm.value.span,
-            ));
+            );
+            let help = result.as_ref().and_then(|value| sealed_outcome::arm_help(&value.ty));
+            self.diagnostics
+                .push(crate::source_verify::hints::with_optional_help(refusal, help));
             self.values.push(None);
         } else {
             self.values.push(result);

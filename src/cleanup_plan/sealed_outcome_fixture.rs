@@ -1,8 +1,8 @@
 //! Programs with an owning `Option` or `Result` in a record field.
 //!
-//! `check` refuses such a field. A program is therefore checked with a field of
-//! another type and changed afterwards: its declarations, its values, and then
-//! the inventories and plans, which are derived again.
+//! A program is checked with a field of another type and changed afterwards: its
+//! declarations, its values, and then the inventories and plans, which are
+//! derived again.
 use crate::cleanup_plan::attach_program_plans;
 use crate::hir::{
     DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedMatchPattern,

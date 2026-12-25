@@ -286,6 +286,69 @@ fn a_type_that_a_signature_shows_is_imported_by_name() {
     );
 }
 
+/// An imported record owns an `Option<string>`. A profile, which links the modules
+/// one by one, names what to write.
+#[test]
+fn an_imported_record_owns_an_optional_text() {
+    const NOTED_APP: &str = r#"module shop.app;
+use type @id("shop.row") from shop.core as Line;
+use function @id("shop.make") from shop.core as make;
+
+@id("shop.size")
+fn size(line: own Line) -> i64
+{
+    match own line {
+        Line { n, note } => match own note { Some(x) => n + string_len(x), None => n, },
+    }
+}
+
+@id("shop.main")
+fn main() -> i64
+{
+    size(make(3)) * 10 + size(make(0))
+}
+"#;
+    const NOTED_CORE: &str = r#"module shop.core;
+
+@id("shop.row")
+record Row {
+    @id("shop.row.n")
+    n: i64,
+    @id("shop.row.note")
+    note: Option<string>,
+}
+
+@id("shop.make")
+fn make(n: i64) -> Row
+{
+    if n > 0 { Row { n: n, note: Some("tea") } } else { Row { n: n, note: None } }
+}
+"#;
+    let fixture = project("program-main-noted", NOTED_APP, NOTED_CORE);
+    let root = fixture.root.path();
+    for command in [&["run"][..], &["run", ".", "--native"][..]] {
+        let run = cli(root, command);
+        assert!(run.status.success(), "{command:?}: {}", stderr(&run));
+        assert_eq!(stdout(&run), "60\n", "{command:?}");
+    }
+    let manifest = replace_exactly_once(
+        MANIFEST,
+        "version = \"0.1.0\"\n",
+        "version = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n",
+    );
+    fs::write(root.join("semaprax.toml"), manifest).unwrap();
+    let refused = cli(root, &["check"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let report = stderr(&refused);
+    for text in [
+        "SPX-G172",
+        "src/app.spx:2:1",
+        "`note: string, has_note: bool`",
+    ] {
+        assert!(report.contains(text), "{text}: {report}");
+    }
+}
+
 #[test]
 fn a_command_that_takes_no_program_names_those_that_do() {
     let fixture = project("program-main-commands", APP, CORE);

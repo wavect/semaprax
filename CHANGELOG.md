@@ -1,3 +1,12 @@
+## The contract verdict follows calls through contracts (2026-12-24)
+
+- The body decision now reads a call of a non-recursive `i64`/`bool` function
+  through the callee's `requires` and `ensures`. A clause that needs a callee
+  clause checked only at run time has reasoning
+  `body_interval_assuming_callees` and `rests_on`, and is not counted as proved.
+- A run of a caller that violates a callee's `requires` makes that row a
+  `counterexample` with both argument lists (#3013).
+
 ## A comparison in one contract clause no longer opens type arguments (2026-12-24)
 
 - `requires a < b` followed by `ensures c > (0)` was refused with `SPX-P106`,

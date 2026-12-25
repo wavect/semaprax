@@ -75,14 +75,21 @@ pub(in super::super) fn proved_clauses(
 ) -> Result<ProjectDecidedClauses, Vec<Diagnostic>> {
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
-    let mut decided = ProjectDecidedClauses::new();
+    let functions: Vec<_> = modules
+        .iter()
+        .flat_map(|module| {
+            let path = module.path;
+            module
+                .functions
+                .iter()
+                .map(move |function| (path, *function))
+        })
+        .collect();
+    let chosen = |path: &str| listed(revision.manifest(), path);
+    let mut decided: ProjectDecidedClauses = body::decide(&functions, chosen).into_iter().collect();
     let sources = revision.sources().iter();
     for source in sources.filter(|s| listed(revision.manifest(), s.path())) {
         for function in &modules[checked.position(source.path())?].functions {
-            let key = |(start, end): (usize, usize)| (source.path().to_owned(), start, end);
-            for (place, decision) in body::decide(function) {
-                decided.insert(key(place), decision);
-            }
             // A clause that holds by itself needs nothing from the body.
             for clause in function.requires.iter().chain(&function.ensures) {
                 if let Some(reasoning) = vacuous::proof(clause) {
@@ -90,8 +97,10 @@ pub(in super::super) fn proved_clauses(
                         reasoning,
                         derivation: Vec::new(),
                         witness: None,
+                        rests_on: Vec::new(),
                     };
-                    decided.insert(key((clause.span.start, clause.span.end)), decision);
+                    let place = (source.path().to_owned(), clause.span.start, clause.span.end);
+                    decided.insert(place, decision);
                 }
             }
         }

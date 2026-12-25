@@ -112,9 +112,9 @@ fn a_record_of_many_texts_is_stored() {
 @id("e.full") record Full {
     a: Bytes, b: string, c: Bytes, d: string, e: Bytes, f: string, g: Bytes, h: Bytes,
 }
-@id("e.full.of") fn full(n: usize, b: string) -> Full {
+@id("e.full.of") fn full(a: own Bytes, b: string) -> Full {
     Full {
-        a: bytes_zeroed(n), b: b, c: bytes_zeroed(1usize), d: "dd", e: bytes_zeroed(2usize),
+        a: a, b: b, c: bytes_zeroed(1usize), d: "dd", e: bytes_zeroed(2usize),
         f: "", g: bytes_zeroed(0usize), h: bytes_zeroed(3usize),
     }
 }
@@ -132,8 +132,8 @@ fn a_record_of_many_texts_is_stored() {
         total += event.day * string_len(event.person) + string_len(event.book);
     }
     let mut rows: Vec<Full> = vec_with_capacity<Full>(3usize);
-    rows = vec_push<Full>(rows, full(2usize, "z"));
-    rows = vec_push<Full>(rows, full(1usize, "y"));
+    rows = vec_push<Full>(rows, full(bytes_zeroed(2usize), "z"));
+    rows = vec_push<Full>(rows, full(bytes_zeroed(1usize), "y"));
     let ordered = vec_sort_owned<Full>(rows);
     for row in ordered {
         total = total * 2 + string_len(row.b) + string_len(row.d) + string_len(row.f);
@@ -203,9 +203,12 @@ fn canonical_source_names_the_loan_and_keeps_the_graph() {
 #[test]
 fn refusals_name_the_missing_identity_the_shape_or_the_reading_form() {
     let base = source("    let items = stock();\n    total(items)");
+    // A file whose types all have no identity is given them.
+    let unnamed = base.replace("@id(\"items.item\") ", "");
+    run(&unnamed, None);
     for (text, code, help) in [
         (
-            base.replace("@id(\"items.item\") ", ""),
+            format!("{unnamed}@id(\"items.tag\") record Tag {{ n: i64 }}\n"),
             "SPX-T281",
             "add `@id(\"your.namespace.item\")` before `record Item`",
         ),

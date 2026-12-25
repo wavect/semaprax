@@ -2275,7 +2275,11 @@ fn web_runtime(
         runtime = owned_vec_web::splice(&runtime);
     }
     if web_import_inventory::uses_owners(wasm_bytes) {
-        runtime = owned_vec_web::splice_owners(&runtime);
+        runtime = owned_vec_web::splice_owners(
+            &runtime,
+            crate::box_ops::MAX_LIVE_ALLOCATIONS,
+            vec_ops::RECORD_ELEMENT_MAX_CAPACITY,
+        );
     }
     if web_import_inventory::uses_box(wasm_bytes) {
         runtime = owned_vec_web::splice_box(&runtime);

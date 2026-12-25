@@ -759,9 +759,10 @@ fn constants_roots_and_rounding() {
     println(string_format("{} {} {}", f64_degrees(f64_pi()) == 180.0, f64_radians(inf) == inf, 1.0 / f64_radians(low) == -inf));
     println(string_format("{} {} {}", f64_round_to(inf, 2) == inf, f64_round_to(nan, 2) != f64_round_to(nan, 2), f64_round_to(9.995, 2) == 9.99));
     println(string_format("{} {} {}", f64_sin(f64_radians(90.0)) == 1.0, f64_round_to(2.5, 0) == 2.0, f64_round_to(-3.5, 0) == -4.0));
+    println(string_format("{} {} {}", 1.0 / f64_round_to(low, 2) == -inf, 1.0 / f64_round_to(-0.04, 1) == -inf, 1.0 / f64_round_to(0.0, 2) == inf));
     0"#,
         ),
-        &"true true true\n".repeat(6),
+        &"true true true\n".repeat(7),
     );
 }
 

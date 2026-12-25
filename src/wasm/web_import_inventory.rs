@@ -270,7 +270,8 @@ mod tests {
         assert!(!super::uses_box(&module_with(&[("env", "spx_add", true)])));
         let runtime = include_str!("browser_runtime.js");
         let spliced = super::super::owned_vec_web::splice_box(runtime);
-        let both = super::super::owned_vec_web::splice_box(&super::super::owned_vec_web::splice(runtime));
+        let both =
+            super::super::owned_vec_web::splice_box(&super::super::owned_vec_web::splice(runtime));
         for text in [spliced, both] {
             for name in names {
                 assert_eq!(text.matches(&format!("    {name}: ")).count(), 1, "{name}");
@@ -303,7 +304,11 @@ mod tests {
             true
         )])));
         let runtime = super::super::owned_vec_web::splice(include_str!("browser_runtime.js"));
-        let linked = super::super::owned_vec_web::splice_owners(&runtime);
+        let linked = super::super::owned_vec_web::splice_owners(
+            &runtime,
+            crate::box_ops::MAX_LIVE_ALLOCATIONS,
+            super::super::vec_ops::RECORD_ELEMENT_MAX_CAPACITY,
+        );
         for name in names {
             let supplied = format!("    {name}: ");
             assert_eq!(linked.matches(&supplied).count(), 1, "{name}");

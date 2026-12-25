@@ -187,12 +187,10 @@ fn main() -> i64
     0
 }
 "#;
-        // Output is implied. Reading process arguments still requires a declaration.
-        assert!(diagnostic_codes(source).is_empty());
-        let undeclared = source
-            .replace("process.stdout.write", "process.args.read")
-            .replace("stdout_write(view)", "args_len()");
-        assert_eq!(diagnostic_codes(&undeclared), vec!["SPX-E102".to_owned()]);
+        // Reading process arguments requires a declaration; output is implied.
+        assert_eq!(diagnostic_codes(source), vec!["SPX-E102".to_owned()]);
+        let output = source.replace("args_len()", "stdout_write(view)");
+        assert!(diagnostic_codes(&output).is_empty());
     }
 
     /// A handler that declares the effect it needs still cannot reach it

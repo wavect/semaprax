@@ -119,6 +119,7 @@ pub(crate) fn evaluate_profile(
         clock_ms: None,
         hosted_budget: None,
         single_file: false,
+        output: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

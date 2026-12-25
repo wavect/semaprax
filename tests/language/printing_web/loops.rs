@@ -16,7 +16,8 @@ fn everywhere(body: &str, stdout: &str) {
         for native in engines() {
             assert_eq!(
                 run(source, native),
-                (Some(0), format!("{stdout}0\n"), String::new()),
+                // A file that prints is a command: its value, 0, is the status.
+                (Some(0), stdout.to_owned(), String::new()),
                 "native={native}\n{source}"
             );
         }
@@ -360,7 +361,7 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
     for source in [&plain, &canonical] {
         assert_eq!(
             run(source, false),
-            (Some(0), format!("{expected}0\n"), String::new())
+            (Some(0), expected.to_owned(), String::new())
         );
         let parsed = parse(source, Path::new("loops.spx")).unwrap();
         assert_eq!(format::canonical(&parsed), canonical);
@@ -581,7 +582,7 @@ fn a_recursive_function_prints() {
             for native in engines() {
                 assert_eq!(
                     run(source, native),
-                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    (Some(value), stdout.to_owned(), String::new()),
                     "native={native}\n{source}"
                 );
             }
@@ -621,7 +622,7 @@ fn a_recursive_method_prints_beside_one_of_the_same_name() {
             for native in engines() {
                 assert_eq!(
                     run(source, native),
-                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    (Some(value), stdout.to_owned(), String::new()),
                     "native={native}\n{source}"
                 );
             }

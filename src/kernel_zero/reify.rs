@@ -747,6 +747,7 @@ fn main() -> i64 { let answer = subtract(50, 8); if answer == 42 { answer } else
         };
         let mut admission = Admission {
             program: &program,
+            contracts: false,
             visiting: HashSet::new(),
             done: HashSet::new(),
             nodes: 0,

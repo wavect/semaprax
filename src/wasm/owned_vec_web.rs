@@ -110,13 +110,13 @@ pub(super) fn link_owners(text: &str) -> String {
 }
 
 /// Adds the imports of `declared_owners.cjs` to runtime text of [`splice`].
-pub(super) fn splice_owners(runtime: &str) -> String {
+/// `boxes` and `records` are the compiler's limits of live boxes and of the
+/// elements of a vector of records.
+pub(super) fn splice_owners(runtime: &str, boxes: usize, records: u64) -> String {
     let runtime = replace(runtime, BOX_FAILURE);
     format!(
-        "{}\nconst LAYOUT = Object.freeze({{ boxes: {}, records: {}n }});\n{}",
+        "{}\nconst LAYOUT = Object.freeze({{ boxes: {boxes}, records: {records}n }});\n{}",
         link_owners(&runtime),
-        crate::box_ops::MAX_LIVE_ALLOCATIONS,
-        super::vec_ops::RECORD_ELEMENT_MAX_CAPACITY,
         include_str!("declared_owners.cjs")
     )
 }

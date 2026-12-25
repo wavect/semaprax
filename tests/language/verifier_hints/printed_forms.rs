@@ -100,6 +100,28 @@ fn a_data_parameter_without_a_mode_names_both_modes() {
     assert!(written.is_empty(), "{written:?}");
 }
 
+/// A list of variants is refused with the form that a list does store, and
+/// that form verifies as written.
+#[test]
+fn a_list_of_variants_names_the_record_to_store() {
+    let declarations = "module habit.shapes;\n@id(\"s.shape\")\nvariant Shape {\n    @id(\"s.circle\")\n    Circle { @id(\"s.r\") r: i64, },\n    @id(\"s.square\")\n    Square { @id(\"s.side\") side: i64, },\n}\n@id(\"s.row\")\nrecord ShapeRow { @id(\"s.kind\") kind: i64, @id(\"s.size\") size: i64, }\n";
+    let refused = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}, Shape::Square {{ side: 2 }}];\n    0\n}}\n"
+    ));
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "a vector does not store the variant `Shape`: store a record with a number for the case and the values of the cases, `record ShapeRow { kind: i64, size: i64 }`, and choose with `match row.kind { 0 => …, _ => … }`"
+    );
+    let written = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<ShapeRow> = [ShapeRow {{ kind: 0, size: 1 }}, ShapeRow {{ kind: 1, size: 2 }}];\n    let mut total = 0;\n    for row in shapes {{ total += match row.kind {{ 0 => row.size, _ => row.size * row.size, }}; }}\n    total\n}}\n"
+    ));
+    assert!(written.is_empty(), "{written:?}");
+}
+
 fn main_of(body: &str) -> String {
     format!(
         "module habit.forms;\n@id(\"habit.mk\")\nfn mk() -> Vec<i64>\n{{\n    [1, 2]\n}}\n\
@@ -242,7 +264,7 @@ fn an_exit_inside_an_assigned_value_names_the_let_form() {
 #[test]
 fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
     let source = main_of(
-        "    let mut previous: string = \"\";\n    let line: string = \"a\";\n    \
+        "    let mut previous = string_from_i64(0);\n    let line: string = \"a\";\n    \
          let shown = string_len(string_format(\"{}\", previous));\n    previous = line;\n    \
          shown + string_len(previous)",
     );

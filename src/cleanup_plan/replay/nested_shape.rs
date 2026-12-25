@@ -242,6 +242,14 @@ fn derive(
                     });
                     continue;
                 }
+                if let Some(lifecycle) = sealed_field(&ty, depth) {
+                    charge_leaf(function, budget)?;
+                    shapes.push(FieldLivenessShape::Leaf {
+                        flag: next_flag_id(function, next_flag)?,
+                        lifecycle: DeclarationId::compiler(lifecycle),
+                    });
+                    continue;
+                }
                 let ResolvedType::Nominal {
                     declaration,
                     arguments,
@@ -435,6 +443,16 @@ fn derive(
     Ok(shape)
 }
 
+/// An owning outcome in a record field is one leaf of its own lifecycle. The
+/// root of a slot has depth zero, and an outcome in a variant payload has no
+/// admitted lifecycle, so a positive depth here names a record field.
+fn sealed_field(ty: &ResolvedType, depth: usize) -> Option<crate::hir::CompilerDeclaration> {
+    if depth == 0 {
+        return None;
+    }
+    crate::cleanup::sealed_outcome_lifecycle(ty)
+}
+
 fn next_flag_id(function: &ResolvedFunction, next: &mut u32) -> Result<LivenessFlagId, Diagnostic> {
     let flag = LivenessFlagId(*next);
     *next = next
@@ -595,3 +613,5 @@ pub(super) fn substitute_type_current(
 
 #[cfg(test)]
 mod scalar_tests;
+#[cfg(test)]
+mod sealed_tests;

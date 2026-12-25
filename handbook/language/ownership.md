@@ -27,7 +27,7 @@ Copy scalars (`i64`, `bool`, `char`, and the rest) never move. They copy freely.
 
 ## Borrow in helpers, own in sinks
 
-<!-- handbook-smoke: {"stdout":"banana!0\n"} -->
+<!-- handbook-smoke: {"stdout":"banana!"} -->
 ```semaprax
 module app.bytes;
 
@@ -60,7 +60,7 @@ fn main() -> i64
 }
 ```
 
-`run` prints `banana!` from `stdout_write`, then `0` from `main`.
+`run` prints `banana!` from `stdout_write`; the `0` of `main` is the exit status.
 
 - `borrow T` reads a value without taking it. Make it the default for helpers.
 - `own T` takes the value. Use it for functions that finish with the value:

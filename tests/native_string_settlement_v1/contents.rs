@@ -252,7 +252,7 @@ fn provisioned_embedded_nul_native_values_asan_ubsan() {
     ] {
         compile_and_run(group, &native(source), true);
     }
-    compile_and_run("appended", &appended(), true);
+    compile_and_run("appended", &native_with_vectors(APPENDED), true);
     compile_and_run("append-in-place", &append_probe(), true);
 }
 
@@ -364,7 +364,7 @@ fn native_append_reuses_its_only_owner_and_leaves_other_text_exact() {
 fn appended_text_keeps_its_exact_length_when_copied_compared_and_stored() {
     let generated = codegen::emit_c(&checked(APPENDED)).unwrap();
     assert!(generated.contains(" = spx_string_append_bytes(") && generated.contains("GROWN_V1"));
-    compile_and_run("appended", &appended(), false);
+    compile_and_run("appended", &native_with_vectors(APPENDED), false);
     let root = crate::physical::reserve("string-contents-appended");
     let path = root.join("source.spx");
     fs::write(&path, APPENDED).unwrap();
@@ -462,7 +462,7 @@ module strings.pieces;
 
 #[test]
 fn an_appended_piece_is_read_where_it_is() {
-    let source = native(PIECES);
+    let source = native_with_vectors(PIECES);
     assert_eq!(source.matches(" = spx_string_append_bytes(").count(), 7);
     assert_eq!(source.matches(" = spx_append_i64_v1(").count(), 1);
     // One of these is in the helper for signed numbers.
@@ -506,9 +506,10 @@ fn a_join_that_is_appended_needs_no_text_of_its_own() {
     compile_and_run("appended-joins", &source, false);
 }
 
-/// The vector buffer comes from `calloc`, so the observer tracks it as well.
-fn appended() -> String {
-    format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))
+/// The buffer of a vector comes from `calloc`, so the observer tracks it too. It
+/// would refuse the release of a pointer that it has not seen.
+fn native_with_vectors(source: &str) -> String {
+    format!("#define FIXTURE_TRACK_CALLOC\n{}", native(source))
 }
 
 fn append_probe() -> String {

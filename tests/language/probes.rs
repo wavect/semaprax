@@ -116,6 +116,17 @@ pub(super) fn run_cli(source: &str, stem: &str, native: bool) -> Output {
     output
 }
 
+/// A failed run keeps what it had printed, and its report says so after
+/// anything was printed (#3039). The program prints to stdout only.
+pub(super) fn keeps_output(stdout: &str, stderr: &str) {
+    let note = semaprax::source_command::published_output(stdout.as_bytes(), b"");
+    let line = note
+        .as_deref()
+        .unwrap_or("  published before the failure: ");
+    let expected = usize::from(note.is_some());
+    assert_eq!(stderr.matches(line).count(), expected, "{stderr}");
+}
+
 /// A failure report without the lines that quote the source and its position:
 /// two spellings of one operation differ only there.
 pub(super) fn failure_meaning(report: &str) -> Vec<&str> {

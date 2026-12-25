@@ -463,6 +463,19 @@ pub(super) trait OrdinaryShape<'program> {
                         )?);
                         continue;
                     }
+                    // Only a record field is entered below a projection. A
+                    // variant payload is derived with its case instead.
+                    if let Some(tag) =
+                        sealed_outcome_lifecycle(ty).filter(|_| !projections.is_empty())
+                    {
+                        shapes.push(self.leaf(
+                            storage,
+                            &projections,
+                            None,
+                            DeclarationId::compiler(tag),
+                        )?);
+                        continue;
+                    }
                     let ResolvedType::Nominal {
                         declaration,
                         arguments,

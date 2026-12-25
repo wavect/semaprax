@@ -220,6 +220,9 @@ fn warnings(
                     .get(&(location(span), rule.warning(span).code))
                     .map(|flow| flow.warning(paths)),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
+                Rule::Kept => copies::kept(program)
+                    .get(&location(span))
+                    .map(copies::Kept::warning),
                 _ => advice.get(&(location(span), rule)).map(Advice::warning),
             };
             warning
@@ -247,6 +250,7 @@ enum Rule {
     Argument,
     Repeat,
     Name,
+    Kept,
 }
 
 impl Rule {
@@ -300,6 +304,11 @@ impl Rule {
             Self::Name => {
                 Diagnostic::warning("SPX-LINT023", "a new name looks like a constant", span)
             }
+            Self::Kept => Diagnostic::warning(
+                "SPX-LINT022",
+                "a text is copied where it is given away",
+                span,
+            ),
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -598,6 +607,9 @@ fn findings(
     }
     for (key, copy) in copies::collect(program) {
         findings.insert((key, Rule::Copy), (Rule::Copy, copy.span));
+    }
+    for (key, kept) in copies::kept(program) {
+        findings.insert((key, Rule::Kept), (Rule::Kept, kept.span));
     }
     findings
 }

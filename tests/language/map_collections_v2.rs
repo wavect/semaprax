@@ -763,8 +763,14 @@ fn native_map_keys_are_read_where_they_are() {
 
 #[test]
 fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
-    let result =
-        interpreter::interpret(CHUNKS, "map.chunks", &[], &InterpreterOptions::default()).unwrap();
+    let result = interpreter::interpret(
+        CHUNKS,
+        Path::new("chunks.spx"),
+        "map.chunks",
+        &[],
+        &InterpreterOptions::default(),
+    )
+    .unwrap();
     let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &envelope["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{}", result.envelope);

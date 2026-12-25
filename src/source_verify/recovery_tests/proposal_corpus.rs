@@ -1,6 +1,10 @@
 //! Complete 60-case corpus from PR #804 at d36d47daef42e5d7e06e16a7ebade20be66ba95e.
 //! Authored source literals are preserved; old complete verdicts and intentional
 //! scoped deltas are asserted separately. Independent exhaustiveness survives.
+//! Two rows differ from the authored text: "use after move" and "double move"
+//! bind their text with `string_from_i64`, because a text that the source
+//! spells as `string` is copied where it is given away and read again
+//! (`docs/STRING-PLUS-V1.md`) and no longer reaches `SPX-O101`.
 //!
 //! Each case is a complete module with exactly one mistake an author brings
 //! from another language. The verifier must name that mistake once: a result
@@ -112,8 +116,8 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("assignment of the wrong type", main("    let mut x = 1;\n    x = true;\n    x"), "SPX-U102"),
         ("unknown declared binding type", main("    let x: int = 1;\n    x + 1"), "SPX-T232"),
         // Ownership and contracts.
-        ("use after move", main("    let a = \"x\";\n    let b = \"y\";\n    let c = string_concat(a, b);\n    string_len(c) + string_len(a)"), "SPX-O101"),
-        ("double move", helper("fn f(a: string) -> string", "    string_concat(a, a)"), "SPX-O101"),
+        ("use after move", main("    let a = string_from_i64(7);\n    let b = \"y\";\n    let c = string_concat(a, b);\n    string_len(c) + string_len(a)"), "SPX-O101"),
+        ("double move", helper("fn f(n: i64) -> string", "    let a = string_from_i64(n);\n    string_concat(a, a)"), "SPX-O101"),
         ("non-bool ensures", helper("fn f(a: i64) -> i64\n    ensures result", "    a"), "SPX-C101"),
     ];
     assert_eq!(cases.len(), 60);

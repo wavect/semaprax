@@ -484,7 +484,9 @@ fn main() -> i64
     let raw = rows[1].raw;
     println(rows[1].name);
     println(string_format("{} {} {:.1}", rows[0].name, rows[1].n, rows[1].w));
-    total + first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw))
+    total += first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw));
+    println(string_from_i64(total));
+    0
 }
 "#;
 
@@ -782,7 +784,9 @@ fn main() -> i64
     }
     println(day.sales[0].name);
     let week = Week { first: day };
-    total + week.first.sales[1].n
+    total += week.first.sales[1].n;
+    println(string_from_i64(total));
+    0
 }
 "#;
 
@@ -944,7 +948,7 @@ fn a_text_of_a_vector_is_replaced_by_index() {
             "names = vec_replace<string>(names, 0usize, \"xyz\");",
         ],
     );
-    let printed = "xyz\na!-!\na!-!-\n0";
+    let printed = "xyz\na!-!\na!-!-";
     assert_eq!(run(&source, "texts", false), (true, printed.to_owned()));
     if command_available("clang") {
         assert_eq!(run(&source, "texts", true), (true, printed.to_owned()));
@@ -981,4 +985,65 @@ fn a_text_of_a_vector_in_a_field_is_a_copy() {
         .help
         .unwrap()
         .contains("`let mut hours: Vec<T> = …;`"));
+}
+
+const SORTED_TEXTS: &str = r#"module test.sorted_texts;
+
+@id("app.main")
+fn main() -> i64
+{
+    let names: Vec<string> = ["pear", "fig", "apple"];
+    let sorted = vec_sort<string>(names);
+    let more: Vec<string> = ["b", "a"];
+    let other = vec_sort(more);
+    let first = sorted[0];
+    let last = sorted[2];
+    let least = other[0];
+    string_len(first) * 100 + string_len(last) * 10 + if least == "a" { 1 } else { 0 }
+}
+"#;
+
+/// `vec_sort<string>(names)` was `SPX-T281` without a help, while
+/// `names.sort();` sorted the same list: the call is now the same sort.
+#[test]
+fn vec_sort_takes_a_list_of_texts_on_every_engine() {
+    let parsed = program(SORTED_TEXTS);
+    assert!(
+        verify::verify(&parsed).is_empty(),
+        "{:?}",
+        verify::verify(&parsed)
+    );
+    let canonical = format::canonical(&parsed);
+    assert!(
+        canonical.contains("vec_sort_owned<string>(names)"),
+        "{canonical}"
+    );
+    assert!(
+        canonical.contains("vec_sort_owned<string>(more)"),
+        "{canonical}"
+    );
+    let again = parse(&canonical, Path::new("sorted.spx")).unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    let value = "541";
+    assert_eq!(
+        run(SORTED_TEXTS, "sorted-texts", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(SORTED_TEXTS, "sorted-texts", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(SORTED_TEXTS), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+    // A list of numbers keeps its own sort.
+    let numbers = program("module test.sorted_numbers;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let v: Vec<i64> = [3, 1];\n    let w = vec_sort<i64>(v);\n    w[0]\n}\n");
+    assert!(format::canonical(&numbers).contains("vec_sort<i64>(v)"));
 }

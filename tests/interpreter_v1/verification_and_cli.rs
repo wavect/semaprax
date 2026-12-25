@@ -272,8 +272,9 @@ fn single_file_run_falls_back_to_main_under_any_stable_id() {
     let printing = write_temp(
         "module calc.print;\npermit { process.stdout.write }\n@id(\"calc.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let written = stdout_write(str_as_bytes(view));\n    if written == 2usize { 0 } else { 1 }\n}\n",
     );
+    // With a permit the value of `main` is the exit status and is not printed.
     let (code, stdout, _) = cli(&["run", printing.to_str().unwrap()]);
-    assert_eq!((code, stdout.as_str()), (0, "hi0\n"));
+    assert_eq!((code, stdout.as_str()), (0, "hi"));
 }
 
 #[test]
@@ -364,7 +365,7 @@ fn sg03_stdout_entry_uses_the_declared_main_when_old_identity_survives() {
     ] {
         let path = write_temp(&source);
         let (code, output, error) = cli(&["run", path.to_str().unwrap()]);
-        assert_eq!((code, output.as_str()), (0, "hi0\n"), "{error}");
+        assert_eq!((code, output.as_str()), (0, "hi"), "{error}");
     }
 }
 

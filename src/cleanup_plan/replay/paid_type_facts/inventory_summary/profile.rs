@@ -101,7 +101,12 @@ impl Tracker {
                         crate::cleanup::STRING_DROP_LIFECYCLE_ID,
                         payer,
                     )?
-                    || inventory_text::same_bytes(id, crate::map_ops::DROP_ID, payer)?;
+                    || inventory_text::same_bytes(id, crate::map_ops::DROP_ID, payer)?
+                    || inventory_text::same_bytes(
+                        id,
+                        crate::cleanup::VARIANT_DROP_LIFECYCLE_ID,
+                        payer,
+                    )?;
         }
         Ok(())
     }

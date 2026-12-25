@@ -847,7 +847,8 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 - A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
   `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
   `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
-  leaves in an arm. An exit inside an assigned value is `SPX-T312`: bind first.
+  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
+  another value is `SPX-T312`: bind first.
 - Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,

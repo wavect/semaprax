@@ -33,6 +33,9 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `limit = match … { Some(n) => n, None => { return 2; }, };` is read as the `let`
+  of the same form is, also with `+=` and for a field
+  ([rule](docs/ACYCLIC-GUARD-RETURNS-V1.md)).
 - `arg_utf8(0)`, `byte_range(view, 0, 4)` and every other call of a compiler
   function read a literal as a `usize` where the function takes one
   ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).

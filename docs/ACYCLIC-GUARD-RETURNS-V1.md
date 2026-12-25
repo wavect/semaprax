@@ -84,8 +84,11 @@ match find(c) { Some(value) => { if value % 2 == 0 { let half = value / 2; half 
 A pattern name that the moved code also uses gets a new name, such as `n_1`. The
 checks are those of the form shown, so the function must be able to end in such a
 `match`: a result of `Bytes`, a vector or a variant that owns stays `SPX-T258`, and
-a generic function stays `SPX-T226`. Two arms with values, a `match` inside a
-larger expression, and an assignment stay `SPX-P106`; write the statement form
+a generic function stays `SPX-T226`. An assignment takes the same value,
+`limit = match find(c) { Some(n) => n, None => { return 5; }, };`, also as `+=`
+and for a field, and stands in the arm that goes on:
+`match find(c) { Some(n) => { limit = n; … }, None => { return 5; }, }`. Two arms
+with values and a `match` inside a larger expression stay `SPX-P106`; write the statement form
 above. Each such `let` nests the rest of its block, so a block takes about 60; a longer
 chain keeps its form and stays `SPX-P106`. The regressions are in
 `tests/language/let_exits.rs`.

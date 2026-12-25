@@ -130,9 +130,17 @@ fn invariants_verify_and_round_trip_canonically() {
         "    let team = Team { name: \"core\", seats: count };\n    team.seats\n}",
     );
     let refused = parse(&executable, Path::new("invariant-string-production.spx")).unwrap();
-    assert!(verify::verify(&refused)
-        .iter()
-        .any(|d| d.code == "SPX-T309"));
+    let diagnostics = verify::verify(&refused);
+    let told = diagnostics.iter().find(|d| d.code == "SPX-T309").unwrap();
+    assert_eq!(
+        told.message,
+        "record `Team` states `requires string_len(name) >= 2`, which is not checked yet \
+         for a record that owns a `string`, so `Team` cannot be constructed in executable code"
+    );
+    assert!(told
+        .help
+        .as_deref()
+        .is_some_and(|help| help.contains("remove the `requires` of `Team`")));
     assert!(semaprax::hir::resolve(&refused).is_err());
     for source in [RANGE, UPDATE, TEAM] {
         let program = parse(source, Path::new("invariant.spx")).unwrap();

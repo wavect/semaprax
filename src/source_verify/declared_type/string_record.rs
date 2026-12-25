@@ -3,7 +3,7 @@
 use super::super::diagnostics::error;
 use super::super::type_table::TypeTable;
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Span, Type, TypeDeclarationKind};
+use crate::ast::{Span, Type, TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 
 pub(in crate::source_verify) fn runtime_admitted(root: &Type, types: &TypeTable<'_>) -> bool {
@@ -53,9 +53,38 @@ pub(in crate::source_verify) fn reject(
     let Some((record, field)) = string_field(ty, types) else {
         return false;
     };
+    // A record that only its `requires` keeps out is told so.
+    let blocked = match layout(ty, types) {
+        Some(Some(declaration)) => declaration
+            .invariants()
+            .first()
+            .map(|clause| (declaration.name.as_str(), crate::format::expr(clause, 0))),
+        _ => None,
+    };
     // The record can be an appended private layout copy.
     let record = crate::source_verify::private_names::private_label(program, types, record)
         .unwrap_or_else(|| record.to_owned());
+    if let Some((stating, clause)) = blocked {
+        let stating = crate::source_verify::private_names::private_label(program, types, stating)
+            .unwrap_or_else(|| stating.to_owned());
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T309",
+                format!(
+                    "record `{stating}` states `requires {clause}`, which is not checked yet \
+                     for a record that owns a `string`, so `{record}` cannot be {role} in \
+                     executable code"
+                ),
+                span,
+            )
+            .with_help(format!(
+                "remove the `requires` of `{stating}` and state the rule on the functions that \
+                 take its values, or keep the `string` out of the record"
+            )),
+        );
+        return true;
+    }
     diagnostics.push(
         error(
             program,
@@ -76,9 +105,16 @@ pub(in crate::source_verify) fn reject(
 
 /// Additive runtime record admission, independent of the frozen Bytes ABI.
 pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> bool {
+    matches!(layout(root, types), Some(None))
+}
+
+/// `None` when `root` has no executable string-record layout, whatever it
+/// states. Otherwise the first record in it whose `requires` keep it out.
+fn layout<'t>(root: &Type, types: &TypeTable<'t>) -> Option<Option<&'t TypeDeclaration>> {
     if !matches!(root, Type::Named { .. }) {
-        return false;
+        return None;
     }
+    let mut blocked = None;
     enum Frame {
         Enter(Type, usize),
         Leave(String),
@@ -116,26 +152,26 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
             ) => {}
             Frame::Enter(Type::Named { name, arguments }, depth) => {
                 if depth > crate::cleanup::MAX_CLEANUP_SHAPE_DEPTH {
-                    return false;
+                    return None;
                 }
                 let Some(declaration) = types.declaration(&name) else {
-                    return false;
+                    return None;
                 };
-                if !arguments.is_empty()
-                    || !declaration.type_parameters.is_empty()
-                    || !declaration.invariants().is_empty()
-                {
-                    return false;
+                if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
+                    return None;
+                }
+                if !declaration.invariants().is_empty() {
+                    blocked = blocked.or(Some(declaration));
                 }
                 let TypeDeclarationKind::Record { fields: declared } = &declaration.kind else {
-                    return false;
+                    return None;
                 };
                 if !active.insert(name.clone()) {
-                    return false;
+                    return None;
                 }
                 fields += declared.len();
                 if fields > crate::cleanup::MAX_CLEANUP_VISITED_FIELDS {
-                    return false;
+                    return None;
                 }
                 pending.push(Frame::Leave(name));
                 pending.extend(
@@ -151,8 +187,8 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
             Frame::Enter(_, _) => return false,
         }
         if leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {
-            return false;
+            return None;
         }
     }
-    text
+    text.then_some(blocked)
 }

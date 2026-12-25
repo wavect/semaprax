@@ -10,6 +10,12 @@
   that began as a literal, and the last arm of a `match` may leave out its `,`.
 - A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
 
+## A single file's `main` and tests speak for its clauses (#3036, 2026-12-25)
+
+- `check <file> --contract-verdict` reported a clause that `main` or a `test_`
+  function reached, and that held, as not checked: the run is on a thread of its
+  own, which did not keep the record of the functions it entered.
+
 ## Field identities from the record (#3036, 2026-12-25)
 
 - A record with `@id("geo.city")` and none on its fields may be sorted by a field and
@@ -189,6 +195,16 @@
 
 - The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
   that pass records, vectors or views use the callee's proved clauses (#3013).
+
+## Path proofs look through `while` (#3036, 2026-12-25)
+
+- `check --contract-verdict` can prove an `ensures` of a function with a `while`.
+  It finds bounds on the differences between the assigned numbers and vector
+  lengths and the unchanged values that hold at every head of the loop, apart for
+  each value of the assigned `bool`s. No invariant is written. Range `for`,
+  `break`, `continue` and `return` are followed. A loop with an assigned field,
+  a `for` over values, and a clause about a product are still left open. See
+  [contracts and tests](docs/CONTRACTS-AND-TESTS-FACTS-V1.md).
 
 ## No verdict counterexample through a failing callee (2026-12-25)
 

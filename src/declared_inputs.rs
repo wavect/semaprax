@@ -757,11 +757,14 @@ fn evaluate(
         missing: answers.missing,
         undeclared: None,
     };
+    // The record of an observing caller is per thread.
+    let observed = crate::interpreter::observation::current();
     let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                crate::interpreter::observation::adopt(observed);
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,

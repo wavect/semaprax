@@ -72,7 +72,10 @@ layout excludes invariant-bearing records until an ownership-preserving
 production check is implemented. Such a record gets `Name#invariant` without
 `Name#check`: its
 clauses verify, format, reach the graph, and become validation rules in
-`semaprax webapp`, which enforces them in the browser and on the server.
+`semaprax webapp`, which enforces them in the browser and on the server. A program that
+constructs or passes such a record is refused with `SPX-T309`, which names the
+clause; the two ways out are to remove the `requires` and state the rule on the
+functions that take the values, or to keep the `string` out of the record.
 
 ### In a Project
 

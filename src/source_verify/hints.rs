@@ -245,8 +245,8 @@ pub(super) fn string_traversal(
                 [Type::Named { arguments, .. }] if arguments.is_empty() => {
                     diagnostic.with_help(format!(
                         "visit records with `for borrow item in {values} {{ ... }}` and read \
-                         their fields as `item.field`; a record with its own `@id` and at most \
-                         two `string` or `Bytes` fields qualifies"
+                         their fields as `item.field`; a record with its own `@id` whose \
+                         fields are scalars, `string` or `Bytes` qualifies"
                     ))
                 }
                 _ => diagnostic,

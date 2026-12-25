@@ -1,3 +1,10 @@
+## A field changed in a branch of a value (2026-12-25)
+
+- `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` as the last use of `shop` read
+  the `shop.n` of before the change, without an error, on every engine; so did an
+  arm of a `match` there. The later value reads the change now.
+  Not built and not tested.
+
 ## Changed records and classes in native code (#3068, 2026-12-25)
 
 - `fn show(shop: own Shop) { shop.n += 3; shop.items.push(4); … }` builds natively:

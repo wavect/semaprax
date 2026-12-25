@@ -68,32 +68,6 @@ pub(super) fn rewrite(
     Ok((owner, walk.output))
 }
 
-/// Whether the block at `open` is an operand, an argument or a condition.
-fn value(file: &File<'_>, open: usize) -> bool {
-    let Some(before) = open.checked_sub(1) else {
-        return false;
-    };
-    !file.starts(open)
-        && match &file.tokens[before].kind {
-            TokenKind::Ident(word) => {
-                matches!(word.as_str(), "if" | "while" | "match" | "in" | "return")
-            }
-            TokenKind::RParen
-            | TokenKind::RBracket
-            | TokenKind::RBrace
-            | TokenKind::Gt
-            | TokenKind::Pipe
-            | TokenKind::OrOr
-            | TokenKind::Question
-            | TokenKind::Int(_)
-            | TokenKind::Usize(_)
-            | TokenKind::Float(_)
-            | TokenKind::Char(_)
-            | TokenKind::String(_) => false,
-            _ => true,
-        }
-}
-
 impl Walk<'_, '_> {
     fn push(&mut self, kind: TokenKind, span: Span) {
         self.output.push(Token { kind, span });
@@ -296,6 +270,47 @@ impl Walk<'_, '_> {
         self.tree(start, end, state, last)
     }
 
+    /// Whether the statement that ends at `end` uses the record behind the block
+    /// at `open`, as `f(if c { shop.n += 1; 1 } else { 2 }, shop.n)` does. A use
+    /// in another branch or another arm is not behind it.
+    fn follows(&self, mut open: usize, end: usize) -> bool {
+        let file = self.file;
+        let used = |from: usize, to: usize| from < to && self.uses.range(from..to).next().is_some();
+        while let Some(close) = file.layout.partner[open] {
+            let mut at = close + 1;
+            while at < end && file.word(at) == Some("else") {
+                at += 1;
+                while at < end && !(file.is(at, &TokenKind::LBrace) && file.block(at)) {
+                    at = file.next(at);
+                }
+                if at < end {
+                    at = file.next(at);
+                }
+            }
+            let outer = file.layout.enclosing[open];
+            let shut = outer.and_then(|outer| file.layout.partner[outer]);
+            let (Some(outer), Some(shut)) = (outer, shut.filter(|shut| *shut < end)) else {
+                return used(at, end);
+            };
+            let mut behind = shut;
+            if file.is(outer, &TokenKind::LBrace) && file.arms(outer, shut) {
+                // The arm ends with its block or at its `,`.
+                behind = at;
+                while !file.is(open - 1, &TokenKind::FatArrow)
+                    && behind < shut
+                    && !file.is(behind, &TokenKind::Comma)
+                {
+                    behind = file.next(behind);
+                }
+            }
+            if used(at, behind) {
+                return true;
+            }
+            open = outer;
+        }
+        false
+    }
+
     /// The outermost blocks in `start..end` that nothing follows on their path:
     /// each holds the record in a form of its own.
     fn apart(&self, start: usize, end: usize, last: bool) -> Vec<(usize, usize)> {
@@ -314,9 +329,7 @@ impl Walk<'_, '_> {
                     at = close + 1;
                     continue;
                 }
-                // The next value of the same statement sees what this one changed.
-                let goes_on = value(file, at) && self.uses.range(close..end).next().is_some();
-                if last && !goes_on || file.leaves(at, close) {
+                if last && !self.follows(at, end) || file.leaves(at, close) {
                     found.push((at, close));
                     at = close + 1;
                     continue;

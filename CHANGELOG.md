@@ -42,6 +42,36 @@
   operator, and the help names the call. Both operands have the type `T`, so
   `a > 0` stays refused.
 
+## The detailed type mode for Projects, MCP and the editor (#3008, 2026-12-25)
+
+- `check <project> --type-detail` lists the steps that set an expected type,
+  through imported functions too.
+- The MCP tools `check_source` and `check_project` take `type_detail`, and the
+  language server takes the initialization option `semaprax.typeDetail`.
+- The mode stays opt-in. A count without a model is in
+  `docs/TYPE-DETAIL-V1.md`; whether it helps a repair is not measured.
+
+## Definition of a row field and of a library name in the editor (#3034, 2026-12-25)
+
+- In `semaprax lsp`, `textDocument/definition` finds the field of a loop row and
+  a field key such as `"id"` through the checked project. A name from the
+  standard library leads to its `use` in the same file. Both answered `null`.
+
+## Calls in record invariants, and functions used as values (#3034, 2026-12-25)
+
+- A rename or a signature change of a function also changes the `requires`
+  clauses of a record. Before, it was refused with an unknown function.
+- A rename also changes a function used as a value, as in `apply(twice, n)`, and
+  leaves a parameter or binding of the same name alone.
+- `query --calls`, `context` and `impact` list the record whose clause calls a
+  function of the same file, and `references` reads clauses that bind names.
+
+## A repeated rename in the editor checks nothing again (#3034, 2026-12-25)
+
+- `semaprax lsp` kept only the renamed project after a rename, so the next request
+  on the unchanged text checked the project from the start. It now keeps the
+  project before and after the rename.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

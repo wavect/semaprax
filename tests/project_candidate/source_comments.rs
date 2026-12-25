@@ -129,6 +129,85 @@ fn a_new_parameter_and_a_new_field_keep_the_comments_of_every_source() {
     );
 }
 
+const LIMITS: &str = r#"module calculator.limits;
+
+@id("limits.seats")
+record Seats {
+    @id("limits.seats.count")
+    count: i64,
+}
+    requires low(count)
+
+@id("limits.low")
+fn low(count: i64) -> bool
+{
+    count < 100
+}
+
+@id("limits.twice")
+fn twice(n: i64) -> i64
+{
+    n * 2
+}
+
+@id("limits.apply")
+fn apply(f: fn(i64) -> i64, n: i64) -> i64
+{
+    f(n)
+}
+
+@id("limits.next")
+fn next(twice: i64) -> i64
+{
+    twice + 1
+}
+
+@id("limits.total")
+fn total(n: i64) -> i64
+    requires low(n)
+{
+    apply(twice, n) + twice(n) + next(n)
+}
+"#;
+
+/// A rename follows a function into invariant clauses and function values, and
+/// leaves a local value of the same name alone.
+#[test]
+fn a_function_rename_changes_every_use_and_no_local_value() {
+    let fixture = ProjectFixture::calculator_named("candidate-uses");
+    let manifest = fixture.path().join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/limits.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::write(fixture.path().join("src/limits.spx"), LIMITS).unwrap();
+    let base = fixture.open_candidate();
+    let rename = |target: &str, name: &str| {
+        let intent = json!({"kind":"rename_declaration","target":target,"name":name});
+        source_at(&try_apply(&base, intent).unwrap(), "src/limits.spx").to_owned()
+    };
+    assert_eq!(
+        rename("limits.low", "lower"),
+        LIMITS.replace("low(", "lower(")
+    );
+    assert_eq!(
+        rename("limits.twice", "double"),
+        LIMITS
+            .replace("fn twice(", "fn double(")
+            .replace("apply(twice, n) + twice(n)", "apply(double, n) + double(n)")
+    );
+    let grown = try_apply(
+        &base,
+        json!({"kind":"change_function_signature","target":"limits.low",
+            "append_parameters":[{"name":"most","type":"i64","argument":{"kind":"i64","value":9}}]}),
+    )
+    .unwrap();
+    let text = source_at(&grown, "src/limits.spx");
+    assert!(text.contains("requires low(count, 9)"), "{text}");
+    assert!(text.contains("requires low(n, 9)"), "{text}");
+}
+
 const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
 [package]

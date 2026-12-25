@@ -33,10 +33,11 @@ impl Source {
 }
 
 /// What the server keeps of checked projects: the modules of the last builds, and
-/// the last project that passed, which answers every request until a text changes.
+/// the last two projects that passed. One of them answers every request until a
+/// text changes; after a rename they are the project before and after it.
 pub(super) struct Checked {
     cache: ProjectFrontendCache,
-    last: Option<Arc<ProjectRevision>>,
+    last: Vec<Arc<ProjectRevision>>,
     /// The warnings of the last revision that was checked for them.
     found: Option<(Arc<ProjectRevision>, Vec<Diagnostic>)>,
 }
@@ -45,7 +46,7 @@ impl Checked {
     pub(super) fn new() -> Self {
         Self {
             cache: ProjectFrontendCache::new_with_semantic_cache(),
-            last: None,
+            last: Vec::new(),
             found: None,
         }
     }
@@ -196,6 +197,12 @@ impl Project {
         }
     }
 
+    /// The steps that set an expected type, under each type mismatch.
+    pub(super) fn explain(&self, errors: &mut [Diagnostic]) {
+        let text = |path: &str| self.source_named(path).map(|source| source.text.clone());
+        project::type_detail::explain(&self.manifest, text, errors);
+    }
+
     /// The checked edits for the lint findings in `range` of one source.
     pub(super) fn fixes(
         mut self,
@@ -235,36 +242,30 @@ impl Project {
         name: &str,
     ) -> Result<Vec<RenamedSource>> {
         let revision = self.build(checked)?;
-        let mut last = None;
-        let renamed = editor::rename(&revision, relative, offset, name, |renamed| {
+        editor::rename(&revision, relative, offset, name, |renamed| {
             let mut next = self.clone();
             for source in &mut next.sources {
                 if let Some(file) = renamed.iter().find(|file| file.path == source.relative) {
                     source.text.clone_from(&file.text);
                 }
             }
-            let revision = next.compile(&mut checked.cache)?;
-            last = Some(Arc::clone(&revision));
-            Ok(revision)
-        })?;
-        if last.is_some() {
-            checked.last = last;
-        }
-        Ok(renamed)
+            next.build(checked)
+        })
     }
 
     /// The checked project with the open documents in place.
     pub(super) fn build(&self, checked: &mut Checked) -> Result<Arc<ProjectRevision>> {
         // The files of a package are not listed, so they are read again.
-        let last = checked
-            .last
-            .take()
-            .filter(|last| self.manifest.dependency_sources().is_empty() && self.is_text_of(last));
-        let revision = match last {
-            Some(last) => last,
+        let known = match self.manifest.dependency_sources().is_empty() {
+            true => checked.last.iter().position(|last| self.is_text_of(last)),
+            false => None,
+        };
+        let revision = match known {
+            Some(at) => checked.last.remove(at),
             None => self.compile(&mut checked.cache)?,
         };
-        checked.last = Some(Arc::clone(&revision));
+        checked.last.insert(0, Arc::clone(&revision));
+        checked.last.truncate(2);
         Ok(revision)
     }
 

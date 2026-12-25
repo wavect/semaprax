@@ -111,6 +111,7 @@ mod source_command;
 use snapshot_building::load_snapshot_building;
 mod source_hint;
 pub(crate) mod standard_dependencies;
+pub mod type_detail;
 mod std_collections;
 mod std_mem;
 mod target_cache;

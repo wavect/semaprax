@@ -64,15 +64,20 @@ pub(in crate::wasm) fn selected<'a>(
         .any(|function| function.effects.iter().any(|effect| is_effect(effect)))
 }
 
-/// Whether the default Web package can publish what `program` writes: it has
-/// no other effect, no List module and no owned export.
+/// Whether the default Web package can publish what `program` writes and supply
+/// the arguments and standard input it reads: it has no other effect, no List
+/// module and no owned export.
 pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
     !owned_exports
-        && program.permits.iter().all(|effect| is_effect(effect))
+        && program
+            .permits
+            .iter()
+            .all(|effect| is_effect(effect) || web_input::is_effect(effect))
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
-/// The default Web module of a program that writes output or uses only text.
+/// The default Web module of a program that writes output, reads its input or uses
+/// only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
@@ -88,7 +93,7 @@ pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> 
             "this WebAssembly package has no way to publish program output",
         )
         .with_help(
-            "a file that permits only `process.stdout.write` and `process.stderr.write` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
+            "a file that permits only `process.stdout.write`, `process.stderr.write`, `process.args.read` and `process.stdin.read` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         )
     })
 }
@@ -204,19 +209,20 @@ impl Emitter<'_> {
         self.refuse_if(status, site)
     }
 
-    /// Whether texts of this module can be longer than a buffer.
+    /// Whether texts or `Bytes` of this module can be longer than a buffer.
     pub(super) fn holds_long_texts(&self) -> bool {
         use crate::string_ops::StringOp;
         !self.standalone_strings
-            && [StringOp::Concat, StringOp::FileReadText]
-                .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
-                .iter()
-                .any(|operation| self.function_indexes.contains_key(operation))
+            && (self.takes_web_input()
+                || [StringOp::Concat, StringOp::FileReadText]
+                    .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
+                    .iter()
+                    .any(|operation| self.function_indexes.contains_key(operation)))
     }
 
-    /// A text of the default package can be longer than a buffer. A copy of its
-    /// bytes is refused as in the other engines. Programs without the text
-    /// runtime have no such text.
+    /// A text of the default package, and its standard input, can be longer than a
+    /// buffer. A copy of the bytes is refused as in the other engines. Programs
+    /// without the text runtime and without input have none so long.
     pub(super) fn text_copy_bound(
         &mut self,
         view: &Value,

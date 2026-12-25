@@ -486,8 +486,8 @@ bytes of the Project command profiles, which stay as they are.
   buffers of that size; the pages it does not write are never touched.
 - The default Web package has the same output limit and sentence
   ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
-  `text-toolkit-v1` package keeps 65,536 bytes. No Web package takes arguments
-  or standard input: a single file that permits either is refused.
+  `text-toolkit-v1` package keeps 65,536 bytes. The default package also has
+  the input limits, with the same sentences.
 - `semaprax test` answers a test from its declared inputs and keeps 65,536
   bytes for both.
 - The standard input of a single file is one `Bytes` value of up to the input
@@ -560,6 +560,33 @@ printf 'hello\n' | semaprax run count.spx --native
 - `stdin_stream_open` and `stdin_stream_next` need such a Project. A single file
   that permits `process.stdin.read` is refused with `SPX-T273` if any function
   calls them, even one that `main` does not reach.
+
+### Arguments and standard input in a Web package
+
+`semaprax build app.spx --target web -o web` builds a single file that permits
+nothing beyond `process.args.read`, `process.stdin.read`, `process.stdout.write`
+and `process.stderr.write`. The program that loads the package supplies the input:
+
+```js
+const { instance, output } = await instantiateBytes(bytes, {
+  args: ['--upper', 'word'],
+  stdin: 'one\ntwo\n',
+});
+const status = instance.exports.semaprax_main();
+```
+
+- `args` is an array of strings and `stdin` a `Uint8Array` or a string; an absent
+  option is empty. `instantiate(url, options)` takes the same options.
+- The checks are those of `run`: at most 16 arguments without a NUL, and at most
+  16,777,216 bytes together with standard input. Loading fails with the sentence
+  that `run` prints. A string that is not well-formed Unicode is refused too.
+- `args_len`, `arg_utf8`, `arg_i64`, `stdin_read` and `stdin_text` answer as in the
+  other engines. Every call of `semaprax_main` reads the same input again.
+- The value of `semaprax_main` is what `run` would take as the exit status. Nothing
+  checks its range, and the program does not end the process.
+- The page of the package gives no input.
+- A file that also permits `fs.read` or `clock.read` is refused, with `SPX-W116` if
+  it prints and `SPX-W114` otherwise. Other Web packages take no input.
 
 ### Steps and input
 

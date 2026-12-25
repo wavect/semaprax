@@ -38,6 +38,7 @@ mod generic_function_component_v9;
 mod generic_record_component_v7;
 mod host_output;
 mod http_io;
+mod input_web;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
@@ -2184,10 +2185,15 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     })?;
     let writes_output = aggregate::text_output::writes(&resolved);
     let owned_plans = owned::plan(&resolved)?;
-    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+    let hosted = aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty());
+    if writes_output && !hosted {
         return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
     }
-    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
+    let reads_input = aggregate::web_input::uses(&resolved);
+    if reads_input && !hosted {
+        return Err(aggregate::web_input::refusal());
+    }
+    let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
     if only_text && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W116",
@@ -2197,7 +2203,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         ));
     }
-    let wasm_bytes = if writes_output || only_text {
+    let wasm_bytes = if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
         emit_for_runtime(&resolved, &[], &[], true)?
@@ -2217,6 +2223,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if writes_output {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
+    }
+    if reads_input {
+        runtime = input_web::splice(&runtime, writes_output);
     }
     let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let runtime = runtime

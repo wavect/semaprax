@@ -63,6 +63,7 @@ pub(super) use static_text_profile::{
 mod text_memory;
 pub(super) mod text_output;
 pub(super) mod text_toolkit;
+pub(super) mod web_input;
 pub(super) use provider_lowering::{
     lower_public_generic_provider_closure, PUBLIC_GENERIC_PROVIDER_SOURCE_INDEX_MIN,
 };
@@ -1369,7 +1370,7 @@ fn emit_byte_exports_profile(
     let process_io = command_io.is_some_and(super::command_io::CommandPlan::is_process_command);
     target_gates::reject_unsupported_profiles(program)?;
     if command_io.is_none() {
-        target_gates::reject_host_commands(program)?;
+        target_gates::reject_host_commands(program, false)?;
     }
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
@@ -2208,15 +2209,18 @@ fn emit_profile_with_scalar_exports(
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
+    let web_input = web_package && web_input::uses(program);
+    // An argument is a `str` of the host, also where the program has no other.
     let uses_byte_data = super::program_uses_byte_data(program)
         || super::aggregate_uses_strings(program)
         || uses_record_iterator
         || uses_maps
+        || web_input
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
     target_gates::reject_unsupported_profiles(program)?;
-    target_gates::reject_host_commands(program)?;
+    target_gates::reject_host_commands(program, web_input)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
     let record_layouts = AggregateLayoutCache::build(program, AggregateTarget::Wasm32)?;
     for record_layout in record_layouts.layouts() {
@@ -2408,6 +2412,8 @@ fn emit_profile_with_scalar_exports(
     };
     let owned_leaf_import_count = owners.leaf_count();
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
+    let input_types = web_input.then(|| web_input::import_types(&mut types, &mut type_indexes));
+    let input_count = input_types.map_or(0, |types| types.len() as u32);
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2444,13 +2450,15 @@ fn emit_profile_with_scalar_exports(
                     + map_count
                     + owned_leaf_import_count
                     + u32::from(web_output)
+                    + input_count
                     + u32::from(partition_type.is_some())
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    // The partition import is the last one; the output import precedes it.
+    // The partition import is the last one; the input imports precede it, and the
+    // output import comes before those.
     let imports_end = function_indexes
         .values()
         .copied()
@@ -2463,8 +2471,12 @@ fn emit_profile_with_scalar_exports(
         function_indexes.insert(byte_partition::PARTITION_ID, index);
     }
     if web_output {
-        let index = imports_end - 1 - u32::from(partition_type.is_some());
+        let index = imports_end - 1 - input_count - u32::from(partition_type.is_some());
         text_output::insert_index(&mut function_indexes, index);
+    }
+    if web_input {
+        let first = imports_end - input_count - u32::from(partition_type.is_some());
+        web_input::insert_indexes(&mut function_indexes, first);
     }
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
@@ -2492,7 +2504,8 @@ fn emit_profile_with_scalar_exports(
             + map_count
             + u32::from(partition_type.is_some())
             + owned_leaf_import_count
-            + u32::from(web_output),
+            + u32::from(web_output)
+            + input_count,
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2573,6 +2586,12 @@ fn emit_profile_with_scalar_exports(
     owners.emit_leaves(&mut imports);
     if let Some(ty) = output_type {
         function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
+    }
+    for (name, ty) in web_input::IMPORT_NAMES
+        .into_iter()
+        .zip(input_types.into_iter().flatten())
+    {
+        function_import(&mut imports, "env", name, ty);
     }
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
@@ -2769,6 +2788,7 @@ fn emit_profile_with_scalar_exports(
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
         .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
+        .and_then(|value| value.checked_add(input_count))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?

@@ -102,6 +102,7 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+use source_entry::EnvelopeUse;
 mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
@@ -2194,7 +2195,36 @@ fn interpret_source_on_current_thread(
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
     }
-    let revision = graph::revision(&program);
+    interpret_program_on_current_thread(
+        &program,
+        source_path,
+        source,
+        held,
+        text_budget,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+        EnvelopeUse::Published,
+    )
+}
+
+/// Evaluate a parsed and verified `program`, whose text is `source`.
+#[allow(clippy::too_many_arguments)]
+fn interpret_program_on_current_thread(
+    program: &Program,
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+    envelope_use: EnvelopeUse,
+) -> Result<Interpretation, Vec<Diagnostic>> {
     let function = if mode == EntryMode::FailureSite {
         program
             .functions
@@ -2207,7 +2237,7 @@ fn interpret_source_on_current_thread(
                 )]
             })?
     } else {
-        select_function(&program, function_token)?
+        select_function(program, function_token)?
     };
     let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
     // `interpret` also passes and returns owned text; the failure-site and
@@ -2222,8 +2252,8 @@ fn interpret_source_on_current_thread(
     let parsed_arguments = bind_arguments(function, arguments)?;
 
     // The interpreter's bounded owning-closure lowering remains unchanged.
-    let desugared = hir::closure::desugar_owning_closures(&program);
-    let resolved = hir::resolve(desugared.as_ref().unwrap_or(&program))?;
+    let desugared = hir::closure::desugar_owning_closures(program);
+    let resolved = hir::resolve(desugared.as_ref().unwrap_or(program))?;
     let entry = resolved
         .functions
         .iter()
@@ -2247,6 +2277,8 @@ fn interpret_source_on_current_thread(
         source_entry::include_automatic_callees(&mut admitted, &resolved, profile);
     }
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
+    // Before the evaluation, so that nothing is left to compute after it.
+    let revision = envelope_use.revision(program);
     let evaluated = function_values::evaluate_with_detail(
         entry,
         &parsed_arguments,

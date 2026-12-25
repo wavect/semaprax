@@ -1,3 +1,11 @@
+## A single-file `run` reads its program once (2026-12-25)
+
+- `run FILE` parsed and verified the file for its diagnostics and again to evaluate
+  it, and computed the graph revision of an envelope that it does not print. It now
+  evaluates the program it checked, and computes the revision only for `--json`. The
+  revision took almost all of the time of a short run. Values, statuses, refusals
+  and the `--json` envelope are the same.
+
 ## A source recheck without a second parse (2026-12-25)
 
 - `run`, `interpret`, the report commands and a patch commit read the file again

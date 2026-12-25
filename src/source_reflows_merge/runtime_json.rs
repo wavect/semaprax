@@ -762,7 +762,7 @@ pub(super) fn main043_raw_metadata(fixture: super::main043_custody::Fixture) -> 
             current, expected,
             "whole independently sealed previous RAW image"
         );
-        if name == "ExitDirectory" || compact_selected.is_some() {
+        if matches!(name, "ExitDirectory" | "LegacyNominal") || compact_selected.is_some() {
             // Replay every unchanged intermediate inverse before composing its
             // exact source-to-checkpoint step. The original rows remain below;
             // repeated full intermediate images need not inflate the wire data.

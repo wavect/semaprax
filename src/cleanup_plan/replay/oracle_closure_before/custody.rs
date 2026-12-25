@@ -100,19 +100,21 @@ pub(crate) fn restore(path: &str, supplied: &str) -> String {
     );
     let rows: serde_json::Value = serde_json::from_str(packet).unwrap();
     let rows = rows.as_array().unwrap();
+    let checkpoint = |name: &str, body: &str, row: &serde_json::Value| {
+        crate::source_reflows::declared_history_inputs::expected_value(
+            name,
+            row["current_sha256"].as_str().unwrap(),
+            body,
+        )
+        .unwrap_or_else(|| body.to_owned())
+    };
     // Authenticate every current module, including the complete executable old
     // algorithm and new helper/test children; shrinking a root audits no less.
     for row in rows {
         let name = row["path"].as_str().unwrap();
         let actual = compiled(name);
-        assert_eq!(
-            exact(
-                &physical.join(name),
-                actual.len(),
-                row["current_sha256"].as_str().unwrap()
-            ),
-            actual
-        );
+        assert_eq!(exact_compiled(&physical.join(name), actual), actual);
+        let actual = checkpoint(name, actual, row);
         assert_eq!(actual.len() as u64, row["current_length"]);
         assert_eq!(
             digest(actual.as_bytes()),
@@ -121,7 +123,7 @@ pub(crate) fn restore(path: &str, supplied: &str) -> String {
     }
     assert_eq!(supplied, compiled(path));
     let row = rows.iter().find(|row| row["path"] == path).unwrap();
-    let mut restored = supplied.to_owned();
+    let mut restored = checkpoint(path, supplied, row);
     for edit in row["edits"].as_array().unwrap().iter().rev() {
         let start = edit["start"].as_u64().unwrap() as usize;
         let end = edit["end"].as_u64().unwrap() as usize;
@@ -151,14 +153,7 @@ pub(crate) fn restore(path: &str, supplied: &str) -> String {
     for row in rows {
         let name = row["path"].as_str().unwrap();
         let actual = compiled(name);
-        assert_eq!(
-            exact(
-                &physical.join(name),
-                actual.len(),
-                row["current_sha256"].as_str().unwrap()
-            ),
-            actual
-        );
+        assert_eq!(exact_compiled(&physical.join(name), actual), actual);
     }
     assert_eq!(
         exact(

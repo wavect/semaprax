@@ -30,7 +30,16 @@ fn original_source_resolves_only_through_the_private_current_owner() {
         "if vec_len<Bytes>(values)==3usize {7}else{0}",
         "if vec_len<Bytes>(split())==3usize {7}else{0}",
     );
-    let unnamed = crate::parse(&unnamed, "partition_checked.spx").unwrap();
+    // A fresh call gets a scoped owner. A conditional still has no carrier.
+    let named = crate::parse(&unnamed, "partition_checked.spx").unwrap();
+    assert!(crate::source_verify::verify_partition(&named)
+        .iter()
+        .all(|d| !d.severity.is_error()));
+    let conditional = unnamed.replace(
+        "vec_len<Bytes>(split())",
+        "vec_len<Bytes>(if true { split() } else { split() })",
+    );
+    let unnamed = crate::parse(&conditional, "partition_checked.spx").unwrap();
     assert!(crate::source_verify::verify_partition(&unnamed)
         .iter()
         .any(|d| d.code == "SPX-O118"));

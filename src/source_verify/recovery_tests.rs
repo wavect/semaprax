@@ -367,8 +367,31 @@ pub(super) mod source_guard_views;
 fn historical_diagnostics(program: &crate::ast::Program) -> Vec<Diagnostic> {
     use crate::ast::{ExprKind, Statement};
     let mut old = crate::source_verify::declaration::old::verify(program);
+    // Match the current presentation without suppressing any historical rows.
+    crate::name_suggestions::complete(program, &mut old);
+    super::hints::method_table::attach_row_help(program, &mut old);
     for function in &program.functions {
         function.body.visit_all_nodes(&mut |node| {
+            if let ExprKind::Call { name, args, .. } = &node.kind {
+                if let Some(callee) = program.functions.iter().find(|f| f.name == *name) {
+                    for (argument, param) in args.iter().zip(&callee.params) {
+                        for row in &mut old {
+                            if row.code == "SPX-T205"
+                                && row.span == Some(argument.span)
+                                && row.related.is_none()
+                            {
+                                *row = row.clone().with_related(
+                                    crate::diagnostic::RelatedLocation::declared(
+                                        &param.name,
+                                        param.span,
+                                    )
+                                    .owned_by(&callee.stable_id),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             let ExprKind::Block { statements, .. } = &node.kind else {
                 return;
             };

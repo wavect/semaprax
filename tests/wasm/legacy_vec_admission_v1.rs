@@ -147,7 +147,8 @@ fn emission_failure_leaves_no_legacy_web_output() {
     let missing = root.join("missing");
     for _ in 0..2 {
         let error = wasm::build_web(&program, &missing).unwrap_err();
-        assert_eq!(error.code, "SPX-W110");
+        // Server permits are outside the HTTPS client profile.
+        assert_eq!(error.code, "SPX-W114");
         assert_missing(&missing);
         assert_inventory(&root, &[]);
     }

@@ -996,8 +996,9 @@ fn main() -> i64
 ```
 
 A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
-Borrowing needs a named carrier: `let values = make();` then
-`vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). `v.push(x);` on a
+For `vec_len<T>(make())`, the parser [names the returned vector](DECLARATION-SUGAR-V1.md)
+for the duration of the call. Bind a conditional result to a local before
+borrowing it (`SPX-O118`). `v.push(x);` on a
 `let mut v` makes room, up to 16777216 scalars or 1048576 texts; `vec_push<T>`,
 `vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an

@@ -172,9 +172,7 @@ pub(super) fn run_with_browser_refusal(
         .replace("__SEMAPRAX_WASM_SHA256__", &digest);
     std::fs::write(root.join("runtime.mjs"), runtime).unwrap();
     let script = if let Some(message) = browser_refusal {
-        // Private Core-Wasm/native extent admission does not widen the browser
-        // adapter's independent String ceiling. Enough entries let this gate
-        // reach the owning capacity refusal instead of an unrelated slot cap.
+        // Exercise the admitted concatenation and a one-entry-short host.
         format!(
             r#"
 import {{readFile}} from 'node:fs/promises';
@@ -182,12 +180,14 @@ import {{instantiateBytes,semanticStatus}} from './runtime.mjs';
 const bytes=await readFile('./app.wasm');
 for(let i=0;i<3;i++){{
  const {{instance}}=await instantiateBytes(bytes,{{maxOwnedByteEntries:8}});
+ if(instance.exports.semaprax_main()!=={expected}n)throw Error('owned extent mismatch');
+ const limited=await instantiateBytes(bytes,{{maxOwnedByteEntries:4}});
  let refused=false;
- try{{instance.exports.semaprax_main();}}catch(error){{
+ try{{limited.instance.exports.semaprax_main();}}catch(error){{
   if(error.message!=={message:?}||semanticStatus(error))throw error;
   refused=true;
  }}
- if(!refused)throw Error('browser adapter widened its String capacity');
+ if(!refused)throw Error('browser adapter exceeded its live entry limit');
 }}
 "#
         )

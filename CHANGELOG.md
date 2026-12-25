@@ -299,6 +299,36 @@
   conversions between them and `i64`, and `ensures` clauses that join
   comparisons with `!`, `&&` and `||` (#3013).
 
+## Parsing keeps one copy of each token (2026-12-25)
+
+- The tuple pass of the parser copied the text of every name and literal of every
+  file. It now moves each token, so a long text literal is held once less while a
+  file is parsed.
+
+## A single-file `run` reads its program once (2026-12-25)
+
+- `run FILE` parsed and verified the file for its diagnostics and again to evaluate
+  it, and computed the graph revision of an envelope that it does not print. It now
+  evaluates the program it checked, and computes the revision only for `--json`. The
+  revision took almost all of the time of a short run. Values, statuses, refusals
+  and the `--json` envelope are the same.
+
+## A source recheck without a second parse (2026-12-25)
+
+- `run`, `interpret`, the report commands and a patch commit read the file again
+  before they finish and refuse with `SPX-I207` when it changed. They compare its
+  identity and bytes and no longer parse it again to compare the revision, which
+  follows from the bytes. An allocation that failed in that parse ended the process
+  after the program had run.
+
+## Fewer interpreter allocations that cannot report their failure (2026-12-25)
+
+- `string_from_i64`, `string_from_usize` and number fields of `string_format` write
+  their digits without a scratch text, whose failed allocation aborted the process.
+- Adding to, setting in or removing from a map or set updates its one owner in place.
+  It had allocated a new carrier, and a typed collection also its signature, for
+  each operation.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 ## A native block no longer releases a borrowed text it names (2026-12-25)

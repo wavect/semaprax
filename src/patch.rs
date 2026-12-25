@@ -696,7 +696,6 @@ pub(crate) enum CommitPhase {
 
 pub(crate) struct A0CommitGuard {
     canonical_source_path: PathBuf,
-    diagnostic_path: PathBuf,
     _lock: OwnedSiblingFile,
 }
 
@@ -715,7 +714,6 @@ pub(crate) fn acquire_a0_commit_guard(
         .expect("existing lock is reported as an error");
     Ok(A0CommitGuard {
         canonical_source_path,
-        diagnostic_path: source_path.to_path_buf(),
         _lock: lock,
     })
 }
@@ -1963,13 +1961,7 @@ fn commit_a0_parts(
             format!("semantic patch pre-commit check failed: {error}"),
         )]
     })?;
-    validate_commit_source_unchanged(
-        canonical_source_path,
-        &guard.diagnostic_path,
-        snapshot,
-        preflight.base_revision(),
-        max_source_bytes,
-    )?;
+    validate_commit_source_unchanged(canonical_source_path, snapshot, max_source_bytes)?;
     staging.validate_contents(canonical_bytes)?;
     hook(
         CommitPhase::BeforeRename,
@@ -1982,13 +1974,7 @@ fn commit_a0_parts(
             format!("cannot atomically commit semantic patch: {error}"),
         )]
     })?;
-    validate_commit_source_unchanged(
-        canonical_source_path,
-        &guard.diagnostic_path,
-        snapshot,
-        preflight.base_revision(),
-        max_source_bytes,
-    )?;
+    validate_commit_source_unchanged(canonical_source_path, snapshot, max_source_bytes)?;
     staging.validate_contents(canonical_bytes)?;
     std::fs::rename(&staging.path, canonical_source_path).map_err(|error| {
         vec![Diagnostic::io(
@@ -2002,21 +1988,13 @@ fn commit_a0_parts(
 
 fn validate_commit_source_unchanged(
     canonical_source_path: &Path,
-    diagnostic_path: &Path,
     before: &SourceSnapshot,
-    revision: &str,
     max_source_bytes: Option<usize>,
 ) -> Result<(), Vec<Diagnostic>> {
     if let Some(max_source_bytes) = max_source_bytes {
-        validate_source_unchanged_bounded(
-            canonical_source_path,
-            diagnostic_path,
-            before,
-            revision,
-            max_source_bytes,
-        )
+        validate_source_unchanged_bounded(canonical_source_path, before, max_source_bytes)
     } else {
-        validate_source_unchanged(canonical_source_path, diagnostic_path, before, revision)
+        validate_source_unchanged(canonical_source_path, before)
     }
 }
 
@@ -2064,60 +2042,38 @@ pub(crate) fn canonical_source_path(source_path: &Path) -> Result<PathBuf, Vec<D
     Ok(canonical)
 }
 
+/// Refuse unless the file is still the one that `before` read, with its bytes.
+///
+/// Every revision, verdict and result of a caller derives from the bytes of
+/// `before`, so equal bytes need no second parse.
 pub(crate) fn validate_source_unchanged(
     canonical_source_path: &Path,
-    diagnostic_path: &Path,
     before: &SourceSnapshot,
-    revision: &str,
 ) -> Result<(), Vec<Diagnostic>> {
-    validate_source_unchanged_inner(
-        canonical_source_path,
-        diagnostic_path,
-        before,
-        revision,
-        None,
-    )
+    same_source(read_source_snapshot(canonical_source_path), before)
 }
 
 pub(crate) fn validate_source_unchanged_bounded(
     canonical_source_path: &Path,
-    diagnostic_path: &Path,
     before: &SourceSnapshot,
-    revision: &str,
     max_bytes: usize,
 ) -> Result<(), Vec<Diagnostic>> {
-    validate_source_unchanged_inner(
-        canonical_source_path,
-        diagnostic_path,
+    same_source(
+        read_source_snapshot_bounded(canonical_source_path, max_bytes, "SPX-I207"),
         before,
-        revision,
-        Some(max_bytes),
     )
 }
 
-fn validate_source_unchanged_inner(
-    canonical_source_path: &Path,
-    diagnostic_path: &Path,
+fn same_source(
+    current: Result<SourceSnapshot, Vec<Diagnostic>>,
     before: &SourceSnapshot,
-    revision: &str,
-    max_bytes: Option<usize>,
 ) -> Result<(), Vec<Diagnostic>> {
-    let current = match max_bytes {
-        Some(max_bytes) => {
-            read_source_snapshot_bounded(canonical_source_path, max_bytes, "SPX-I207")
+    match current {
+        Ok(current) if current.identity == before.identity && current.source == before.source => {
+            Ok(())
         }
-        None => read_source_snapshot(canonical_source_path),
+        _ => Err(source_changed_error()),
     }
-    .map_err(|_| source_changed_error())?;
-    let current_program =
-        parse(&current.source, diagnostic_path).map_err(|_| source_changed_error())?;
-    if current.identity != before.identity
-        || current.source != before.source
-        || graph::revision(&current_program) != revision
-    {
-        return Err(source_changed_error());
-    }
-    Ok(())
 }
 
 pub(crate) fn read_source_snapshot(path: &Path) -> Result<SourceSnapshot, Vec<Diagnostic>> {

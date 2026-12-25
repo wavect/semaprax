@@ -100,16 +100,16 @@ pub(super) fn words(name: &str) -> Vec<(&'static str, &'static str)> {
 
 /// Spell tuple types and positions as the names they mean, so every later
 /// token scan and type parser sees ordinary identifiers.
-pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
+pub(super) fn normalize(mut tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
     let mut tuples = Tuples::default();
     let mut output: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut index = 0;
     while index < tokens.len() {
-        let token = &tokens[index];
+        let span = tokens[index].span;
         let previous = output.last().map(|token| &token.kind);
         if let Some((name, end)) = tuple_type(&tokens, index, previous) {
             output.push(Token {
-                span: token.span.merge(tokens[end].span),
+                span: span.merge(tokens[end].span),
                 kind: TokenKind::Ident(name.clone()),
             });
             tuples.named.insert(name);
@@ -117,7 +117,7 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
             continue;
         }
         // `a.0`, but not the end of a range such as `a..0`.
-        let position = match token.kind {
+        let position = match tokens[index].kind {
             TokenKind::Int(value)
                 if previous == Some(&TokenKind::Dot)
                     && output.len() > 1
@@ -129,12 +129,14 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {
             }
             _ => None,
         };
-        output.push(match position {
-            Some(field) => Token {
-                span: token.span,
-                kind: TokenKind::Ident((*field).to_owned()),
+        output.push(Token {
+            span,
+            kind: match position {
+                Some(field) => TokenKind::Ident((*field).to_owned()),
+                // Nothing reads a token behind `index` again, so its text
+                // moves; a copy would double every name and literal.
+                None => std::mem::replace(&mut tokens[index].kind, TokenKind::Eof),
             },
-            None => token.clone(),
         });
         index += 1;
     }

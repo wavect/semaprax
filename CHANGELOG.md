@@ -37,6 +37,15 @@
 - `check --lint` no longer reports `SPX-LINT022` for `println("{name}!")`,
   which copies its value itself, and names a copied field as `p.name`.
 
+## A warning for a name in braces outside a template (2026-12-25)
+
+- `Ok("odd {n}")` and `let s = "v={n}";` print the braces: only
+  `string_format("…")` and the lines that print are templates. Where the name
+  in the braces is a parameter or a local of the function, `check` and `run`
+  now warn with `SPX-S115` and name the template. Nothing else changes.
+- Silent for templates, for texts such as `{"a": 1}`, for `{{n}}` and for a
+  name that the function does not have. No committed `.spx` file is reported.
+
 ## `vec_sort` on texts, and a help for a list of variants (#3022, 2026-12-25)
 
 - `vec_sort<string>(names)` and `vec_sort(names)` for a list of texts are the

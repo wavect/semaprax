@@ -1009,3 +1009,106 @@ fn text_copy(name: &str, span: Span) -> Expr {
     };
     call(FROM_STR, call(AS_STR, read))
 }
+
+/// The plain literals of `program` that hold `{name}` for a name of their
+/// function, outside a template: such a text prints the braces. Each with the
+/// name. A value of `string_format` is left out, since `{{name}}` in a
+/// template is that literal, and so is a text with a quote or a blank in its
+/// braces (`{"a": 1}`).
+pub(crate) fn braced_names(program: &crate::ast::Program) -> Vec<(Span, String)> {
+    use std::collections::BTreeSet;
+    let mut found = Vec::new();
+    for function in &program.functions {
+        let mut names: BTreeSet<String> = function
+            .params
+            .iter()
+            .map(|param| param.name.clone())
+            .collect();
+        let mut templates = BTreeSet::new();
+        function.body.visit_all_nodes(&mut |node| match &node.kind {
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    match statement {
+                        Statement::Let { name, .. } => {
+                            names.insert(name.clone());
+                        }
+                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
+                            names.insert(item.clone());
+                        }
+                        Statement::ForBorrow { item, index, .. } => {
+                            names.insert(item.clone());
+                            names.extend(index.iter().map(|index| index.name.clone()));
+                        }
+                        Statement::Assign { .. }
+                        | Statement::Unsafe { .. }
+                        | Statement::While { .. } => {}
+                    }
+                }
+            }
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    let mut bound = Vec::new();
+                    pattern_names(&arm.pattern, &mut bound);
+                    names.extend(bound);
+                }
+            }
+            ExprKind::Closure { params, .. } => {
+                names.extend(params.iter().map(|param| param.name.clone()));
+            }
+            ExprKind::Call { name, args, .. } if name == FORMAT => {
+                templates.extend(args.iter().map(|value| (value.span.start, value.span.end)));
+            }
+            _ => {}
+        });
+        function.body.visit_all_nodes(&mut |node| {
+            let (ExprKind::String(text) | ExprKind::BorrowedUtf8Literal(text)) = &node.kind else {
+                return;
+            };
+            if templates.contains(&(node.span.start, node.span.end)) {
+                return;
+            }
+            if let Some(name) = braced_name(text, &names) {
+                found.push((node.span, name));
+            }
+        });
+    }
+    found.sort_by_key(|(span, _)| (span.start, span.end));
+    found.dedup();
+    found
+}
+
+/// The first `{name}`, `{name.field}` or `{name:spec}` of `text` whose name is
+/// one of `names`. `{{` is no field.
+fn braced_name(text: &str, names: &std::collections::BTreeSet<String>) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(open) = text[at..].find('{').map(|found| at + found) {
+        if bytes.get(open + 1) == Some(&b'{') {
+            at = open + 2;
+            continue;
+        }
+        at = open + 1;
+        let Some(close) = text[at..].find('}').map(|found| at + found) else {
+            return None;
+        };
+        let group = &text[at..close];
+        let (value, spec) = group.split_once(':').unwrap_or((group, ""));
+        let name = value.split('.').next().unwrap_or("");
+        let word = |part: &str| {
+            !part.is_empty()
+                && !part.starts_with(|first: char| first.is_ascii_digit())
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        };
+        let plain = word(name)
+            && value.split('.').skip(1).all(|part| {
+                !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+            && !spec.contains(|other: char| other.is_whitespace() || matches!(other, '"' | '{'));
+        if plain && names.contains(name) {
+            return Some(name.to_owned());
+        }
+    }
+    None
+}

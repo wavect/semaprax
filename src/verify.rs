@@ -29,9 +29,31 @@ pub fn analyze(program: &Program) -> crate::hir::Analysis {
     analysis
 }
 
+/// `"odd {n}"` outside a template prints its braces. Where `n` is a name of
+/// the function, the author most likely meant its value: a warning, since the
+/// text is a valid one.
+fn braced_names(program: &Program) -> impl Iterator<Item = Diagnostic> + '_ {
+    crate::parser::braced_names(program)
+        .into_iter()
+        .map(|(span, name)| {
+            Diagnostic::warning(
+                "SPX-S115",
+                format!("this text prints `{{{name}}}` as written, not the value of `{name}`"),
+                span,
+            )
+            .at_path(program.path.clone())
+            .with_help(format!(
+                "a text takes values only in a template: write `string_format(\"… {{{name}}} …\")` \
+                 for the value of `{name}`, or `string_format(\"… {{{{{name}}}}} …\")` to keep the \
+                 braces and end this warning"
+            ))
+        })
+}
+
 /// The warning for a missing `@id` says that a rename changes the identity.
 /// The entry function must be named `main`, so it does not apply there.
 fn without_main_warning(program: &Program, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    found.extend(braced_names(program));
     let main = program
         .functions
         .iter()

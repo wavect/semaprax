@@ -11,8 +11,8 @@ function createTextMemory() {
   const VEC_COUNT = 4096, KEEPS_LEAVES = true;
   const TOKEN_BIT = 0x40000000, ENTRY_COUNT = 2048, MAX_PAGES = 8475;
   const MOST_PAGES = BASE + 188;
-  const FREE = BASE + 32, MAP_TABLE = BASE + 192, TABLE_MOVED = MAP_TABLE + 256 * 16 + 32 + 384,
-    VEC_TABLE = TABLE_MOVED + 16, TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
+  const FREE = BASE + 32, MAP_TABLE = BASE + 192, TABLE_AT = MAP_TABLE + 256 * 16 + 32 + 384,
+    VEC_TABLE = TABLE_AT + 16, TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
@@ -33,7 +33,7 @@ function createTextMemory() {
   const load = at => words().getUint32(at, true);
   const store = (at, value) => words().setUint32(at, value, true);
   // Where the entry for a token is in the present table of the module.
-  const place = token => TABLE + load(TABLE_MOVED) + (token * 16 & load(TABLE_MOVED + 4));
+  const place = token => load(TABLE_AT) + (token * 16 & load(TABLE_AT + 4));
   // An entry starts with the carrier: its length, then its root.
   const slot = ({ token, length }) => {
     if (memory === null || (token & TOKEN_BIT) === 0) return 0;
@@ -108,7 +108,8 @@ function createTextMemory() {
       view = new DataView(memory.buffer);
       if (load(BUMP) === 0) {
         store(BUMP, ARENA);
-        store(TABLE_MOVED + 4, ENTRY_COUNT * 16 - 16);
+        store(TABLE_AT, TABLE);
+        store(TABLE_AT + 4, ENTRY_COUNT * 16 - 16);
       }
       mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
       store(MOST_PAGES, mostPages);

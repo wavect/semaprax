@@ -126,6 +126,7 @@ mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+mod map_update;
 pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
@@ -148,7 +149,7 @@ use api_admission::{
     resolved_signature_is_admitted, validate_flat_owned_record_result_shape,
     validate_public_api_borrowed_input_bound,
 };
-use expression_children::child_expressions;
+use expression_children::{child_expressions, push_child_expressions};
 pub use failure_detail::{
     ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
 };
@@ -179,9 +180,9 @@ use crate::{graph, hir, parse, patch, verify};
 
 pub(crate) use prepared::{
     evaluate_prepared_resolved_zero_arg_i64, prepare_resolved_zero_arg_i64,
-    trace_child_expressions, PreparedCancellation, PreparedResolvedEvaluation,
-    PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
-    MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
+    push_trace_child_expressions, trace_child_expressions, PreparedCancellation,
+    PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome, PreparedResolvedI64,
+    ResolvedTraceEvent, ResolvedTracePhase, MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
@@ -3112,7 +3113,7 @@ fn resolved_function_value_types(function: &ResolvedFunction) -> BTreeMap<ValueI
             }
             _ => {}
         }
-        pending.extend(child_expressions(expression));
+        push_child_expressions(expression, &mut pending);
     }
     values
 }
@@ -3607,6 +3608,7 @@ fn execute_prepared_hosted_command(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
@@ -4070,6 +4072,7 @@ struct Evaluator<'a> {
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
     string_appends: HashMap<usize, bool>,
+    map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
@@ -4146,6 +4149,7 @@ impl Evaluator<'_> {
             in_contract: false,
             self_tail: Default::default(),
             string_appends: Default::default(),
+            map_updates: Default::default(),
             frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
@@ -5639,6 +5643,7 @@ fn main() -> i64 { 0 }
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5735,6 +5740,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,

@@ -673,6 +673,11 @@ impl StringOp {
         )
     }
 
+    /// Whether the second operand is the key of a map.
+    pub(crate) fn keyed_map(self) -> bool {
+        self.reopens_map() || matches!(self, StringOp::MapGetOr | StringOp::MapHas)
+    }
+
     /// String Collections v1 forms a fifth optional backend group.
     pub(crate) fn is_collection(self) -> bool {
         Self::COLLECTIONS.contains(&self) || self == Self::MapRemove
@@ -1190,7 +1195,7 @@ pub(crate) fn same_owner_concat_appends(
                 }
             }
         }
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
     appends
 }

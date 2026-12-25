@@ -242,8 +242,26 @@ whenever the body returns; a body that fails returns nothing. It is refuted only
 when it holds for none of them and the function, run on the ends of the
 parameter intervals and on -1, 0 and 1, met `requires` and made it false. The
 row is then a `counterexample` whose evidence starts `refuted from the body:`
-and names the arguments. When `requires` admits no value here, nothing is
+and names the arguments, each
+moved toward zero and toward the integers written in the function while the
+refutation still holds. When `requires` admits no value here, nothing is
 claimed.
+
+The evidence of a counterexample ends with the call to paste into a test, as in
+`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
+literal (a record or variant with a field that is not a scalar, a generic one, a
+view or an infinite float) and for a method, a
+law, a record invariant or a function with a type parameter or a borrowed
+parameter.
+
+Plain `check` and `check --lint` report the refutations from the body, and only
+those, as `SPX-S114` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or sample runs for this and no
+path is walked. Nothing runs for a file, or a Project's listed sources,
+without the word `requires` or `ensures`. The concrete runs of one file or Project stop after 2,000,000
+evaluated expressions, so a file without the warning may still have a clause
+that `--contract-verdict` refutes. A Project that states a contract is checked a
+second time to find them.
 
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The
@@ -292,5 +310,23 @@ records. A callee may take records, vectors and views that it cannot share.
 Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
 `byte_get` and `vec_get` give an unknown element. More than 64 paths, field
-assignment, other vector and byte operations, loops, `?`, recursion and effects
-decide nothing.
+assignment, other vector and byte operations, `for` over values, `?`,
+recursion and effects decide nothing.
+
+A `while`, and a range `for`, which is one, is followed without a written
+invariant. For each value of the `bool`s
+that the loop assigns, the head of the loop is described by upper bounds on the
+difference between an assigned number, or the length of an assigned vector, and
+zero, an unchanged value or another assigned one. The bounds start as the entry
+has them; what an iteration does not keep is weakened at most three times and
+then dropped, until an iteration from the described head stays inside it. What
+remains holds on entry and after every iteration, so it holds where the
+condition turns false. `continue` returns to the head; a state at `break` joins
+those at the end of the loop, and a `return`, in a loop or not, is one more way
+for the body to end. A clause about a sum or product of an unbounded number of
+iterations is not decided.
+
+The work is bounded. It counts terms compared, facts scanned and path entries
+carried: at most 40,000,000 for a function and 200,000,000 for all functions of
+a file, taken callees first. A clause past either stays undecided, the same way
+on every machine.

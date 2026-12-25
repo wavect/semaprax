@@ -1,0 +1,372 @@
+//! Forms a writer from Python, Rust or Go tries first: names for a list,
+//! `[0; n]`, `max(a, b)`, `for (a, b) in v.zip(w)`, `grid[r][c] = x`, and the
+//! refusals of `text[1]` and `0 <= r < 4`, on the interpreter, native C11 and
+//! the default web package (#3036).
+
+use super::{default_prints, engines, run};
+use semaprax::{format, parse, verify};
+use std::path::Path;
+
+fn program(body: &str) -> String {
+    format!(
+        "module m;\n\npermit {{ process.stdout.write }}\n\n@id(\"m.main\")\nfn main() -> i64\n    \
+         uses {{ process.stdout.write }}\n{{\n{body}\n    0\n}}\n"
+    )
+}
+
+/// The explicit text of `source`, which reads as itself.
+fn canonical(source: &str) -> String {
+    let path = Path::new("first.spx");
+    let program = parse(source, path).unwrap_or_else(|error| panic!("{error}\n{source}"));
+    let errors: Vec<_> = verify::verify(&program)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}\n{source}");
+    let text = format::canonical(&program);
+    assert_eq!(format::canonical(&parse(&text, path).unwrap()), text);
+    text
+}
+
+/// The short and the explicit text print the same.
+fn prints(body: &str, stdout: &str) -> String {
+    let source = program(body);
+    let text = canonical(&source);
+    default_prints(&source, 0, stdout);
+    default_prints(&text, 0, stdout);
+    text
+}
+
+fn refused(body: &str) -> (String, String) {
+    let source = program(body);
+    let found = match parse(&source, Path::new("first.spx")) {
+        Err(error) => error,
+        Ok(program) => verify::verify(&program)
+            .into_iter()
+            .find(|item| item.severity.is_error())
+            .unwrap_or_else(|| panic!("accepted: {body}")),
+    };
+    (found.code.to_string(), found.help.unwrap_or_default())
+}
+
+fn refusals(cases: &[(&str, &str, &str)]) {
+    for (body, code, form) in cases {
+        let (found, help) = refused(body);
+        assert_eq!(found, *code, "{body}: {help}");
+        assert!(help.contains(form), "{body}: {help}");
+    }
+}
+
+#[test]
+fn names_stand_for_the_elements_of_a_list() {
+    let text = prints(
+        r#"    let line = "key=value";
+    let (key, mut value) = line.split("=");
+    value += "!";
+    println("{} {}", key, value);
+    let v: Vec<i64> = [1, 2, 3];
+    let [a, _, c] = v;
+    println("{} {} {}", a, c, v.len());
+    for row in ["a,1", "b,2"] {
+        let [name, count] = row.split(",");
+        println("{} {}", name, i64(count) + 1);
+    }"#,
+        "key value!\n1 3 3\na 2\nb 3\n",
+    );
+    assert!(text.contains("list_fits_names("), "{text}");
+}
+
+#[test]
+fn another_number_of_elements_is_a_failure_that_names_both() {
+    let source = program("    let line = \"a,b,c\";\n    let (a, b) = line.split(\",\");");
+    canonical(&source);
+    for native in engines() {
+        let (code, _, stderr) = run(&source, native);
+        assert_eq!(code, Some(1), "{stderr}");
+    }
+    let (_, _, stderr) = run(&source, false);
+    for named in ["elements = 3usize", "names = 2usize"] {
+        assert!(stderr.contains(named), "{stderr}");
+    }
+}
+
+#[test]
+fn names_of_an_unknown_value_stay_refused() {
+    refusals(&[
+        ("    let [a, b] = 5;", "SPX-P106", "declare the list first"),
+        (
+            "    let pair = (1, 2);\n    let [a, b] = pair;",
+            "SPX-P106",
+            "`let (a, b) = pair;`",
+        ),
+    ]);
+    let own = program("    let (a, b) = (1, 2);\n    println(\"{}\", a + b);");
+    assert!(!canonical(&own).contains("list_fits_names"));
+}
+
+#[test]
+fn a_value_repeats_in_a_list() {
+    let text = prints(
+        r#"    let n = 3;
+    let mut counts = [0; 5];
+    counts[2] += 7;
+    let names = [""; n];
+    let flags = [true; counts.len()];
+    let sizes: Vec<usize> = [4; 2];
+    let grid = [[0; n]; 2];
+    let marks = [['.'; 2]; 2];
+    println("{} {} {}", counts.len(), counts[2], counts.sum());
+    println("{} {} {}", names.len(), names[2].is_empty(), flags[4]);
+    println("{} {} {}", sizes[1], grid[1][2], marks[1][0]);"#,
+        "5 7 7\n3 true true\n4 0 .\n",
+    );
+    for name in [
+        "vec_filled_i64(0, 5usize)",
+        "vec_filled_string(",
+        "vec_filled_usize(4usize, 2usize)",
+        "vec_filled_rows_i64(0, usize_from_i64(n), 2usize)",
+    ] {
+        assert!(text.contains(name), "{name}\n{text}");
+    }
+    // Bytes stay the fixed array.
+    assert!(!canonical(&program("    let b = [0u8; 4];")).contains("vec_filled"));
+}
+
+#[test]
+fn rows_are_pushed_onto_an_empty_list() {
+    let text = prints(
+        r#"    let mut rows: Vec<Vec<i64>> = [];
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        rows.push(row);
+    }
+    println("{} {}", rows.len(), rows[2][0]);"#,
+        "3 2\n",
+    );
+    assert!(
+        text.contains("vec_with_capacity<Vec<i64>>(8192usize)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_negative_count_fails_and_a_row_is_no_repeated_value() {
+    let source = program("    let n = 0 - 1;\n    let v = [0; n];\n    println(\"{}\", v.len());");
+    canonical(&source);
+    for native in engines() {
+        assert_eq!(run(&source, native).0, Some(1));
+    }
+    refusals(&[
+        ("    let v = [(1, 2); 3];", "SPX-T262", "Vec<Row>"),
+        ("    let v = [1, 2; 3];", "SPX-P106", ""),
+    ]);
+}
+
+#[test]
+fn free_functions_and_methods_of_other_languages_are_the_known_ones() {
+    let text = prints(
+        r##"    let a = 3;
+    let x = 1.5;
+    let mut v: Vec<i64> = [4, 9, 2];
+    println("{} {} {}", max(a, 7), min(a, 7, -2), abs(0 - a));
+    println("{} {} {} {}", max(v), min(v), sum(v), len(v));
+    println("{:.1}", max(x, 2.5));
+    println("{} {}", "#".repeat(3), "ab".repeat(v.len()));
+    v.clear();
+    println("{}", v.len());
+    let mut out = "";
+    for c in "héy" {
+        out.push(c);
+        out += '.';
+        out.push_str("-");
+    }
+    println("{} {} {}", out, a.to_string() + "!", 'z'.to_string());
+    println(str(a) + "?");
+    let text = "The End the";
+    let found = string_to_lower(text).words();
+    println("{}", found.len());"##,
+        "7 -2 3\n9 2 15 3\n2.5\n### ababab\n0\nh.-é.-y.- 3! z\n3?\n3\n",
+    );
+    for form in ["i64_max(", "string_repeat(", "vec_clear<i64>(v)"] {
+        assert!(text.contains(form), "{form}\n{text}");
+    }
+}
+
+#[test]
+fn a_statement_sorts_rows_by_their_fields() {
+    let source = r#"module m;
+
+permit { process.stdout.write }
+
+@id("m.p")
+record P {
+    @id("m.p.name") name: string,
+    @id("m.p.n") n: i64,
+}
+
+@id("m.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut rows: Vec<P> = [P { name: "a", n: 1 }, P { name: "b", n: 2 }];
+    rows.sort_by("n:desc");
+    for row in rows { println("{} {}", row.name, row.n); }
+    0
+}
+"#;
+    assert!(canonical(source).contains("rows = vec_sort_by<P>(rows, \"n:desc\");"));
+    default_prints(source, 0, "b 2\na 1\n");
+}
+
+#[test]
+fn a_function_of_the_file_and_an_ambiguous_word_keep_their_meaning() {
+    let own = "module m;\n@id(\"m.max\")\nfn max(a: i64, b: i64) -> i64\n{\n    a - b\n}\n\
+               @id(\"m.main\")\nfn main() -> i64\n{\n    max(4, 1)\n}\n";
+    assert!(!canonical(own).contains("i64_max"));
+    refusals(&[
+        ("    let s = \"abc\";\n    let n = len(s);", "SPX-T203", ""),
+        ("    let n = max(\"a\", \"b\");", "SPX-T203", ""),
+        (
+            "    let n = str(1.5);",
+            "SPX-T203",
+            "string_from_f64(value)",
+        ),
+        (
+            "    let mut v: Vec<i64> = [1];\n    v.reverse();",
+            "SPX-T203",
+            "let turned",
+        ),
+    ]);
+}
+
+#[test]
+fn an_index_of_a_text_is_refused_with_both_meanings() {
+    for body in [
+        "    let s = \"abc\";\n    let c = s[1];",
+        "    let s = \"a b\";\n    for w in s.split(\" \") {\n        let c = w[0];\n    }",
+        "    let s = \"abc\";\n    let c = s[0..1];",
+    ] {
+        let (code, help) = refused(body);
+        assert_eq!(code, "SPX-P106", "{body}: {help}");
+        for form in ["s.chars()", "string_byte_at(s, 1)", "string_slice(s, 1, 3)"] {
+            assert!(help.contains(form), "{body}: {help}");
+        }
+    }
+    prints(
+        r#"    let s = "aéc";
+    let chars = s.chars();
+    println("{} {} {}", chars[1], string_byte_at(s, 1), string_slice(s, 0, 1));"#,
+        "é 195 a\n",
+    );
+}
+
+#[test]
+fn a_chained_comparison_names_the_two_comparisons() {
+    refusals(&[
+        (
+            "    let r = 2;\n    if 0 <= r < 4 { println(\"in\"); }",
+            "SPX-P106",
+            "`0 <= r && r < 4`",
+        ),
+        (
+            "    let r = 2;\n    let on = 9 > r + 1 >= 3;",
+            "SPX-P106",
+            "bind the value in the middle",
+        ),
+    ]);
+    // An equality of a comparison has one meaning.
+    canonical(&program(
+        "    let r = 2;\n    let on = r < 4 == true;\n    if on { println(\"on\"); }",
+    ));
+    let (code, _) = refused("    let r = 2;\n    let on = (0 <= r) < 4;");
+    assert_eq!(code, "SPX-T208");
+}
+
+#[test]
+fn a_loop_names_a_position_and_the_parts_of_a_step() {
+    let text = prints(
+        r#"    let pairs = [("a", 1), ("b", 2)];
+    for (i, (name, n)) in pairs.enumerate() { println("{} {} {}", i, name, n); }
+    let v: Vec<i64> = [1, 2, 3];
+    let w = "x y".split(" ");
+    for (n, word) in v.zip(w) {
+        if n == 1 { continue; }
+        println("{} {}", n, word);
+    }
+    for (i, (n, word)) in v.iter().zip(w.iter()).enumerate() { println("{} {} {}", i, n, word); }
+    for a, b in zip(v, v) { print("{} ", a * b); }
+    for i, (_, word) in enumerate(zip(v, w)) { print("{}{} ", i, word); }
+    println("");"#,
+        "0 a 1\n1 b 2\n2 y\n0 1 x\n1 2 y\n1 4 9 0x 1y \n",
+    );
+    assert!(text.contains("for borrow "), "{text}");
+}
+
+#[test]
+fn other_sources_of_a_nested_pattern_stay_refused() {
+    let list = "    let mut v: Vec<i64> = [1, 2];\n    let w: Vec<i64> = [3];\n";
+    let row = "for (i, row) in rows.enumerate()";
+    for header in ["(i, (a, b)) in v.enumerate()", "(i, (a, b)) in v.zip(w)"] {
+        let (code, help) = refused(&format!("{list}    for {header} {{ }}"));
+        assert_eq!(code, "SPX-P106", "{header}");
+        assert!(help.contains(row), "{header}: {help}");
+    }
+    let (code, _) = refused(&format!(
+        "{list}    for (a, b) in v.zip(w) {{ v.push(a); }}"
+    ));
+    assert_eq!(code, "SPX-T284");
+}
+
+#[test]
+fn a_cell_of_a_grid_is_written() {
+    let text = prints(
+        r#"    let mut grid = [[0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 { grid[i][j] = i * 3 + j; }
+    }
+    grid[1][1] += 10;
+    let j = 2usize;
+    grid[0][j] = grid[1][j] - grid[2][0];
+    println("{} {} {}", grid[1][1], grid[0][2], grid[2][2]);
+    let mut on = [[false; 2]; 2];
+    on[1][0] = !on[1][0];
+    println("{} {}", on[1][0], on[0][0]);"#,
+        "14 -1 8\ntrue false\n",
+    );
+    assert!(text.contains("vec_replace<Vec<i64>>(grid, "), "{text}");
+}
+
+#[test]
+fn a_cell_outside_the_grid_fails() {
+    let source = program("    let mut g = [[0; 2]; 2];\n    g[1][2] = 1;");
+    canonical(&source);
+    for native in engines() {
+        assert_eq!(run(&source, native).0, Some(1));
+    }
+    refused("    let g = [[0; 2]; 2];\n    g[1][1] = 1;");
+}
+
+#[test]
+fn a_match_without_a_value_is_an_arm() {
+    prints(
+        r#"    let mut x = 0;
+    let mut turn = 0;
+    for c in "FRFLF" {
+        match c {
+            'F' => match turn { 0 => x += 1, 1 => x += 10, _ => () },
+            'R' => if turn < 3 { turn += 1; },
+            'L' => if turn > 0 { turn -= 1; } else { turn = 3; },
+            _ => (),
+        }
+    }
+    println("{} {}", x, turn);"#,
+        "12 0\n",
+    );
+    // A `match` with values keeps them.
+    prints(
+        "    let n = 1;\n    let r = match n { 1 => match n { 1 => 5, _ => 6 }, _ => 7 };\n    \
+         println(\"{}\", r);",
+        "5\n",
+    );
+}

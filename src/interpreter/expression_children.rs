@@ -3,76 +3,84 @@
 use crate::hir::{ResolvedExpr, ResolvedExprKind};
 
 pub(super) fn child_expressions(expression: &ResolvedExpr) -> Vec<&ResolvedExpr> {
+    let mut children = Vec::new();
+    push_child_expressions(expression, &mut children);
+    children
+}
+
+/// [`child_expressions`] onto a worklist, without a list for each node.
+pub(super) fn push_child_expressions<'a>(
+    expression: &'a ResolvedExpr,
+    pending: &mut Vec<&'a ResolvedExpr>,
+) {
     match &expression.kind {
-        ResolvedExprKind::LexicalExit { value, .. } => {
-            value.iter().map(|value| value.as_ref()).collect()
-        }
+        ResolvedExprKind::LexicalExit { value, .. } => pending.extend(value.as_deref()),
         ResolvedExprKind::Closure { captures, .. } => {
-            captures.iter().map(|capture| &capture.value).collect()
+            pending.extend(captures.iter().map(|capture| &capture.value));
         }
         ResolvedExprKind::Call { args, .. }
         | ResolvedExprKind::LiteralFormat { args, .. }
         | ResolvedExprKind::VecFieldRead { args, .. }
-        | ResolvedExprKind::RowLoan { args, .. } => args.iter().collect(),
-        ResolvedExprKind::Invoke { callable, args } => std::iter::once(callable.as_ref())
-            .chain(args.iter())
-            .collect(),
-        ResolvedExprKind::NativeRustImportCall(call) => call.args.iter().collect(),
-        ResolvedExprKind::HostCommandCall(call) => call.args.iter().collect(),
+        | ResolvedExprKind::RowLoan { args, .. } => pending.extend(args),
+        ResolvedExprKind::Invoke { callable, args } => {
+            pending.push(callable);
+            pending.extend(args);
+        }
+        ResolvedExprKind::NativeRustImportCall(call) => pending.extend(&call.args),
+        ResolvedExprKind::HostCommandCall(call) => pending.extend(&call.args),
         ResolvedExprKind::Unary { value, .. }
         | ResolvedExprKind::Try { operand: value, .. }
         | ResolvedExprKind::TryOption { operand: value, .. }
         | ResolvedExprKind::Project { base: value, .. }
         | ResolvedExprKind::Upcast { source: value }
-        | ResolvedExprKind::Yield { request: value } => vec![value.as_ref()],
-        ResolvedExprKind::Binary { left, right, .. } => vec![left.as_ref(), right.as_ref()],
+        | ResolvedExprKind::Yield { request: value } => pending.push(value),
+        ResolvedExprKind::Binary { left, right, .. } => {
+            pending.push(left);
+            pending.push(right);
+        }
         ResolvedExprKind::ByteRange {
             source, start, end, ..
-        } => vec![source.as_ref(), start.as_ref(), end.as_ref()],
+        } => {
+            pending.push(source);
+            pending.push(start);
+            pending.push(end);
+        }
         ResolvedExprKind::Block { statements, tail }
         | ResolvedExprKind::VecConstructor {
             statements, tail, ..
         } => {
-            let mut collected = Vec::new();
             for statement in statements {
-                for index in 0..statement.child_count() {
-                    if let Some(child) = statement.child(index) {
-                        collected.push(child);
-                    }
-                }
+                pending.extend(
+                    (0..statement.child_count()).filter_map(|index| statement.child(index)),
+                );
             }
-            collected.push(tail.as_ref());
-            collected
+            pending.push(tail);
         }
         ResolvedExprKind::If {
             condition,
             then_branch,
             else_branch,
-        } => vec![
-            condition.as_ref(),
-            then_branch.as_ref(),
-            else_branch.as_ref(),
-        ],
+        } => {
+            pending.push(condition);
+            pending.push(then_branch);
+            pending.push(else_branch);
+        }
         ResolvedExprKind::ConstructRecord { fields, .. }
         | ResolvedExprKind::ConstructVariant { fields, .. } => {
-            fields.iter().map(|field| &field.value).collect()
+            pending.extend(fields.iter().map(|field| &field.value));
         }
         ResolvedExprKind::Match {
             scrutinee, arms, ..
         } => {
-            let mut collected = vec![scrutinee.as_ref()];
+            pending.push(scrutinee);
             for arm in arms {
-                if let Some(guard) = &arm.guard {
-                    collected.push(guard.as_ref());
-                }
-                collected.push(&arm.value);
+                pending.extend(arm.guard.as_deref());
+                pending.push(&arm.value);
             }
-            collected
         }
         ResolvedExprKind::UpdateRecord { base, fields, .. } => {
-            let mut collected = vec![base.as_ref()];
-            collected.extend(fields.iter().map(|field| &field.value));
-            collected
+            pending.push(base);
+            pending.extend(fields.iter().map(|field| &field.value));
         }
         ResolvedExprKind::FunctionReference { .. }
         | ResolvedExprKind::Int(_)
@@ -88,6 +96,6 @@ pub(super) fn child_expressions(expression: &ResolvedExpr) -> Vec<&ResolvedExpr>
         | ResolvedExprKind::String(_)
         | ResolvedExprKind::BorrowedUtf8Literal(_)
         | ResolvedExprKind::Place(_)
-        | ResolvedExprKind::BorrowPlace { .. } => Vec::new(),
+        | ResolvedExprKind::BorrowPlace { .. } => {}
     }
 }

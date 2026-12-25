@@ -28,6 +28,9 @@ use super::Parser;
 #[path = "for_loop/sources.rs"]
 mod sources;
 
+#[path = "for_loop/pairs.rs"]
+mod pairs;
+
 use sources::{Form, Source, Step};
 
 const OTHER_HEADERS: &str = "there is one `for`: `for x in items { … }`, `for i in 0..n { … }`, \
@@ -52,6 +55,9 @@ pub(super) fn parse(
             .with_help(OTHER_HEADERS));
     }
     if !consuming && !borrowing && parser.at_pair() {
+        if parser.paired_loop(statements, start)? {
+            return Ok(());
+        }
         let items = parser.entry_pattern()?;
         parser.keyword("in")?;
         if let Source::Loop = parser.foreign_source(statements, start, &items)? {

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::hir::{FunctionInstanceId, ResolvedExpr, ResolvedExprKind, ResolvedType};
 
-use super::{Environment, Evaluator, Flow, Value};
+use super::{Environment, Evaluator, Flow, OwnedRecordValue, Value};
 
 pub(super) fn is_collection_type(ty: &ResolvedType) -> bool {
     crate::iterator_ops::is_iter(ty)
@@ -59,7 +59,7 @@ pub(super) fn i64_list(items: &[i64]) -> Value {
     }))
 }
 
-fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
+pub(super) fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
     matches!(
         (value, ty),
         (Value::Int(_), ResolvedType::I64)
@@ -137,7 +137,18 @@ pub(super) fn element_value_matches_type(
     }) {
         return false;
     }
-    fields.len() == record.fields.len()
+    record_matches_fields(record, declaration, fields)
+}
+
+/// The part of [`element_value_matches_type`] that a record decides, once its
+/// declaration is known to be admitted with exactly `fields`.
+pub(super) fn record_matches_fields(
+    record: &OwnedRecordValue,
+    declaration: &crate::hir::DeclarationId,
+    fields: &[crate::hir::ResolvedFieldDeclaration],
+) -> bool {
+    record.record == *declaration
+        && fields.len() == record.fields.len()
         && fields.iter().all(|field| {
             record
                 .fields
@@ -157,6 +168,34 @@ pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
 }
 
 impl Evaluator<'_> {
+    /// The declarations do not change during an evaluation, so what they admit
+    /// is asked once for each record that an operation names.
+    fn vec_operation_is_admitted(
+        &mut self,
+        op: crate::vec_ops::VecOp,
+        element: &ResolvedType,
+    ) -> bool {
+        let address = element as *const ResolvedType as usize;
+        let known = &self.frame_facts.vec_operations;
+        if known
+            .get(&address)
+            .is_some_and(|(known, of)| *known == op && of == element)
+        {
+            return true;
+        }
+        let admitted = crate::hir::owned_leaf_collection::vec_operation_admitted(
+            self.declarations,
+            op,
+            element,
+        );
+        if admitted && matches!(element, ResolvedType::Nominal { .. }) {
+            self.frame_facts
+                .vec_operations
+                .insert(address, (op, element.clone()));
+        }
+        admitted
+    }
+
     pub(super) fn evaluate_vec_op(
         &mut self,
         expression: &ResolvedExpr,
@@ -172,12 +211,7 @@ impl Evaluator<'_> {
         let element = type_arguments
             .first()
             .filter(|element| {
-                type_arguments.len() == 1
-                    && crate::hir::owned_leaf_collection::vec_operation_admitted(
-                        declarations,
-                        op,
-                        element,
-                    )
+                type_arguments.len() == 1 && self.vec_operation_is_admitted(op, element)
             })
             .ok_or(Flow::Guard("invalid compiler-owned bounded Vec type"))?
             .clone();

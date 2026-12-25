@@ -113,6 +113,21 @@ impl MapOp {
             _ => 2,
         }
     }
+    /// Whether the second operand is a key to look up.
+    pub(crate) fn keyed(self) -> bool {
+        matches!(
+            self,
+            Self::Add
+                | Self::Set
+                | Self::Remove
+                | Self::GetOr
+                | Self::Has
+                | Self::SetInsert
+                | Self::SetRemove
+                | Self::SetHas
+        )
+    }
+
     pub(crate) fn reopens(self) -> bool {
         matches!(
             self,

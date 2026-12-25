@@ -180,6 +180,15 @@ fn later_owner<'a, E>(
                     if declared && !later {
                         later = statement_leaves(&mut scratch, statement, charge)?;
                     }
+                    if let (
+                        true,
+                        ResolvedStatement::Let { value, .. }
+                        | ResolvedStatement::Assign { value, .. }
+                        | ResolvedStatement::CopyDiscard { value, .. },
+                    ) = (declared, statement)
+                    {
+                        later = nested_later(&mut scratch, value, binding, later, charge)?;
+                    }
                     let (ResolvedStatement::Let { binding: owner, .. }
                     | ResolvedStatement::Assign {
                         binding: owner,
@@ -211,6 +220,107 @@ fn later_owner<'a, E>(
         }
     }
     Ok(later)
+}
+
+/// Whether an owner is later than `binding` once `root` ran, which was so
+/// before it when `later`. A block in `root` may give a surrounding owner a new
+/// value, as the two statements of `v.push(x);` do: that owner is then the last
+/// one. Loops and other paths keep the order, and an owner that `root` itself
+/// declares settles with its block.
+fn nested_later<'a, E>(
+    frames: &mut Frames<'a>,
+    root: &'a ResolvedExpr,
+    binding: &ResolvedBinding,
+    mut later: bool,
+    charge: &mut dyn FnMut(usize) -> Result<(), E>,
+) -> Result<bool, E> {
+    frames[0] = Some(ChildCursor::new(root));
+    let mut len = 1;
+    while len != 0 {
+        charge(1)?;
+        let frame = frames[len - 1].as_mut().expect("occupied scan frame");
+        let parent = frame.expression();
+        // Only what every path runs changes the order.
+        let last = frame.is_started()
+            && matches!(
+                parent.kind,
+                ResolvedExprKind::If { .. }
+                    | ResolvedExprKind::Match { .. }
+                    | ResolvedExprKind::Binary {
+                        op: crate::ast::BinaryOp::And | crate::ast::BinaryOp::Or,
+                        ..
+                    }
+            );
+        let child = if last || matches!(parent.kind, ResolvedExprKind::Closure { .. }) {
+            None
+        } else {
+            frame.next()
+        };
+        let looped = matches!(
+            frame.last_statement_child(),
+            Some((
+                ResolvedStatement::While { .. } | ResolvedStatement::LexicalWhile { .. },
+                _
+            ))
+        );
+        match child {
+            Some(_) if looped => {}
+            Some(_) if len == DEPTH => return Ok(later),
+            Some(child) => {
+                frames[len] = Some(ChildCursor::new(child));
+                len += 1;
+            }
+            None => {
+                len -= 1;
+                // The value of an assignment ran: its owner is the last one.
+                let Some((
+                    ResolvedStatement::Assign {
+                        binding: owner,
+                        field: None,
+                        ..
+                    },
+                    _,
+                )) = len
+                    .checked_sub(1)
+                    .and_then(|parent| frames[parent].as_ref())
+                    .and_then(ChildCursor::last_statement_child)
+                else {
+                    continue;
+                };
+                if owner.id == binding.id {
+                    later = false;
+                } else if owner.ownership == OwnershipMode::Own
+                    && !declares(&frames[..len], owner, charge)?
+                {
+                    later = true;
+                }
+            }
+        }
+    }
+    Ok(later)
+}
+
+/// Whether a block on the path `frames` declares `owner`.
+fn declares<E>(
+    frames: &[Option<ChildCursor<'_>>],
+    owner: &ResolvedBinding,
+    charge: &mut dyn FnMut(usize) -> Result<(), E>,
+) -> Result<bool, E> {
+    for cursor in frames.iter().flatten() {
+        let (ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. }) = &cursor.expression().kind
+        else {
+            continue;
+        };
+        for statement in statements {
+            charge(1)?;
+            if matches!(statement, ResolvedStatement::Let { binding, .. } if binding.id == owner.id)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Whether an operand, condition or scrutinee of `parent` that ran before

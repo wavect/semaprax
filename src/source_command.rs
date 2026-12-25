@@ -52,6 +52,32 @@ pub const ARGUMENTS_REFUSAL: &str =
 pub const OUTPUT_MEANING: &str =
     "one run may write at most 16777216 bytes to stdout and stderr together";
 
+/// Why the staged output of a failed run is not shown
+/// (`docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md`, success-only publication).
+pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
+
+/// The line that follows the failure report of a run which had staged output,
+/// or `None` when it had staged nothing. Native C11 prints the same text
+/// (`src/codegen/native_source_command.rs`).
+pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    let bytes = stdout.len() + stderr.len();
+    if bytes == 0 {
+        return None;
+    }
+    // Text after the last line break is a line too.
+    let lines = [stdout, stderr].map(|channel| {
+        channel.iter().filter(|byte| **byte == b'\n').count()
+            + usize::from(channel.last().is_some_and(|byte| *byte != b'\n'))
+    });
+    let lines = lines[0] + lines[1];
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    Some(format!(
+        "  not published: {lines} line{} ({bytes} byte{}) of output; {UNPUBLISHED_REASON}",
+        plural(lines),
+        plural(bytes)
+    ))
+}
+
 /// The route that works, for a single file whose host operations fall outside
 /// the command-line profile.
 pub(crate) const PROFILE_HELP: &str =

@@ -269,6 +269,25 @@ fn assigns(value: &Expr) -> bool {
     found
 }
 
+/// Whether `value` assigns a name that it does not bind itself, as the block of
+/// `string_to_lower(text)` binds its result.
+fn assigns_outside(value: &Expr) -> bool {
+    let mut own = BTreeSet::new();
+    let mut assigned = BTreeSet::new();
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            for statement in statements {
+                match statement {
+                    Statement::Let { name, .. } => own.insert(name.clone()),
+                    Statement::Assign { name, .. } => assigned.insert(name.clone()),
+                    _ => false,
+                };
+            }
+        }
+    });
+    assigned.iter().any(|name| !own.contains(name))
+}
+
 /// The computed owner of `string_as_str(owner)`, also inside `str_as_bytes`.
 fn viewed(value: &mut Expr) -> Option<&mut Expr> {
     let ExprKind::Call { name, args, .. } = &mut value.kind else {
@@ -524,7 +543,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(assigns);
+        let moved = args[..=last].iter().any(assigns_outside);
         if moved {
             return;
         }
@@ -665,7 +684,8 @@ impl Pass<'_> {
         if callee != "vec_set"
             || !self.builtin("vec_set")
             || !matches!(&vector.kind, ExprKind::Var(taken) if taken == name)
-            || !is_scalar(element)
+            || !(is_scalar(element)
+                || matches!(element, Type::Named { arguments, .. } if arguments.is_empty()))
         {
             return first;
         }

@@ -2267,7 +2267,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     {
         let runtime = numeric_conversions::runtime(&calls.program);
         let runtime = live_entries::raise(runtime, &calls.program, false);
-        let runtime = print_calls::splice(&printing_web::splice(&runtime));
+        let limit = aggregate::text_output::limit(&resolved);
+        let runtime = print_calls::splice(&printing_web::splice(&runtime, limit));
         let page = printing_web::page(browser_html());
         return publish_web(program, output, &calls.module, runtime, &page, "", "");
     }
@@ -2291,36 +2292,19 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         emit_for_runtime(&resolved, &[], &[], true, None)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
+    let runtime = web_runtime(&resolved, &wasm_bytes, uses_owned_vec);
+    let mut page = browser_html().to_owned();
+    if writes_output {
+        page = printing_web::page(&page);
+    }
+    if needs.clock {
+        page = input_web::page(&page);
+    }
     let runtime_exports = owned_plans
         .iter()
         .map(owned::OwnedPlan::runtime_json)
         .collect::<Vec<_>>()
         .join(",");
-    let mut runtime = numeric_conversions::runtime(&resolved);
-    if uses_owned_vec {
-        runtime = owned_vec_web::splice(&runtime);
-    }
-    if web_import_inventory::uses_owners(&wasm_bytes) {
-        runtime = owned_vec_web::splice_owners(&runtime);
-    }
-    if web_import_inventory::uses_box(&wasm_bytes) {
-        runtime = owned_vec_web::splice_box(&runtime);
-    }
-    runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
-    let mut page = browser_html().to_owned();
-    if writes_output {
-        runtime = printing_web::splice(&runtime);
-        page = printing_web::page(&page);
-    } else if !resolved.permits.is_empty() {
-        runtime = printing_web::silent(&runtime);
-    }
-    if reads_input || needs.files {
-        runtime = input_web::splice(&runtime, needs, writes_output);
-    }
-    if needs.clock {
-        page = input_web::page(&page);
-    }
-    let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let owned_manifest = owned_plans
         .iter()
         .map(|plan| plan.manifest_json(&resolved.functions[plan.function_index]))
@@ -2335,6 +2319,33 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         &runtime_exports,
         &owned_manifest,
     )
+}
+
+/// The loader text of a default Web module whose imports `web_import_inventory`
+/// admitted: what the module uses, the output it writes and the input it reads.
+fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: bool) -> String {
+    let writes_output = aggregate::text_output::writes(program);
+    let needs = aggregate::web_input::Needs::of(program);
+    let mut runtime = numeric_conversions::runtime(program);
+    if uses_owned_vec {
+        runtime = owned_vec_web::splice(&runtime);
+    }
+    if web_import_inventory::uses_owners(wasm_bytes) {
+        runtime = owned_vec_web::splice_owners(&runtime);
+    }
+    if web_import_inventory::uses_box(wasm_bytes) {
+        runtime = owned_vec_web::splice_box(&runtime);
+    }
+    runtime = live_entries::raise(runtime, program, uses_owned_vec);
+    if writes_output {
+        runtime = printing_web::splice(&runtime, aggregate::text_output::limit(program));
+    } else if !program.permits.is_empty() {
+        runtime = printing_web::silent(&runtime);
+    }
+    if needs.has_imports() || needs.files {
+        runtime = input_web::splice(&runtime, needs, writes_output);
+    }
+    aggregate::read_windows::splice(runtime, program)
 }
 
 /// Write the default Web package of one module and its runtime text.

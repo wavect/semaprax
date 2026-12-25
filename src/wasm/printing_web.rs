@@ -7,8 +7,8 @@
 //! gives nothing. Packages of files without permits keep their bytes.
 //!
 //! The host holds the bytes, so the limit is a number of the runtime text and no
-//! part of the module or its memory. It is the limit of `semaprax run`, as only a
-//! single file has this package.
+//! part of the module or its memory. It is the limit of `semaprax run` for a single
+//! file, and that of the profile for a streaming Project command.
 
 use super::aggregate::text_output::WEB_IMPORT_NAME;
 use crate::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};
@@ -51,7 +51,9 @@ const STATE: (&str, &str) = (
     "  const programOutput = createProgramOutput(texts);\n  const byteImports = Object.freeze({\n",
 );
 
-pub(super) fn splice(runtime: &str) -> String {
+pub(super) fn splice(runtime: &str, limit: usize) -> String {
+    let [single, limit] = [OUTPUT_BYTES, limit].map(|bytes| bytes.to_string());
+    let meaning = OUTPUT_MEANING.replace(&single, &limit);
     let mut text = runtime.to_owned();
     for (marker, replacement) in EDITS.into_iter().chain([STATE]) {
         replace(
@@ -59,16 +61,12 @@ pub(super) fn splice(runtime: &str) -> String {
             marker,
             &replacement
                 .replace("@IMPORT@", WEB_IMPORT_NAME)
-                .replace("@MEANING@", OUTPUT_MEANING),
+                .replace("@MEANING@", &meaning),
         );
     }
     text.push('\n');
     text.push_str(RUNTIME);
-    replace(
-        &mut text,
-        "__SEMAPRAX_OUTPUT_LIMIT__",
-        &OUTPUT_BYTES.to_string(),
-    );
+    replace(&mut text, "__SEMAPRAX_OUTPUT_LIMIT__", &limit);
     text
 }
 

@@ -22,6 +22,7 @@ mod branch_texts;
 mod byte_array_literal;
 mod captured;
 mod casts;
+mod cell_writes;
 mod closures;
 mod declaration_sugar;
 mod depth;

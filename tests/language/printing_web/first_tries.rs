@@ -317,3 +317,32 @@ fn other_sources_of_a_nested_pattern_stay_refused() {
     ));
     assert_eq!(code, "SPX-T284");
 }
+
+#[test]
+fn a_cell_of_a_grid_is_written() {
+    let text = prints(
+        r#"    let mut grid = [[0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 { grid[i][j] = i * 3 + j; }
+    }
+    grid[1][1] += 10;
+    let j = 2usize;
+    grid[0][j] = grid[1][j] - grid[2][0];
+    println("{} {} {}", grid[1][1], grid[0][2], grid[2][2]);
+    let mut on = [[false; 2]; 2];
+    on[1][0] = !on[1][0];
+    println("{} {}", on[1][0], on[0][0]);"#,
+        "14 -1 8\ntrue false\n",
+    );
+    assert!(text.contains("vec_replace<Vec<i64>>(grid, "), "{text}");
+}
+
+#[test]
+fn a_cell_outside_the_grid_fails() {
+    let source = program("    let mut g = [[0; 2]; 2];\n    g[1][2] = 1;");
+    canonical(&source);
+    for native in engines() {
+        assert_eq!(run(&source, native).0, Some(1));
+    }
+    refused("    let g = [[0; 2]; 2];\n    g[1][1] = 1;");
+}

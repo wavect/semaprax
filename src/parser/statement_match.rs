@@ -366,7 +366,7 @@ impl Parser {
     }
 
     /// The bracket that closes the one at `open`.
-    fn closing_bracket(&self, open: usize) -> Option<usize> {
+    pub(super) fn closing_bracket(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
         let mut index = open;
         loop {

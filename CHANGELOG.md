@@ -16,6 +16,8 @@
 - `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
 - `for (i, (a, b)) in pairs.enumerate()`, `for (a, b) in v.zip(w)` and `zip(v, w)` are
   loops. See [Range For](docs/RANGE-FOR-V1.md#positions-and-other-orders-of-a-vector).
+- `grid[r][c] = x;` and `grid[r][c] += x;` write a cell of a `Vec<Vec<T>>` by replacing
+  its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 

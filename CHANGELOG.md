@@ -4,6 +4,13 @@
   twice for every function to learn whether its vectors live in module memory. Only a
   function with a loop that reads a vector asks now. The modules are the same.
 
+## A linked Project program without agents is validated once (2026-12-25)
+
+- Every linker validates the program that it returns, and attaching the agents of a
+  Project validated it again. For a program without agents nothing changed in between,
+  so that second validation is gone, as it already was for scalar entries. A program
+  with agents is validated again as before.
+
 ## Parsing keeps one copy of each token (2026-12-25)
 
 - The tuple pass of the parser copied the text of every name and literal of every

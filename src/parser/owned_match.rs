@@ -13,7 +13,9 @@
 //! that owns something is an error in every other place, so nothing that was
 //! accepted before changes, and what stays a plain `match` keeps its refusal.
 
-use crate::ast::{Expr, ExprKind, MatchArm, MatchMode, MatchPattern, MatchPatternField, Type};
+use crate::ast::{
+    Expr, ExprKind, MatchArm, MatchMode, MatchPattern, MatchPatternField, Statement, Type,
+};
 
 use super::Parser;
 
@@ -91,7 +93,12 @@ impl Parser {
         // `match account.withdraw(n) { … }`: a method that changes its receiver
         // is written out as a block, which names its value with a type.
         if let ExprKind::Block { statements, tail } = &scrutinee.kind {
-            return owned_prelude(super::inferred::owner_arms::made_type(statements, tail)?);
+            let (ExprKind::Var(read), Some(Statement::Let { name, declared, .. })) =
+                (&tail.kind, statements.last())
+            else {
+                return None;
+            };
+            return owned_prelude(declared.as_ref().filter(|_| name == read)?);
         }
         // `match text.ok_or("…") { … }`.
         if let Some(ty) = super::method_calls::ok_or::built(scrutinee) {

@@ -127,8 +127,8 @@ pub(in crate::source_verify) fn help(
     } else {
         format!(
             "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
-             `string` or `Bytes`, or a `Vec` of a Copy scalar or of a \
-             record of Copy scalars; `{name}` is outside that shape{}",
+             `string` or `Bytes`, or a `Vec` of a Copy scalar, of `string` or of a \
+             record of these two; `{name}` is outside that shape{}",
             rows_beside(program, name, fields)
         )
     })
@@ -143,7 +143,7 @@ pub(super) fn flat_rows(program: &dyn ProgramSource, ty: &Type) -> bool {
                 && matches!(arguments.as_slice(), [row] if program_rows(program, row)))
 }
 
-/// The form for a record that holds a vector of texts, records or vectors: the
+/// The form for a record that holds a vector of vectors or of owning records: the
 /// rows of all of them in one vector, each with the position of its owner.
 fn rows_beside(
     program: &dyn ProgramSource,
@@ -173,7 +173,7 @@ fn rows_beside(
         ),
     };
     format!(
-        ", as `{}` holds more than scalars. Keep the rows of every `{name}` in one vector, each \
+        ", as `{}` holds more than scalars and texts. Keep the rows of every `{name}` in one vector, each \
          with the position of its `{name}`: {form}",
         field.name
     )

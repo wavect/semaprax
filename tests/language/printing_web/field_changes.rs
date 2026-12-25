@@ -275,7 +275,7 @@ fn what_has_no_form_is_refused_with_one() {
         "`shop.names.push(x);` changes the vector where it stands",
     );
     refused(
-        "record Item { name: string }\nrecord Team { name: string, items: Vec<Item> }\n\
+        "record Item { parts: Vec<i64> }\nrecord Team { name: string, items: Vec<Item> }\n\
          record Org { teams: Vec<Team> }\n",
         "    let org = Org { teams: [] };\n    println(\"{}\", org.teams.len());",
         "SPX-T223",
@@ -384,10 +384,10 @@ fn a_list_of_records_changes_in_its_row() {
         "45 4 3\n0\n",
     );
     refused(
-        "record Member { tags: Vec<string>, rank: i64 }\n",
+        "record Member { tags: Vec<Vec<i64>>, rank: i64 }\n",
         "    let team: Vec<Member> = [];\n    println(\"{}\", team.len());",
         "SPX-T281",
-        "record MemberRow { member: usize, value: string }",
+        "record MemberRow { member: usize, value: Vec<i64> }",
     );
 }
 
@@ -417,6 +417,41 @@ fn a_field_two_lists_deep_is_assigned() {
     teams[0].members[0].rank *= teams[0].members[0].id + 1;
     println("{} {}", teams[0].members[0].rank, teams[0].members.len());"#,
         "18 1\n",
+    );
+}
+
+/// Texts, and records with texts, in a list of a row: each change copies the row
+/// with them once, and every read outside a loop too.
+#[test]
+fn a_list_of_owning_records_changes_in_its_row() {
+    let team = "record Member { name: string, rank: i64 }\n\
+                record Team { name: string, members: Vec<Member>, tags: Vec<string> }\n\
+                record Org { teams: Vec<Team> }\n";
+    prints(
+        team,
+        r#"    let mut org = Org { teams: [] };
+    org.teams.push(Team { name: "a", members: [], tags: ["t"] });
+    org.teams.push(Team { name: "b", members: [], tags: ["t"] });
+    let at = 1;
+    org.teams[at].members.push(Member { name: "ann", rank: 5 });
+    org.teams[at].members.push(Member { name: "bob", rank: 2 });
+    org.teams[0].members.push(Member { name: "cy", rank: 9 });
+    org.teams[at].members[0].rank -= 1;
+    org.teams[at].members[1] = Member { name: "dee", rank: 7 };
+    org.teams[at].tags.push("z");
+    org.teams[at].tags[0] = "x";
+    org.teams[at].tags[1] += "y";
+    org.teams[0].tags.clear();
+    println("{} {}", org.teams[at].members[1].name, org.teams[at].tags.join("+"));
+    println("{} {}", org.teams[at].tags[0], org.teams[0].tags.len());
+    for team in org.teams {
+        for m in team.members { println("{team.name} {m.name} {m.rank}"); }
+        for t in team.tags { println(t); }
+    }
+    org.teams[at].tags.sort();
+    org.teams[at].members.pop();
+    println("{} {}", org.teams[at].members.len(), org.teams[at].tags[1]);"#,
+        "dee x+zy\nx 0\na cy 9\nb ann 4\nb dee 7\nx\nzy\n1 zy\n",
     );
 }
 

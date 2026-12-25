@@ -1,3 +1,14 @@
+## Texts in a list of a row (2026-12-25)
+
+- `Vec<Team>` where `Team` owns `Vec<string>`, or `Vec<Member>` and `Member` holds
+  texts beside Copy scalars. Before, `SPX-T281`. Each engine copies and releases
+  those texts with the row.
+- `org.teams[i].members.push(m)`, `org.teams[i].members[j] = m`, `.rank -= 1`,
+  `org.teams[i].tags[j] += "!"`, and the reads `org.teams[i].members[j].name` and
+  `org.teams[i].tags.join(", ")`. Each copies the row once.
+- A vector of vectors, of `Bytes` or of records with a vector in such a row is
+  still refused, with the form to write. Not built and not tested.
+
 ## An empty map where its type stands (2026-12-25)
 
 - `Store { items: [], index: {} }`, `size({})`, `return {};` and `{ {} }` as the

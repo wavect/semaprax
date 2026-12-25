@@ -24,7 +24,7 @@ pub(crate) const RECORD_ROWS: bool = true;
 
 /// Whether a record element may own a vector of texts, or of flat records of
 /// texts and Copy scalars.
-pub(crate) const OWNER_ROWS: bool = false;
+pub(crate) const OWNER_ROWS: bool = true;
 
 /// The record that `ty` is a vector of, where a record element may own such a
 /// vector. Like a vector of scalars its payload is one run of words that owns

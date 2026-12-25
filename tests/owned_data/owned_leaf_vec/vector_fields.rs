@@ -282,9 +282,9 @@ fn refusals_name_a_form_that_runs() {
             "SPX-T281",
             "needs an `@id` on each of its fields",
         ),
-        // A vector of texts in a field is not admitted yet.
+        // A vector of vectors in a field is not admitted.
         (
-            base.replace("scores: Vec<i64>,\n", "scores: Vec<string>,\n"),
+            base.replace("scores: Vec<i64>,\n", "scores: Vec<Vec<i64>>,\n"),
             "SPX-T281",
             "or a `Vec` of a Copy scalar",
         ),
@@ -446,4 +446,113 @@ fn a_row_of_records_allocates_only_its_vectors() {
 }
 "#;
     run_counted(source, None, "none", Some(3));
+}
+
+const SQUADS: &str = r#"module app.squads;
+
+@id("q.member") record Member { @id("q.member.name") name: string, @id("q.member.rank") rank: i64 }
+@id("q.team") record Team {
+    @id("q.team.name") name: string,
+    @id("q.team.members") members: Vec<Member>,
+    @id("q.team.tags") tags: Vec<string>,
+}
+@id("q.team.of") fn team(name: string, rank: i64) -> Team {
+    let room = vec_with_capacity<Member>(3usize);
+    let one = vec_push<Member>(room, Member { name: "mm", rank: rank });
+    let members = vec_push<Member>(one, Member { name: "", rank: 2 });
+    let tag = vec_push<string>(vec_with_capacity<string>(2usize), "x");
+    let tags = vec_push<string>(tag, "yy");
+    Team { name: name, members: members, tags: tags }
+}
+@id("q.members") fn members_of(members: borrow Vec<Member>) -> i64 {
+    let mut total = 0;
+    for borrow member in members { total += member.rank + str_len_bytes(member.name); }
+    total
+}
+@id("q.tags") fn tags_of(tags: borrow Vec<string>) -> i64 {
+    let mut total = 0;
+    for i in 0usize..vec_len<string>(tags) { total += str_len_bytes(vec_str_at(tags, i)); }
+    total
+}
+@id("q.total") fn total(teams: borrow Vec<Team>) -> i64 {
+    let mut total = 0;
+    for i in 0usize..vec_len<Team>(teams) {
+        let one = vec_clone_at<Team>(teams, i);
+        total += members_of(one.members) + tags_of(one.tags) + string_len(one.name);
+    }
+    total
+}
+@id("q.teams") fn teams_of() -> Vec<Team> {
+    let mut rows: Vec<Team> = vec_with_capacity<Team>(2usize);
+    rows = vec_push<Team>(rows, team("ann", 1));
+    rows = vec_push<Team>(rows, team("", 4));
+    rows
+}
+"#;
+
+fn squads(body: &str) -> String {
+    format!("{SQUADS}@id(\"app.main\") fn main() -> i64 {{\n{body}\n}}\n")
+}
+
+/// Each team counts its rank, 2 + 2 for its members, 3 for its tags and its name,
+/// so `total(teams_of())` is 11 + 11.
+#[test]
+fn rows_with_vectors_of_texts_agree_and_settle_on_every_engine() {
+    for body in [
+        "    let rows = teams_of();\n    total(rows) + 20",
+        // A copy is independent of its row, and a replaced row ends with its texts.
+        "    let mut rows = teams_of();
+    let copy = vec_clone_at<Team>(rows, 0usize);
+    rows = vec_replace<Team>(rows, 0usize, team(\"zoe!\", 100));
+    members_of(copy.members) + total(rows) - 85",
+        // The vector moves out of the copy and keeps its capacity.
+        "    let rows = teams_of();
+    let copy = vec_clone_at<Team>(rows, 1usize);
+    let members = match own copy { Team { name, members, tags } => members };
+    let more = vec_push<Member>(members, Member { name: \"abc\", rank: 30 });
+    members_of(more) + i64_from_usize(vec_capacity<Member>(more)) - 2",
+        // The last row ends with its vectors, and then all of them.
+        "    let mut rows = teams_of();
+    rows = vec_pop<Team>(rows);
+    let one = total(rows);
+    rows = vec_clear<Team>(rows);
+    one + total(rows) + 31",
+        // Changes in a row.
+        "    let mut rows: Vec<Team> = teams_of();
+    rows[0].members[0].rank += 10;
+    rows[1].tags[0] = \"abcd\";
+    rows[1].tags.push(\"e\");
+    total(rows) + 6",
+    ] {
+        run(&squads(body), None);
+    }
+}
+
+#[test]
+fn failures_settle_every_text_in_a_vector_of_a_row() {
+    for (body, code, status) in [
+        ("    let rows = teams_of();\n    let copy = vec_clone_at<Team>(rows, 2usize);\n    tags_of(copy.tags)", 2, "14"),
+        ("    let rows = vec_push<Team>(teams_of(), team(\"x\", 1));\n    total(rows)", 1, "13"),
+        // The copy of the row is alive when its vector refuses the index.
+        ("    let mut rows: Vec<Team> = teams_of();\n    rows[0].tags[2] = \"x\";\n    total(rows)", 2, "14"),
+    ] {
+        run(&squads(body), Some((code, status)));
+    }
+    let copied = squads(
+        "    let rows = teams_of();\n    let copy = vec_clone_at<Team>(rows, 0usize);\n    members_of(copy.members)",
+    );
+    let program = semaprax::check(&copied, "half-way.spx").unwrap();
+    // `inner-clone` refuses the second text of the tags, behind the copied name,
+    // the copied members and the first tag.
+    for mode in ["row-clone-allocation", "second-clone", "inner-clone"] {
+        super::run_host(&wasm::emit_module(&program).unwrap(), 15, 0, mode, None);
+    }
+    crate::settlement::check(
+        &codegen::emit_c(&program).unwrap(),
+        crate::settlement::Carrier::Vec,
+        "semaprax.vec.v1",
+        3,
+        0,
+        "spx_leaf_rows_copy",
+    );
 }

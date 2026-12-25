@@ -1,9 +1,35 @@
 //! `fmt` writes a quantifier back: the call and the two functions that the
 //! parser made of `forall i in a..b: p` ([`crate::ast::quantifiers`]) are
 //! that clause again, when a parse of the text with it prints the same
-//! program (`left_out`). A list is written by its indexes, as it is checked.
+//! program. The text with everything has the clause already, so the texts of
+//! a Project and every shorter text have it.
 
-use crate::ast::quantifiers::{named, AT, RESULT};
+use crate::ast::quantifiers::{named, respelled, Spelling, Written, AT};
+
+/// The identity that the parser gives a function of a quantifier, as a text
+/// with everything has it: no text of an author.
+const IDENTITY: &str = "@id(\"quantifier:";
+
+/// The spellings to try, the one nearest to the author's first: a list by its
+/// elements, a range without the type of its index, then each with the type.
+const SPELLINGS: [Spelling; 4] = [
+    Spelling {
+        lists: true,
+        typed: false,
+    },
+    Spelling {
+        lists: false,
+        typed: false,
+    },
+    Spelling {
+        lists: true,
+        typed: true,
+    },
+    Spelling {
+        lists: false,
+        typed: true,
+    },
+];
 
 /// The name that `text` begins with, when a quantifier has it.
 fn name_at(text: &str) -> Option<&str> {
@@ -13,92 +39,13 @@ fn name_at(text: &str) -> Option<&str> {
     named(&text[..end]).map(|_| &text[..end])
 }
 
-/// The arguments of the call whose `(` is the first byte of `text`, and the
-/// length of the call's brackets.
-fn arguments(text: &str) -> Option<(Vec<&str>, usize)> {
-    let mut found = Vec::new();
-    let (mut depth, mut start, mut quoted, mut escaped) = (0usize, 1usize, false, false);
-    for (at, c) in text.char_indices() {
-        if quoted {
-            match c {
-                _ if escaped => escaped = false,
-                '\\' => escaped = true,
-                '"' => quoted = false,
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            '"' => quoted = true,
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    found.push(text[start..at].trim());
-                    return Some((found, at + 1));
-                }
-            }
-            ',' if depth == 1 => {
-                found.push(text[start..at].trim());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The variable and the condition of each quantifier, by its name.
-type Clauses<'t> = Vec<(&'t str, &'t str, String)>;
-
-/// `text` with each call of a quantifier as its clause.
-fn respelled(text: &str, clauses: &Clauses, depth: usize) -> Option<String> {
-    if depth > 32 {
-        return None;
-    }
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let boundary = !output.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-        let called = name_at(rest).filter(|name| boundary && rest[name.len()..].starts_with('('));
-        let clause = called.and_then(|name| clauses.iter().find(|(known, ..)| *known == name));
-        let Some((name, variable, condition)) = clause else {
-            let c = rest.chars().next()?;
-            output.push(c);
-            rest = &rest[c.len_utf8()..];
-            continue;
-        };
-        let (given, length) = arguments(&rest[name.len()..])?;
-        let [low, high, ..] = given.as_slice() else {
-            return None;
-        };
-        let word = named(name)?.0;
-        let low = respelled(low, clauses, depth + 1)?;
-        let high = respelled(high, clauses, depth + 1)?;
-        let condition = respelled(condition, clauses, depth + 1)?;
-        let clause = format!("{word} {variable} in {low}..{high}: {condition}");
-        rest = &rest[name.len() + length..];
-        // The condition runs to the end of its clause, which these end.
-        let after = rest.trim_start();
-        let last = after.is_empty() || after.starts_with(['{', ';', ')', ',']);
-        if last && !output.ends_with('!') {
-            output.push_str(&clause);
-        } else {
-            output.push('(');
-            output.push_str(&clause);
-            output.push(')');
-        }
-    }
-    Some(output)
-}
-
-/// `text` with every quantifier written as its clause and without the
-/// functions of the quantifiers, or nothing where it has none or one that
-/// has another form than the parser gives it.
-pub(super) fn spelled(text: &str) -> Option<String> {
+/// The lines of `text` without the functions of the quantifiers, and the
+/// quantifiers; nothing where it has none or one that has another form than
+/// the parser gives it.
+fn parted(text: &str) -> Option<(Vec<&str>, Vec<Written>)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
-    let mut clauses: Clauses = Vec::new();
+    let mut clauses = Vec::new();
     let mut at = 0;
     while at < lines.len() {
         let line = lines[at];
@@ -111,25 +58,31 @@ pub(super) fn spelled(text: &str) -> Option<String> {
         let close = (open..lines.len()).find(|index| lines[*index] == "}")?;
         if let Some(each) = name.strip_suffix(AT) {
             let header = &line["fn ".len() + name.len()..];
-            let variable = header.strip_prefix('(')?.split(':').next()?.trim();
-            let required: Vec<&str> = lines[at + 1..open]
+            let (variable, rest) = header.strip_prefix('(')?.split_once(':')?;
+            let ty = rest.split([',', ')']).next()?.trim();
+            let stated: Vec<&str> = lines[at + 1..open]
                 .iter()
-                .filter_map(|line| line.trim().strip_prefix("requires "))
+                .filter_map(|line| {
+                    let line = line.trim();
+                    (line.strip_prefix("requires ")).or(line.strip_prefix("ensures "))
+                })
                 .collect();
-            let condition = match (required.as_slice(), &lines[open + 1..close]) {
-                ([one], _) => one.trim(),
-                ([], [one]) => one.trim(),
+            let (hard, condition) = match (stated.as_slice(), &lines[open + 1..close]) {
+                ([one], _) => (true, one.trim()),
+                ([], [one]) => (false, one.trim()),
                 _ => return None,
             };
-            let condition = condition.replace(RESULT, "result");
-            clauses.push((each, variable, condition));
+            clauses.push(Written {
+                name: each.to_owned(),
+                variable: variable.trim().to_owned(),
+                ty: ty.to_owned(),
+                hard,
+                condition: condition.to_owned(),
+            });
         }
         // Its identity, which the parser gives it, and the empty line in
         // front of it go with the function.
-        if kept
-            .last()
-            .is_some_and(|line| line.starts_with("@id(\"quantifier:"))
-        {
+        if kept.last().is_some_and(|line| line.starts_with(IDENTITY)) {
             kept.pop();
         }
         if kept.last().is_some_and(|line| line.is_empty()) {
@@ -137,13 +90,38 @@ pub(super) fn spelled(text: &str) -> Option<String> {
         }
         at = close + 1;
     }
-    if clauses.is_empty() {
-        return None;
+    (!clauses.is_empty()).then_some((kept, clauses))
+}
+
+/// `lowered`, the text of a program with everything, with every quantifier
+/// as its clause and without the functions of the quantifiers: the first
+/// spelling that `again`, the text with everything of a source, reads back as
+/// `lowered`. So every text of `fmt` has the clause of the author, and none
+/// has the functions that check it. `Err` where no spelling is read back.
+pub(crate) fn clauses_written(
+    lowered: String,
+    again: impl Fn(&str) -> Option<String>,
+) -> Result<String, ()> {
+    let Some((kept, clauses)) = parted(&lowered) else {
+        // No quantifier, or functions that are not the parser's.
+        let made = lowered.lines().any(|line| line.starts_with(IDENTITY));
+        return if made { Err(()) } else { Ok(lowered) };
+    };
+    let mut tried: Vec<String> = Vec::new();
+    for spelling in SPELLINGS {
+        let mut output = String::with_capacity(lowered.len());
+        let lines = kept.iter().try_for_each(|line| {
+            output.push_str(&respelled(line, &clauses, spelling, 0)?);
+            output.push('\n');
+            Some(())
+        });
+        if lines.is_none() || tried.contains(&output) {
+            continue;
+        }
+        if again(&output).as_deref() == Some(lowered.as_str()) {
+            return Ok(output);
+        }
+        tried.push(output);
     }
-    let mut output = String::with_capacity(text.len());
-    for line in kept {
-        output.push_str(&respelled(line, &clauses, 0)?);
-        output.push('\n');
-    }
-    Some(output)
+    Err(())
 }

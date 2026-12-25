@@ -267,16 +267,19 @@ fn single_file_run_detail_covers_the_output_profiles_and_is_bounded() {
     let program = |permit: &str, call: &str| {
         format!("module trace.io;\npermit {{ {permit} }}\n@id(\"trace.need\") fn need(n: i64) -> i64 requires n > 0 {{ n }}\n@id(\"app.main\") fn main() -> i64 uses {{ {permit} }} {{ {call} need(0) }}\n")
     };
-    for source in [
-        program(
-            "process.stdout.write",
-            "let text = \"hi\"; let view = string_as_str(text); let _ = stdout_write(str_as_bytes(view));",
+    for (source, printed) in [
+        (
+            program(
+                "process.stdout.write",
+                "let text = \"hi\"; let view = string_as_str(text); let _ = stdout_write(str_as_bytes(view));",
+            ),
+            "hi",
         ),
-        program("process.args.read", "let _ = args_len();"),
+        (program("process.args.read", "let _ = args_len();"), ""),
     ] {
         let path = write_temp(&source);
         let (code, output, error) = cli(&["run", path.to_str().unwrap()]);
-        assert_eq!((code, output.as_str()), (1, ""), "{error}");
+        assert_eq!((code, output.as_str()), (1, printed), "{error}");
         assert!(
             error.contains("  contract: requires n > 0 in trace.need\n  arguments: n = 0\n"),
             "{error}"

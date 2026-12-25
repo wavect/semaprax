@@ -358,7 +358,7 @@ fn a_host_operation_holds_its_view_for_all_its_arguments() {
         "file_stat(bytes_as_slice(path), 3usize) + takeb(path)",
     );
     let program = parse(&kept, Path::new("host-views.spx")).unwrap();
-    assert_eq!(verify::verify(&program), Vec::new());
+    assert!(verify::verify(&program).is_empty());
     for body in [
         "file_stat(bytes_as_slice(path), takeb(path))",
         "{ let data = file_read(bytes_as_slice(path), takeb(path), 16usize); byte_len(bytes_as_slice(data)) }",
@@ -409,7 +409,7 @@ fn an_annotated_binding_of_a_borrowed_value_stays_borrowed() {
         let source = ANNOTATED.replace("LET", declaration);
         let kept = source.replace("BODY", "i64_from_usize(vec_len<i64>(mine))");
         let program = parse(&kept, Path::new("annotated-borrow.spx")).unwrap();
-        assert_eq!(verify::verify(&program), Vec::new(), "{declaration}");
+        assert!(verify::verify(&program).is_empty(), "{declaration}");
         // The native program had no storage for the name and stopped as
         // `SPX-B103`; the interpreter and Wasm ran it.
         for native in [false, true] {
@@ -469,7 +469,7 @@ fn a_borrowed_owning_aggregate_keeps_one_name() {
         "let n = r.n;\n    let size = match borrow o { Ok(k) => k, Err(e) => string_len(e), };\n    n + size + inner(r)",
     );
     let program = parse(&kept, Path::new("second-name.spx")).unwrap();
-    assert_eq!(verify::verify(&program), Vec::new());
+    assert!(verify::verify(&program).is_empty());
     for body in [
         "let mine = r;\n    string_len(mine.name) + string_len(r.name)",
         "let mine = r;\n    mine.n",

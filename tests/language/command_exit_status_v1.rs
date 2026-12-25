@@ -113,11 +113,17 @@ const FAILURES: &[(&str, &str)] = &[
 fn a_run_time_failure_is_status_one_on_every_engine() {
     for (name, source) in FAILURES {
         let program = Program::new(source);
+        // A line that was printed before the failure stays (#3039).
+        let printed = if source.contains("\"hi\"") {
+            "hi\n"
+        } else {
+            ""
+        };
         for &native in engines() {
             let (status, stdout, stderr) = program.run(native, &[], b"");
             assert_eq!(
                 (status, stdout.as_str()),
-                (1, ""),
+                (1, printed),
                 "{name} native={native}: {stderr}"
             );
             assert!(!stderr.is_empty(), "{name} native={native}");
@@ -130,16 +136,17 @@ const RANGE: &str = "module e.exitcode;\n\npermit { process.args.read, process.s
 #[test]
 fn the_value_of_main_follows_one_rule_on_every_engine() {
     // A command-line program: the value is the status, and a value outside
-    // 0..=255 is reported with status 1 and no output.
+    // 0..=255 is reported with status 1 after the output.
     let program = Program::new(RANGE);
     for &native in engines() {
         for (arguments, value) in [(&[][..], "300"), (&["--", "a"][..], "-1")] {
             let (status, stdout, stderr) = program.run(native, arguments, b"");
             assert_eq!(
                 (status, stdout.as_str()),
-                (1, ""),
+                (1, "hi\n"),
                 "native={native}: {stderr}"
             );
+            crate::probes::keeps_output(&stdout, &stderr);
             assert!(
                 stderr.contains(&format!(
                     "returned {value}, outside the exit status range 0..=255"
@@ -193,7 +200,7 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
         let (status, stdout, stderr) = program.run(native, &[], b"");
         assert_eq!(
             (status, stdout.as_str()),
-            (1, ""),
+            (1, "hi\n"),
             "native={native}: {stderr}"
         );
         assert!(

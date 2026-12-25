@@ -381,18 +381,17 @@ too ([Println](PRINTLN-V1.md#engines)):
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
   arguments of strict UTF-8, within the [input limit](#limits-of-one-run).
-- `stdout_write` and `stderr_write` stage at most one write per channel and
+- `stdout_write` and `stderr_write` make at most one write per channel and
   path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
   `stdout_append` and `stderr_append`, within the
-  [output limit](#limits-of-one-run) for both channels together. Both are
-  published, stderr first, only after `main` returns and its
-  cleanup settles.
+  [output limit](#limits-of-one-run) for both channels together. Each
+  completed write is [published at once](PRINTLN-V1.md#when-output-appears).
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
   interpreter) and exits with 1.
 - A checked failure (`semaprax.text.v1`, `semaprax.filesystem.v1`,
-  arithmetic, contract) discards both channels, prints one line naming the
-  status to stderr, and exits with 1. The interpreter then
+  arithmetic, contract) keeps what was printed before it, prints one line naming
+  the status to stderr, and exits with 1. The interpreter then
   [locates the failure](INTERPRETER-V1.md#locate-a-run-time-fault).
 - With `fs.read` permitted, `file_read_text` reads regular files **below the
   directory the program was started in**: relative paths only, no `.` or
@@ -498,13 +497,13 @@ bytes of the Project command profiles, which stay as they are.
 | What | Limit | Over it |
 | --- | --- | --- |
 | Arguments and standard input together | 16,777,216 bytes, 16 arguments | status 2 before `main` runs; the refusal names the limit |
-| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
+| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing of the write over the limit published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
 | One file of `file_read_text` | 1,048,576 bytes, 64 file operations a run | `semaprax.filesystem.v1` code 4 |
 | A `Bytes` value the program makes (`bytes_copy`, `bytes_zeroed`) | 131,072 bytes | `semaprax.byte-buffer.v1` code 2 for a copy of a longer view |
 
 - The limits hold on the reference interpreter and in native C11. A native
-  program holds its two output channels and its standard input in static
-  buffers of that size; the pages it does not write are never touched.
+  program holds its standard input in a static buffer of that size, whose
+  unused pages are never touched, and at most 65,536 bytes of its output.
 - The default Web package has the same output limit and sentence
   ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
   `text-toolkit-v1` package keeps 65,536 bytes. The default package also has
@@ -538,13 +537,13 @@ This is the rule for `semaprax run <file>` on the interpreter and with
 - A run-time failure is a false contract, an overflow, a division by zero, an
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
-  writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines. Stderr also says
-  [how much output was not published](PRINTLN-V1.md).
+  names the failure on stderr and ends with status 1 on both engines. What was
+  printed before it stays, and stderr also says
+  [how much that is](PRINTLN-V1.md#when-output-appears).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value
-  is a failure of its own: both channels are discarded, the value is named on
+  is a failure of its own: the output stays, the value is named on
   stderr with the position of `main` (`SPX-F116` on the interpreter) and the
   status is 1. It is never cut to its low byte. A help line names the way
   out for a `main` that returned its answer: end `main` with `0`, and print

@@ -3,8 +3,10 @@
 //!
 //! Generated semantic functions see only the invocation context. The adapter
 //! snapshots argv, and standard input when the module permits
-//! `process.stdin.read`, before the root runs, stages stdout and stderr in memory,
-//! and writes them only after the root and its cleanup settle. `main`'s `i64`
+//! `process.stdin.read`, before the root runs. The adapter of a Project stages
+//! stdout and stderr in memory and writes them only after the root and its
+//! cleanup settle; `native_output_stream` makes a single file publish each write
+//! at once instead. `main`'s `i64`
 //! result becomes the process exit status. `file_read_text` reads regular
 //! files below the directory the process started in: the root descriptor is
 //! opened once before the program runs, every component is opened relative to
@@ -16,8 +18,8 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 
 /// Resolve source and emit a single-file command-line program
-/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
-/// stdout and stderr, reads text files below the invocation directory when it
+/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, publishes
+/// each write to stdout and stderr, reads text files below the invocation directory when it
 /// permits `fs.read`, and exits with `main`'s result. A program that permits
 /// only `process.stdout.write` prints that result after its output instead.
 pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
@@ -28,6 +30,7 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     let profile = super::NativeOutputProfile::SourceCommand;
     let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
     let source = single_file_limits(source)?;
+    let source = super::native_output_stream::publish_as_written(source)?;
     super::native_clock::attach(&resolved, source)
 }
 

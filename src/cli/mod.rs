@@ -42,6 +42,7 @@ pub(crate) mod resolve;
 pub(crate) mod retention_metadata;
 pub(crate) mod review;
 pub(crate) mod semantic_cache;
+pub(crate) mod program_output;
 pub(crate) mod service;
 pub(crate) mod skills;
 pub(crate) mod step_budget;

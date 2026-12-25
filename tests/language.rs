@@ -22,6 +22,8 @@ mod backend_tools;
 mod call_sugar;
 #[path = "language/casts.rs"]
 mod casts;
+#[path = "language/checked_bounds.rs"]
+mod checked_bounds;
 #[path = "language/command_exit_status_v1.rs"]
 mod command_exit_status_v1;
 #[path = "language/declaration_sugar.rs"]
@@ -265,6 +267,8 @@ mod string_plus;
 mod string_replacement;
 #[path = "language/string_scalars.rs"]
 mod string_scalars;
+#[path = "language/streamed_output.rs"]
+mod streamed_output;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
 #[path = "language/text_contracts.rs"]

@@ -1,3 +1,10 @@
+## A changed parameter, and how the caller gets it back (#3068, 2026-12-25)
+
+- `fn f(s: Shop) { s.items.push(x); … }`: a change of a list or a map in a field makes
+  the parameter `own`, as a change of a plain field, list or map does already.
+- A later use of an argument that the function changed (`SPX-O101`), and `&mut`
+  (`SPX-P002`), show the form that gives the value back.
+
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
 - The help of `one with { scores: … }` on a record that holds a vector names

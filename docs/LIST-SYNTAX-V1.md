@@ -177,12 +177,19 @@ keeps the name `shop`, so no use of it can read a value of before the change.
 | `shop = grown(shop);` | the record |
 | `for (key, n) in shop.counts { … }` | nothing; a loop over a map names what it visits |
 
-The name is a `let mut` or a parameter `shop: own Shop`, and the source shows its
+The name is a `let mut` or a parameter `shop: Shop`, which such a change makes `own`,
+or `shop: own Shop`, and the source shows its
 record: by the declared type, a record literal, a call of a function that the file
 declares once (also with `?`), a name, a field, a row or `with`. The record is
 declared in the same file. The value of a change runs first, so
 `shop.n = total(shop);` and `shop.items.push(row(shop));` read the record as it was,
 and so does the condition of an `if` whose branches change it.
+
+A changed parameter, a record as much as `v: Vec<i64>` or `m: Map<K, V>`, owns its
+argument: the change is one of the function and not of the caller. A caller that uses
+the argument afterwards is refused (`SPX-O101`) with the form that gives it back:
+`v = put(v, x);` of a function that returns `v`, `let mut next = put(m, k);` for a map,
+and `let (value, next) = f(n, m);` beside another result. `&mut` has the same help.
 
 What stays refused:
 

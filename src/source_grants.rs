@@ -26,6 +26,17 @@
 //! `.`, `..` or empty part, no `\`, `:` or NUL. Each part is opened below its
 //! parent without following a symbolic link.
 //!
+//! No flag grants `/`, `/dev` or `/proc`, or a directory in the two, whatever
+//! name leads there: they hold standard input and the environment of the
+//! process under other names, which the permits for those would not cover.
+//! `file_write_atomic` gives the new file the permission bits of the regular
+//! file it replaces, without a set-id bit; a file that did not exist has 0600.
+//!
+//! An executable built from such a file takes the flags before its
+//! arguments, and after a flag only `--` begins the arguments, so an argument
+//! that a caller passes on is never read as a flag: `prog --allow-write out
+//! -- "$1"`.
+//!
 //! The same sentences are printed by generated C
 //! (`codegen::native_source_grants`).
 
@@ -50,6 +61,10 @@ pub const MISSING_ENV: &str = "the module permits `process.environment.read`; na
      the program may read with `--allow-env NAME`";
 pub const TOO_MANY: &str = "at most 8 directories and 64 variables may be granted";
 pub const TOO_LONG: &str = "the granted variables hold more than 65536 bytes";
+/// After `--allow-read <dir>` or `--allow-write <dir>` behind a backquote.
+pub const WITHHELD: &str = "` is `/` or in `/dev` or `/proc`, which no flag grants";
+/// What a built program says when an argument follows its flags without `--`.
+pub const NO_SEPARATOR: &str = "after the flags write `--` before the arguments of the program";
 /// After the flag in backquotes.
 pub const NO_PERMIT: [&str; 2] = [
     " is given, and the module does not permit `",
@@ -165,6 +180,12 @@ fn unnamed(value: &str) -> String {
     format!("`{ENV_FLAG} {value}` does not name one variable")
 }
 
+/// Whether no flag grants the directory with this resolved name.
+#[cfg(unix)]
+fn withheld(resolved: &std::path::Path) -> bool {
+    resolved.parent().is_none() || resolved.starts_with("/dev") || resolved.starts_with("/proc")
+}
+
 fn unopened(flag: &str, written: &str) -> String {
     refused(format!("cannot open the directory of `{flag} {written}`"))
 }
@@ -253,19 +274,19 @@ mod files {
                         FileAccess::ReadOnly
                     };
                     let named = if text.is_empty() { "/" } else { text };
+                    let named = Path::new(OsStr::from_bytes(named.as_bytes()));
                     // An empty value names nothing; only slashes name the root.
-                    let scope = (!written.is_empty()
+                    let resolved = (!written.is_empty()
                         && text.len() <= crate::filesystem_provider::MAX_PATH_BYTES
                         && !text.contains('\0'))
-                    .then(|| {
-                        ScopedFileProvider::open_named(
-                            Path::new(OsStr::from_bytes(named.as_bytes())),
-                            access,
-                        )
-                        .ok()
-                    })
+                    .then(|| std::fs::canonicalize(named).ok())
                     .flatten()
                     .ok_or_else(|| unopened(flag, written))?;
+                    if withheld(&resolved) {
+                        return Err(refused(format!("`{flag} {written}{WITHHELD}")));
+                    }
+                    let scope = ScopedFileProvider::open_named(named, access)
+                        .map_err(|_| unopened(flag, written))?;
                     directories.push(Directory {
                         text: text.as_bytes().to_vec(),
                         writes,

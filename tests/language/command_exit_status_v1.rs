@@ -453,6 +453,120 @@ fn a_file_is_written_only_below_the_directory_of_its_flag() {
     }
 }
 
+/// What a flag does not give: `/`, `/dev` and `/proc` under any name, other
+/// permission bits than those of the file that is replaced, and a grant read
+/// out of the arguments that a caller passes on to a built program (#3036).
+#[cfg(unix)]
+#[test]
+fn a_flag_gives_no_more_than_its_directory() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let program = Program::new(FILES);
+    let outside = Outside::of(&program);
+    let root = &program.0;
+    let out = root.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    symlink("/dev", root.join("devices")).unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    for &native in engines() {
+        let what = format!("native={native}");
+        let run = |arguments: &[&str]| program.run(native, arguments, b"secret");
+        // Standard input and the environment have other names there.
+        for directory in ["/", "//", "/dev", "/dev/", "/dev/fd", "devices", "/proc"] {
+            if !Path::new(directory).is_dir() {
+                continue;
+            }
+            for flag in ["--allow-read", "--allow-write"] {
+                let flags = [flag, directory, "--allow-write", "out", "--"];
+                let all = [&flags[..], &["read", "/dev/fd/0"]].concat();
+                not_started(
+                    &run(&all),
+                    "which no flag grants",
+                    &format!("{what} {flag} {directory}"),
+                );
+            }
+        }
+        // A replaced file keeps its permission bits, without the set-id bit.
+        let kept = out.join("kept.txt");
+        let _ = std::fs::remove_file(&kept);
+        let _ = std::fs::remove_file(out.join("fresh.txt"));
+        let _ = std::fs::remove_file(out.join("new.txt"));
+        std::fs::write(&kept, "old").unwrap();
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o2754)).unwrap();
+        let write =
+            |mode: &str, path: &str| run(&["--allow-write", "out", "--", mode, path, "text"]).0;
+        assert_eq!(write("atomic", "out/kept.txt"), 0, "{what}");
+        assert_eq!(write("atomic", "out/fresh.txt"), 0, "{what}");
+        assert_eq!(write("new", "out/new.txt"), 0, "{what}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "text", "{what}");
+        assert_eq!(
+            [
+                mode(&kept),
+                mode(&out.join("fresh.txt")),
+                mode(&out.join("new.txt"))
+            ],
+            [0o754, 0o600, 0o600],
+            "{what}"
+        );
+    }
+
+    // With `--json` a refusal is a record, as every failure before a run.
+    let (status, stdout, stderr) =
+        program.run(false, &["--json", "--", "new", "out/j.txt", "x"], b"");
+    let said = format!("{stdout}{stderr}");
+    assert_eq!(status, 2, "{said}");
+    assert!(
+        said.contains("SPX-F102")
+            && said.contains("--allow-write")
+            && !said.contains("SEMAPRAX single-file command: "),
+        "{said}"
+    );
+
+    // A built program takes its flags first, and after a flag only `--`
+    // begins its arguments: what a caller passes on is never a flag.
+    if command_available("clang") {
+        let binary = root.join("program");
+        let built = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .current_dir(root)
+            .args(["build", "source.spx", "-o"])
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{built:?}");
+        let run = |arguments: &[&str]| {
+            let output = Command::new(&binary)
+                .current_dir(root)
+                .args(arguments)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            (
+                output.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            )
+        };
+        let granted = ["--allow-write", "out"];
+        let elsewhere = outside.0.to_str().unwrap();
+        let there = outside.path("w.txt");
+        for passed in [
+            &["new", "out/w.txt", "x"][..],
+            &["--allow-write", elsewhere, "new", &there, "x"],
+        ] {
+            let all = [&granted[..], passed].concat();
+            not_started(&run(&all), "write `--` before the arguments", "built");
+        }
+        assert!(!out.join("w.txt").exists() && !outside.0.join("w.txt").exists());
+        // After `--` an argument that reads as a flag is an argument.
+        for name in ["out/w.txt", "out/--allow-write"] {
+            let all = [&granted[..], &["--", "new", name, "x"]].concat();
+            assert_eq!(run(&all), (0, "1\n".into(), String::new()), "{name}");
+        }
+        let all = [&granted[..], &["--", "new", "--allow-write", elsewhere]].concat();
+        refused_with(&run(&all), 6, "built");
+    }
+}
+
 /// `--allow-read <dir>`: a single file reads a path that begins with the
 /// directory as the flag writes it; below the current directory nothing
 /// changes, and the directory is not one to write in (#3036).

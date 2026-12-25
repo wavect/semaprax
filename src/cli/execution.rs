@@ -661,6 +661,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run <file.spx>`; a Project names its authority in its manifest, and a test declares its inputs");
         return Err(2);
     }
+    if !grants.is_empty() && (command_policy.is_some() || profile.is_some()) {
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run <file.spx>`; they do not combine with --caps, --policy or --profile");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
@@ -1076,6 +1080,23 @@ mod tests {
             assert!(parse_test(&strings(&args)).is_err(), "{other:?}");
         }
         assert!(parse_run(&strings(&["a.spx", "--coverage"])).is_err());
+    }
+
+    #[test]
+    fn flags_that_grant_belong_to_a_plain_run_of_one_file() {
+        let granted = parse_run(&strings(&["f.spx", "--allow-env", "HOME", "--", "x"])).unwrap();
+        assert_eq!(granted.grants.env, ["HOME"]);
+        assert_eq!(granted.arguments, ["x"]);
+        let policy = "f.spx --allow-write out --caps none --policy p.json";
+        for refused in [
+            policy,
+            "f.spx --allow-read in --profile fused-construction-v1",
+            "f.spx --allow-env HOME --profile byte-partition-v1",
+            "--project semaprax.toml --allow-env HOME",
+        ] {
+            let words: Vec<&str> = refused.split(' ').collect();
+            assert_eq!(parse_run(&strings(&words)).unwrap_err(), 2, "{refused}");
+        }
     }
 
     #[test]

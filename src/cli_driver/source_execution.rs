@@ -466,7 +466,7 @@ pub(super) fn run_native_source(
 ) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
-    let granted = granted_run(&program.permits, grants)?;
+    let granted = granted_run(&program.permits, grants, false)?;
     let command = granted || semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -532,7 +532,7 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
-    let granted = granted_run(&program.permits, &options.grants)?;
+    let granted = granted_run(&program.permits, &options.grants, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -685,12 +685,29 @@ fn snapshot_stdin(
 /// (`semaprax::source_grants`), after the refusals both engines share: a flag
 /// whose permit the module lacks, and a permit to write files or to read the
 /// environment without its flag. Each is one line and status 2.
-fn granted_run(permits: &[String], grants: &semaprax::source_grants::Grants) -> Result<bool, u8> {
+fn granted_run(
+    permits: &[String],
+    grants: &semaprax::source_grants::Grants,
+    json: bool,
+) -> Result<bool, u8> {
     if let Some(refusal) = semaprax::source_grants::refusal(permits, grants) {
-        eprintln!("{refusal}");
-        return Err(2);
+        return Err(refuse_grant(&refusal, json));
     }
     Ok(!grants.is_empty() || semaprax::source_grants::selects(permits))
+}
+
+/// Say why the flags do not start this run: its line, or with `--json` the
+/// record of every failure before a run. Status 2 either way.
+fn refuse_grant(refusal: &str, json: bool) -> u8 {
+    if json {
+        let reason = refusal
+            .strip_prefix(semaprax::source_grants::REFUSAL)
+            .unwrap_or(refusal);
+        report_all(&[Diagnostic::io("SPX-F102", reason)], true);
+    } else {
+        eprintln!("{refusal}");
+    }
+    2
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -715,36 +732,37 @@ fn run_source_command(
     use hosted_interpreter::CommandSteps;
     use interpreter::ResolvedEvaluationOutcome;
 
-    let stdin = snapshot_stdin(program, &options.arguments)?;
-    let clock_ms = hosted_interpreter::system_time_ms();
     let grants = &options.grants;
     let granted = !grants.is_empty() || semaprax::source_grants::selects(&program.permits);
-    let refuse = |refusal: String| {
-        eprintln!("{refusal}");
-        2
+    let refuse = |refusal: String| refuse_grant(&refusal, options.json);
+    // As the built program: the directories, then the variables, then standard
+    // input. Each directory opens once, before `main` starts, and every run
+    // of this command works below that descriptor.
+    #[cfg(unix)]
+    let opened = match granted {
+        true => Some(
+            semaprax::source_grants::GrantedFiles::open(&program.permits, grants)
+                .map_err(refuse)?,
+        ),
+        false => None,
     };
+    #[cfg(unix)]
+    let opened = std::cell::RefCell::new(opened);
     let environment =
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
-    // Each directory opens before `main` starts, or the run does not start.
-    #[cfg(unix)]
-    if granted {
-        semaprax::source_grants::GrantedFiles::open(&program.permits, grants).map_err(refuse)?;
-    }
+    let stdin = snapshot_stdin(program, &options.arguments)?;
+    let clock_ms = hosted_interpreter::system_time_ms();
     let execute = |steps: CommandSteps,
                    output: Option<semaprax::source_command::ProgramSink<'_>>| {
         #[cfg(unix)]
-        if granted {
-            let mut files =
-                semaprax::source_grants::GrantedFiles::open(&program.permits, grants).ok();
-            let directories = files.as_ref().map_or_else(Vec::new, |files| files.texts());
+        if let Some(files) = opened.borrow_mut().as_mut() {
+            let directories = files.texts();
             return hosted_interpreter::execute_granted_source_command(
                 program,
                 entry,
                 &options.arguments,
                 &stdin,
-                files
-                    .as_mut()
-                    .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider),
+                Some(files as &mut dyn semaprax::filesystem_provider::FileProvider),
                 directories,
                 environment.clone(),
                 clock_ms,

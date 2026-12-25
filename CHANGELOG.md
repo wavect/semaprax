@@ -12,6 +12,14 @@
   `SPX-B103`. A program with these permits may print more than once.
   `docs/TEXT-TOOLKIT-V1.md`, "Flags that grant", states what is confined and
   what is not. Not built and not tested.
+- After an independent review: no flag grants `/`, `/dev` or `/proc` or a
+  directory in them; a built program refuses arguments that follow its flags
+  without `--`; `file_write_atomic` keeps the permission bits of the file it
+  replaces (no set-id bit; a new file has 0600); the flags do not combine with
+  `--caps`, `--policy` or `--profile`; with `--json` a refusal is a record
+  (`SPX-F102`); the interpreter opens each directory once and refuses in the
+  order of the built program. The C was compiled with `-Wall -Wextra -Werror`
+  at -O0, -O2 and with ASan and UBSan. Rust not built and not tested.
 
 ## Output appears while the program runs (#3039, 2026-12-25)
 

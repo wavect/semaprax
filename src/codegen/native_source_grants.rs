@@ -101,10 +101,7 @@ struct spx_source_grant_v1 {
 };
 
 struct spx_source_command_state_v1 {
-    /* The language-command state is the prefix the argument and output
-       helpers authenticate through `target_state`. */
-    struct spx_language_command_state_v1 command;
-@ENVIRONMENT@    int file_root;
+@PREFIX@    int file_root;
     uint64_t file_operations;
     uint64_t file_reserved;
     struct spx_source_grant_v1 grants[SPX_SOURCE_GRANT_LIMIT_V1];
@@ -112,17 +109,16 @@ struct spx_source_command_state_v1 {
 };
 
 _Static_assert(
-    offsetof(struct spx_source_command_state_v1, command) == 0,
+    offsetof(struct spx_source_command_state_v1, @FIRST@) == 0,
     "language command state must be the source command prefix"
 );
 "#;
 
-const STATE_ENVIRONMENT_C: &str = r#"_Static_assert(
-    offsetof(struct spx_source_command_state_v1, environment) ==
-        offsetof(struct spx_environment_command_state_v1, environment),
-    "the environment snapshot must stand where the environment helpers read it"
-);
-"#;
+/// The first member of the state: the command state that the argument and
+/// output helpers read through `target_state`, alone or as the first member
+/// of the environment command state that the snapshot helpers read.
+const STATE_COMMAND_C: &str = "    struct spx_language_command_state_v1 command;\n";
+const STATE_ENVIRONMENT_C: &str = "    struct spx_environment_command_state_v1 environment;\n";
 
 /// The directory of a flag for a path, and the root and rest of a path.
 const ROUTE_C: &str = r#"
@@ -239,7 +235,7 @@ static spx_status_token spx_source_file_write_v1(
     uint32_t code = spx_source_route_v1(state, name, true, &root, &name);
     if (code != UINT32_C(0)) return spx_source_file_status_v1(spx_ctx, code);
     char component[SPX_SOURCE_FILE_PATH_MAX_V1 + 1u];
-    int parent = dup(root);
+    int parent = fcntl(root, F_DUPFD_CLOEXEC, 0);
     if (parent < 0) return spx_source_file_status_v1(spx_ctx, spx_source_write_errno_v1(errno));
     uint64_t start = UINT64_C(0);
     for (uint64_t index = UINT64_C(0); index <= name.len; ++index) {
@@ -261,6 +257,8 @@ static spx_status_token spx_source_file_write_v1(
     }
     int file = -1;
     char temporary[64];
+    bool keeps = false;
+    mode_t kept = (mode_t)0600;
     if (!replace) {
         /* Create-new: no name that exists is opened, and no link followed. */
         file = openat(parent, component,
@@ -270,6 +268,8 @@ static spx_status_token spx_source_file_write_v1(
         struct stat metadata;
         if (fstatat(parent, component, &metadata, AT_SYMLINK_NOFOLLOW) == 0) {
             if (!S_ISREG(metadata.st_mode)) code = UINT32_C(7);
+            /* The permission bits of the file that is replaced, no set-id bit. */
+            else { keeps = true; kept = metadata.st_mode & (mode_t)0777; }
         } else if (errno != ENOENT) {
             code = spx_source_write_errno_v1(errno);
         }
@@ -288,9 +288,10 @@ static spx_status_token spx_source_file_write_v1(
         (void)close(parent);
         return spx_source_file_status_v1(spx_ctx, code);
     }
+    bool moded = !keeps || fchmod(file, kept) == 0;
     bool written = spx_source_write_all_v1(file, data.ptr, length);
     (void)close(file);
-    if (!written) code = UINT32_C(5);
+    if (!moded || !written) code = UINT32_C(5);
     /* A failed create-new write may leave a partial new file, as on the
        interpreter; a replacement never shows a partial one. */
     if (replace && code == UINT32_C(0) &&
@@ -333,7 +334,7 @@ const READ_SWAPS: [(&str, &str); 3] = [
     ),
     (
         "    int parent = dup(state->file_root);\n",
-        "    int parent = dup(spx_root);\n",
+        "    int parent = fcntl(spx_root, F_DUPFD_CLOEXEC, 0);\n",
     ),
 ];
 
@@ -348,7 +349,7 @@ const STATUS_SWAPS: [(&str, &str); 3] = [
     ),
     (
         "    int parent = dup(state->file_root);\n",
-        "    int parent = dup(spx_root);\n",
+        "    int parent = fcntl(spx_root, F_DUPFD_CLOEXEC, 0);\n",
     ),
 ];
 
@@ -374,17 +375,16 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
     if environment {
         super::native_emit::environment_io::emit_operations(output);
     }
-    output.push_str(&STATE_C.replace(
-        "@ENVIRONMENT@",
-        if environment {
-            "    const struct spx_environment_snapshot_v1 *environment;\n"
-        } else {
-            ""
-        },
-    ));
-    if environment {
-        output.push_str(STATE_ENVIRONMENT_C);
-    }
+    let (prefix, first) = if environment {
+        (STATE_ENVIRONMENT_C, "environment")
+    } else {
+        (STATE_COMMAND_C, "command")
+    };
+    output.push_str(
+        &STATE_C
+            .replace("@PREFIX@", prefix)
+            .replace("@FIRST@", first),
+    );
     output.push_str("\n");
     let reads = program_uses_op(program, StringOp::FileReadText);
     let asks = program_uses_op(program, StringOp::FileStatus);
@@ -409,8 +409,25 @@ const ADAPTER_C: &str = r#"#if defined(_WIN32)
 #include <io.h>
 #else
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <unistd.h>
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+/* No flag grants `/`, `/dev` or `/proc`, or a directory in the two: they hold
+   standard input and the environment of the process under other names. */
+static bool spx_source_grant_withheld_v1(const char *resolved) {
+    static const char *const held[] = {"/dev", "/proc"};
+    if (strcmp(resolved, "/") == 0) return true;
+    for (size_t index = 0u; index < sizeof held / sizeof held[0]; ++index) {
+        size_t length = strlen(held[index]);
+        if (strncmp(resolved, held[index], length) == 0 &&
+            (resolved[length] == '\0' || resolved[length] == '/')) return true;
+    }
+    return false;
+}
 #endif
 
 static int spx_source_command_usage_v1(const char *message) {
@@ -435,7 +452,7 @@ static __attribute__((unused)) int spx_source_grant_refusal_v1(
 }
 
 #ifndef SPX_NO_ENTRY_WRAPPER
-int main(int argc, char **argv) {
+@COMMAND@int main(int argc, char **argv) {
     static struct spx_source_command_state_v1 state;
     struct spx_language_command_input_v1 input = {0};
 #if defined(_WIN32)
@@ -448,61 +465,96 @@ int main(int argc, char **argv) {
     if (argc < 1 || argv == NULL)
         return spx_source_command_usage_v1("SEMAPRAX single-file command accepts at most 16 arguments\n");
     state.file_root = -1;
+    static const char *reads[SPX_SOURCE_GRANT_LIMIT_V1];
+    static const char *writes[SPX_SOURCE_GRANT_LIMIT_V1];
     static const char *names[SPX_SOURCE_NAME_LIMIT_V1];
+    uint32_t read_count = UINT32_C(0);
+    uint32_t write_count = UINT32_C(0);
     uint32_t name_count = UINT32_C(0);
-    bool writes = false;
+    bool many = false;
     int first = 1;
     while (first < argc && argv[first] != NULL) {
         const char *flag = argv[first];
         bool read = strcmp(flag, "--allow-read") == 0;
         bool write = strcmp(flag, "--allow-write") == 0;
-        bool name = strcmp(flag, "--allow-env") == 0;
-        if (!read && !write && !name) break;
+        if (!read && !write && strcmp(flag, "--allow-env") != 0) break;
         if (first + 1 >= argc || argv[first + 1] == NULL)
             return spx_source_grant_refusal_v1("`", flag, "` needs a value", "", "");
         const char *value = argv[first + 1];
-        size_t length = strlen(value);
-        bool permitted = read ? @READS@ : write ? @WRITES@ : @NAMES@;
-        if (!permitted)
-            return spx_source_grant_refusal_v1("`", flag, "@NO_PERMIT_0@",
-                read ? "fs.read" : write ? "fs.write" : "process.environment.read", "@NO_PERMIT_1@");
-        if (name) {
-            if (name_count >= SPX_SOURCE_NAME_LIMIT_V1)
-                return spx_source_grant_refusal_v1("@TOO_MANY@", "", "", "", "");
-            if (length == 0u || memchr(value, '=', length) != NULL ||
-                !spx_command_utf8_v1((const uint8_t *)value, (uint64_t)length))
-                return spx_source_grant_refusal_v1("`--allow-env ", value, "` does not name one variable", "", "");
-            names[name_count++] = value;
+        if (read) {
+            if (read_count < SPX_SOURCE_GRANT_LIMIT_V1) reads[read_count++] = value;
+            else many = true;
+        } else if (write) {
+            if (write_count < SPX_SOURCE_GRANT_LIMIT_V1) writes[write_count++] = value;
+            else many = true;
         } else {
-            if (state.grant_count >= SPX_SOURCE_GRANT_LIMIT_V1)
-                return spx_source_grant_refusal_v1("@TOO_MANY@", "", "", "", "");
+            if (name_count < SPX_SOURCE_NAME_LIMIT_V1) names[name_count++] = value;
+            else many = true;
+        }
+        first += 2;
+    }
+    /* After a flag only `--` begins the arguments: an argument that a caller
+       passes on is never read as a flag or as its value. */
+    if (first > 1 && first < argc) {
+        if (argv[first] == NULL || strcmp(argv[first], "--") != 0)
+            return spx_source_grant_refusal_v1("@NO_SEPARATOR@", "", "", "", "");
+        ++first;
+    }
+    /* What the flags say, in the order of `source_grants::refusal`. */
+    if (read_count != UINT32_C(0) && !@READS@)
+        return spx_source_grant_refusal_v1("`--allow-read`", "@NO_PERMIT_0@", "fs.read", "@NO_PERMIT_1@", "");
+    if (write_count != UINT32_C(0) && !@WRITES@)
+        return spx_source_grant_refusal_v1("`--allow-write`", "@NO_PERMIT_0@", "fs.write", "@NO_PERMIT_1@", "");
+    if (name_count != UINT32_C(0) && !@NAMES@)
+        return spx_source_grant_refusal_v1("`--allow-env`", "@NO_PERMIT_0@", "process.environment.read", "@NO_PERMIT_1@", "");
+    if (many || read_count + write_count > SPX_SOURCE_GRANT_LIMIT_V1)
+        return spx_source_grant_refusal_v1("@TOO_MANY@", "", "", "", "");
+    for (uint32_t index = UINT32_C(0); index < name_count; ++index) {
+        size_t length = strlen(names[index]);
+        if (length == 0u || memchr(names[index], '=', length) != NULL ||
+            !spx_command_utf8_v1((const uint8_t *)names[index], (uint64_t)length))
+            return spx_source_grant_refusal_v1("`--allow-env ", names[index], "` does not name one variable", "", "");
+    }
+    if (@WRITES@ && write_count == UINT32_C(0))
+        return spx_source_grant_refusal_v1("@MISSING_WRITE@", "", "", "", "");
+    if (@NAMES@ && name_count == UINT32_C(0))
+        return spx_source_grant_refusal_v1("@MISSING_ENV@", "", "", "", "");
+    /* The directories to read, then those to write in. */
+    for (uint32_t kind = UINT32_C(0); kind < UINT32_C(2); ++kind) {
+        uint32_t count = kind == UINT32_C(0) ? read_count : write_count;
+        const char *flag = kind == UINT32_C(0) ? "--allow-read" : "--allow-write";
+        for (uint32_t index = UINT32_C(0); index < count; ++index) {
+            const char *value = kind == UINT32_C(0) ? reads[index] : writes[index];
+            size_t length = strlen(value);
             /* An empty value names nothing; only slashes name the root. */
             size_t kept = length;
             while (kept > 0u && value[kept - 1u] == '/') --kept;
             static char opened[SPX_SOURCE_GRANT_LIMIT_V1][SPX_SOURCE_GRANT_TEXT_MAX_V1 + 1u];
+            static char resolved[PATH_MAX];
+            uint32_t slot = state.grant_count;
             int root = -1;
+            bool withheld = false;
             if (length != 0u && kept <= (size_t)SPX_SOURCE_GRANT_TEXT_MAX_V1) {
-                char *text = opened[state.grant_count];
+                char *text = opened[slot];
                 memcpy(text, value, kept);
                 text[kept] = '\0';
+                const char *named = kept == 0u ? "/" : text;
                 /* Resolved once, as a shell resolves it; the descriptor is the scope. */
-                root = open(kept == 0u ? "/" : text, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK);
+                if (realpath(named, resolved) != NULL) {
+                    withheld = spx_source_grant_withheld_v1(resolved);
+                    if (!withheld) root = open(named, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK);
+                }
             }
+            if (withheld)
+                return spx_source_grant_refusal_v1("`", flag, " ", value, "@WITHHELD@");
             if (root < 0)
                 return spx_source_grant_refusal_v1("cannot open the directory of `", flag, " ", value, "`");
-            uint32_t slot = state.grant_count;
             state.grants[slot] = (struct spx_source_grant_v1){
-                .text = opened[slot], .length = (uint64_t)kept, .root = root, .write = write
+                .text = opened[slot], .length = (uint64_t)kept, .root = root, .write = kind != UINT32_C(0)
             };
             state.grant_count = slot + UINT32_C(1);
-            writes = writes || write;
         }
-        first += 2;
     }
-    if (first > 1 && first < argc && argv[first] != NULL && strcmp(argv[first], "--") == 0) ++first;
-    if (@WRITES@ && !writes) return spx_source_grant_refusal_v1("@MISSING_WRITE@", "", "", "", "");
-    if (@NAMES@ && name_count == UINT32_C(0))
-        return spx_source_grant_refusal_v1("@MISSING_ENV@", "", "", "", "");
 @ENVIRONMENT@    if (argc - first > (int)SPX_COMMAND_ARGUMENT_LIMIT_V1)
         return spx_source_command_usage_v1("SEMAPRAX single-file command accepts at most 16 arguments\n");
     uint64_t total = UINT64_C(0);
@@ -549,12 +601,18 @@ int main(int argc, char **argv) {
     return (int)result;
 #endif
 }
+#undef command
 #endif
 "#;
 
+/// With the environment the state begins with the environment command state,
+/// as the helpers of the snapshot read it, and the command state is its first
+/// member. `main` and what is written into it later name `state.command`.
+const COMMAND_IN_ENVIRONMENT_C: &str = "#define command environment.command\n";
+
 /// The snapshot of the named variables that are set, in the order of the
 /// bytes of their names. A name given twice counts once.
-const ENVIRONMENT_C: &str = r#"    static struct spx_environment_snapshot_v1 environment;
+const ENVIRONMENT_C: &str = r#"    static struct spx_environment_snapshot_v1 granted;
     /* The snapshot is built here, in order and within its bound. */
     (void)&spx_environment_input_is_valid_v1;
     uint64_t environment_bytes = UINT64_C(0);
@@ -580,15 +638,15 @@ const ENVIRONMENT_C: &str = r#"    static struct spx_environment_snapshot_v1 env
                 .len = value_length
             }
         };
-        uint32_t at = environment.count++;
+        uint32_t at = granted.count++;
         while (at > UINT32_C(0) &&
-            spx_environment_key_before_v1(entry.name, environment.entries[at - UINT32_C(1)].name)) {
-            environment.entries[at] = environment.entries[at - UINT32_C(1)];
+            spx_environment_key_before_v1(entry.name, granted.entries[at - UINT32_C(1)].name)) {
+            granted.entries[at] = granted.entries[at - UINT32_C(1)];
             --at;
         }
-        environment.entries[at] = entry;
+        granted.entries[at] = entry;
     }
-    state.environment = &environment;
+    state.environment.environment = &granted;
 "#;
 
 /// Emit the process `main` of a run with flags: take the flags, snapshot argv
@@ -635,6 +693,12 @@ pub(super) fn emit_process_adapter(
         .replace("@TOO_MANY@", grants::TOO_MANY)
         .replace("@MISSING_WRITE@", grants::MISSING_WRITE)
         .replace("@MISSING_ENV@", grants::MISSING_ENV)
+        .replace("@NO_SEPARATOR@", grants::NO_SEPARATOR)
+        .replace("@WITHHELD@", grants::WITHHELD)
+        .replace(
+            "@COMMAND@",
+            if names { COMMAND_IN_ENVIRONMENT_C } else { "" },
+        )
         .replace(
             "@READS@",
             constant(permits(program, crate::filesystem_ops::READ_EFFECT)),

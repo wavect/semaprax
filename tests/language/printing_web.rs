@@ -229,8 +229,18 @@ fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
 }
 
 fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
+    // `semaprax run` has the single-file profile's own 16 MiB of output on
+    // the interpreter and in native C11 (#3036). The Web package keeps 65,536
+    // bytes, so a program of this file that is over the budget fails there
+    // and publishes on the other two. NOT RUN where it was written.
+    let web_only = texts == [OVER_BUDGET; 2];
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
+        if web_only {
+            assert_ne!(code, Some(1), "native={native}: {stderr}");
+            assert!(!stderr.contains(OVER_BUDGET), "native={native}: {stderr}");
+            continue;
+        }
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
         let text = texts[usize::from(native)];
         assert!(stderr.contains(text), "native={native}: {stderr}");
@@ -562,7 +572,8 @@ fn an_embedder_lowers_the_limits_of_a_printing_module() {
 /// The bytes of a text in a list have no limit of their own either.
 #[test]
 fn a_long_list_element_ends_with_a_status() {
-    for (length, over) in [(65_536, false), (1 << 18, true)] {
+    // Both lengths are within the 16 MiB of `semaprax run` (#3036).
+    for (length, over) in [(65_536, false), (1 << 18, false)] {
         let source = printing(&format!(
             "{}    let rows: Vec<string> = [text];\n    let count = stdout_write(str_as_bytes(rows[0usize]));\n    0",
             sized(length)

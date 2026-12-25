@@ -294,6 +294,10 @@ impl Evaluator<'_> {
                         command_journal::JournalCall::StdoutWrite(value.bytes().to_vec())
                     })?;
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);
+                    let output_limit = match &self.command_input {
+                        Some(input) if input.single_file => crate::source_command::OUTPUT_BYTES,
+                        _ => crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize,
+                    };
                     let transcript = self
                         .stdout_transcript
                         .as_mut()
@@ -302,9 +306,10 @@ impl Evaluator<'_> {
                         .len()
                         .checked_add(value.bytes().len())
                         .ok_or(Flow::Guard("stdout transcript length overflowed"))?;
-                    if next.checked_add(stderr_length).is_none_or(|combined| {
-                        combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
-                    }) {
+                    if next
+                        .checked_add(stderr_length)
+                        .is_none_or(|combined| combined > output_limit)
+                    {
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));

@@ -3544,6 +3544,7 @@ fn execute_prepared_hosted_command(
         environment: None,
         process: None,
         hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
+        single_file: false,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),

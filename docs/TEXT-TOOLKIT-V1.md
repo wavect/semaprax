@@ -38,6 +38,7 @@ earlier program's projection changes.
 | `string_trim` | `core.string.trim` | `(s: string) -> string` |
 | `string_byte_at` | `core.string.byte_at` | `(s: string, index: i64) -> i64` |
 | `file_read_text` | `core.host.file-read-text` | `(path: borrow str) -> string`, effect `fs.read` |
+| `file_status` | `core.host.file-status` | `(path: borrow str) -> i64`, effect `fs.read`; see [`file_status`](#file_status) |
 
 Offsets and indexes are **byte** offsets into the UTF-8 encoding.
 
@@ -343,11 +344,12 @@ arguments, prints the value of `main` after its output and exits with 0
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
-  arguments of strict UTF-8, 65,536 bytes in total.
+  arguments of strict UTF-8, within the [input limit](#limits-of-one-run).
 - `stdout_write` and `stderr_write` stage at most one write per channel and
   path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
-  `stdout_append` and `stderr_append`, with 65,536 bytes for both channels
-  together. Both are published, stderr first, only after `main` returns and its
+  `stdout_append` and `stderr_append`, within the
+  [output limit](#limits-of-one-run) for both channels together. Both are
+  published, stderr first, only after `main` returns and its
   cleanup settles.
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
@@ -389,7 +391,7 @@ without effects keeps its short status line, which has no JSON.
 
 ### Provided command-line functions
 
-Two functions are provided as source by the rule of
+Four functions are provided as source by the rule of
 [more provided functions](#more-provided-functions): a file gets the source of
 the one it calls and `fmt` leaves it out again.
 
@@ -397,17 +399,92 @@ the one it calls and `fmt` leaves it out again.
 | --- | --- | --- |
 | `stdin_text()` | all of standard input as a `string`; input that is not UTF-8 fails the run as `string_from_utf8` does | `process.stdin.read` |
 | `arg_i64(index: usize)` | the argument as an `Option<i64>`: `None` where there is no such argument or it is not an optional `-` and digits | `process.args.read` |
+| `file_read_text_or(path: borrow str, fallback: borrow str)` | the text of the file, or `fallback` where `file_status(path)` is not 0 | `fs.read` |
+| `file_read_text_result(path: borrow str)` | a `Result<string, i64>`: `Ok` with the text, or `Err` with the code `file_status(path)` answered | `fs.read` |
 
 They grant nothing. Each declares the effect of the operation it calls, so
 the file writes `permit { … }`, and `fmt` prints the
 [`uses` line](PRINTLN-V1.md#a-permit-once) of every caller; without the `permit`,
 `SPX-E102` names the whole set to write.
 
-There is no file read that reports its failure as a value. `file_read_text`
-is the one file operation of a single file, and a missing, too large or
-non-UTF-8 file ends the run with status 1 and the reason on stderr: the
-program cannot print a message of its own. A provided function cannot change
-that, because no operation of the profile answers whether a path can be read.
+### `file_status`
+
+`file_status(path: borrow str) -> i64` (`core.host.file-status`, effect
+`fs.read`) answers what `file_read_text(path)` would meet, as a value. It
+never ends the run:
+
+| Answer | Meaning |
+| --- | --- |
+| 0 | a regular file that opens for reading and is at most 1 MiB |
+| 1 | the path is not a relative path below the current directory |
+| 2 | no such file |
+| 4 | the file is larger than 1 MiB, or the run has no file operation left for the read |
+| 5 | the host could not answer |
+| 6 | reading is refused |
+| 7 | not a regular file, or a link on the way |
+
+The codes are those of `semaprax.filesystem.v1`, the ones a failed
+`file_read_text` ends the run with. A program prints its own message with
+them:
+
+```text
+let path = arg_utf8(0usize);
+if file_status(path) != 0 {
+    eprintln("cannot read the input file");
+    return 2;
+}
+let text = file_read_text(path);
+```
+
+`file_read_text_or` and `file_read_text_result` are that check and that read
+in one call.
+
+- **The check and the read are two operations.** A file that is removed,
+  replaced or grows past 1 MiB between them still ends the run at the read
+  with status 1, exactly as without the check. Nothing holds the file open
+  from one to the other.
+- **The answer says nothing about the bytes.** A file that is not UTF-8
+  answers 0 and ends the run at the read with `semaprax.text.v1/3`.
+- **It is one of the 64 file operations of a run**, so a check and a read are
+  two of them, and it answers 4 where the read after it would be the 65th.
+  In a recording and in an `@expect` call rule it is a `file_read` call.
+- The reference interpreter opens and reads the file to answer; native C11
+  opens it and reads its size (`fstat`), without following links, exactly as
+  the first half of its `file_read_text`. Core Wasm and the browser refuse a
+  program that calls it (`SPX-W116`).
+
+### Limits of one run
+
+A single file has its own input and output limits. They are not the 65,536
+bytes of the Project command profiles, which stay as they are.
+
+| What | Limit | Over it |
+| --- | --- | --- |
+| Arguments and standard input together | 16,777,216 bytes, 16 arguments | status 2 before `main` runs; the refusal names the limit |
+| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
+| One file of `file_read_text` | 1,048,576 bytes, 64 file operations a run | `semaprax.filesystem.v1` code 4 |
+
+- The limits hold on the reference interpreter and in native C11. A native
+  program holds its two output channels and its standard input in static
+  buffers of that size; the pages it does not write are never touched.
+- The Web package keeps 65,536 bytes of output
+  ([Println](PRINTLN-V1.md#engines)): the same program that prints more
+  publishes with `semaprax run` and fails in the browser.
+- `semaprax test` answers a test from its declared inputs and keeps 65,536
+  bytes for both.
+- The standard input of a single file is one `Bytes` value of up to the input
+  limit. It is no part of the 2 MiB of owned bytes that the program's own
+  copies share.
+- `semaprax run --json` prints one envelope
+  (`semaprax.single-file-command.v1`) that holds both channels as arrays of
+  byte values, two to four bytes of JSON for each byte written. The envelope
+  is bounded by `--max-bytes`, 65,536 by default and at most 16,777,216. An
+  envelope over it is refused whole with `SPX-F104`; nothing is truncated. A
+  transcript of about 16 KiB fits the default and one of about 4 MiB the
+  largest budget. Without `--json`, `--max-bytes` does not bound what the
+  program writes.
+- The list limit and the interpreter's step budget are separate: a long
+  input that is split into lines meets them first.
 
 ### Exit status and the value of `main`
 
@@ -453,9 +530,10 @@ printf 'hello\n' | semaprax run count.spx
 printf 'hello\n' | semaprax run count.spx --native
 ```
 
-- Standard input is read whole before `main` starts. It shares 65,536 bytes
-  with the arguments; a longer input is refused with status 2 before the
-  program runs.
+- Standard input is read whole before `main` starts. It shares 16,777,216
+  bytes with the arguments ([limits](#limits-of-one-run)); a longer input is
+  refused with status 2 before the program runs, with `SEMAPRAX single-file
+  command: stdin and arguments must be at most 16777216 bytes together`.
 - One path calls `stdin_read` at most once (`SPX-T267`).
 - `println` may repeat, also in loops, as in any
   [printing program](PRINTLN-V1.md#repeated-writes).
@@ -481,7 +559,7 @@ One pass that looks at every character costs this much:
 | `for c in text` | 21 for each byte of ASCII |
 | `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
 | `string_chars` | 22 for each character |
-| `string_split`, `string_lines` | 47 for each field, 66 for each line |
+| `string_split`, `string_lines` | 47 for each field, 65 for each line |
 | `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
 | `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
 | `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |

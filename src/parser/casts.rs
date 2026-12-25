@@ -4,7 +4,7 @@
 //! source certainly spells that type. Every conversion stays checked: a value
 //! that does not fit fails and never wraps.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, MatchPattern, Span, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 
 use super::{hints, list_syntax::vec_element, Parser};
@@ -115,6 +115,12 @@ pub(super) fn spelled(ty: &Type) -> &'static str {
         .map_or("this type", |(name, _)| name)
 }
 
+/// The key of a name whose type only `noted_scalar` reads. No name of a file
+/// has a space.
+pub(super) fn noted(name: &str) -> String {
+    format!("as {name}")
+}
+
 impl Parser {
     /// Any `as Type` after `value`. It binds tighter than every binary operator
     /// and looser than a unary one.
@@ -134,7 +140,10 @@ impl Parser {
                     hints::CAST_HELP,
                 );
             };
-            let Some(from) = self.scalar_type(&value) else {
+            let known = self
+                .scalar_type(&value)
+                .or_else(|| self.noted_scalar(&value));
+            let Some(from) = known else {
                 return refuse(
                     format!("the type converted by `as {word}` is not declared here"),
                     "bind the value first with its type: `let n: i64 = …;` then `n as f64`",
@@ -223,6 +232,70 @@ impl Parser {
             }
             _ => return None,
         })
+    }
+
+    /// The scalar type of a value that a pattern or the arms of a `match` or an
+    /// `if` show. Only `as` asks: it was refused for such a value, and every
+    /// other reading keeps the text it had.
+    pub(super) fn noted_scalar(&self, value: &Expr) -> Option<Type> {
+        let known = |value: &Expr| self.scalar_type(value).or_else(|| self.noted_scalar(value));
+        match &value.kind {
+            ExprKind::Var(name) => self.strings.declared(&noted(name), self.cursor).cloned(),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => known(value),
+            ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
+                left,
+                right,
+            } => known(left).or_else(|| known(right)),
+            ExprKind::Block { tail, .. } => known(tail),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => known(then_branch).or_else(|| known(else_branch)),
+            ExprKind::Match { arms, .. } => arms.iter().find_map(|arm| known(&arm.value)),
+            _ => None,
+        }
+    }
+
+    /// The scalar that a case of `Option` or `Result` in `pattern` binds, and
+    /// the name it is noted under.
+    pub(super) fn noted_payload(
+        &mut self,
+        pattern: &MatchPattern,
+        scrutinee: &Expr,
+    ) -> Option<(String, Type)> {
+        let MatchPattern::Variant {
+            type_name,
+            case_name,
+            fields,
+            ..
+        } = pattern
+        else {
+            return None;
+        };
+        let [field] = fields.as_slice() else {
+            return None;
+        };
+        let ty = match (type_name.as_str(), case_name.as_str()) {
+            ("Option", "Some") => self.optional_scalar(scrutinee)?,
+            ("Result", "Ok" | "Err") => {
+                let declared = match &scrutinee.kind {
+                    ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
+                    _ => self.prelude_result(scrutinee),
+                };
+                let Some(Type::Named { name, arguments }) = declared else {
+                    return None;
+                };
+                let at = usize::from(case_name == "Err");
+                arguments.get(at).filter(|_| name == "Result").cloned()?
+            }
+            _ => return None,
+        };
+        is_scalar(&ty).then(|| (noted(&field.binding), ty))
     }
 
     pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {

@@ -83,6 +83,13 @@ admits. Canonical text prints the explicit form.
   are `i64`, `bool`, `usize` and `u8`. An arm that ends in anything else, such
   as a nested `if`, keeps `SPX-T258`. `match own` and `match borrow` are
   untouched.
+- A by-value `match` on an `Option` of a scalar may also end in any owned value,
+  `return` included, and so may `let Some(n) = v else { return Err("no"); };` in
+  a function that returns a `Result`, an `Option`, a `Vec` or a `Map` that owns
+  data. It becomes `let _if1 = v; let _if2 = match _if1 { Some(n) => 0, None => 1, };`
+  and `if _if2 == 0 { let n: i64 = match _if1 { Some(n) => n, None => 0, }; … }
+  else { return Err("no"); }`. The source has to show the scalar: `string_to_i64`,
+  `string_to_f64`, a function of the file, or a name with a type. It was `SPX-T258`.
 - An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - `if let` and a plain `match` consume an owned `Option` or `Result` such as

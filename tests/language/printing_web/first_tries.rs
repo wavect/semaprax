@@ -477,3 +477,43 @@ fn main() {
         assert_eq!(error.code, code, "{error}");
     }
 }
+
+/// `let Some(n) = v else { return Err(…); };` in a function whose result owns
+/// data: one path runs, and the value is read once.
+#[test]
+fn a_missing_value_leaves_with_an_owned_result() {
+    let source = r#"module m;
+@id("m.pair")
+fn pair(a: borrow str, b: borrow str) -> Result<i64, string> {
+    let Some(n) = string_to_i64(a) else { return Err("bad a"); };
+    if n < 0 { return Err("negative"); }
+    let Some(k) = string_to_f64(b) else { println("no {}", b); return Err("bad b"); };
+    Ok(n * k as i64)
+}
+@id("m.found")
+fn found(n: i64) -> Option<char> { if n > 1 { Some('x') } else { None } }
+@id("m.list")
+fn list(n: i64) -> Vec<char> {
+    match found(n) {
+        None => [],
+        Some(c) => { let twice: Vec<char> = [c, c]; twice },
+    }
+}
+fn show(a: borrow str, b: borrow str) {
+    match pair(a, b) { Ok(n) => println("{} {:.1}", n, n as f64 / 2.0), Err(m) => println("{}", m), }
+}
+fn main() {
+    show("5", "3");
+    show("x", "3");
+    show("-5", "3");
+    show("5", "y");
+    println("{} {}", list(1).len(), list(2).len());
+    let Some(n) = string_to_i64("7") else { return; };
+    let half = n * 3;
+    println("{:.2}", half as f64 / 2.0);
+}
+"#;
+    let shown = "15 7.5\nbad a\nnegative\nno y\nbad b\n0 2\n10.50\n";
+    default_prints(source, 0, shown);
+    default_prints(&canonical(source), 0, shown);
+}

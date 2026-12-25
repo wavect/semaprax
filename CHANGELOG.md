@@ -104,6 +104,17 @@
   `first` to `fourth` for more than one. See
   [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
 
+## A missing value leaves a function that returns owned data (#3036, 2026-12-25)
+
+- `let Some(n) = string_to_i64(text) else { return Err("bad"); };` works in a function that
+  returns `Result<i64, string>`, a `Vec` or another owned value, and so does
+  `match o { Some(n) => { … Ok(n) } None => { … Err("bad") } }`. It was `SPX-T258`. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
+- `n as f64` is accepted for the `n` of `Some(n)` and `Ok(n)` where the source shows its
+  type, and for a name bound to a `match` or `if`. It was `SPX-P106`.
+- A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
+  function to move it into.
+
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 
 - `let mut a = []; let mut b = []; a.push(1); b.push(2);` works. The push onto the

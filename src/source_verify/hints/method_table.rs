@@ -709,6 +709,14 @@ fn ownership_help(message: &str) -> Option<String> {
                 .to_owned(),
         );
     }
+    if message.starts_with("a match in a loop body needs a Copy scalar") {
+        return Some(
+            "move the call and its `match` into a function, `fn show(text: borrow str) -> i64 { \
+             match load(text) { Ok(n) => n, Err(m) => { println(\"{}\", m); 0 } } }`, and call \
+             that in the loop, as in `total += show(text);`"
+                .to_owned(),
+        );
+    }
     let changed = message.strip_prefix("ownership of `")?;
     let name = changed
         .strip_suffix("` changes inside a while loop, which is not yet admitted")

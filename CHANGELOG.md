@@ -292,6 +292,8 @@
 - Certificates cover `match` on scalars, conversions, assignment, and calls
   whose callee contracts are listed as premises; `--emit-certificate` names
   every proved clause that gets none (#3017).
+- A certificate lists the facts at each loop head. Replaying shows them on entry
+  and after one pass, without search, and refuses forged ones (#3017).
 - `[interfaces]` in the package manifest binds an implementation to a required
   contract; a weaker or unshown one is refused (`SPX-J146`, #3017).
 - `check --replay-only` accepts stored certificates only and names each

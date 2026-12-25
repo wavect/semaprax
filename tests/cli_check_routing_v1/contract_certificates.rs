@@ -200,3 +200,52 @@ fn match_and_callee_contracts_are_certified_and_the_rest_is_named() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+const LOOPED: &str = r#"module p.looped;
+@id("count") fn count(n: i64) -> i64 requires n >= 0 requires n <= 1000 ensures result == n
+{ let mut i = 0; while i < n { i = i + 1; } i }
+@id("pairs") fn pairs(n: i64) -> i64 requires n >= 0 requires n <= 1000 ensures result == n + n
+{ let mut i = 0; let mut twice = 0; while i < n { i = i + 1; twice = twice + 2; } twice }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn a_loop_head_is_listed_and_a_forged_one_is_refused() {
+    let root = fixture();
+    fs::write(root.join("looped.spx"), LOOPED).unwrap();
+    let emitted = cli(&root, &["looped.spx", "--emit-certificate"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    let file: serde_json::Value = serde_json::from_slice(&emitted.stdout).unwrap();
+    assert_eq!(file["certificates"].as_array().unwrap().len(), 2, "{file}");
+    let head = &file["certificates"][0]["loops"][0];
+    assert!(!head["changed"].as_array().unwrap().is_empty(), "{file}");
+    assert!(!head["facts"].as_array().unwrap().is_empty(), "{file}");
+    let stored = root.join("looped.spx.proof.json");
+    fs::write(&stored, &emitted.stdout).unwrap();
+    let replay = cli(&root, &["looped.spx", "--replay-only"]);
+    assert!(replay.status.success(), "{replay:?}");
+
+    let refused = |forge: &dyn Fn(&mut serde_json::Value)| {
+        let mut forged = file.clone();
+        forge(&mut forged["certificates"][0]["loops"][0]);
+        fs::write(&stored, forged.to_string()).unwrap();
+        let result = cli(&root, &["looped.spx", "--replay-only"]);
+        assert_eq!(result.status.code(), Some(1), "{forged}");
+        let text = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(text.contains("fails to replay"), "{forged}\n{text}");
+    };
+    // A stronger fact than the loop keeps.
+    refused(&|head| {
+        for fact in head["facts"].as_array_mut().unwrap() {
+            let constant = fact["constant"].as_i64().unwrap();
+            fact["constant"] = serde_json::json!(constant + 1);
+        }
+    });
+    // A variable that the body assigns, left out.
+    refused(&|head| head["changed"] = serde_json::json!([]));
+    // Names and loops that do not exist.
+    refused(&|head| head["facts"][0]["terms"][0][0] = serde_json::json!("nothing"));
+    refused(&|head| head["changed"] = serde_json::json!(["nothing"]));
+    refused(&|head| head["loop"] = serde_json::json!("nothing"));
+    fs::remove_dir_all(root).unwrap();
+}

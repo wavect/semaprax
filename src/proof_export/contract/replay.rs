@@ -10,13 +10,21 @@
 //! its type that meets the callee's `requires` and `ensures`, which the callee
 //! checks before it returns. Each clause used this way is a premise: it is
 //! listed and never taken as shown.
+//!
+//! A loop is read only through the head that the certificate lists for it, see
+//! [`loops`].
+
+mod loops;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) use loops::{Fact, Head, Heads, Kept, Seen};
+
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::hir::{
-    OwnershipMode, PatternValue, ResolvedExpr, ResolvedExprKind as E, ResolvedFunction,
-    ResolvedMatchArm, ResolvedMatchPattern as P, ResolvedStatement, ResolvedType as T, ValueId,
+    LoopLatchKind, OwnershipMode, PatternValue, ResolvedExpr, ResolvedExprKind as E,
+    ResolvedFunction, ResolvedMatchArm, ResolvedMatchPattern as P, ResolvedStatement,
+    ResolvedType as T, ValueId,
 };
 
 /// Past this many paths the function is outside the rule.
@@ -68,6 +76,7 @@ pub(super) type Callees<'a> = BTreeMap<&'a str, &'a ResolvedFunction>;
 pub(super) type Premise = (String, &'static str, usize);
 
 /// Show `goal <= 0` from `facts`; a goal of 1 says no run reaches the path.
+#[derive(Clone)]
 pub(super) struct Obligation {
     pub(super) facts: Vec<Linear>,
     pub(super) goal: Linear,
@@ -89,7 +98,7 @@ pub(super) fn holds(obligation: &Obligation, facts: &[(usize, u64)], goal_multip
     check() == Some(true)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 enum Value {
     Int(Linear),
     Bool(bool),
@@ -141,6 +150,13 @@ struct Walk<'a> {
     /// range, where elsewhere a run that leaves the range has stopped.
     checking: bool,
     obligations: Vec<Obligation>,
+    heads: Heads,
+    /// The types of the assigned variables.
+    types: BTreeMap<ValueId, T>,
+    seen: BTreeMap<String, Seen>,
+    kept: Vec<Kept>,
+    /// `(loop, variable)` for each variable that a pass changed unlisted.
+    unstable: BTreeSet<(String, String)>,
 }
 
 type Ends = Option<Vec<(Path, Value)>>;
@@ -521,6 +537,18 @@ impl<'a> Walk<'a> {
                 let mut open = vec![path];
                 for statement in statements {
                     let (binding, value) = match statement {
+                        ResolvedStatement::While {
+                            condition, body, ..
+                        }
+                        | ResolvedStatement::LexicalWhile {
+                            condition,
+                            body,
+                            latch: LoopLatchKind::Condition,
+                            ..
+                        } => {
+                            open = self.turn(open, condition, body)?;
+                            continue;
+                        }
                         ResolvedStatement::Let { binding, value, .. }
                         | ResolvedStatement::Assign {
                             binding,
@@ -529,10 +557,14 @@ impl<'a> Walk<'a> {
                             ..
                         } => (Some(binding), value),
                         ResolvedStatement::CopyDiscard { value, .. } => (None, value),
-                        ResolvedStatement::While { .. }
-                        | ResolvedStatement::LexicalWhile { .. } => return self.unread("a loop"),
+                        ResolvedStatement::LexicalWhile { .. } => {
+                            return self.unread("a loop over a collection")
+                        }
                         _ => return self.unread("a field assignment or unsafe block"),
                     };
+                    if let Some(binding) = binding {
+                        self.types.insert(binding.id.clone(), binding.ty.clone());
+                    }
                     let mut next = Vec::new();
                     for path in open {
                         for (mut path, value) in self.eval(path, value)? {
@@ -629,25 +661,39 @@ fn show(walk: &mut Walk<'_>, paths: Vec<Path>, clause: &ResolvedExpr) -> Option<
     Some(std::mem::take(&mut walk.obligations))
 }
 
-/// What one function's `ensures` need: per clause its obligations, or why the
-/// rule has none, and the callee clauses that the walk took as true.
+/// What one function's `ensures` need: the facts of its loop heads, per clause
+/// its own obligations or why the rule has none, and the callee clauses that the
+/// walk took as true.
 pub(super) struct Function {
+    pub(super) kept: Vec<Kept>,
     pub(super) clauses: Vec<Result<Vec<Obligation>, &'static str>>,
     pub(super) assumed: Vec<Premise>,
+    pub(super) seen: BTreeMap<String, Seen>,
+    pub(super) unstable: BTreeSet<(String, String)>,
+    /// The heads given could not be used, so a certificate listing them fails.
+    pub(super) refused: bool,
 }
 
-/// The obligations of each `ensures` of `function`, in order. A body that the
-/// rule does not read is left out altogether: the clause must then hold for
-/// every result.
+/// The obligations of each `ensures` of `function`, in order, with the loop
+/// heads `heads`. A body that the rule does not read is left out altogether:
+/// the clause must then hold for every result.
 pub(super) fn obligations<'a>(
     function: &'a ResolvedFunction,
     callees: &'a Callees<'a>,
+    heads: &Heads,
 ) -> Function {
     let mut walk = Walk {
         callees: Some(callees),
+        heads: heads.clone(),
         ..Walk::default()
     };
-    let (paths, body) = match returns(&mut walk, function) {
+    let mut returned = returns(&mut walk, function);
+    let unused = heads.keys().any(|site| !walk.seen.contains_key(site));
+    if returned.is_some() && !walk.unstable.is_empty() {
+        returned = walk.unread("a loop head that one pass does not keep");
+    }
+    let refused = !heads.is_empty() && (returned.is_none() || unused);
+    let (paths, body) = match returned {
         Some(returns) => {
             let paths = returns
                 .into_iter()
@@ -666,6 +712,7 @@ pub(super) fn obligations<'a>(
                 .take()
                 .unwrap_or("effects or a suspending body");
             walk.assumed.clear();
+            walk.kept.clear();
             (any_result(&mut walk, function), Some(body))
         }
     };
@@ -683,8 +730,14 @@ pub(super) fn obligations<'a>(
             })
         })
         .collect();
-    let assumed = walk.assumed.into_iter().collect();
-    Function { clauses, assumed }
+    Function {
+        kept: walk.kept,
+        clauses,
+        assumed: walk.assumed.into_iter().collect(),
+        seen: walk.seen,
+        unstable: walk.unstable,
+        refused,
+    }
 }
 
 /// Every argument that meets `requires`, with any result.

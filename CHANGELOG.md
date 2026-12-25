@@ -4,6 +4,8 @@
   next: l };`, also beside `break` and `continue`. It was `SPX-T252`.
 - A loop body may read a whole Copy record or variant from a field,
   `insert(index.root, key)`.
+- A loop may walk such data, `match at { Items::End => { open = false; },
+  Items::Item { value, next } => { at = next; }, }`. The match was `SPX-T252`.
 
 ## A Web instance survives missing memory (#3037, 2026-12-25)
 

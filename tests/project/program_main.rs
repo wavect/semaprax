@@ -454,7 +454,7 @@ fn node(root: &std::path::Path, script: &str) -> String {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
-    stdout(&output)
+    stdout(&output).to_owned()
 }
 
 /// The program prints and reads an argument in Node.js as it does elsewhere.

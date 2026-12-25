@@ -194,8 +194,10 @@ fn a_dependency_has_only_the_authority_of_the_entry_module() {
     assert!(!errors.is_empty());
     assert_eq!(errors[0].path.as_deref(), Some("src/app.spx"));
     // Its own module permits what a dependency uses.
-    let silent = LIBRARY.replace("permit { process.stdout.write }\n\n", "");
-    let errors = with_library(&permitted, &silent).err().unwrap();
+    // The two output effects are implied, so this one reads arguments.
+    let reading = |text: &str| text.replace("process.stdout.write", "process.args.read");
+    let silent = reading(&LIBRARY.replace("permit { process.stdout.write }\n\n", ""));
+    let errors = with_library(&reading(&permitted), &silent).err().unwrap();
     assert!(
         errors[0]
             .message

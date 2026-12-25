@@ -205,6 +205,7 @@ certainly computes in `i64` is converted as a whole by the checked function, and
 | --- | --- |
 | `v[i]`, `v[i] = x;`, `names[i]` | the read or write at `usize_from_i64(i)` |
 | `v[i - 1]` | the read at `usize_from_i64(i - 1)` |
+| `v[m[key]]` for a `Map<string, i64>` | the read at `usize_from_i64(m[key])` |
 | `grid[r][c]` | `vec_cell<Vec<T>>(grid, usize_from_i64(r), usize_from_i64(c))` |
 
 The arithmetic stays in `i64` with its own overflow check. A value below zero

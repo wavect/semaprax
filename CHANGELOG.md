@@ -6,6 +6,22 @@
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
 
+## Remainders of the first-hour probes (#3018, #3019, #3029, #3032, 2026-12-25)
+
+- The text of a borrowed record is copied where a `string` is taken:
+  `string_format("{} is {}", user.name, user.age)`, `"+" + user.name`,
+  `all.push(user.name)`, `User { name: user.name, … }`, `{ user.name }` as a result.
+  It was `SPX-O108` or `SPX-O104`. `let name: string = user.name;` ran on the
+  interpreter only and stopped a native build with `SPX-B104`; it now builds.
+- `size(user.name)` lends the field to a `borrow str` parameter, and the methods of a
+  text work on it: `user.name.contains("d")`, `.replace(…)`, `.split(…)`.
+- `println(e)` prints the text that `Err(e)`, `Ok(t)` or `Some(t)` binds. It was `SPX-T203`.
+- `f(Some(2))`, `f(None)`, `f(Ok(n))` and `f(Err("x"))` take the type of the parameter.
+- `v[m[key]]` converts the `i64` that a map holds, and `counts[k] < 5` compares its `usize`.
+  `sizes[k] = v.len();` stores a `usize` in a `Map<string, usize>`.
+- `help language find:<word>:0` also names the compiler-owned functions.
+- The `SPX-T274` help for a map of records names a `Vec` and a `Map<string, i64>` of places.
+
 ## A character as the key of a map (#3036, 2026-12-25)
 
 - `counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a

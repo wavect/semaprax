@@ -138,9 +138,26 @@ has that form.
 Left as written, with a help that names the copy: an argument of an imported
 function, of `super.method` and of a function value, such an `if` or `match`
 where a value is a name that its own branch binds (`SPX-T211`, `SPX-T259`), and
-every contract. The text field of a record that a
-parameter borrows is a `string`, not a view, and moving it out stays `SPX-O108`;
-write `string_from_str(row.name)`.
+every contract.
+
+### The text of a borrowed record
+
+Nothing can move out of a record that a parameter borrows, so `user.name` with
+`user: borrow User` is copied where the file takes a `string`: every row of the
+table above, both sides of `+`, and the result `{ user.name }`. The copy is
+`{ let _v = string_as_str(user.name); string_from_str(_v) }`. It was `SPX-O108`,
+or `SPX-O104` as a result. `let name: string = user.name;` was accepted before
+and stopped a native build (`SPX-B104`); it has the same value and builds now.
+
+The `string` field of any named record is lent where a function of the file takes
+`text: borrow str`, as `size(string_as_str(user.name))`, and the methods of a
+text read it in place. Taking the text of a record that the body owns still moves
+it: a second use is `SPX-O109`.
+
+## A text that a pattern binds
+
+`println(e)` prints the text that `Ok(t)`, `Err(e)` or `Some(t)` binds from a
+value the body owns, as `println("{e}")` does.
 
 ## A copy of a `string`
 

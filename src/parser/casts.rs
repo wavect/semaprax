@@ -241,7 +241,9 @@ impl Parser {
     pub(super) fn noted_scalar(&self, value: &Expr) -> Option<Type> {
         let known = |value: &Expr| self.scalar_type(value).or_else(|| self.noted_scalar(value));
         match &value.kind {
-            ExprKind::Var(name) => self.strings.declared(&noted(name), self.cursor).cloned(),
+            ExprKind::Var(name) => (self.strings.declared(&noted(name), self.cursor))
+                .filter(|ty| is_scalar(ty))
+                .cloned(),
             ExprKind::Unary {
                 op: UnaryOp::Neg,
                 value,
@@ -262,8 +264,15 @@ impl Parser {
         }
     }
 
-    /// The scalar that a case of `Option` or `Result` in `pattern` binds, and
-    /// the name it is noted under.
+    /// Whether `value` is a name that a pattern binds to the `string` of an
+    /// `Option` or a `Result` that this body owns. Only `println` asks.
+    pub(super) fn noted_text(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Var(name)
+            if self.strings.declared(&noted(name), self.cursor) == Some(&Type::String))
+    }
+
+    /// The scalar or the `string` that a case of `Option` or `Result` in
+    /// `pattern` binds, and the name it is noted under.
     pub(super) fn noted_payload(
         &mut self,
         pattern: &MatchPattern,
@@ -282,7 +291,15 @@ impl Parser {
             return None;
         };
         let ty = match (type_name.as_str(), case_name.as_str()) {
-            ("Option", "Some") => self.optional_scalar(scrutinee)?,
+            ("Option", "Some") => match self.optional_scalar(scrutinee) {
+                Some(ty) => ty,
+                None => match self.prelude_result(scrutinee)? {
+                    Type::Named { mut arguments, .. } if arguments.len() == 1 => {
+                        arguments.remove(0)
+                    }
+                    _ => return None,
+                },
+            },
             ("Result", "Ok" | "Err") => {
                 let declared = match &scrutinee.kind {
                     ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
@@ -296,7 +313,11 @@ impl Parser {
             }
             _ => return None,
         };
-        is_scalar(&ty).then(|| (noted(&field.binding), ty))
+        let lent = || {
+            matches!(&scrutinee.kind, ExprKind::Var(name)
+                if self.strings.owned(name, self.cursor).is_none())
+        };
+        (is_scalar(&ty) || ty == Type::String && !lent()).then(|| (noted(&field.binding), ty))
     }
 
     pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {

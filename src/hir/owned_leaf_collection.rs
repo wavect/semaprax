@@ -2,6 +2,7 @@
 //!
 //! This descriptor does not widen the frozen two-Bytes record predicate or
 //! primitive `Vec<Bytes>` operation set. Call sites choose admission separately.
+use super::projected_string_view::authored;
 use super::{
     DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration, ResolvedType,
 };
@@ -27,7 +28,8 @@ pub(crate) struct OwnedField {
 
 /// Positions are declaration positions, never owner IDs or physical handles.
 /// The record declares its own `@id`; a field may keep its automatic identity,
-/// as in Copy-record collections, because no layout position depends on it.
+/// as in Copy-record collections, because no layout position depends on it. An
+/// origin that contradicts the identity is a forgery and has no layout.
 /// A record with a `ScalarVec` field needs an `@id` on every field instead:
 /// that is the rule of every record that owns a vector.
 /// `fields == None` denotes primitive String or a Copy-scalar Vec row; its
@@ -151,7 +153,7 @@ pub(super) fn record_layout<'a>(
     let mut scalar_count = 0;
     for (position, field) in fields.iter().enumerate() {
         let declared_field = index.declaration(&field.id)?;
-        if declared_field.kind != DeclarationKind::Field {
+        if declared_field.kind != DeclarationKind::Field || !authored(declared_field) {
             return None;
         }
         let kind = match field.ty {
@@ -224,7 +226,7 @@ pub(crate) fn layout_with_work<'a>(
         let Some(declared_field) = index.declaration(&field.id, work)? else {
             return Ok(None);
         };
-        if declared_field.kind != DeclarationKind::Field {
+        if declared_field.kind != DeclarationKind::Field || !authored(declared_field) {
             return Ok(None);
         }
         let kind = match field.ty {

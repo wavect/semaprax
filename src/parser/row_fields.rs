@@ -176,8 +176,12 @@ impl Parser {
         if !arguments.is_empty() {
             return None;
         }
+        let mut fields = self.record_fields(name);
+        if fields.is_empty() {
+            fields = super::tuples::words(name);
+        }
         let (mut owns, mut found) = (false, None);
-        for (known, ty) in self.record_fields(name) {
+        for (known, ty) in fields {
             owns |= matches!(ty, "string" | "Bytes");
             if known == field {
                 found = Some(ty);

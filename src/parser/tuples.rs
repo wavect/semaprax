@@ -91,6 +91,13 @@ pub(super) fn parts(name: &str) -> Option<Vec<(&'static str, Type)>> {
     Some(FIELDS.into_iter().zip(types).collect())
 }
 
+/// The fields of the tuple record `name` and the word of each type.
+pub(super) fn words(name: &str) -> Vec<(&'static str, &'static str)> {
+    let shape = elements(name).unwrap_or_default();
+    let words = shape.into_iter().map(|(word, _, _)| *word);
+    FIELDS.into_iter().zip(words).collect()
+}
+
 /// Spell tuple types and positions as the names they mean, so every later
 /// token scan and type parser sees ordinary identifiers.
 pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, Tuples) {

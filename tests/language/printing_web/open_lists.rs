@@ -162,6 +162,21 @@ fn a_bare_case_is_not_read_where_the_name_has_a_meaning() {
 }
 
 #[test]
+fn a_table_of_tuples_is_read_by_index() {
+    let source = body(
+        "",
+        "let lights = [(\"red\", 3), (\"green\", 2)]; let mut at = 0; at += 1; \
+         println(\"{} {}\", lights[at].0, lights[at].1 + lights[0].1);",
+    );
+    let text = canonical(&source);
+    assert!(
+        text.contains("vec_field<TupleStringI64>(lights, usize_from_i64(at), \"first\")"),
+        "{text}"
+    );
+    default_prints(&source, 0, "green 5\n");
+}
+
+#[test]
 fn a_line_that_names_a_value_in_braces_is_refused() {
     for (line, write) in [
         ("println(\"{n}\");", "`println(\"{}\", n)`"),

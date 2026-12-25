@@ -60,6 +60,8 @@ type, because a wrong count must not drop a value silently:
 
 A loop over a vector of tuples names two to four elements. Each row is lent, so a
 `string` element is a `str`. `let (a, b) = pairs[i];` reads one row of Copy scalars.
+`pairs[i].0` reads one element of any row, a `string` as a `str`, as
+[fields of a row](LIST-SYNTAX-V1.md#fields-of-a-row) do.
 
 `return (a, b);` returns a tuple, and `return (x);` returns `x`. Only a file that
 introduces the name `return` itself keeps reading this as a call.

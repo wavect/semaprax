@@ -148,7 +148,7 @@ use api_admission::{
     resolved_signature_is_admitted, validate_flat_owned_record_result_shape,
     validate_public_api_borrowed_input_bound,
 };
-use expression_children::child_expressions;
+use expression_children::{child_expressions, push_child_expressions};
 pub use failure_detail::{
     ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
 };
@@ -179,9 +179,9 @@ use crate::{graph, hir, parse, patch, verify};
 
 pub(crate) use prepared::{
     evaluate_prepared_resolved_zero_arg_i64, prepare_resolved_zero_arg_i64,
-    trace_child_expressions, PreparedCancellation, PreparedResolvedEvaluation,
-    PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
-    MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
+    push_trace_child_expressions, trace_child_expressions, PreparedCancellation,
+    PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome, PreparedResolvedI64,
+    ResolvedTraceEvent, ResolvedTracePhase, MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
@@ -3112,7 +3112,7 @@ fn resolved_function_value_types(function: &ResolvedFunction) -> BTreeMap<ValueI
             }
             _ => {}
         }
-        pending.extend(child_expressions(expression));
+        push_child_expressions(expression, &mut pending);
     }
     values
 }

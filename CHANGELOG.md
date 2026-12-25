@@ -1,3 +1,9 @@
+## Validation without short-lived lists (#3036, 2026-12-25)
+
+- Validation asks a plain type such as `i64` about its parts without a list, and
+  walks the children of an expression without one list for each node. The checks,
+  their order and their diagnostics are unchanged.
+
 ## Counting in a map in the interpreter (#3036, 2026-12-25)
 
 - `m[key] = m.get_or(key, 0) + 1;`, `m = map_add(m, key, n);` and `m = map_set(m, key, n);`

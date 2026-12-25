@@ -720,7 +720,7 @@ fn a_try_into_an_owned_result_names_the_arms() {
         )
     };
     let refused = program(&source(
-        "    let q = parse(n)?;\n    Ok(string_from_i64(q))",
+        "    let q = if n > 4 { parse(n)? } else { 3 };\n    Ok(string_from_i64(q))",
     ));
     let errors = hir::resolve(&refused).unwrap_err();
     let refusal = errors

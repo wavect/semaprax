@@ -172,6 +172,17 @@ fn function(body: &str) -> String {
     )
 }
 
+/// The errors of `check`: some are found while the program is resolved.
+fn refusals(source: &str) -> Vec<&'static str> {
+    let codes = |errors: Vec<semaprax::diagnostic::Diagnostic>| {
+        errors.into_iter().map(|error| error.code).collect()
+    };
+    match semaprax::check(source, "refused.spx") {
+        Ok(program) => hir::resolve(&program).map_or_else(codes, |_| Vec::new()),
+        Err(errors) => codes(errors),
+    }
+}
+
 /// A `?` that something else runs before, that may not run at all, or whose
 /// branch goes on with other code keeps its refusal.
 #[test]
@@ -184,11 +195,8 @@ fn other_question_marks_stay_refused() {
         ("Ok(match n { 0 => \"a\", k if k > 4 => { let q = parse(k)?; string_from_i64(q) }, _ => \"b\", })", "SPX-H006"),
         ("let mut t = \"a\"; for i in 0..n { t = t + string_from_i64(parse(i)?); } Ok(t)", "SPX-T252"),
     ] {
-        let errors = semaprax::check(&function(body), "refused.spx").unwrap_err();
-        assert!(
-            errors.iter().any(|error| error.code == code),
-            "{body}: {errors:?}"
-        );
+        let errors = refusals(&function(body));
+        assert!(errors.contains(&code), "{body}: {errors:?}");
     }
 }
 
@@ -201,8 +209,8 @@ fn a_long_chain_is_bounded() {
             .collect();
         function(&format!("{lets} Ok(string_from_i64(v{}))", count - 1))
     };
-    semaprax::check(&chain(20), "chain.spx").unwrap();
-    assert!(semaprax::check(&chain(200), "chain.spx").is_err());
+    assert!(refusals(&chain(30)).is_empty());
+    assert_eq!(refusals(&chain(200)), ["SPX-H006"]);
 }
 
 #[test]

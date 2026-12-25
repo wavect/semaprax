@@ -28,6 +28,16 @@ python3 -I -B certificate.py --module web/app.wasm \
   --receipt web/app.wasm.receipt.json --lean "$LEAN" --scratch "$SCRATCH"
 ```
 
+The toolchain also accepts an explicit Python executable. Give absolute
+paths for Python, Lean and the scratch directory. `explain` reads the claim
+without executing any checker.
+
+```sh
+semaprax certificate explain web/app.wasm
+semaprax certificate verify web/app.wasm --python "$PYTHON" \
+  --checker certificate.py --lean "$LEAN" --scratch "$SCRATCH" --source difference.spx
+```
+
 `--certify` writes `app.wasm.receipt.json` beside the module. The receipt has the
 digest of the module, the canonical source, its graph and one row for each
 export. It is a claim: the build runs no proof.
@@ -103,7 +113,8 @@ model has that form only, so the receipt and the checks below need `--certify`.
 Such a module is slower. The [corpus replay](../README.md#inline-arithmetic)
 proves plain modules against the same source.
 
-`SPX`, `LEAN` and `SCRATCH` select the tools of the regression:
+Set `SPX`, `LEAN` and `SCRATCH` to absolute paths. Set `LEANCHECKER` to the
+executable beside Lean 4.34.0 to include independent replay in the regression.
 
 ```sh
 SPX="$SPX" LEAN="$LEAN" SCRATCH="$SCRATCH" python3 -I -B test_certificate.py -v

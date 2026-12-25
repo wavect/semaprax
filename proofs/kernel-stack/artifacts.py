@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 RUNTIME = Path(__file__).resolve().parents[2] / "src/wasm/browser_runtime.js"
-RUNTIME_SHA256 = "8848623123831eac35a3a638f22a4ccee1d407d979ff836b03c1bc7ef268b6a8"
+RUNTIME_SHA256 = "fc75a6371de7e7ce53635d99da244daf40545c42acf3ce367f01a676a2dbb739"
 I64, BOOL = 0x7E, 0x7F
 NAMES = {I64: "i64", BOOL: "bool"}
 BINARY = (bytes([I64, I64]), I64)

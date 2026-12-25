@@ -32,8 +32,10 @@ CLAIM = dict(
     scope="the entry, which takes no arguments, at every incoming call depth (automatic)",
     ends="the run ends, with a value or with a failure code (automatic)",
     failures=[
-        "arithmetic: overflow, division by zero, remainder by zero",
-        "contract: requires, ensures",
+        "semaprax.arithmetic.v1 codes 1–3 for addition, subtraction and multiplication "
+        "overflow, 4–5 for division by zero and overflow, 6–7 for remainder by zero "
+        "and overflow, 8 for negation overflow",
+        "semaprax.contract.v1 code 1 for requires and 2 for ensures",
     ],
     assumes=[
         "the host functions for arithmetic and contracts do what the Lean model says",
@@ -67,6 +69,10 @@ STATEMENTS_CLAIM = dict(
     "the source run ends, and nothing is said about the others (exported). With `depth_limit: "
     "can be reached` it can also end with the failure for a call more than 256 deep. If a "
     "word for a bool is neither 0 nor 1 it ends with a trap",
+    failures=CLAIM["failures"] + [
+        "semaprax.runtime.v1 code 1 for call depth when the export reports "
+        "`depth_limit: can be reached`"
+    ],
     output="the bytes written to each stream are those of the source run (exported)",
     assumes=ENTRIES_CLAIM["assumes"] + statements.ASSUMED,
 )
@@ -114,24 +120,46 @@ def receipt(wire, raw):
         type(data) is dict
         and data.keys() == {"schema", "module", "source", "graph", "exports"}
         and data["schema"] == SCHEMA
-        and type(data["source"]) is str,
+        and type(data["source"]) is str
+        and type(data["graph"]) is dict
+        and type(data["exports"]) is list
+        and data["exports"]
+        and type(data["module"]) is dict
+        and type(data["module"].get("bytes")) is int,
         "receipt fields",
     )
     need(
         data["module"] == {"sha256": r.sha(raw), "bytes": len(raw)},
         "the receipt belongs to another module",
     )
-    names = []
+    # Both proof plans index functions by identity. A duplicate must never
+    # redirect a call or change a later function's index in the partial plan.
+    nodes = data["graph"].get("nodes")
+    need(type(nodes) is list, "receipt graph nodes")
+    identities = set()
+    for node in nodes:
+        need(
+            type(node) is dict
+            and type(node.get("id")) is str
+            and node["id"]
+            and node["id"] not in identities,
+            "receipt graph identity",
+        )
+        identities.add(node["id"])
+    names, seen = [], set()
     for item in data["exports"]:
         need(
             type(item) is dict
             and item.keys() in ({"name", "status"}, {"name", "status", "reason"})
             and (item["status"] == "uncertified") == ("reason" in item)
             and item["status"] in ("claimed", "uncertified")
-            and item["name"] not in names,
+            and type(item["name"]) is str
+            and item["name"] not in seen
+            and ("reason" not in item or type(item["reason"]) is str and item["reason"]),
             "receipt export",
         )
         names.append(item["name"])
+        seen.add(item["name"])
     need(
         names == [name for name, _ in exports(raw)],
         "the receipt lists other exports than the module has",

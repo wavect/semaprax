@@ -114,6 +114,53 @@ class Certificate(Case):
         self.rewrite(module=dict(sha256=c.r.sha(changed), bytes=len(changed)))
         self.refused(b"lean failed")
 
+    def test_the_toolchain_explains_and_runs_the_exported_checker(self):
+        self.build(SOURCE)
+        tools = self.work / "checker with spaces"
+        cli = [os.environ["SPX"], "certificate"]
+        explained = subprocess.run(
+            [*cli, "explain", self.module], capture_output=True, check=True
+        )
+        self.assertIn(b'export "semaprax_main": claimed', explained.stdout)
+        self.assertIn(b"No proof ran", explained.stdout)
+        subprocess.run([*cli, "export-checker", tools], capture_output=True, check=True)
+        args = [
+            *cli, "verify", self.module, "--python", sys.executable,
+            "--checker", tools / "kernel-stack/codec/certificate.py",
+            "--lean", os.environ["LEAN"], "--scratch", self.work,
+            "--source", self.work / "case.spx",
+        ]
+        # Only the named interpreter can launch the checker.
+        env = os.environ | {"PATH": ""}
+        result = subprocess.run(args, env=env, capture_output=True, timeout=2400)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertEqual(report["exports"][0]["status"], "certified")
+        self.module.write_bytes(self.module.read_bytes() + b"\0")
+        result = subprocess.run(args, env=env, capture_output=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(b"another module", result.stderr)
+
+    def test_the_receipt_cannot_supply_a_verdict_or_remove_the_exports(self):
+        self.build(SOURCE)
+        data = json.loads(self.receipt.read_text())
+        name = data["exports"][0]["name"]
+        for patch in (
+            dict(exports=[]),
+            dict(exports={}),
+            dict(exports=[dict(name=name, status="certified")]),
+            dict(exports=[dict(name=name, status="uncertified", reason=42)]),
+            dict(exports=data["exports"] * 2),
+            dict(graph=None),
+            dict(module=data["module"] | {"bytes": float(data["module"]["bytes"])}),
+        ):
+            with self.subTest(patch=patch):
+                self.receipt.write_text(json.dumps(data | patch))
+                self.refused(b"receipt")
+        self.receipt.write_text('{"schema":"forged",' + json.dumps(data)[1:])
+        self.refused(b"duplicate field")
+
     def test_source_that_is_not_the_program_is_refused(self):
         self.build(SOURCE)
         self.rewrite(source=SOURCE.replace("193", "192"))
@@ -151,6 +198,15 @@ class Certificate(Case):
 
         def function(graph):
             return next(n for n in graph["nodes"] if n["kind"] == "function")
+
+        # A quoted source line reaches the proof only as an array of bytes.
+        data = json.loads(kept)
+        data["source"] += hostile + "\naxiom injected : False\n"
+        proof, judge = c.claim(data, self.module.read_bytes())
+        for chunk in (proof, judge):
+            self.assertNotIn(hostile, chunk)
+            self.assertNotIn("axiom injected", chunk)
+            self.assertIn(c.r.array(data["source"].encode()), chunk)
 
         for change in (
             lambda graph: graph.update(module=hostile),
@@ -245,6 +301,8 @@ class Entries(Case):
     def test_two_of_three_exports_are_certified(self):
         report = self.certified()
         self.assertEqual(report["claim"], c.ENTRIES_CLAIM)
+        self.assertIn("no start function", " ".join(report["claim"]["rest"]))
+        self.assertIn("other functions", " ".join(report["claim"]["assumes"]))
         distance, mean, near = report["exports"]
         self.assertEqual(distance["function"], "app.distance")
         self.assertEqual(near["calls"], ["app.distance"])
@@ -269,6 +327,13 @@ class Entries(Case):
         near = self.raw.index(b"\x42\xc1\x01\x53")
         self.replace(self.raw[: near + 1] + b"\xc0" + self.raw[near + 2 :])
         self.refused(b"lean failed")
+
+    def test_duplicated_graph_id_cannot_redirect_an_export(self):
+        graph = json.loads(self.receipt.read_text())["graph"]
+        functions = [node for node in graph["nodes"] if node["kind"] == "function"]
+        functions[1]["id"] = functions[0]["id"]
+        self.rewrite(graph=graph)
+        self.refused(b"receipt graph identity")
 
     def test_a_wrong_function_index(self):
         # `larger` and `sum` have the signature of `distance`.
@@ -478,6 +543,20 @@ class Statements(Case):
 
 
 class Shipped(unittest.TestCase):
+    def test_an_empty_module_cannot_succeed_without_a_proof(self):
+        raw = b"\0asm\1\0\0\0"
+        data = dict(
+            schema=c.SCHEMA, module=dict(bytes=len(raw), sha256=c.r.sha(raw)),
+            exports=[], source="module empty;\n", graph=dict(nodes=[]),
+        )
+        with self.assertRaisesRegex(ValueError, "receipt fields"):
+            c.receipt(json.dumps(data), raw)
+
+    def test_an_extra_axiom_stops_the_report(self):
+        line = b"'StackCase0.printed' depends on axioms: [propext, sorryAx]\n"
+        with self.assertRaisesRegex(ValueError, "unapproved axiom"):
+            c.codec.declarations(line)
+
     def test_the_compiler_has_the_files_of_this_checker(self):
         """`semaprax certificate export-checker` writes all that a check loads."""
         proofs = HERE.parents[1]

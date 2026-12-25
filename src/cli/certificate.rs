@@ -15,11 +15,21 @@ mod checker;
 
 pub(crate) enum CertificateCommand {
     Explain(PathBuf),
-    Verify(Vec<String>),
+    Verify {
+        executable: PathBuf,
+        args: Vec<String>,
+    },
     ExportChecker(PathBuf),
 }
 
-const OPTIONS: [&str; 5] = ["--checker", "--lean", "--scratch", "--replay", "--source"];
+const OPTIONS: [&str; 6] = [
+    "--python",
+    "--checker",
+    "--lean",
+    "--scratch",
+    "--replay",
+    "--source",
+];
 
 /// `Verify` holds the arguments of Python.
 pub(crate) fn parse(args: &[String]) -> Result<CertificateCommand, u8> {
@@ -55,19 +65,28 @@ pub(crate) fn parse(args: &[String]) -> Result<CertificateCommand, u8> {
             return usage(&format!("option `{name}` may not be repeated"));
         }
     }
-    let [Some(checker), Some(_), Some(_), ..] = values else {
+    let [interpreter, Some(checker), Some(_), Some(_), ..] = values else {
         return usage("verify requires --checker, --lean and --scratch");
     };
-    let mut python: Vec<String> = ["-I", "-B"].map(String::from).to_vec();
+    let executable = match interpreter {
+        Some(path) if Path::new(path).is_absolute() => PathBuf::from(path),
+        Some(_) => return usage("--python requires an absolute path"),
+        None => PathBuf::from("python3"),
+    };
+    // A checker path starting with a dash is still a path to a script.
+    let mut python: Vec<String> = ["-I", "-B", "--"].map(String::from).to_vec();
     python.push(checker.clone());
     python.extend(["--module".into(), module.clone(), "--receipt".into()]);
     python.push(receipt_path(Path::new(module)).display().to_string());
-    for (name, value) in OPTIONS.iter().zip(values).skip(1) {
+    for (name, value) in OPTIONS.iter().zip(values).skip(2) {
         if let Some(value) = value {
             python.extend([(*name).to_owned(), value.clone()]);
         }
     }
-    Ok(CertificateCommand::Verify(python))
+    Ok(CertificateCommand::Verify {
+        executable,
+        args: python,
+    })
 }
 
 pub(crate) fn run(command: CertificateCommand) -> Result<(), u8> {
@@ -93,14 +112,16 @@ pub(crate) fn run(command: CertificateCommand) -> Result<(), u8> {
             Err(error) => refused(&format!("cannot write {}: {error}", target.display())),
         },
         // The exit codes of the checker are 0, 3 for an uncertified export, and 1.
-        CertificateCommand::Verify(python) => match Command::new("python3").args(python).status() {
-            Ok(status) if status.success() => Ok(()),
-            Ok(status) => Err(status
-                .code()
-                .and_then(|code| u8::try_from(code).ok())
-                .unwrap_or(1)),
-            Err(error) => refused(&format!("cannot start python3: {error}")),
-        },
+        CertificateCommand::Verify { executable, args } => {
+            match Command::new(&executable).args(args).status() {
+                Ok(status) if status.success() => Ok(()),
+                Ok(status) => Err(status
+                    .code()
+                    .and_then(|code| u8::try_from(code).ok())
+                    .unwrap_or(1)),
+                Err(error) => refused(&format!("cannot start {}: {error}", executable.display())),
+            }
+        }
     }
 }
 
@@ -131,9 +152,16 @@ fn explain(raw: &[u8], receipt: &[u8]) -> Result<String, String> {
         let (Some(name), Some(status)) = (row["name"].as_str(), row["status"].as_str()) else {
             return Err("the receipt is malformed".into());
         };
+        // A receipt can claim a proof candidate. Only the checker can certify
+        // it. In particular never print a receipt-supplied status verbatim.
+        let reason = match (status, row.get("reason")) {
+            ("claimed", None) => None,
+            ("uncertified", Some(Value::String(reason))) if !reason.is_empty() => Some(reason),
+            _ => return Err("the receipt has an invalid export claim".into()),
+        };
         let name = stable_id(name).unwrap_or_else(|| name.to_owned());
         text.push_str(&format!("export {name:?}: {status}"));
-        if let Some(reason) = row["reason"].as_str() {
+        if let Some(reason) = reason {
             text.push_str(&format!(", {reason:?}"));
         }
         text.push('\n');
@@ -175,7 +203,10 @@ mod tests {
 
     #[test]
     fn grammar_is_closed() {
-        let CertificateCommand::Verify(python) = parse(&strings(&[
+        let CertificateCommand::Verify {
+            executable,
+            args: python,
+        } = parse(&strings(&[
             "verify",
             "web/app.wasm",
             "--lean",
@@ -185,15 +216,18 @@ mod tests {
             "--scratch",
             "tmp",
         ]))
-        .unwrap() else {
+        .unwrap()
+        else {
             panic!("verify")
         };
+        assert_eq!(executable, Path::new("python3"));
         let receipt = Path::new("web").join(FILE_NAME).display().to_string();
         assert_eq!(
             python,
             strings(&[
                 "-I",
                 "-B",
+                "--",
                 "c.py",
                 "--module",
                 "web/app.wasm",
@@ -205,6 +239,26 @@ mod tests {
                 "tmp",
             ])
         );
+        let mut selected = strings(&[
+            "verify",
+            "web/app.wasm",
+            "--checker",
+            "c.py",
+            "--lean",
+            "lean",
+            "--scratch",
+            "tmp",
+            "--python",
+            "relative/python",
+        ]);
+        assert_eq!(parse(&selected).err(), Some(2));
+        let path = std::env::current_exe().unwrap();
+        *selected.last_mut().unwrap() = path.display().to_string();
+        let CertificateCommand::Verify { executable, args } = parse(&selected).unwrap() else {
+            panic!("verify")
+        };
+        assert_eq!(executable, path);
+        assert_eq!(args, python);
         for malformed in [
             &[][..],
             &["explain"][..],
@@ -244,6 +298,10 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("No proof ran."), "{text}");
+        for invalid in ["certified", "claimed\\nforged", "uncertified"] {
+            let forged = receipt.replace("\"claimed\"", &format!("\"{invalid}\""));
+            assert!(explain(raw, forged.as_bytes()).is_err(), "{forged}");
+        }
         assert_eq!(
             explain(b"modulf", receipt.as_bytes()).unwrap_err(),
             "the receipt is of another module"

@@ -38,7 +38,8 @@ file, with the same step budget and limits
   is unknown without its `use`.
 - **Types.** A module imports each type that an imported signature shows, and
   the parent of an imported class. The help gives the missing line.
-- **Authority.** A function uses only what its own module permits. The `permit`
+- **Authority.** A function uses only what its own module permits. The two output
+  effects need no `permit` in a module ([println](PRINTLN-V1.md)). The `permit`
   of the entry module names the authority of the whole program: a module that
   the entry reaches may not permit more. `fs.write` and
   `process.environment.read` still need `--allow-write` and `--allow-env`.

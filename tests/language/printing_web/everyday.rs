@@ -575,6 +575,7 @@ fn collections_begin_as_other_languages_write_them() {
 #[test]
 fn an_outcome_is_tested_where_it_stands() {
     let source = main_with(
+        "process.stdout.write",
         "@id(\"p.find\")\nfn find(v: borrow Vec<i64>, k: i64) -> Option<usize>\n{\n    \
          for (i, x) in v.iter().enumerate() { if x == k { return Some(i); } }\n    None\n}\n\
          @id(\"p.word\")\nfn word(n: i64) -> Result<string, string>\n{\n    \

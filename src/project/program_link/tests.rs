@@ -231,16 +231,17 @@ fn a_vector_wrapper_is_the_operation_that_it_wraps() {
     assert_eq!(value(&linked), "42");
 }
 
+/// The two output effects are implied (`parser::implied_output`); no other is.
 #[test]
 fn a_function_uses_only_what_its_own_module_permits() {
-    let loud = "module shop.core;\n\n@id(\"core.say\")\nfn say() -> i64\n    uses { process.stdout.write }\n{\n    0\n}\n";
-    let app = "module shop.app;\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n";
+    let loud = "module shop.core;\n\n@id(\"core.say\")\nfn say() -> i64\n    uses { process.args.read }\n{\n    0\n}\n";
+    let app = "module shop.app;\npermit { process.args.read }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n";
     let errors = linked(app, loud, &[]).err().unwrap();
     assert_eq!(errors.len(), 1);
     assert!(
         errors[0]
             .message
-            .contains("function `say` uses `process.stdout.write`"),
+            .contains("function `say` uses `process.args.read`"),
         "{errors:?}"
     );
     assert_eq!(errors[0].path.as_deref(), Some("src/core.spx"));

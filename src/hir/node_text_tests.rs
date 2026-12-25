@@ -56,8 +56,8 @@ fn kept(text: string) -> Names {
 fn made(text: string, view: borrow str) -> Names {
     Names::Name { text: string_from_str(view), next: Names::End, count: 1 }
 }
-@id("shared")
-fn shared(names: Names) -> Names {
+@id("held")
+fn held(names: Names) -> Names {
     match names {
         Names::End => Names::End,
         Names::Name { text, next, count } => Names::Name { text: text, next: next, count: count },
@@ -199,7 +199,7 @@ fn a_view_is_a_field_of_a_node_only() {
 fn an_arm_only_borrows_a_text() {
     for ownership in [OwnershipMode::Own, OwnershipMode::Value] {
         refused(|program| {
-            let ResolvedExprKind::Match { arms, .. } = &mut body(program, "shared").kind else {
+            let ResolvedExprKind::Match { arms, .. } = &mut body(program, "held").kind else {
                 panic!("a match");
             };
             let ResolvedMatchPattern::Variant { fields, .. } = &mut arms[1].pattern else {

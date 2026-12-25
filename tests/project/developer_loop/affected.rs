@@ -388,9 +388,21 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     assert_eq!(lines, format!("PASS aff.add.commutes\n{failure}"));
     let one: Value =
         serde_json::from_str(&run(&["--case", "aff.add.commutes", "--json"], 0).0).unwrap();
+    let outcome = &one["cases"][0]["outcome"];
+    assert_eq!(outcome["kind"], "law_held");
+    assert_eq!(outcome["held"], 64);
+    // The guard names 0 and 9, and values beside them meet it.
+    assert!(outcome["held_at_constants"].as_u64() >= Some(4), "{outcome}");
+    // The selected law has the decision that the whole suite prints (#3072).
+    let whole = run(&[], 1).0;
+    let proved = whole.contains("law aff.add.commutes proved (");
+    assert!(
+        proved || whole.contains("law aff.add.commutes held on"),
+        "{whole}"
+    );
     assert_eq!(
-        one["cases"][0]["outcome"],
-        serde_json::json!({"kind":"law_held","held":64})
+        outcome["decision"],
+        if proved { "proved" } else { "undecided" }
     );
     assert_eq!(one["passed"], true);
     let brief: Value =

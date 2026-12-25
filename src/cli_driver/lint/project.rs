@@ -110,42 +110,60 @@ pub(in super::super) fn proved_clauses(
     Ok(decided_clauses(checked.modules(), chosen))
 }
 
-/// Record on each sampled law the proof that the bodies give (#3072): its
-/// proposition holds on every path through the law and the functions that it
-/// calls. Nothing is refuted here: only an input that the interpreter
-/// evaluated refutes a law, and the samples hold those.
-pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [LawSample]) {
-    if laws.is_empty() {
-        return;
-    }
-    let mut places = std::collections::BTreeMap::new();
+/// The proofs that the bodies give (#3072), by the stable identity of a
+/// function with one `ensures` clause, as a law is: the clause holds on every
+/// path through the function and those that it calls. Nothing is refuted
+/// here: only an input that the interpreter evaluated refutes a law.
+pub(in super::super) fn law_proofs(
+    modules: Vec<CheckedModule<'_>>,
+) -> std::collections::BTreeMap<String, &'static str> {
+    let mut places = Vec::new();
     for module in &modules {
         for function in &module.functions {
-            // A law has one clause, its proposition.
             if let [clause] = function.ensures.as_slice() {
                 let place = (module.path.to_owned(), clause.span.start, clause.span.end);
-                places.insert(function.id.as_str().to_owned(), place);
+                places.push((function.id.as_str().to_owned(), place));
             }
         }
     }
     let decided = decided_clauses(modules, |_| true);
-    for law in laws {
-        let decision = places
-            .get(law.stable_id())
-            .and_then(|place| decided.get(place));
-        let proof = decision.filter(|decision| {
+    let proved = places.into_iter().filter_map(|(id, place)| {
+        let proof = decided.get(&place).filter(|decision| {
             decision.witness.is_none()
                 && decision.rests_on.is_empty()
                 && decision.reasoning.starts_with("body_")
-        });
-        if let Some(proof) = proof {
-            law.prove(proof.reasoning);
+        })?;
+        Some((id, proof.reasoning))
+    });
+    proved.collect()
+}
+
+/// Record on each sampled law the proof that [`law_proofs`] has for it.
+pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [LawSample]) {
+    if laws.is_empty() {
+        return;
+    }
+    let proofs = law_proofs(modules);
+    for law in laws {
+        if let Some(reasoning) = proofs.get(law.stable_id()) {
+            law.prove(*reasoning);
         }
     }
 }
 
-/// [`prove_laws`] for the laws of a Project. Where its modules cannot be
-/// read again, every law stays undecided.
+/// [`law_proofs`] for a Project. Where its modules cannot be read again,
+/// every law stays undecided.
+pub(in super::super) fn project_law_proofs(
+    revision: &ProjectRevision,
+) -> std::collections::BTreeMap<String, &'static str> {
+    let checked = revision.checked_modules();
+    checked.map_or_else(
+        |_| Default::default(),
+        |checked| law_proofs(checked.modules()),
+    )
+}
+
+/// [`prove_laws`] for the laws of a Project.
 pub(in super::super) fn prove_project_laws(revision: &ProjectRevision, laws: &mut [LawSample]) {
     if laws.is_empty() {
         return;

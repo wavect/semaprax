@@ -37,8 +37,8 @@ A class rename changes its name in the head of each direct subclass, in the type
 of its methods, and at its constructions and annotations. The collector joins
 method and `super` calls and the implicit conversion to an ancestor.
 
-The collector operates over the complete source set. Unsupported `for own`,
-native-import or function-value joins can therefore reject a rename
+The collector operates over the complete source set. Unsupported
+native-import joins can therefore reject a rename
 even when they occur outside its selected declaration. No omitted-reference
 fallback is used to make those projects appear supported.
 

@@ -82,6 +82,19 @@ pub(super) fn collect(
     ) {
         return result;
     }
+    if let Some(result) = functions::collect(
+        program,
+        source,
+        resolved,
+        tokens,
+        owner,
+        declaration_index,
+        import_index,
+        declarations,
+        imports,
+    ) {
+        return result;
+    }
     if let Some(value) = invariants::authored_value(source, resolved) {
         return collect_operation_expr_occurrences(
             program,

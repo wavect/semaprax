@@ -1,3 +1,9 @@
+## Consuming loops and function values in type renames (#3034, 2026-12-25)
+
+- A `for own` loop, a closure, a function named as a value or a call of a
+  function value no longer makes a Project refuse the references and the renames
+  of its types and members.
+
 ## Rename the fields and methods of classes (#3034, 2026-12-25)
 
 - `rename_declaration` now selects a field or a method of a class and updates

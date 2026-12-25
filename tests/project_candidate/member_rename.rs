@@ -204,6 +204,31 @@ fn record_field_rename_migrates_literal_keys_and_row_reads() {
     preserved(&base, &candidate);
 }
 
+/// A loop that consumes an iterator, a closure, a function named as a value
+/// and a call through a parameter hold uses of the field.
+#[test]
+fn record_field_rename_migrates_consuming_loops_and_function_values() {
+    let values = r#"
+@id("members.step") fn step(value:i64)->i64 {value + 1}
+@id("members.fold") fn fold(values:own Iter<i64>, scale:Pair, change:fn(i64)->i64)->i64 {let mut sum = 0; for own item in values {sum = sum + change(item + scale.value); 0} sum}
+@id("members.fold-use") fn fold_use(pair:Pair)->i64 {let mut values = vec_with_capacity<i64>(2usize); values = vec_push<i64>(values, pair.value); let offset = pair.value; let named = fold(vec_into_iter<i64>(values), pair, step); named + fold(vec_into_iter<i64>(vec_with_capacity<i64>(0usize)), Pair {value:1, count:2}, fn(value:i64)->i64 {value + offset})}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{values}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.pair.value", "amount")).unwrap();
+    let expected = values
+        .replace("scale.value", "scale.amount")
+        .replace("pair.value", "pair.amount")
+        .replace("Pair {value:", "Pair {amount:");
+    let text = source(&candidate, "core");
+    let expected = canonical(&format!("module members.core;\n{expected}"), "core");
+    let (_, expected) = expected.split_once("@id").unwrap();
+    assert!(text.ends_with(expected), "{text}");
+    preserved(&base, &candidate);
+}
+
 /// The clauses of an invariant and the checks around it follow the field.
 #[test]
 fn record_field_rename_migrates_invariant_clauses() {

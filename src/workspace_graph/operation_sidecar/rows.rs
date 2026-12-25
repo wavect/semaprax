@@ -252,6 +252,52 @@ pub(super) fn is_row_name(source: &Expr, resolved: &hir::ResolvedExpr) -> bool {
         }
 }
 
+/// The source and the body of a loop that consumes an iterator. The rest of
+/// the checked loop, which steps the iterator, has no text of its own.
+fn consuming_loop(resolved: &ResolvedStatement) -> Option<[&hir::ResolvedExpr; 2]> {
+    let block = |expression: &'_ hir::ResolvedExpr| matches!(expression.kind, R::Block { .. });
+    let named = |statement: &'_ ResolvedStatement, name: &str| matches!(statement, ResolvedStatement::Let { binding, .. } if binding.name == name);
+    if !named(resolved, "#for-own") || !block(resolved.value()) {
+        return None;
+    }
+    let R::Block { statements, .. } = &resolved.value().kind else {
+        return None;
+    };
+    let [first, ResolvedStatement::While { body, .. } | ResolvedStatement::LexicalWhile { body, .. }] =
+        statements.as_slice()
+    else {
+        return None;
+    };
+    let R::Call { callee, args, .. } = &first.value().kind else {
+        return None;
+    };
+    let [source] = args.as_slice() else {
+        return None;
+    };
+    if !named(first, "#for-own-step") || callee.as_str() != crate::iterator_ops::NEXT_ID {
+        return None;
+    }
+    let R::Block { statements, .. } = &body.kind else {
+        return None;
+    };
+    let [ResolvedStatement::Assign { value, .. }] = statements.as_slice() else {
+        return None;
+    };
+    let R::Match { arms, .. } = &value.kind else {
+        return None;
+    };
+    let [_, step] = arms.as_slice() else {
+        return None;
+    };
+    let R::Block { statements, .. } = &step.value.kind else {
+        return None;
+    };
+    let [authored] = statements.as_slice() else {
+        return None;
+    };
+    named(authored, "#for-own-body").then(|| [source, authored.value()])
+}
+
 /// The authored children of a statement with their checked expressions. The
 /// loops over a vector or a byte view are checked as a counted `while`, whose
 /// other parts have no text of their own.
@@ -265,6 +311,11 @@ pub(super) fn statement_children<'a>(
         return loop_body(resolved)
             .filter(|_| matches!(values.kind, ExprKind::Var(_)))
             .map(|checked| vec![(body.as_ref(), checked)])
+            .ok_or_else(operation_sidecar_disagreement);
+    }
+    if let Statement::ForOwn { values, body, .. } = statement {
+        return consuming_loop(resolved)
+            .map(|[source, checked]| vec![(values.as_ref(), source), (body.as_ref(), checked)])
             .ok_or_else(operation_sidecar_disagreement);
     }
     let same_kind = matches!(

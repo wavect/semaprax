@@ -24,6 +24,7 @@ use super::{
 
 #[path = "operation_sidecar/fingerprint.rs"]
 mod fingerprint;
+mod functions;
 
 pub(super) fn build_operation_sidecar(
     programs: &[Program],
@@ -759,27 +760,19 @@ fn collect_operation_type_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     let Type::Named { name, arguments } = source else {
-        use hir::ResolvedType as R;
-        return if matches!(
-            (source, resolved),
-            (Type::I64, R::I64)
-                | (Type::I32, R::I32)
-                | (Type::Char, R::Char)
-                | (Type::U8, R::U8)
-                | (Type::Usize, R::Usize)
-                | (Type::F32, R::F32)
-                | (Type::F64, R::F64)
-                | (Type::Bool, R::Bool)
-                | (Type::String, R::String)
-                | (Type::Bytes, R::Bytes)
-                | (Type::Str, R::Str)
-                | (Type::SliceU8, R::SliceU8)
-        ) || matches!((source,resolved),(Type::ArrayU8(a),R::ArrayU8(b)) if a==b)
-        {
-            Ok(())
-        } else {
-            Err(operation_sidecar_disagreement())
-        };
+        return functions::collect_type(
+            program,
+            source,
+            resolved,
+            tokens,
+            cursor,
+            end,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
     };
     if matches!(resolved, hir::ResolvedType::TypeParameter { .. }) {
         if !arguments.is_empty() {

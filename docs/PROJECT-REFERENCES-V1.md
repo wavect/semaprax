@@ -93,7 +93,7 @@ is not a site either; calls in its arguments are. An invariant clause that binds
 calls a field, and unresolved token joins refuse the inventory. The editor
 report keeps to calls between free functions: a Project with methods,
 invariants or law sources has none. The language server shows them. A type or member uses the occurrence proof of
-[its rename](PROJECT-NOMINAL-RENAME-V1.md), so a `for own` loop, a function value and the other forms outside that proof refuse the
+[its rename](PROJECT-NOMINAL-RENAME-V1.md), so a native import and the other forms outside that proof refuse the
 query instead of leaving a site out. A field name inside a literal key, as in
 `"name:asc,count:desc"`, is a `use` of the field: its span covers the name only. The limits are 4096 functions, 65536 indexed sites, 256 bytes per
 identity, 128 bytes per declared name and 1024 bytes per source token.

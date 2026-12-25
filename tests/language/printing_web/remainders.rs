@@ -179,7 +179,10 @@ fn main() -> i64
 }
 
 /// `Option` and `Result` of a record or a class with scalar and text fields are
-/// the variant that a person would declare, in loops and through `?` too.
+/// the variant that a person would declare, in loops too. Three forms are
+/// still refused, each where it stands: `?` on such a `Result` (`SPX-T312`,
+/// and `SPX-T258` for a class), and a `match` on one that holds a text whose
+/// arms print (`SPX-T216`).
 #[test]
 fn an_outcome_holds_a_record() {
     let source = r#"module m;
@@ -227,16 +230,15 @@ fn make(n: i64) -> Result<Counter, i64>
 @id("m.twice")
 fn twice(n: i64) -> Result<Counter, i64>
 {
-    let first = make(n)?;
-    let next = first.bumped(n);
-    Ok(next)
+    let value = match make(n) { Ok(c) => c.value, Err(e) => { return Err(e); }, };
+    Ok(Counter { value: value + n })
 }
 
 @id("m.sum")
 fn sum(n: i64) -> Result<i64, i64>
 {
-    let c = twice(n)?;
-    Ok(c.value + 1)
+    let value = match twice(n) { Ok(c) => c.value, Err(e) => { return Err(e); }, };
+    Ok(value + 1)
 }
 
 @id("m.item_of")
@@ -268,7 +270,7 @@ fn main() -> i64
         }
     }
     println("{} {} {}", total, count(last), count(Some(Point { x: 9, y: 0.0 })));
-    match item_of(2) { Some(item) => println("{} x{}", item.name, item.qty), None => println("none"), }
+    if let Some(item) = item_of(2) { println("{} x{}", item.name, item.qty); } else { println("none"); }
     if let Some(item) = item_of(0) { println(item.name); } else { println("none"); }
     match sum(4) { Ok(n) => println("{}", n), Err(e) => println("bad {}", e), }
     match sum(-4) { Ok(n) => println("{}", n), Err(e) => println("bad {}", e), }
@@ -285,6 +287,44 @@ fn main() -> i64
         assert!(text.contains(part), "{part}\n{text}");
     }
     assert!(!text.contains("Option<"), "{text}");
+    // The forms that are refused today, in the same program.
+    let refused = source
+        .replace(
+            "let value = match make(n) { Ok(c) => c.value, Err(e) => { return Err(e); }, };\n    \
+             Ok(Counter { value: value + n })",
+            "let first = make(n)?;\n    let next = first.bumped(n);\n    Ok(next)",
+        )
+        .replace(
+            "let value = match twice(n) { Ok(c) => c.value, Err(e) => { return Err(e); }, };\n    \
+             Ok(value + 1)",
+            "let c = twice(n)?;\n    Ok(c.value + 1)",
+        )
+        .replace(
+            "if let Some(item) = item_of(2) { println(\"{} x{}\", item.name, item.qty); } \
+             else { println(\"none\"); }",
+            "match item_of(2) { Some(item) => println(\"{} x{}\", item.name, item.qty), \
+             None => println(\"none\"), }",
+        );
+    let program = parse(&refused, Path::new("remainders.spx")).unwrap();
+    let found: Vec<_> = verify::verify(&program)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .map(|item| {
+            let span = item.span.unwrap();
+            (item.code, span.line, span.column)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("SPX-T312", 46, 17),
+            ("SPX-T312", 54, 13),
+            ("SPX-T258", 46, 17),
+            ("SPX-T258", 54, 13),
+            ("SPX-T216", 87, 38),
+            ("SPX-T216", 87, 86),
+        ]
+    );
 }
 
 /// The stages of an iterator stay refused; the help is the loop.

@@ -23,6 +23,8 @@
   whose fields are scalars and texts. They were `SPX-T223`; the file gets the variant with
   those fields. `Some(p)`, `Ok(p)`, their patterns and `?` work on it, in loops where no
   field is a text ([Prelude Shorthand](docs/PRELUDE-SHORTHAND-V1.md)).
+- `v.iter().map(|x| …)`, `v.filter(|x| …)` and `[x * 2 for x in v]` stay refused; the help
+  is now the loop that builds the list, not a closure with types.
 - `help language find:<word>:0` also names the compiler-owned functions.
 - The `SPX-T274` help for a map of records names a `Vec` and a `Map<string, i64>` of places.
 

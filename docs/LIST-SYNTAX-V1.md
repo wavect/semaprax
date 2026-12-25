@@ -232,6 +232,7 @@ results already did.
 | Written | Code | Write |
 | --- | --- | --- |
 | `[1.5, 2]`, `["a", 1]`, `[f(x)]` of an imported `f`, without a declared type | `SPX-T262` | `let v: Vec<T> = […];` or `vec_of<T>(…)` |
+| `v.iter().map(\|x\| x * 2).collect()`, `v.filter(\|x\| …)`, `[x * 2 for x in v]` | `SPX-P201`, `SPX-P106` | `let mut out: Vec<i64> = []; for x in v { out.push(x * 2); }` |
 | a list literal in a contract | `SPX-T262` | contracts do not allocate |
 | `n[i]` on any other name, `f(x)[i]` | `SPX-P106` | bind it: `let v: Vec<T> = …;` |
 | `s[1]`, `s[0..3]` on a text: a character in Python, a byte in Go | `SPX-P106` | `let chars = s.chars();` and `chars[1]`, `string_byte_at(s, 1)`, `string_slice(s, 0, 3)` |
@@ -241,5 +242,10 @@ results already did.
 | `r.items[i] = x` | `SPX-P106` | change the vector under its own name first |
 | `rows[i]` whole, or an unknown field of it, where the row owns a text or bytes | `SPX-T281` | `rows[i].field`, or `vec_clone_at<Sale>(rows, i)` |
 | `rows[i].name = x` for a `string` or `Bytes` field | `SPX-P106` | `rows = vec_replace<Sale>(rows, i, Sale { … });` |
+
+The stages of an iterator stay refused by decision. The loop is one line longer, names
+the element type that the closure would have to infer, and works in every place;
+the rewrite of a chain would need that type, a name for the source and a rule for
+`return` and `?` inside the closure.
 
 The owning gate is `language::list_syntax`.

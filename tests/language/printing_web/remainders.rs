@@ -287,6 +287,24 @@ fn main() -> i64
     assert!(!text.contains("Option<"), "{text}");
 }
 
+/// The stages of an iterator stay refused; the help is the loop.
+#[test]
+fn a_stage_of_an_iterator_names_the_loop() {
+    for value in [
+        "v.iter().map(|x| x * 2).collect()",
+        "v.filter(|x| x > 1)",
+        "[x * 2 for x in v]",
+    ] {
+        let source =
+            format!("fn main() {{\n    let v = [1, 2];\n    let w: Vec<i64> = {value};\n}}\n");
+        let error = parse(&source, Path::new("remainders.spx")).unwrap_err();
+        let help = error.help.unwrap_or_default();
+        assert!(help.contains("for x in v"), "{value}: {help}");
+    }
+    let source = "fn main()\n{\n    let v = [1, 2, 3];\n    let mut out: Vec<i64> = [];\n    for x in v { if x > 1 { out.push(x * 2); } }\n    println(\"{}\", out[0] + out[1]);\n}\n";
+    prints(source, "10\n");
+}
+
 /// A map holds scalars and texts; the help names the place of a record.
 #[test]
 fn a_map_of_records_names_the_list_beside_it() {

@@ -22,7 +22,7 @@ root fields are:
 | --- | --- |
 | `schema` | Fixed report schema |
 | `base_project_revision` | Original authenticated source revision |
-| `candidate_project_revision` | Independently replayed candidate source revision |
+| `candidate_project_revision` | Candidate source revision, whose sources the history gives again |
 | `candidate_revision` | Candidate digest, including its intention history |
 | `source_authority` | Always `false` |
 | `files` | Changed source pairs in canonical path order |
@@ -31,18 +31,23 @@ root fields are:
 Each file has exactly `path`, `base_source`, `candidate_source`, `base_digest`,
 `candidate_digest`, `source_diff` and `source_diff_digest`. There are at most
 sixteen rows. Unchanged files are omitted; an unchanged candidate has an empty
-array. Both texts come from the retained, independently replayed revisions.
+array. Both texts come from the retained revisions.
 The existing candidate diff renderer owns `source_diff`; the original candidate
 report and its identity bytes are unchanged.
 
 The implementation requires unchanged complete manifest/source inventories,
-checks path order and source digests, and reconstructs the complete candidate
-history through ordinary independent replay before deriving the review. It
-reads base text from retained data, never from the current disk path. Report
+checks path order and source digests, and derives the candidate's sources again
+from the base and the intention history before it derives the review. Those
+sources must equal the retained ones. Applying an intention already built its
+sources two times and compared the results, so the review does not build them
+again: for a candidate of one change it builds nothing, and for a longer history
+it applies every change but the last in full. `ProjectCandidate::replay` remains
+the check for candidate bytes that came from elsewhere. The review reads base
+text from retained data, never from the current disk path. Report
 paths identify retained source members; they are not filesystem capabilities.
 
 The lazy candidate-owned review cache contains only these derived bytes or a
-deterministic failure. Its first use performs replay; subsequent reads share
+deterministic failure. Its first use derives the sources; subsequent reads share
 the same immutable result. Every call still checks the expected candidate
 digest. New candidates start with an empty cache, and cache state never enters
 source, candidate identity, serialization or publication authority. Discarding
@@ -65,11 +70,12 @@ fails instead of dropping rows or truncating source. The cache may retain up to
 retained candidates can therefore add up to 256 MiB of source-review text. This
 is not a total process-heap, CPU or latency guarantee: drafts, attempts and
 embedding-host references may retain other candidates, and public string copies
-or replay work have separate transient costs.
+or derivation work have separate transient costs.
 
 Existing candidate diagnostics apply: `SPX-G222` for invalid report/selector
 shape, `SPX-G223` for capacity and `SPX-G224` for a stale candidate selector or
-failed exact replay. Ordinary compiler diagnostics from replay are preserved.
+sources that the history does not give. Ordinary compiler diagnostics from the
+derivation are preserved.
 
 ## Workspace transport
 

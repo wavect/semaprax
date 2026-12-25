@@ -1,3 +1,12 @@
+## A candidate's source review builds nothing for one change (#3034, 2026-12-25)
+
+- The source review replayed the whole candidate: two more Project builds and
+  the target facts of both sides, after the candidate had been built two times.
+  It now derives the sources again from the base and the history and requires
+  the retained ones; earlier changes of a longer history are still applied in
+  full. The report bytes do not change. See
+  [source review](docs/PROJECT-CANDIDATE-SOURCE-REVIEW-V1.md#bound-source-pairs).
+
 ## The C and Wasm facts of a candidate share one validation (#3034, 2026-12-25)
 
 - A Project candidate records the C11 and Wasm bytes of its entry and test

@@ -3793,8 +3793,9 @@ query releases no candidate, source or publication handle. V5 and detached
 reads share the projection, and the editor uses it for further hole selection
 after fills. See [Draft Expression Catalogue](PROJECT-DRAFT-EXPRESSION-CATALOG-V1.md).
 
-`project/candidate/source_review.rs` independently replays candidate history and
-derives a closed source-pair/diff report, lazily retained on that exact candidate.
+`project/candidate/source_review.rs` derives the sources again from the base and
+the candidate history (`derivation.rs`, without a build for the last change) and
+gives a closed source-pair/diff report, lazily retained on that exact candidate.
 The v5 `source_review.rs` adapter shares its immutable bytes across bounded
 chunks and detached reads; held-source authentication remains in the coordinator.
 `editors/vscode` supplies an optional explicit-start MCP client and read-only

@@ -113,8 +113,8 @@ pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> Str
 impl Windows {
     /// `types` are those of `spx_bytes_get` and `spx_bytes_as_slice` in a module
     /// with byte data. `memory_is_taken` holds for an output transcript, whose
-    /// host fixes the memory and has no windows, and for lists, which grow the
-    /// memory and build only without bytes.
+    /// host fixes the memory and has no windows, and for the heap of a module
+    /// with nothing beside its lists.
     pub(super) fn select(
         program: &ResolvedProgram,
         types: Option<[u32; 2]>,

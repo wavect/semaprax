@@ -2223,6 +2223,9 @@ fn emit_profile_with_scalar_exports(
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && !web_package {
+        list_ops::require_closed(program, false)?;
+    }
     target_gates::reject_unsupported_profiles(program)?;
     target_gates::reject_host_commands(program, web_input)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
@@ -2346,6 +2349,8 @@ fn emit_profile_with_scalar_exports(
         &mut types,
         &mut type_indexes,
     );
+    // Without that memory the lists have a heap of their own.
+    let uses_heap = uses_list && text_memory.is_none();
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2606,7 +2611,7 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        host_output || uses_list || !package_memory,
+        host_output || uses_heap || !package_memory,
     );
     let memory_types = windows
         .iter()
@@ -2717,7 +2722,7 @@ fn emit_profile_with_scalar_exports(
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
             .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
-            .and_then(|count| count.checked_add(u32::from(uses_list)))
+            .and_then(|count| count.checked_add(u32::from(uses_heap)))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
     globals.extend([I32, 0x01, 0x41]);
@@ -2741,7 +2746,7 @@ fn emit_profile_with_scalar_exports(
     let _call_admission = call_admission::activate(call_admission_base)?;
     let list_heap_global = list_ops::append_heap_global(
         &mut globals,
-        uses_list.then_some(list_ops::HEAP_START),
+        uses_heap.then_some(list_ops::HEAP_START),
         call_admission_base,
     );
     section(&mut module, 6, globals);
@@ -2922,6 +2927,9 @@ fn emit_profile_with_scalar_exports(
             .ok_or_else(|| error("aggregate main function is not indexed"))?,
         host_output,
         list_heap_global,
+        function_indexes
+            .get(&FunctionExecutionId::Monomorphic(list_ops::reset_id()))
+            .copied(),
     );
     write_u32(&mut code, wrapper.len() as u32);
     code.extend(wrapper);
@@ -2998,7 +3006,10 @@ fn emit_function_profile(
     byte_get_import: Option<u32>,
     command_limits: Option<&command_budget::Budget>,
 ) -> Result<Vec<u8>, Diagnostic> {
-    if crate::list_ops::resolved_program_uses_list(program) && list_heap_global.is_none() {
+    if crate::list_ops::resolved_program_uses_list(program)
+        && list_heap_global.is_none()
+        && !list_ops::has_cells(function_indexes)
+    {
         return Err(Diagnostic::io(
             "SPX-W130",
             "List carrier requires the closed Core Wasm profile",
@@ -8525,7 +8536,12 @@ fn emit_aggregate_status_traps(body: &mut Vec<u8>, status: u32) {
     body.push(0x0b);
 }
 
-fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32>) -> Vec<u8> {
+fn emit_wrapper(
+    main_index: u32,
+    host_output: bool,
+    list_heap_global: Option<u32>,
+    list_reset: Option<u32>,
+) -> Vec<u8> {
     let old_stack = 0_u32;
     let frame_base = 1_u32;
     let status = 2_u32;
@@ -8538,6 +8554,10 @@ fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32
     write_u32(&mut body, 1);
     body.push(I32);
     list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
+    if let Some(reset) = list_reset {
+        body.push(0x10);
+        write_u32(&mut body, reset);
+    }
     if host_output {
         super::host_output::emit_reset(&mut body, super::host_output::ROOT_GLOBALS);
     }

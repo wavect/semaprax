@@ -1175,7 +1175,9 @@ fn emit_for_runtime(
         };
     }
     aggregate::conversions::validate_public_profile(program, has_public_profile)?;
-    if crate::list_ops::resolved_program_uses_list(program) {
+    let uses_list = crate::list_ops::resolved_program_uses_list(program);
+    if uses_list && (!web_package || has_public_profile || aggregate::list_ops::is_closed(program))
+    {
         return aggregate::list_ops::emit_closed_list(program, has_public_profile);
     }
     if !scalar_exports.is_empty() && !text_exports.is_empty() {
@@ -1221,6 +1223,7 @@ fn emit_for_runtime(
         || has_authored_aggregate
         || !concrete_variants.is_empty()
         || uses_aggregate_operations(program)
+        || uses_list
     {
         if has_public_profile {
             if !scalar_exports.is_empty()

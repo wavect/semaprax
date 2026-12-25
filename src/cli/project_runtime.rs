@@ -71,6 +71,7 @@ pub(crate) fn execute_held(
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
+                    None,
                     tests,
                     options.max_steps,
                     None,

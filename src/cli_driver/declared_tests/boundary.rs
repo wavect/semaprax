@@ -57,7 +57,10 @@ fn source(path: &Path, options: &ExecutionOptions) -> Result<Vec<Located>, u8> {
     let refuse = |errors: Vec<Diagnostic>| report(&errors, options.json);
     let (program, text) = source_execution::checked_with_text(path, options.json)?;
     let tests = declared_inputs::tests(&program, false).map_err(refuse)?;
-    let resolved = hir::resolve(&program).map_err(refuse)?;
+    let resolved = match super::tested_part(&program, &tests) {
+        Some(part) => part,
+        None => hir::resolve(&program).map_err(refuse)?,
+    };
     located(&resolved, &tests, options, |detail| {
         contract_detail::single_file(path, &text, Some(detail))
     })

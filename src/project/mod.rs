@@ -87,7 +87,7 @@ mod project_lock;
 mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod program_link;
-pub use program_link::{without_unreached, ProjectProgram};
+pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
 mod public_utf8_api;
 #[cfg(test)]
 mod publication_tests;

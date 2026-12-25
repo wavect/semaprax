@@ -126,7 +126,12 @@ pub(in super::super) fn test_after_refusal(
     {
         return Err(refused(errors));
     }
-    let linked = ProjectProgram::after_refusal(manifest, errors).map_err(refused)?;
+    let linked = if ProjectProgram::may_follow(&errors) {
+        ProjectProgram::after_refusal(manifest, errors)
+    } else {
+        ProjectProgram::load(manifest).map_err(|_| errors)
+    }
+    .map_err(refused)?;
     if options.coverage {
         return Err(refused(vec![Diagnostic::io(
             "SPX-F118",
@@ -162,6 +167,7 @@ pub(in super::super) fn test_after_refusal(
     }
     let finished = declared_tests::run(
         linked.whole(),
+        Some(linked.joined()),
         tests,
         options.max_steps,
         options.native_test,

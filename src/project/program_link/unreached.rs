@@ -1,10 +1,10 @@
-//! A program without what no build lowers and nothing reaches: functions with
+//! A program without what no engine runs and nothing reaches: functions with
 //! `yields`, imports of Rust code and uses of a `StdinReader`.
 
 use std::collections::BTreeSet;
 
 use super::names;
-use crate::ast::Program;
+use crate::ast::{Expr, ExprKind, Function, Program};
 
 /// What a source spells to use a reader of standard input.
 const READER: [&str; 5] = [
@@ -19,9 +19,46 @@ const READER: [&str; 5] = [
 /// a `StdinReader` and what mentions one of these. Everything else stays.
 ///
 /// `None` where `main` or one of `exports` would go, where nothing goes, and
-/// where the rest is not a program by itself. A build that refused `program`
-/// then keeps its refusal. `program` is verified as a whole before this.
+/// where the rest is not a program by itself. A build or a run that refused
+/// `program` then keeps its refusal. `program` is verified as a whole before
+/// this.
 pub fn without_unreached(program: &Program, exports: &[String]) -> Option<Program> {
+    part(program, |function| {
+        function.name == "main" || exports.contains(&function.stable_id)
+    })
+}
+
+/// [`without_unreached`] for the tests with the identities `tests`, which run
+/// in place of `main`. A `main` that would go returns 0 instead: no test calls
+/// it, and a program needs one.
+pub fn without_untested(program: &Program, tests: &[&str]) -> Option<Program> {
+    part(program, |function| {
+        tests.contains(&function.stable_id.as_str())
+    })
+}
+
+/// The first function with `yields` that `main` calls, also through others.
+pub fn reached_yield(program: &Program) -> Option<&Function> {
+    if program.functions.iter().all(|item| item.yields.is_none()) {
+        return None;
+    }
+    let mut reached = BTreeSet::new();
+    let mut pending = vec!["main".to_owned()];
+    while let Some(name) = pending.pop() {
+        let Some(function) = program.functions.iter().find(|item| item.name == name) else {
+            continue;
+        };
+        if function.yields.is_some() {
+            return Some(function);
+        }
+        if reached.insert(name) {
+            pending.extend(names::mentioned_by(function));
+        }
+    }
+    None
+}
+
+fn part(program: &Program, needed: impl Fn(&Function) -> bool) -> Option<Program> {
     // An agent names its functions by their position.
     if !program.agents.is_empty() {
         return None;
@@ -68,16 +105,35 @@ pub fn without_unreached(program: &Program, exports: &[String]) -> Option<Progra
             break;
         }
     }
-    if program.functions.iter().any(|function| {
-        gone.contains(&function.name)
-            && (function.name == "main" || exports.contains(&function.stable_id))
-    }) {
+    if program
+        .functions
+        .iter()
+        .any(|function| gone.contains(&function.name) && needed(function))
+    {
         return None;
     }
 
     let mut rest = program.clone();
     rest.functions
-        .retain(|function| !gone.contains(&function.name));
+        .retain(|function| function.name == "main" || !gone.contains(&function.name));
+    if gone.contains("main") {
+        for main in rest.functions.iter_mut().filter(|item| item.name == "main") {
+            let span = main.body.span;
+            main.effects.clear();
+            main.requires.clear();
+            main.ensures.clear();
+            main.body = Expr {
+                kind: ExprKind::Block {
+                    statements: Vec::new(),
+                    tail: Box::new(Expr {
+                        kind: ExprKind::Int(0),
+                        span,
+                    }),
+                },
+                span,
+            };
+        }
+    }
     rest.types
         .retain(|declaration| !gone.contains(&declaration.name));
     for interface in &mut rest.interfaces {
@@ -96,7 +152,7 @@ pub fn without_unreached(program: &Program, exports: &[String]) -> Option<Progra
 
 #[cfg(test)]
 mod tests {
-    use super::without_unreached;
+    use super::{reached_yield, without_unreached, without_untested};
     use crate::ast::Program;
 
     const SOURCE: &str = r#"module app.unused;
@@ -144,7 +200,14 @@ permit { process.stdin.read }
                 "{export}"
             );
         }
+        assert!(reached_yield(&whole).is_none());
+        let asks = SOURCE.replace("{ twice(21) }", "{ if true { 1 } else { ask(2) } }");
+        assert_eq!(reached_yield(&program(&asks)).unwrap().name, "ask");
         let calls = SOURCE.replace("{ twice(21) }", "{ if flips(true) { 1 } else { 2 } }");
         assert!(without_unreached(&program(&calls), &[]).is_none());
+        // A test of `twice` runs also then, one of `flips` does not.
+        let rest = without_untested(&program(&calls), &["app.twice"]).unwrap();
+        assert_eq!(names(&rest), ["twice", "main"]);
+        assert!(without_untested(&program(&calls), &["app.flips"]).is_none());
     }
 }

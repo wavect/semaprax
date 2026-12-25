@@ -53,6 +53,8 @@ struct Writer<'f, 'a> {
     taken: BTreeSet<String>,
     /// The methods whose bodies are being written.
     within: Vec<usize>,
+    /// Whether the body of each method stands at some call.
+    stands: Vec<bool>,
     bodies: usize,
 }
 
@@ -63,6 +65,30 @@ struct Way {
     from: usize,
     to: usize,
     block: bool,
+}
+
+/// Whether each method is called from outside the methods, or from one that is
+/// or that is a function of its own.
+fn standing(methods: &[Method<'_>], calls: &[Call]) -> Vec<bool> {
+    let caller = |call: &Call| {
+        methods
+            .iter()
+            .position(|method| method.start <= call.start && call.start < method.end)
+    };
+    let mut found = vec![false; methods.len()];
+    loop {
+        let mut more = false;
+        for call in calls {
+            let from =
+                caller(call).is_none_or(|from| found[from] || methods[from].kind != Kind::Changes);
+            if from && !std::mem::replace(&mut found[call.method], true) {
+                more = true;
+            }
+        }
+        if !more {
+            return found;
+        }
+    }
 }
 
 pub(super) fn write(
@@ -88,6 +114,7 @@ pub(super) fn write(
         path,
         taken,
         within: Vec::new(),
+        stands: standing(methods, calls),
         bodies: 0,
     };
     let mut output = Vec::with_capacity(file.tokens.len() * 2);
@@ -172,8 +199,7 @@ impl<'a> Writer<'_, 'a> {
             }
         }
         // Without a call its body stands here, so that it is checked.
-        let called = self.calls.iter().any(|call| call.method == index);
-        if method.kind == Kind::Changes && method.result.is_some() && called {
+        if method.kind == Kind::Changes && self.stands[index] {
             return Ok(());
         }
         output.extend_from_slice(&file.tokens[method.start..=method.open]);
@@ -652,6 +678,20 @@ impl<'a> Writer<'_, 'a> {
                 return Ok(());
             }
         }
+        // `if let Some(x) = stack.pop()`: `None` and `Some(x)` alone show no
+        // type, so the value gets a name with one.
+        let outcome =
+            ty.is_some_and(|ty| matches!(super::super::word(ty, 0), Some("Option" | "Result")));
+        if outcome {
+            let name = self.fresh(&format!("{}_value", method.name));
+            push(TokenKind::LBrace, empty, output);
+            ident("let", empty, output);
+            typed(&name, block, output);
+            push(TokenKind::Semicolon, empty, output);
+            ident(&name, empty, output);
+            push(TokenKind::RBrace, empty, output);
+            return Ok(());
+        }
         output.extend(block);
         Ok(())
     }
@@ -673,6 +713,12 @@ impl<'a> Writer<'_, 'a> {
                 | TokenKind::Gt
                 | TokenKind::Int(_)
                 | TokenKind::String(_) => true,
+                // `total += queue.next().cost;`
+                TokenKind::Plus
+                | TokenKind::Minus
+                | TokenKind::Star
+                | TokenKind::Slash
+                | TokenKind::Percent => file.is(at + 1, &TokenKind::Eq),
                 _ => false,
             })
     }

@@ -278,6 +278,14 @@ impl Pass<'_> {
         fields.get(&(case.to_owned(), field.to_owned())) == Some(&Type::Str)
     }
 
+    /// `Cache { cap: 2, n: v.len() }`: a number for a field that the record
+    /// declares `usize` or `i64` is read as in `let cap: usize = 2;`.
+    fn counting_field(&self, ty: &str, field: &str) -> Option<Type> {
+        let mut fields = self.stored.get(ty)?.iter();
+        let (_, declared) = fields.find(|(name, _)| name == field)?;
+        matches!(declared, Type::Usize | Type::I64).then(|| declared.clone())
+    }
+
     /// The field values of a constructor or a record update.
     pub(super) fn constructed(&mut self, value: &mut Expr) {
         let mut updated = None;
@@ -323,6 +331,7 @@ impl Pass<'_> {
                 Some(Type::String)
             } else if case.is_none() {
                 self.outcome_field(ty, &field.name)
+                    .or_else(|| self.counting_field(ty, &field.name))
             } else {
                 None
             };

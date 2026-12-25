@@ -191,9 +191,11 @@ impl File<'_> {
                 TokenKind::String(_) if stop == first + 1 => named("string"),
                 _ => {
                     let ty = self.value_type(first, stop, depth)?;
-                    named(word(ty, 0).filter(|name| {
-                        ty.len() == 1 && (self.records.contains_key(name) || *name == "string")
-                    })?)
+                    let scalar = ty.len() == 1 && word(ty, 0).and_then(scalar_word).is_some();
+                    Some(match scalar {
+                        true => Shown::Scalars,
+                        false => Shown::List(ty.to_vec()),
+                    })
                 }
             };
         }

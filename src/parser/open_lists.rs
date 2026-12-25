@@ -61,16 +61,21 @@ fn word(token: Option<&Token>) -> Option<&str> {
 
 impl OpenLists {
     pub(super) fn of(tokens: &[Token]) -> Self {
-        let open = tokens.windows(4).any(|part| {
-            part[0].kind == TokenKind::Eq
-                && (part[1].kind == TokenKind::LBracket && part[2].kind == TokenKind::RBracket
-                    || word(Some(&part[1])) == Some("map_new") && part[2].kind == TokenKind::LParen)
-        });
+        let open = tokens
+            .windows(4)
+            .any(|part| part[0].kind == TokenKind::Eq && opens(&part[1..]));
         Self {
             file: open.then(|| tokens.to_vec()),
             ..Self::default()
         }
     }
+}
+
+/// Whether `value` begins with `[]` or `map_new(`.
+fn opens(value: &[Token]) -> bool {
+    let is = |at: usize, kind| value.get(at).is_some_and(|token| token.kind == kind);
+    is(0, TokenKind::LBracket) && is(1, TokenKind::RBracket)
+        || word(value.first()) == Some("map_new") && is(1, TokenKind::LParen)
 }
 
 /// Write the types of `found` behind their names; `false` when none is new.
@@ -80,15 +85,21 @@ pub(super) fn declare(tokens: &mut Vec<Token>, found: &Found, path: &str) -> boo
     };
     let mut written = false;
     for (start, ty) in found.iter() {
-        let at = tokens.iter().enumerate().position(|(at, token)| {
-            token.span.start == *start
-                && word(Some(token)).is_some()
-                && tokens.get(at + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
-        });
-        let (Some(at), Ok(spelled)) = (at, lexer::lex(&format!(": {ty}"), path)) else {
+        // The body of a method stands at each of its calls, so one `let` of the
+        // source may be several here.
+        let places: Vec<usize> = (0..tokens.len())
+            .filter(|at| {
+                tokens[*at].span.start == *start
+                    && word(tokens.get(*at)).is_some()
+                    && tokens.get(at + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
+                    && opens(tokens.get(at + 2..).unwrap_or_default())
+            })
+            .collect();
+        let (Some(first), Ok(spelled)) = (places.first(), lexer::lex(&format!(": {ty}"), path))
+        else {
             continue;
         };
-        let name = tokens[at].span;
+        let name = tokens[*first].span;
         let place = Span {
             start: name.end,
             end: name.end,
@@ -98,11 +109,15 @@ pub(super) fn declare(tokens: &mut Vec<Token>, found: &Found, path: &str) -> boo
         let spelled = spelled
             .into_iter()
             .filter(|token| token.kind != TokenKind::Eof);
-        let spelled = spelled.map(|token| Token {
-            kind: token.kind,
-            span: place,
-        });
-        tokens.splice(at + 1..at + 1, spelled);
+        let spelled: Vec<Token> = spelled
+            .map(|token| Token {
+                kind: token.kind,
+                span: place,
+            })
+            .collect();
+        for at in places.into_iter().rev() {
+            tokens.splice(at + 1..at + 1, spelled.iter().cloned());
+        }
         written = true;
     }
     written

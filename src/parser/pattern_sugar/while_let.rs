@@ -26,8 +26,11 @@ fn body(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
                 return None;
             }
             TokenKind::LBrace if depth == 0 && open.is_none() => {
-                // `Some { value: x } = o` is a pattern with fields.
-                if (at..index).any(|before| tokens[before].kind == TokenKind::Eq) {
+                // `Some { value: x } = o` is a pattern with fields, and a `{`
+                // behind the `=` begins the value.
+                if tokens[index - 1].kind != TokenKind::Eq
+                    && (at..index).any(|before| tokens[before].kind == TokenKind::Eq)
+                {
                     open = Some(index);
                 }
                 depth += 1;

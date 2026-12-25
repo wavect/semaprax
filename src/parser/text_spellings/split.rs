@@ -230,6 +230,7 @@ pub(in crate::parser) struct Methods(Arc<Mutex<Vec<(&'static str, Span)>>>);
 impl Methods {
     /// `method_calls` read a method as the provided function `name`.
     pub(in crate::parser) fn read(&self, name: &'static str, call: Span) {
+        let call = with_width(call);
         if let Ok(mut calls) = self.0.lock() {
             if calls.iter().all(|(known, _)| *known != name) {
                 calls.push((name, call));
@@ -241,9 +242,20 @@ impl Methods {
     /// call, as the list of `[[0; w]; h]` became the rows. A function that
     /// only this call asked for is not brought in.
     pub(in crate::parser) fn unread(&self, name: &str, call: Span) {
+        let call = with_width(call);
         if let Ok(mut calls) = self.0.lock() {
             calls.retain(|(known, at)| *known != name || *at != call);
         }
+    }
+}
+
+/// The place of a call that a rewrite made has no width. The functions that it
+/// brings in take the place of the character there: a token without a width
+/// means one that no one wrote, such as the `->` of a missing result type.
+fn with_width(call: Span) -> Span {
+    Span {
+        end: call.end.max(call.start + 1),
+        ..call
     }
 }
 

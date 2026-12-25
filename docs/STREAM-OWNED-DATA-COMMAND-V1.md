@@ -48,9 +48,8 @@ function is scanned before reachability cropping, so an unused scalar helper
 cannot hide new owned collection runtime operations under an older profile.
 Logical schema declarations alone remain distinct from executable carriers.
 No existing capacity, byte/work budget, capability inventory or public ABI is
-increased. Selected Web/Wasm/npm command targets retain the inherited native-only
-refusal before artifact publication; ordinary pure collection backend gates do
-not establish a streaming host implementation on those targets.
+increased. Web, Wasm and npm builds write the
+[Web package of the stream](BOUNDED-STDIN-STREAM-V1.md#web-package).
 
 The next source tranche admits an ordinary explicitly identified, monomorphic
 two-case private outcome. One case has one or two direct `Vec<T>` fields whose

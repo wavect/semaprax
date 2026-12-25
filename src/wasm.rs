@@ -78,6 +78,7 @@ mod shared_owner;
 )]
 pub(crate) use fused_source_package::{emit_fused_source_package, publish_fused_source_package};
 mod string_ops_v2_use;
+pub(crate) mod stream_command;
 use string_ops_v2_use::{program_uses_numeric_text, program_uses_string_ops_v2};
 mod borrowed_equality;
 /// Call-depth admission for the legacy scalar-core emitter (#293 P2-2).

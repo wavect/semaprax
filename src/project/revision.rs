@@ -435,7 +435,7 @@ impl ProjectRevision {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
                 format!(
-                    "{} has no WebAssembly bridge yet",
+                    "{} has no WebAssembly bridge for an inline build; `--target web` writes its package",
                     self.manifest.project_profile().name().unwrap()
                 ),
             )]);
@@ -521,7 +521,7 @@ impl ProjectRevision {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
                 format!(
-                    "{} has no npm/WebAssembly bridge yet",
+                    "{} has no npm/WebAssembly bridge for an inline build; `--target npm` writes its package",
                     self.manifest.project_profile().name().unwrap()
                 ),
             )]);

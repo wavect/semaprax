@@ -1,3 +1,9 @@
+## A generic function reads a list that has no name (#3000, 2026-12-25)
+
+- `count<i64>([1, 2])`, `count([1, 2])` and `count(rest<i64>(items))` with a parameter
+  `borrow Vec<T>` were `SPX-O118` and needed a `let` before the call. The list now
+  lives until the call has read it, as for a parameter `borrow Vec<i64>`.
+
 ## Refusals in generic functions name the type parameter (#3000, 2026-12-25)
 
 - `a > 0` for `a: T` was refused once per scalar type, and most rows said to write

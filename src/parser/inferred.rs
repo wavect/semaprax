@@ -514,7 +514,7 @@ impl Pass<'_> {
     }
 
     /// The borrowed owner types of a call's parameters.
-    fn lent(&self, name: &str, types: &[Type]) -> Vec<Option<Type>> {
+    fn lent(&self, name: &str, types: &[Type], args: &[Expr]) -> Vec<Option<Type>> {
         if let Some(known) = self.signature(name) {
             let params = known.params.iter();
             return params
@@ -523,6 +523,9 @@ impl Pass<'_> {
                     (*mode == ParamMode::Borrow && owner).then(|| ty.clone())
                 })
                 .collect();
+        }
+        if let Some(lent) = self.lent_generic(name, types, args) {
+            return lent;
         }
         let owner = |name: &str| {
             Some(Type::Named {
@@ -555,7 +558,7 @@ impl Pass<'_> {
         if VIEWS.contains(&name.as_str()) {
             return;
         }
-        let lent = self.lent(name, type_arguments);
+        let lent = self.lent(name, type_arguments, args);
         let mut params: Vec<_> = self
             .signature(name)
             .map_or_else(Vec::new, |known| known.params.clone());

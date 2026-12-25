@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{Expr, ExprKind, Program, Type, TypeDeclarationKind};
+use crate::ast::{Expr, ExprKind, ParamMode, Program, Type, TypeDeclarationKind};
 use crate::map_ops::MapOp;
 
 use super::{call, Pass};
@@ -138,6 +138,40 @@ impl Pass<'_> {
         Some(
             params
                 .map(|(_, ty)| Some(substituted(ty, &known.type_parameters, types)))
+                .collect(),
+        )
+    }
+
+    /// The types of the arguments that a call of a generic function of this file
+    /// lends: by the type arguments that the call spells, or by the argument.
+    pub(super) fn lent_generic(
+        &self,
+        name: &str,
+        types: &[Type],
+        args: &[Expr],
+    ) -> Option<Vec<Option<Type>>> {
+        if self.scope.get(name).is_some() {
+            return None;
+        }
+        let known = self.functions.get(name)?.as_ref()?;
+        if known.type_parameters.is_empty()
+            || !types.is_empty() && types.len() != known.type_parameters.len()
+        {
+            return None;
+        }
+        let params = known.params.iter().zip(args);
+        Some(
+            params
+                .map(|((mode, ty), argument)| {
+                    if *mode != ParamMode::Borrow || !matches!(ty, Type::Named { .. }) {
+                        None
+                    } else if types.is_empty() {
+                        self.certain(argument)
+                            .filter(|given| matches!(given, Type::Named { .. }))
+                    } else {
+                        Some(substituted(ty, &known.type_parameters, types))
+                    }
+                })
                 .collect(),
         )
     }

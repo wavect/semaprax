@@ -178,11 +178,18 @@ const SOURCE: &str = r#"module test.generic_borrow;
     if first_at<i64>(items, 4) == 1 { n += 10000; }
     n * 100 + passing<i64>(items, large) + spent<i64>(rest, 0)
 }
+
+@id("run.passes") fn run_passes() -> i64
+{
+    let mut n = size<i64>([4, 5]) + size([1.5, 2.5, 3.5]);
+    for i in 0..2 { n += size<i64>([i]) + at_or([7, 8], 1usize, i); }
+    n * 10 + count<char>("abca".chars(), 'a') + pairs<i64>(without<i64>([1, 2, 1], 2))
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() + run_visits() + run_passes() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -194,6 +201,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.loops", "ok|45714", false),
     ("run.omits", "ok|71", false),
     ("run.visits", "ok|1116520", false),
+    ("run.passes", "ok|236", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
@@ -212,7 +220,7 @@ fn generic_borrowed_vectors_native_settlement() {
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "6080784");
+        assert_eq!(result.trim().trim_end_matches('n'), "6081020");
     }
 }
 

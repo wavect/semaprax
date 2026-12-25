@@ -311,7 +311,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     ) -> Result<CValue, Diagnostic> {
         use hir::ResolvedHostCommandOperation as Operation;
 
-        if self.output_profile != NativeOutputProfile::HttpsCommandIo
+        let source_get = self.output_profile == NativeOutputProfile::SourceCommand
+            && call.operation == Operation::HttpsGet;
+        if (!source_get && self.output_profile != NativeOutputProfile::HttpsCommandIo)
             || !matches!(call.operation, Operation::HttpsGet | Operation::HttpsPost)
             || call.args.len()
                 != if call.operation == Operation::HttpsGet {

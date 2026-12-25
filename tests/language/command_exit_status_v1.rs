@@ -1194,3 +1194,64 @@ fn a_literal_path_is_read_on_every_engine() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn single_file_https_get_requires_a_host_and_replays_without_network() {
+    // The fixture is the only provider, including for every refusal.
+    let source = r#"module example.get;
+permit { network.http, process.stdout.write }
+@id("example.main")
+fn main() -> i64 uses { network.http, process.stdout.write } {
+    let url = [104u8, 116u8, 116u8, 112u8, 115u8, 58u8, 47u8, 47u8, 101u8, 120u8, 97u8, 109u8, 112u8, 108u8, 101u8, 46u8, 116u8, 101u8, 115u8, 116u8, 47u8, 100u8, 97u8, 116u8, 97u8];
+    let response = https_get(array_as_slice(url), 1024usize);
+    let count = stdout_append(bytes_as_slice(response));
+    if count == 46usize { 7 } else { 8 }
+}
+"#;
+    let program = Program::new(source);
+    let post = Program::new(&source.replace(
+        "let response = https_get(array_as_slice(url), 1024usize);",
+        "let body = [111u8, 107u8]; let response = https_post(array_as_slice(url), array_as_slice(body), 1024usize);",
+    ));
+    let path = Path::new("source.spx");
+    let parsed = semaprax::check(source, path).unwrap();
+    let canonical = semaprax::format::canonical(&parsed);
+    let again = semaprax::check(&canonical, path).unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    assert_eq!(
+        semaprax::graph::to_json(&parsed).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+    let response = "HTTP/1.1 200 semaprax\r\ncontent-length: 2\r\n\r\nok";
+    let fixture = |name: &str, response: &str| {
+        let doc = serde_json::json!({
+            "schema": "semaprax.network-fixture.v3", "connections": [],
+            "https": [{"url": "https://example.test/data", "response": response}]
+        });
+        std::fs::write(program.0.join(name), doc.to_string()).unwrap();
+    };
+    fixture("get.json", response);
+    std::fs::copy(program.0.join("get.json"), post.0.join("get.json")).unwrap();
+    fixture("redirect.json", "HTTP/1.1 302 Found\r\nlocation: https://other.test/\r\n\r\n");
+    for &native in engines() {
+        let missing = program.run(native, &[], b"");
+        assert_eq!(missing.0, 2, "{missing:?}");
+        assert!(missing.2.contains("--allow-https"), "{missing:?}");
+        assert!(!missing.2.contains("--native"), "{missing:?}");
+        let run = |host, file| {
+            program.run(native, &["--allow-https", host, "--https-fixture", file], b"")
+        };
+        assert_eq!(run("EXAMPLE.test:443", "get.json"), (7, response.to_owned(), String::new()));
+        for denied in [run("example.test:444", "get.json"), run("example.test", "redirect.json")] {
+            assert_eq!(denied.0, 1, "{denied:?}");
+            assert!(denied.1.is_empty() && denied.2.contains("semaprax.http.v1"), "{denied:?}");
+        }
+        let refused = post.run(native, &["--allow-https", "example.test", "--https-fixture", "get.json"], b"");
+        assert!(refused.0 != 0 && refused.2.contains("SPX-T273"), "{refused:?}");
+        let malformed = run("*.test", "get.json");
+        assert_eq!(malformed.0, 2, "{malformed:?}");
+        let no_host = program.run(native, &["--https-fixture", "get.json"], b"");
+        assert_eq!(no_host.0, 2, "{no_host:?}");
+    }
+}

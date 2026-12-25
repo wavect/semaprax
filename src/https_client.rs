@@ -340,6 +340,19 @@ impl HttpsClient {
             .canonical_http1_bytes(max_bytes)
     }
 
+    /// One GET on the transport with redirects and retries disabled. The host
+    /// authenticates this exact parsed destination before invoking the method.
+    pub fn get_once(&self, url: reqwest::Url, max: usize) -> Result<HttpsResponse, HttpsError> {
+        if max == 0 || max > MAX_HTTPS_BODY_BYTES {
+            return Err(HttpsError::InvalidConfiguration);
+        }
+        if url.scheme() != "https" {
+            return Err(HttpsError::InsecureScheme);
+        }
+        let response = self.post_client.get(url).send().map_err(|_| HttpsError::TransportFailed)?;
+        Self::collect_response(response, max)
+    }
+
     fn get_parsed(
         &self,
         url: reqwest::Url,

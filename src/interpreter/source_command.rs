@@ -174,6 +174,7 @@ pub(crate) fn evaluate_granted_source_command(
         steps.at_start(input_bytes + stdin.len() + granted_bytes),
         steps == CommandSteps::ForInput,
         true,
+        None,
         output,
     )
 }
@@ -212,6 +213,25 @@ pub(crate) fn evaluate_declared_inputs(
         steps == CommandSteps::ForInput,
         false,
         None,
+        None,
+    )
+}
+
+/// Run a GET-only source command using the invocation's explicit provider.
+pub(crate) fn evaluate_https_get(
+    program: &hir::ResolvedProgram,
+    provider: &mut dyn crate::network_provider::NetworkProvider,
+    steps: CommandSteps,
+    output: Option<ProgramSink<'_>>,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    hir::validate(program).map_err(|error| vec![error])?;
+    crate::source_command::validate_https_get(program).map_err(|error| vec![error])?;
+    if !steps.is_admitted() {
+        return Err(vec![option_error("invalid HTTPS command step limit".to_owned())]);
+    }
+    evaluate_admitted(
+        program, program.entrypoint.as_str(), std::iter::empty(), &[], None, None,
+        Vec::new(), None, steps.at_start(0), false, true, Some(provider), output,
     )
 }
 
@@ -230,6 +250,7 @@ fn evaluate_admitted<'a>(
     max_steps: usize,
     grows_steps: bool,
     single_file: bool,
+    provider: Option<&mut dyn crate::network_provider::NetworkProvider>,
     output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
@@ -261,7 +282,7 @@ fn evaluate_admitted<'a>(
 
     let streams = output.is_some();
     let command_input = CommandInputState {
-        network: None,
+        network: provider.map(|provider| network::NetworkState::new(provider)),
         // A closure, not the bare constructor path: the provider's trait-object
         // lifetime shortens to the evaluator's only at this call.
         filesystem: files.map(|provider| {
@@ -315,6 +336,9 @@ fn evaluate_admitted<'a>(
         observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    if let Some(network) = evaluator.command_input.as_mut().and_then(|input| input.network.take()) {
+        network.settle();
+    }
     if let Some(files) = evaluator
         .command_input
         .as_mut()

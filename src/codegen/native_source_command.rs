@@ -143,6 +143,9 @@ _Static_assert(
 "#,
     );
     emit_file_runtime(output, program);
+    if program.permits.iter().any(|effect| effect == "network.http") {
+        output.push_str(super::native_source_https::RUNTIME);
+    }
 }
 
 pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
@@ -425,6 +428,11 @@ pub(super) fn emit_process_adapter(
                 main.span.line, main.span.column
             )
         });
+    let file_root = if program.permits.iter().any(|effect| effect == "network.http") {
+        "-1"
+    } else {
+        "open(\".\", O_RDONLY | O_DIRECTORY | O_CLOEXEC)"
+    };
     let exit_help = crate::source_command::EXIT_STATUS_HELP;
     let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
         STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
@@ -485,7 +493,7 @@ int main(int argc, char **argv) {{
 #if defined(_WIN32)
     state.file_root = -1;
 #else
-    state.file_root = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    state.file_root = {file_root};
 #endif
     struct spx_status_entry spx_status_entries[UINT32_C(1)];
     struct spx_context spx_ctx = {{0}};

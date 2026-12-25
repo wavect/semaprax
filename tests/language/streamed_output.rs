@@ -144,5 +144,5 @@ fn a_second_run_and_an_envelope_publish_no_line() {
     let (code, stdout, _) = run(&["--max-steps", "2000", "--json"]);
     assert_eq!(code, Some(1));
     assert_eq!(stdout.lines().count(), 1, "{stdout}");
-    assert!(stdout.starts_with("{\"schema\":\"semaprax.single-file-run.v1\""));
+    assert!(stdout.starts_with("{\"schema\":\"semaprax.single-file-command.v1\""));
 }

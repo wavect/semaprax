@@ -3,11 +3,12 @@
 Copy-paste recipes. After this page you can do the common jobs: print text,
 loop, match, handle errors, and run the everyday project commands. Language
 recipes are complete modules: save one as `app.spx` and `semaprax run app.spx`.
-A program that exits `0` prints `0` after its own output.
+A recipe without effects prints the value of `main`, `0`; one that prints
+exits with that value as its status.
 
 ## Print a greeting
 
-<!-- handbook-smoke: {"stdout":"hello, world0\n"} -->
+<!-- handbook-smoke: {"stdout":"hello, world"} -->
 ```semaprax
 module app.greet;
 

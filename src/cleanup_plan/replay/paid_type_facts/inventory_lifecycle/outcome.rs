@@ -173,3 +173,32 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn admitted(
         || owned(index, ty, payer)?
         || inventory_nested::admitted(index, ty, payer)?)
 }
+/// An `Option` or `Result` that owns, as it is stored in a record field. This
+/// states the admitted instances again instead of asking the plan builder.
+pub(in crate::cleanup_plan::replay::paid_type_facts) fn sealed(
+    ty: &ResolvedType,
+    payer: &mut Payer<'_>,
+) -> Result<bool, Diagnostic> {
+    metadata::step(payer, 1)?;
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return Ok(false);
+    };
+    metadata::step(payer, 1)?;
+    let expected = match arguments.as_slice() {
+        [ResolvedType::String | ResolvedType::Bytes] => crate::prelude::OPTION_ID,
+        [ResolvedType::String, ResolvedType::String]
+        | [ResolvedType::Bytes, ResolvedType::Bytes] => crate::prelude::RESULT_ID,
+        [ResolvedType::String | ResolvedType::Bytes, other]
+        | [other, ResolvedType::String | ResolvedType::Bytes]
+            if crate::hir::is_scalar_resolved_type(other) =>
+        {
+            crate::prelude::RESULT_ID
+        }
+        _ => return Ok(false),
+    };
+    inventory_text::same_bytes(declaration.as_str(), expected, payer)
+}

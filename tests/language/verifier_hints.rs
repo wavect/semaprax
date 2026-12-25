@@ -673,7 +673,7 @@ fn integer_and_mixed_type_mistakes_name_the_types_and_the_conversion() {
 
 #[test]
 fn reusing_a_moved_string_names_the_borrow_route() {
-    let source = "module habit.mv;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let a = \"x\";\n    let b = string_concat(a, \"y\");\n    let c = string_concat(a, \"z\");\n    0\n}\n";
+    let source = "module habit.mv;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let a = string_from_i64(1);\n    let b = string_concat(a, \"y\");\n    let c = string_concat(a, \"z\");\n    0\n}\n";
     let diagnostic = only(source, "SPX-O101");
     assert_eq!(
         diagnostic.message,
@@ -691,7 +691,7 @@ fn reusing_a_moved_string_names_the_borrow_route() {
 
 #[test]
 fn conditionally_moved_string_names_the_same_borrow_route() {
-    let source = "module habit.mv;\n@id(\"app.main\") fn main(flag: bool) -> i64 { let text = \"x\"; let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }\n";
+    let source = "module habit.mv;\n@id(\"app.main\") fn main(flag: bool) -> i64 { let text = string_from_i64(1); let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }\n";
     let diagnostic = only(source, "SPX-O107");
     assert_eq!(
         diagnostic.message,

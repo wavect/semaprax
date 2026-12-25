@@ -473,8 +473,11 @@ impl<'a> HirValidator<'a> {
             let execution = FunctionExecutionId::Monomorphic(template.id.clone());
             for (index, parameter) in template.params.iter().enumerate() {
                 if !parameter.id.matches_parameter(&execution, index)
-                    || parameter.ownership
-                        != template_ownership(self.program, template, &parameter.ty)
+                    || !generic_template::parameter_ownership_is_valid(
+                        self.program,
+                        template,
+                        parameter,
+                    )
                 {
                     return Err(hir_error(format!(
                         "generic template `{}` has invalid parameter identity or ownership",

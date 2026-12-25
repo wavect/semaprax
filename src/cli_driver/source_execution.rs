@@ -545,36 +545,6 @@ pub(super) fn run_interpreted_source(
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    if semaprax::source_command::prints_only(&program.permits) {
-        let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let steps = hosted_interpreter::CommandSteps::Exactly(interpreter_options.max_steps);
-        let hosted = run_streaming(options.json, |output| {
-            hosted_interpreter::execute_source_command_into(
-                &resolved,
-                &entry,
-                &[],
-                &[],
-                None,
-                None,
-                steps,
-                output,
-            )
-        })?;
-        let needed = command_needs(&hosted.evaluation, options.json, |steps| {
-            hosted_interpreter::execute_source_command(&resolved, &entry, &[], None, steps)
-        });
-        let output_note = hosted.output_note;
-        let hosted = hosted_interpreter::HostedStdoutTranscript {
-            evaluation: hosted.evaluation,
-            transcript: hosted.stdout,
-        };
-        let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        let result =
-            publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail, needed);
-        report_output(output_note.as_deref(), options.json);
-        return result;
-    }
-
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead.
@@ -635,6 +605,10 @@ fn run_streaming(
     let mut output = cli::program_output::ProgramOutput::new();
     let hosted = execute(Some(&mut output)).map_err(|errors| report(&errors, false))?;
     output.finish().map_err(|error| {
+        // The reader of a pipe that has closed it wants no more, and no report.
+        if error.kind() == std::io::ErrorKind::BrokenPipe {
+            return 1;
+        }
         report(
             &[Diagnostic::io(
                 "SPX-I101",
@@ -810,7 +784,8 @@ fn run_source_command(
                     Some(main) => Diagnostic::error("SPX-F116", message, main.span)
                         .at_path(path.display().to_string()),
                     None => Diagnostic::io("SPX-F116", message),
-                };
+                }
+                .with_help(semaprax::source_command::EXIT_STATUS_HELP);
                 let status = report(&[refusal], options.json);
                 let note =
                     semaprax::source_command::published_output(&hosted.stdout, &hosted.stderr);
@@ -1092,90 +1067,6 @@ pub(crate) fn interpretation_text(
             "SPX-F106",
             "interpreter envelope has an unknown outcome",
         )),
-    }
-}
-
-pub(super) fn publish_interpreted_stdout(
-    hosted: hosted_interpreter::HostedStdoutTranscript,
-    options: &interpreter::InterpreterOptions,
-    json: bool,
-    detail: &str,
-    needed: Option<Result<usize, usize>>,
-) -> Result<(), u8> {
-    use interpreter::ResolvedEvaluationOutcome;
-
-    if json {
-        let outcome = match &hosted.evaluation.outcome {
-            ResolvedEvaluationOutcome::ReturnedI64(value) => {
-                format!("{{\"kind\":\"returned\",\"type\":\"i64\",\"value\":\"{value}\"}}")
-            }
-            ResolvedEvaluationOutcome::LanguageFailure(status) => {
-                format!("{{\"kind\":\"failed\",\"status\":{}}}", status.to_json())
-            }
-            ResolvedEvaluationOutcome::FuelExhausted => "{\"kind\":\"fuel_exhausted\"}".to_owned(),
-            ResolvedEvaluationOutcome::CallDepthExceeded => {
-                "{\"kind\":\"call_depth_exceeded\"}".to_owned()
-            }
-            ResolvedEvaluationOutcome::GuardError(detail) => {
-                return Err(report(&[Diagnostic::io("SPX-F105", detail)], true));
-            }
-        };
-        let stdout = serde_json::to_string(&hosted.transcript).expect("bytes serialize");
-        let envelope = format!(
-            "{{\"schema\":\"semaprax.single-file-run.v1\",\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{stdout}}}",
-            hosted.evaluation.steps_used, hosted.evaluation.max_steps
-        );
-        if envelope.len() > options.max_bytes {
-            return Err(report(
-                &[Diagnostic::io(
-                    "SPX-F104",
-                    "single-file run output exceeds the max-bytes budget; refusing to truncate",
-                )],
-                true,
-            ));
-        }
-        println!("{envelope}");
-    }
-    match hosted.evaluation.outcome {
-        ResolvedEvaluationOutcome::ReturnedI64(value) => {
-            if !json {
-                // The program's own output is published already.
-                println!("{value}");
-            }
-            Ok(())
-        }
-        ResolvedEvaluationOutcome::LanguageFailure(status) => {
-            if !json {
-                let (sentence, meaning) =
-                    single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
-                eprint!(
-                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
-                    status.to_json(),
-                );
-            }
-            Err(1)
-        }
-        ResolvedEvaluationOutcome::FuelExhausted => {
-            if !json {
-                eprintln!(
-                    "{}",
-                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, needed)
-                );
-            }
-            Err(1)
-        }
-        ResolvedEvaluationOutcome::CallDepthExceeded => {
-            if !json {
-                eprintln!(
-                    "{}",
-                    interpreter::call_depth_refusal("single-file execution")
-                );
-            }
-            Err(1)
-        }
-        ResolvedEvaluationOutcome::GuardError(detail) => {
-            Err(report(&[Diagnostic::io("SPX-F105", detail)], json))
-        }
     }
 }
 

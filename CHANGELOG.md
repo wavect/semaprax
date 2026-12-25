@@ -33,6 +33,43 @@
   over a scalar with literals, or-patterns and guards. An `Iter`, which takes
   two words, moves through the storage of the match.
 
+## `f64_round_to` keeps the sign of a zero (2026-12-25)
+
+- `f64_round_to(-0.0, 2)` is `-0.0` on every engine, as `f64_round_to(-0.004, 2)`
+  is and as Python rounds it. It was `0.0`, which only a division or a printed
+  sign tells apart.
+- The documents say that `string_lines` leaves out a `\r` at the end of the text.
+  The function has always done so.
+
+## An `f64` prints its shortest text (#3032, 2026-12-25)
+
+- **Changed output:** `string_from_f64(x)` and an `f64` in a `{}` without decimals print
+  the fewest digits that read back as the same value, as Python's `repr` does:
+  `0.1 + 0.2` is `0.30000000000000004`, `2.0` is `2.0`, `1.0e20` is `1e+20`. They printed
+  six decimals. Write `{:.6}` for `0.300000` as before. `NaN`, `inf` and `-inf` stay.
+- `x.to_string()` and `str(x)` of an `f64` are `string_from_f64(x)`. They were `SPX-T203`.
+- The function is SEMAPRAX source, so the interpreter, native code and the web print the
+  same bytes. `scripts/check_f64_text.py` compares it with `repr` on random bit patterns.
+  See [String Plus](docs/STRING-PLUS-V1.md).
+
+## One rule for the value of `main` (2026-12-25)
+
+- A single file with any permit, written or implied by a `println`, is a
+  command: the value of `main` is its exit status (`0..=255`) and is not
+  printed. A file without a permit is a calculation: the value is printed
+  and the status is 0. Before, a file whose one permit was
+  `process.stdout.write` printed the value after its output and exited 0.
+- `print("done")` shows `done`, no longer `done0`.
+- A printing `main` that returns a value outside `0..=255` is refused
+  (`SPX-F116` on the interpreter, the same text natively) with a help line:
+  end `main` with `0`, and print the result with
+  `println(string_from_i64(value));`.
+- `run --json` of a file whose one permit is `process.stdout.write` reports
+  `semaprax.single-file-command.v1`, as every command does, in place of
+  `semaprax.single-file-run.v1`, and exits with the value of `main`.
+- Such a file takes arguments after `--` like every command.
+- Projects and the web package are unchanged. No other permit is implied.
+
 ## Closures that take turns keep their own body (#3030, 2026-12-25)
 
 - On the interpreter, a closure that runs often could give the value of another
@@ -53,6 +90,14 @@
   or `result`, is now two comparisons (#3035).
 - The table of `f64_round_to` in the tests follows the rule for exact halves
   that `f64_round_to(0.125, 2) == 0.12` has had since #3036.
+
+## Generic functions borrow a vector (#3000, 2026-12-25)
+
+- A generic function may take `borrow Vec<T>`, as in
+  `fn at_or<T>(items: borrow Vec<T>, index: usize, other: T) -> T`, and the
+  caller keeps its vector. The rules are those of `borrow Vec<i64>` for each
+  type that a call uses. Before, only `own Vec<T>` was admitted (`SPX-T224`).
+  A loop may call such a function: `total = total + at_or<i64>(items, at, 0);`.
 
 ## A command Project names the function that its profile refuses (#2934, 2026-12-25)
 
@@ -186,6 +231,34 @@
   hold the program in the address (`docs/PLAYGROUND-V1.md`). No page is hosted.
 - The compiler library leaves out its TLS, password, job store and release
   signature modules on `wasm32`, and starts no thread for a run there.
+
+## `vec_sort` on texts, and a help for a list of variants (#3022, 2026-12-25)
+
+- `vec_sort<string>(names)` and `vec_sort(names)` for a list of texts are the
+  sort that `names.sort();` is (`vec_sort_owned<string>`). They were
+  `SPX-T281` without a help.
+- A list of variants stays `SPX-T281`, now with a help that names the record
+  a list stores: a number for the case and the values of the cases.
+
+## A text that is given away and read again is copied (2026-12-25)
+
+- Where a name the source spells as `string` gives its text away (a `string`
+  parameter of a function of the file, `+`, `vec_push`, a record field, a
+  variant payload such as `Some(name)`, a value of `string_format`, a `let` or
+  an assignment) and is read or replaced later, the earlier use passes
+  `string_from_str(string_as_str(name))`. In a loop a use of a name of outside
+  is followed by itself.
+- A name bound to a sum of texts, to `string_from_str(…)` or to
+  `string_format(…)` counts as a text for this rule, beside a parameter, a
+  literal and a result of a function of the file.
+- `fmt` writes the copy as `string_from_str(name)`, and a second `fmt` leaves
+  that text unchanged.
+- Every such program was refused before (`SPX-O101`, `SPX-T252`); the last use
+  still gives the text itself, and accepted programs are unchanged. Nothing is
+  copied in a closure, for a name bound more than once, or for another type.
+- `check --lint` reports each copy as `SPX-LINT022`, and not the copy that a
+  line that prints makes of its own value.
+- `s += s;` and `let c = a + b;` followed by a read of `a` now verify.
 
 ## Row checks ask the declarations once per vector (#3036, 2026-12-25)
 

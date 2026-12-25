@@ -361,13 +361,13 @@ pub(super) fn check_function_declarations<'p>(
                                     &param.ty,
                                     types,
                                 ))
-                            || (collection
-                                && crate::source_verify::declared_type::generic_collection::slot(
-                                    function.payload(),
-                                    &param.ty,
-                                ))
                             || (owned_result
-                                && generic_result::slot(function.payload(), &param.ty)))))
+                                && generic_result::slot(function.payload(), &param.ty))))
+                    || (collection
+                        && crate::source_verify::declared_type::generic_collection::carrier_parameter(
+                            function.payload(),
+                            param,
+                        )))
                     && !signature_refusal::unknown_component(
                         program,
                         &param.ty,

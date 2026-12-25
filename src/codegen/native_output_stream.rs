@@ -26,15 +26,9 @@ pub(super) fn publish_as_written(mut source: String) -> Result<String, Diagnosti
     replace(&mut source, OVER_BUDGET, STREAM_OVER_BUDGET)?;
     // The program follows the runtime and precedes the adapter.
     replace(&mut source, FAILURE, STREAM_FAILURE)?;
-    if source.contains(PRINTING_END) {
-        replace(&mut source, PRINTING_MODE, "")?;
-        replace(&mut source, PRINTING_START, STREAM_PRINTING_START)?;
-        replace(&mut source, PRINTING_END, STREAM_PRINTING_END)?;
-    } else {
-        replace(&mut source, COMMAND_FLUSH, "")?;
-        replace(&mut source, COMMAND_RANGE, STREAM_COMMAND_RANGE)?;
-        replace(&mut source, COMMAND_END, STREAM_COMMAND_END)?;
-    }
+    replace(&mut source, COMMAND_FLUSH, "")?;
+    replace(&mut source, COMMAND_RANGE, STREAM_COMMAND_RANGE)?;
+    replace(&mut source, COMMAND_END, STREAM_COMMAND_END)?;
     Ok(source)
 }
 
@@ -144,6 +138,12 @@ static bool spx_output_stdout_v1(const uint8_t *bytes, size_t length, bool line)
     return !now || spx_output_flush_v1();
 }
 
+/* The reader of a pipe that has closed it wants no more, and no message. */
+static bool spx_output_refused_v1(void) {
+    if (errno != EPIPE) (void)fputs("SEMAPRAX program: cannot write stdout\n", stderr);
+    return true;
+}
+
 /* A checked write: count it and publish it. A sink that takes no more bytes
    ends the program here. */
 static __attribute__((unused)) void spx_output_publish_v1(
@@ -168,10 +168,8 @@ static __attribute__((unused)) void spx_output_publish_v1(
     } else {
         output->stdout_length += value.len;
         output->stdout_open = end[-1] != (uint8_t)'\n';
-        if (!spx_output_stdout_v1(value.ptr, length, breaks != UINT64_C(0))) {
-            (void)fputs("SEMAPRAX program: cannot write stdout\n", stderr);
-            exit(1);
-        }
+        if (!spx_output_stdout_v1(value.ptr, length, breaks != UINT64_C(0)) &&
+            spx_output_refused_v1()) exit(1);
     }
 }
 
@@ -237,36 +235,6 @@ const STREAM_FAILURE: &str = r#"    bool written = spx_output_flush_v1();
         spx_source_command_published_v1(&state.command.output);
 "#;
 
-const PRINTING_MODE: &str = r#"#if defined(_WIN32)
-    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
-        fputs("SEMAPRAX native runtime invariant failure: stdout binary mode\n", stderr);
-        return 72;
-    }
-#endif
-"#;
-
-const PRINTING_START: &str = r#"    state.command.input = &input;
-    state.file_root = -1;
-"#;
-
-const STREAM_PRINTING_START: &str = r#"    state.command.input = &input;
-    state.file_root = -1;
-#if defined(_WIN32)
-    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {
-        fputs("SEMAPRAX native runtime invariant failure: stdout binary mode\n", stderr);
-        return 72;
-    }
-#endif
-"#;
-
-const PRINTING_END: &str = r#"    size_t length = (size_t)state.command.output.stdout_length;
-    if ((length != 0u && fwrite(state.command.output.stdout_bytes, 1u, length, stdout) != length) ||
-        printf("%lld\n", (long long)result) < 0 || fflush(stdout) != 0) {
-"#;
-
-const STREAM_PRINTING_END: &str = r#"    if (!written || printf("%lld\n", (long long)result) < 0 || fflush(stdout) != 0) {
-"#;
-
 const COMMAND_FLUSH: &str = r#"static bool spx_source_command_flush_v1(FILE *stream, const uint8_t *bytes, uint64_t length) {
     if (length != UINT64_C(0) &&
         fwrite(bytes, sizeof(uint8_t), (size_t)length, stream) != (size_t)length) return false;
@@ -284,8 +252,5 @@ const COMMAND_END: &str = r#"    if (!spx_source_command_flush_v1(stderr, state.
         return 1;
 "#;
 
-const STREAM_COMMAND_END: &str = r#"    if (!written) {
-        (void)fputs("SEMAPRAX program: cannot write stdout\n", stderr);
-        return 1;
-    }
+const STREAM_COMMAND_END: &str = r#"    if (!written && spx_output_refused_v1()) return 1;
 "#;

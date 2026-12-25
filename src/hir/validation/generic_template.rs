@@ -92,11 +92,66 @@ pub(super) fn is_owned_record_expression(expression: &ResolvedExpr) -> bool {
     )
 }
 
+/// A parameter has the ownership of its type, or it borrows a vector of a type
+/// parameter in a template of the collection profile.
+pub(super) fn parameter_ownership_is_valid(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    parameter: &ResolvedParam,
+) -> bool {
+    parameter.ownership == template_ownership(program, template, &parameter.ty)
+        || (parameter.ownership == OwnershipMode::Borrow
+            && super::super::generic_collection::vector(
+                &parameter.ty,
+                &template.id,
+                template.type_parameters.len(),
+            )
+            && super::super::generic_collection::profile(template))
+}
+
+/// Whether `ty` is a vector of a type parameter in a template that borrows one:
+/// a value of that type can be the borrowed vector or a second name of it.
+fn lends(template: &ResolvedFunctionTemplate, ty: &ResolvedType) -> bool {
+    let vector = |ty: &ResolvedType| {
+        super::super::generic_collection::vector(ty, &template.id, template.type_parameters.len())
+    };
+    vector(ty)
+        && template
+            .params
+            .iter()
+            .any(|parameter| parameter.ownership == OwnershipMode::Borrow && vector(&parameter.ty))
+}
+
+/// The ownership of a vector of such a template. A read of a parameter has the
+/// mode of that parameter. Whether any other value owns its vector is decided for
+/// each instance, whose body is validated as an ordinary function.
+fn lent_ownership_is_valid(template: &ResolvedFunctionTemplate, expression: &ResolvedExpr) -> bool {
+    let parameter = match &expression.kind {
+        ResolvedExprKind::Place(place) if place.projections.is_empty() => template
+            .params
+            .iter()
+            .find(|parameter| parameter.id == place.root),
+        _ => None,
+    };
+    parameter.map_or_else(
+        || {
+            matches!(
+                expression.ownership,
+                OwnershipMode::Own | OwnershipMode::Borrow
+            )
+        },
+        |parameter| parameter.ownership == expression.ownership,
+    )
+}
+
 pub(super) fn expression_ownership_is_valid(
     program: &ResolvedProgram,
     template: &ResolvedFunctionTemplate,
     expression: &ResolvedExpr,
 ) -> bool {
+    if lends(template, &expression.ty) {
+        return lent_ownership_is_valid(template, expression);
+    }
     expression.ownership == template_ownership(program, template, &expression.ty)
         || (expression.ownership != OwnershipMode::Value
             && program
@@ -1139,8 +1194,13 @@ impl HirValidator<'_> {
                     &format!("{path}.value"),
                     (false, allow_aggregate_root),
                 )?;
+                let ownership = if lends(template, &binding.ty) {
+                    value.ownership
+                } else {
+                    template_ownership(self.program, template, &binding.ty)
+                };
                 if !binding.id.matches_local(execution, path)
-                    || binding.ownership != template_ownership(self.program, template, &binding.ty)
+                    || binding.ownership != ownership
                     || binding.ty != value.ty
                 {
                     return Err(hir_error("generic template binding is not canonical"));

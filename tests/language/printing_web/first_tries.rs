@@ -228,11 +228,6 @@ fn a_function_of_the_file_and_an_ambiguous_word_keep_their_meaning() {
         ("    let s = \"abc\";\n    let n = len(s);", "SPX-T203", ""),
         ("    let n = max(\"a\", \"b\");", "SPX-T203", ""),
         (
-            "    let n = str(1.5);",
-            "SPX-T203",
-            "string_from_f64(value)",
-        ),
-        (
             "    let mut v: Vec<i64> = [1];\n    v.reverse();",
             "SPX-T203",
             "let turned",

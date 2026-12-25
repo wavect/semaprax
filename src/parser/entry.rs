@@ -119,7 +119,8 @@ impl Parser {
             methods = next.strings.text_methods.clone();
             parsed = next.parse_once();
         }
-        let (program, mut tokens) = parsed?;
+        let (mut program, mut tokens) = parsed?;
+        super::text_operands::copy_reused_texts(&mut program);
         provided.check(&program, &path)?;
         provided.strip(&mut tokens);
         Ok((program, tokens))

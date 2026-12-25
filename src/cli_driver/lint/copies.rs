@@ -173,3 +173,138 @@ pub(super) fn collect(program: &Program) -> BTreeMap<Location, Copy> {
     }
     copies
 }
+
+/// A copy the parser made because a text is given away and read again later
+/// (`docs/STRING-PLUS-V1.md`): the whole call stands at the place of the name.
+pub(super) struct Kept {
+    pub(super) span: Span,
+    pub(super) name: String,
+    /// The function of the file that takes the text, and its parameter.
+    callee: Option<(String, String)>,
+}
+
+impl Kept {
+    pub(super) fn warning(&self) -> Diagnostic {
+        let name = &self.name;
+        let help = match &self.callee {
+            Some((callee, parameter)) => format!(
+                "if `{callee}` only reads the text, declare `{parameter}: borrow str`: the call \
+                 `{callee}({name})` then lends the text and nothing is copied"
+            ),
+            None => format!(
+                "the last use of `{name}` gives the text itself: give it away after the other \
+                 reads, or keep the copy"
+            ),
+        };
+        Diagnostic::warning(
+            "SPX-LINT022",
+            format!("`{name}` is copied here, because it is given away and read again later"),
+            self.span,
+        )
+        .with_help(help)
+    }
+}
+
+/// The name in `string_from_str(string_as_str(name))` that stands where the
+/// source has only the name.
+fn kept_name(expression: &Expr) -> Option<&str> {
+    let owner = argument(argument(expression, "string_from_str")?, "string_as_str")?;
+    let ExprKind::Var(name) = &owner.kind else {
+        return None;
+    };
+    (expression.span.end - expression.span.start == name.len()
+        && !semaprax::ast::expression_statement::is_generated_name(name))
+    .then_some(name.as_str())
+}
+
+pub(super) fn kept(program: &Program) -> BTreeMap<Location, Kept> {
+    let mut found = BTreeMap::new();
+    let mut add = |value: &Expr, callee: Option<(String, String)>| {
+        if let Some(name) = kept_name(value) {
+            found.insert(
+                location(value.span),
+                Kept {
+                    span: value.span,
+                    name: name.to_owned(),
+                    callee,
+                },
+            );
+        }
+    };
+    // A line that prints copies the name it is given (`parser/println.rs`),
+    // with the same shape: that copy is no finding. It is the value of a
+    // generated name, or a direct value of the sum or template that is.
+    let mut printed = std::collections::BTreeSet::new();
+    for function in &program.functions {
+        function.body.visit_all_nodes(&mut |expr| {
+            let ExprKind::Block { statements, .. } = &expr.kind else {
+                return;
+            };
+            for statement in statements {
+                let Statement::Let { name, value, .. } = statement else {
+                    continue;
+                };
+                if !semaprax::ast::expression_statement::is_generated_name(name) {
+                    continue;
+                }
+                let mut line = value;
+                while let ExprKind::Block { tail, .. } = &line.kind {
+                    line = &**tail;
+                }
+                let values = match &line.kind {
+                    ExprKind::Call { name, args, .. }
+                        if matches!(name.as_str(), "string_concat" | "string_format") =>
+                    {
+                        args.as_slice()
+                    }
+                    _ => std::slice::from_ref(line),
+                };
+                for value in values {
+                    if kept_name(value).is_some() {
+                        printed.insert(location(value.span));
+                    }
+                }
+            }
+        });
+    }
+    let mut add = |value: &Expr, callee: Option<(String, String)>| {
+        if !printed.contains(&location(value.span)) {
+            add(value, callee);
+        }
+    };
+    for function in &program.functions {
+        function.body.visit_all_nodes(&mut |expr| match &expr.kind {
+            ExprKind::ConstructVariant { fields, .. } => {
+                for field in fields {
+                    add(&field.value, None);
+                }
+            }
+            ExprKind::Call { name, args, .. } => {
+                let mut declared = program.functions.iter().filter(|f| f.name == *name);
+                let callee = declared.next().filter(|_| declared.next().is_none());
+                for (index, value) in args.iter().enumerate() {
+                    let parameter = callee
+                        .and_then(|callee| callee.params.get(index))
+                        .map(|parameter| (name.clone(), parameter.name.clone()));
+                    add(value, parameter);
+                }
+            }
+            ExprKind::ConstructRecord { fields, .. } => {
+                for field in fields {
+                    add(&field.value, None);
+                }
+            }
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    if let Statement::Let { value, .. } | Statement::Assign { value, .. } =
+                        statement
+                    {
+                        add(value, None);
+                    }
+                }
+            }
+            _ => {}
+        });
+    }
+    found
+}

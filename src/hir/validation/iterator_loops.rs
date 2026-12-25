@@ -329,21 +329,38 @@ impl HirValidator<'_> {
                         continue;
                     }
                     if let Some(instance) = instance {
-                        // Copy data only: no operand or result needs a
-                        // per-iteration owner, so just replay the operands.
-                        if !self
+                        // Copy data and lent vectors only: no operand or result
+                        // needs a per-iteration owner. A lent vector is a whole
+                        // name of the parameter's type; the others are replayed.
+                        let target = self
                             .program
                             .resolve_call_target(callee, Some(instance))
-                            .is_some_and(|target| {
-                                crate::loop_calls::resolved_generic_call_admitted(
-                                    target,
-                                    type_arguments,
-                                )
+                            .filter(|target| {
+                                target.params.len() == args.len()
+                                    && crate::loop_calls::resolved_generic_call_admitted(
+                                        target,
+                                        type_arguments,
+                                    )
                             })
-                        {
-                            return Err(hir_error("while loops cannot contain generic calls"));
+                            .ok_or_else(|| hir_error("while loops cannot contain generic calls"))?;
+                        for (argument, parameter) in args.iter().zip(&target.params).rev() {
+                            if parameter.ownership != OwnershipMode::Borrow {
+                                pending.push(argument);
+                            } else if parameter.ty != argument.ty
+                                || !matches!(&argument.kind, ResolvedExprKind::Place(place)
+                                    if place.projections.is_empty()
+                                        || crate::hir::owned_collection_record::projected_field(
+                                            &self.program.declarations, place, &argument.ty))
+                                || !matches!(
+                                    argument.ownership,
+                                    OwnershipMode::Own | OwnershipMode::Borrow
+                                )
+                            {
+                                return Err(hir_error(
+                                    "while loop borrowed Vec helper requires a whole named Copy-scalar Vec",
+                                ));
+                            }
                         }
-                        pending.extend(args.iter().rev());
                         continue;
                     }
                     let vec_operation = crate::vec_ops::by_id(callee.as_str());

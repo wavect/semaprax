@@ -6,7 +6,7 @@
 //!     let _if2 = string_len_chars(_if1); … })
 //! string_format("{}", { let _if1 = f64_fixed_text(x, 100.0);  string_format("{:>6.2}", x)
 //!     let _if2 = string_len_chars(_if1); … })
-//! f64_fixed_text(x, 1000000.0)                               string_from_f64(x)
+//! f64_shortest_text(x)                                       string_from_f64(x)
 //! ```
 //!
 //! The text of a program spells decimals as a call of the provided function
@@ -15,9 +15,9 @@
 //! field back. It decides nothing: the caller keeps the shorter text only when a
 //! parse of it prints the text it was made from.
 //!
-//! Six decimals are what a field without a precision prints, so `{}` and
-//! `{:.6}` have one text. The caller tries the one without a precision first;
-//! it needs a value whose type the source spells.
+//! A field without a precision prints the shortest text. It needs a value whose
+//! type the source spells, so the caller also tries the text with that call left
+//! as it is.
 
 use super::printed_lines::{whole, Cursor};
 
@@ -65,21 +65,30 @@ fn decimals(text: &str) -> Option<(usize, &str)> {
     plain.then_some((scale.len(), value))
 }
 
-/// The precision of a field with `digits` decimals; with `implied`, six are
-/// what a field without one prints.
-fn precision(digits: usize, implied: bool) -> String {
-    if implied && digits == 6 {
-        String::new()
-    } else {
-        format!(".{digits}")
+/// The value of `f64_shortest_text(value)`.
+fn shortest(text: &str) -> Option<&str> {
+    text.strip_prefix(super::shortest::SHORTEST)?
+        .strip_prefix('(')?
+        .strip_suffix(')')
+        .filter(|value| whole(value))
+}
+
+/// The precision and the value of a call that prints an `f64`. With `implied`,
+/// a field without a precision stands for the shortest text.
+fn float(text: &str, implied: bool) -> Option<(String, &str)> {
+    if let Some((digits, value)) = decimals(text) {
+        return Some((format!(".{digits}"), value));
     }
+    shortest(text)
+        .filter(|_| implied)
+        .map(|value| (String::new(), value))
 }
 
 /// The field that formats one value, as `.2`, `>6`, `<8.2`, `-^9`, `05` or empty, and
 /// that value.
 fn field(text: &str, implied: bool) -> Option<(String, &str)> {
-    if let Some((digits, value)) = decimals(text) {
-        return Some((precision(digits, implied), value));
+    if let Some(float) = float(text, implied) {
+        return Some(float);
     }
     let mut cursor = Cursor { text, at: 0 };
     cursor.eat(OPEN)?;
@@ -88,8 +97,8 @@ fn field(text: &str, implied: bool) -> Option<(String, &str)> {
     let value = cursor.value()?;
     cursor.eat("; let ")?;
     let second = cursor.name()?;
-    let (digits, inner) = match decimals(value) {
-        Some((digits, value)) => (precision(digits, implied), value),
+    let (digits, inner) = match float(value, implied) {
+        Some(float) => float,
         None => (
             String::new(),
             value
@@ -247,17 +256,15 @@ fn rewritten(
     Some(output)
 }
 
-/// Six decimals that stand alone are `string_from_f64(value)`.
+/// The shortest text that stands alone is `string_from_f64(value)`.
 fn float_at(text: &str, start: usize) -> Option<(usize, String)> {
     if text[..start].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    let open = start + super::decimals::FIXED.len() + 1;
+    let open = start + super::shortest::SHORTEST.len() + 1;
     let end = open + end_at(text.get(open..)?, b"")? + 1;
-    match decimals(text.get(start..end)?)? {
-        (6, value) => Some((end, format!("string_from_f64({value})"))),
-        _ => None,
-    }
+    let value = shortest(text.get(start..end)?)?;
+    Some((end, format!("string_from_f64({value})")))
 }
 
 /// `text` with the fields of `string_format` and `string_from_f64` where a
@@ -266,7 +273,7 @@ pub(super) fn spelled(text: &str, implied: bool) -> Option<String> {
     let fields = rewritten(text, CALL, |text, start| call_at(text, start, implied));
     let floats = rewritten(
         fields.as_deref().unwrap_or(text),
-        super::decimals::FIXED,
+        super::shortest::SHORTEST,
         float_at,
     );
     floats.or(fields)

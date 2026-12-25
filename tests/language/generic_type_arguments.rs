@@ -518,8 +518,8 @@ fn generic_type_arguments_operator_help() {
     assert_eq!(refused[0].help, None);
 }
 
-/// A vector of `T` that is not passed by ownership is one row with the form to
-/// write; the owned form verifies.
+/// A vector of `T` without a mode is one row with the forms to write; both
+/// forms verify.
 #[test]
 fn generic_type_arguments_vector_help() {
     let source = |items: &str| {
@@ -530,19 +530,18 @@ fn generic_type_arguments_vector_help() {
         )
     };
     semaprax::check(&source("own Vec<T>"), "ok.spx").unwrap();
-    for items in ["Vec<T>", "borrow Vec<T>"] {
-        let refused = semaprax::check(&source(items), "refused.spx").unwrap_err();
-        assert_eq!(refused.len(), 1, "{refused:?}");
-        assert_eq!(refused[0].code, "SPX-T224", "{refused:?}");
-        assert_eq!(
-            refused[0].help.as_deref(),
-            Some(
-                "a vector of `T` is passed by ownership and holds Copy scalars: write `items: \
-                 own Vec<T>`; to read the vector of the caller in place, write the function for \
-                 one element type, as in `items: borrow Vec<i64>`"
-            )
-        );
-    }
+    semaprax::check(&source("borrow Vec<T>"), "ok.spx").unwrap();
+    let refused = semaprax::check(&source("Vec<T>"), "refused.spx").unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].code, "SPX-T224", "{refused:?}");
+    assert_eq!(
+        refused[0].help.as_deref(),
+        Some(
+            "a vector of `T` holds Copy scalars and is lent or handed over: write `items: \
+             borrow Vec<T>` to read the vector of the caller in place, or `items: own Vec<T>` \
+             to take it"
+        )
+    );
 }
 
 /// The result of `pick<f64>(…)` is the `f64` the call spells, so

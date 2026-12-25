@@ -201,6 +201,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::filled::FUNCTIONS)
         .chain(super::arithmetic::FUNCTIONS)
         .chain(super::statistics::FUNCTIONS)
+        .chain(super::shortest::FUNCTIONS)
         .chain(super::decimals::FUNCTIONS)
         .chain(super::roots::FUNCTIONS)
         .chain(super::trigonometric::FUNCTIONS)

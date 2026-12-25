@@ -29,10 +29,11 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |
 | `s.push(c);` for a `char`, `s.push_str(t);` | `s += c;`, `s += t;` ([String Plus](STRING-PLUS-V1.md)) |
-| `n.to_string()` for `i64`, `usize` and `char` | `string_from_i64(n)`, `string_from_usize(n)`, `string_from_char(n)` |
+| `n.to_string()` for `i64`, `usize`, `char` and `f64` | `string_from_i64(n)`, `string_from_usize(n)`, `string_from_char(n)`, `string_from_f64(n)` |
 | `v.clear();` | `v = vec_clear<T>(v);` |
 | `v.sort_by("n:desc");` for a flat record | `v = vec_sort_by<T>(v, "n:desc");` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
+| `vec_sort<string>(v)`, `vec_sort(v)` for a list of texts | `vec_sort_owned<string>(v)` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
@@ -88,8 +89,8 @@ This returns `20`.
 
 The source shows the type of the arguments; otherwise the call stays `SPX-T203`. A
 function or a name of the file with that word keeps its own meaning, also one that
-`use function … as max;` brings in. `len(s)` of a text and `str(x)` of an `f64` stay
-refused, because languages differ in what they count and how many digits they print.
+`use function … as max;` brings in. `len(s)` of a text stays
+refused, because languages differ in what they count.
 
 ## When a receiver is known
 

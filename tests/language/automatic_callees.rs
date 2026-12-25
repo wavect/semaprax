@@ -109,7 +109,7 @@ fn string_stdout_and_command_programs_call_automatic_functions() {
         .replace("say(0)", "if count() == 0usize { say(0) } else { 1 }");
     for (name, source, expected) in [
         ("text", text, "6"),
-        ("stdout", output, "hi0"),
+        ("stdout", output, "hi"),
         ("command", command.as_str(), "hi"),
     ] {
         assert_eq!(stdout(source, false), expected, "{name}");

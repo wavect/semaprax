@@ -189,6 +189,7 @@ The methods `a.gcd(b)` and `a.lcm(b)` are the same calls. `i64_gcd` of the small
   `f64_round_to(2.675, 2)` is `2.67`, because the `f64` written `2.675` is a little
   less. The result is the nearest `f64` to the decimal number, so it may print more
   digits when it is added up; round again or print it with `{:.2}`.
+- `f64_round_to(-0.0, 2)` is `-0.0`, and so is `f64_round_to(-0.004, 2)`.
 - An infinity stays one, and NaN gives NaN, except that `f64_hypot` of an infinity
   and NaN is infinity, as in C.
 - **Cost on the interpreter:** under 100 steps for the angles, 150 for

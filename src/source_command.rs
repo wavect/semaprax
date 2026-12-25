@@ -1,18 +1,21 @@
 //! Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`).
 //!
 //! A single `.spx` file whose module permits are a nonempty subset of
-//! [`EFFECTS`] other than exactly `process.stdout.write` is a command-line
-//! program. `semaprax run` and `semaprax build --target native` give it the
-//! arguments after `--` (or the built program's argv), publish each completed
-//! write to stdout and stderr at once ([`ProgramOutput`]), grant `file_read_text` read-only access below
+//! [`EFFECTS`] is a command-line program. `semaprax run` and
+//! `semaprax build --target native` give it the arguments after `--` (or the
+//! built program's argv), publish each completed write to stdout and stderr at
+//! once ([`ProgramOutput`]), grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
 //! result as the process exit status. With `clock.read` they also supply the
 //! time of the invocation, and with `process.stdin.read` one bounded snapshot
 //! of standard input for `stdin_read`. No other authority is reachable.
 //!
-//! A file whose only permit is `process.stdout.write` ([`prints_only`]) runs
-//! in the same profile and keeps the result behavior of a program without
-//! permits: the output, then `main`'s value on its own line, and status 0.
+//! One rule decides what `run` does with the value of `main`: a file with any
+//! permit, written or implied by a `println`, is a command and the value is
+//! its exit status; a file without a permit is a calculation and the value
+//! is printed. A Project keeps its own selection ([`selects`]), where a
+//! module that permits exactly `process.stdout.write` ([`prints_only`]) is
+//! not a command-line program.
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation, ResolvedProgram};
@@ -38,6 +41,11 @@ pub const INPUT_BYTES: usize = 16_777_216;
 /// the interpreter, in native C11 and in its Web package. The Project command
 /// profiles and the text-toolkit-v1 module keep `command_io_ops::MAX_OUTPUT_BYTES`.
 pub const OUTPUT_BYTES: usize = 16_777_216;
+
+/// The way out for a `main` that returned its answer where a status is due.
+pub const EXIT_STATUS_HELP: &str = "in a file that prints or has another effect the value of \
+     `main` is the exit status: end `main` with `0`, and print a result with \
+     `println(string_from_i64(value));`";
 
 /// What both engines print, before status 2, when standard input does not fit
 /// the [`INPUT_BYTES`] it shares with the arguments or cannot be read.
@@ -126,11 +134,12 @@ pub(crate) fn admits_single_file(effect: &str) -> bool {
     admits(effect) || effect == crate::command_io_ops::STDIN_READ_EFFECT
 }
 
-/// Whether a single file's permits select the command-line profile.
+/// Whether a single file's permits select the command-line profile: any
+/// permit does, written or implied by a `println`. Such a file is a command
+/// and the value of `main` is its exit status; a file without a permit is a
+/// calculation, whose value is printed.
 pub fn selects_single_file(permits: &[String]) -> bool {
-    !permits.is_empty()
-        && !prints_only(permits)
-        && permits.iter().all(|effect| admits_single_file(effect))
+    !permits.is_empty() && permits.iter().all(|effect| admits_single_file(effect))
 }
 
 /// Whether a single file reads the snapshot of standard input.
@@ -149,8 +158,9 @@ pub(crate) fn selects(permits: &[String]) -> bool {
             .all(|effect| EFFECTS.contains(&effect.as_str()))
 }
 
-/// Whether module permits are exactly `process.stdout.write`: a program that
-/// prints. It takes no arguments and prints `main`'s result after its output.
+/// Whether module permits are exactly `process.stdout.write`. A Project does
+/// not select the command-line profile for such a module; a single file is a
+/// command like any other file with a permit.
 pub fn prints_only(permits: &[String]) -> bool {
     permits == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
 }

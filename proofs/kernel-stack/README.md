@@ -127,7 +127,7 @@ is outside the arithmetic theorem and fails admission.
 The model lowers every call to a call. The compiler now lowers a
 [direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
 so replay refuses such a module. The next section covers the source meaning
-of that loop.
+of that loop. [One file at a time](#one-file-at-a-time) covers modules with loops.
 
 ## Self tail calls
 
@@ -313,9 +313,9 @@ only texts are printed keeps the scalar layout and calls two imports with the
 literal in a constant. The second function layout of the plan above is then not
 needed for such a program.
 
-[print](print/) proves one file at a time, see "What is proved". It has no theorem
-about all printing programs, and `replay.py`, the codec and the total proof still
-refuse a program that prints.
+[One file at a time](#one-file-at-a-time) covers such modules. There is no theorem about
+all printing programs, and `replay.py`, the codec and the total proof refuse a
+program that prints.
 
 ### Which programs qualify
 
@@ -391,37 +391,52 @@ Assumptions 1 to 4 are of the same kind as those about the seven present
 imports. Assumption 5 is new: this code is outside the module. The assumptions
 of the plan about tokens, drops and memory access are not needed.
 
+## One file at a time
+
+[print](print/) is a second proof beside the general one. It covers programs with
+statements: prints of literals and `i64`, assignments, `while` and `for` over a range,
+`break`, `continue`, `return`, and self tail calls, which the module runs as a loop. The
+values are still `i64` and `bool`. A module has seven imports, or nine when it prints.
+
 ### What is proved
 
-[Say](print/Say.lean) gives a printing program a meaning: the result and the bytes
-written on each stream, in order. The numbers of a print are evaluated before
-its bytes are written. [Page](print/Page.lean) is the renderer with `permit`, `uses`
-and print statements. [Heard](print/Heard.lean) decodes a module with nine imports,
-checks the types of its instructions and executes it, with the two imports as
-assumed above.
+[Say](print/Say.lean) gives a program a meaning: the result and the bytes written on
+each stream, in order. The numbers of a print are evaluated before its bytes are
+written. [Page](print/Page.lean) compares the tokens of the source text with the
+program. [Heard](print/Heard.lean) decodes a module and executes it, with the print
+imports as assumed above.
 
 For all programs:
 
-- `silent_eval`: with each print replaced by an expression that only evaluates its
-  numbers, the program has the same result under the source rules of Kernel-0.
-  `source_steps` then gives the small-step result.
+- `quiet_eval`: when a program has no assignment, loop or early exit, `quiet` gives it
+  as a Kernel-0 program in which each print only evaluates its numbers. Both have
+  the same result, and `source_steps` gives the small-step result.
 - `say_more` and `perform_more`: more fuel changes neither a result nor its output.
 - `perform_reset`: the depth that an earlier call left has no influence.
 
 For one file, `Heard` is proved for the module of a build with `--certify` and for the
 one of a plain build:
 
-- the program renders to exactly the bytes of the source file,
+- the tokens of the source file are those of the program, apart from a `permit` or
+  `uses` line that the source leaves out and the compiler adds,
 - for every larger fuel the source has the stated result, and the decoded module
   returns it or ends with its status, from every initial depth,
 - the bytes that the module writes on each stream are those of the source, and
   the output read by a caller is empty after a fault.
 
-`main` has no input, so this covers every run of the file. It is an evaluation of
-that file in Lean, not a simulation theorem. A program that needs more fuel than
-256 is refused. That the module is valid Wasm around the print calls is checked by
-the engine in Node, not proved. The decoder does check the types of all other
-instructions, and the count or stream and the local of each print.
+`main` has no input, so this covers every run of the file. These are the limits:
+
+- It is an evaluation of that file in Lean, not a simulation theorem.
+- For a program with an assignment, a loop or an early exit, `say` is itself the
+  definition of the meaning. Nothing connects it with the rules of Kernel-0. For the
+  others `kernel` says that `quiet_eval` applies.
+- That the compiler reads two texts with the same tokens alike is assumed, and so is
+  the list of tokens in `Page.lean`. A function identity and a text literal are one token.
+- That the module is valid Wasm is checked by the engine in Node. The decoder is
+  strict about sections and instructions, but the model checks types only of the
+  values that a run meets.
+- The fuel is 4096. With 2 GB for Lean a run can have about a hundred turns of a loop
+  with ten operations. A longer run is refused.
 
 ### Check a file
 
@@ -432,24 +447,34 @@ instructions, and the count or stream and the local of each print.
 "$PY" -B proofs/kernel-stack/print/test_print.py -v
 ```
 
-Without `--source` it checks [the cases](print/cases). There is no stored receipt.
+Without `--source` it checks [the cases](print/cases), and also that a module with one
+changed letter writes something else, that a print with count 0 has no result, and
+that a source with one more token is not the program. There is no stored receipt.
 It refuses, among others:
 
 1. A graph with a value outside `i64` and `bool`, except in the exact expression that
-   the compiler makes from a print statement: the text, its two views and the
-   write. No expression can read the count that a print returns.
-2. A print that is not a statement at the start of a function body, such as one in
-   an `if`.
-3. A literal with other characters than printable ASCII, tab, newline and carriage
+   the compiler makes from a print statement: the text, its views and the write.
+   No expression can read the count that a print returns.
+2. A literal with other characters than printable ASCII, tab, newline and carriage
    return.
-4. JavaScript that differs from the pinned text of a package with these imports,
-   and a run in Node with another result, output or list of import calls.
-
-For each file Lean also checks that a module with one changed letter writes
-something else, that a print with count 0 does not decode, and that a source with
-one more byte is not the rendered one.
+3. JavaScript that differs from the pinned text of such a package, and a run in
+   Node with another result, output or list of import calls.
+4. A source with parentheses that the order of the operators does not need, a function
+   with `decreases`, and a permit that the compiler adds to an existing line.
 
 ### What it brings
+
+Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several
+are versions of one program. 36 have only constructs of the model, and 25 of these
+are proved. The other 11:
+
+| Reason | Files |
+| --- | ---: |
+| Run too long for 2 GB, or for a limit of 100 seconds for each Lean file in this count | 5 |
+| Source text: `decreases` (2), `assert_eq`, extra parentheses, an added permit | 5 |
+| Ends at the call depth limit, which the source meaning does not have | 1 |
+
+The other 269 files use other types or library functions. The plan for them:
 
 Counted by script over `graph` output of 163 valid single-file probe programs from
 seven probe rounds. "Inside" means that every construct has a model.

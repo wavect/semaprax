@@ -134,7 +134,8 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
   | .done e, false, env, ts => do eatText (← typed decls env fuel ret e) ts
   | .done e, true, env, ts | .give e, _, env, ts => do
     eat [";"] (← eatText (← typed decls env fuel ret e) (← eat ["return"] ts))
-  | .close, false, _, ts => some ts
+  -- Older programs end a loop body with an unused 0.
+  | .close, false, _, ts => some (if ts.take 2 == [['0'], ['}']] then ts.drop 1 else ts)
   | .leave again, _, _, ts => eat [if again then "continue" else "break", ";"] ts
   | .fork c yes no, early, env, ts => do
     let test ← typed decls env fuel .bool c
@@ -181,7 +182,9 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
     talkTokens decls ret fuel rest early (unread :: env) ts
   | .loop c body rest, early, env, ts => do
     let test ← typed decls env fuel .bool c
-    let ts ← eat ["{"] (← eatText test (← eat ["while"] ts))
+    let ts ← (do eat ["{"] (← eatText test (← eat ["while"] ts))) <|> (do
+      guard (test == "true".toList)
+      eat ["loop", "{"] ts)
     let ts ← eat ["}"] (← talkTokens decls ret fuel body false env ts)
     talkTokens decls ret fuel rest early env ts
   | .count low high body rest, early, env, ts => do
@@ -193,6 +196,7 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
       -- `a..=b` is another spelling of `a..b + 1`.
       match high with
       | .arith .add last (.intLit 1) => do eatText (← limit last) (← eat ["..", "="] ts)
+      | .intLit next => do eatText (← limit (.intLit (next - 1))) (← eat ["..", "="] ts)
       | _ => none
     let ts ← eat ["{"] ts
     let hidden := unread :: unread :: env
@@ -214,7 +218,8 @@ private def effectTokens (keyword : String) (effects : List String) (ts : Tokens
     Option Tokens := do
   guard (effects.all (fun e => e == "process.stdout.write" || e == "process.stderr.write") &&
     distinctNames effects)
-  if effects.isEmpty then return ts
+  -- The compiler adds a line that the source leaves out.
+  if effects.isEmpty || ts.head? != some keyword.toList then return ts
   let names := ", ".toList.intercalate (effects.map String.toList)
   eat ["}"] (← eatText names (← eat [keyword, "{"] ts))
 

@@ -28,6 +28,28 @@ against that same model. [`Bridge.Certified`](core/Certified.lean)
 requires [symbolic agreement](Agreement.lean), [independent execution](core/Joint.lean)
 and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
 
+## How far this is from a proved compiler
+
+[#2528](https://github.com/wavect/semaprax/issues/2528) asks for a proof about all
+programs that the compiler accepts, on each target it claims. This is the state:
+
+| Obligation | Proved | Missing |
+| --- | --- | --- |
+| Source semantics | `i64`, `bool`, calls, contracts and prints of literals and numbers. For assignments and loops the evaluator `say` is the definition | Records, variants, text values, arrays, ownership, generics, effects, agents. The language has no formal semantics as a whole |
+| Lowering | A Lean lowering for these programs without assignments and loops, right for each of them | The Rust code. Each module is compared with the Lean lowering or run in Lean |
+| Failure status | Arithmetic codes 1 to 8 and contract codes 1 and 2. A refused call depth is excluded by ranks or named as the other outcome | Output over 16,777,216 bytes, the statuses of allocation, text and host calls |
+| Memory | [Literal tables](../wasm-literals/README.md) that nothing writes to | Loads, stores, frames, allocation, cleanup |
+| Runtime and engine | Nothing. They are the assumptions above | A model of the JavaScript, and an engine with its own proof |
+| Core Wasm | The rows above | All other modules, among them those with several exports |
+| Darwin arm64 | Single linked functions, in the `darwin` directories beside this one | A lowering for more than one function shape, clang and the C runtime |
+| Linux and Windows | Nothing | All |
+
+A general theorem with loops is finite work: locals that change in the simulation, a
+lowering with labels, and an induction over the turns. Text values are finite work too
+([plan](#plan-printing)). A semantics of the whole language and a proof of the Rust
+code, clang and the engines are research without a known end. Until then each file
+needs its own check.
+
 ## What is proved
 
 1. [Eval](Eval.lean) evaluates integers, booleans, variables, all checked
@@ -105,6 +127,15 @@ PATH="$(dirname "$NODE"):$PATH" "$PY" -I -B proofs/kernel-stack/core/test_trace.
 Omit `--verify` for a fresh local receipt on stdout. Binary hashes and
 tool names are part of the receipt. A locally rebuilt tool can change
 the receipt even when every program has identical semantics.
+
+The receipts of the [writer](codec/README.md), the [total check](total/README.md) and
+the recursive programs pin each other. For another compiler write all of them again,
+one Lean process after the other:
+
+```sh
+"$PY" -B proofs/kernel-stack/refresh.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH"
+```
 
 For one local input add `--source /absolute/path/example.spx` and omit
 the corpus receipt. Optionally add `--artifact /absolute/path/app.wasm`

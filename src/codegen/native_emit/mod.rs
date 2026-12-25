@@ -394,7 +394,7 @@ fn emit_native_prelude_inner(
     }
     if owned_carrier::uses_bytes(program) || strings.provider_carriers || strings.command_carriers {
         if strings.stream_epochs {
-            native_byte_data::emit_stream_epoch_runtime(output);
+            native_byte_data::emit_stream_epoch_runtime(output, strings.allocation_status);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
         } else {

@@ -1,3 +1,12 @@
+## A streaming Project command without memory ends with a status (#2993, 2026-12-25)
+
+- A native command whose manifest reads standard input as a stream of text or
+  data ended the process when the host had no memory for a `string` or a
+  `Bytes`. It now ends with `semaprax.allocation.v1` code 1, releases what it
+  holds, and names that status below `SEMAPRAX language command failed`, as a
+  single-file command does. The two older stream profiles with terminated
+  strings are unchanged.
+
 ## A compiled command names the status that ended it (#2993, 2026-12-25)
 
 - A native command of a language-command, line, network, HTTPS or stdin-stream

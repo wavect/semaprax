@@ -109,8 +109,17 @@ impl<O: COutput> CEmitter<'_, O> {
         if !self.output_profile.string_runtime().allocation_status {
             return Ok(None);
         }
-        let leave = self.unplanned_leave(EXIT)?;
-        let shared = self.refusal_orders()?.shared().is_some();
+        let planned = self
+            .unplanned_leave(EXIT)
+            .and_then(|leave| Ok((leave, self.refusal_orders()?.shared().is_some())));
+        let (leave, shared) = match planned {
+            Ok(planned) => planned,
+            // The site has no release in the plan. See `aborts_without_release_slots`.
+            Err(_) if self.output_profile.aborts_without_release_slots() => {
+                return Ok(Some(format!("{{ {ABORT} }}")));
+            }
+            Err(refusal) => return Err(refusal),
+        };
         self.text_memory_used |= shared;
         Ok(Some(if shared {
             leave

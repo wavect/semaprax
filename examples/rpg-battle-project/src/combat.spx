@@ -18,6 +18,10 @@ fn is_alive(health: i64) -> bool
 
 @id("rpg.resolve-round")
 fn resolve_round(left_health: i64, left_attack: i64, left_defense: i64, right_health: i64, right_attack: i64, right_defense: i64) -> i64
+    requires left_attack >= 0
+    requires left_defense >= 0
+    requires right_attack >= 0
+    requires right_defense >= 0
 {
     let damage_to_right = calculate_damage(left_attack, right_defense);
     let damage_to_left = calculate_damage(right_attack, left_defense);

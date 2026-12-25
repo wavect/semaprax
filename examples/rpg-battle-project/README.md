@@ -6,7 +6,7 @@ This directory is a committed example project for SEMAPRAX.
 
 From the repository root:
 
-verified project rpg-battle (sha256:c7187e0eccad38584d883a5dc3fe04fb8d05eb2736327219ee6be968e6eba9ed)
+verified project rpg-battle (sha256:8530833305525ba177f45fc515d9240e1889e1da801e65633606ac912260228e)
 project tests passed
 42
 

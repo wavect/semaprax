@@ -6,7 +6,7 @@ This directory is a committed example project for SEMAPRAX.
 
 From the repository root:
 
-verified project event-scheduler (sha256:7c3c2bc1c5112c236dc4d935be6d405ebb0e6b7b79976c9bad47626d1ad29a8a)
+verified project event-scheduler (sha256:588d5306ffe1d04c7c8cfd5a0df8606f66f381e9994d72af2e9a3ddd3ac9badd)
 project tests passed
 42
 

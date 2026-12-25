@@ -7,6 +7,9 @@ use function @id("scheduler.schedule-cost") from scheduler.core as schedule_cost
 
 @id("scheduler.evaluate")
 fn evaluate(urgency: i64, importance: i64, duration: i64, deadline: i64, now: i64) -> i64
+    requires urgency >= 0
+    requires importance >= 0
+    requires duration >= 0
 {
     let priority = priority_score(urgency, importance);
     let clamped = clamp_priority(priority);

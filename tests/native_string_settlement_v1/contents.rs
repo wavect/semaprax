@@ -363,7 +363,7 @@ fn native_append_reuses_its_only_owner_and_leaves_other_text_exact() {
 #[test]
 fn appended_text_keeps_its_exact_length_when_copied_compared_and_stored() {
     let generated = codegen::emit_c(&checked(APPENDED)).unwrap();
-    assert!(generated.contains(" = spx_string_append(") && generated.contains("GROWN_V1"));
+    assert!(generated.contains(" = spx_string_append_bytes(") && generated.contains("GROWN_V1"));
     compile_and_run("appended", &appended(), false);
     let root = crate::physical::reserve("string-contents-appended");
     let path = root.join("source.spx");
@@ -436,6 +436,44 @@ fn a_chain_of_appends_moves_the_owner_that_it_replaces() {
     compile_and_run("append-chains", &source, false);
 }
 
+/// Every piece that is read where it is, and a copy to compare with.
+const PIECES: &str = r#"
+module strings.pieces;
+@id("s.join") fn join(text: borrow str, last: string) -> string {
+    let mut out = "";
+    for k in 0..6 {
+        out = out + "a\u{0}" + string_from_str(text) + string_from_i64(0 - 9223372036854775807 - 1 + k);
+        out += string_from_usize(vec_len<i64>(vec_with_capacity<i64>(1usize)));
+        out += string_slice(text, k, 9);
+        out += string_slice(string_from_i64(1234 + k), 1, 3);
+        out += string_from_char('\u{20ac}');
+    }
+    out = out + last;
+    out
+}
+@id("s.main") fn main() -> i64 {
+    let out = join("abcdefghi", "\u{e9}!");
+    let first = string_slice(out, 0, 48);
+    let end = string_len(out);
+    if end == 264 && first == "a\u{0}abcdefghi-92233720368547758080abcdefghi23\u{20ac}a\u{0}"
+        && string_slice(out, end - 14, end) == "30fghi23\u{20ac}\u{e9}!" { 42 } else { end }
+}
+"#;
+
+#[test]
+fn an_appended_piece_is_read_where_it_is() {
+    let source = native(PIECES);
+    assert_eq!(source.matches(" = spx_string_append_bytes(").count(), 7);
+    assert_eq!(source.matches(" = spx_append_i64_v1(").count(), 1);
+    // One of these is in the helper for signed numbers.
+    assert_eq!(source.matches(" = spx_append_usize_v1(").count(), 2);
+    // The text of the inner number is a temporary that its slice reads.
+    assert_eq!(source.matches(" = spx_string_from_i64(").count(), 1);
+    assert_eq!(source.matches("spx_string_slice_v1(spx_ctx").count(), 2);
+    assert!(!source.contains(" = spx_string_append("));
+    compile_and_run("appended-pieces", &source, false);
+}
+
 /// The vector buffer comes from `calloc`, so the observer tracks it as well.
 fn appended() -> String {
     format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))
@@ -452,7 +490,7 @@ fn append_probe() -> String {
 "#;
     let generated = codegen::emit_c(&checked(source)).unwrap();
     let calls = |name: &str| generated.matches(&format!(" = {name}(")).count();
-    assert_eq!(calls("spx_string_append"), 1);
+    assert_eq!(calls("spx_string_append_bytes"), 1);
     assert_eq!(calls("spx_string_concat"), 1);
     // A program without an append keeps the exact runtime.
     let plain = codegen::emit_c(&checked(
@@ -506,8 +544,8 @@ int main(void) {{
     int64_t result = 0;
     before = fixture_allocations;
     REQUIRE({main}(&context, &result) == SPX_STATUS_SUCCESS && result == 2002);
-    /* The pieces, the start value, few growths and one join. */
-    REQUIRE(fixture_allocations - before < 1030);
+    /* The start value, few growths and one join, but no piece. */
+    REQUIRE(fixture_allocations - before < 20);
     REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);
     (void)puts("native-ordinary-strings-settled");
     return 0;

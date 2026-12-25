@@ -178,14 +178,21 @@ static __attribute__((unused)) bool spx_text_boundary_v1(const char *value, uint
     return offset == UINT64_C(0) || offset == length ||
         (((const uint8_t *)value)[offset] & UINT8_C(0xc0)) != UINT8_C(0x80);
 }
-static __attribute__((unused)) spx_status_token spx_string_slice_v1(
-    struct spx_context *spx_ctx, const char *value, uint64_t length, int64_t start, int64_t end, char **result_out
+static __attribute__((unused)) spx_status_token spx_string_slice_check_v1(
+    struct spx_context *spx_ctx, const char *value, uint64_t length, int64_t start, int64_t end
 ) {
     if (start < INT64_C(0) || start > end || (uint64_t)end > length)
         return spx_text_failure_v1(spx_ctx, UINT32_C(1));
     if (!spx_text_boundary_v1(value, length, (uint64_t)start) ||
         !spx_text_boundary_v1(value, length, (uint64_t)end))
         return spx_text_failure_v1(spx_ctx, UINT32_C(2));
+    return SPX_STATUS_SUCCESS;
+}
+static __attribute__((unused)) spx_status_token spx_string_slice_v1(
+    struct spx_context *spx_ctx, const char *value, uint64_t length, int64_t start, int64_t end, char **result_out
+) {
+    const spx_status_token status = spx_string_slice_check_v1(spx_ctx, value, length, start, end);
+    if (status != SPX_STATUS_SUCCESS) return status;
     *result_out = spx_string_from_literal(value + start, (uint64_t)(end - start));
     return SPX_STATUS_SUCCESS;
 }
@@ -198,7 +205,7 @@ static __attribute__((unused)) spx_status_token spx_string_find_v1(
     if (needle_length == UINT64_C(0)) found = from;
     else if (needle_length <= length)
         for (uint64_t offset = (uint64_t)from; offset <= length - needle_length; ++offset)
-            if (memcmp(value + offset, needle, (size_t)needle_length) == 0) { found = (int64_t)offset; break; }
+            if (value[offset] == needle[0] && memcmp(value + offset, needle, (size_t)needle_length) == 0) { found = (int64_t)offset; break; }
     *result_out = found;
     return SPX_STATUS_SUCCESS;
 }

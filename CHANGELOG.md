@@ -1,3 +1,11 @@
+## Native appends without a text for the piece (#3036, 2026-12-25)
+
+- `out += "…"`, and the same with a named text, a view, a slice or a number, made a
+  text for the piece, copied it and released it. Native programs now write its bytes
+  straight into `out`. `string_replace` takes about a third of the time and
+  `string_join` half of it. See
+  [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+
 ## Native text grown by several pieces in a statement (#3036, 2026-12-25)
 
 - `text = text + a + b` copied all of `text` for each statement in native programs,

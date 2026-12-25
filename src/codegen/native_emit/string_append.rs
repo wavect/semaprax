@@ -48,10 +48,13 @@ static __attribute__((unused)) char *spx_string_append_bytes(
         if (next == NULL) spx_runtime_invariant_failure("string allocation failed");
         next->len = grown ? SPX_STRING_GROWN_V1 : UINT64_C(0);
         if (left_len != UINT64_C(0)) memcpy(next->data, left, (size_t)left_len);
+        /* Before the release, so that right may be a view of left. */
+        if (right_len != UINT64_C(0)) memcpy(next->data + left_len, right, (size_t)right_len);
         spx_string_drop(left);
         owner = next;
+    } else if (right_len != UINT64_C(0)) {
+        memcpy(owner->data + left_len, right, (size_t)right_len);
     }
-    if (right_len != UINT64_C(0)) memcpy(owner->data + left_len, right, (size_t)right_len);
     owner->data[joined_len] = '\0';
     owner->len = (owner->len & SPX_STRING_GROWN_V1) | joined_len;
     return owner->data;
@@ -80,6 +83,32 @@ static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t
 }
 "#;
 
+/// Only for programs that append the digits of a number.
+const DIGITS_RUNTIME_C: &str = r#"/* Digits at the end of text. The result is where they start. */
+static __attribute__((unused)) uint64_t spx_append_usize_v1(char text[20], uint64_t value) {
+    uint64_t start = UINT64_C(20);
+    do {
+        text[--start] = (char)('0' + (int)(value % UINT64_C(10)));
+        value /= UINT64_C(10);
+    } while (value != UINT64_C(0));
+    return start;
+}
+static __attribute__((unused)) uint64_t spx_append_i64_v1(char text[20], int64_t value) {
+    if (value >= INT64_C(0)) return spx_append_usize_v1(text, (uint64_t)value);
+    const uint64_t start = spx_append_usize_v1(text, UINT64_C(0) - (uint64_t)value) - UINT64_C(1);
+    text[start] = '-';
+    return start;
+}
+"#;
+
+/// An appended piece without a text of its own.
+pub(super) enum Piece {
+    /// The UTF-8 bytes of the scalar value in this C expression.
+    Scalar(String),
+    /// Two C expressions: the address and the number of the bytes.
+    Bytes { data: String, size: String },
+}
+
 impl StringRuntimeSelection {
     /// Profiles with their own allocation accounting keep the exact runtime.
     const fn appends_in_place(self) -> bool {
@@ -95,14 +124,11 @@ fn is_append(value: &ResolvedExpr) -> bool {
         if crate::string_ops::by_id(callee.as_str()) == Some(crate::string_ops::StringOp::Concat))
 }
 
-/// The character of `string_from_char(character)`.
-fn one_character(piece: &ResolvedExpr) -> Option<&ResolvedExpr> {
+/// The compiler-owned text operation that `piece` calls, with its arguments.
+fn text_call(piece: &ResolvedExpr) -> Option<(crate::string_ops::StringOp, &[ResolvedExpr])> {
     match &piece.kind {
-        ResolvedExprKind::Call { callee, args, .. }
-            if crate::string_ops::by_id(callee.as_str())
-                == Some(crate::string_ops::StringOp::FromChar) =>
-        {
-            args.first()
+        ResolvedExprKind::Call { callee, args, .. } => {
+            crate::string_ops::by_id(callee.as_str()).map(|op| (op, args.as_slice()))
         }
         _ => None,
     }
@@ -193,28 +219,41 @@ fn append_chain(value: &ResolvedExpr, owner: &ValueId, sites: &mut BTreeSet<Expr
     sites.insert(first.id.clone());
 }
 
-/// Whether the program appends in place, and whether it so appends a character.
-fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> (bool, bool) {
-    let (mut appends, mut characters) = (false, false);
+/// Which parts of the append runtime a program needs.
+#[derive(Default)]
+struct Used {
+    appends: bool,
+    characters: bool,
+    digits: bool,
+}
+
+fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
+    use crate::string_ops::StringOp;
+    let mut used = Used::default();
     if !strings.appends_in_place() {
-        return (appends, characters);
+        return used;
     }
     for function in string_runtime_functions(program, strings.include_instances) {
         let sites = sites(function, NativeOutputProfile::Legacy);
         if sites.is_empty() {
             continue;
         }
-        appends = true;
+        used.appends = true;
         hir::function_value::walk(function, |expr| {
-            if let ResolvedExprKind::Call { args, .. } = &expr.kind {
-                characters |= sites.contains(&expr.id)
-                    && args
-                        .get(1)
-                        .is_some_and(|piece| one_character(piece).is_some());
+            let ResolvedExprKind::Call { args, .. } = &expr.kind else {
+                return;
+            };
+            if !sites.contains(&expr.id) {
+                return;
+            }
+            match args.get(1).and_then(text_call) {
+                Some((StringOp::FromChar, _)) => used.characters = true,
+                Some((StringOp::FromI64 | StringOp::FromUsize, _)) => used.digits = true,
+                _ => {}
             }
         });
     }
-    (appends, characters)
+    used
 }
 
 /// The ordinary owned-text runtime, extended only for programs that append.
@@ -224,13 +263,16 @@ pub(super) fn emit_owner_runtime<O: COutput>(
     strings: StringRuntimeSelection,
 ) {
     let runtime = text_allocation::constructors(strings, NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
-    let (appends, characters) = used(program, strings);
-    if appends {
+    let used = used(program, strings);
+    if used.appends {
         output.push_str("#define SPX_STRING_GROWN_V1 (UINT64_C(1) << 63)\n");
         output.push_str(&runtime.replacen(LENGTH_READ, MASKED_LENGTH_READ, 1));
         output.push_str(&text_allocation::constructors(strings, APPEND_RUNTIME_C));
-        if characters {
+        if used.characters {
             output.push_str(CHAR_RUNTIME_C);
+        }
+        if used.digits {
+            output.push_str(DIGITS_RUNTIME_C);
         }
     } else {
         output.push_str(&runtime);
@@ -341,30 +383,126 @@ impl<O: COutput> CEmitter<'_, O> {
         Ok(())
     }
 
-    /// The character that `text = string_concat(text, string_from_char(character))`
-    /// appends, for the call `expression` with `args`. Its bytes go into `text`, and
-    /// the slots that the plan holds for a text of its own stay empty.
-    pub(super) fn appended_character<'e>(
-        &self,
-        args: &'e [ResolvedExpr],
+    /// Evaluate `piece`, which the append `expression` adds to its text, if its
+    /// bytes can be read where they are: a literal, a named text, a view, a slice,
+    /// a character or a number. The slots that the plan holds for a text of its
+    /// own then stay empty.
+    pub(super) fn emit_appended_piece(
+        &mut self,
+        piece: &ResolvedExpr,
         expression: &ExpressionId,
-    ) -> Option<&'e ResolvedExpr> {
+    ) -> Result<Option<Piece>, Diagnostic> {
+        use crate::string_ops::StringOp;
         if !self.string_appends.contains(expression) {
-            return None;
+            return Ok(None);
         }
-        args.get(1).and_then(one_character)
+        match &piece.kind {
+            ResolvedExprKind::String(value) => {
+                return Ok(Some(Piece::Bytes {
+                    data: format!("\"{}\"", c_string(value)),
+                    size: format!("UINT64_C({})", value.len()),
+                }));
+            }
+            ResolvedExprKind::Place(place)
+                if piece.ty == ResolvedType::String
+                    && piece.ownership == hir::OwnershipMode::Own
+                    && !self.string_owner_moves.contains(&piece.id)
+                    && !self.string_condition_reads.contains(&piece.id) =>
+            {
+                let value = self.emit_place(place)?;
+                self.require_type(&value.ty, &ResolvedType::String, "appended text")?;
+                return Ok(Some(Piece::Bytes {
+                    size: format!("spx_string_length_v10({})", value.code),
+                    data: value.code,
+                }));
+            }
+            _ => {}
+        }
+        let Some((op, args)) = text_call(piece) else {
+            return Ok(None);
+        };
+        Ok(match (op, args) {
+            (StringOp::FromChar, [scalar]) => {
+                let value = self.emit_expr(scalar)?;
+                self.require_type(&value.ty, &ResolvedType::Char, "appended character")?;
+                Some(Piece::Scalar(value.code))
+            }
+            (StringOp::FromStr, [view]) => {
+                let value = self.emit_expr(view)?;
+                self.require_type(&value.ty, &ResolvedType::Str, "appended view")?;
+                Some(Piece::Bytes {
+                    data: format!("(const char *)({}).data", value.code),
+                    size: format!("({}).len", value.code),
+                })
+            }
+            (StringOp::FromI64 | StringOp::FromUsize, [number]) => {
+                let value = self.emit_expr(number)?;
+                self.require_type(&value.ty, &op.param_types()[0], "appended number")?;
+                let kind = if op == StringOp::FromI64 {
+                    "i64"
+                } else {
+                    "usize"
+                };
+                let text = format!("spx_internal_{}", self.next_local);
+                let start = format!("spx_internal_{}", self.next_local + 1);
+                self.next_local += 2;
+                self.line(&format!("char {text}[20];"));
+                self.line(&format!(
+                    "const uint64_t {start} = spx_append_{kind}_v1({text}, {});",
+                    value.code
+                ));
+                Some(Piece::Bytes {
+                    data: format!("{text} + {start}"),
+                    size: format!("UINT64_C(20) - {start}"),
+                })
+            }
+            (StringOp::Slice, [text, start, end]) => {
+                let text = match self.emit_view_operand(text)? {
+                    Some(view) => view,
+                    None => self.emit_expr(text)?,
+                };
+                let start = self.emit_expr(start)?;
+                let end = self.emit_expr(end)?;
+                self.require_type(&start.ty, &ResolvedType::I64, "appended slice start")?;
+                self.require_type(&end.ty, &ResolvedType::I64, "appended slice end")?;
+                let span = self.text_span(&text);
+                self.line(&format!(
+                    "spx_status = spx_string_slice_check_v1(spx_ctx, {span}, {}, {});",
+                    start.code, end.code
+                ));
+                self.emit_operation_failure_check_at(&piece.id)?;
+                let data = if text.ty == ResolvedType::Str {
+                    format!("(const char *)({}).data", text.code)
+                } else {
+                    text.code
+                };
+                Some(Piece::Bytes {
+                    data: format!("{data} + ({})", start.code),
+                    size: format!("(uint64_t)(({}) - ({}))", end.code, start.code),
+                })
+            }
+            _ => None,
+        })
     }
 
-    /// Append `scalar` to `left`. The caller applies the plan to `temporary`.
-    pub(super) fn emit_character_append(
+    /// Append `piece` to `left`. The caller applies the plan to `temporary`.
+    pub(super) fn emit_piece_append(
         &mut self,
         temporary: &str,
         left: &str,
-        scalar: &str,
+        piece: &Piece,
     ) -> Result<(), Diagnostic> {
-        let size = format!("spx_scalar_size_v1({scalar})");
+        let (size, call) = match piece {
+            Piece::Scalar(scalar) => (
+                format!("spx_scalar_size_v1({scalar})"),
+                format!("spx_string_append_char({left}, {scalar})"),
+            ),
+            Piece::Bytes { data, size } => (
+                size.clone(),
+                format!("spx_string_append_bytes({left}, {data}, {size})"),
+            ),
+        };
         self.emit_text_size_check(left, &size, None)?;
-        let call = format!("spx_string_append_char({left}, {scalar})");
         self.emit_append_call(temporary, left, &call, None)
     }
 }

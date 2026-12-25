@@ -56,8 +56,10 @@ that allocation:
   move ends the liveness of the slot that the plan holds for `text`, and the
   assignment starts it again. A chain with a piece that reads `text`, or that can
   leave the statement with `break`, `continue` or `return`, keeps its copy.
-- With `more` as `string_from_char(c)`, `spx_string_append_char` writes the bytes
-  of the character, and no owner is made for them.
+- A piece whose bytes can be read where they are gets no owner of its own: a
+  literal, a named text, `string_from_str(view)`, `string_slice(…)`,
+  `string_from_i64(n)`, `string_from_usize(n)` and `string_from_char(c)`. A slice
+  is still checked first. The slots that the plan holds for such a piece stay empty.
 - An append that fits writes in place. Otherwise it makes one `malloc` request,
   copies the text and frees the old owner. It never calls `realloc`.
 - An append therefore requests memory at most as often as before, but one owner

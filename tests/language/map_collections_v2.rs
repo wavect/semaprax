@@ -627,8 +627,8 @@ static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
 /// the end. The value comes from an independent reference map.
 pub(super) const CHUNKS: &str = r#"module test.map_chunks;
 
-@id("app.main")
-fn main() -> i64 {
+@id("map.chunks")
+fn chunks() -> i64 {
     let mut m = map_new<i64, i64>(2200usize);
     let mut i = 0;
     while i < 2200 {
@@ -659,17 +659,20 @@ fn main() -> i64 {
     }
     sum
 }
+
+@id("app.main")
+fn main() -> i64 { chunks() }
 "#;
 pub(super) const CHUNKS_ANSWER: i64 = 448_961_184;
 
 #[test]
 fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
     let result =
-        interpreter::interpret(CHUNKS, "app.main", &[], &InterpreterOptions::default()).unwrap();
+        interpreter::interpret(CHUNKS, "map.chunks", &[], &InterpreterOptions::default()).unwrap();
     let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &envelope["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
     assert_eq!(outcome["value"], CHUNKS_ANSWER.to_string());
     let expected = format!("ok|{CHUNKS_ANSWER}");
-    native_balances_owners(CHUNKS, &[("app.main", &expected)]);
+    native_balances_owners(CHUNKS, &[("map.chunks", &expected)]);
 }

@@ -711,9 +711,9 @@ fn ownership_help(message: &str) -> Option<String> {
     }
     if message.starts_with("a match in a loop body needs a Copy scalar") {
         return Some(
-            "move the call and its `match` into a function, `fn show(text: borrow str) -> i64 { \
-             match load(text) { Ok(n) => n, Err(m) => { println(\"{}\", m); 0 } } }`, and call \
-             that in the loop, as in `total += show(text);`"
+            "make the value in the loop and consume it with `match own`; for any other payload \
+             move the call and its `match` into a function that returns a number or a text, and \
+             call that in the loop, as in `total += show(text);`"
                 .to_owned(),
         );
     }

@@ -1156,7 +1156,7 @@ pub(super) fn owned_byte_prelude_instance_is_admitted(name: &str, arguments: &[T
 
 /// Owned Prelude Strings v1, before resolution. The HIR twin is
 /// `hir::collection_outcome::prelude_string_instance`.
-pub(super) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
+pub(crate) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
     match arguments {
         [Type::String] => name == "Option",
         [Type::String, other] | [other, Type::String] => {

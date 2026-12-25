@@ -96,6 +96,15 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## Loops make and match results that hold a text (#3036, 2026-12-25)
+
+- `for line in lines { match parse(line) { Ok(n) => { … } Err(message) => { … } } }`,
+  `if let Some(name) = find(i)` with an `Option<string>`, `return Err("bad");` and a declared
+  variant with a `string` payload work in loop bodies. They were `SPX-T252`. Every iteration
+  releases the active case once. A value from before the loop, a `Bytes` payload and `?` stay
+  refused. See
+  [Owned String Loops](docs/OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string).
+
 ## A variant case may list its types (#3036, 2026-12-25)
 
 - `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,
@@ -117,8 +126,6 @@
   other. They were `SPX-P106` and `SPX-T203`.
 - `let line = raw.trim();` stays refused, now as `SPX-T203` at `trim` with `string_trim(raw)`
   in the help; a later `parts[0]` was `SPX-P106` before it.
-- A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
-  function to move it into.
 
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 

@@ -363,8 +363,12 @@ fn owned_prelude_strings_round_trip_in_source_and_graph() {
 
 #[test]
 fn owned_prelude_strings_run_on_the_interpreter() {
-    let fixture = Fixture::new(&format::canonical(&program(SOURCE)));
-    for (id, expected) in CASES {
+    interpreted(SOURCE, CASES);
+}
+
+pub(super) fn interpreted(source: &str, cases: &[(&str, &str)]) {
+    let fixture = Fixture::new(&format::canonical(&program(source)));
+    for (id, expected) in cases {
         let result = interpreter::internal_strings::interpret(
             &fixture.source,
             id,
@@ -392,17 +396,21 @@ fn owned_prelude_strings_run_on_the_interpreter() {
 /// must leave no allocation behind, whether it returned or failed.
 #[test]
 fn native_c_frees_every_prelude_string_exactly_once() {
+    settled_native(SOURCE, CASES);
+}
+
+pub(super) fn settled_native(source: &str, cases: &[(&str, &str)]) {
     if !command_available("clang") {
         return;
     }
-    let generated = semaprax::codegen::emit_c(&program(SOURCE)).unwrap();
+    let generated = semaprax::codegen::emit_c(&program(source)).unwrap();
     let mut probe = format!(
         "{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c")
     );
     let mut expected = String::new();
-    for (id, observation) in CASES {
+    for (id, observation) in cases {
         let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
@@ -424,7 +432,7 @@ fn native_c_frees_every_prelude_string_exactly_once() {
         expected.push_str(&format!("{id}|{observation}\n"));
     }
     probe.push_str("return 0; }\n");
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(source);
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), expected);
     }
@@ -435,16 +443,20 @@ fn native_c_frees_every_prelude_string_exactly_once() {
 /// twice-released owner poisons the instance and the next call throws.
 #[test]
 fn wasm_text_toolkit_settles_every_prelude_string() {
+    settled_toolkit(SOURCE, CASES);
+}
+
+pub(super) fn settled_toolkit(source: &str, cases: &[(&str, &str)]) {
     if !command_available("node") {
         return;
     }
-    let ids = CASES
+    let ids = cases
         .iter()
         .map(|(id, _)| (*id).to_owned())
         .collect::<Vec<_>>();
     let artifact =
-        emit_text_toolkit_module(&program(SOURCE), &ids, InternalStringOptions::default()).unwrap();
-    let mut fixture = Fixture::new(SOURCE);
+        emit_text_toolkit_module(&program(source), &ids, InternalStringOptions::default()).unwrap();
+    let mut fixture = Fixture::new(source);
     fixture.write("program.wasm", artifact.wasm_bytes());
     fixture.write("program.mjs", artifact.runtime_source());
     let script = fixture.write(
@@ -476,7 +488,7 @@ for(const id of {}){{
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let expected = CASES
+    let expected = cases
         .iter()
         .map(|(id, observation)| format!("{id}|{observation}\n"))
         .collect::<String>();
@@ -630,7 +642,7 @@ fn shapes_outside_the_profile_stay_refused() {
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),
         ("", "let r = make(0); let a = match own r { Ok(v) => v, Err(e) => 0, }; a + match own r { Ok(v) => v, Err(e) => 0, }", "SPX-O101"),
         ("", "let mut r = make(0); r = make(1); 0", "SPX-U105"),
-        ("", "let mut n = 0; while n < 2 { let r = make(n); n = n + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
+        ("", "let r = make(0); let mut n = 0; while n < 2 { n = n + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
         ("@id(\"r\") fn r(v: borrow Result<i64, string>) -> string { match borrow v { Ok(n) => \"ok\", Err(e) => e, } }", "0", "SPX-T216"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, i64> { let v = make(n)?; Ok(v) }", "0", "SPX-T219"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, string> { let held = \"x\"; let v = make(n)?; Ok(v + string_len(held)) }", "0", "SPX-T218"),
@@ -716,7 +728,9 @@ fn a_try_into_an_owned_result_names_the_arms() {
             "module test.try_shape;\n\n@id(\"t.parse\")\nfn parse(n: i64) -> Result<i64, i64>\n{{\n    if n > 3 {{ Ok(n - 3) }} else {{ Err(n) }}\n}}\n\n@id(\"t.subject\")\nfn subject(n: i64) -> Result<string, i64>\n{{\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    match subject(8) {{ Ok(v) => string_len(v), Err(e) => 0 - e, }}\n}}\n"
         )
     };
-    let refused = program(&source("    let q = parse(n)?;\n    Ok(string_from_i64(q))"));
+    let refused = program(&source(
+        "    let q = parse(n)?;\n    Ok(string_from_i64(q))",
+    ));
     let errors = hir::resolve(&refused).unwrap_err();
     let refusal = errors
         .iter()

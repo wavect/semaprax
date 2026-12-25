@@ -82,6 +82,7 @@ pub(crate) mod static_text;
 mod stdin_stream;
 mod string_slot;
 mod type_table;
+pub(crate) use type_table::owned_string_prelude_instance_is_admitted as text_outcome_admitted;
 mod variant_guards;
 mod variant_or;
 mod vec_field;

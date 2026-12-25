@@ -64,6 +64,8 @@ other generic type gains a `string` argument.
   when the error is `string`. No other owned value may be live across `?`
   (`SPX-T218`).
 - An unused value is dropped at the end of its scope.
+- [Loop bodies](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string) may construct,
+  receive and consume them.
 
 ## Cleanup
 
@@ -83,7 +85,7 @@ builder's classifier.
 | Generic functions over `Result<T, string>` | `SPX-T224` |
 | Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
 | `Vec`, `Box` and map elements | the collection's own code |
-| Construction, calls and matches inside loop bodies | `SPX-T252` |
+| `match borrow` and `?` inside loop bodies, and a value from before the loop consumed there | `SPX-T252` |
 | Replacing a `let mut` value | `SPX-U105` |
 | `_` arms and guards in `match own` or `match borrow` | `SPX-O117`, `SPX-T254` |
 | `?` on `Option<string>` | `SPX-T218` |

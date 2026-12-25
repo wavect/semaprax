@@ -47,7 +47,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
 - Text: `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.
-- `let Some(n) = string_to_i64(text) else { return Err("bad number"); };` exits early. In a loop no `match` takes a `Result` or `Option` that holds a `string`: put it into a function and call that.
+- `let Some(n) = string_to_i64(text) else { return Err("bad number"); };` exits early. In a loop write `match f(x) { Ok(n) => …, Err(e) => …, }`, not `?`.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.
 - A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests only.
 - There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.

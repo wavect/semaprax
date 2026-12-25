@@ -131,10 +131,18 @@ pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
     scrutinee: &Expr,
+    mode: crate::ast::MatchMode,
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if value.native_unit || is_scalar_source_type(&value.ty) {
+        return;
+    }
+    // `SPX-O111` refuses a plain match of an owned value with its rewrite.
+    if value.mode == ParamMode::Own
+        && mode != crate::ast::MatchMode::Borrow
+        && crate::loop_calls::ast_text_variant(program, &value.ty)
+    {
         return;
     }
     if let (Type::Named { name, arguments }, Some(cases)) =

@@ -100,7 +100,7 @@ pub(super) fn oracle_match(
             && !exact_owned_record_item
             && !crate::finite_owned_record_loop::source_permits(current, expr)
         {
-            reject_loop_match_scrutinee(program, types, scrutinee, value, diagnostics);
+            reject_loop_match_scrutinee(program, types, scrutinee, *mode, value, diagnostics);
         }
     }
     // Refutable Match v1: Copy-scalar decision chain in the

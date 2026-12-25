@@ -370,3 +370,188 @@ fn a_match_without_a_value_is_an_arm() {
         "5\n",
     );
 }
+
+/// A comparison function in a sort is refused with the key it stands for.
+#[test]
+fn a_sort_by_a_function_names_the_key() {
+    let rows = "    let mut rows: Vec<P> = [];\n    rows.push(P { n: 1, name: \"a\" });\n    ";
+    for (sort, code, form) in [
+        (
+            "rows.sort_by(fn(a: P, b: P) -> bool { a.n < b.n });",
+            "SPX-T203",
+            "write `rows.sort_by(\"n:asc\");`",
+        ),
+        (
+            "rows.sort_by(fn(a: P, b: P) -> bool { b.n < a.n });",
+            "SPX-T203",
+            "write `rows.sort_by(\"n:desc\");`",
+        ),
+        (
+            "rows.sort_by(fn(a: P) -> i64 { a.n });",
+            "SPX-T203",
+            "vec_sort_by<P>(rows, \"n:asc\")",
+        ),
+        (
+            "rows.sort_by(\"size:asc\");",
+            "SPX-T311",
+            "each key is a field of `P` (`n`, `name`)",
+        ),
+        (
+            "rows.sort_by(|a, b| a.n < b.n);",
+            "SPX-P201",
+            "takes no comparison function",
+        ),
+    ] {
+        let source = format!(
+            "record P {{ n: i64, name: string }}\nfn main() {{\n{rows}{sort}\n    println(\"{{}}\", rows.len());\n}}\n"
+        );
+        let found = match parse(&source, Path::new("first.spx")) {
+            Err(error) => vec![error],
+            Ok(program) => verify::verify(&program),
+        };
+        let row = (found.iter().find(|row| row.severity.is_error()))
+            .unwrap_or_else(|| panic!("accepted: {sort}"));
+        assert_eq!(row.code, code, "{sort}: {row}");
+        assert!(
+            row.help.as_deref().unwrap_or_default().contains(form),
+            "{sort}: {row}"
+        );
+    }
+}
+
+/// A case may list types without names; its values are `value`, or `first` to
+/// `fourth`, and a literal in a pattern is a condition of the arm.
+#[test]
+fn a_variant_case_lists_its_types() {
+    let source = r#"module m;
+@id("m.token")
+variant Token {
+    @id("m.token.number")
+    Number(i64),
+    @id("m.token.symbol")
+    Symbol(char),
+    @id("m.token.span")
+    Span(i64, i64),
+    @id("m.token.end")
+    End,
+}
+fn show(t: Token) -> i64 {
+    match t {
+        Token::Symbol('+' | '-') => 1,
+        Token::Symbol(_) => 2,
+        Token::Span(-1, b) if b > 5 || b == 3 => 3,
+        Token::Span(a, _) => a,
+        Token::Number(3) => 5,
+        Token::Number(n) => n,
+        Token::End => 0,
+    }
+}
+fn main() {
+    println("{} {} {}", show(Token::Symbol('-')), show(Token::Symbol('x')), show(Token::End));
+    println("{} {} {}", show(Token::Span(-1, 3)), show(Token::Span(-1, 4)), show(Token::Span(9, 6)));
+    let t = Token::Number(4);
+    if let Token::Number(n) = t { println("{} {}", n, show(Token::Number(3))); }
+}
+"#;
+    default_prints(source, 0, "1 2 0\n3 -1 9\n4 5\n");
+    let text = canonical(source);
+    default_prints(&text, 0, "1 2 0\n3 -1 9\n4 5\n");
+    for part in [
+        "@id(\"m.token.number.value\")",
+        "@id(\"m.token.span.second\")",
+        "Token::Number { value: 4 }",
+        "(_part1 == '+' || _part1 == '-')",
+    ] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+    // Names in the list, and another number of values, stay refused.
+    for (case, value, code) in [
+        ("Number(n: i64)", "Token::Number { n: 1 }", "SPX-P106"),
+        ("Number(i64)", "Token::Number(1, 2)", "SPX-P202"),
+    ] {
+        let source = format!(
+            "variant Token {{ {case}, End }}\nfn main() {{\n    let t = {value};\n    \
+             println(\"{{}}\", 1);\n}}\n"
+        );
+        let error = parse(&source, Path::new("first.spx")).unwrap_err();
+        assert_eq!(error.code, code, "{error}");
+    }
+}
+
+/// `let Some(n) = v else { return Err(…); };` in a function whose result owns
+/// data: one path runs, and the value is read once.
+#[test]
+fn a_missing_value_leaves_with_an_owned_result() {
+    let source = r#"module m;
+@id("m.pair")
+fn pair(a: borrow str, b: borrow str) -> Result<i64, string> {
+    let Some(n) = string_to_i64(a) else { return Err("bad a"); };
+    if n < 0 { return Err("negative"); }
+    let Some(k) = string_to_f64(b) else { println("no {}", b); return Err("bad b"); };
+    Ok(n * k as i64)
+}
+@id("m.found")
+fn found(n: i64) -> Option<char> { if n > 1 { Some('x') } else { None } }
+@id("m.list")
+fn list(n: i64) -> Vec<char> {
+    match found(n) {
+        None => [],
+        Some(c) => { let twice: Vec<char> = [c, c]; twice },
+    }
+}
+fn show(a: borrow str, b: borrow str) {
+    match pair(a, b) { Ok(n) => println("{} {:.1}", n, n as f64 / 2.0), Err(m) => println("{}", m), }
+}
+fn main() {
+    show("5", "3");
+    show("x", "3");
+    show("-5", "3");
+    show("5", "y");
+    println("{} {}", list(1).len(), list(2).len());
+    let Some(n) = string_to_i64("7") else { return; };
+    let half = n * 3;
+    println("{:.2}", half as f64 / 2.0);
+}
+"#;
+    let shown = "15 7.5\nbad a\nnegative\nno y\nbad b\n0 2\n10.50\n";
+    default_prints(source, 0, shown);
+    default_prints(&canonical(source), 0, shown);
+}
+
+/// A refused method on a text is the first thing refused, not a later read of
+/// what it would give.
+#[test]
+fn a_refused_text_method_is_refused_where_it_stands() {
+    let body = r#"    let raw = " a = 1 ";
+    let line = raw.trim();
+    let parts = line.split("=");
+    println("[{}] [{}]", parts[0], parts[1]);"#;
+    let (code, help) = refused(body);
+    assert_eq!(code, "SPX-T203");
+    assert!(help.contains("string_trim("), "{help}");
+    prints(
+        &body.replace("raw.trim()", "string_trim(raw)"),
+        "[a ] [ 1]\n",
+    );
+}
+
+#[test]
+fn a_list_is_copied_and_a_macro_is_a_list() {
+    let text = prints(
+        r#"    let mut v = vec![3, 1, 2];
+    let before = v.clone();
+    v.sort();
+    let names = ["b", "a"];
+    let mut more = names.clone();
+    more.push("c");
+    let mut zeros = vec![0; v.len() + 1];
+    zeros[1] += 5;
+    println("{} {} {}", before[0], v[0], zeros[1]);
+    println("{} {} {}", names.len(), more.len(), more[1]);
+    let digit = 7;
+    println("{}", ('0' as u8 + digit as u8) as char);"#,
+        "3 1 5\n2 3 a\n7\n",
+    );
+    assert!(text.contains("vec_copied_i64(v)"), "{text}");
+    assert!(text.contains("vec_copied_string(names)"), "{text}");
+}

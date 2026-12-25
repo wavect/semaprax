@@ -148,12 +148,38 @@
 - `text[1]` stays refused, because it is a character in some languages and a byte in
   others, and the help now writes both.
 - `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
+- `rows.sort_by(…)` with a comparison function stays refused, and the help writes the key it
+  stands for, as in `rows.sort_by("price:asc");`. A key that is no field names the fields.
 - `for (i, (a, b)) in pairs.enumerate()`, `for (a, b) in v.zip(w)` and `zip(v, w)` are
   loops. See [Range For](docs/RANGE-FOR-V1.md#positions-and-other-orders-of-a-vector).
 - `grid[r][c] = x;` and `grid[r][c] += x;` write a cell of a `Vec<Vec<T>>` by replacing
   its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
+
+## A variant case may list its types (#3036, 2026-12-25)
+
+- `variant Token { Number(i64), Symbol(char) }`, `Token::Number(3)`,
+  `Token::Number(n) => …` and `Token::Symbol('(') => …` are accepted. They were
+  `SPX-P106`. The canonical text names the fields: `Number { value: i64 }`, and
+  `first` to `fourth` for more than one. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
+
+## A missing value leaves a function that returns owned data (#3036, 2026-12-25)
+
+- `let Some(n) = string_to_i64(text) else { return Err("bad"); };` works in a function that
+  returns `Result<i64, string>`, a `Vec` or another owned value, and so does
+  `match o { Some(n) => { … Ok(n) } None => { … Err("bad") } }`. It was `SPX-T258`. See
+  [Pattern Sugar](docs/PATTERN-SUGAR-V1.md#rules).
+- `n as f64` is accepted for the `n` of `Some(n)` and `Ok(n)` where the source shows its
+  type, and for a name bound to a `match` or `if`. It was `SPX-P106`.
+- `vec![0; n]` and `vec![1, 2]` are the lists `[0; n]` and `[1, 2]`, `v.clone()` copies a
+  vector of scalars or texts, and `c as u8` converts a `char` below 256 and fails for any
+  other. They were `SPX-P106` and `SPX-T203`.
+- `let line = raw.trim();` stays refused, now as `SPX-T203` at `trim` with `string_trim(raw)`
+  in the help; a later `parts[0]` was `SPX-P106` before it.
+- A `match` on a `Result` that owns data in a loop stays refused, and the help writes the
+  function to move it into.
 
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 

@@ -12,6 +12,7 @@ the explicit form.
 | Written | Normalized to |
 | --- | --- |
 | `[a, b]` | `vec_of<T>(a, b)` |
+| `vec![a, b]`, `vec![0; n]` | `[a, b]`, `[0; n]` |
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |

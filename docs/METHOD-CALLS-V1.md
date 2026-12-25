@@ -25,6 +25,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
+| `v.clone()` of scalars or texts | `vec_copied_i64(v)`, by element type, likewise; `v` keeps its elements |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |
 | `s.push(c);` for a `char`, `s.push_str(t);` | `s += c;`, `s += t;` ([String Plus](STRING-PLUS-V1.md)) |

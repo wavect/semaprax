@@ -23,13 +23,16 @@
 //! canonical text prints this form. Only a declared type supplies the payload
 //! types, exactly as for the constructor shorthand, so nothing is inferred and
 //! a `match` whose type carries no `string` is untouched. An arm that ends in
-//! anything but a constructor of the declared type keeps `SPX-T258`.
+//! anything but a constructor of the declared type keeps `SPX-T258`, unless
+//! the `match` takes an `Option` of a scalar apart (`paths`).
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, LetSyntax, MatchArm, MatchMode, MatchPattern, Span, Statement, Type,
 };
 
 use super::Parser;
+
+mod paths;
 
 /// The payload type of a prelude case of `Option` or `Result`.
 fn payload_type<'a>(case_name: &str, arguments: &'a [Type]) -> Option<Option<&'a Type>> {
@@ -155,30 +158,37 @@ impl Parser {
         type_name: &str,
         arguments: &[Type],
     ) {
-        if !matches!(type_name, "Option" | "Result")
-            || !arguments.contains(&Type::String)
-            || arguments
-                .iter()
-                .any(|argument| zero(argument, root.span).is_none())
-        {
+        let selects = matches!(type_name, "Option" | "Result")
+            && arguments.contains(&Type::String)
+            && (arguments.iter()).all(|argument| zero(argument, root.span).is_some());
+        if !selects && !paths::owns(type_name, arguments) {
             return;
         }
+        let builds = |value: &Expr| selects && Self::builds_owned_arms(value, type_name, arguments);
         let mut pending = vec![root];
         while let Some(value) = pending.pop() {
-            if Self::builds_owned_arms(value, type_name, arguments) {
+            if builds(value) {
                 let span = value.span;
                 let (statements, built) = self.owned_arm_choice(value, arguments);
                 *value = block(statements, built, span);
                 continue;
             }
+            if let Some(statements) = self.choose_path(value) {
+                let span = value.span;
+                let built = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
+                *value = block(statements, Expr { kind: built, span }, span);
+            }
             match &mut value.kind {
                 ExprKind::Block { statements, tail } => {
-                    if Self::builds_owned_arms(tail, type_name, arguments) {
+                    if builds(tail) {
                         // The bindings join the block the `match` ends.
                         let (bindings, built) = self.owned_arm_choice(tail, arguments);
                         statements.extend(bindings);
                         **tail = built;
                     } else {
+                        if let Some(bindings) = self.choose_path(tail) {
+                            statements.extend(bindings);
+                        }
                         pending.push(tail);
                     }
                 }

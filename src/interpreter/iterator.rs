@@ -67,15 +67,11 @@ impl Evaluator<'_> {
                     if !iterator.vector.values[..iterator.cursor]
                         .iter()
                         .all(|value| matches!(value, Value::Bool(false)))
-                        || !iterator.vector.values[iterator.cursor..]
-                            .iter()
-                            .all(|value| {
-                                owned_vec::element_value_matches_type(
-                                    self.declarations,
-                                    value,
-                                    element,
-                                )
-                            })
+                        || !owned_vec::elements_match_type(
+                            self.declarations,
+                            &iterator.vector.values[iterator.cursor..],
+                            element,
+                        )
                     {
                         return Err(Flow::Guard("invalid owned iterator initialized window"));
                     }

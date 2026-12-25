@@ -1,3 +1,10 @@
+## Row checks ask the declarations once per vector (#3036, 2026-12-25)
+
+- Sorting, uniqueness, iteration, calls that pass a vector, `set`, copies of a row and
+  row loops looked the record up in the declarations for each row they checked in the
+  interpreter. They now ask once and check every row against the answer. Values, steps
+  and failures are unchanged.
+
 ## A pushed row asks the declarations once (#3036, 2026-12-25)
 
 - `rows.push(Row { … })` looked the record up in the declarations for every row in the

@@ -13,6 +13,9 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- `check`, `build` and `run` no longer replay the formatter's kernel before
+  printing the first literal. It is replayed in the tests of the build, against
+  a checked-in table with its digest; the formatted bytes are unchanged (#2998).
 - The laws of a Project compare `decreases` measures, as those of a single file
   do (#3013).
 - The text of `check --contract-verdict` states its `scope:` and `premises:`.

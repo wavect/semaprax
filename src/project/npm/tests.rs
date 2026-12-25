@@ -161,6 +161,35 @@ fn semantic_recipe_renders_contracts_that_replay_byte_for_byte() {
     assert_eq!(render_semantic_recipe(&replayed).unwrap(), recipe);
 }
 
+/// The owned-data recipe keeps the contracts of the entry closure, a borrowed
+/// record precondition included, and refuses effects as before.
+#[test]
+fn owned_data_recipe_renders_contracts_that_replay_exactly() {
+    let resolve = |source: &str| {
+        let ast = crate::parse(source, std::path::Path::new("owned-contracts.spx")).unwrap();
+        crate::hir::resolve(&ast).unwrap()
+    };
+    let program = resolve(
+        "module data.app;\n@id(\"data.window\") record Window { @id(\"data.window.data\") data: Bytes, @id(\"data.window.at\") at: usize, }\n@id(\"data.rest\") fn rest(window: borrow Window) -> usize requires match borrow window { Window { data, at } => at <= byte_len(bytes_as_slice(data)), } ensures result <= 9usize { match borrow window { Window { data, at } => byte_len(bytes_as_slice(data)) - at, } }\n@id(\"main\") fn main() -> i64 { 0 }\n",
+    );
+    let recipe = render_owned_data_semantic_recipe(&program).unwrap();
+    assert!(
+        recipe.contains("    requires match borrow window { "),
+        "{recipe}"
+    );
+    assert!(
+        recipe.contains("    ensures (result <= 9usize)\n{ "),
+        "{recipe}"
+    );
+    let replayed = semantic_recipe_v8::replay_against(&program, &recipe).unwrap();
+    assert_eq!(
+        render_owned_data_semantic_recipe(&replayed).unwrap(),
+        recipe
+    );
+    let weakened = recipe.replacen("result <= 9usize", "result <= 8usize", 1);
+    assert!(semantic_recipe_v8::replay_against(&program, &weakened).is_err());
+}
+
 #[test]
 fn semantic_recipe_replays_concrete_generic_owned_record_identity() {
     let source = crate::parse(

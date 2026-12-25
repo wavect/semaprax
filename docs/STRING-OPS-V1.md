@@ -227,8 +227,10 @@ aborted. The status is reported like any other, so an executable without
   operation. A module with these checks has the custom section
   `semaprax.host-memory.v1`; its loader refuses a module without it by that name.
 - The **interpreter** gives the same status when it has no memory for a `string`
-  or for one more entry of a map or set. For a `Bytes`, which has at most 128 KiB,
-  and for its own small structures, the process still ends.
+  or for one more entry of a map or set. The same applies to the temporary
+  zero-filled buffer in `bytes_zeroed` and `bytes_zeroed_bounded`. The final
+  shared allocation for `Bytes` (including `bytes_copy`) and the interpreter's
+  own small structures can still end the process on allocation failure.
 - It covers literals, copies of a `string`, `string_concat`, `+=`,
   `string_from_char`, `string_from_i64`, `string_from_usize`, `string_from_str`,
   `string_from_utf8`, `string_trim`, `string_slice` and `file_read_text`.

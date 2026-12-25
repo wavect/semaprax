@@ -24,7 +24,7 @@ impl PlanBuilder<'_> {
         rejected: BlockId,
         region: CleanupRegionId,
         guard_region: Option<CleanupRegionId>,
-    ) -> Result<BlockId, Diagnostic> {
+    ) -> Result<(BlockId, FlowState), Diagnostic> {
         let mut result = result;
         if let Some(guard_region) = guard_region {
             (result.block, result.state) =
@@ -33,7 +33,7 @@ impl PlanBuilder<'_> {
         if !crate::variant_guards::guard_shape(guard)
             || guard.ty != ResolvedType::Bool
             || result.owned_source.is_some()
-            || &result.state != baseline
+            || !result.state.owns_same(baseline)
         {
             return Err(plan_error("Copy variant guard changed owned cleanup state"));
         }
@@ -49,6 +49,19 @@ impl PlanBuilder<'_> {
             EdgeCondition::BooleanResult(guard.id.clone(), false),
         )?;
         self.terminate(result.block, CleanupTerminator::Branch(vec![yes, no]))?;
-        Ok(selected)
+        Ok((selected, result.state))
+    }
+
+    /// The state in which the next arm is decided: the pattern that did not
+    /// match and the guard that was false join there.
+    pub(super) fn after_variant_guard(
+        &self,
+        unmatched: FlowState,
+        refused: &FlowState,
+    ) -> Result<FlowState, Diagnostic> {
+        if unmatched == *refused {
+            return Ok(unmatched);
+        }
+        self.merge_states(&unmatched, refused)
     }
 }

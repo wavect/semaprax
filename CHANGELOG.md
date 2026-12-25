@@ -1,5 +1,13 @@
 
 
+## Branches in a loop beside owned results of two scopes (2026-12-25)
+
+- A function that held one owned `Option`, `Result` or other variant with a text, and
+  another in an outer loop, was refused with `SPX-H006` when an inner loop had an `if`
+  with two sides, a `match`, a guard or an `&&` condition: `while loop body changes owned
+  liveness` and similar texts. The check compared the order of the two values, not who
+  owns them. Such programs now run on every engine.
+
 ## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
 
 - `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,

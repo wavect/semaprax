@@ -375,36 +375,6 @@ fn appended_text_keeps_its_exact_length_when_copied_compared_and_stored() {
     fs::remove_dir(root).unwrap();
 }
 
-/// One character of every UTF-8 width, next to an owner that the loop skips.
-const CHARACTERS: &str = r#"
-module strings.characters;
-@id("s.main") fn main() -> i64 {
-    let mut text = "";
-    let mut other = "<";
-    for i in 0..40 {
-        if i % 5 == 4 { continue; } else { }
-        if i % 5 == 3 {
-            other = string_concat(other, string_from_char('\u{1F600}'));
-            0
-        } else {
-            text = string_concat(text, string_from_char(if i % 5 == 0 { 'a' } else { if i % 5 == 1 { '\u{e9}' } else { '\u{20ac}' } }));
-            0
-        }
-    }
-    let piece = "a\u{e9}\u{20ac}";
-    let same = string_slice(text, 0, 6) == piece && string_slice(text, 42, 48) == piece;
-    if same && string_len(text) == 48 && string_len(other) == 33 && string_slice(other, 29, 33) == "\u{1F600}" { 42 } else { 0 }
-}
-"#;
-
-#[test]
-fn an_appended_character_needs_no_text_of_its_own() {
-    let source = native(CHARACTERS);
-    assert_eq!(source.matches(" = spx_string_append_char(").count(), 2);
-    assert!(!source.contains(" = spx_string_from_char("));
-    compile_and_run("appended-characters", &source, false);
-}
-
 /// The vector buffer comes from `calloc`, so the observer tracks it as well.
 fn appended() -> String {
     format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))

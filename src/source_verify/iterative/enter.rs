@@ -1247,6 +1247,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.values.push(Some(value));
                     return Ok(());
                 }
+                self.diagnostics
+                    .extend(crate::source_verify::record_traversal::vector_refusal(
+                        self.program,
+                        expression,
+                        &self.scopes[scope].bindings,
+                        self.types,
+                    ));
                 let rooted_string_view = matches!(
                     self.frames.last(),
                     Some(VerifierFrame::ResumeCallArgument {

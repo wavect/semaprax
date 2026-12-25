@@ -1674,7 +1674,8 @@ is pending; see `help language author:record-traversal`,
 `fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
 needs its own `@id`, its fields only for use by another module. One to eight
 fields are admitted, each a Copy scalar, `string` or `Bytes`, or a `Vec` of a Copy
-scalar, which the loop does not read: copy that row with `vec_clone_at`.
+scalar: a body that names `row.scores`, such a `Vec`, reads one copy of the row,
+`let copy: Row = vec_clone_at<Row>(rows, index);`, which `fmt` prints.
 
 ### Earlier-row field queries
 

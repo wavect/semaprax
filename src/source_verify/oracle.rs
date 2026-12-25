@@ -1046,6 +1046,7 @@ pub(super) fn check_expr(
                 if let Some(place) = source_place(&owner, variables, types) { check_source_place_availability(program, &place, variables, expr.span, diagnostics); }
                 return Some(value);
             }
+            diagnostics.extend(super::record_traversal::vector_refusal(program, expr, variables, types));
             if matching::in_loop_scope() && source_place(base, variables, types).is_some_and(|place| !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(types, &place.ty)) {
                 diagnostics.push(error(program, "SPX-T252", "record field projection is not yet admitted in while bodies", expr.span));
             }

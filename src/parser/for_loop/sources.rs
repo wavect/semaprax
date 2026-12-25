@@ -288,7 +288,7 @@ impl Parser {
                 self.declare_parameters(position.chain(views));
                 let body = self.loop_body("`for` body")?;
                 let span = start.merge(body.span);
-                statements.push(Statement::ForBorrow {
+                let traversal = Statement::ForBorrow {
                     item: item.0.clone(),
                     item_span: item.1,
                     index: Some(crate::ast::TraversalIndex {
@@ -298,7 +298,8 @@ impl Parser {
                     values: Box::new(list),
                     body: Box::new(body),
                     span,
-                });
+                };
+                statements.push(self.with_row_vectors(traversal));
                 Ok(Source::Loop)
             }
             ([item], ["rev" | "reversed"]) if read => self

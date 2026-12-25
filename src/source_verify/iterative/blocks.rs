@@ -434,14 +434,22 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             }
                             match self.types.record_fields(&binding_ty) {
                                 None => {
-                                    self.diagnostics.push(error(
+                                    let refusal = error(
                                         self.program,
                                         "SPX-U112",
                                         format!(
                                             "cannot mutate a field of non-record value `{binding_ty}`"
                                         ),
                                         field.span,
-                                    ));
+                                    );
+                                    let node = self.types.is_recursive_variant(&binding_ty);
+                                    self.diagnostics.push(if node {
+                                        refusal.with_help(format!(
+                                            "a node never changes: `match {name}` names the fields of its case, and the arm builds a new node from them, `{name} = match {name} {{ {binding_ty}::Case {{ a, b }} => {binding_ty}::Case {{ a: a, b: value }}, … }};`"
+                                        ))
+                                    } else {
+                                        refusal
+                                    });
                                 }
                                 Some(fields) => {
                                     let declared = fields

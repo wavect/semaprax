@@ -6,6 +6,14 @@ use std::collections::BTreeSet;
 
 pub(in crate::source_verify) const RECORD: &str = "a record holds its fields by value, so it cannot hold itself: declare a variant, whose case fields may name the variant again and whose empty case ends the data, as in `variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }`";
 
+/// Whether a field of the record `name` spells the record again, such as
+/// `Option<Node>` or `Vec<Node>` in `record Node`.
+pub(in crate::source_verify) fn record_spells_itself(types: &TypeTable<'_>, name: &str) -> bool {
+    matches!(types.declaration(name).map(|item| &item.kind),
+        Some(TypeDeclarationKind::Record { fields })
+            if fields.iter().any(|field| names(&field.ty, name)))
+}
+
 fn names(ty: &Type, name: &str) -> bool {
     match ty {
         Type::Named {

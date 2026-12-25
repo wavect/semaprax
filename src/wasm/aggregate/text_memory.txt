@@ -240,6 +240,32 @@ fn from_usize value:i64 = i64 | made:i64
   if - local.get value call host.from_usize local.set made end
   local.get made
 
+;; The UTF-8 text of one scalar value. The host refuses any other number.
+fn from_char scalar:i32 = i64 | length:i32 lead:i32 at:i32 made:i64
+  local.get scalar i32.const 1114111 i32.gt_u
+  local.get scalar i32.const -2048 i32.and i32.const 55296 i32.eq i32.or
+  if - local.get scalar call host.from_char return end
+  i32.const 1
+  local.get scalar i32.const 128 i32.ge_u i32.add
+  local.get scalar i32.const 2048 i32.ge_u i32.add
+  local.get scalar i32.const 65536 i32.ge_u i32.add local.tee length
+  i32.const 0 i32.const 0 call claim local.tee made i64.eqz
+  if - local.get scalar call host.from_char return end
+  local.get made call address local.set at
+  local.get length i32.const 1 i32.gt_u
+  if -
+    ;; As many high bits as the text has bytes, then a zero.
+    i32.const -256 local.get length i32.shr_u local.set lead
+    loop -
+      local.get at local.get length i32.const 1 i32.sub local.tee length i32.add
+      local.get scalar i32.const 63 i32.and i32.const 128 i32.or i32.store8 0
+      local.get scalar i32.const 6 i32.shr_u local.set scalar
+      local.get length i32.const 1 i32.gt_u br_if 0
+    end
+  end
+  local.get at local.get scalar local.get lead i32.or i32.store8 0
+  local.get made
+
 ;; The host owns the rule for a text over the bound: it gives 0.
 fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
   local.get left call address local.tee a i32.eqz

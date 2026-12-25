@@ -319,6 +319,7 @@ fn text_operation(name: &str) -> Option<StringOp> {
     Some(match name {
         "from_i64" => StringOp::FromI64,
         "from_usize" => StringOp::FromUsize,
+        "from_char" => StringOp::FromChar,
         "concat" => StringOp::Concat,
         "slice" => StringOp::Slice,
         "find" => StringOp::Find,
@@ -480,6 +481,7 @@ impl TextMemory {
             ("host.concat", "concat"),
             ("host.from_i64", "from_i64"),
             ("host.from_usize", "from_usize"),
+            ("host.from_char", "from_char"),
             ("host.slice", "slice"),
             ("host.find", "find"),
             ("host.to_i64", "to_i64"),

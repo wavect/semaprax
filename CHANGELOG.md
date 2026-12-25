@@ -1,3 +1,9 @@
+## Character loops in Web packages (2026-12-25)
+
+- `string_from_char(c)` makes its text in module memory, so a loop that builds a
+  text character by character, `string_to_upper` and `string_to_lower` make no
+  host calls. `string_to_upper` of 64 KB took about 120 ms and takes about 2 ms.
+
 ## Lines and suffixes beside longer characters (2026-12-25)
 
 - `text.lines()` failed with "text slice bound splits a UTF-8 character" on every

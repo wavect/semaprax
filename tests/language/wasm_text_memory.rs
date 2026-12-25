@@ -244,6 +244,24 @@ fn words() -> i64
     check
 }
 
+// The first and last scalar of each length, one text each and all joined.
+@id("text.characters")
+fn characters() -> i64
+{
+    let mut text = "";
+    let mut total = 0;
+    for i in 0..60 {
+        for c in "\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}" {
+            let one = string_from_char(c);
+            total = (total * 7 + hash(string_as_str(one)) + i) % 1000003;
+            text = string_concat(text, string_from_char(c));
+            0
+        }
+        0
+    }
+    total * 10000000 + hash(string_as_str(text))
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -263,6 +281,7 @@ const CASES: &[Case] = &[
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
     ("words", "ok|626734", 0),
+    ("characters", "ok|8598070809801", 0),
 ];
 
 pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {

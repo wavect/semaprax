@@ -1,6 +1,7 @@
 //! Bounded, authenticated AST/HIR rename/alias facts with no filesystem, locking,
 //! staging, publication, or runtime authority.
 
+mod classes;
 mod constructor;
 mod language;
 mod rows;
@@ -104,7 +105,8 @@ fn build_sidecar(
         for declaration in &program.types {
             let kind = match declaration.kind {
                 TypeDeclarationKind::Resource { .. } => "resource",
-                TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Class { .. } => "record",
+                TypeDeclarationKind::Record { .. } => "record",
+                TypeDeclarationKind::Class { .. } => "class",
                 TypeDeclarationKind::Variant { .. } => "variant",
             };
             push_operation_declaration(
@@ -165,7 +167,12 @@ fn build_sidecar(
                         }
                     }
                 }
-                _ => {}
+                _ => classes::push_members(
+                    &mut declarations,
+                    &mut declaration_index,
+                    program,
+                    declaration,
+                )?,
             }
         }
         for interface in &program.interfaces {
@@ -554,7 +561,16 @@ fn collect_program_operation_occurrences(
                 TypeDeclarationKind::Resource { .. },
                 hir::ResolvedTypeDeclarationKind::Resource { .. },
             ) => {}
-            _ => return Err(operation_sidecar_disagreement()),
+            _ => classes::collect_declaration(
+                program,
+                declaration,
+                resolved_declaration,
+                tokens,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )?,
         }
     }
     for interface in &program.interfaces {
@@ -597,7 +613,7 @@ fn collect_program_operation_occurrences(
             }
         }
     }
-    for function in &program.functions {
+    for function in program.functions.iter().chain(classes::methods(program)) {
         let (resolved_params, resolved_return, requires, body, ensures) =
             if function.type_parameters.is_empty() {
                 let item = resolved

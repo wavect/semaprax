@@ -69,6 +69,19 @@ pub(super) fn collect(
     declarations: &mut [WorkspaceOperationDeclaration],
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
+    if let Some(result) = classes::collect(
+        program,
+        source,
+        resolved,
+        tokens,
+        owner,
+        declaration_index,
+        import_index,
+        declarations,
+        imports,
+    ) {
+        return result;
+    }
     if matches!(resolved.kind, hir::ResolvedExprKind::VecFieldRead { .. }) {
         return rows::field_read(
             program,

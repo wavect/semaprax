@@ -1,3 +1,11 @@
+## Class renames (#3034, 2026-12-25)
+
+- `rename_declaration` takes a class. The rename follows the class into the
+  heads of its subclasses, the types of its methods, constructions and
+  annotations. Its fields and methods keep their names. A Project with a class
+  no longer refuses the renames and the references of its other types, and
+  references list a class and its fields.
+
 ## Field names in literal keys and row loops (#3034, 2026-12-25)
 
 - One `vec_sort_by`, `vec_unique_by`, `vec_update_field` or `vec_field` in a

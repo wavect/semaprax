@@ -11,13 +11,16 @@ use crate::workspace_graph::{project_operation_sidecar, WorkspaceSource};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_PROOF_BYTES: usize = 64 << 20;
-const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a class, a `for own` loop and a few other forms are outside the occurrence proof";
+const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a `for own` loop, a function value and a few other forms are outside the occurrence proof";
 
 fn declares(program: &Program, id: &str) -> bool {
     program.types.iter().any(|declaration| {
         declaration.stable_id == id
             || match &declaration.kind {
-                TypeDeclarationKind::Record { fields } => fields.iter().any(|f| f.stable_id == id),
+                TypeDeclarationKind::Record { fields }
+                | TypeDeclarationKind::Class { fields, .. } => {
+                    fields.iter().any(|f| f.stable_id == id)
+                }
                 TypeDeclarationKind::Variant { cases } => cases.iter().any(|case| {
                     case.stable_id == id || case.fields.iter().any(|f| f.stable_id == id)
                 }),
@@ -88,7 +91,13 @@ pub(super) fn sites<'a>(
         if !declaration.explicit
             || !matches!(
                 declaration.kind,
-                "record" | "variant" | "record_field" | "variant_case" | "variant_field"
+                "record"
+                    | "variant"
+                    | "class"
+                    | "record_field"
+                    | "variant_case"
+                    | "variant_field"
+                    | "class_field"
             )
         {
             continue;

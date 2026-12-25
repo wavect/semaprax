@@ -18,10 +18,10 @@ authority and introduces no new source syntax, graph schema or request fields.
 
 `target` is the declaration's persistent ID; `name` is one ordinary identifier
 of at most 128 bytes and must differ from the current display name. Only an
-explicit record or variant owner is admitted by the nominal route. The additive
+explicit record, variant or class is admitted by the nominal route. The additive
 [Member Rename v1](PROJECT-MEMBER-RENAME-V1.md) route selects explicit source
-fields and cases through the same adapter and planner. Compiler prelude
-identities, resources, classes, protocols and implicit declarations remain
+fields and cases through the same adapter and planner. Fields and methods of a
+class are not renamed. Compiler prelude identities, resources, protocols and implicit declarations remain
 unsupported. Existing function rename behavior is unchanged.
 
 This route does not impose a new Copy-only or monomorphic type restriction.
@@ -30,8 +30,12 @@ determine which source shapes can be proven. Unsupported AST/HIR pairs are rejec
 reference inventory. Renaming a display name does not widen language, target,
 or generic-import support.
 
-The collector operates over the complete source set. Unsupported class/method,
-upcast, native-import or command-expression joins can therefore reject a rename
+A class rename changes its name in the head of each direct subclass, in the types
+of its methods, and at its constructions and annotations. The collector joins
+method and `super` calls and the implicit conversion to an ancestor.
+
+The collector operates over the complete source set. Unsupported `for own`,
+native-import or function-value joins can therefore reject a rename
 even when they occur outside its selected declaration. No omitted-reference
 fallback is used to make those projects appear supported.
 

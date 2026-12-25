@@ -118,6 +118,29 @@ impl Parser {
                 self.expect_list(value, element)?;
             }
             self.expect_tuple(value, type_name);
+            // The list in `Ok([n, n])` is the list of the declared outcome
+            // (#3082): no `let` says the type of a name that an arm binds.
+            if let ExprKind::ConstructVariant {
+                type_name: name,
+                case_name,
+                fields,
+                ..
+            } = &mut value.kind
+            {
+                let payload = match (name.as_str(), case_name.as_str(), arguments.as_slice()) {
+                    ("Result", "Ok", [payload, _])
+                    | ("Result", "Err", [_, payload])
+                    | ("Option", "Some", [payload]) => Some(payload),
+                    _ => None,
+                };
+                if let (true, Some(element), [field]) = (
+                    name == type_name,
+                    payload.and_then(vec_element),
+                    fields.as_mut_slice(),
+                ) {
+                    self.expect_list(&mut field.value, element)?;
+                }
+            }
             match &mut value.kind {
                 ExprKind::Block { tail, .. } => pending.push(tail),
                 ExprKind::If {

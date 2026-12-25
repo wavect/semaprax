@@ -27,7 +27,7 @@ vim.lsp.enable('semaprax')
 | `textDocument/formatting` | One edit to canonical source with comments kept, as `semaprax fmt` writes it. |
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |
-| `textDocument/references` | Every name of the function, method, type, case or field under the cursor, in all listed sources. A quoted ID selects its declaration but is not in the answer. |
+| `textDocument/references` | Every name of the function, method, type, case, field, parameter or local value under the cursor, in all listed sources. A quoted ID selects its declaration but is not in the answer. |
 | `textDocument/prepareRename`, `rename` | The checked edits that give a declaration a new name. See [Rename](#rename). |
 | `textDocument/documentSymbol` | Declarations with their members. `detail` holds the identity. |
 | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `outgoingCalls` | The function under the cursor, then its direct callers or the functions it calls, with the calls in the text of the caller. |
@@ -58,8 +58,8 @@ module; in a project a parent or child may be in another module.
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
 function and gives `null` for a program with function values or for a single file
 with generic functions. In a project of several files it also shows class
-methods, and a record as the caller of the functions in its invariant clauses;
-those rows are not in the `--editor-project` report. A law is no caller, but the
+methods, and a record as the caller of the functions in its invariant clauses.
+A law is no caller, but the
 cursor on the ID in `law contract "..."` selects the function. An item
 stays valid after an edit, because it names the function by its identity.
 A quick fix is applied to a copy first. It is offered only when the result passes
@@ -80,11 +80,14 @@ returns them only when every use of every declaration is what it was before.
 Otherwise it answers with the reason as error -32803 and changes nothing. It also
 refuses `main`, a new name that is no identifier, a name in a package, and a
 method that overrides another one or is overridden. IDs and comments keep their
-text. A client that supports `documentChanges` gets the edits with the versions
+text. A parameter or local name changes in its scope only; a new name that
+another value in scope would take over is refused, also where both texts check.
+In `{ name }` of a pattern the cursor selects the field. A client that supports `documentChanges` gets the edits with the versions
 of its open documents.
 
-References of a file outside a project cover functions only, and such a file has
-no rename. A project that the [occurrence proof](PROJECT-REFERENCES-V1.md) does
+In a file outside a project, references cover functions and local names. Rename
+covers local names, and functions, fields and cases within the
+[editor profile](EDITOR-CALL-SITES-V1.md); types have no rename there. A project that the [occurrence proof](PROJECT-REFERENCES-V1.md) does
 not cover, such as one with a native import, has references and renames of
 functions but not of its types.
 
@@ -121,9 +124,8 @@ session continues. That message may have been an edit, so the server stops
 answering for open documents until their text arrives again. A document over
 its limit gets a warning instead of a check.
 
-Completion is not part of this version. Parameters and local names have no
-references and no rename here. The
-[Python adapter](../scripts/editor_lsp/README.md) provides them from a source
+Completion is not part of this version. The
+[Python adapter](../scripts/editor_lsp/README.md) provides it from a source
 checkout.
 
 ## Verification

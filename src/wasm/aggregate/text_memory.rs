@@ -55,10 +55,12 @@ const TABLES: u32 = 192 + 256 * 16 + 32 + 384;
 const VEC_COUNT: u32 = 4096;
 /// The same with vectors of vectors, each of up to 8,192.
 const ROW_VEC_COUNT: u32 = 16_384;
-/// Texts that a module without vectors of texts keeps, as in [`SOURCE`].
+/// Table entries of a module without vectors of texts, as in [`SOURCE`]. Three in
+/// four are used at once.
 const ENTRY_COUNT: u32 = 2048;
-/// The same with such vectors. The host keeps the texts beyond them.
-const LEAF_ENTRY_COUNT: u32 = 65_536;
+/// The same with such vectors: 16 MiB, of which a page that nothing reached takes no
+/// memory. The host keeps the texts beyond them.
+const LEAF_ENTRY_COUNT: u32 = 1_048_576;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -542,6 +544,7 @@ impl TextMemory {
         let entries = entry_count(program);
         constants.insert("ENTRY_COUNT", i64::from(entries));
         constants.insert("ENTRY_MASK", i64::from(entries) - 1);
+        constants.insert("ENTRY_LIMIT", i64::from(entries / 4 * 3));
         let vectors = vec_count(program);
         for (name, value) in [
             ("VEC_BYTES", vectors * 16),

@@ -1,13 +1,14 @@
 //! Function result staging and the single postcondition/publication epilogue.
 use super::provided_text::ProvidedText;
+use super::scalar_form::{ScalarForm, ScalarRuns};
 use super::*;
 
 /// Addresses of the running function's self tail calls, when it has any.
 pub(super) type SelfTailSites = Option<Arc<[usize]>>;
-/// How many frames one activation takes, its self tail calls, and the operation
-/// of a function that the compiler provides, with whether it was compared with
-/// the source.
-type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>);
+/// How many frames one activation takes, its self tail calls, the operation of a
+/// function that the compiler provides, with whether it was compared with the
+/// source, and the form of a function of scalars.
+type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>, ScalarForm);
 
 #[derive(Default)]
 pub(super) struct FrameFactCache {
@@ -15,6 +16,7 @@ pub(super) struct FrameFactCache {
     known: HashMap<usize, FrameFacts>,
     /// Frames the active calls take beyond one each.
     pub(super) extra: usize,
+    pub(super) scalar: ScalarRuns,
 }
 
 impl Evaluator<'_> {
@@ -24,11 +26,14 @@ impl Evaluator<'_> {
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
-        let (_, sites, provided) = self.frame_facts(function);
+        let (_, sites, provided, form) = self.frame_facts(function);
         if let Some(provided) = provided {
             if let Some(value) = self.provided_text(provided, function, &values, depth) {
                 return Ok(value);
             }
+        }
+        if let Some(value) = self.scalar_form(form, function, &values, depth) {
+            return Ok(value);
         }
         self.source_frames(function, values, depth, &sites)
     }
@@ -71,6 +76,7 @@ impl Evaluator<'_> {
                     hir::call_units::call_units(declarations, function),
                     sites,
                     ProvidedText::of(function).map(|operation| (operation, false)),
+                    ScalarForm::of(function),
                 )
             })
             .clone()
@@ -79,10 +85,17 @@ impl Evaluator<'_> {
     /// Keep the operation of `function` when it agrees with the source.
     pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
         let address = function as *const ResolvedFunction as usize;
-        if let Some((_, _, provided)) = self.frame_facts.known.get_mut(&address) {
+        if let Some((_, _, provided, _)) = self.frame_facts.known.get_mut(&address) {
             *provided = provided
                 .filter(|_| agrees)
                 .map(|(operation, _)| (operation, true));
+        }
+    }
+
+    pub(super) fn settle_scalar_form(&mut self, function: &ResolvedFunction, form: ScalarForm) {
+        let address = function as *const ResolvedFunction as usize;
+        if let Some(facts) = self.frame_facts.known.get_mut(&address) {
+            facts.3 = form;
         }
     }
 

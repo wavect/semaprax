@@ -161,9 +161,9 @@ fn main()\n\
     let mut total = 0;\n\
     for score in scores {\n\
         total += score;\n\
-        println(\"{} is {}\", score, label(score));\n\
+        println(\"{score} is {}\", label(score));\n\
     }\n\
-    println(\"total {}\", total);\n\
+    println(\"total {total}\");\n\
 }\n\
 ```\n\
 \n\

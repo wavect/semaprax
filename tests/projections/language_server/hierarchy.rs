@@ -75,7 +75,7 @@ fn range(source: &str, start: &Value, end: &Value) -> Value {
 
 impl Session {
     /// Ask at the first occurrence of `needle`.
-    fn on(&mut self, method: &str, uri: &str, source: &str, needle: &str) -> Value {
+    pub(super) fn on(&mut self, method: &str, uri: &str, source: &str, needle: &str) -> Value {
         let at = position(source, source.find(needle).unwrap());
         let number = |key: &str| at[key].as_u64().unwrap() as usize;
         self.at(method, uri, number("line"), number("character"))

@@ -151,3 +151,67 @@ fn a_fallback_and_tuple_names_stay_exact() {
         assert_eq!(refused(&source(body)).0, code, "{body}");
     }
 }
+
+const ARMS: &str = r##"module app.arms;
+
+variant Light { Red, Green, Dim { level: i64 } }
+
+record Shown { name: string, next: Light, ticks: i64 }
+
+fn table(light: Light) -> (string, i64)
+{
+    match light { Red => ("red", 3), Green => { ("green", 2) }, Light::Dim { level: n } => ("dim", n), }
+}
+
+fn shown(n: i64) -> Shown
+{
+    match n * 2 {
+        0 => Shown { name: "zero", next: Green, ticks: 1 },
+        other => Shown { name: "n" + string_from_i64(other), next: Red, ticks: other },
+    }
+}
+
+fn found(text: borrow str) -> (string, i64)
+{
+    if let Some(n) = string_to_i64(string_from_str(text)) { ("number", n) } else { ("text", 0) }
+}
+
+@id("app.arms.main")
+fn main() -> i64
+{
+    for i in 0..3 {
+        let light = if i == 0 { Red } else { if i == 1 { Green } else { Light::Dim { level: 7 } } };
+        let (name, ticks) = table(light);
+        let (short, n) = match i { 0 => ("a", 1), _ => ("b", 2), };
+        println("{name} {ticks} {short} {n}");
+    }
+    let last = shown(0);
+    println("{last.name} {}", match last.next { Light::Green => "go", _ => "stop", });
+    let two = shown(2);
+    let (kind, twelve) = found("12");
+    let (other, none) = found("x");
+    println("{two.name} {kind} {twelve} {other} {none}");
+    0
+}
+"##;
+
+/// Arms that build one record with a text become that record with a `match` for
+/// each field; the matched value is computed once.
+#[test]
+fn arms_build_a_record_that_owns_a_text() {
+    let text = canonical(ARMS);
+    assert!(!text.contains("=> TupleStringI64"), "{text}");
+    assert_eq!(text.matches("match n * 2").count(), 0, "{text}");
+    assert_eq!(text.matches(" = n * 2;").count(), 1, "{text}");
+    default_prints(ARMS, 0, "red 3 a 1\ngreen 2 b 2\ndim 7 b 2\nzero go\nn4 number 12 text 0\n");
+    for arms in [
+        "0 if n > 1 => (\"a\", 1), _ => (\"b\", 2)",
+        "0 => { println(\"x\"); (\"a\", 1) }, _ => (\"b\", 2)",
+    ] {
+        let source = format!(
+            "module m;\n@id(\"m.f\")\nfn f(n: i64) -> (string, i64)\n{{\n    match n {{ {arms}, }}\n}}\n\
+             @id(\"m.main\")\nfn main() -> i64\n{{\n    f(1).1\n}}\n"
+        );
+        assert_eq!(refused(&source).0, "SPX-T258", "{arms}");
+    }
+}

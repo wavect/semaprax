@@ -18,7 +18,8 @@
 //! `generated_names` holds the kinds that read a form with a generated name:
 //! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
 //! `method_forms` holds `text.split(",")` and its kin, `a..=b`, the arm of a
-//! `match` without a value and the early `return`; `text_forms` holds what a
+//! `match` without a value and the early `return`; `match_forms` holds the
+//! `match` that gives a variant or assigns; `text_forms` holds what a
 //! text that is read, an index and a number between two types take.
 //!
 //! Each kind reads the text of a program and names the places where a shorter
@@ -601,7 +602,7 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 34] = [
+const KINDS: [Kind; 38] = [
     super::generated_names::environment,
     super::generated_names::tuples,
     super::generated_names::map_writes,
@@ -625,7 +626,11 @@ const KINDS: [Kind; 34] = [
     literals,
     super::method_forms::methods,
     super::method_forms::inclusive_ranges,
+    super::match_forms::variant_matches,
+    super::match_forms::assigned_matches,
     super::method_forms::arm_values,
+    super::match_forms::bare_arms,
+    super::match_forms::match_ends,
     super::text_forms::named_literals,
     super::text_forms::owned_texts,
     super::text_forms::text_elements,
@@ -707,9 +712,24 @@ fn grouped(
 
 /// `short` with every small form that `fits` admits, or `None` where none is.
 pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    chosen(short, &KINDS, fits)
+}
+
+/// `short` with every line of a template (`captured_fields`) that `fits`
+/// admits. A text that a template takes and a line would copy keeps its call,
+/// and does not cost the other forms their parses.
+pub(super) fn templates(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    chosen(short, &[super::captured_fields::lines], fits)
+}
+
+fn chosen(
+    short: &str,
+    kinds: &[fn(&str) -> Vec<Edit>],
+    fits: &dyn Fn(&str) -> bool,
+) -> Option<String> {
     let mut all = short.to_owned();
-    for kind in KINDS {
-        all = inner(&all, kind);
+    for kind in kinds {
+        all = inner(&all, *kind);
     }
     if all == short {
         return None;
@@ -719,6 +739,6 @@ pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String
     }
     let mut left = PARSES - 1;
     let mut text = short.to_owned();
-    grouped(&mut text, &KINDS, true, &mut left, fits);
+    grouped(&mut text, kinds, true, &mut left, fits);
     (text != short).then_some(text)
 }

@@ -19,6 +19,7 @@ mod assertions;
 mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
+mod captured;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -207,7 +208,7 @@ impl Parser {
         })?;
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
-        self.inferred_spellings(&mut program)?;
+        self.inferred_spellings(&mut program);
         record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;

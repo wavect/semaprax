@@ -28,17 +28,42 @@
   in place, as `text = text + a` and `text += a + b` already did: 20,000 steps to
   109 kB went from 75 ms to 1.5 ms. The limit of 16 MiB stays. See
   [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
+## Many texts in a Web package (#3036, 2026-12-25)
+
+- A Web package keeps up to 786,432 texts of vectors in its own memory, up from
+  65,536. Splitting a text into 196,608 fields and joining them takes 19 ms of CPU
+  time in Node.js instead of 8.6 s, and counting 294,912 words 33 ms instead of 5.3 s.
+- With nearly 65,536 texts alive, each new one searched the whole table for an
+  unused entry. A module now fills three quarters of its table and then uses the
+  loader.
+- Such a module starts with 266 pages of memory instead of 26.
 
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
+
+## Values in the fields of a line (#3036, 2026-12-25)
+
+- `println("{name} is {score:.1}")` prints the values of `name` and `score`, as
+  `println("{} is {:.1}", name, score)` does; also `{row.item}`, `{v[i]}`,
+  `{v.len()}` and `{a + b}`, and in `print`, `eprintln`, `eprint` and
+  `string_format`. `fmt` writes a line of a template this way. See
+  [println](docs/PRINTLN-V1.md).
+- **Changed:** a line of one literal printed `{name}` and `{{name}}` with their
+  braces. `println("{{name}}")` prints `{name}`, and `println("{nmae}")` with a
+  name that the file has not is `SPX-T204`. No committed source had such a line.
+
+## Arms that build a record with a text (#3036, 2026-12-25)
+
+- `match light { Red => ("red", 3), Green => ("green", 2), }` and arms that build a
+  record with a `string` or a variant of scalars were `SPX-T258`. See
+  [tuples](docs/TUPLES-V1.md#where-the-type-comes-from).
+
+## Types of empty lists and bare case names (#3036, 2026-12-25)
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
   later use that shows one: a push or an insert, a function of the file that takes
   the name, or the result. See [an empty list](docs/LIST-SYNTAX-V1.md#an-empty-list).
 - `match light { Red => 3, … }` and `let light = Red;` name a case of a variant
   without the variant. See [pattern sugar](docs/PATTERN-SUGAR-V1.md#rules).
-- **Now refused:** `println("{name}")` with `name` in scope printed the braces and
-  the name. It is `SPX-T204` with the call to write, `println("{}", name)`. No
-  committed source had such a line. See [println](docs/PRINTLN-V1.md).
 
 ## Lists of rows without identities and types (#3036, 2026-12-25)
 
@@ -60,6 +85,16 @@
 
 - `build --target web` of a program with `vec_sort_by` over a record that owns a
   text or bytes ended in an internal error (`text memory number BOUND`).
+
+## Functions of scalars run from registers in the interpreter (2026-12-25)
+
+- `run` lowers a function whose values are all scalar once to instructions over
+  registers. In a prototype, loops of a million iterations took 6 to 12 ms where
+  the walk over the resolved source took 600 to 1,000 ms.
+- Values, `steps_used` and stage work are those of the source. A call that fails
+  or passes a limit runs its source, so statuses and positions are unchanged
+  ([Interpreter](docs/INTERPRETER-V1.md#scalar-functions)).
+
 ## Provided text functions run as one operation in the interpreter (2026-12-25)
 
 - `run` answers a call of `string_split`, `string_lines`, `string_words`,
@@ -121,7 +156,7 @@
 - `semaprax build --target web` builds a file that moves a `Vec<Bytes>` into an
   iterator, with `for own` or `iter_next`. It was refused with `SPX-W131`.
 - The same holds for a `Vec` of records with two `Bytes` fields and one scalar
-  field, and for its iterators.
+  field, and for its iterators, and for a `Box` that owns `Bytes`.
 
 ## Path proofs follow lengths (2026-12-25)
 
@@ -148,6 +183,25 @@
 - `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
   and clauses over record fields are proved as `body_paths` (#3013).
 
+
+## `--editor-project` accepts methods, invariants and laws (#3034, 2026-12-25)
+
+- `check --editor-project` answers for a Project with class methods, invariants
+  or law sources. The index then also has `records`, methods have an `owner`,
+  and the subject of a law contract is an identity row. Reports of other
+  Projects keep their form. See
+  [the wire contract](docs/EDITOR-PROJECT-V1.md#wire-contract).
+- The Python adapter reads these rows for navigation, references and call
+  hierarchies. It has no rename in such a Project.
+
+## `semaprax lsp` renames parameters and local names (#3034, 2026-12-25)
+
+- References and rename also answer for a parameter or a local value, in a
+  project and in a single file. The result is checked, and each expression must
+  use the value that it used before; a closure parameter that would take over a
+  captured value is refused although the text checks.
+- A single file also has rename for functions, fields and cases. See
+  [language server](docs/LANGUAGE-SERVER-V1.md#rename).
 
 ## `semaprax lsp` answers references and rename (#3034, 2026-12-25)
 
@@ -421,6 +475,19 @@
   conversions between them and `i64`, and `ensures` clauses that join
   comparisons with `!`, `&&` and `||` (#3013).
 
+## A Web module is planned without a scan of the program per function (2026-12-25)
+
+- Building a Web module, which `check` of a Project also does, read the whole program
+  twice for every function to learn whether its vectors live in module memory. Only a
+  function with a loop that reads a vector asks now. The modules are the same.
+
+## A linked Project program without agents is validated once (2026-12-25)
+
+- Every linker validates the program that it returns, and attaching the agents of a
+  Project validated it again. For a program without agents nothing changed in between,
+  so that second validation is gone, as it already was for scalar entries. A program
+  with agents is validated again as before.
+
 ## Parsing keeps one copy of each token (2026-12-25)
 
 - The tuple pass of the parser copied the text of every name and literal of every
@@ -659,6 +726,12 @@
   the `match` with the rest of the function in its arm.
 - The small forms that do not fit together are now tried by halves of the
   kinds before the halves of one kind's places, within the same 40 parses.
+- It prints `match parse(text) { Some(n) => Ok(n), None => Err(e), }` where
+  it printed two generated names and an `if` on the number of the variant,
+  `limit = match … { Some(n) => n, None => { …; return 2; }, };` where it
+  printed the `match` that writes `limit` in an arm, `None => bad += 1,` for
+  `None => { bad += 1; },`, and no `;` behind a statement `match`. A long
+  line without a block is broken at the elements of its list.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

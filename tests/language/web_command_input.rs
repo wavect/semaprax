@@ -654,6 +654,39 @@ fn rows_of_two_byte_values_agree_on_every_engine() {
     Program::new(BYTE_ROWS).gives(&[], b"", (93, "", "449\n"));
 }
 
+const BYTE_BOXES: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.size")
+fn size(value: own Box<Bytes>) -> i64
+{
+    let inner = box_into_inner<Bytes>(value);
+    byte_len(bytes_as_slice(inner)) as i64
+}
+
+@id("app.dropped")
+fn dropped(value: own Box<Bytes>) -> i64
+{
+    1
+}
+
+@id("main")
+fn main() -> i64
+{
+    let first = box_new<Bytes>(bytes_zeroed(30usize));
+    let second = box_new<Bytes>(bytes_zeroed(0usize));
+    let third = box_new<Bytes>(bytes_zeroed(5usize));
+    println("boxed");
+    size(first) + size(second) + dropped(third)
+}
+"#;
+
+#[test]
+fn a_box_that_owns_bytes_agrees_on_every_engine() {
+    Program::new(BYTE_BOXES).gives(&[], b"", (31, "", "boxed\n"));
+}
+
 const LISTS: &str = r#"module cli.probe;
 
 permit { process.args.read, process.stdout.write }

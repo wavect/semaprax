@@ -1644,17 +1644,12 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        if profile == crate::project::ProjectProfile::ScalarV1 {
-            // Both scalar linker variants returned a validated program.
-            self.attach_agents_to_checked(&mut linked)?;
-        } else {
-            self.attach_project_agents(&mut linked)?;
-        }
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
-    /// Attach to a program that its linker returned validated, with nothing
-    /// changed since. The paid selection always runs; that validation is
-    /// repeated only when the selected inventory changes the program.
+    /// Attach to a program that its linker returned validated, as every linker
+    /// does, with nothing changed since. The paid selection always runs; that
+    /// validation is repeated only when the selected inventory changes the program.
     fn attach_agents_to_checked(
         &self,
         linked: &mut hir::ResolvedProgram,
@@ -1664,13 +1659,6 @@ impl WorkspaceGraphBuild {
             return Ok(());
         }
         linked.agents = selected;
-        hir::validate(linked).map_err(|error| vec![error])
-    }
-    fn attach_project_agents(
-        &self,
-        linked: &mut hir::ResolvedProgram,
-    ) -> Result<(), Vec<Diagnostic>> {
-        linked.agents = retained_vectors::project_agents(&self.hir.modules, linked)?;
         hir::validate(linked).map_err(|error| vec![error])
     }
     /// Standalone projection for tests which do not build a Project entry first.
@@ -2053,11 +2041,7 @@ impl WorkspaceGraphBuild {
             web_roots.dependency_anchors,
             Some(&entry_program),
         )?;
-        if web_roots.profile.is_owned_api() {
-            self.attach_agents_to_checked(&mut web_program)?;
-        } else {
-            self.attach_project_agents(&mut web_program)?;
-        }
+        self.attach_agents_to_checked(&mut web_program)?;
         let test_program = retained_validation::stream_test_program(
             &self,
             web_roots.profile,

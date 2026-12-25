@@ -25,7 +25,6 @@ use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, ParamMode, Program, Span,
     Statement, Type, TypeDeclarationKind, UnaryOp,
 };
-use crate::diagnostic::Diagnostic;
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 
@@ -38,8 +37,8 @@ mod cases;
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
-#[path = "inferred/literal_lines.rs"]
-mod literal_lines;
+#[path = "inferred/record_arms.rs"]
+mod record_arms;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
@@ -102,12 +101,10 @@ struct Pass<'a> {
     stored: text_copies::StoredFields,
     cases: cases::Cases,
     scope: Scope,
-    /// The first line that `literal_lines` refuses.
-    refused: Option<Diagnostic>,
 }
 
 impl Parser {
-    pub(super) fn inferred_spellings(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
+    pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -137,7 +134,6 @@ impl Parser {
             stored: text_copies::stored_fields(program),
             cases: cases::cases(program),
             scope: Scope::default(),
-            refused: None,
         };
         for function in &mut program.functions {
             pass.function(function);
@@ -148,10 +144,6 @@ impl Parser {
                     pass.function(method);
                 }
             }
-        }
-        match pass.refused {
-            Some(refused) => Err(refused.at_path(&program.path)),
-            None => Ok(()),
         }
     }
 }
@@ -760,9 +752,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
-        if let ExprKind::String(text) = &value.kind {
-            self.literal_line(text, value.span);
-        }
+        self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);
         match expected {

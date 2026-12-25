@@ -6,7 +6,7 @@ pub(crate) fn stream_collection_record_signature_admitted(
     f: &ResolvedFunction,
 ) -> bool {
     let index = &program.declarations;
-    let nested = |ty| super::super::owned_collection_record::admitted(ty, index);
+    let nested = |ty| super::super::owned_collection_record::selector_admitted(ty, index);
     (super::stream_owned::return_admitted(index, &f.return_type) || nested(&f.return_type))
         && f.params.iter().all(|parameter| {
             super::stream_owned::parameter_admitted(index, parameter)

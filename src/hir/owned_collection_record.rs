@@ -17,6 +17,54 @@ pub(crate) fn vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
                 || super::owned_leaf_collection::runtime_element(index, element)))
 }
 
+/// Whether a record that owns a vector may own a map or a set beside it. Every
+/// engine keeps both as leaves of one record; the walks below ask only here.
+pub(crate) const MAPS_BESIDE_VECTORS: bool = false;
+
+/// A field that a record with a vector owns as one leaf. Every admission walk
+/// of the profile asks this one predicate: `admitted`, its funded twins in
+/// `declared_collection::paid::early`, `loan_plan::paid_predicates` and the
+/// record destructure of the cleanup replay. Its source twin is
+/// `collection_record::owned_field`.
+pub(crate) fn owned_field(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    payload_field(index, ty)
+        || crate::cleanup::sealed_outcome_lifecycle(ty).is_some()
+        || (MAPS_BESIDE_VECTORS && crate::map_ops::is_collection(ty))
+}
+
+/// The leaves of a record in a case of a nested outcome.
+pub(crate) fn payload_field(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::String | ResolvedType::Bytes) || vector(index, ty)
+}
+
+/// [`admitted`] for the frozen Project selectors, whose private calls carry no
+/// record that owns a map beside its vector.
+pub(crate) fn selector_admitted(root: &ResolvedType, index: &DeclarationIndex) -> bool {
+    admitted(root, index) && !holds_map(root, index)
+}
+
+/// Only for an admitted record, whose tree is finite and bounded.
+fn holds_map(root: &ResolvedType, index: &DeclarationIndex) -> bool {
+    let mut pending = vec![root];
+    while let Some(ty) = pending.pop() {
+        if crate::map_ops::is_collection(ty) {
+            return true;
+        }
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = ty
+        else {
+            continue;
+        };
+        if arguments.is_empty() {
+            let fields = index.record_fields(declaration).into_iter().flatten();
+            pending.extend(fields.map(|field| &field.ty));
+        }
+    }
+    false
+}
+
 pub(crate) fn admitted(root: &ResolvedType, index: &DeclarationIndex) -> bool {
     if !matches!(root, ResolvedType::Nominal { declaration, arguments }
         if arguments.is_empty() && index.declaration(declaration).is_some_and(|d| d.kind == DeclarationKind::Record))
@@ -34,12 +82,8 @@ pub(crate) fn admitted(root: &ResolvedType, index: &DeclarationIndex) -> bool {
     let mut has_vector = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if vector(index, &ty) => {
-                has_vector = true;
-                leaves += 1;
-            }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
-            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(&ty).is_some() => {
+            Frame::Enter(ty, _) if owned_field(index, &ty) => {
+                has_vector |= vector(index, &ty);
                 leaves += 1;
             }
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(&ty) => {}
@@ -204,15 +248,21 @@ pub(crate) fn projected_field(
     projected_field_in(index, place, expected, admitted)
 }
 
-/// Typed Map and Set fields belong to the internal text-record profile.
-/// Keep Vec-only callers on their existing root and leaf restrictions.
+/// Typed Map and Set fields belong to the internal text-record profile, or
+/// stand beside a vector. Keep Vec-only callers on their existing root and leaf
+/// restrictions.
 pub(crate) fn projected_map_field(
     index: &DeclarationIndex,
     place: &super::Place,
     expected: &ResolvedType,
 ) -> bool {
     crate::map_ops::is_typed_collection(expected)
-        && projected_field_in(index, place, expected, super::owned_text_record::admitted)
+        && projected_field_in(
+            index,
+            place,
+            expected,
+            super::owned_text_record::runtime_admitted,
+        )
 }
 
 fn projected_field_in(

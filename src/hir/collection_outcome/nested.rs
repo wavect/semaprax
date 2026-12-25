@@ -93,11 +93,9 @@ fn record_shape_admitted(
     let mut owned = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if super::super::owned_collection_record::vector(index, &ty) => {
-                owned = true;
-                leaves += 1;
-            }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => {
+            Frame::Enter(ty, _)
+                if super::super::owned_collection_record::payload_field(index, &ty) =>
+            {
                 owned = true;
                 leaves += 1;
             }

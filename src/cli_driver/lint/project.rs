@@ -161,10 +161,17 @@ fn states_contracts(source: &str) -> bool {
     source.contains("requires") || source.contains("ensures")
 }
 
-/// The sampled counterexamples of the source at `path`.
-fn samples(path: &str, source: &str) -> impl Iterator<Item = (String, usize, String)> {
+/// The steps that the samples behind the warnings of one Project may take.
+const SAMPLE_STEPS: usize = 1_000_000;
+
+/// The sampled counterexamples of the source at `path`, taking from `budget`.
+fn samples(
+    path: &str,
+    source: &str,
+    budget: &mut usize,
+) -> impl Iterator<Item = (String, usize, String)> {
     let found = if source.contains("ensures") {
-        sampled_counterexamples(path, source)
+        sampled_counterexamples(path, source, budget)
     } else {
         Vec::new()
     };
@@ -185,7 +192,9 @@ pub(in super::super) fn file_refutations(
     }
     let mut module = CheckedModule::from(program);
     module.path = path;
-    refutation_warnings(vec![module], |_| true, samples(path, source).collect())
+    let mut budget = SAMPLE_STEPS;
+    let sampled = samples(path, source, &mut budget).collect();
+    refutation_warnings(vec![module], |_| true, sampled)
 }
 
 /// Every function of a source, methods included.
@@ -275,12 +284,13 @@ pub(in super::super) fn project_refutations(
     }
     let checked = revision.checked_modules()?;
     let chosen = |path: &str| listed(revision.manifest(), path);
-    let sampled = revision
-        .sources()
-        .iter()
-        .filter(|source| chosen(source.path()))
-        .flat_map(|source| samples(source.path(), source.source()))
-        .collect();
+    let mut budget = SAMPLE_STEPS;
+    let mut sampled = Vec::new();
+    for source in revision.sources() {
+        if chosen(source.path()) {
+            sampled.extend(samples(source.path(), source.source(), &mut budget));
+        }
+    }
     Ok(refutation_warnings(checked.modules(), chosen, sampled))
 }
 

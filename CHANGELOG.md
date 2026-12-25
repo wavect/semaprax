@@ -15,6 +15,9 @@
   `--contract-verdict` already did.
 - A path that has compared two numbers bounds their difference, so
   `if now >= deadline { 0 } else { deadline - now }` is never negative.
+- The sample behind that warning takes at most 250,000 steps for a source and
+  1,000,000 for a Project, in equal shares for the functions with an `ensures`.
+  `--contract-verdict` and `properties` sample as before.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 

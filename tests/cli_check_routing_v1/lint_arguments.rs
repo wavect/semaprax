@@ -409,3 +409,42 @@ fn main() -> i64
     assert!(text.contains("3 proved statically"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A costly function takes its share of the sample and no more.
+#[test]
+fn a_costly_function_leaves_the_sample_its_share_for_a_later_one() {
+    let root = fixture();
+    let source = r#"module p.share;
+
+@id("p.share.busy")
+fn busy(x: i64) -> i64
+    ensures result >= 0
+{
+    let mut i = 0;
+    while i < 100000 {
+        i = i + 1;
+        i < 100000
+    }
+    i
+}
+
+@id("p.share.same")
+fn same(x: i64) -> i64
+    ensures result > x
+{
+    x
+}
+
+@id("p.share.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("share.spx"), source).unwrap();
+    let result = cli(&root, &["share.spx", "--json"]);
+    assert!(result.status.success(), "{result:?}");
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("to reproduce, call `same(0)`"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

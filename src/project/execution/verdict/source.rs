@@ -5,19 +5,27 @@
 use std::collections::BTreeSet;
 
 use super::{
-    clauses_of, render, reproduce, sample_source, sampled_laws, Clause, ProjectContractVerdict,
-    ProjectDecidedClauses, Tests,
+    clauses_of, judge_samples, render, reproduce, sample_source, sampled_laws, Clause,
+    ProjectContractVerdict, ProjectDecidedClauses, Tests,
 };
 use crate::ast::Program;
 use crate::declared_inputs::{self, CommandSteps, TestOutcome};
 use crate::hir::ResolvedProgram;
 use crate::interpreter::{observation, ContractFailureDetail, FailureDetail};
 
+/// The steps that the sample behind a warning may take in one source.
+const WARNING_SAMPLE_STEPS: usize = 250_000;
+
 /// The `ensures` clauses of one checked source that a property sample breaks,
 /// by the byte where the clause starts, with what the verdict says of it. Each
 /// is a call that was run, so it needs no verdict to be believed. Sampling is
-/// hermetic and bounded.
-pub fn sampled_counterexamples(path: &str, source: &str) -> Vec<(usize, String)> {
+/// hermetic. It is for a warning, so it takes at most 250,000 steps, and no
+/// more than `budget` holds, which loses them.
+pub fn sampled_counterexamples(
+    path: &str,
+    source: &str,
+    budget: &mut usize,
+) -> Vec<(usize, String)> {
     let Ok(program) = crate::parse(source, path) else {
         return Vec::new();
     };
@@ -27,7 +35,11 @@ pub fn sampled_counterexamples(path: &str, source: &str) -> Vec<(usize, String)>
     if clauses.iter().all(|clause| clause.phase != "ensures") {
         return Vec::new();
     }
-    sample_source(source, path, &mut clauses);
+    let allowed = (*budget).min(WARNING_SAMPLE_STEPS);
+    let mut left = allowed;
+    let report = crate::properties::sample_within(source, std::path::Path::new(path), &mut left);
+    *budget -= allowed - left;
+    judge_samples(report.ok(), path, &mut clauses);
     clauses
         .into_iter()
         .filter_map(|clause| Some((clause.at, clause.violated?)))

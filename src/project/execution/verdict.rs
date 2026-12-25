@@ -356,9 +356,13 @@ fn run_tests(revision: &ProjectRevision, clauses: &mut [Clause]) -> Tests {
 /// calling another module, stays with what the tests showed. Returns the
 /// number of functions sampled.
 fn sample_source(source: &str, path: &str, clauses: &mut [Clause]) -> usize {
-    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path))
-        .ok()
-        .and_then(|report| serde_json::from_str::<Value>(&report).ok());
+    let report = crate::properties::sample_checked_source(source, std::path::Path::new(path));
+    judge_samples(report.ok(), path, clauses)
+}
+
+/// Record what the property report of the source at `path` says of its clauses.
+fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> usize {
+    let report = report.and_then(|report| serde_json::from_str::<Value>(&report).ok());
     let Some(report) = report else {
         for clause in clauses.iter_mut().filter(|clause| clause.path == path) {
             clause.unran = Some("its source cannot be sampled".to_owned());

@@ -459,7 +459,10 @@ byte-identical. The `verified` status records source verification. A clause
 that a run of the body or a property sample refutes is an `SPX-S114` warning there and under plain
 `check` ([which clauses](CONTRACTS-AND-TESTS-FACTS-V1.md)); it is not counted in
 `lint.total` and fails `--fatal-warnings`. Check the
-exit code separately for the warning policy. Compilation failures still exit
+exit code separately for the warning policy. The sample behind that warning
+is best-effort, within 250,000 evaluation steps for a source and 1,000,000 for
+a Project, shared among the functions that state an `ensures`; the full check
+is `check --contract-verdict`. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
 
 ## SARIF output

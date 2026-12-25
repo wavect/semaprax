@@ -1,3 +1,9 @@
+## `fmt` keeps a loop over a value (2026-12-25)
+
+- `for word in text.words() {` and `for n in [4, 49] {` stay as written. `fmt` printed
+  `let _if2: Vec<string> = string_words(text);` and `for word in _if2 {`; 5 of 17 fresh
+  programs had such a loop.
+
 ## A text `match` that leaves, and one parse for the small forms (2026-12-25)
 
 - A `match` over texts with an arm that leaves, `"stop" => { break; }`, is the statement

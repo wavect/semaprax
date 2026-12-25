@@ -516,6 +516,27 @@ fn fmt_settles_a_text_match_in_a_branch_and_on_a_value() {
     }
 }
 
+/// `fmt` keeps the loop over a value that is not a name.
+#[test]
+fn fmt_keeps_a_loop_over_a_value() {
+    let path = Path::new("printing.spx");
+    let body = "    let text = \"a b\";\n    let mut count = 0;\n    \
+        for word in text.words() {\n        count += 1;\n    }\n    \
+        for n in [4, 49, 1994] {\n        count += n;\n    }\n    println(\"{count}\");\n    count";
+    let source = printing(body);
+    let explicit = round_trips(&source);
+    assert!(explicit.contains("    for word in _if"), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(
+        short.contains("    for word in text.words() {\n"),
+        "{short}"
+    );
+    assert!(short.contains("    for n in [4, 49, 1994] {\n"), "{short}");
+    assert!(!short.contains("_if"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
 #[test]
 fn fmt_keeps_format_fields() {

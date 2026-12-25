@@ -112,6 +112,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         && !actual.native_unit
                         && (is_scalar_source_type(&actual.ty) || actual.ty == Type::Never);
                     self.diagnostics.extend(refused);
+                    crate::source_verify::diagnostics::reject_borrowed_aggregate_alias(
+                        self.program,
+                        self.types,
+                        name,
+                        *name_span,
+                        &actual,
+                        self.diagnostics,
+                    );
                     if matches!(actual.ty, Type::SliceU8 | Type::Str) && *mutable {
                         self.diagnostics.push(error(
                             self.program,

@@ -1,3 +1,18 @@
+## Map equality and a second name of a borrowed aggregate are refused (2026-12-25)
+
+- `a == b` on two `Map<string, i64>` verified. The interpreter stopped with
+  `SPX-F105`, the native program compared the two addresses, so two equal
+  maps were unequal, and the Wasm module did not compile. It is `SPX-T207`
+  "equality on maps is outside the executable comparison profile", with the
+  entry-by-entry form as help.
+- `let mine = r;` for a borrowed record or variant that owns a text, bytes
+  or a collection verified and ran only on the interpreter. As Wasm the copy
+  cleared the caller's owned fields (`string_len(mine.name) +
+  string_len(r.name)` gave 0 for both), and the native build stopped as
+  `SPX-B103`. It is `SPX-O118` "`mine` would be a second name of a borrowed
+  `Rec` that owns data". A second name of a borrowed vector, map, set, bytes
+  or box is unchanged.
+
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 
 - A module with a text literal and an early `return` needs the captured facts

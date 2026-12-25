@@ -217,6 +217,24 @@ pub(super) fn reject_aggregate_equality(
         );
         return;
     }
+    if value.ty == Type::StringMap {
+        // `Map<string, i64>` is its own type, not a named one, and no engine
+        // compares two: the interpreter stopped with SPX-F105, the native
+        // program compared addresses and the Wasm module did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on maps is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `map_len` of both maps and then each entry from `map_key_at` and \
+                 `map_get_or`",
+            ),
+        );
+        return;
+    }
     if matches!(
         value.ty,
         Type::OnceFunction
@@ -238,6 +256,48 @@ pub(super) fn reject_aggregate_equality(
             .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
         );
     }
+}
+
+/// `let mine = r;` for a borrowed record or variant that owns a text, bytes
+/// or a collection. No engine but the interpreter kept such a second name: the
+/// native program stopped as `SPX-B103`, and the Wasm module cleared the
+/// owned fields of the caller's value, so later reads gave wrong values.
+pub(super) fn reject_borrowed_aggregate_alias(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: crate::ast::Span,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Type::Named { name: declared, .. } = &value.ty else {
+        return;
+    };
+    let aggregate =
+        types
+            .declaration(declared)
+            .is_some_and(|declaration| match &declaration.kind {
+                crate::ast::TypeDeclarationKind::Variant { .. } => true,
+                crate::ast::TypeDeclarationKind::Record { .. } => {
+                    !declaration.stable_id.starts_with("core.")
+                }
+                _ => false,
+            });
+    if value.mode != crate::ast::ParamMode::Borrow || !aggregate || !types.needs_drop(&value.ty) {
+        return;
+    }
+    diagnostics.push(
+        error(
+            program,
+            "SPX-O118",
+            format!(
+                "`{name}` would be a second name of a borrowed `{}` that owns data",
+                value.ty
+            ),
+            name_span,
+        )
+        .with_help("read the borrowed value through the name it already has"),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]

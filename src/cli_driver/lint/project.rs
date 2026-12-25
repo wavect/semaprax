@@ -518,7 +518,7 @@ pub(in super::super) fn fixes(
 /// findings inside a dependency belong to its own Project.
 pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool) -> Result<(), u8> {
     let only = only.map(|path| (path, path.canonicalize().ok()));
-    let load = || {
+    let load_project = || {
         with_authenticated_project_reporting(
             manifest,
             |snapshot| {
@@ -555,7 +555,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
         )
     };
-    let (checked, refuted) = with_refutations(load);
+    let (checked, refuted) = with_refutations(load_project);
     let checked = checked.map_err(|failure| report_workspace(&failure, json))?;
     let Some((revision, shown, totals, unfollowed, paths)) = checked else {
         // The file belongs to no Project, so its imports have no meaning here.

@@ -297,9 +297,10 @@ pub(super) fn backends_agree(source: &str, prefix: &str, expected: i64) {
     let failing = format!("{prefix}.failure");
     let generated = codegen::emit_c(&parsed).unwrap();
     let probe = format!(
-        "{}\n#define FIXTURE_TRACK_CALLOC 1\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
+        "{}\n#define FIXTURE_TRACK_CALLOC 1\n{}\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        super::owned_text_loop_exits::TRACKED_REALLOC,
         symbol("app.main"),
         symbol(&failing),
     );

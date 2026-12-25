@@ -377,7 +377,7 @@ fn owned_text_loop_exits_native_settlement() {
 
 /// A vector that grows moves its storage. The old storage counts as freed and the
 /// new one as allocated, so the last release finds the pointer in the table.
-const TRACKED_REALLOC: &str = r#"
+pub(super) const TRACKED_REALLOC: &str = r#"
 static __attribute__((unused)) void *fixture_realloc(void *pointer, size_t size) {
     size_t slot = 0;
     void *moved = fixture_malloc(size);

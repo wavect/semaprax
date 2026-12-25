@@ -64,3 +64,46 @@ fn a_lock_pins_the_evidence_file_and_check_refuses_its_loss() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("SPX-J123"));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn replay_only_names_each_clause_without_a_certificate() {
+    let root = fixture();
+    fs::write(root.join("cert.spx"), CERTIFIED).unwrap();
+    let emitted = cli(&root, &["cert.spx", "--emit-certificate"]);
+    let stored = root.join("cert.spx.proof.json");
+    fs::write(&stored, &emitted.stdout).unwrap();
+    let replay = cli(&root, &["cert.spx", "--replay-only"]);
+    assert_eq!(replay.status.code(), Some(1), "{replay:?}");
+    let text = String::from_utf8(replay.stdout).unwrap();
+    assert!(
+        text.contains("replayed: double ensures[0] result == value * 2"),
+        "{text}"
+    );
+    assert!(
+        text.contains("replayed: clamp ensures[0] result >= 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("no certificate: double ensures[1] result < value"),
+        "{text}"
+    );
+    // A changed source makes the stored certificates stale.
+    fs::write(root.join("cert.spx"), CERTIFIED.replace("<= 100", "<= 200")).unwrap();
+    let stale = cli(&root, &["cert.spx", "--replay-only"]);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("stale certificate"));
+    // Without the combinations the addition no longer comes out.
+    fs::write(root.join("cert.spx"), CERTIFIED).unwrap();
+    let mut file: serde_json::Value = serde_json::from_slice(&emitted.stdout).unwrap();
+    for obligation in file["certificates"][0]["obligations"]
+        .as_array_mut()
+        .unwrap()
+    {
+        obligation["facts"] = serde_json::json!([]);
+        obligation["goal"] = serde_json::json!(0);
+    }
+    fs::write(&stored, file.to_string()).unwrap();
+    let failing = cli(&root, &["cert.spx", "--replay-only"]);
+    assert!(String::from_utf8_lossy(&failing.stderr).contains("fails to replay"));
+    fs::remove_dir_all(root).unwrap();
+}

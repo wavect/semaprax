@@ -380,6 +380,12 @@ a product or quotient of two variables, is any value of its type. A clause of
 anything else, including a loop, `match` or a record, gets no certificate,
 whatever `--contract-verdict` says of it. The run-time guard stays.
 
+`semaprax check <file|project> --replay-only [--json]` accepts stored
+certificates only: `semaprax.proof.json` for a Project, `<file>.proof.json`
+beside a file. It runs no prover, names every replayed `ensures` and every one
+without a certificate, and exits 1 when any is without one, or a certificate is
+stale or fails.
+
 ### In a package
 
 A `semaprax.proof.json` beside `semaprax.toml` is optional. When it exists,

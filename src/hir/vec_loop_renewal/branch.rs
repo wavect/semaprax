@@ -579,7 +579,11 @@ fn waits(path: &[Option<ChildCursor<'_>>], frames: &[Option<ChildCursor<'_>>]) -
 /// call counts as a move and its plan stays as it was.
 fn borrows(parent: &ResolvedExpr, operand: &ResolvedExpr) -> bool {
     let ResolvedExprKind::Call { callee, args, .. } = &parent.kind else {
-        return false;
+        // `rows[i].name`, and a row that a call is lent.
+        return matches!(
+            parent.kind,
+            ResolvedExprKind::VecFieldRead { .. } | ResolvedExprKind::RowLoan { .. }
+        );
     };
     let Some(index) = args.iter().position(|item| std::ptr::eq(item, operand)) else {
         return false;

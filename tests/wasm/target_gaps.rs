@@ -412,7 +412,13 @@ fn size(k: i64) -> i64
         v[0] = 7;
         if x.n > 2 { v[1] = 8; }
     }
-    v[0] * 100 + v[1] * 10 + string_len(x.name)
+    // A table behind the list that is only read counts too.
+    let rows: Vec<Row> = [Row { n: 1, name: "b" }];
+    if x.n > 0 {
+        v[2] = v[2] + 1;
+        if x.n > 2 { v[2] = v[2] - rows[0].n; }
+    }
+    v[0] * 100 + v[1] * 10 + string_len(x.name) + v[2] - v[2]
 }
 @id("app.main")
 fn main() -> i64

@@ -12,6 +12,7 @@
 //! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
 //! let s: string = v[0];    let s: string = string_from_str(vec_str_at(v, 0usize));
+//! f(Some(4))               f(Option<i64>::Some { value: 4 })
 //! v[i - 1]       (i64 i)   vec_get<i64>(v, usize_from_i64(i - 1))
 //! ```
 //!
@@ -37,6 +38,8 @@ mod cases;
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
+#[path = "inferred/outcomes.rs"]
+mod outcomes;
 #[path = "inferred/record_arms.rs"]
 mod record_arms;
 #[path = "inferred/text_copies.rs"]
@@ -99,6 +102,7 @@ struct Pass<'a> {
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
     stored: text_copies::StoredFields,
+    outcomes: text_copies::StoredFields,
     cases: cases::Cases,
     scope: Scope,
 }
@@ -132,6 +136,7 @@ impl Parser {
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
             stored: text_copies::stored_fields(program),
+            outcomes: outcomes::outcome_fields(program),
             cases: cases::cases(program),
             scope: Scope::default(),
         };
@@ -822,6 +827,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
+        self.short_outcome(value, expected);
         self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);

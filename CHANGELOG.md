@@ -1,3 +1,10 @@
+## `Some(x)` and `None` as arguments, fields and new values (#2934, 2026-12-25)
+
+- `find(Some(4))`, `User { age: 3, nick: None }` and `best = Some(n);` take the
+  type that the parameter, the field or the variable declares, as `let` and
+  results already did. The same holds for `Ok(v)` and `Err(e)`. Before, they
+  were an unknown function or value.
+
 ## Operators on the type parameter of a generic function (#3000, 2026-12-25)
 
 - A generic function over values or vectors of `T` may use arithmetic,

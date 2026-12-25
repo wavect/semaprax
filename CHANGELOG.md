@@ -60,9 +60,8 @@
   divides by zero`. Before: `verified` and 0 warnings. An ordinary program
   gets no warning.
 - `properties --strict` exits 1 when a sampled input that meets `requires`
-  stops a function at a division, an index or an overflow. A file whose
-  functions add or multiply unbounded `i64` parameters therefore fails
-  `--strict` until it states their bounds.
+  stops a function at a division by zero or an index outside its list. An
+  integer overflow is counted in the report and does not fail `--strict`.
 - `test --case <law-id>` gives a law the decision of the whole suite (#3072).
 - Not built and not tested.
 

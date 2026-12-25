@@ -1,5 +1,6 @@
 //! Why a record cannot be a `Vec` element here, or how to read one that is.
-use super::super::declared_type::owned_leaf_collection::declaration_admitted;
+use super::super::declared_type::copy_record_collection::source_admitted;
+use super::super::declared_type::owned_leaf_collection::{is_vector, program_admitted};
 use super::super::declared_type::sealed_outcome;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclarationKind};
@@ -74,10 +75,9 @@ pub(in crate::source_verify) fn help(
              `@id(\"your.namespace.{}\")` before `record {name}`; its fields need none",
             name.to_ascii_lowercase()
         )
-    } else if declaration_admitted(declaration) {
-        let (vectors, read): (Vec<_>, Vec<_>) = fields
-            .iter()
-            .partition(|field| crate::vec_ops::ast_copy_vec(&field.ty));
+    } else if program_admitted(program, declaration) {
+        let (vectors, read): (Vec<_>, Vec<_>) =
+            fields.iter().partition(|field| is_vector(&field.ty));
         let names = |fields: &[&crate::ast::FieldDeclaration]| {
             let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
             names.join(", ")
@@ -105,7 +105,10 @@ pub(in crate::source_verify) fn help(
         )
     } else if fields
         .iter()
-        .any(|field| crate::vec_ops::ast_copy_vec(&field.ty) && (1..=8).contains(&fields.len()))
+        .any(|field| flat_rows(program, &field.ty) && (1..=8).contains(&fields.len()))
+        && fields
+            .iter()
+            .all(|field| !is_vector(&field.ty) || flat_rows(program, &field.ty))
         && fields.iter().any(|field| !field.explicit_id)
     {
         format!(
@@ -119,17 +122,30 @@ pub(in crate::source_verify) fn help(
         format!(
             "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
              `string` or `Bytes`, or a `Vec` of a Copy scalar; `{name}` is outside that shape{}",
-            rows_beside(name, fields)
+            rows_beside(program, name, fields)
         )
     })
 }
 
+/// Whether `ty` is a vector that a stored record may own: of a Copy scalar, or of
+/// a record of them.
+pub(super) fn flat_rows(program: &dyn ProgramSource, ty: &Type) -> bool {
+    crate::vec_ops::ast_copy_vec(ty)
+        || crate::hir::owned_leaf_collection::RECORD_ROWS
+            && matches!(ty, Type::Named { name, arguments } if name == "Vec"
+                && matches!(arguments.as_slice(), [row] if source_admitted(program, row)))
+}
+
 /// The form for a record that holds a vector of texts, records or vectors: the
 /// rows of all of them in one vector, each with the position of its owner.
-fn rows_beside(name: &str, fields: &[crate::ast::FieldDeclaration]) -> String {
+fn rows_beside(
+    program: &dyn ProgramSource,
+    name: &str,
+    fields: &[crate::ast::FieldDeclaration],
+) -> String {
     let held = fields.iter().find_map(|field| match &field.ty {
         Type::Named { name, arguments } if name == "Vec" => match arguments.as_slice() {
-            [row] if !crate::vec_ops::ast_copy_vec(&field.ty) => Some((field, row)),
+            [row] if !flat_rows(program, &field.ty) => Some((field, row)),
             _ => None,
         },
         _ => None,

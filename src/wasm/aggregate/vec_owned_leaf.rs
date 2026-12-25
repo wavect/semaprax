@@ -34,7 +34,23 @@ pub(super) fn is_row(ty: &ResolvedType) -> bool {
 
 /// A field whose word is an owning handle rather than scalar bits.
 fn owns(ty: &ResolvedType) -> bool {
-    matches!(ty, ResolvedType::Bytes | ResolvedType::String) || is_row(ty)
+    matches!(ty, ResolvedType::Bytes | ResolvedType::String) || holds_words(ty)
+}
+
+/// The field of an admitted [`Descriptor`] that is a vector: of a scalar, or of
+/// records of scalars.
+fn holds_words(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, .. }
+        if declaration.as_str() == crate::prelude::VEC_ID)
+}
+
+/// The tag of the words of such a vector. Those of a record are kept as `i64`.
+fn words_tag(ty: &ResolvedType) -> Result<i32, Diagnostic> {
+    if is_row(ty) {
+        vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))
+    } else {
+        Ok(1)
+    }
 }
 
 /// Each field byte is `(type_tag << 4) | physical_slot`. Type tags 1..8
@@ -86,7 +102,7 @@ pub(super) fn descriptor(
         let code = match ty {
             ResolvedType::Bytes => 9_u8,
             ResolvedType::String => 10,
-            _ if is_row(ty) => ROW_CODE,
+            _ if holds_words(ty) => ROW_CODE,
             _ => u8::try_from(vec_element_tag(ty)?).map_err(|_| error("invalid Vec field tag"))?,
         };
         let slot = if let (Some(legacy), Some(id)) = (&legacy_fields, id) {
@@ -100,9 +116,8 @@ pub(super) fn descriptor(
         } else {
             position
         };
-        let low = if id.is_some() && is_row(ty) {
-            usize::try_from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?)
-                .map_err(|_| error("invalid Vec field tag"))?
+        let low = if id.is_some() && holds_words(ty) {
+            usize::try_from(words_tag(ty)?).map_err(|_| error("invalid Vec field tag"))?
         } else {
             slot
         };
@@ -457,15 +472,12 @@ impl Emitter<'_> {
                 local: scratch.local,
                 offset: scratch.offset + position as u32 * 8,
             };
-            if is_row(ty) {
+            if holds_words(ty) {
                 // The length query authenticates the handle and its scalar tag.
                 self.emit_pointer(pointer);
                 self.load_scalar(&ResolvedType::I64);
                 self.output.push(0x41);
-                write_i64(
-                    self.output,
-                    i64::from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?),
-                );
+                write_i64(self.output, i64::from(words_tag(ty)?));
                 let length = self.vec_function(crate::vec_ops::VecOp::Len);
                 self.output.push(0x10);
                 write_u32(self.output, length);
@@ -553,7 +565,7 @@ impl Emitter<'_> {
                 ResolvedType::I32 | ResolvedType::U8 | ResolvedType::Char | ResolvedType::Bool => {
                     self.output.push(0xa7)
                 }
-                _ if is_row(ty) => {}
+                _ if holds_words(ty) => {}
                 _ => {
                     return Err(error(
                         "owned-leaf result field is outside admitted scalar profile",
@@ -571,6 +583,43 @@ impl Emitter<'_> {
                 }
                 Value::Aggregate { .. } => {
                     return Err(error("owned-leaf result field is aggregate"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A copied vector has no descriptor of its records yet, which a sort or a
+    /// uniqueness check of them asks for. Binding it changes no element.
+    fn leaf_bind_rows(
+        &mut self,
+        expr: &ResolvedExpr,
+        copy: &Value,
+        descriptor: &Descriptor,
+    ) -> Result<(), Diagnostic> {
+        if !binds_record_keys(self.program) {
+            return Ok(());
+        }
+        for (id, ty) in &descriptor.fields {
+            let rows =
+                crate::hir::owned_leaf_collection::record_rows(&self.program.declarations, ty);
+            let (Some(id), Some(record)) = (id, rows) else {
+                continue;
+            };
+            let field = self.project_value(copy, id)?;
+            match &field {
+                Value::ScalarMemory { pointer, .. } => {
+                    self.emit_pointer(*pointer);
+                    self.explicit_sort(expr, record, &field, true)?;
+                    self.store_scalar(ty);
+                }
+                Value::Scalar { local, .. } => {
+                    self.explicit_sort(expr, record, &field, true)?;
+                    self.output.push(0x21);
+                    write_u32(self.output, *local);
+                }
+                Value::Aggregate { .. } | Value::Bottom => {
+                    return Err(error("copied Vec field has no runtime storage"));
                 }
             }
         }
@@ -744,6 +793,7 @@ impl Emitter<'_> {
                 self.trap_if();
                 self.leaf_validate_words(scratch, &descriptor)?;
                 self.leaf_store_words(&result, scratch, &descriptor)?;
+                self.leaf_bind_rows(expr, &result, &descriptor)?;
             }
             VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear | VecOp::Pop => {
                 let _ = self.emit_expr(&args[0])?;

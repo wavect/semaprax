@@ -222,7 +222,7 @@ pub(super) fn iterator_element(
     let vectors = program.types().iter().any(|declaration| {
         declaration.name == *name
             && matches!(&declaration.kind, crate::ast::TypeDeclarationKind::Record { fields }
-                if fields.iter().any(|field| crate::vec_ops::ast_copy_vec(&field.ty)))
+                if fields.iter().any(|field| record_elements::flat_rows(program, &field.ty)))
     });
     if !vectors {
         return refusal;

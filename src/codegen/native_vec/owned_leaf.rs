@@ -152,7 +152,12 @@ pub(in crate::codegen) fn layout(
             ResolvedType::String => 9,
             ResolvedType::Bytes => 10,
             // A row stores its bare payload; the kind also names its scalar.
-            _ => ROW_KIND + row_tag(&ty)?,
+            // The words of a vector of Copy records have the tag of `i64`.
+            _ => {
+                let records = crate::hir::owned_leaf_collection::record_rows;
+                let tag = records(&program.declarations, &ty).map(|_| 1);
+                ROW_KIND + tag.or_else(|| row_tag(&ty))?
+            }
         };
         kinds.push(kind);
         offsets.push(if legacy {

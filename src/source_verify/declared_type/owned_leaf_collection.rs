@@ -2,7 +2,18 @@
 use super::*;
 use crate::ast::program_source::ProgramSource;
 
-pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
+/// Whether `ty` is a vector. A record that a vector stores has no other vector
+/// in a field than those of [`declaration_admitted`].
+pub(crate) fn is_vector(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1)
+}
+
+/// `record_rows` says whether a type is a flat Copy record, of which a field may
+/// hold a vector (`hir::owned_leaf_collection::record_rows`).
+pub(crate) fn declaration_admitted(
+    declaration: &crate::ast::TypeDeclaration,
+    record_rows: &dyn Fn(&Type) -> bool,
+) -> bool {
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return false;
     };
@@ -17,7 +28,9 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
         match field.ty {
             Type::String | Type::Bytes => owned = true,
             // A record that owns a vector names every field.
-            _ if crate::vec_ops::ast_copy_vec(&field.ty) => {
+            _ if crate::vec_ops::ast_copy_vec(&field.ty)
+                || rows_admitted(&field.ty, record_rows) =>
+            {
                 if fields.iter().any(|field| !field.explicit_id) {
                     return false;
                 }
@@ -30,10 +43,36 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
     owned
 }
 
+fn rows_admitted(ty: &Type, record_rows: &dyn Fn(&Type) -> bool) -> bool {
+    crate::hir::owned_leaf_collection::RECORD_ROWS
+        && matches!(ty, Type::Named { name, arguments } if name == "Vec"
+            && matches!(arguments.as_slice(), [element] if record_rows(element)))
+}
+
+/// [`declaration_admitted`] where the records of a type table are known.
+pub(in crate::source_verify) fn declared_admitted(
+    types: &TypeTable<'_>,
+    declaration: &crate::ast::TypeDeclaration,
+) -> bool {
+    declaration_admitted(declaration, &|element| {
+        super::copy_record_collection::admitted(types, element)
+    })
+}
+
+/// [`declaration_admitted`] where the records of a program are known.
+pub(in crate::source_verify) fn program_admitted(
+    program: &dyn ProgramSource,
+    declaration: &crate::ast::TypeDeclaration,
+) -> bool {
+    declaration_admitted(declaration, &|element| {
+        super::copy_record_collection::source_admitted(program, element)
+    })
+}
+
 /// Whether a record element owns a vector in one of its fields.
 fn holds_rows(declaration: &crate::ast::TypeDeclaration) -> bool {
     matches!(&declaration.kind, TypeDeclarationKind::Record { fields }
-        if fields.iter().any(|field| crate::vec_ops::ast_copy_vec(&field.ty)))
+        if fields.iter().any(|field| is_vector(&field.ty)))
 }
 
 fn element_holds_rows(types: &TypeTable<'_>, element: &Type) -> bool {
@@ -51,7 +90,7 @@ pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, element: &Type) 
         || crate::vec_ops::ast_copy_vec(element)
         || matches!(element, Type::Named { name, arguments }
             if arguments.is_empty()
-            && types.declaration(name).is_some_and(declaration_admitted))
+            && types.declaration(name).is_some_and(|item| declared_admitted(types, item)))
 }
 
 pub(in crate::source_verify) fn admits_operation(
@@ -102,7 +141,7 @@ pub(crate) fn source_admitted(program: &dyn ProgramSource, element: &Type) -> bo
         || crate::vec_ops::ast_copy_vec(element)
         || matches!(element, Type::Named { name, arguments }
             if arguments.is_empty()
-            && program.types().iter().any(|item| item.name == *name && declaration_admitted(item)))
+            && program.types().iter().any(|item| item.name == *name && program_admitted(program, item)))
 }
 
 pub(crate) fn resolved_source_admitted(
@@ -114,7 +153,7 @@ pub(crate) fn resolved_source_admitted(
         || matches!(element, crate::hir::ResolvedType::Nominal { declaration, arguments }
             if arguments.is_empty()
             && program.types().iter().any(|item|
-                item.stable_id == declaration.as_str() && declaration_admitted(item)))
+                item.stable_id == declaration.as_str() && program_admitted(program, item)))
 }
 
 pub(in crate::source_verify) fn runtime_element(types: &TypeTable<'_>, element: &Type) -> bool {

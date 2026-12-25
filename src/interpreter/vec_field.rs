@@ -54,8 +54,7 @@ impl RowShape {
                     held == declared
                         && match value {
                             Value::Vec(vector) => {
-                                crate::vec_ops::resolved_copy_vec(ty)
-                                    && crate::vec_ops::resolved_vec_matches(ty, &vector.element)
+                                crate::vec_ops::resolved_vec_matches(ty, &vector.element)
                             }
                             _ => owned_vec::scalar_value_matches_type(value, ty),
                         }

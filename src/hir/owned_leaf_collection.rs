@@ -19,6 +19,57 @@ pub(crate) enum OwnedLeafKind {
     ScalarVec,
 }
 
+/// Whether a record element may own a vector of flat Copy records.
+pub(crate) const RECORD_ROWS: bool = false;
+
+/// The record that `ty` is a vector of, where a record element may own such a
+/// vector. Like a vector of scalars its payload is one run of words that owns
+/// nothing, so the glue of a [`OwnedLeafKind::ScalarVec`] moves, copies and
+/// releases it. A vector of texts or of records with texts owns more: no engine
+/// ends the owners inside the vector of a row, so none is a leaf here.
+pub(crate) fn record_rows<'t>(
+    index: &DeclarationIndex,
+    ty: &'t ResolvedType,
+) -> Option<&'t ResolvedType> {
+    rows_of(ty).filter(|element| super::copy_record_collection::admitted(index, element))
+}
+
+fn rows_of(ty: &ResolvedType) -> Option<&ResolvedType> {
+    match ty {
+        ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } if RECORD_ROWS && declaration.as_str() == crate::prelude::VEC_ID => {
+            match arguments.as_slice() {
+                [element] => Some(element),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A vector that a record element owns in a field.
+fn row_vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    crate::vec_ops::resolved_copy_vec(ty) || record_rows(index, ty).is_some()
+}
+
+fn row_vector_with_work(
+    index: &dyn super::renewal_probes::Index,
+    ty: &ResolvedType,
+    work: &mut super::renewal_probes::Work<'_>,
+) -> Result<bool, ()> {
+    if crate::vec_ops::resolved_copy_vec(ty) {
+        return Ok(true);
+    }
+    match rows_of(ty) {
+        Some(element) => {
+            Ok(super::copy_record_collection::fields_with_work(index, element, work)?.is_some())
+        }
+        None => Ok(false),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OwnedField {
     pub(crate) index: usize,
@@ -183,7 +234,7 @@ pub(super) fn record_layout<'a>(
         let kind = match field.ty {
             ResolvedType::String => Some(OwnedLeafKind::String),
             ResolvedType::Bytes => Some(OwnedLeafKind::Bytes),
-            _ if crate::vec_ops::resolved_copy_vec(&field.ty) => Some(OwnedLeafKind::ScalarVec),
+            _ if row_vector(index, &field.ty) => Some(OwnedLeafKind::ScalarVec),
             _ if crate::vec_ops::resolved_element_is_admitted(&field.ty) => {
                 scalar_count += 1;
                 None
@@ -256,10 +307,11 @@ pub(crate) fn layout_with_work<'a>(
         if !valid_field_identity(declaration, field, declared_field) {
             return Ok(None);
         }
+        let rows = row_vector_with_work(index, &field.ty, work)?;
         let kind = match field.ty {
             ResolvedType::String => Some(OwnedLeafKind::String),
             ResolvedType::Bytes => Some(OwnedLeafKind::Bytes),
-            _ if crate::vec_ops::resolved_copy_vec(&field.ty) => Some(OwnedLeafKind::ScalarVec),
+            _ if rows => Some(OwnedLeafKind::ScalarVec),
             _ if crate::vec_ops::resolved_element_is_admitted(&field.ty) => {
                 scalar_count += 1;
                 None

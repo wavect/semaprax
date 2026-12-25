@@ -83,7 +83,7 @@ pub(crate) fn resolve(
 /// Source-owned independent derivation; never accepts resolved layout facts.
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, name: &str) -> Option<Descriptor> {
     if !declaration.invariants().is_empty()
-        || !crate::source_verify::owned_leaf_declaration_admitted(declaration)
+        || !crate::source_verify::owned_leaf_declaration_admitted(declaration, &|_| false)
         || !super::field_unique::literal(name)
     {
         return None;

@@ -15,7 +15,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
-use crate::vec_ops::{ast_copy_vec, CLONE_AT_NAME, GET_NAME, LEN_NAME};
+use crate::vec_ops::{CLONE_AT_NAME, GET_NAME, LEN_NAME};
 
 use super::list_syntax::vec_element;
 use super::Parser;
@@ -64,7 +64,7 @@ impl Parser {
     }
 
     /// `.field` behind the row that `args` of `vec_clone_at` name, where the
-    /// field is a vector of Copy scalars, with a read of it that follows.
+    /// field is a vector of Copy elements, with a read of it that follows.
     pub(super) fn row_vector_read(
         &mut self,
         element: &Type,
@@ -84,7 +84,8 @@ impl Parser {
             Type::Named { name, arguments } if arguments.is_empty() && !calls => name.clone(),
             _ => return Ok(None),
         };
-        let list = self.plain_list_field(&record, &field).filter(ast_copy_vec);
+        let list = self.plain_list_field(&record, &field);
+        let list = list.filter(|list| self.copied_list(list));
         let Some(scalar) = list.as_ref().and_then(vec_element).cloned() else {
             return Ok(None);
         };

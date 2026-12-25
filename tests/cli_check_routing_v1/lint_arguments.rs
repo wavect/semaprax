@@ -492,3 +492,45 @@ fn main() -> i64
     assert!(text.contains("3 proved statically"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// One loop, run twice through two calls read in place, ends in two values.
+#[test]
+fn two_calls_of_a_looping_callee_are_not_taken_as_equal() {
+    let root = fixture();
+    let source = r#"module p.twice;
+
+@id("p.twice.count")
+fn count(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    let mut i = 0;
+    while i < n {
+        i = i + 1;
+        i < n
+    }
+    i
+}
+
+@id("p.twice.same")
+fn same(x: i64, y: i64) -> bool
+    requires x >= 0 && x <= 10 && y >= 0 && y <= 10
+    ensures result
+{
+    count(x) == count(y)
+}
+
+@id("p.twice.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("twice.spx"), source).unwrap();
+    let result = cli(&root, &["twice.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.contains("no contract clause is proved statically"),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

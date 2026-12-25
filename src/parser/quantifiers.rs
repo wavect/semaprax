@@ -43,6 +43,8 @@ fn kind(text: &str) -> K {
         ")" => K::RParen,
         "{" => K::LBrace,
         "}" => K::RBrace,
+        "[" => K::LBracket,
+        "]" => K::RBracket,
         ":" => K::Colon,
         "." => K::Dot,
         "," => K::Comma,

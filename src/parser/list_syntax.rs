@@ -427,5 +427,7 @@ fn returns_the_vector(op: VecOp) -> bool {
             | VecOp::Replace
             | VecOp::ReserveOwned
             | VecOp::SortOwned
+            | VecOp::SortBy
+            | VecOp::UpdateField
     )
 }

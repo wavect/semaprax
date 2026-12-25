@@ -5,6 +5,7 @@
 //! ```text
 //! for x in v.iter()                       for x in v
 //! for x in string_lines(t)                let _v: Vec<string> = string_lines(t); for x in _v
+//! for (i, x) in t.split(",").enumerate()  let _v: Vec<string> = string_split(t, ","); … in _v.enumerate()
 //! for (i, x) in v.enumerate()             let mut c = 0usize; let n = vec_len<T>(v);
 //!                                         while c < n { let i = c; let x = v[c]; c = c + 1usize; … }
 //! for x in v.rev()                        let mut c = vec_len<T>(v);
@@ -110,21 +111,84 @@ impl Parser {
         Some(chain)
     }
 
-    /// A call or a list literal as the name of its vector or map, bound in
-    /// `statements`, where the source declares that type. A loop reads its
-    /// source in place, so the value needs a name that outlives it.
-    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
-        if !matches!(
-            values.kind,
-            ExprKind::Call { .. } | ExprKind::VecConstructor { .. }
-        ) {
-            return values;
+    /// The vector or map type of a value that a loop may bind: a call, a list
+    /// literal, a block that ends in one, or an `if` whose branches both do. A
+    /// name is none of these: binding it would take it from its owner.
+    fn computed_type(&mut self, value: &Expr) -> Option<Type> {
+        match &value.kind {
+            ExprKind::Call { .. } | ExprKind::VecConstructor { .. } => {
+                let vector = self.list_element(value).map(|element| Type::Named {
+                    name: "Vec".to_owned(),
+                    arguments: vec![element],
+                });
+                vector.or_else(|| self.map_type(value))
+            }
+            ExprKind::Block { tail, .. } => self.computed_type(tail),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let ty = self.computed_type(then_branch)?;
+                (self.computed_type(else_branch)? == ty).then_some(ty)
+            }
+            _ => None,
         }
-        let vector = self.list_element(&values).map(|element| Type::Named {
-            name: "Vec".to_owned(),
-            arguments: vec![element],
-        });
-        let Some(ty) = vector.or_else(|| self.map_type(&values)) else {
+    }
+
+    /// The loop over a call with one of the methods of a named source, such as
+    /// `text.split(",").enumerate()` or `reversed(primes())`, with the cursor
+    /// behind it. `None` leaves `values` to the caller.
+    pub(super) fn computed_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        values: &Expr,
+    ) -> Result<Option<Source>, Diagnostic> {
+        let mut source = values;
+        let mut methods = Vec::new();
+        loop {
+            source = match &source.kind {
+                ExprKind::MethodCall {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                } if args.is_empty() => {
+                    if method != "iter" {
+                        methods.insert(0, method.as_str());
+                    }
+                    receiver.as_ref()
+                }
+                ExprKind::Call { name, args, .. }
+                    if matches!(name.as_str(), "enumerate" | "reversed")
+                        && args.len() == 1
+                        && !self.introduces(name) =>
+                {
+                    methods.insert(0, name.as_str());
+                    &args[0]
+                }
+                _ => break,
+            };
+        }
+        if std::ptr::eq(source, values) || !self.at(&TokenKind::LBrace) {
+            return Ok(None);
+        }
+        if self.computed_type(source).is_none() {
+            return Ok(None);
+        }
+        let name = self.named_source(statements, source.clone());
+        self.visited(statements, start, items, name, &methods)
+            .map(Some)
+    }
+
+    /// A call, a list literal, or a block or an `if` that ends in them, as the
+    /// name of its vector or map, bound in `statements`, where the source
+    /// declares that type. A loop reads its source in place, so the value needs
+    /// a name that outlives it.
+    pub(super) fn named_source(&mut self, statements: &mut Vec<Statement>, values: Expr) -> Expr {
+        let Some(ty) = self.computed_type(&values) else {
             return values;
         };
         let name = self.bind(values, statements);
@@ -164,41 +228,52 @@ impl Parser {
             return Ok(Source::Other);
         }
         let methods: Vec<&str> = chain.methods.iter().map(String::as_str).collect();
-        if let Some(map) = self.traversed_map(&chain.name) {
+        let begin = std::mem::replace(&mut self.cursor, chain.end);
+        let source = self.visited(statements, start, items, chain.name, &methods)?;
+        if matches!(source, Source::Other) {
+            self.cursor = begin;
+        }
+        Ok(source)
+    }
+
+    /// The loop over the vector or map `list` with these `methods`, with the
+    /// cursor at the `{` of its body.
+    fn visited(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        list: Expr,
+        methods: &[&str],
+    ) -> Result<Source, Diagnostic> {
+        if let Some(map) = self.traversed_map(&list) {
             let skipped = ("_".to_owned(), start);
-            let visited = match (items, methods.as_slice()) {
+            let visited = match (items, methods) {
                 ([key], ["keys"]) => vec![key.clone()],
                 ([value], ["values"]) => vec![skipped, value.clone()],
                 ([key, value], [] | ["items" | "entries"]) => vec![key.clone(), value.clone()],
                 _ => return Ok(Source::Other),
             };
-            self.cursor = chain.end;
             return self
-                .map_for(statements, start, &visited, map, &chain.name)
+                .map_for(statements, start, &visited, map, &list)
                 .map(|()| Source::Loop);
         }
-        let Some(element) = self.list_element(&chain.name) else {
+        let Some(element) = self.list_element(&list) else {
             return Ok(Source::Other);
         };
         let read = element == Type::String || is_scalar(&element);
-        match (items, methods.as_slice()) {
-            ([_], []) => {
-                self.cursor = chain.end;
-                Ok(Source::Name(chain.name))
-            }
-            ([index, item], ["enumerate"]) if read => {
-                self.cursor = chain.end;
-                let index = Some(index);
-                self.indexed(statements, start, index, item, &chain.name, element)
-                    .map(|()| Source::Loop)
-            }
+        match (items, methods) {
+            ([_], []) => Ok(Source::Name(list)),
+            ([index, item], ["enumerate"]) if read => self
+                .indexed(statements, start, Some(index), item, &list, element)
+                .map(|()| Source::Loop),
             // Rows are lent, with their position, by a form of their own.
             ([index, item], ["enumerate"]) if matches!(&element, Type::Named { arguments, .. } if arguments.is_empty()) =>
             {
-                self.cursor = chain.end;
-                let texts = self.lent_texts(&item.0, &chain.name);
+                let texts = self.lent_texts(&item.0, &list);
                 let views = texts.iter().map(|view| (view.as_str(), &Type::Str));
-                let position = std::iter::once((index.0.as_str(), &Type::Usize));
+                let row = (item.0.as_str(), &element);
+                let position = [(index.0.as_str(), &Type::Usize), row].into_iter();
                 self.declare_parameters(position.chain(views));
                 let body = self.loop_body("`for` body")?;
                 let span = start.merge(body.span);
@@ -209,17 +284,15 @@ impl Parser {
                         name: index.0.clone(),
                         span: index.1,
                     }),
-                    values: Box::new(chain.name),
+                    values: Box::new(list),
                     body: Box::new(body),
                     span,
                 });
                 Ok(Source::Loop)
             }
-            ([item], ["rev" | "reversed"]) if read => {
-                self.cursor = chain.end;
-                self.indexed(statements, start, None, item, &chain.name, element)
-                    .map(|()| Source::Loop)
-            }
+            ([item], ["rev" | "reversed"]) if read => self
+                .indexed(statements, start, None, item, &list, element)
+                .map(|()| Source::Loop),
             _ => Ok(Source::Other),
         }
     }

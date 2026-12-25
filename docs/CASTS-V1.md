@@ -47,6 +47,11 @@ or a variant of the file, and for a `string` that the arm owns. A `let` without 
 type whose value is a `match` or an `if` has the type that every branch with a
 value certainly has; a branch that leaves has none.
 
+A field counts as declared where the file declares its record: a field of a name,
+of the item of a loop over records, or of `rows[i]`. So `sale.count as f64` is a
+conversion, `counts[sale.day]` takes an `i64` field, and the rows of
+`let ranked = vec_sort_by<Sale>(sales, "count:desc");` are known as `Sale`.
+
 Only a name, field or call is converted, so no arithmetic changes its type:
 `let x: i64 = v.len() - 1;` stays refused, and each overflow and range check is
 the one the printed form shows. The other direction, `i64` to `usize`, can fail,

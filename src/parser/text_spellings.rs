@@ -161,6 +161,10 @@ impl Parser {
         match name {
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
+            // The view of a `str` is that `str`.
+            "string_as_str" if self.certain_text(argument) == Some(Text::View) => {
+                Some(argument.clone())
+            }
             _ => None,
         }
     }

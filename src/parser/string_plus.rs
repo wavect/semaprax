@@ -526,7 +526,7 @@ impl Parser {
 }
 
 /// The type one word spells.
-fn word_type(word: &str) -> Type {
+pub(super) fn word_type(word: &str) -> Type {
     super::casts::scalar_word(word).unwrap_or_else(|| match word {
         "string" => Type::String,
         _ => Type::Named {

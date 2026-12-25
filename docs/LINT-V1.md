@@ -42,6 +42,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
+| `SPX-LINT022` | A name in a pattern, or a local in capitals, is the name of a constant and only binds. | Compare in a guard, or rename it. See [names of constants](#a-name-that-looks-like-a-constant). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -397,8 +398,24 @@ A replaced value is found when both writes are in the same block. A literal in a
 writes and a function with a closure keep the rule silent. Equal arms of a `match`
 are not reported.
 
+### A name that looks like a constant
+
+`SPX-LINT022` reports a name in a pattern, also of a contract clause, that is the
+name of a function without parameters in the file or among its imports. An
+imported constant is such a function. The name matches every value:
+
+```text
+match n { LIMIT => 1, _ => 0 }                      // always 1
+match n { value if value == LIMIT() => 1, _ => 0 }  // compares
+```
+
+A parameter, local or loop variable is reported only when the name has no small
+letters, so `let total = total();` is accepted. A field that binds its own name,
+as in `Point { limit }`, is accepted too. The compiler itself refuses these uses
+of a [constant of the same file](DECLARATION-SUGAR-V1.md#constants).
+
 The rules 015 to 021 read neither generic functions nor class methods. They
-propose no edit and there is no way to accept one finding.
+and rule 022 propose no edit and there is no way to accept one finding.
 
 ## In an editor
 
@@ -563,7 +580,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–021
+Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–022
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -606,7 +623,7 @@ the subject is the name of the copied text. For rule 014 it is the unread name o
 the called function. For the rules 015 to 018 and 021 it is the kind of finding: `arm`,
 `true` or `false`, `requires` or `ensures`, `loop` or `recursion`, `replaced`,
 `branches` or `condition`. For rule 019 it lists the effects, for rule 020 it is the
-called function. Repeated occurrences remain separate.
+called function and for rule 022 the name. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

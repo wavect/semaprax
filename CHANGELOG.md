@@ -1,5 +1,15 @@
 
 
+## A text that was given away can be assigned again (2026-12-25)
+
+- `let shown = string_len(string_format("{}", previous)); previous = line;`
+  was `SPX-O101` "String replacement starts with an unavailable owner" for a
+  text of a built-in call. The earlier use now passes a copy, as it does for
+  a text the source spells as `string`, so the assignment has a text to
+  release.
+- `fmt` writes the copy of a text that is given away and read again,
+  `take(string_from_str(name))`; it had printed `take(name)`.
+
 ## A printed `f64` reads back, and both cost few steps (#3032, 2026-12-25)
 
 - `string_to_f64(text)`, `f64(text)` and `float(text)` read an exponent: `1e+16`,

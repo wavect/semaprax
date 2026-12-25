@@ -304,17 +304,35 @@ fn an_exit_inside_an_assigned_value_names_the_let_form() {
     assert!(diagnostics(&fixed).is_empty(), "{:?}", diagnostics(&fixed));
 }
 
-/// A text replaced after a call took it: the help names where it was passed.
+/// A text that a call took and that a later statement replaces: the earlier
+/// use passes a copy, so the assignment has a text to release. It was
+/// `SPX-O101` "String replacement starts with an unavailable owner". A name
+/// of a built-in text is copied for this only; a later read keeps `SPX-O101`.
 #[test]
 fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
-    let source = main_of(
+    for (first, value) in [("string_from_i64(0)", "2"), ("\"\"", "1")] {
+        let source = main_of(&format!(
+            "    let mut previous = {first};\n    let line: string = \"a\";\n    \
+             let shown = string_len(string_format(\"{{}}\", previous));\n    previous = line;\n    \
+             shown + string_len(previous)"
+        ));
+        assert!(
+            diagnostics(&source).is_empty(),
+            "{:?}",
+            diagnostics(&source)
+        );
+        let output = crate::probes::run_cli(&source, "replaced-text", false);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            value,
+            "{source}"
+        );
+    }
+    let read = main_of(
         "    let mut previous = string_from_i64(0);\n    let line: string = \"a\";\n    \
-         let shown = string_len(string_format(\"{}\", previous));\n    previous = line;\n    \
-         shown + string_len(previous)",
+         let shown = string_len(string_format(\"{}\", previous));\n    \
+         let kept = string_len(previous);\n    previous = line;\n    \
+         shown + kept + string_len(previous)",
     );
-    let refusal = only(&source, "SPX-O101");
-    assert!(
-        help(&refusal).contains("`previous` was last passed by value at line "),
-        "{refusal}"
-    );
+    assert_eq!(only(&read, "SPX-O101").span.unwrap().line, 13);
 }

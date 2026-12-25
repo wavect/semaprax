@@ -72,6 +72,11 @@ const BREAK_HELP: &str =
 pub(super) const CLOSURE_HELP: &str = "`|x| …` is read only as an argument of a function declared once \
     at the top level of this file, with no `<`, `>` or `|` in an earlier argument; elsewhere, such as for \
     a method, write `fn(x: i64) -> i64 { x + 1 }` with its parameter and result types";
+/// `v.sort_by(|a, b| …)`: the parser does not know the record.
+pub(super) const SORT_HELP: &str = "a sort takes no comparison function, only the fields to sort by: \
+    `v.sort_by(\"field:asc\");` on a `let mut` vector of a flat record, with `:desc` for the other \
+    order and a comma without a space between keys, as in `\"price:desc,name:asc\"`; scalars and texts \
+    sort with `v.sort();`";
 const USE_HELP: &str = "`use` imports one declaration of a project module: `use function \
                         @id(\"stable.id\") from other.module as name;`; compiler-owned functions such \
                         as `string_concat` need no import";

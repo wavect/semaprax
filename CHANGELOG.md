@@ -87,6 +87,8 @@
 - `text[1]` stays refused, because it is a character in some languages and a byte in
   others, and the help now writes both.
 - `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
+- `rows.sort_by(…)` with a comparison function stays refused, and the help writes the key it
+  stands for, as in `rows.sort_by("price:asc");`. A key that is no field names the fields.
 - `for (i, (a, b)) in pairs.enumerate()`, `for (a, b) in v.zip(w)` and `zip(v, w)` are
   loops. See [Range For](docs/RANGE-FOR-V1.md#positions-and-other-orders-of-a-vector).
 - `grid[r][c] = x;` and `grid[r][c] += x;` write a cell of a `Vec<Vec<T>>` by replacing

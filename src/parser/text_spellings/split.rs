@@ -65,26 +65,28 @@ fn string_split(text: borrow str, separator: borrow str) -> Vec<string>
 
 /// Every line without its `\n` or `\r\n`. A final line needs no terminator,
 /// and a terminator at the end opens no further line: `"a\nb\n"` has two.
+/// The `\r` is read as a byte: a slice of one byte would split `é` at the end
+/// of a line. The room doubles, so one pass is enough.
 const LINES_SOURCE: &str = r#"
 @id("MODULE.string_lines")
 fn string_lines(text: borrow str) -> Vec<string>
 {
     let whole = string_from_str(text);
     let length = string_len(whole);
-    let mut total = 0;
-    let mut at = 0;
-    while at < length {
-        let found = string_find(whole, "\n", at);
-        total = total + 1;
-        at = if found < 0 { length } else { found + 1 };
-    }
-    let mut lines = vec_with_capacity<string>(usize_from_i64(total));
+    let mut lines = vec_with_capacity<string>(8usize);
+    let mut room = 8;
+    let mut made = 0;
     let mut start = 0;
     while start < length {
         let found = string_find(whole, "\n", start);
         let end = if found < 0 { length } else { found };
-        let stop = if end > start && string_slice(whole, end - 1, end) == "\r" { end - 1 } else { end };
+        let stop = if end > start && string_byte_at(whole, end - 1) == 13 { end - 1 } else { end };
+        if made == room {
+            lines = vec_reserve_owned<string>(lines, usize_from_i64(room));
+            room = room + room;
+        }
         lines = vec_push<string>(lines, string_slice(whole, start, stop));
+        made = made + 1;
         start = end + 1;
     }
     lines

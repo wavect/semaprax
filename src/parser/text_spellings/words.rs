@@ -8,41 +8,69 @@ use super::split::Function;
 pub(in crate::parser) const WORDS: &str = "string_words";
 pub(in crate::parser) const COUNT: &str = "string_count";
 
-/// The runs of bytes between ASCII whitespace, a space or tab to carriage
-/// return as `char_is_whitespace` reads. Such a byte is never part of a longer
-/// character, so every word is whole. The first pass counts, because a vector
-/// has a fixed room.
+/// The parts between ASCII whitespace, a space or tab to carriage return as
+/// `char_is_whitespace` reads. Such a byte is never part of a longer character,
+/// so every word is whole. The next place of each separator is searched once and
+/// kept until the pass goes by it, so the work is linear in the text, and a step
+/// of the interpreter pays for a word instead of a byte. Tab, return, vertical
+/// tab and form feed are rare and share `rest`.
 const WORDS_SOURCE: &str = r#"
-@id("MODULE.string_words")
-fn string_words(text: borrow str) -> Vec<string>
+@id("MODULE.string_words") fn string_words(text: borrow str) -> Vec<string>
 {
     let whole = string_from_str(text);
     let length = string_len(whole);
-    let mut total = 0;
-    let mut inside = false;
-    let mut at = 0;
-    while at < length {
-        let byte = string_byte_at(whole, at);
-        let blank = byte == 32 || byte > 8 && byte < 14;
-        total = if blank || inside { total } else { total + 1 };
-        inside = !blank;
-        at = at + 1;
-    }
-    let mut words = vec_with_capacity<string>(usize_from_i64(total));
+    let mut words = vec_with_capacity<string>(8usize);
+    let mut room = 8;
+    let mut made = 0;
+    let mut space = 0 - 1;
+    let mut line = 0 - 1;
+    let mut rest = 0 - 1;
+    let mut tab = 0 - 1;
+    let mut ret = 0 - 1;
+    let mut ver = 0 - 1;
+    let mut form = 0 - 1;
     let mut start = 0;
-    let mut end = 0;
-    while end < length {
-        let byte = string_byte_at(whole, end);
-        if byte == 32 || byte > 8 && byte < 14 {
-            if end > start {
-                words = vec_push<string>(words, string_slice(whole, start, end));
-            }
-            start = end + 1;
+    while start < length {
+        if space < start {
+            let found = string_find(whole, " ", start);
+            space = if found < 0 { length } else { found };
         }
-        end = end + 1;
-    }
-    if length > start {
-        words = vec_push<string>(words, string_slice(whole, start, length));
+        if line < start {
+            let found = string_find(whole, "\n", start);
+            line = if found < 0 { length } else { found };
+        }
+        if rest < start {
+            if tab < start {
+                let found = string_find(whole, "\t", start);
+                tab = if found < 0 { length } else { found };
+            }
+            if ret < start {
+                let found = string_find(whole, "\r", start);
+                ret = if found < 0 { length } else { found };
+            }
+            if ver < start {
+                let found = string_find(whole, "\u{b}", start);
+                ver = if found < 0 { length } else { found };
+            }
+            if form < start {
+                let found = string_find(whole, "\u{c}", start);
+                form = if found < 0 { length } else { found };
+            }
+            rest = if tab < ret { tab } else { ret };
+            rest = if ver < rest { ver } else { rest };
+            rest = if form < rest { form } else { rest };
+        }
+        let near = if space < line { space } else { line };
+        let end = if rest < near { rest } else { near };
+        if end > start {
+            if made == room {
+                words = vec_reserve_owned<string>(words, usize_from_i64(room));
+                room = room + room;
+            }
+            words = vec_push<string>(words, string_slice(whole, start, end));
+            made = made + 1;
+        }
+        start = end + 1;
     }
     words
 }

@@ -18,7 +18,8 @@ canonical text prints that record.
 | `for (a, b) in pairs { … }` with `pairs: Vec<(string, i64)>` | `for borrow _if1 in pairs { let a = _if1.first; let b = _if1.second; … }` |
 
 Elements are `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool` and
-`string`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
+`string`, and a variant that the file declares without type parameters:
+`(Light, i64)`. `(x)` stays a parenthesized expression and `()` keeps its meaning.
 
 ## The record
 
@@ -33,6 +34,12 @@ record TupleI64Bool {
     second: bool,
 }
 ```
+
+A variant is `Of<Name>_` in the name, `TupleOfLight_I64`, and a variant with a
+`_` in its name is no element. A tuple of scalars and variants of scalars may be
+returned, bound and assigned in a loop as a tuple of scalars is; no vector holds
+one (`SPX-T281`), and one that also holds a `string` stays outside loops
+(`SPX-T252`).
 
 The identities consist of the module name and the element types, so they do not
 depend on order or position. If the module already declares this record or

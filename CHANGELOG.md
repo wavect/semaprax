@@ -11,6 +11,9 @@
 
 ## Arms that build a record with a text (#3036, 2026-12-25)
 
+- A variant of the file is an element of a tuple, `fn next(l: Light) -> (Light, i64)`,
+  and a record of scalars and such variants may be built, read, returned and
+  assigned in a loop.
 - `match light { Red => ("red", 3), Green => ("green", 2), }` and arms that build a
   record with a `string` or a variant of scalars were `SPX-T258`. See
   [tuples](docs/TUPLES-V1.md#where-the-type-comes-from).

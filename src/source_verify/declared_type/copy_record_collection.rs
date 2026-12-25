@@ -86,13 +86,27 @@ pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -
             .is_some_and(|ty| crate::source_verify::is_scalar_source_type(&ty))
     };
     match &declaration.kind {
-        TypeDeclarationKind::Record { fields } => !fields.is_empty() && fields.iter().all(scalar),
+        TypeDeclarationKind::Record { fields } => {
+            !fields.is_empty()
+                && fields
+                    .iter()
+                    .all(|field| scalar(field) || scalar_variant(types, &field.ty))
+        }
         TypeDeclarationKind::Variant { cases } => {
             cases.iter().all(|case| case.fields.iter().all(scalar))
         }
         TypeDeclarationKind::Class { .. } => copy_class(types, ty),
         TypeDeclarationKind::Resource { .. } => false,
     }
+}
+
+/// The source twin of `hir::copy_record_collection::scalar_variant`.
+fn scalar_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && types.declaration(name).is_some_and(|item| item.type_parameters.is_empty()
+            && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
+                if cases.iter().flat_map(|case| &case.fields)
+                    .all(|field| crate::source_verify::is_scalar_source_type(&field.ty)))))
 }
 
 /// Records a loop body may build or replace: owned-leaf and explicit Copy

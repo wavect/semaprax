@@ -82,3 +82,16 @@ and the bounded stdout transcript profile keep their existing restrictions.
 Direct formatting inside a template and additional host effects remain
 outside this extension. The focused case is
 `generic_borrowed_vectors::a_vector_helper_can_delegate_output_under_its_contract`.
+
+## Records that own a vector (#3050)
+
+A private record such as `record Box2<T> { items: Vec<T>, n: i64, }` can
+own one or more vectors of its single parameter. Other fields may hold
+`i64` or `bool`. The usual field and owned-leaf cleanup limits apply.
+This profile excludes invariants and nested vector fields.
+
+The same program can construct `Box2<i64>` and `Box2<bool>`. Both refer
+to the authored record and field identities. Each concrete type key includes
+the record identity and its argument. The graph and canonical source retain
+the template. The focused case is
+`generic_borrowed_vectors::one_record_template_owns_vectors_of_two_distinct_types`.

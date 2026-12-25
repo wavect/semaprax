@@ -16,6 +16,8 @@
   [Whole-vector helpers](docs/GENERIC-COMPILER-COLLECTIONS-V1.md) can
   count and relay vectors of text and plain rows, and can call an ordinary
   function that prints under the command's output permission.
+- A private record with a `Vec<T>` field can hold vectors of `i64` and
+  `bool` in separate instances of one declaration.
 
 ## Named scalar refinements (#3076)
 

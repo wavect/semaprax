@@ -596,3 +596,54 @@ fn main() -> i64
     forged.function_instances[0].function.effects.clear();
     assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
 }
+
+#[test]
+fn one_record_template_owns_vectors_of_two_distinct_types() {
+    let source = r#"module test.vector_record;
+
+record Box2<T> { items: Vec<T>, n: i64, }
+
+@id("app.main")
+fn main() -> i64 {
+    let xs: Vec<i64> = [4, 5];
+    let flags: Vec<bool> = [true];
+    let numbers = Box2<i64> { items: xs, n: 40 };
+    let bits = Box2<bool> { items: flags, n: 1 };
+    let n = vec_get<i64>(numbers.items, 1usize);
+    if vec_get<bool>(bits.items, 0usize) { numbers.n + n + bits.n } else { 0 }
+}
+"#;
+    assert_roundtrip(source);
+    let canonical = semaprax::format::canonical(&program(source));
+    assert_eq!(canonical.matches("record Box2<T>").count(), 1);
+    let identities = |text: &str| {
+        let resolved = hir::resolve(&program(text)).unwrap();
+        let ResolvedExprKind::Block { statements, .. } = &resolved.functions[0].body.kind else {
+            panic!("main has a block body")
+        };
+        [2, 3].map(|i| {
+            let ResolvedStatement::Let { value, .. } = &statements[i] else {
+                panic!("expected a record construction")
+            };
+            let ResolvedType::Nominal { declaration, .. } = &value.ty else {
+                panic!("expected a concrete instance")
+            };
+            assert_eq!(declaration.as_str(), "test.vector_record.Box2");
+            value.ty.identity_key()
+        })
+    };
+    let keys = identities(source);
+    assert_ne!(keys[0], keys[1]);
+    assert_eq!(keys, identities(&canonical));
+
+    let cases = &[("app.main", "ok|46", false)];
+    assert_interpreter(source, cases);
+    assert_native_settlement(source, cases);
+    if crate::backend_tools::command_available("node") {
+        super::owned_match_handoffs::web_repeats(source, 46);
+    }
+
+    let nested = source.replace("items: Vec<T>", "items: Vec<Vec<T>>");
+    let rows = semaprax::check(&nested, "nested.spx").unwrap_err();
+    assert!(rows.iter().any(|row| row.code == "SPX-T223"), "{rows:?}");
+}

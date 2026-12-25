@@ -25,7 +25,50 @@ pub(in crate::source_verify) fn payload_field(types: &TypeTable<'_>, ty: &Type) 
     matches!(ty, Type::String | Type::Bytes) || vector(types, ty)
 }
 
+/// A flat, single-parameter record with a Vec<T> owner and scalar metadata.
+/// Existing generic record arguments are i64 and bool. Check the declaration
+/// once structurally, without constructing either instance.
+pub(in crate::source_verify) fn vector_template(record: &crate::ast::TypeDeclaration) -> bool {
+    let [parameter] = record.type_parameters.as_slice() else {
+        return false;
+    };
+    let TypeDeclarationKind::Record { fields } = &record.kind else {
+        return false;
+    };
+    if !record.explicit_id
+        || !record.invariants().is_empty()
+        || fields.len() > crate::cleanup::MAX_CLEANUP_VISITED_FIELDS
+    {
+        return false;
+    }
+    let mut vectors = 0;
+    for field in fields {
+        if !field.explicit_id {
+            return false;
+        }
+        match &field.ty {
+            Type::I64 | Type::Bool => {}
+            Type::Named { name, arguments }
+                if name == "Vec"
+                    && matches!(arguments.as_slice(), [Type::Named { name, arguments }]
+                    if name == &parameter.name && arguments.is_empty()) =>
+            {
+                vectors += 1
+            }
+            _ => return false,
+        }
+    }
+    (1..=crate::cleanup::MAX_CLEANUP_OWNED_LEAVES).contains(&vectors)
+}
+
 pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> bool {
+    if matches!(root, Type::Named { name, arguments }
+        if matches!(arguments.as_slice(), [Type::I64 | Type::Bool])
+            && types.declaration(name).is_some_and(vector_template)
+            && types.declaration("Vec").is_some_and(|item| item.stable_id == crate::prelude::VEC_ID))
+    {
+        return true;
+    }
     if !matches!(root, Type::Named { name, arguments }
         if arguments.is_empty() && types.declaration(name).is_some_and(|d| matches!(d.kind, TypeDeclarationKind::Record { .. })))
     {

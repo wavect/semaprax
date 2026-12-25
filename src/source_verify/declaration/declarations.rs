@@ -464,6 +464,8 @@ pub(super) fn check_declared_fields<'p>(
                 .map(|parameter| parameter.name.as_str())
                 .collect::<HashSet<_>>();
             let is_class = matches!(declaration.kind, TypeDeclarationKind::Class { .. });
+            let vector_template =
+                super::super::declared_type::collection_record::vector_template(declaration);
             for field in fields {
                 if matches!(
                     field.ty,
@@ -511,6 +513,9 @@ pub(super) fn check_declared_fields<'p>(
                     &parameters,
                     diagnostics,
                 );
+                if !parameters.is_empty() && vector_template {
+                    continue;
+                }
                 if !parameters.is_empty() {
                     let is_parameter = matches!(
                         &field.ty,

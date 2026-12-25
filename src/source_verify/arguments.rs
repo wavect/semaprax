@@ -133,8 +133,17 @@ pub(super) fn check_argument_ownership(
             // The postcondition result has an authenticated provisional slot,
             // not a source local. Admit only the non-consuming length read of
             // a Copy-scalar Vec; the oracle exposes `result` only in ensures.
+            // The check of a quantifier (#3076) reads it the same way: the
+            // callee has no effect and gives a `bool`, so the result is lent
+            // for the call, and neither moved nor kept.
+            let quantified = crate::ast::quantifiers::named(callee).is_some()
+                && program.functions().iter().any(|function| {
+                    function.name == callee
+                        && function.effects.is_empty()
+                        && function.return_type == Type::Bool
+                });
             let result_length = !allow_moves
-                && callee == "vec_len"
+                && (callee == "vec_len" || quantified)
                 && matches!(&arg.kind, ExprKind::Var(name) if name == "result")
                 && crate::vec_ops::ast_copy_vec(&actual.ty)
                 && actual.ty == current.payload().return_type;

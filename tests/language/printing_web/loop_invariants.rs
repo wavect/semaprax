@@ -256,8 +256,8 @@ fn quantifiers_run_on_every_engine() {
 fn a_false_forall_names_the_index() {
     let source = "fn small(n: i64, k: i64) -> i64 requires forall i in 0..n: i * k < 10 { n }\n\
                   fn main() { println(small(3, 2)); println(small(9, 2)); }\n";
-    let named =
-        "  contract: requires i * k < 10 in auto:main.forall_1_at\n  arguments: i = 5, k = 2\n";
+    let named = "  contract: requires forall i in 0..n: i * k < 10 in auto:main.small\n  \
+                 arguments: i = 5, k = 2\n";
     default_fails(source, [named; 2], "semaprax.contract.v1 1");
     // The division by zero at `i == 3` is not reached.
     let guarded = "fn small(n: i64, k: i64) -> i64\n    \
@@ -309,11 +309,82 @@ fn a_quantifier_that_cannot_be_checked_is_refused() {
     let help = refusal.help.clone().unwrap_or_default();
     assert!(help.contains("let mut limit: i64 = 0;"), "{help}");
 
-    let listed = "fn two(a: i64, b: i64) -> Vec<i64>\n    \
-                  ensures forall i in 0..result.len() - 1: result[i] <= result[i + 1]\n\
-                  { if a <= b { [a, b] } else { [b, a] } }\n\
-                  fn main() { println(two(2, 1)); }\n";
+    let listed = "fn two(a: string, b: string) -> Vec<string>\n    \
+                  ensures forall i in 0..result.len(): result[i] != \"\"\n\
+                  { [a, b] }\n\
+                  fn main() { println(two(\"a\", \"b\")); }\n";
     let refusal = parse(listed, path).unwrap_err();
     assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
     assert!(refusal.message.contains("reads `result`"), "{refusal:?}");
+}
+
+/// #3076: a postcondition lends a list that is the result to the check of
+/// its quantifier, by its indexes and by its elements, and a false one names
+/// the clause, the function and the index.
+#[test]
+fn a_quantifier_reads_a_list_that_is_the_result() {
+    let program = |first: &str| {
+        format!(
+            "fn two(a: i64, b: i64) -> Vec<i64>\n    \
+             ensures forall i in 1..result.len(): result[i - 1] <= result[i]\n    \
+             ensures forall x in result: x >= 0\n\
+             {{ if a <= b {{ [a, b] }} else {{ [{first}, a] }} }}\n\
+             fn main() {{ println(two(1, 2)); println(two(4, 3)); }}\n"
+        )
+    };
+    default_prints(&program("b"), 0, "[1, 2]\n[3, 4]\n");
+    let printed = semaprax::formatted(&program("b"), "main.spx").unwrap();
+    for clause in [
+        "ensures forall i in 1..result.len(): result[i - 1] <= result[i]",
+        "ensures forall x_index in 0..result.len(): result[x_index] >= 0",
+    ] {
+        assert!(printed.contains(clause), "{clause}\n{printed}");
+    }
+    assert!(!printed.contains("quantifi"), "{printed}");
+    let unsorted = "  contract: ensures forall i in 1..result.len(): result[i - 1] <= result[i] \
+                    in auto:main.two\n  arguments: i = 1, ";
+    // The native text has the calls that `len` and an index are.
+    let native = " in auto:main.two\n  arguments: i = 1, ";
+    default_fails(&program("5"), [unsorted, native], "semaprax.contract.v1 1");
+}
+
+/// #3076: the functions of a quantifier are no functions of the author: they
+/// have identities of their own, so no report asks for one, and neither
+/// `doc` nor a report of the sampled functions lists them. A `forall` in the
+/// own `requires` that is false makes an input none of the function.
+#[test]
+fn the_functions_of_a_quantifier_are_not_reported() {
+    let source = "module demo.small;\n\n@id(\"demo.small\")\nfn small(n: i64, k: i64) -> i64\n    \
+                  requires n >= 0 && n < 8 && forall i in 0..n: i * k < 10\n    \
+                  ensures result == n\n{\n    n\n}\n";
+    let directory =
+        std::env::temp_dir().join(format!("semaprax-quantifiers-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("small.spx");
+    std::fs::write(&path, source).unwrap();
+    let report = properties::generate(&path, &properties::PropertyTestOptions::default());
+    std::fs::remove_dir_all(&directory).unwrap();
+    let report = report.unwrap();
+    assert!(!report.contains("forall_1"), "{report}");
+    assert!(!report.contains("callee_requires_violated"), "{report}");
+
+    let program = parse(source, &path).unwrap();
+    let ids: Vec<&str> = (program.functions.iter())
+        .map(|function| function.stable_id.as_str())
+        .collect();
+    let made = [
+        "demo.small",
+        "quantifier:requires:demo.small#forall_1_at",
+        "quantifier:requires:demo.small#forall_1",
+    ];
+    assert_eq!(ids, made);
+    assert!(program
+        .functions
+        .iter()
+        .all(|function| function.explicit_id));
+    let comments = lexer::Comments::default();
+    let entries = doc::document(&program, &comments).entries;
+    assert!(entries
+        .iter()
+        .all(|entry| !entry.id.starts_with("quantifier:")));
 }

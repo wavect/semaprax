@@ -3,7 +3,7 @@
 //! that clause again, when a parse of the text with it prints the same
 //! program (`left_out`). A list is written by its indexes, as it is checked.
 
-use crate::ast::quantifiers::{named, AT};
+use crate::ast::quantifiers::{named, AT, RESULT};
 
 /// The name that `text` begins with, when a quantifier has it.
 fn name_at(text: &str) -> Option<&str> {
@@ -121,10 +121,17 @@ pub(super) fn spelled(text: &str) -> Option<String> {
                 ([], [one]) => one.trim(),
                 _ => return None,
             };
-            let condition = condition.replace("quantified_result", "result");
+            let condition = condition.replace(RESULT, "result");
             clauses.push((each, variable, condition));
         }
-        // The empty line in front of the function goes with it.
+        // Its identity, which the parser gives it, and the empty line in
+        // front of it go with the function.
+        if kept
+            .last()
+            .is_some_and(|line| line.starts_with("@id(\"quantifier:"))
+        {
+            kept.pop();
+        }
         if kept.last().is_some_and(|line| line.is_empty()) {
             kept.pop();
         }

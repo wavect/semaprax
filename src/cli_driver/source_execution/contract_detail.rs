@@ -42,6 +42,13 @@ pub(crate) fn lines<'a>(
             check.function
         );
     }
+    // A false `forall` is a clause of the function that states it, and the
+    // first argument is the index.
+    let quantified = semaprax::ast::quantifiers::check(function);
+    let (phase, function) = match &quantified {
+        Some(check) => (check.phase, check.function),
+        None => (phase, function),
+    };
     let mut listed = arguments
         .map(|(name, value)| format!("{name} = {value}"))
         .collect::<Vec<_>>()
@@ -181,6 +188,16 @@ mod tests {
         assert_eq!(
             lines("requires", "x > 0", "app.f", std::iter::empty()),
             "  contract: requires x > 0 in app.f\n  arguments: none\n"
+        );
+        let each = "quantifier:ensures:app.f#forall_1_at";
+        assert_eq!(
+            lines(
+                "requires",
+                "forall i in 0..n: i < 2",
+                each,
+                [("i", "2")].into_iter()
+            ),
+            "  contract: ensures forall i in 0..n: i < 2 in app.f\n  arguments: i = 2\n"
         );
     }
 }

@@ -14,7 +14,7 @@
 //! `&&` and `||` are untouched, so a quantifier behind a false `n > 0 &&` does
 //! not run.
 
-use crate::ast::quantifiers::{AT, WORDS};
+use crate::ast::quantifiers::{AT, RESULT, WORDS};
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind as K};
@@ -32,8 +32,6 @@ const LOW: &str = "quantified_low";
 const HIGH: &str = "quantified_high";
 const INDEX: &str = "quantified_at";
 const HELD: &str = "quantified_held";
-/// `result` is no name of a parameter.
-const RESULT: &str = "quantified_result";
 /// A file has fewer quantifiers than this; one more is refused by the parser.
 const MOST: usize = 256;
 
@@ -356,7 +354,11 @@ fn one(
                         .checked_sub(1)
                         .is_some_and(|before| condition[before].kind == K::Dot);
                 if named {
-                    read.extend(element.iter().cloned());
+                    // The text of the name is the text of the element.
+                    read.extend(element.iter().cloned().map(|part| Token {
+                        span: token.span,
+                        ..part
+                    }));
                 } else {
                     read.push(token.clone());
                 }
@@ -404,18 +406,28 @@ fn one(
             let ty = match param {
                 Some((_, ty)) => ty.to_vec(),
                 None if name == "result" && signature => {
-                    // A clause reads a list that is its result, and lends it
-                    // to no function (`SPX-O118`).
-                    let scalar = matches!(function.result, [one]
-                        if matches!(&one.kind, K::Ident(word) if SCALARS.contains(&word.as_str())));
-                    if !scalar {
+                    // A number, or a list of numbers, which a postcondition
+                    // lends to the check as it lends it to `len`.
+                    let number = |token: &Token| matches!(&token.kind, K::Ident(word) if SCALARS.contains(&word.as_str()));
+                    let admitted = match function.result {
+                        [one] => number(one),
+                        [list, open, one, close] => {
+                            list.kind == kind("Vec")
+                                && open.kind == K::Lt
+                                && number(one)
+                                && close.kind == K::Gt
+                        }
+                        _ => false,
+                    };
+                    if !admitted {
                         let message = format!(
-                            "`{quantifier}` reads `result`, which is no number here: a clause \
-                             cannot lend the result to the check of the quantifier"
+                            "`{quantifier}` reads `result`, which is no number and no list of \
+                             numbers here: a clause cannot lend it to the check of the quantifier"
                         );
-                        let help = "state it where the result has a name: in the caller or a test, \
-                                    `let v: Vec<i64> = sorted(items); assert(forall i in 0..v.len() - 1: \
-                                    v[i] <= v[i + 1]);`";
+                        let help =
+                            "state it where the result has a name: in the caller or a test, \
+                                    `let rows: Vec<string> = made(); assert(forall i in \
+                                    0..rows.len(): rows[i] != \"\");`";
                         return Err(refusal(message, help, token.span, path));
                     }
                     renamed = true;
@@ -489,6 +501,19 @@ fn one(
         passed.extend(code(&format!(", {inner}"), &[], span));
         given.extend(code(&format!(", {name}"), &[], span));
     }
+    // What a failure and a report quote is the quantifier as it is written:
+    // the condition begins where the quantifier does, and so does the call.
+    let written = |last: Span| Span {
+        end: last.end,
+        ..span
+    };
+    let last = tokens[end - 1].span;
+    if let Some(first) = condition.first_mut() {
+        first.span = written(first.span);
+    }
+    if let Some(close) = condition.last_mut() {
+        close.span.end = close.span.end.max(last.end);
+    }
     let hard = quantifier == "forall" && conjunct(tokens, at);
     let name = format!("{quantifier}_{number}");
     let each = format!("{name}{AT}");
@@ -523,10 +548,14 @@ fn one(
         )
     };
     functions.extend(code(&body, &[&declared, &passed], span));
-    let call = code(
+    let mut call = code(
         &format!("{name} ( $0 , $1 $2 )"),
         &[&low, &high, &given],
         span,
     );
+    call[0].span = tokens[at].span;
+    if let Some(close) = call.last_mut() {
+        close.span = last;
+    }
     Ok((call, end, functions))
 }

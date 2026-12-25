@@ -150,6 +150,17 @@ Give the call a base case and a decreasing argument; a precondition bounds the
 depth. `decreases n`, also after a `while` condition, names the `i64` that gets
 smaller: `check --lint` and `properties` report where it does not. This returns 55.
 
+`forall i in a..b: p` and `exists i in a..b: p` state `p` for every index of a
+range, or for one; `forall x in items: p` runs over a list. They stand in
+`requires`, `ensures`, `invariant` and `assert(…)`, run on every engine and in
+`properties` as a loop, and a false `forall` names the index: `contract:
+ensures forall i in 1..result.len(): result[i - 1] <= result[i] in app.sorted`,
+`arguments: i = 2, …`. An empty range is true for `forall`, false for
+`exists`; in front of `&&` or `||` write the quantifier in parentheses. The
+verdict reports such a clause as sampled, never as proved. `result` is a
+number or a list of numbers; a local that the condition reads has its type in
+its `let`. See [quantifiers](WHILE-LOOPS-V1.md#quantifiers).
+
 ```semaprax
 module demo.recursion;
 

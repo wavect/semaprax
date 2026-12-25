@@ -6,8 +6,16 @@
   the step limit of a loop, and a false `forall` names the index
   (`arguments: i = 5, k = 2`). `fmt` keeps the clause.
   See [quantifiers](docs/WHILE-LOOPS-V1.md#quantifiers).
-- Not yet: a list that is the `result` (refused with what to write instead),
-  and a local without a stated type.
+- A false one names the clause, the function and the index: `contract:
+  ensures forall i in 1..result.len(): result[i - 1] <= result[i] in
+  app.sorted`, `arguments: i = 2, …`.
+- A postcondition lends a result that is a list of numbers to the check of a
+  quantifier, as it lends it to `len`: before, `SPX-O118`.
+- `properties` takes a false `forall` in the own `requires` as an input that
+  is none of the function, and `check --contract-verdict` reports no clause
+  with a quantifier as proved.
+- Not yet: a local without a stated type, and a `result` that is neither a
+  number nor a list of numbers (both refused with what to write).
 
 ## Loop invariants (#3073, 2026-12-25)
 

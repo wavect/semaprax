@@ -249,6 +249,7 @@ pub fn strict_failures(report: &str) -> Vec<String> {
             "call_depth_exceeded",
             "measure_not_decreasing",
             data::LOOP_INVARIANT_VIOLATED,
+            data::QUANTIFIER_VIOLATED,
         ] {
             let reasons = function["runtime_reasons"].as_array();
             if reasons.is_some_and(|reasons| reasons.iter().any(|found| found == reason)) {

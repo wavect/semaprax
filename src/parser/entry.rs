@@ -93,7 +93,8 @@ impl Parser {
     /// each value in a template (`captured`).
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let written = std::mem::take(&mut self.strings.written);
-        let (program, mut tokens) = self.parse_with_modes()?;
+        let (mut program, mut tokens) = self.parse_with_modes()?;
+        crate::ast::quantifiers::identify(&mut program);
         written.restore(&mut tokens);
         Ok((program, tokens))
     }

@@ -219,6 +219,11 @@ impl Parser {
             let span = start.merge(self.previous_span());
             return Ok(block(statements, zero(span), span));
         }
+        if self.statement_item_arm(self.cursor).is_some() {
+            let value = self.item_arm()?;
+            self.valueless_arm(arms)?;
+            return Ok(value);
+        }
         if !self.at(&TokenKind::LBrace) {
             let value = self.expression(0)?;
             return self.value_arm(value, arms);
@@ -325,7 +330,8 @@ impl Parser {
                 && depth == 0
                 && (self.at_unit_literal(index)
                     || self.assignment_at(index)
-                    || self.valueless_block_arm(index))
+                    || self.valueless_block_arm(index)
+                    || self.statement_item_arm(index).is_some())
             {
                 return true;
             }
@@ -407,6 +413,45 @@ impl Parser {
                     || self.ends_block_arm(close + 1))
                     && self.valueless_block(open)
             })
+    }
+
+    /// The token after an arm at `index` that is a statement `if`, or a `match`
+    /// with an arm without a value, and no block around it.
+    fn statement_item_arm(&mut self, index: usize) -> Option<usize> {
+        if !matches!(self.word_at(index), "if" | "match") {
+            return None;
+        }
+        let (end, statement) = self.braced_item(index, self.tokens.len())?;
+        let ends = matches!(
+            self.kind_at(end),
+            Some(TokenKind::Comma | TokenKind::RBrace)
+        );
+        (statement && ends).then_some(end)
+    }
+
+    /// `'F' => match facing { North => y += 1, … },` as the block
+    /// `{ match facing { … } }`, and the same with a statement `if`.
+    fn item_arm(&mut self) -> Result<Expr, Diagnostic> {
+        let start = self.current().span;
+        let statement = if self.at_keyword("if") {
+            let start = self.bump().span;
+            let test = self.if_test()?;
+            match self.statement_if_after_test(start, test)? {
+                super::statement_if::IfItem::Statement(statement) => statement,
+                super::statement_if::IfItem::Value(value) => {
+                    self.discard(start, value, None, LetSyntax::ExpressionStatement)
+                }
+            }
+        } else {
+            self.mark_statement_match();
+            let value = self.expression(0)?;
+            match self.unit_match_statement(value, true)? {
+                Ok(statement) => statement,
+                Err(value) => self.discard(start, value, None, LetSyntax::ExpressionStatement),
+            }
+        };
+        let span = start.merge(self.previous_span());
+        Ok(block(vec![statement], zero(span), span))
     }
 
     /// Whether the block at `open` is empty or its last item is a statement:

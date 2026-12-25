@@ -49,7 +49,8 @@ admits. Canonical text prints the explicit form.
   canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block
   that ends in a statement or is empty, one assignment (`x = v`, `x += v`,
-  `p.f = v`, `v[i] = n`), or `()`. Such an arm yields `0`. In the same `match`
+  `p.f = v`, `v[i] = n`), `()`, a statement `if`, or a `match` that has such an
+  arm itself. Such an arm yields `0`. In the same `match`
   an arm that does end with a value keeps an integer literal or an exit; any
   other value is discarded as `{ value; 0 }`. The `;` after the closing `}` is
   optional. Patterns, guards, exhaustiveness (`SPX-M101`, `SPX-T257`) and

@@ -346,3 +346,27 @@ fn a_cell_outside_the_grid_fails() {
     }
     refused("    let g = [[0; 2]; 2];\n    g[1][1] = 1;");
 }
+
+#[test]
+fn a_match_without_a_value_is_an_arm() {
+    prints(
+        r#"    let mut x = 0;
+    let mut turn = 0;
+    for c in "FRFLF" {
+        match c {
+            'F' => match turn { 0 => x += 1, 1 => x += 10, _ => () },
+            'R' => if turn < 3 { turn += 1; },
+            'L' => if turn > 0 { turn -= 1; } else { turn = 3; },
+            _ => (),
+        }
+    }
+    println("{} {}", x, turn);"#,
+        "12 0\n",
+    );
+    // A `match` with values keeps them.
+    prints(
+        "    let n = 1;\n    let r = match n { 1 => match n { 1 => 5, _ => 6 }, _ => 7 };\n    \
+         println(\"{}\", r);",
+        "5\n",
+    );
+}

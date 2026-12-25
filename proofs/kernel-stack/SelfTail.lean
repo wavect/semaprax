@@ -23,7 +23,7 @@ def Closed : Expr → Prop
 /-- One pass over an expression in tail position. The condition of `if`, the
     left operand of a lazy operator, the bound value of `let` and all arguments
     are not in tail position. A self tail call has only the `jump` rules. -/
-inductive Tail (P : Program) (f arity : Nat) : Env → Expr → Pass → Prop where
+inductive Tail (P : Prog) (f arity : Nat) : Env → Expr → Pass → Prop where
   | value {ρ e r} (closed : Closed e) (keeps : ¬ Restarts f arity e) (h : Eval P ρ e r) :
       Tail P f arity ρ e (.done r)
   | jump {ρ args vs} (count : args.length = arity) (argv : Args P ρ args (.ok vs)) :
@@ -55,7 +55,7 @@ inductive Tail (P : Program) (f arity : Nat) : Env → Expr → Pass → Prop wh
 
 /-- The restart loop. Every iteration has only the parameters, so nothing of an
     earlier iteration survives; `n` counts the restarts. -/
-inductive Loop (P : Program) (f : Nat) (fd : FunDef) : Nat → List Val → Result → Prop where
+inductive Loop (P : Prog) (f : Nat) (fd : Fun) : Nat → List Val → Result → Prop where
   | leave {vs r} (pass : Tail P f fd.params.length vs fd.body (.done r)) : Loop P f fd 0 vs r
   | next {n vs ws r} (pass : Tail P f fd.params.length vs fd.body (.again ws))
       (rest : Loop P f fd n ws r) : Loop P f fd (n + 1) vs r
@@ -67,7 +67,7 @@ theorem args_length {P ρ args vs} (h : Args P ρ args (.ok vs)) : vs.length = a
 
 /-- What the enclosing expression evaluates to once its pass has ended. A jump
     stands for the call that it replaces. -/
-def Finishes (P : Program) (fd : FunDef) : Pass → Result → Prop
+def Finishes (P : Prog) (fd : Fun) : Pass → Result → Prop
   | .done r, out => out = r
   | .again vs, out => vs.length = fd.params.length ∧ Eval P vs fd.body out
 
@@ -105,7 +105,7 @@ theorem loop_sound {P f fd n vs r} (lookup : P[f]? = some fd) (h : Loop P f fd n
   | next pass _ ih => exact tail_sound lookup pass ⟨again_length pass _ rfl, ih⟩
 
 /-- The number of calls of a finite evaluation, a measure for restarts. -/
-inductive Calls (P : Program) : Nat → Env → Expr → Result → Prop where
+inductive Calls (P : Prog) : Nat → Env → Expr → Result → Prop where
   | tree {n ρ e r} (h : Eval P ρ e r) (closed : Closed e) (plain : ∀ f args, e ≠ .call f args) :
       Calls P n ρ e r
   | argErr {n ρ args c} (f : Nat) (argv : Args P ρ args (.error c)) :
@@ -234,7 +234,7 @@ theorem selfTail {P f fd vs r} (lookup : P[f]? = some fd) :
 
 /-- The same for a call expression: replacing the callee's body by its loop
     changes no call anywhere in the program. -/
-theorem selfTailCall {P : Program} {f : Nat} {fd : FunDef} {ρ : Env} {args : List Expr}
+theorem selfTailCall {P : Prog} {f : Nat} {fd : Fun} {ρ : Env} {args : List Expr}
     {vs : List Val} {r : Result} (lookup : P[f]? = some fd)
     (arity : vs.length = fd.params.length) (argv : Args P ρ args (.ok vs)) (n : Nat)
     (loop : Loop P f fd n vs r) : Eval P ρ (.call f args) r :=

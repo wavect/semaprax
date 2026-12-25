@@ -11,7 +11,7 @@ structure Piece (α : Type) where
   ops : List Op
 
 mutual
-def lower (way : Way) (P : Program) (Γ : Context) (n : Nat) : Expr → Piece Ty
+def lower (way : Way) (P : Prog) (Γ : Context) (n : Nat) : Expr → Piece Ty
   | .intLit x => ⟨.int, [], [.c64 x]⟩
   | .boolLit b => ⟨.bool, [], [.c32 (if b then 1 else 0)]⟩
   | .var j =>
@@ -52,8 +52,8 @@ def lower (way : Way) (P : Program) (Γ : Context) (n : Nat) : Expr → Piece Ty
     ⟨y.ty, x.extra ++ (x.ty :: y.extra), x.ops ++ (.setLocal i :: y.ops)⟩
   | .call f es =>
     let args := lowerArgs way P Γ n es
-    ⟨(P[f]?.map FunDef.ret).getD .int, args.extra, args.ops ++ [.call (7+f)]⟩
-def lowerArgs (way : Way) (P : Program) (Γ : Context) (n : Nat) : List Expr → Piece (List Ty)
+    ⟨(P[f]?.map Fun.ret).getD .int, args.extra, args.ops ++ [.call (7+f)]⟩
+def lowerArgs (way : Way) (P : Prog) (Γ : Context) (n : Nat) : List Expr → Piece (List Ty)
   | [] => ⟨[], [], []⟩
   | a :: es =>
     let x := lower way P Γ n a
@@ -61,9 +61,16 @@ def lowerArgs (way : Way) (P : Program) (Γ : Context) (n : Nat) : List Expr →
     ⟨x.ty :: xs.ty, x.extra ++ xs.extra, x.ops ++ xs.ops⟩
 end
 
+def lowerDemands (way : Way) (P : Prog) (Γ : Context) (n clause : Nat) : List Expr → Piece Unit
+  | [] => ⟨(), [], []⟩
+  | q :: qs =>
+    let x := lower way P Γ n q
+    let xs := lowerDemands way P Γ (n + x.extra.length) clause qs
+    ⟨(), x.extra ++ xs.extra, x.ops ++ (demandCode clause ++ xs.ops)⟩
+
 -- Storage and types do not depend on the way.
 mutual
-theorem lowerSame (way : Way) (P : Program) (Γ : Context) (n : Nat) (e : Expr) :
+theorem lowerSame (way : Way) (P : Prog) (Γ : Context) (n : Nat) (e : Expr) :
     (lower way P Γ n e).ty = (lower none P Γ n e).ty ∧
     (lower way P Γ n e).extra = (lower none P Γ n e).extra := by
   cases e with
@@ -90,7 +97,7 @@ theorem lowerSame (way : Way) (P : Program) (Γ : Context) (n : Nat) (e : Expr) 
     have x := argsSame way P Γ n es
     simp only [lower, x, and_self]
 
-theorem argsSame (way : Way) (P : Program) (Γ : Context) (n : Nat) (es : List Expr) :
+theorem argsSame (way : Way) (P : Prog) (Γ : Context) (n : Nat) (es : List Expr) :
     (lowerArgs way P Γ n es).ty = (lowerArgs none P Γ n es).ty ∧
     (lowerArgs way P Γ n es).extra = (lowerArgs none P Γ n es).extra := by
   cases es with
@@ -100,6 +107,12 @@ theorem argsSame (way : Way) (P : Program) (Γ : Context) (n : Nat) (es : List E
     have y := argsSame way P Γ (n + (lower none P Γ n a).extra.length) rest
     simp only [lowerArgs, x, y, and_self]
 end
+
+theorem demandsSame (way : Way) (P : Prog) (Γ : Context) (n clause : Nat) (qs : List Expr) :
+    (lowerDemands way P Γ n clause qs).extra = (lowerDemands none P Γ n clause qs).extra := by
+  induction qs generalizing n with
+  | nil => rfl
+  | cons q qs ih => simp only [lowerDemands, (lowerSame way P Γ n q).2, ih]
 
 -- Existing bindings precede the cursor. Sibling expressions can consume
 -- fresh slots but cannot change the locations of outer bindings.
@@ -204,5 +217,13 @@ theorem initial (ts : List Ty) : Live (paramCtx ts) ts (ts.length+1) := by
     · have bound := tail.2 i old
       simp only [List.length_cons]
       omega
+
+theorem initialResult (fd : Fun) :
+    Live (resultCtx fd) (fd.ret :: fd.params) (fd.params.length+1) := by
+  obtain ⟨types, below⟩ := initial fd.params
+  refine ⟨congrArg (fd.ret :: ·) types, fun i member => ?_⟩
+  rcases List.mem_cons.mp member with rfl | old
+  · exact Nat.lt_succ_self _
+  · exact below i old
 
 end Bridge.Build

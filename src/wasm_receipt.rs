@@ -2,15 +2,16 @@
 //!
 //! A receipt is a claim, not a proof. It carries what
 //! `proofs/kernel-stack/codec/certificate.py` needs besides the module: the
-//! canonical source and its graph. That verifier trusts neither. Lean checks
-//! that the certified functions read from the graph render to their text in the
-//! source and compile to exactly their bytes in the module.
+//! source as `semaprax fmt` prints it and its graph. That verifier trusts neither.
+//! Lean checks that the certified functions read from the graph render to their text
+//! in the source and compile to exactly their bytes in the module.
 use crate::ast::Program;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::digest_hex::encode_prefixed_bytes;
 use crate::hir::{self, ResolvedProgram};
 use crate::kernel_zero;
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use wasmparser::{Parser, Payload};
 
 pub const SCHEMA: &str = "semaprax.wasm-kernel-receipt.v1";
@@ -20,11 +21,17 @@ pub const FILE_NAME: &str = "app.wasm.receipt.json";
 const ENTRY: &str = "semaprax_main";
 /// The name of a selected export before the hexadecimal digits of its identity.
 const SCALAR_EXPORT: &str = "spx_scalar_";
-/// Six operations and the report of a false clause.
-const HOST_IMPORTS: u32 = 7;
+/// Six operations and the report of a false clause, and two more for prints.
+const HOST_IMPORTS: [u32; 2] = [7, 9];
 
-/// The receipt for `module`, the Wasm file that `program` was built to.
-pub fn render(program: &Program, module: &[u8]) -> Result<String, Vec<Diagnostic>> {
+/// The receipt for `module`, the Wasm file that `source` was built to.
+pub fn render(source: &str, path: &Path, module: &[u8]) -> Result<String, Vec<Diagnostic>> {
+    // The verifier can compare this text with the file of the author, and the
+    // proofs read the spellings that `fmt` prints. The graph is that of this text.
+    let source = crate::formatted(source, path)
+        .or_else(|_| crate::parse_canonical(source, path).map(|(_, text)| text))
+        .map_err(|error| vec![error])?;
+    let program = &crate::parse(&source, path).map_err(|error| vec![error])?;
     let resolved = hir::resolve(program)?;
     let graph = crate::graph::to_json(program)?;
     let layout = Layout::read(module).map_err(|error| {
@@ -56,7 +63,7 @@ pub fn render(program: &Program, module: &[u8]) -> Result<String, Vec<Diagnostic
         crate::digest_hex::LowerHex(Sha256::digest(module)),
         module.len(),
         rows.join(","),
-        quote_json(&crate::format::canonical(program)),
+        quote_json(&source),
         graph.trim_end(),
     ))
 }
@@ -92,7 +99,7 @@ impl Layout {
                         .outside
                         .get_or_insert("the module has a memory, a table or a start function");
                 }
-                Payload::ImportSection(section) if section.count() != HOST_IMPORTS => {
+                Payload::ImportSection(section) if !HOST_IMPORTS.contains(&section.count()) => {
                     layout.outside.get_or_insert("the module has other imports");
                 }
                 Payload::GlobalSection(section) if section.count() != 1 => {

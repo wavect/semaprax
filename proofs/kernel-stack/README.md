@@ -566,6 +566,8 @@ applies only that, and refuses a file that has none. This is for a run that is t
 for Lean. Without `--source` it checks [the cases](print/cases), and also that a module with one
 changed letter writes something else, that a print with count 0 has no result, and
 that a source with one more token is not the program. There is no stored receipt.
+The [check of a receipt](codec/README.md#check-a-module-without-the-compiler) uses the same
+library for single exports, without the compiler.
 It refuses, among others:
 
 1. A graph with a value outside `i64` and `bool`, except in the exact expression that

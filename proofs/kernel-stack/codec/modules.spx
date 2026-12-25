@@ -1,6 +1,6 @@
 module test.modules;
 
-// Not in the profile.
+// Not in the profile, since it uses an `f64`.
 @id("app.sum")
 fn sum(a: i64, n: i64) -> i64
 {
@@ -8,7 +8,8 @@ fn sum(a: i64, n: i64) -> i64
     for i in 0..n {
         total += i;
     }
-    total
+    let share = 0.5;
+    if share < 1.0 { total } else { a }
 }
 
 @id("app.distance")

@@ -105,6 +105,42 @@ private def messageText (decls : Declarations) (env : List Spelling) (fuel : Nat
     return "string_format(\"".toList ++ (template ++ ('"' ::
       ((args.map fun a => ", ".toList ++ a).flatten ++ [')'])))
 
+private def strip : Text → Text → Option Text
+  | [], text => some text
+  | c :: cs, d :: text => if c == d then strip cs text else none
+  | _ :: _, [] => none
+
+-- The template of `println("{n} of {}", e)`, without its first quote: the arguments that
+-- follow it. A field with a name is that binding.
+private def template (decls : Declarations) (env : List Spelling) (fuel : Nat) :
+    List (Sum (List Nat) Expr) → Text → Option (List Text)
+  | [], text => if text == ['"'] then some [] else none
+  | .inl bytes :: rest, text => do
+    template decls env fuel rest (← strip (← escaped true bytes) text)
+  | .inr e :: rest, text => do
+    let text ← strip ['{'] text
+    let named : Option Text := match e with
+      | .var j => do
+        let (name, ty) ← env[j]?
+        guard (ty == .int)
+        strip (name ++ ['}']) text
+      | _ => none
+    match named with
+    | some text => template decls env fuel rest text
+    | none => do
+      let args ← template decls env fuel rest (← strip ['}'] text)
+      return (← typed decls env fuel .int e) :: args
+
+/-- The arguments of a print statement. -/
+private def printedTokens (decls : Declarations) (env : List Spelling) (fuel : Nat)
+    (message : Message) (ts : Tokens) : Option Tokens :=
+  (do eatText (← messageText decls env fuel message) ts) <|>
+    match message, ts with
+    | .format parts, ('"' :: text) :: rest => do
+      let args ← template decls env fuel parts text
+      args.foldlM (fun rest arg => do eatText arg (← eat [","] rest)) rest
+    | _, _ => none
+
 -- No token has the character 0, so nothing can read or set such a binding.
 private def unread : Spelling := ([Char.ofNat 0], .int)
 
@@ -166,7 +202,7 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
   | .print err line message rest, early, env, ts => do
     let name := (if err then "e" else "") ++ (if line then "println" else "print")
     let inside ← eat [name, "("] ts
-    let ts ← eat [")", ";"] (← eatText (← messageText decls env fuel message) inside)
+    let ts ← eat [")", ";"] (← printedTokens decls env fuel message inside)
     talkTokens decls ret fuel rest early (unread :: env) ts
   | .when c yes no rest, early, env, ts => do
     let test ← typed decls env fuel .bool c
@@ -274,6 +310,17 @@ example : spells 4 "app" out [⟨"app.main", "main", out⟩]
       (.done (.intLit 0)), [], []⟩] (bytes "module app; permit { process.stdout.write }
 @id(\"app.main\") fn main() -> i64 uses { process.stdout.write } // a comment
 { println(\"a\\\"\" + string_format(\"{{{}\", 3)); 0 }") = true := by decide
+-- A field can name its binding. The braces around text are doubled.
+set_option maxRecDepth 8192 in
+example : [("println(\"{{{n} of {}\", n * 2)", true), ("println(\"{{{} of {}\", n, n * 2)", true),
+      ("println(\"{{{m} of {}\", n * 2)", false), ("println(\"{{{n} of {}\", n)", false),
+      ("println(\"{{{n} of {}\", n * 2, n)", false)].all fun (line, same) =>
+    spells 4 "app" [] [⟨"auto:app.show", "show", []⟩, ⟨"auto:app.main", "main", []⟩]
+      [⟨[.int], .int, .print false true (.format [.inl [123], .inr (.var 0), .inl [32, 111, 102, 32],
+        .inr (.arith .mul (.var 0) (.intLit 2))]) (.done (.var 1)), [], []⟩,
+       ⟨[], .int, .done (.intLit 0), [], []⟩]
+      (bytes ("module app; fn show(n: i64) -> i64 { " ++ line ++ "; n } fn main() -> i64 { 0 }"))
+      == same := by decide +kernel
 -- The byte count of a print has no spelling.
 set_option maxRecDepth 8192 in
 example : spells 4 "app" out [⟨"app.main", "main", out⟩]

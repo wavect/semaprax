@@ -940,7 +940,13 @@ fn paths_find_what_holds_at_a_while_head() {
             .unwrap()["status"]
             .clone()
     };
-    for function in ["loop.scan", "loop.fill", "loop.range", "loop.stop", "loop.find"] {
+    for function in [
+        "loop.scan",
+        "loop.fill",
+        "loop.range",
+        "loop.stop",
+        "loop.find",
+    ] {
         assert_eq!(status(function), "proved_statically", "{function}: {value}");
     }
     for function in ["loop.past", "loop.short", "loop.over"] {

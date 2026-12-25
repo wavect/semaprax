@@ -168,6 +168,21 @@ however often the body reads `student.scores`, also as `student.scores[j]`,
 and can fail like `vec_clone_at`. A body that names no vector copies nothing. Where the
 source does not show the type of the rows, the loop is `SPX-T284` and its help is this form.
 
+A vector of scalars also changes in its row, where this file declares the record:
+`teams[i].scores.push(x);`, `.pop();`, `.clear();`, `.sort();`, `teams[i].scores[j] = x;`
+and `teams[i].scores[j] += x;`. No operation writes into a row in place, so each of them
+copies the row once, as a [cell](NESTED-VEC-V1.md) does:
+
+```
+let row: Team = vec_clone_at<Team>(teams, i);
+let mut scores: Vec<i64> = row.scores;
+scores.push(x);
+teams = vec_replace<Team>(teams, i, Team { name: row.name, scores: scores });
+```
+
+One statement costs time in the size of the row. For many changes of one row write this
+form once and change `scores` in the middle.
+
 ## Changing a row or an element
 
 | Written | Read as |

@@ -68,6 +68,7 @@ mod repeated_lists;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_vector_writes;
 mod row_vectors;
 mod row_writes;
 pub(crate) mod session_protocol;

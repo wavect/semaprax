@@ -6,6 +6,9 @@
   `student.scores[j]`, `student.scores.len()` and `for s in student.scores`. A body that
   names no vector of the row copies nothing
   ([a vector in a row](docs/LIST-SYNTAX-V1.md#a-vector-in-a-row)).
+- `teams[i].scores.push(x);`, `.pop();`, `.clear();`, `.sort();` and
+  `teams[i].scores[j] = x;`, also with `+=`, change a vector of scalars in its row. Each
+  copies the row once and replaces it; they were `SPX-T281` and `SPX-T203`.
 - A row lent to a function that reads more than its scalars is `SPX-T284` with the copy
   as its help.
 

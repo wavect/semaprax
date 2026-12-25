@@ -102,6 +102,18 @@ fn rows_with_vectors_agree_and_settle_on_every_engine() {
         for other in rows { total += sum(other.scores) + row.scores[1] - 2; }
     }
     total + 9",
+        // A vector changes in its row: 5, 4 and 1, 2 become 0, 1, 2, 4 and 2, 7.
+        "    let mut rows: Vec<Student> = school();
+    for k in 0..3 { rows[1].scores.push(k); }
+    rows[0].scores[1] = 7;
+    rows[0].scores[0] += 1;
+    rows[rows.len() - 1].scores.sort();
+    rows[0].passed.clear();
+    rows[1].scores.pop();
+    let mut total = 0;
+    for row in rows { total += sum(row.scores) + i64_from_usize(row.passed.len()); }
+    let last = vec_clone_at<Student>(rows, 1usize);
+    (total + vec_get<i64>(last.scores, 3usize)) * 2",
         // The vectors of a copy move out of it.
         "    let rows = school();
     let copy = vec_clone_at<Student>(rows, 1usize);
@@ -119,6 +131,9 @@ fn failures_settle_every_vector_of_every_row() {
         ("    let rows = school();\n    let copy = vec_clone_at<Student>(rows, 2usize);\n    sum(copy.scores)", 2, "14"),
         ("    let rows = vec_replace<Student>(school(), 2usize, student(\"x\", 1, 2));\n    total(rows)", 2, "14"),
         ("    let rows = vec_push<Student>(school(), student(\"x\", 1, 2));\n    total(rows)", 1, "13"),
+        ("    let mut rows: Vec<Student> = school();\n    rows[2].scores.push(1);\n    total(rows)", 2, "14"),
+        // The copy of the row is alive when its vector refuses the index.
+        ("    let mut rows: Vec<Student> = school();\n    rows[0].scores[2] = 1;\n    total(rows)", 2, "14"),
         // The index of a vector in a copied row fails while the copy is alive.
         ("    let rows = school();\n    let copy = vec_clone_at<Student>(rows, 0usize);\n    vec_get<i64>(copy.scores, 2usize)", 2, "14"),
     ] {

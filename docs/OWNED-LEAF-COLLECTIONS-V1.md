@@ -63,8 +63,9 @@ for i in 0usize..vec_len<Student>(students) {
   or dropping a row releases each of them once.
 - `for borrow student in students` and `students[i].name` read the scalars, texts and
   bytes of a row in place. A loop body that names the vector, `average(student.scores)`,
-  reads [one copy of the row](LIST-SYNTAX-V1.md#a-vector-in-a-row) in each iteration. No
-  operation writes the vector inside its row: build the new row and `vec_replace` it.
+  reads [one copy of the row](LIST-SYNTAX-V1.md#a-vector-in-a-row) in each iteration.
+  `students[i].scores.push(x)` and the other changes of a vector in its row are
+  `vec_clone_at`, the change and `vec_replace`; no operation writes there in place.
 - `vec_sort_owned`, `vec_sort_by`, the uniqueness query, `vec_update_field` and
   iterators (`vec_into_iter`, `for own`) refuse such records. A vector has no order
   that the implicit sort could use.

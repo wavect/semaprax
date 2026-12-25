@@ -120,6 +120,16 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         &actual,
                         self.diagnostics,
                     );
+                    crate::source_verify::diagnostics::reject_unnamed_borrowed_owner(
+                        self.program,
+                        self.types,
+                        name,
+                        *name_span,
+                        *mutable,
+                        value,
+                        &actual,
+                        self.diagnostics,
+                    );
                     if matches!(actual.ty, Type::SliceU8 | Type::Str) && *mutable {
                         self.diagnostics.push(error(
                             self.program,

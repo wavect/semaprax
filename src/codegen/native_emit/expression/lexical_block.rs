@@ -68,15 +68,15 @@ impl<O: COutput> CEmitter<'_, O> {
                                 self.mutable_bindings.insert(binding.id.clone());
                             }
                             let value_id = value.id.clone();
-                            // `let mine = v;` for a borrowed owner names the
-                            // owner again; it has no storage of its own.
+                            // `let mine = v;` or `let name = r.name;` for a
+                            // borrowed owner names the owner again; it has no
+                            // storage of its own.
                             let names_borrowed_owner = binding.ownership
                                 == hir::OwnershipMode::Borrow
                                 && !*mutable
                                 && matches!(&value.kind,
                                     ResolvedExprKind::Place(place)
-                                        if place.projections.is_empty()
-                                            && self.lent_parameter(&place.root).is_none());
+                                        if self.lent_parameter(&place.root).is_none());
                             let value = self.emit_expr(value)?;
                             // An abrupt initializer has no local carrier or
                             // continuation, including a certified Yield-only match.

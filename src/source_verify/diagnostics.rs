@@ -301,6 +301,55 @@ pub(super) fn reject_borrowed_aggregate_alias(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// A borrowed owner bound by `let` is a second name of one named place. The
+/// native program has no storage for a borrowed owner that an `if`, a `match`
+/// or a block selects, nor for a mutable one, and stopped as `SPX-B103`.
+pub(super) fn reject_unnamed_borrowed_owner(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: Span,
+    mutable: bool,
+    source: &Expr,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if value.mode != ParamMode::Borrow
+        || matches!(value.ty, Type::Str | Type::SliceU8)
+        || !types.needs_drop(&value.ty)
+    {
+        return;
+    }
+    let mut place = source;
+    while let ExprKind::Project { base, .. } = &place.kind {
+        place = base;
+    }
+    let named = matches!(place.kind, ExprKind::Var(_));
+    if named && !mutable {
+        return;
+    }
+    let (message, help) = if named {
+        (
+            format!(
+                "`{name}` is a mutable second name of a borrowed `{}`",
+                value.ty
+            ),
+            "bind it with `let`; a borrowed value is read only",
+        )
+    } else {
+        (
+            format!(
+                "`{name}` would name a borrowed `{}` that an expression selects",
+                value.ty
+            ),
+            "read the borrowed value where it is selected, inside each branch, or pass the \
+             choice to a function that borrows one value",
+        )
+    };
+    diagnostics.push(error(program, "SPX-O118", message, name_span).with_help(help));
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn require_bool(
     program: &dyn ProgramSource,
     function: &Function,

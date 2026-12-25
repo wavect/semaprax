@@ -265,16 +265,18 @@ impl Parser {
         Ok(())
     }
 
-    /// `name.field[index] = value;`: a record that owns a vector is not
-    /// assigned, neither whole nor in one field.
+    /// `name.field[index] = value;` where `field_changes` does not know the
+    /// record of `name`, or `name` does not own it or may not change.
     pub(super) fn path_index_assignment(&self, name: &str, field: &str) -> Diagnostic {
         self.error_here(
             "SPX-P106",
             "an index assignment does not reach a vector in a field",
         )
         .with_help(format!(
-            "keep the vector in a name of its own while it changes: `let mut {field}: Vec<T> = …;`, \
-             `{field}[index] = value;`, and build the record that `{name}` holds from it afterwards"
+            "it does where `{name}` owns a record of this file and may change: `let mut {name}: R = \
+             …;` or a parameter `{name}: own R`. Otherwise keep the vector in a name of its own while \
+             it changes: `let mut {field}: Vec<T> = …;`, `{field}[index] = value;`, and build the \
+             record that `{name}` holds from it afterwards"
         ))
     }
 }

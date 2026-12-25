@@ -476,7 +476,8 @@ fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
         ),
         (
             "string record",
-            "let mut t = Text { s: \"a\" }; t = Text { s: \"b\" }; 0",
+            // In the block of its `let` it has a new name (`parser/field_changes.rs`).
+            "let mut t = Text { s: \"a\" }; if 1 > 0 { t = Text { s: \"b\" }; } string_len(t.s)",
             "SPX-U105",
         ),
         (

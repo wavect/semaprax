@@ -217,7 +217,7 @@ fn a_full_vector_and_too_much_room_keep_their_statuses() {
 
 /// The function `vec_push` does not make room, and a list literal has none:
 /// that push is certain to fail, so `check` refuses it with the form to
-/// write. A vector whose element has no reserve is told its declaration.
+/// write.
 #[test]
 fn a_certain_capacity_failure_is_refused_with_the_form() {
     let found = errors(&body(
@@ -232,7 +232,8 @@ fn a_certain_capacity_failure_is_refused_with_the_form() {
     assert!(found[0].help.as_deref().unwrap().contains("`v.push(…);`"));
 
     let found = errors(&body(
-        "    let mut grid: Vec<Vec<i64>> = [];\n    grid.push(vec_of<i64>(1, 2));\n    \
+        "    let mut grid: Vec<Vec<i64>> = [];\n    \
+         grid = vec_push<Vec<i64>>(grid, vec_of<i64>(1, 2));\n    \
          i64_from_usize(vec_len<Vec<i64>>(grid))",
     ));
     assert_eq!(found.len(), 1, "{found:?}");
@@ -280,13 +281,13 @@ fn a_push_that_cannot_be_written_is_refused_once() {
     let source =
         "module lists.f;\n\n@id(\"lists.w\")\nrecord W {\n    @id(\"lists.w.items\")\n    \
                   items: Vec<i64>,\n    @id(\"lists.w.n\")\n    n: i64,\n}\n\n@id(\"lists.main\")\n\
-                  fn main() -> i64\n{\n    let mut w = W { items: [1, 2], n: 0 };\n    \
+                  fn main() -> i64\n{\n    let w = W { items: [1, 2], n: 0 };\n    \
                   w.items.push(3);\n    w.n\n}\n";
     let found = errors(source);
     assert_eq!(found[0].code, "SPX-T203", "{found:?}");
     let help = found[0].help.as_deref().unwrap();
     assert!(
-        help.contains("`items.push(x);`") && help.contains("`Name { items: items }`"),
+        help.contains("`items.push(x);`") && help.contains("W { items: items, n: w.n }"),
         "{help}"
     );
 }

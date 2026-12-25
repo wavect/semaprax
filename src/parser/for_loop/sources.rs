@@ -277,7 +277,9 @@ impl Parser {
         let Some(element) = element else {
             return Ok(Source::Other);
         };
-        let read = element == Type::String
+        // The loop that lends rows takes a name, so those of a field are read.
+        let read = field
+            || element == Type::String
             || is_scalar(&element)
             || self.is_type_parameter(&element)
             || self.copies_rows(&element);
@@ -518,7 +520,10 @@ impl Parser {
         let limit = index.map(|_| self.discard_name()).unwrap_or_default();
         let text = element == Type::String;
         // A row of a nested vector is a copy that the iteration owns.
-        let row = crate::vec_ops::ast_copy_vec(&element);
+        // So is a record that owns data, which only a vector in a field gives here.
+        let record = self.record_element(&element) && !self.is_type_parameter(&element);
+        let row = crate::vec_ops::ast_copy_vec(&element)
+            || record && self.element_owns(&element) == Some(true);
         let shown = if text { Type::Str } else { element.clone() };
         let names = index.map(|index| (index.0.as_str(), &Type::Usize));
         self.declare_parameters(names.into_iter().chain([(item.0.as_str(), &shown)]));
@@ -561,7 +566,7 @@ impl Parser {
         let one = form.at(ExprKind::Usize(1));
         let zero = form.at(ExprKind::Usize(0));
         let mut read = (item.0 != "_").then(|| form.bind(&item.0, item.1, false, read));
-        if let (true, Some(Statement::Let { declared, .. })) = (row, &mut read) {
+        if let (true, Some(Statement::Let { declared, .. })) = (row || record, &mut read) {
             *declared = Some(shown);
         }
         let mut head = Vec::new();

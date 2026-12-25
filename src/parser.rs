@@ -30,6 +30,7 @@ mod depth;
 mod entry;
 mod env_text;
 mod expression_statement;
+mod field_changes;
 mod field_vectors;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
@@ -123,7 +124,8 @@ pub struct Parser {
     lists: list_syntax::Lists,
     /// Tuple shapes this file uses.
     tuples: tuples::Tuples,
-    /// Whether `let_exit` moved tokens out of their source order.
+    /// Whether `let_exit` moved tokens out of their source order, or
+    /// `field_changes` put some in.
     reordered: bool,
 }
 

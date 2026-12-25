@@ -95,7 +95,40 @@ pub(in crate::source_verify) fn help(
     } else {
         format!(
             "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
-             `string` or `Bytes`, or a `Vec` of a Copy scalar; `{name}` is outside that shape"
+             `string` or `Bytes`, or a `Vec` of a Copy scalar; `{name}` is outside that shape{}",
+            rows_beside(name, fields)
         )
     })
+}
+
+/// The form for a record that holds a vector of texts, records or vectors: the
+/// rows of all of them in one vector, each with the position of its owner.
+fn rows_beside(name: &str, fields: &[crate::ast::FieldDeclaration]) -> String {
+    let held = fields.iter().find_map(|field| match &field.ty {
+        Type::Named { name, arguments } if name == "Vec" => match arguments.as_slice() {
+            [row] if !crate::vec_ops::ast_copy_vec(&field.ty) => Some((field, row)),
+            _ => None,
+        },
+        _ => None,
+    });
+    let Some((field, row)) = held else {
+        return String::new();
+    };
+    let owner = name.to_ascii_lowercase();
+    let form = match row {
+        Type::Named { name, arguments } if arguments.is_empty() => format!(
+            "`{owner}: usize` in `record {name}` and one `let mut {}: Vec<{name}> = [];`",
+            field.name
+        ),
+        _ => format!(
+            "`record {name}Row {{ {owner}: usize, value: {row} }}` and one `let mut {}: \
+             Vec<{name}Row> = [];`",
+            field.name
+        ),
+    };
+    format!(
+        ", as `{}` holds more than scalars. Keep the rows of every `{name}` in one vector, each \
+         with the position of its `{name}`: {form}",
+        field.name
+    )
 }

@@ -5,9 +5,9 @@
 //!
 //! A reserve may replace the backing allocation on every engine:
 //! `vec_reserve_exact` where the element is a Copy scalar or a record of Copy
-//! scalars, `vec_reserve_owned` where it is a `string` or a record of scalars
-//! and texts. The statement reserves before it pushes, and only when the
-//! vector is full:
+//! scalars, `vec_reserve_owned` where it is a `string`, a vector of scalars or a
+//! record of scalars, texts and such vectors. The statement reserves before it
+//! pushes, and only when the vector is full:
 //!
 //! ```text
 //! let d = {
@@ -24,18 +24,20 @@
 //! ```
 //!
 //! `LIMIT` is what a vector of the element holds (`vec_ops::element_limit`,
-//! 16777216 scalars or 1048576 texts over all fields) and `HALF` half of it. A
-//! full vector of `n` elements gets room for `2n + 1`, so `k` pushes copy fewer
-//! than `2k` elements in all. From `HALF` elements on the room is the limit
+//! 16777216 scalars or 1048576 texts over all fields; 8192 vectors, over all
+//! fields that own something) and `HALF` half of it. A full vector of `n`
+//! elements gets room for `2n + 1`, so `k` pushes copy fewer than `2k` elements
+//! in all. From `HALF` elements on the room is the limit
 //! itself, and the push after the last element that fits fails with
-//! `semaprax.vec.v1` code 1 as `vec_push` always did. Any other element (a
-//! nested vector, `Bytes`, a record of another file) has no reserve that every
-//! place admits, so such a vector keeps the plain `v = vec_push<T>(v, x);`.
+//! `semaprax.vec.v1` code 1 as `vec_push` always did. Any other element
+//! (`Bytes`, a record of another file) has no reserve that every place admits,
+//! so such a vector keeps the plain `v = vec_push<T>(v, x);`.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Statement, Type};
 use crate::lexer::{Token, TokenKind};
 use crate::vec_ops::{
-    element_limit, CAPACITY_NAME, LEN_NAME, RESERVE_EXACT_NAME, RESERVE_OWNED_NAME,
+    ast_copy_vec, element_limit, CAPACITY_NAME, LEN_NAME, MAX_CAPACITY, RESERVE_EXACT_NAME,
+    RESERVE_OWNED_NAME,
 };
 
 use super::super::{casts, lazy_run::pair, Parser};
@@ -68,16 +70,27 @@ fn record_room(scalars: u64, texts: u64) -> Reserve {
     }
 }
 
+/// The reserve of rows that own a vector (`owned_leaf_collection`,
+/// `contract_capacity`): with so many scalar fields, and so many that own a
+/// text or a vector.
+fn vector_room(scalars: u64, owned: u64) -> Reserve {
+    Reserve {
+        name: RESERVE_OWNED_NAME,
+        limit: MAX_CAPACITY / scalars.max(owned).max(1),
+    }
+}
+
 impl Parser {
     /// The reserve of a vector of `element`, where it has one: of a Copy
-    /// scalar, a `string`, or a record of this file whose every field is one
-    /// of the two.
+    /// scalar, a `string`, a vector of scalars, or a record of this file whose
+    /// every field is one of the three.
     pub(in crate::parser) fn reserve_of(&self, element: &Type) -> Option<Reserve> {
         match element {
             Type::String => Some(Reserve {
                 name: RESERVE_OWNED_NAME,
                 limit: element_limit(0, 1),
             }),
+            row if ast_copy_vec(row) => Some(vector_room(0, 1)),
             Type::Named { name, arguments } if arguments.is_empty() => self.record_reserve(name),
             scalar => casts::is_scalar(scalar).then_some(Reserve {
                 name: RESERVE_EXACT_NAME,
@@ -146,8 +159,9 @@ impl Parser {
     }
 
     /// The reserve of a vector of the tuple or record `name` of this file. Every `:`
-    /// of its body is followed by a scalar word or `string` and then by `,`
-    /// or `}`; one `string` makes the record an owned element.
+    /// of its body is followed by a scalar word, `string` or `Vec` of a scalar
+    /// word and then by `,` or `}`; one of the last two makes the record an
+    /// owned element.
     fn record_reserve(&self, name: &str) -> Option<Reserve> {
         if let Some(parts) = super::super::tuples::parts(name) {
             let texts = parts.iter().filter(|(_, ty)| *ty == Type::String).count() as u64;
@@ -160,20 +174,32 @@ impl Parser {
                 && word(index - 1) == Some(name)
                 && word(index - 2) == Some("record")
         })?;
-        let (mut scalars, mut texts) = (0u64, 0u64);
+        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
+        let ends = |index: usize| matches!(kind(index), Some(TokenKind::Comma | TokenKind::RBrace));
+        let (mut scalars, mut texts, mut vectors) = (0u64, 0u64, 0u64);
         for index in open + 1..self.tokens.len() {
             match self.tokens[index].kind {
                 TokenKind::RBrace => {
-                    return (scalars + texts > 0).then(|| record_room(scalars, texts))
+                    return match vectors {
+                        0 => (scalars + texts > 0).then(|| record_room(scalars, texts)),
+                        _ => Some(vector_room(scalars, texts + vectors)),
+                    }
                 }
                 TokenKind::Colon => {
-                    let ends = matches!(
-                        self.tokens.get(index + 2).map(|token| &token.kind),
-                        Some(TokenKind::Comma | TokenKind::RBrace)
-                    );
+                    let scalar = |index: usize| {
+                        word(index).is_some_and(|ty| casts::scalar_word(ty).is_some())
+                    };
                     match word(index + 1) {
-                        Some("string") if ends => texts += 1,
-                        Some(ty) if ends && casts::scalar_word(ty).is_some() => scalars += 1,
+                        Some("string") if ends(index + 2) => texts += 1,
+                        Some(_) if ends(index + 2) && scalar(index + 1) => scalars += 1,
+                        Some("Vec")
+                            if kind(index + 2) == Some(&TokenKind::Lt)
+                                && scalar(index + 3)
+                                && kind(index + 4) == Some(&TokenKind::Gt)
+                                && ends(index + 5) =>
+                        {
+                            vectors += 1
+                        }
                         _ => return None,
                     }
                 }

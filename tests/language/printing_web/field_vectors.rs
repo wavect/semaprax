@@ -160,18 +160,23 @@ fn each_refusal_names_a_form_that_runs() {
         "let next = Team { name: t.name, scores: …, names: t.names };",
     );
     names(
-        &source("    let mut t = Team { name: \"a\", scores: [], names: [] };\n    t.scores = [1];\n    0"),
+        &code("t.scores = [1];"),
         "SPX-U109",
         "let next = Team { name: t.name, scores: …, names: t.names };",
     );
+    // A push is told that `let mut` changes the field where it stands.
     names(
-        &code("let c = Club { team: t, players: [Player { name: \"a\", age: 1 }] };\n    for p in c.players { println(p.name); }"),
-        "SPX-T284",
-        "`each(c.players)`",
+        &code("t.scores.push(4);"),
+        "SPX-T203",
+        "declared with `let mut`, `t.scores.push(x);` changes the vector",
     );
     everywhere(
         &format!("{MADE}    let mut items: Vec<i64> = t.scores;\n    items.sort();\n    {sorted}\n    println(\"{{}} {{}}\", next.scores[0], next.names[1]);\n    let c = Club {{ team: next, players: [Player {{ name: \"a\", age: 1 }}] }};\n    each(c.players);\n    for i in 0..c.players.len() {{ println(\"{{}}\", c.players[i].name); }}\n    0"),
         "1 y\na 1\na\n",
+    );
+    everywhere(
+        &format!("{MADE}    let c = Club {{ team: t, players: [Player {{ name: \"a\", age: 1 }}] }};\n    for p in c.players {{ println(p.name); }}\n    0"),
+        "a\n",
     );
 }
 

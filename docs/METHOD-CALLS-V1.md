@@ -161,7 +161,7 @@ copies each element fewer than two times on average. The two numbers are for a
 vector of scalars, which [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
 16777216: from half of it on the reserve asks for the limit itself, and the push
 after the last element fails with `semaprax.vec.v1` code 1. A `string` has
-1048576, and a record what its fields leave. `fmt` prints the statement in this
+1048576, a `Vec<T>` 8192, and a record what its fields leave. `fmt` prints the statement in this
 explicit form.
 
 | Element of `v` | Reserve |
@@ -169,17 +169,18 @@ explicit form.
 | a Copy scalar (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`, `bool`, `char`) | `vec_reserve_exact<T>` |
 | a record of this file whose fields are Copy scalars | `vec_reserve_exact<T>` |
 | `string`, or a record of this file whose fields are Copy scalars and `string` | `vec_reserve_owned<T>` |
-| a tuple of those, where `v` was a list literal and the file reserves for no such tuple | as for a record |
-| anything else (`Vec<…>`, `Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
+| `Vec<T>` of a Copy scalar, or a record of this file with such a field | `vec_reserve_owned<T>` |
+| a tuple of scalars and `string`, where `v` was a list literal and the file reserves for no such tuple | as for a record |
+| anything else (`Bytes`, a record declared in another file) | none: the statement is `v = vec_push<T>(v, x);` |
 
 `v` grows only where the nearest `let` of the name is a `let mut`; any other
 push is the plain assignment and is refused once (`SPX-U101`). A push in a
 function that took the vector with `own` grows the same way,
 `fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { v.push(x); v }`, because
 [assigning a parameter](DECLARATION-SUGAR-V1.md#assigning-to-a-parameter) means
-`let mut out = v;` and `out` in the rest of the body. A vector field of a record cannot be
-changed in place: build the vector in a `let mut` name and construct the record
-from it.
+`let mut out = v;` and `out` in the rest of the body. A vector field of a record that
+a `let mut` or an `own` parameter holds changes by the same statements
+([a record that changes](LIST-SYNTAX-V1.md#a-record-that-changes)).
 
 ### A push that is certain to fail
 

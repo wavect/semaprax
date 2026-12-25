@@ -195,7 +195,15 @@ impl Emitter<'_> {
             return Ok(result);
         }
         if matches!(op, VecOp::Len | VecOp::Capacity | VecOp::Get) {
-            let owner = scalar_local(&values[0])?;
+            // The vector in a field of a record is read from there.
+            let owner = match &values[0] {
+                Value::Scalar { local, .. } => *local,
+                held => {
+                    self.get_scalar(held);
+                    self.cr_set(scratch[1]);
+                    scratch[1]
+                }
+            };
             if op != VecOp::Get {
                 self.cr_count(owner, op == VecOp::Capacity);
                 self.cr_const(width as u64);

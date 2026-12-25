@@ -81,11 +81,11 @@ impl Parser {
                 };
                 return Some(lazy_run::pair(length, BinaryOp::Eq, zero));
             }
-            // A map has the same `len`.
-            if method == "len" {
-                if let Some(length) = self.map_length(receiver, span) {
-                    return Some(length);
-                }
+        }
+        // A map has the same `len`, also in a field.
+        if args.is_empty() && method == "len" {
+            if let Some(length) = self.map_length(receiver, span) {
+                return Some(length);
             }
         }
         if named(receiver) && args.is_empty() && method == "last" {

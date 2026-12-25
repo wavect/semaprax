@@ -68,6 +68,13 @@ of the same file that declares a map result, or another such name. Nothing is
 inferred from a later use. A function of the file, or an import, that is named
 `map_insert`, `map_contains` or `map_contains_key` keeps its own meaning.
 
+A map in a field of a record of the file is read by the same forms, `bag.counts[key]`,
+`bag.counts.len()`, `bag.counts.contains(key)`. It changes, and a loop visits it,
+where a `let mut` or an `own` parameter holds the record
+([a record that changes](LIST-SYNTAX-V1.md#a-record-that-changes)); a loop also where
+a plain `let` does. A map of a borrowed record is not read inside a loop
+(`SPX-T252`).
+
 A call may lend a map and read it in another argument, as in
 `total(counts, counts["a"])`: a read leaves the map in place. Moving it there
 stays refused.
@@ -126,7 +133,7 @@ the body releases the key, the value and all maps.
 | Written | Code | Write |
 | --- | --- | --- |
 | `m[key] += n;` and other compound assignments | `SPX-P106` | `m = map_add(m, key, n);` inserts a missing key; `m[key] = m[key] + n;` needs it |
-| `f(x)[key]`, `r.map[key]`, `for (k, v) in f(x)` | `SPX-P106`, `SPX-T284` | bind it: `let m: Map<K, V> = …;` |
+| `f(x)[key]`, `for (k, v) in f(x)` | `SPX-P106`, `SPX-T284` | bind it: `let m: Map<K, V> = …;` |
 | `m[key]` in a contract | `SPX-P106` | `map_has(m, key)` and `map_get_or(m, key, default)` |
 
 A compound assignment is refused because other languages disagree about a

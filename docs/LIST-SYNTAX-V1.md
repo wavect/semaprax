@@ -130,21 +130,75 @@ A field also stands where a name of a vector could:
 | `day.names.join(", ")` | `string_join(day.names, ", ")` |
 | `for x in day.hours { … }` over scalars, also `.rev()` and `for (i, x) in day.hours.enumerate()` | the loop over the positions with `vec_get<i64>(day.hours, i)` |
 | `for n in day.names { … }` | the same with a copy of each text; `n` is a `str` that views the copy |
+| `for sale in day.sales { … }` over records, also `.rev()` and `.enumerate()` | the same with `vec_get<Sale>(day.sales, i)`, or `vec_clone_at<Sale>` where the record owns data |
 
-`day.hours[i] = x`, `day.hours.sort()` and `day with { hours: … }` are refused: a
-record that owns a vector is assigned neither whole nor in that field (`SPX-U105`,
-`SPX-U109`, `SPX-T203`, `SPX-T268`). The vector changes under its own name, and the
-record is built again:
+`day with { hours: … }` is refused (`SPX-T268`). A function that borrows a vector is
+called with a field, in a loop too. A record that holds a vector, or a record that
+does, has an `@id`, and so has each field; a file that writes none gets them
+(records without `@id`, above).
+
+## A record that changes
+
+A record that owns texts, vectors or maps changes where it stands:
 
 ```
-let mut items: Vec<i64> = day.hours;
-items.sort();
-let next = Day { hours: items, names: day.names };
+let mut shop = Shop { name: "corner", items: [], n: 0 };
+shop.items.push(Item { name: "pear", qty: 2 });
+shop.items[0].qty -= 1;
+shop.n += 1;
+show(shop);
 ```
 
-A vector of records in a field is read by index, `day.sales[i].name`, or lent to a
-function that loops over it. A function that borrows a vector is called with a field
-in a loop too. A record that holds a vector has an `@id`, and so has each field.
+The fields move to names of their own before the first change, and the record is
+built again before the next use of it as a whole. `fmt` prints that:
+
+```
+let shop = Shop { name: "corner", items: [], n: 0 };
+let shop_name: string = shop.name;
+let mut shop_items: Vec<Item> = shop.items;
+let mut shop_n: i64 = shop.n;
+shop_items.push(Item { name: "pear", qty: 2 });
+shop_items[0].qty -= 1;
+shop_n += 1;
+let shop_2 = Shop { name: shop_name, items: shop_items, n: shop_n };
+show(shop_2);
+```
+
+(with the statements on `shop_items` in their explicit form). Each step is a move,
+so a push copies no list. A name that the file has already gets a number.
+
+| Written | Changes |
+| --- | --- |
+| `shop.items.push(x);`, and every other statement that changes a vector, map or set under a name | the field |
+| `shop.items[i] = x;`, `shop.items[i].qty -= 1;`, `shop.counts["a"] = 1;` | an element of the field |
+| `shop.n += 1;`, `shop.name += "!";`, `shop.items = [];` | the field |
+| `org.teams[i].scores.push(x);`, `outer.inner.items.push(x);` | a vector in a row, a field of a field |
+| `shop = grown(shop);` | the record |
+| `for (key, n) in shop.counts { … }` | nothing; a loop over a map names what it visits |
+
+The name is a `let mut` or a parameter `shop: own Shop`, and the source shows its
+record: by the declared type, a record literal, a call of a function that the file
+declares once (also with `?`), a name, a field, a row or `with`. The record is
+declared in the same file. The value of a change runs first, so
+`shop.n = total(shop);` and `shop.items.push(row(shop));` read the record as it was,
+and so does the condition of an `if` whose branches change it.
+
+What stays refused:
+
+- A loop, or a branch that goes on, that changes a field and also uses the record
+  whole (`SPX-P106`), since it cannot be built there between two changes. Pass the
+  fields, `f(shop.items)`, or use the record before or behind the loop. A branch that
+  ends in `return`, or that nothing follows, may do both.
+- `shop = value;` inside a loop or such a branch (`SPX-U105`, or `SPX-P106` beside a
+  change of a field).
+- A record that is borrowed or declared with a plain `let` (`SPX-T203`, `SPX-U109`).
+- A record with an invariant (`requires`), which is checked where it is built, and
+  one that holds `Bytes`, which has a [renewal](STRING-REPLACEMENT-V1.md) of its own.
+- A record that holds both a vector and a map or set, in every use (`SPX-T281`): keep
+  the map under a name beside the record.
+- `Vec<Team>` where `Team` holds a vector of texts, records or vectors
+  ([Vector fields](OWNED-LEAF-COLLECTIONS-V1.md)): keep the rows of every team in one
+  vector, each with the position of its team.
 
 ## A vector in a row
 
@@ -266,8 +320,10 @@ place as one that ends a branch does: `match found(n) { None => [], Some(c) =>
 "`if` branches return different types: Vec<char> and [u8; 0]".
 
 `let mut rows: Vec<Vec<i64>> = [];` with a later `rows.push(row)` begins with room
-for the 8,192 rows that a vector of vectors may have, because no reserve makes room
-in one: it is `vec_with_capacity<Vec<i64>>(8192usize)`. The push was `SPX-T281`.
+for the 8,192 rows that a vector of vectors may have: it is
+`vec_with_capacity<Vec<i64>>(8192usize)`. Rows that begin otherwise,
+`let mut rows = [[1]];`, [grow with a push](METHOD-CALLS-V1.md#push-grows) up to the
+same bound. Both were `SPX-T281`.
 
 ## Rules of the functions
 

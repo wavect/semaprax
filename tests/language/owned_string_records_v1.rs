@@ -376,13 +376,19 @@ fn owned_string_record_layout_cannot_silently_drop_record_invariants() {
 }
 
 /// A field store into a record that owns a text passed source verification and
-/// stopped in HIR validation with the internal `SPX-H006`.
+/// stopped in HIR validation with the internal `SPX-H006`. The parser moves the
+/// fields of a `let mut` record to names (`parser/field_changes.rs`); a record that
+/// may not change keeps the store and its refusal.
 #[test]
 fn a_field_of_a_record_that_owns_a_text_is_not_assigned() {
     for store in ["row.n = 2;", "row.n += 2;"] {
         let source = format!(
             r#"module assign.owned; @id("row") record Row {{@id("row.s") s:string,@id("row.n") n:i64,}} @id("main") fn main()->i64{{let mut row = Row {{ s: "a", n: 1 }}; {store} row.n}}"#
         );
+        let ast = semaprax::parse(&source, "assign-owned.spx").unwrap();
+        assert!(semaprax::verify::verify(&ast).is_empty(), "{store}");
+        semaprax::hir::resolve(&ast).unwrap();
+        let source = source.replace("let mut row", "let row");
         let ast = semaprax::parse(&source, "assign-owned.spx").unwrap();
         let diagnostics = semaprax::verify::verify(&ast);
         let refused = diagnostics

@@ -1,3 +1,10 @@
+## Decimals in a print template (#3036, 2026-12-25)
+
+- `println("{:.2}", x)`, and any other `f64` in the template of `println`, `print`,
+  `eprintln` or `eprint`, brings in the function that writes it. A file without a
+  `string_format` of its own was refused with `SPX-T203`, unknown function
+  `f64_fixed_text`.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

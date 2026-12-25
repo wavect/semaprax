@@ -270,10 +270,16 @@ impl Provided {
     /// or that a method in `read` means, in the order of [`functions`].
     fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
         let own = tokens.len();
-        // An `f64` in one of these calls means a provided function too.
-        let mut open = (0..own).any(|index| {
-            word(&tokens, index).is_some_and(|name| super::decimals::WRITTEN.contains(&name))
-        });
+        // An `f64` in one of these calls means a provided function too, also
+        // where the call is a line with a template.
+        let calls = |names: &[&str]| {
+            (0..own).any(|index| word(&tokens, index).is_some_and(|name| names.contains(&name)))
+        };
+        let mut open = calls(&super::decimals::WRITTEN)
+            || tokens[..own]
+                .iter()
+                .any(|token| matches!(&token.kind, TokenKind::String(text) if text.contains('{')))
+                && calls(&super::decimals::PRINTED);
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();

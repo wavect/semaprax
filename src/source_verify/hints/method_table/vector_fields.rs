@@ -275,7 +275,7 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
     let about = |row: &Diagnostic| match row.code {
         "SPX-U109" => row
             .message
-            .ends_with("a record that owns a value is updated as a whole"),
+            .contains("a record that owns a value is updated as a whole"),
         "SPX-T203" => row.message.contains("` on generic class `Vec`"),
         "SPX-T223" => row
             .message

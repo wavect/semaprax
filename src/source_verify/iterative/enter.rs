@@ -677,10 +677,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         || element.is_none_or(|ty| {
                             !crate::iterator_ops::ast_element_is_admitted(ty)
                                     && !crate::source_verify::declared_type::
-                                        owned_leaf_collection::iterator_element(
-                                            self.types,
-                                            ty,
-                                        )
+                                        owned_leaf_collection::iterator_element(self.types, ty)
                         })
                     {
                         self.diagnostics.push(hints::iterator_element(

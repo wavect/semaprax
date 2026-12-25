@@ -269,7 +269,7 @@ impl<'a> Writer<'_, 'a> {
         let file = self.file;
         let ended = [TokenKind::LBrace, TokenKind::RBrace, TokenKind::Semicolon]
             .iter()
-            .any(|kind| file.is(end - 1, kind));
+            .any(|kind| file.is_before(end, kind));
         if !ended {
             push(TokenKind::Semicolon, before(file.tokens[end].span), output);
         }
@@ -416,7 +416,7 @@ impl<'a> Writer<'_, 'a> {
         };
         let after = self.calls[outer].end;
         // The value of an arm gets a block.
-        let arm = at > 0 && file.is(at - 1, &TokenKind::FatArrow);
+        let arm = file.is_before(at, &TokenKind::FatArrow);
         let ending = &self.methods[self.calls[outer].method];
         let silent = ending.kind == Kind::Changes && ending.result.is_none();
         let ends = file.is(after, &TokenKind::Semicolon)
@@ -633,7 +633,7 @@ impl<'a> Writer<'_, 'a> {
         }
         // `let v = cache.take();` spells the type.
         let bound = file.is(call.end, &TokenKind::Semicolon)
-            && file.is(call.start - 1, &TokenKind::Eq)
+            && file.is_before(call.start, &TokenKind::Eq)
             && matches!(file.word(call.start.saturating_sub(3)), Some("let" | "mut"));
         if bound && ty.is_some() {
             output.pop();
@@ -694,7 +694,7 @@ impl<'a> Writer<'_, 'a> {
             later |= (call.end..until).any(|at| file.word(at) == Some(root) && free_word(file, at));
             // The block that binds the name.
             let bound = (open..call.start).any(|at| {
-                file.word(at) == Some(root) && matches!(file.word(at - 1), Some("let" | "mut"))
+                file.word(at) == Some(root) && matches!(file.word_before(at), Some("let" | "mut"))
             });
             if bound {
                 break;
@@ -744,7 +744,7 @@ impl<'a> Writer<'_, 'a> {
             if over {
                 continue;
             }
-            let help = match file.word(found - 1) {
+            let help = match file.word_before(found) {
                 Some("mut") => return Ok(()),
                 Some("let") => format!("declare it with `let mut {name} = …;`"),
                 Some("for") => format!(
@@ -754,8 +754,8 @@ impl<'a> Writer<'_, 'a> {
                 ),
                 _ => {
                     let parameter = file.is(found + 1, &TokenKind::Colon)
-                        && (file.is(found - 1, &TokenKind::LParen)
-                            || file.is(found - 1, &TokenKind::Comma));
+                        && (file.is_before(found, &TokenKind::LParen)
+                            || file.is_before(found, &TokenKind::Comma));
                     if !parameter {
                         continue;
                     }
@@ -1047,7 +1047,7 @@ impl<'a> Writer<'_, 'a> {
             let span = before(file.tokens[start].span);
             if file.word(start) == Some("return") {
                 if value {
-                    let semicolon = file.is(end - 1, &TokenKind::Semicolon);
+                    let semicolon = file.is_before(end, &TokenKind::Semicolon);
                     self.emit(start + 1, end - usize::from(semicolon), names, output)?;
                 }
                 return Ok(());

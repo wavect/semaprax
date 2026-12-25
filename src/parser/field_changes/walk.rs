@@ -279,7 +279,7 @@ impl Walk<'_, '_> {
             if let Some(close) = close.filter(|_| file.block(at)) {
                 let closure = [TokenKind::Pipe, TokenKind::OrOr]
                     .iter()
-                    .any(|kind| file.is(at - 1, kind));
+                    .any(|kind| file.is_before(at, kind));
                 if std::mem::take(&mut looped) || closure {
                     at = close + 1;
                     continue;
@@ -367,7 +367,8 @@ impl Walk<'_, '_> {
     fn shorthand(&self, at: usize) -> bool {
         let file = self.file;
         let near = |at: usize, kinds: [TokenKind; 2]| kinds.iter().any(|kind| file.is(at, kind));
-        near(at - 1, [TokenKind::LBrace, TokenKind::Comma])
+        at > 0
+            && near(at - 1, [TokenKind::LBrace, TokenKind::Comma])
             && near(at + 1, [TokenKind::RBrace, TokenKind::Comma])
             && file.layout.enclosing[at].is_some_and(|open| {
                 file.is(open, &TokenKind::LBrace)
@@ -419,7 +420,7 @@ impl Walk<'_, '_> {
         let runs = (start + 1..after).any(|at| {
             file.is(at, &TokenKind::LParen) || self.uses.get(&at).is_some_and(|used| used.whole())
         });
-        if runs || !file.is(end - 1, &TokenKind::Semicolon) {
+        if runs || !file.is_before(end, &TokenKind::Semicolon) {
             return Ok(false);
         }
         let (head, close, method) = match file.assigns(after) {

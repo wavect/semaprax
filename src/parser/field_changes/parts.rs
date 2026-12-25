@@ -224,7 +224,7 @@ impl File<'_> {
                 Some(word) if word == name => {}
                 _ => continue,
             }
-            if !matches!(self.word(found - 1), Some("let" | "mut")) {
+            if !matches!(self.word_before(found), Some("let" | "mut")) {
                 continue;
             }
             let open = self.layout.enclosing[found]?;
@@ -244,7 +244,7 @@ impl File<'_> {
     fn untyped(&self, start: usize, end: usize) -> bool {
         self.is(end, &TokenKind::Semicolon)
             && start > 3
-            && self.is(start - 1, &TokenKind::Eq)
+            && self.is_before(start, &TokenKind::Eq)
             && matches!(self.word(start - 3), Some("let" | "mut"))
             && self.word(start - 2).is_some()
     }
@@ -352,7 +352,7 @@ impl File<'_> {
             .any(|kind| self.is(end, kind))
             || self.word(end) == Some("as");
         if goes_on {
-            let list = self.word(dot - 1).unwrap_or("list");
+            let list = self.word_before(dot).unwrap_or("list");
             return Err(Diagnostic::error(
                 "SPX-P106",
                 "`remove` changes a list in the middle of a value",
@@ -363,7 +363,7 @@ impl File<'_> {
                 "give the element a name first: `let taken = {list}.remove(…);`"
             )));
         }
-        let base = self.word(dot - 1).unwrap_or("list");
+        let base = self.word_before(dot).unwrap_or("list");
         let position = self.unused(&format!("{base}_at"));
         let taken = self.unused(&format!("{base}_taken"));
         let item = self.unused("i");

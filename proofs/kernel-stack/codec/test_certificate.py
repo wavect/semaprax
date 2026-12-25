@@ -365,6 +365,7 @@ class Statements(Case):
             "app.larger",
             "app.power",
             "app.total",
+            "app.within",
         ]
         self.module_of_exports(*names)
         mine = self.work / "mine.spx"
@@ -380,6 +381,7 @@ class Statements(Case):
                 "app.larger": ("proved", "not reached"),
                 "app.power": ("proved", "not reached"),
                 "app.total": ("not claimed", "not reached"),
+                "app.within": ("proved", "not reached"),
             },
         )
 
@@ -409,6 +411,17 @@ class Statements(Case):
         # The two arguments go to each other's parameter.
         self.changed(b"\x21\x01\x21\x00\x0c\x01", b"\x21\x00\x21\x01\x0c\x01")
         self.refused(self.OTHER)
+
+    def test_a_changed_byte_in_a_let_of_an_expression(self):
+        self.module_of_exports("app.within")
+        # The import of the subtraction in `gap` becomes the one of the addition.
+        self.changed(b"\x10\x01\x21", b"\x10\x00\x21")
+        self.refused(self.OTHER)
+
+    def test_a_let_that_the_source_model_does_not_read(self):
+        body = "1 + if true { let b = 2; b } else { 3 }"
+        self.build(STATEMENTS.replace("larger(power(2, 5), gcd(12, 18))", body))
+        self.uncertified("has a `let` inside an operand or a condition")
 
     def test_a_large_frame_counts_as_two_calls(self):
         """The model counts one, so its depth limit would not be that of the module."""

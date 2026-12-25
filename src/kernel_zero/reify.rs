@@ -283,10 +283,6 @@ impl Admission<'_> {
                     else {
                         return Err(Refusal::UnsupportedControlFlow);
                     };
-                    // There a `let` is a statement of a body.
-                    if self.model == Model::Statements {
-                        return Err(Refusal::UnsupportedControlFlow);
-                    }
                     // Each lowered let adds a term node and a nesting level.
                     if self.nodes >= MAX_NODES {
                         return Err(Refusal::Capacity);

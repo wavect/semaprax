@@ -147,15 +147,56 @@ private def unread : Spelling := ([Char.ofNat 0], .int)
 private def fresh (env : List Spelling) (name : Text) : Bool :=
   identifier (String.ofList name) && env.all fun s => s.1 != name
 
-/-- A type may be written after the name of a binding. -/
-private def annotation (ty : Ty) (ts : Tokens) : Option Tokens :=
-  if ts.head? == some [':'] then eat [":", tyText ty] ts else some ts
+/-- `let name = `, and the name. A type may be written after it. -/
+private def named (env : List Spelling) (ts : Tokens) : Option (Text × Option Text × Tokens) := do
+  let ts ← eat ["let"] ts
+  let name :: ts := if ts.head? == some "mut".toList then ts.drop 1 else ts | none
+  guard (fresh env name)
+  let (said, ts) := match ts with
+    | [':'] :: ty :: rest => (some ty, rest)
+    | ts => (none, ts)
+  return (name, said, ← eat ["="] ts)
+
+/-- An expression that is all of a value, or with `block` a block of an `if` there, which
+    can have a `let`. -/
+private def valueTokens (decls : Declarations) (fuel : Nat) :
+    Expr → Bool → List Spelling → Tokens → Option (Ty × Tokens)
+  | .letIn a b, block, env, ts => do
+    guard block
+    let (name, said, ts) ← named env ts
+    let (ty, ts) ← valueTokens decls fuel a false env ts
+    guard (said.all (· == (tyText ty).toList))
+    valueTokens decls fuel b true ((name, ty) :: env) (← eat [";"] ts)
+  | .ite c yes no, _, env, ts => (do
+      let (text, ty) ← expressionText decls env fuel 0 (.ite c yes no)
+      return (ty, ← eatText text ts)) <|> do
+    let test ← typed decls env fuel .bool c
+    let ts ← eat ["{"] (← eatText test (← eat ["if"] ts))
+    let (ty, ts) ← valueTokens decls fuel yes true env ts
+    let ts ← eat ["}", "else"] ts
+    let (other, ts) ← (do
+        let (other, ts) ← valueTokens decls fuel no true env (← eat ["{"] ts)
+        return (other, ← eat ["}"] ts)) <|> (do
+      guard (ts.head? == some "if".toList)
+      valueTokens decls fuel no false env ts)
+    guard (ty == other)
+    return (ty, ts)
+  | e, _, env, ts => do
+    let (text, ty) ← expressionText decls env fuel 0 e
+    return (ty, ← eatText text ts)
+termination_by structural e => e
+
+private def wanted (decls : Declarations) (env : List Spelling) (fuel : Nat) (want : Ty) (e : Expr)
+    (ts : Tokens) : Option Tokens := do
+  let (ty, ts) ← valueTokens decls fuel e false env ts
+  guard (ty == want)
+  return ts
 
 private def assigned (decls : Declarations) (env : List Spelling) (fuel index : Nat) (e : Expr)
     (ts : Tokens) : Option Tokens := do
   let (name, ty) ← env[index]?
   let rest ← expect [name] ts
-  (do eatText (← typed decls env fuel ty e) (← eat ["="] rest)) <|>
+  (do wanted decls env fuel ty e (← eat ["="] rest)) <|>
     match e with
     | .arith op (.var j) amount => do
       guard (j = index)
@@ -167,9 +208,9 @@ private def assigned (decls : Declarations) (env : List Spelling) (fuel index : 
 -- compiler takes the statements after such an `if` as its other block.
 private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
     Talk → Bool → List Spelling → Tokens → Option Tokens
-  | .done e, false, env, ts => do eatText (← typed decls env fuel ret e) ts
+  | .done e, false, env, ts => wanted decls env fuel ret e ts
   | .done e, true, env, ts | .give e, _, env, ts => do
-    eat [";"] (← eatText (← typed decls env fuel ret e) (← eat ["return"] ts))
+    eat [";"] (← wanted decls env fuel ret e (← eat ["return"] ts))
   -- Older programs end a loop body with an unused 0.
   | .close, false, _, ts => some (if ts.take 2 == [['0'], ['}']] then ts.drop 1 else ts)
   | .leave again, _, _, ts => eat [if again then "continue" else "break", ";"] ts
@@ -188,12 +229,10 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
           guard (rest.head? == some "if".toList)
           talkTokens decls ret fuel no early env rest))
   | .bind e rest, early, env, ts => do
-    let ts ← eat ["let"] ts
-    let name :: ts := if ts.head? == some "mut".toList then ts.drop 1 else ts | none
-    guard (fresh env name)
-    let (text, ty) ← expressionText decls env fuel 0 e
-    let ts ← eat [";"] (← eatText text (← eat ["="] (← annotation ty ts)))
-    talkTokens decls ret fuel rest early ((name, ty) :: env) ts
+    let (name, said, ts) ← named env ts
+    let (ty, ts) ← valueTokens decls fuel e false env ts
+    guard (said.all (· == (tyText ty).toList))
+    talkTokens decls ret fuel rest early ((name, ty) :: env) (← eat [";"] ts)
   | .act e rest, early, env, ts => do
     let (text, _) ← expressionText decls env fuel 0 e
     talkTokens decls ret fuel rest early (unread :: env) (← eat [";"] (← eatText text ts))
@@ -339,4 +378,15 @@ example : skips (.fork (.boolLit true) (.done (.intLit 1)) (.done (.intLit 2)))
     skips (.fork (.boolLit true) .close (.done (.intLit 2))) "if true { } 2" = false ∧
     skips (.fork (.boolLit true) (.done (.intLit 1)) (.done (.intLit 2)))
       "if true { 1 } 2" = false := by decide
+-- A `let` in a block of an expression. Its name ends with the block.
+private def binds (yes no : Expr) (text : String) : Bool :=
+  skips (.bind (.ite (.boolLit true) yes no) (.done (.var 0))) ("let a = " ++ text ++ "; a")
+set_option maxRecDepth 8192 in
+example : binds (.letIn (.intLit 1) (.arith .add (.var 0) (.intLit 2))) (.intLit 3)
+      "if true { let b: i64 = 1; b + 2 } else { 3 }" = true ∧
+    binds (.intLit 3) (.ite (.boolLit false) (.intLit 4) (.letIn (.intLit 1) (.var 0)))
+      "if true { 3 } else if false { 4 } else { let b = 1; b }" = true ∧
+    binds (.letIn (.intLit 1) (.var 0)) (.intLit 3) "if true { let b = 2; b } else { 3 }" = false ∧
+    binds (.letIn (.intLit 1) (.var 0)) (.intLit 3) "if true { let b = 1; b } else { b }" = false := by
+  decide +kernel
 end KernelStack

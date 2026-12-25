@@ -39,18 +39,23 @@ ASSUMED = [
 
 
 def spelled(node, fn):
-    """Forms that `Page.lean` does not read in a source text."""
-    need(not lets(fn["body"]), "has a `let` inside an expression")
-    need(
-        not any(map(lets, fn["requires"] + fn["ensures"])),
-        "has a `let` inside an expression",
-    )
+    """`Page.lean` reads a `let` in the blocks of an `if` that is all of a value, and in
+    no other expression."""
+    trees = [fn["body"], *fn["requires"], *fn["ensures"]]
+    need(not any(map(buried, trees)), "has a `let` inside an operand or a condition")
 
 
-def lets(tree):
-    return type(tree) in (tuple, list) and (
-        (len(tree) > 0 and tree[0] == "letIn") or any(map(lets, tree))
-    )
+def buried(tree, value=False, block=False):
+    """Whether a `let` is where it is not read."""
+    if type(tree) not in (tuple, list):
+        return False
+    kind = tree[0] if tree and type(tree[0]) is str else ""
+    if kind == "letIn":
+        return not block or buried(tree[1], True) or buried(tree[2], True, True)
+    if kind == "ite":
+        return buried(tree[1]) or any(buried(x, value, value) for x in tree[2:])
+    at = {"done": 1, "give": 1, "bind": 1, "set": 2}.get(kind)
+    return any(buried(x, i == at) for i, x in enumerate(tree))
 
 
 def steady(tree):

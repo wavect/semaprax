@@ -145,9 +145,9 @@ loop, and the theorem is about the call that the source has. Such a call goes no
 so a function without other recursion has `depth_limit: not reached`. That the calls come
 to an end is `not claimed`.
 
-Outside is a `let` inside an expression. Such an export is `uncertified` with this
-reason, and so is one whose source text the model does not read as the function of the
-graph.
+A value that is an `if` can have blocks with `let`. In an operand, an argument or a
+condition such an `if` is outside. Such an export is `uncertified` with this reason, and
+so is one whose source text the model does not read as the function of the graph.
 
 If a certified function prints, the module has two more imports, and this is assumed:
 

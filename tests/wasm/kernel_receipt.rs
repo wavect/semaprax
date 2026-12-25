@@ -82,6 +82,10 @@ fn an_export_outside_the_profile_is_uncertified_with_a_reason() {
         ),
         (
             "fn f(n: i64) -> i64\n{\n    if n < 1 { 0 } else { f(n - 1) }\n}\n",
+            claimed.clone(),
+        ),
+        (
+            "fn f(n: i64) -> i64\n{\n    let mut t = 0;\n    t = if n < 1 { let a = n * 2; a + 1 } else { n };\n    t\n}\n",
             claimed,
         ),
         (

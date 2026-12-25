@@ -20,27 +20,208 @@ mod literal_push {
     //! fails. Such a program is refused here with the form to write, so that it
     //! does not verify and then fail.
     //!
-    //! The rule is syntactic and certain: within one function, the only `let` of
-    //! the name is a `let mut` with a list literal, and every assignment to the
-    //! name is `name = vec_push<T>(name, x);`. A name that is also reserved,
-    //! cleared, replaced or bound in another way is left to the run.
+    //! The rule is syntactic and certain. The list is the literal itself, as in
+    //! `vec_push<i64>([1], 2)`, or a name whose only `let` holds a list literal
+    //! and whose every assignment is `name = vec_push<T>(name, x);`. A name that
+    //! is also reserved, cleared, replaced or bound in another way is left to the
+    //! run.
+    //!
+    //! A function that hands a parameter to `vec_push` on every path fails the
+    //! same way when a caller passes such a list, so it counts as a push there:
+    //! `fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { vec_push(v, x) }`. A push
+    //! on one path only is left to the run, because the call may be right.
 
     use std::collections::BTreeMap;
 
     use crate::ast::program_source::ProgramSource;
-    use crate::ast::{Expr, ExprKind, Span, Statement, Type};
+    use crate::ast::{
+        BinaryOp, Expr, ExprKind, Function, MatchPattern, ParamMode, RecordMatchFieldPattern, Span,
+        Statement, Type,
+    };
     use crate::diagnostic::Diagnostic;
     use crate::vec_ops::PUSH_NAME;
 
     /// What one function does with a name.
     #[derive(Default)]
     struct Uses {
-        /// The element type of the literal of its `let mut`.
+        /// The element type of the literal of its `let`.
         literal: Option<Type>,
         /// Bound or assigned in a way that may give it room.
         other: bool,
-        /// The first push onto it.
-        push: Option<Span>,
+        /// The first push onto it, and the function that pushes.
+        push: Option<(Span, String)>,
+    }
+
+    /// The parameters that a function hands to `vec_push` on every path, by
+    /// function name. `vec_push` itself is the first entry.
+    type Pushes = BTreeMap<String, Vec<usize>>;
+
+    /// The names that `value` hands to a certain push.
+    fn pushed<'a>(value: &'a Expr, pushes: &'a Pushes) -> impl Iterator<Item = &'a Expr> {
+        let (args, indexes): (&[Expr], &[usize]) = match &value.kind {
+            ExprKind::Call { name, args, .. } => (
+                args.as_slice(),
+                pushes
+                    .get(name.as_str())
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+            ),
+            _ => Default::default(),
+        };
+        indexes.iter().filter_map(move |index| args.get(*index))
+    }
+
+    /// The calls of `body` that every run of it reaches. `None` when it may
+    /// leave early.
+    fn certain_calls(body: &Expr) -> Option<Vec<&Expr>> {
+        let mut calls = Vec::new();
+        let mut open = vec![body];
+        while let Some(node) = open.pop() {
+            match &node.kind {
+                ExprKind::LexicalExit { .. } | ExprKind::Try { .. } | ExprKind::Yield { .. } => {
+                    return None
+                }
+                ExprKind::If { condition, .. } => {
+                    if leaves_early(node) {
+                        return None;
+                    }
+                    open.push(condition);
+                }
+                ExprKind::Match { scrutinee, .. } => {
+                    if leaves_early(node) {
+                        return None;
+                    }
+                    open.push(scrutinee);
+                }
+                ExprKind::Binary {
+                    op: BinaryOp::And | BinaryOp::Or,
+                    left,
+                    ..
+                } => open.push(left),
+                ExprKind::Closure { .. } => {}
+                ExprKind::Block { statements, tail } => {
+                    for statement in statements {
+                        if statement.child(1).is_some_and(leaves_early) {
+                            return None;
+                        }
+                        open.extend(statement.child(0));
+                    }
+                    open.push(tail);
+                }
+                kind => {
+                    if matches!(kind, ExprKind::Call { .. }) {
+                        calls.push(node);
+                    }
+                    open.extend(node.children());
+                }
+            }
+        }
+        Some(calls)
+    }
+
+    fn leaves_early(value: &Expr) -> bool {
+        let mut found = false;
+        value.visit_all_nodes(&mut |node| {
+            found |= matches!(
+                node.kind,
+                ExprKind::LexicalExit { .. } | ExprKind::Try { .. } | ExprKind::Yield { .. }
+            );
+        });
+        found
+    }
+
+    /// `vec_push` and the functions of this module that are one for a
+    /// parameter. A name declared twice, or imported, is left out.
+    fn certain_pushes(program: &dyn ProgramSource) -> Pushes {
+        let mut pushes = Pushes::from([(PUSH_NAME.to_owned(), vec![0])]);
+        let functions = program.functions();
+        let mut declared = BTreeMap::<&str, usize>::new();
+        for function in functions.iter() {
+            *declared.entry(function.name.as_str()).or_default() += 1;
+        }
+        let candidates: Vec<(&Function, Vec<&Expr>)> = functions
+            .iter()
+            .filter(|function| {
+                declared[function.name.as_str()] == 1
+                    && function
+                        .params
+                        .iter()
+                        .any(|param| param.mode == ParamMode::Own)
+                    && program
+                        .module_uses()
+                        .iter()
+                        .all(|import| import.alias != function.name)
+            })
+            .filter_map(|function| Some((function, certain_calls(&function.body)?)))
+            .collect();
+        loop {
+            let mut grown = false;
+            for (function, calls) in &candidates {
+                for (index, param) in function.params.iter().enumerate() {
+                    let known = pushes
+                        .get(&function.name)
+                        .is_some_and(|indexes| indexes.contains(&index));
+                    if known || param.mode != ParamMode::Own {
+                        continue;
+                    }
+                    let certain = calls.iter().flat_map(|call| pushed(call, &pushes)).any(
+                        |value| matches!(&value.kind, ExprKind::Var(name) if *name == param.name),
+                    );
+                    if certain {
+                        pushes.entry(function.name.clone()).or_default().push(index);
+                        grown = true;
+                    }
+                }
+            }
+            if !grown {
+                return pushes;
+            }
+        }
+    }
+
+    /// Mark the names that `node` binds without a `let`.
+    fn bound(uses: &mut BTreeMap<String, Uses>, node: &Expr) {
+        let mut other = |name: &str| uses.entry(name.to_owned()).or_default().other = true;
+        match &node.kind {
+            ExprKind::Closure { params, .. } => params.iter().for_each(|param| other(&param.name)),
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    if let Statement::For { item, .. }
+                    | Statement::ForBorrow { item, .. }
+                    | Statement::ForOwn { item, .. } = statement
+                    {
+                        other(item);
+                    }
+                }
+            }
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    match &arm.pattern {
+                        MatchPattern::Binding { name, .. } => other(name),
+                        MatchPattern::Variant { fields, .. } => {
+                            fields.iter().for_each(|field| other(&field.binding));
+                        }
+                        MatchPattern::Record { fields, .. } => {
+                            let mut open: Vec<_> = fields.iter().collect();
+                            while let Some(field) = open.pop() {
+                                match &field.pattern {
+                                    RecordMatchFieldPattern::Binding { name, .. } => other(name),
+                                    RecordMatchFieldPattern::Record { fields, .. } => {
+                                        open.extend(fields);
+                                    }
+                                    RecordMatchFieldPattern::Wildcard { .. } => {}
+                                }
+                            }
+                        }
+                        // Literals and alternatives of cases without fields.
+                        MatchPattern::Or { .. }
+                        | MatchPattern::Literal { .. }
+                        | MatchPattern::Wildcard { .. } => {}
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn scalar(ty: &Type) -> bool {
@@ -66,19 +247,12 @@ mod literal_push {
         *element == Type::String || scalar(element)
     }
 
-    fn record(uses: &mut BTreeMap<String, Uses>, statement: &Statement) {
+    fn record(uses: &mut BTreeMap<String, Uses>, statement: &Statement, pushes: &Pushes) {
         match statement {
-            Statement::Let {
-                name,
-                mutable,
-                value,
-                ..
-            } => {
+            Statement::Let { name, value, .. } => {
                 let entry = uses.entry(name.clone()).or_default();
                 match &value.kind {
-                    ExprKind::VecConstructor { element, .. }
-                        if *mutable && entry.literal.is_none() =>
-                    {
+                    ExprKind::VecConstructor { element, .. } if entry.literal.is_none() => {
                         entry.literal = Some(element.clone());
                     }
                     _ => entry.other = true,
@@ -92,28 +266,66 @@ mod literal_push {
                 ..
             } => {
                 let entry = uses.entry(name.clone()).or_default();
-                let pushes = field.is_none()
-                    && matches!(&value.kind, ExprKind::Call { name: callee, args, .. }
-                    if callee == PUSH_NAME
-                        && matches!(args.first().map(|first| &first.kind),
-                            Some(ExprKind::Var(pushed)) if pushed == name));
-                if pushes {
-                    entry.push.get_or_insert(*span);
-                } else {
-                    entry.other = true;
+                let itself =
+                    |value: &Expr| matches!(&value.kind, ExprKind::Var(own) if own == name);
+                match &value.kind {
+                    ExprKind::Call { name: callee, .. }
+                        if field.is_none() && pushed(value, pushes).any(itself) =>
+                    {
+                        entry.push.get_or_insert_with(|| (*span, callee.clone()));
+                    }
+                    _ => entry.other = true,
                 }
             }
             _ => {}
         }
     }
 
-    fn refusals(program: &dyn ProgramSource, body: &Expr, found: &mut Vec<Diagnostic>) {
+    fn refusals(
+        program: &dyn ProgramSource,
+        body: &Expr,
+        pushes: &Pushes,
+        found: &mut Vec<Diagnostic>,
+    ) {
         let mut uses = BTreeMap::new();
         body.visit_all_nodes(&mut |node| {
-            if let ExprKind::Block { statements, .. } = &node.kind {
-                for statement in statements {
-                    record(&mut uses, statement);
+            bound(&mut uses, node);
+            match &node.kind {
+                ExprKind::Block { statements, .. } => {
+                    for statement in statements {
+                        record(&mut uses, statement, pushes);
+                    }
                 }
+                ExprKind::Call { name: callee, .. } => {
+                    for value in pushed(node, pushes) {
+                        match &value.kind {
+                            ExprKind::Var(name) => {
+                                let entry: &mut Uses = uses.entry(name.clone()).or_default();
+                                entry
+                                    .push
+                                    .get_or_insert_with(|| (node.span, callee.clone()));
+                            }
+                            ExprKind::VecConstructor { .. } => found.push(
+                                crate::source_verify::diagnostics::error(
+                                    program,
+                                    "SPX-T281",
+                                    format!(
+                                        "a list literal has room for its elements only: this \
+                                         `{callee}` fails when it runs"
+                                    ),
+                                    node.span,
+                                )
+                                .with_help(
+                                    "write the element into the literal, or build the vector in a \
+                                     name that grows: `let mut items: Vec<i64> = [1];` then \
+                                     `items.push(2);`, with the element type of this list",
+                                ),
+                            ),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
             }
         });
         for (name, entry) in uses {
@@ -121,7 +333,15 @@ mod literal_push {
             else {
                 continue;
             };
-            let help = if grows(&element) {
+            let (push, callee) = push;
+            let help = if callee != PUSH_NAME {
+                format!(
+                    "let `{callee}` make the room: in it, write `let mut items = …;` with its \
+                     parameter, then `items.push(…);` and return `items`; or give the vector room \
+                     here, as `let mut {name}: Vec<{element}> = \
+                     vec_with_capacity<{element}>(64usize);` does"
+                )
+            } else if grows(&element) {
                 format!(
                     "write `{name}.push(…);`, which makes room as it goes; the function \
                  `vec_push` needs the room first, as `let mut {name}: Vec<{element}> = \
@@ -141,7 +361,7 @@ mod literal_push {
                     "SPX-T281",
                     format!(
                         "`{name}` is built from a list literal, which has room for its elements \
-                     only: this `vec_push` fails when it runs"
+                     only: this `{callee}` fails when it runs"
                     ),
                     push,
                 )
@@ -152,8 +372,9 @@ mod literal_push {
 
     /// Add the refusal of this module for every function of `program`.
     pub(super) fn refuse(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
+        let pushes = certain_pushes(program);
         for function in program.functions().iter() {
-            refusals(program, &function.body, diagnostics);
+            refusals(program, &function.body, &pushes, diagnostics);
         }
     }
 }

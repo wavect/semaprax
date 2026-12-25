@@ -326,6 +326,13 @@
   `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
   and `--max-bytes` are unchanged. See
   [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
+## A push that always fails is refused (#3020, 2026-12-25)
+
+- `check` refuses `vec_push` onto a list literal, onto an immutable name that holds
+  one, and the call of a function that always pushes onto the vector it is given,
+  when that vector is a list literal. A literal has room for its elements only, so
+  these compiled and then failed with `semaprax.vec.v1` code 1.
+
 ## A recursive function that prints (#3036, 2026-12-25)
 
 - A function that calls itself, directly or through others, may print on all

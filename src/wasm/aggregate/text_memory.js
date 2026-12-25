@@ -7,7 +7,7 @@
 // ends and makes too.
 function createTextMemory() {
   const BASE = 262144;
-  const ENTRY_COUNT = 2048;
+  const ENTRY_COUNT = 2048, KEEPS_LEAVES = true;
   const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
   const MOST_PAGES = BASE + 188;
   const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32,
@@ -231,9 +231,10 @@ function createTextMemory() {
       store(found.at + 12, load(VEC_FREE));
       store(VEC_FREE, found.at);
     },
-    // Makes a module vector and gives its handle, or 0 if there is no room.
+    // Makes a module vector and gives its handle, or 0 if there is no room. A module
+    // without the functions of `leaf_memory.txt` cannot end the texts of a vector.
     putVector({ tag, capacity, values, copyShape, copyIdentity, identity, shape }) {
-      if (memory === null || tag > 8 && (tag !== LEAF_TAG || isTable(shape))) return 0n;
+      if (memory === null || tag > 8 && (!KEEPS_LEAVES || tag !== LEAF_TAG || isTable(shape))) return 0n;
       const order = tag === LEAF_TAG ? places(shape) : null;
       const size = order === null ? Number(capacity) * 8 : 16 + Number(capacity) * order.length * 8;
       const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;

@@ -344,7 +344,7 @@ fn a_map_of_tables_names_the_list_beside_it() {
     assert_eq!(error.code, "SPX-T274", "{error}");
     let help = error.help.unwrap();
     assert!(help.contains("Map<string, i64>"), "{help}");
-    assert!(help.contains("v[m[key]]"), "{help}");
+    assert!(help.contains("`rows[m[key]].push(2);`"), "{help}");
 }
 
 /// Arms that print, and a value that is read again after a `match` that only

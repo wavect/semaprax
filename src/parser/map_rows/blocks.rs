@@ -103,7 +103,12 @@ impl Rewrite<'_> {
             }
             self.tokens(arm.value.0, arm.value.1)?;
             if statement && !arm.block {
-                self.put(";", &[]);
+                // Behind the value: a discarded statement ends after it.
+                let span = self.tokens[arm.value.1].span;
+                self.output.push(Token {
+                    kind: TokenKind::Semicolon,
+                    span,
+                });
             }
             self.leave();
             self.put("}", &[]);

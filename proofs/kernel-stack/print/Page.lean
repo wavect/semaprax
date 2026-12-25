@@ -1,21 +1,63 @@
-/- Append after Say and Render. The canonical text of a program with print
-   statements. Expressions, clauses and names are rendered as for the other
-   programs. Literals have printable ASCII, tab, newline and carriage return. -/
+/- Append after Say and Render. The source text of a program with statements.
+   `Spells` compares tokens: a token is a word, an operator or a text literal,
+   and white space and comments separate them. So the layout is not part of the
+   claim. Expressions, clauses and names are those of the renderer of the other
+   programs. Text literals have printable ASCII, tab, newline and carriage return. -/
 namespace KernelStack
 open Kernel0
 
 /-- The effects are in the order of the `uses` line. -/
 structure Label where
-  names : Names
+  id : String
+  name : String
   uses : List String
 
-private def outputEffects (effects : List String) : Bool :=
-  effects.all (fun e => e == "process.stdout.write" || e == "process.stderr.write") &&
-    distinctNames effects
+private abbrev Tokens := List Text
 
-private def braces (keyword : String) (effects : List String) : Text :=
-  keyword.toList ++ (" { ".toList ++ (", ".toList.intercalate (effects.map String.toList) ++
-    " }".toList))
+private def word (c : Char) : Bool := c.isAlphanum || c == '_'
+
+private def operators : List Text :=
+  ["->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", ".."].map
+    String.toList
+
+-- The rest of a text literal and what follows it.
+private def quoted : Text → Option (Text × Text)
+  | [] => none
+  | '"' :: rest => some (['"'], rest)
+  | '\\' :: c :: rest => do
+    let (text, rest) ← quoted rest
+    return ('\\' :: c :: text, rest)
+  | c :: rest => do
+    let (text, rest) ← quoted rest
+    return (c :: text, rest)
+
+private def tokens : Nat → Text → Option Tokens
+  | _, [] => some []
+  | 0, _ => none
+  | fuel + 1, c :: rest =>
+    if c == ' ' || c == '\n' then tokens fuel rest
+    else if c == '/' && rest.head? == some '/' then tokens fuel (rest.dropWhile (· != '\n'))
+    else if c == '"' then do
+      let (text, rest) ← quoted rest
+      return (c :: text) :: (← tokens fuel rest)
+    else if word c then do
+      let tail ← tokens fuel (rest.dropWhile word)
+      return (c :: rest.takeWhile word) :: tail
+    else if operators.contains (c :: rest.take 1) then do
+      return (c :: rest.take 1) :: (← tokens fuel (rest.drop 1))
+    else do
+      return [c] :: (← tokens fuel rest)
+
+private def lexed (text : Text) : Option Tokens := tokens text.length text
+
+private def expect : Tokens → Tokens → Option Tokens
+  | [], rest => some rest
+  | t :: ts, u :: rest => if t == u then expect ts rest else none
+  | _ :: _, [] => none
+
+private def eat (keys : List String) : Tokens → Option Tokens := expect (keys.map String.toList)
+
+private def eatText (text : Text) (ts : Tokens) : Option Tokens := do expect (← lexed text) ts
 
 private def escaped (field : Bool) : List Nat → Option Text
   | [] => some []
@@ -30,10 +72,10 @@ private def escaped (field : Bool) : List Nat → Option Text
     if field && (c = 123 || c = 125) then return Char.ofNat c :: Char.ofNat c :: tail
     return Char.ofNat c :: tail
 
-private def numberText (decls : Declarations) (env : List Spelling) (fuel : Nat) (e : Expr) :
-    Option Text := do
+private def typed (decls : Declarations) (env : List Spelling) (fuel : Nat) (want : Ty)
+    (e : Expr) : Option Text := do
   let (text, ty) ← expressionText decls env fuel 0 e
-  guard (ty == .int)
+  guard (ty == want)
   return text
 
 private def formatText (decls : Declarations) (env : List Spelling) (fuel : Nat) :
@@ -44,7 +86,7 @@ private def formatText (decls : Declarations) (env : List Spelling) (fuel : Nat)
     let (tail, args) ← formatText decls env fuel rest
     return (text ++ tail, args)
   | .inr e :: rest => do
-    let text ← numberText decls env fuel e
+    let text ← typed decls env fuel .int e
     let (tail, args) ← formatText decls env fuel rest
     return ('{' :: '}' :: tail, text :: args)
 
@@ -52,7 +94,7 @@ private def messageText (decls : Declarations) (env : List Spelling) (fuel : Nat
     Message → Option Text
   | .text bytes => do return '"' :: ((← escaped false bytes) ++ ['"'])
   | .number e => do
-    return "string_from_i64(".toList ++ ((← numberText decls env fuel e) ++ [')'])
+    return "string_from_i64(".toList ++ ((← typed decls env fuel .int e) ++ [')'])
   | .join a b => do
     let left ← messageText decls env fuel a
     let right ← messageText decls env fuel b
@@ -63,79 +105,186 @@ private def messageText (decls : Declarations) (env : List Spelling) (fuel : Nat
     return "string_format(\"".toList ++ (template ++ ('"' ::
       ((args.map fun a => ", ".toList ++ a).flatten ++ [')'])))
 
--- No source text has the character 0, so nothing can read the count of a print.
+-- No token has the character 0, so nothing can read or set such a binding.
 private def unread : Spelling := ([Char.ofNat 0], .int)
 
-private def talkText (decls : Declarations) (ret : Ty) (fuel : Nat) :
-    List Spelling → List String → Talk → Option Text
-  | env, localName :: names, .bind value rest => do
-    let (rhs, ty) ← expressionText decls env fuel 0 value
-    let tail ← talkText decls ret fuel ((localName.toList, ty) :: env) names rest
-    return "    let ".toList ++ (localName.toList ++ (" = ".toList ++ (rhs ++ (";\n".toList ++ tail))))
-  | env, names, .print err line message rest => do
-    let text ← messageText decls env fuel message
-    let tail ← talkText decls ret fuel (unread :: env) names rest
-    let keyword := match err, line with
-      | false, false => "    print("
-      | false, true => "    println("
-      | true, false => "    eprint("
-      | true, true => "    eprintln("
-    return keyword.toList ++ (text ++ (");\n".toList ++ tail))
-  | env, [], .done e => do
+private def fresh (env : List Spelling) (name : Text) : Bool :=
+  identifier (String.ofList name) && env.all fun s => s.1 != name
+
+/-- A type may be written after the name of a binding. -/
+private def annotation (ty : Ty) (ts : Tokens) : Option Tokens :=
+  if ts.head? == some [':'] then eat [":", tyText ty] ts else some ts
+
+private def assigned (decls : Declarations) (env : List Spelling) (fuel index : Nat) (e : Expr)
+    (ts : Tokens) : Option Tokens := do
+  let (name, ty) ← env[index]?
+  let rest ← expect [name] ts
+  (do eatText (← typed decls env fuel ty e) (← eat ["="] rest)) <|>
+    match e with
+    | .arith op (.var j) amount => do
+      guard (j = index)
+      let (text, _) ← expressionText decls env fuel 0 amount
+      eatText text (← eat [(arithText op).1 ++ "="] rest)
+    | _ => none
+
+-- `early` is the block of an `if` without `else` that ends with `return`. The
+-- compiler takes the statements after such an `if` as its other block.
+private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) :
+    Talk → Bool → List Spelling → Tokens → Option Tokens
+  | .done e, false, env, ts => do eatText (← typed decls env fuel ret e) ts
+  | .done e, true, env, ts | .give e, _, env, ts => do
+    eat [";"] (← eatText (← typed decls env fuel ret e) (← eat ["return"] ts))
+  | .close, false, _, ts => some ts
+  | .leave again, _, _, ts => eat [if again then "continue" else "break", ";"] ts
+  | .fork c yes no, early, env, ts => do
+    let test ← typed decls env fuel .bool c
+    let inside ← eat ["{"] (← eatText test (← eat ["if"] ts))
+    (do
+      let rest ← eat ["}"] (← talkTokens decls ret fuel yes true env inside)
+      talkTokens decls ret fuel no early env rest) <|> (do
+      let rest ← eat ["}"] (← talkTokens decls ret fuel yes early env inside)
+      match no with
+      | .close => guard (!early); (do eat ["}"] (← eat ["else", "{"] rest)) <|> some rest
+      | _ =>
+        let rest ← eat ["else"] rest
+        (do eat ["}"] (← talkTokens decls ret fuel no early env (← eat ["{"] rest))) <|> (do
+          guard (rest.head? == some "if".toList)
+          talkTokens decls ret fuel no early env rest))
+  | .bind e rest, early, env, ts => do
+    let ts ← eat ["let"] ts
+    let name :: ts := if ts.head? == some "mut".toList then ts.drop 1 else ts | none
+    guard (fresh env name)
     let (text, ty) ← expressionText decls env fuel 0 e
-    guard (ty == ret)
-    return "    ".toList ++ (text ++ ['\n'])
-  | _, _, _ => none
+    let ts ← eat [";"] (← eatText text (← eat ["="] (← annotation ty ts)))
+    talkTokens decls ret fuel rest early ((name, ty) :: env) ts
+  | .act e rest, early, env, ts => do
+    let (text, _) ← expressionText decls env fuel 0 e
+    talkTokens decls ret fuel rest early (unread :: env) (← eat [";"] (← eatText text ts))
+  | .set index e rest, early, env, ts => do
+    talkTokens decls ret fuel rest early env (← eat [";"] (← assigned decls env fuel index e ts))
+  | .print err line message rest, early, env, ts => do
+    let name := (if err then "e" else "") ++ (if line then "println" else "print")
+    let inside ← eat [name, "("] ts
+    let ts ← eat [")", ";"] (← eatText (← messageText decls env fuel message) inside)
+    talkTokens decls ret fuel rest early (unread :: env) ts
+  | .when c yes no rest, early, env, ts => do
+    let test ← typed decls env fuel .bool c
+    let ts ← eat ["{"] (← eatText test (← eat ["if"] ts))
+    let ts ← eat ["}"] (← talkTokens decls ret fuel yes false env ts)
+    let ts ← match no with
+      | .close => (do eat ["}"] (← eat ["else", "{"] ts)) <|> some ts
+      | _ => do
+        let ts ← eat ["else"] ts
+        (do eat ["}"] (← talkTokens decls ret fuel no false env (← eat ["{"] ts))) <|> (do
+          guard (ts.head? == some "if".toList)
+          talkTokens decls ret fuel no false env ts)
+    talkTokens decls ret fuel rest early (unread :: env) ts
+  | .loop c body rest, early, env, ts => do
+    let test ← typed decls env fuel .bool c
+    let ts ← eat ["{"] (← eatText test (← eat ["while"] ts))
+    let ts ← eat ["}"] (← talkTokens decls ret fuel body false env ts)
+    talkTokens decls ret fuel rest early env ts
+  | .count low high body rest, early, env, ts => do
+    let name :: ts ← eat ["for"] ts | none
+    guard (fresh env name)
+    let ts ← eatText (← typed decls env fuel .int low) (← eat ["in"] ts)
+    let limit := typed decls (unread :: env) fuel .int
+    let ts ← (do eatText (← limit high) (← eat [".."] ts)) <|>
+      -- `a..=b` is another spelling of `a..b + 1`.
+      match high with
+      | .arith .add last (.intLit 1) => do eatText (← limit last) (← eat ["..", "="] ts)
+      | _ => none
+    let ts ← eat ["{"] ts
+    let hidden := unread :: unread :: env
+    let ts ← eat ["}"] (← talkTokens decls ret fuel body false ((name, .int) :: hidden) ts)
+    talkTokens decls ret fuel rest early hidden ts
+  | _, _, _, _ => none
 
-private def talkDeclaration (moduleName : String) (decls : Declarations) (fuel : Nat)
-    (item : Label × TalkFun) : Option Text := do
-  let (label, fn) := item
-  let info := label.names
-  let derived := info.id.toList == automatic moduleName info.name
-  guard ((derived || dotted info.id) && identifier info.name && outputEffects label.uses)
-  if info.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
-  let vars := info.params ++ info.locals
-  guard (vars.all identifier && distinctNames vars)
-  guard (info.params.length == fn.params.length)
-  let env := (info.params.map String.toList).zip fn.params
-  let params := env.map fun p => p.1 ++ ": ".toList ++ (tyText p.2).toList
-  let pre ← fn.requires.mapM (clauseText decls env fuel "requires")
-  let post ← fn.ensures.mapM (clauseText decls (("result".toList, fn.ret) :: env) fuel "ensures")
-  let body ← talkText decls fn.ret fuel env info.locals fn.body
-  let identity := if derived then [] else "@id(\"".toList ++ (info.id.toList ++ "\")\n".toList)
-  let uses := if label.uses.isEmpty then [] else "    ".toList ++ (braces "uses" label.uses ++ ['\n'])
-  let text := identity ++ ("fn ".toList ++ (info.name.toList ++
-    '(' :: (", ".toList.intercalate params ++ (") -> ".toList ++ ((tyText fn.ret).toList ++
-    '\n' :: (uses ++ (pre.flatten ++ (post.flatten ++
-      ("{\n".toList ++ (body ++ "}\n".toList))))))))))
-  guard (!text.contains (Char.ofNat 0))
-  return text
+private def paramTokens : List Ty → Tokens → Option (List Spelling × Tokens)
+  | [], ts => some ([], ts)
+  | ty :: types, ts => do
+    let name :: ts := ts | none
+    let ts ← eat [":", tyText ty] ts
+    let ts ← if types.isEmpty then some ts else eat [","] ts
+    let (names, rest) ← paramTokens types ts
+    guard (fresh names name)
+    return ((name, ty) :: names, rest)
 
-/-- Canonical source of a module with a `permit` line. -/
-def renderPrinting (fuel : Nat) (moduleName : String) (permits : List String)
-    (labels : List Label) (P : List TalkFun) : Option (List Nat) := do
+private def effectTokens (keyword : String) (effects : List String) (ts : Tokens) :
+    Option Tokens := do
+  guard (effects.all (fun e => e == "process.stdout.write" || e == "process.stderr.write") &&
+    distinctNames effects)
+  if effects.isEmpty then return ts
+  let names := ", ".toList.intercalate (effects.map String.toList)
+  eat ["}"] (← eatText names (← eat [keyword, "{"] ts))
+
+private def clauseTokens (decls : Declarations) (env : List Spelling) (fuel : Nat)
+    (keyword : String) : List Expr → Tokens → Option Tokens
+  | [], ts => some ts
+  | e :: rest, ts => do
+    let text ← typed decls env fuel .bool e
+    clauseTokens decls env fuel keyword rest (← eatText text (← eat [keyword] ts))
+
+private def functionTokens (moduleName : String) (decls : Declarations) (fuel : Nat) :
+    List (Label × TalkFun) → Tokens → Option Tokens
+  | [], ts => some ts
+  | (label, fn) :: rest, ts => do
+    let derived := label.id.toList == automatic moduleName label.name
+    guard ((derived || dotted label.id) && identifier label.name)
+    if label.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
+    let ts ← if derived then some ts else
+      eatText ("@id(\"".toList ++ (label.id.toList ++ "\")".toList)) ts
+    let (env, ts) ← paramTokens fn.params (← eat ["fn", label.name, "("] ts)
+    let ts ← eat [")", "->", tyText fn.ret] ts
+    let ts ← effectTokens "uses" label.uses ts
+    let ts ← clauseTokens decls env fuel "requires" fn.requires ts
+    let ts ← clauseTokens decls (("result".toList, fn.ret) :: env) fuel "ensures" fn.ensures ts
+    let ts ← eat ["{"] ts
+    let ts ← eat ["}"] (← talkTokens decls fn.ret fuel fn.body false env ts)
+    functionTokens moduleName decls fuel rest ts
+
+/-- Whether the source text spells this program. -/
+def spells (fuel : Nat) (moduleName : String) (permits : List String) (labels : List Label)
+    (P : List TalkFun) (source : List Nat) : Bool := Option.isSome do
+  guard (source.all fun c => c == 10 || (32 ≤ c && c < 127))
   guard (dotted moduleName && labels.length == P.length)
-  guard (outputEffects permits && !permits.isEmpty)
-  let names := labels.map Label.names
-  let ids := names.map Names.id
-  let displays := names.map Names.name
+  let ids := labels.map Label.id
+  let displays := labels.map Label.name
   guard (displays.contains "main" && distinctNames ids && distinctNames displays)
-  let decls := names.zip (silent P)
-  let functions ← (labels.zip P).mapM (talkDeclaration moduleName decls fuel)
-  let text := "module ".toList ++ (moduleName.toList ++ (";\n\n".toList ++
-    (braces "permit" permits ++ ('\n' :: '\n' :: ['\n'].intercalate functions))))
-  return text.map Char.toNat
+  -- Expressions need the name and the types of a function they call.
+  let decls := labels.zipWith (fun l fn =>
+    (⟨l.id, l.name, [], []⟩, ⟨fn.params, fn.ret, .intLit 0, [], []⟩)) P
+  let ts ← lexed (source.map Char.ofNat)
+  let ts ← eat [";"] (← eatText moduleName.toList (← eat ["module"] ts))
+  let ts ← effectTokens "permit" permits ts
+  let [] ← functionTokens moduleName decls fuel (labels.zip P) ts | none
+  some ()
 
 private def out : List String := ["process.stdout.write"]
-private def mainLabel : Label := ⟨⟨"app.main", "main", [], []⟩, out⟩
+private def bytes (text : String) : List Nat := text.toList.map Char.toNat
 
 set_option maxRecDepth 8192 in
-example : renderPrinting 4 "app" out [mainLabel]
+example : spells 4 "app" out [⟨"app.main", "main", out⟩]
     [⟨[], .int, .print false true (.join (.text [97, 34]) (.format [.inl [123], .inr (.intLit 3)]))
-      (.done (.intLit 0)), [], []⟩] =
-    some ("module app;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"a\\\"\" + string_format(\"{{{}\", 3));\n    0\n}\n".toList.map
-      Char.toNat) := by decide
+      (.done (.intLit 0)), [], []⟩] (bytes "module app; permit { process.stdout.write }
+@id(\"app.main\") fn main() -> i64 uses { process.stdout.write } // a comment
+{ println(\"a\\\"\" + string_format(\"{{{}\", 3)); 0 }") = true := by decide
 -- The byte count of a print has no spelling.
-example : renderPrinting 4 "app" out [mainLabel]
-    [⟨[], .int, .print false true (.text []) (.done (.var 0)), [], []⟩] = none := by decide
+set_option maxRecDepth 8192 in
+example : spells 4 "app" out [⟨"app.main", "main", out⟩]
+    [⟨[], .int, .print false true (.text []) (.done (.var 0)), [], []⟩]
+    (bytes "module app; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64
+uses { process.stdout.write } { println(\"\"); 0 }") = false := by decide
+-- An `if` without `return` does not skip what follows it.
+private def skips (body : Talk) (text : String) : Bool :=
+  spells 5 "app" [] [⟨"auto:app.main", "main", []⟩] [⟨[], .int, body, [], []⟩]
+    (bytes ("module app; fn main() -> i64 { " ++ text ++ " }"))
+set_option maxRecDepth 8192 in
+example : skips (.fork (.boolLit true) (.done (.intLit 1)) (.done (.intLit 2)))
+      "if true { return 1; } 2" = true ∧
+    skips (.fork (.boolLit true) (.done (.intLit 1)) (.done (.intLit 2)))
+      "if true { 1 } else { 2 }" = true ∧
+    skips (.fork (.boolLit true) .close (.done (.intLit 2))) "if true { } 2" = false ∧
+    skips (.fork (.boolLit true) (.done (.intLit 1)) (.done (.intLit 2)))
+      "if true { 1 } 2" = false := by decide
 end KernelStack

@@ -1,11 +1,12 @@
-/- Append after Say, Page and Fuel. Modules with the two print imports. They have
-   the indices 7 and 8, so the first defined function has index 9. An image keeps
-   the numbering of the other modules, in which it has index 7. The two imports
-   are assumed to behave as `put` says; the package README lists the assumptions.
+/- Append after Say, Page and Fuel. Scalar modules with loops and the two print
+   imports, which are assumed to behave as `put` says. The package README lists the
+   assumptions. A module without prints has seven imports, one with prints nine.
 
-   There is no general simulation theorem for this module shape. The theorem at
-   the end is about one file, whose program takes no input: the source and the
-   decoded module both run to an end, for all larger fuel, and agree. -/
+   There is no general simulation theorem for these modules. The theorem at the
+   end is about one file, whose program takes no input: the source and the decoded
+   module both run to an end, for all larger fuel, and agree. That the module is
+   valid Wasm is checked by the engine. The decoder is strict about the sections
+   and the instruction set, but types only the values that a run meets. -/
 namespace CoreBytes
 open Kernel0 KernelStack
 
@@ -27,39 +28,167 @@ def chunk (e : Event) : Written :=
 
 def heard (events : List Event) : Written := events.flatMap chunk
 
-private def put (index : Nat) (s : State) : Option Flow := do
+-- As `nowEnv`: compute the values before going on.
+private def nowWords : List Word → (List Word → α) → α
+  | [], k => k []
+  | .i32 w :: rest, k => nowNat w.toNat fun w => nowWords rest fun rest =>
+      k (.i32 (BitVec.ofNat 32 w) :: rest)
+  | .i64 w :: rest, k => nowNat w.toNat fun w => nowWords rest fun rest =>
+      k (.i64 (BitVec.ofNat 64 w) :: rest)
+
+private theorem nowWords_eq : ∀ (ws : List Word) (k : List Word → α), nowWords ws k = k ws
+  | [], _ => rfl
+  | .i32 _ :: rest, _ | .i64 _ :: rest, _ => by simp [nowWords, nowNat_eq, nowWords_eq rest]
+
+private def nowInts : List Int → (List Int → α) → α
+  | [], k => k []
+  | n :: rest, k => nowInt n fun n => nowInts rest fun rest => k (n :: rest)
+
+private def nowEvent (s : State) : State :=
+  match s.history with
+  | ⟨slot, args, some n⟩ :: rest => nowInts args fun args => nowInt n fun n =>
+      { s with history := ⟨slot, args, some n⟩ :: rest }
+  | ⟨slot, args, none⟩ :: rest => nowInts args fun args =>
+      { s with history := ⟨slot, args, none⟩ :: rest }
+  | [] => s
+
+private def put (index : Nat) (s : State) : Option State := do
   let .i32 c :: .i64 w :: rest := s.stack | none
   guard (if index = 7 then printCount c.toInt else c = 0 ∨ c = 1)
-  return .next { s with stack := rest, history := ⟨index, [w.toInt, c.toInt], none⟩ :: s.history }
+  return { s with stack := rest, history := ⟨index, [w.toInt, c.toInt], none⟩ :: s.history }
 
-private def soundStep (m : Image) (run : Runner) (s : State) : Op → Option Flow
-  | .call index =>
-    if index < 7 then step m run s (.call index)
-    else if index < 9 then put index s
-    else step m run s (.call (index - 2))
-  | op => step m run s op
+inductive Ins where
+  | op (o : Op)
+  | drop
+  | arms (result : Option Nat) (yes no : List Ins)
+  -- Both have no parameter and no result.
+  | block (body : List Ins)
+  | loop (body : List Ins)
+  | jump (depth : Nat)
+  | jumpIf (depth : Nat)
 
-private def soundNext (m : Image) (run : Runner) : Option Flow → Op → Option Flow
-  | none, _ => none
-  | some (.stop o), _ => some (.stop o)
-  | some (.next s), op => soundStep m run s op
+structure Routine where
+  params : List Nat
+  ret : Nat
+  locals : List Nat
+  code : List Ins
 
-def perform (m : Image) (fuel : Nat) (ops : List Op) (s : State) : Option Flow :=
+/-- The defined functions follow the `imports`. -/
+structure Program where
+  imports : Nat
+  funcs : List Routine
+
+inductive Go where
+  | next (s : State)
+  -- A branch to the label at this depth outside.
+  | jump (depth : Nat) (s : State)
+  | stop (o : Observation)
+
+private abbrev Walk := List Ins → State → Option Go
+
+/-- The state after a construct whose body started with an empty stack. -/
+private def joined (result : List Nat) (rest : List Word) : Go → Option Go
+  | .stop o => some (.stop o)
+  | .next s => do
+    guard (s.stack.map laneOf = result)
+    return .next { s with stack := s.stack ++ rest }
+  | .jump 0 s => do
+    guard (result = [])
+    return .next { s with stack := rest }
+  | .jump (k + 1) s => some (.jump k s)
+
+private def rejoined (run : Walk) (body : List Ins) (rest : List Word) : Go → Option Go
+  | .jump 0 s => nowWords s.locals fun locals => nowNat s.depth.toNat fun depth =>
+      run [.loop body] { s with stack := rest, locals, depth := BitVec.ofNat 32 depth }
+  | go => joined [] rest go
+
+private def zeroOf (lane : Nat) : Word := if lane == 126 then .i64 0 else .i32 0
+
+private def called (run : Walk) (f : Routine) (s : State) : Option Go := do
+  let args := (s.stack.take f.params.length).reverse
+  guard (args.map laneOf = f.params)
+  let entered := nowWords args fun args => nowNat s.depth.toNat fun depth =>
+    run f.code ⟨args ++ f.locals.map zeroOf, [], BitVec.ofNat 32 depth, s.history⟩
+  match ← entered with
+  | .stop o => return .stop o
+  | .jump .. => none
+  | .next frame =>
+    let [v] := frame.stack | none
+    guard (laneOf v = f.ret)
+    return .next ⟨s.locals, v :: s.stack.drop f.params.length, frame.depth, frame.history⟩
+
+private def flat (s : State) (o : Op) : Option Go := do
+  match ← step ⟨[], 0⟩ (fun _ _ => none) s o with
+  | .next s => return .next s
+  | .stop o => return .stop o
+
+private def act (m : Program) (run : Walk) (s : State) : Ins → Option Go
+  | .op (.call index) =>
+    if index < 7 then
+      (flat s (.call index)).map fun
+        | .next s => .next (nowEvent s)
+        | go => go
+    else if index < m.imports then (put index s).map fun s => .next (nowEvent s)
+    else m.funcs[index - m.imports]?.bind fun f => called run f s
+  | .op o => flat s o
+  | .drop => match s.stack with
+    | _ :: rest => some (.next { s with stack := rest })
+    | [] => none
+  | .arms result yes no => match s.stack with
+    | .i32 test :: rest =>
+      run (if test == 0 then no else yes) { s with stack := [] } >>= joined result.toList rest
+    | _ => none
+  | .block body => run body { s with stack := [] } >>= joined [] s.stack
+  | .loop body => run body { s with stack := [] } >>= rejoined run body s.stack
+  | .jump k => some (.jump k s)
+  | .jumpIf k => match s.stack with
+    | .i32 test :: rest =>
+      let s := { s with stack := rest }
+      some (if test == 0 then .next s else .jump k s)
+    | _ => none
+
+private def onward (m : Program) (run : Walk) : Option Go → Ins → Option Go
+  | some (.next s), op => act m run s op
+  | other, _ => other
+
+/-- Fuel bounds nesting, calls and the turns of a loop. -/
+def perform (m : Program) (fuel : Nat) (ops : List Ins) (s : State) : Option Go :=
   match fuel with
   | 0 => none
-  | n + 1 => ops.foldl (soundNext m (perform m n)) (some (.next s))
+  | n + 1 => ops.foldl (onward m (perform m n)) (some (.next s))
 
--- A print leaves the operand stack as it was. The remaining instructions have
--- the types that the decoder of the other modules checks.
-private def withoutPrints (slots : List Nat) : List Op → Option (List Op)
-  | .c64 _ :: .c32 c :: .call 7 :: rest => do
-    guard (printCount c)
-    withoutPrints slots rest
-  | .get i :: .c32 c :: .call 8 :: rest => do
-    guard (slots[i]? == some 126 && (c == 0 || c == 1))
-    withoutPrints slots rest
-  | op :: rest => (withoutPrints slots rest).map (op :: ·)
-  | [] => some []
+private def label : Reader Nat := u32
+
+-- The instructions up to `end` (11) or `else` (5), and which of them it was.
+private def sequence : Nat → Reader (List Ins × Nat)
+  | 0, _ | _, [] => none
+  | fuel + 1, opcode :: bs => do
+    if opcode == 11 || opcode == 5 then return (([], opcode), bs)
+    let (ins, after) ← match opcode with
+      | 4 => do
+        let t :: rest := bs | none
+        guard (t == 64 || lane t)
+        let result := if t == 64 then none else some t
+        let ((yes, last), rest) ← sequence fuel rest
+        if last == 5 then
+          let ((no, 11), rest) ← sequence fuel rest | none
+          pure (Ins.arms result yes no, rest)
+        else
+          guard (t == 64)
+          pure (Ins.arms none yes [], rest)
+      | 2 | 3 => do
+        let 64 :: rest := bs | none
+        let ((body, 11), rest) ← sequence fuel rest | none
+        pure (if opcode == 2 then Ins.block body else Ins.loop body, rest)
+      | 12 | 13 => do
+        let (k, rest) ← label bs
+        pure (if opcode == 12 then Ins.jump k else Ins.jumpIf k, rest)
+      | 26 => pure (Ins.drop, bs)
+      | _ => do
+        let (op, rest) ← plain opcode bs
+        pure (Ins.op op, rest)
+    let ((tail, last), rest) ← sequence fuel after
+    return ((ins :: tail, last), rest)
 
 private def printSigs : List Sig := hostSigs ++ [([126, 127], none), ([126, 127], none)]
 
@@ -67,27 +196,13 @@ private def printImports : List (Bytes × Nat) :=
   imports ++ ["spx_print_literal_v1", "spx_print_i64_v1"].map fun field =>
     (field.toList.map Char.toNat, 3)
 
-private def printBody (targets : List Sig) (wrapper : Bool) (sig : Sig) (raw : Bytes) :
-    Option Func := do
+private def routine (sig : Sig) (raw : Bytes) : Option Routine := do
   let (params, some ret) := sig | none
   let (locals, bytes) ← items localGroup raw
-  let code ← complete (instructions bytes.length 11) bytes
-  if wrapper then
-    guard (sig == mainSig && locals.isEmpty)
-    let [.c32 0, .globalSet, .call f] := code | none
-    guard (9 ≤ f && targets[f]? == some mainSig)
-  else
-    guard (locals.head? == some ret)
-    let slots := params ++ locals
-    let (ops, checks) ← payload params.length code
-    let quiet ← withoutPrints slots ops
-    let final ← stackTypes 1 targets params.length slots bytes.length quiet []
-    guard (final == [ret])
-    let after ← stackTypes 2 targets params.length slots bytes.length checks []
-    guard (after == [])
+  let (code, 11) ← complete (sequence bytes.length) bytes | none
   return ⟨params, ret, locals, code⟩
 
-def decodePrinting (raw : Bytes) : Option Image := do
+def decodeProgram (raw : Bytes) : Option Program := do
   guard (raw.length ≤ 1048576 && raw.all (fun b => b < 256))
   let 0 :: 97 :: 115 :: 109 :: 1 :: 0 :: 0 :: 0 :: bs := raw | none
   let (types, bs) ← readSection 1 bs
@@ -98,64 +213,92 @@ def decodePrinting (raw : Bytes) : Option Image := do
   let (code, []) ← readSection 10 bs | none
   let table ← complete (items signature) types
   let fields ← complete (items importSpec) importsRaw
-  guard (fields == printImports)
+  guard (fields == imports || fields == printImports)
+  let sigs := if fields.length == 7 then hostSigs else printSigs
   let ids ← complete (items u32) indices
   let declared ← ids.mapM fun i => table[i]?
   guard (declared.length ≥ 2 && declared.getLast? == some mainSig)
-  guard (table == (printSigs ++ declared).eraseDups)
+  guard (table == (sigs ++ declared).eraseDups)
   guard (globals == [1, 127, 1, 65, 0, 11])
   let entry ← complete exported exports
-  guard (entry == 9 + declared.length - 1)
+  guard (entry == fields.length + declared.length - 1)
   let bodies ← complete (items vector) code
   guard (bodies.length == declared.length)
-  let targets := printSigs ++ declared.dropLast
-  let funcs ← (declared.zip bodies).zipIdx.mapM fun ((sig, body), i) =>
-    printBody targets (9 + i == entry) sig body
-  return ⟨funcs, entry - 2⟩
+  return ⟨fields.length, ← (declared.zip bodies).mapM fun (sig, body) => routine sig body⟩
+
+/-- The function of the wrapper that is exported, which first resets the depth. -/
+private def opening (m : Program) : Option (List Ins) :=
+  match m.funcs.getLast? with
+  | some ⟨[], 126, [], .op (.c32 0) :: .op .globalSet :: rest⟩ =>
+    some (.op (.c32 0) :: .op .globalSet :: rest)
+  | _ => none
+
+private def closing : Go → Option Observation
+  | .stop o => some o
+  | .next s => publish (.next s)
+  | .jump .. => none
 
 /-- No result when the output is over the budget. The chunks only grow, so the
     total at the end decides for every earlier call as well. -/
-def performFile (raw : Bytes) (fuel : Nat) (d : BitVec 32) : Option Observation :=
-  match decodePrinting raw with
-  | none => none
-  | some m =>
-    if resets m then do
-      let ops ← entryCode m
-      let flow ← perform m fuel ops ⟨[], [], d, []⟩
-      let o ← publish flow
-      guard (((heard o.events).map fun c => c.2.length).sum ≤ outputLimit)
-      return o
-    else none
+def performFile (raw : Bytes) (fuel : Nat) (d : BitVec 32) : Option Observation := do
+  let m ← decodeProgram raw
+  let ops ← opening m
+  let go ← perform m fuel ops ⟨[], [], d, []⟩
+  let o ← closing go
+  guard (((heard o.events).map fun c => c.2.length).sum ≤ outputLimit)
+  return o
 
-private theorem moreSound {x y : Runner} (h : ExtendsRun x y) (m : Image) (s : State) (op : Op) :
-    Keeps (soundStep m x s op) (soundStep m y s op) := by
+private def Extends (x y : Walk) : Prop := ∀ ops s, Keeps (x ops s) (y ops s)
+
+private theorem moreAct {x y : Walk} (h : Extends x y) (m : Program) (s : State) (op : Ins) :
+    Keeps (act m x s op) (act m y s op) := by
   cases op with
-  | call i =>
-    simp only [soundStep]
+  | op o =>
+    cases o with
+    | call index =>
+      simp only [act]
+      split
+      · exact fixed _
+      split
+      · exact fixed _
+      refine liftBind (fixed _) fun f => ?_
+      unfold called
+      refine liftBind (fixed _) fun _ => ?_
+      simp only [nowWords_eq, nowNat_eq]
+      exact liftBind (h _ _) fun _ => fixed _
+    | _ => simp only [act]; exact fixed _
+  | arms result yes no =>
+    simp only [act]
     split
-    · exact moreStep h m s _
-    split
+    · exact liftBind (h _ _) fun _ => fixed _
     · exact fixed _
-    · exact moreStep h m s _
-  | _ => simp only [soundStep]; exact moreStep h m s _
+  | block body => simp only [act]; exact liftBind (h _ _) fun _ => fixed _
+  | loop body =>
+    simp only [act]
+    refine liftBind (h _ _) fun go => ?_
+    unfold rejoined
+    split
+    · simp only [nowWords_eq, nowNat_eq]; exact h _ _
+    · exact fixed _
+  | _ => simp only [act]; exact fixed _
 
-private theorem moreTurns {x y : Runner} (h : ExtendsRun x y) (m : Image)
-    (ops : List Op) (a b : Option Flow) (hab : Keeps a b) :
-    Keeps (ops.foldl (soundNext m x) a) (ops.foldl (soundNext m y) b) := by
+private theorem moreTurns {x y : Walk} (h : Extends x y) (m : Program)
+    (ops : List Ins) (a b : Option Go) (hab : Keeps a b) :
+    Keeps (ops.foldl (onward m x) a) (ops.foldl (onward m y) b) := by
   induction ops generalizing a b with
   | nil => exact hab
   | cons op rest ih =>
     apply ih
     cases a with
     | none => intro v eq; contradiction
-    | some f =>
+    | some go =>
       rw [hab _ rfl]
-      cases f with
-      | stop _ => exact fixed _
-      | next s => exact moreSound h m s op
+      cases go with
+      | next s => exact moreAct h m s op
+      | _ => exact fixed _
 
-private theorem morePerform (m : Image) {n k : Nat} (le : n ≤ k) :
-    ExtendsRun (perform m n) (perform m k) := by
+private theorem morePerform (m : Program) {n k : Nat} (le : n ≤ k) :
+    Extends (perform m n) (perform m k) := by
   induction n generalizing k with
   | zero => intro ops s v eq; contradiction
   | succ n ih =>
@@ -169,31 +312,30 @@ theorem perform_more (raw : Bytes) (d : BitVec 32) {n k : Nat} (le : n ≤ k) (o
     (done : performFile raw n d = some o) : performFile raw k d = some o := by
   suffices h : Keeps (performFile raw n d) (performFile raw k d) from h o done
   unfold performFile
-  cases decodePrinting raw with
-  | none => exact fixed _
-  | some m =>
-    simp only
-    split
-    · exact liftBind (fixed _) fun _ => liftBind (morePerform m le _ _) fun _ => fixed _
-    · exact fixed _
+  refine liftBind (fixed _) fun m => liftBind (fixed _) fun ops => ?_
+  exact liftBind (morePerform m le _ _) fun _ => fixed _
 
 /-- The wrapper resets the depth, whatever a failed call has left there. -/
 theorem perform_reset (raw : Bytes) (fuel : Nat) (d : BitVec 32) :
     performFile raw fuel d = performFile raw fuel 0 := by
   unfold performFile
-  cases decodePrinting raw with
+  cases decodeProgram raw with
   | none => rfl
   | some m =>
-    simp only
-    split
-    · rename_i h
-      unfold resets at h
-      split at h
-      · rename_i tail code
-        rw [code]
+    simp only [Option.bind_eq_bind, Option.bind_some]
+    cases found : opening m with
+    | none => rfl
+    | some ops =>
+      unfold opening at found
+      split at found
+      · cases found
         cases fuel <;> rfl
       · contradiction
-    · rfl
+
+instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
+  | .error a, .error b => decidable_of_iff (a = b) (by simp)
+  | .ok a, .ok b => decidable_of_iff (a = b) (by simp)
+  | .error _, .ok _ | .ok _, .error _ => .isFalse (by simp)
 
 def answer : Result → Option Status
   | .error (.arithmetic code) => some (.arithmetic code)
@@ -201,13 +343,14 @@ def answer : Result → Option Status
   | .ok (.i n) => some (.returned n)
   | .ok (.b _) => none
 
-/-- One printing program and one module. The source text, the result, both output
-    streams and the decoded module belong together. -/
+/-- One program and one module. The source text, the result, both output streams
+    and the decoded module belong together. -/
 def Heard (P : List TalkFun) (main fuel : Nat) (moduleName : String) (permits : List String)
     (labels : List Label) (source file : Bytes) (r : Result) (output : Output) : Prop :=
-  renderPrinting fuel moduleName permits labels P = some source ∧
-  labels[main]?.map (·.names.name) = some "main" ∧
-  Eval (silent P) [] (.call main []) r ∧ Reaches (silent P) (.call main []) r ∧
+  spells fuel moduleName permits labels P source = true ∧
+  labels[main]?.map Label.name = some "main" ∧
+  (∀ Q, quiet P = some Q →
+    Eval Q [] (.call main []) r ∧ Reaches Q (.call main []) r) ∧
   ∃ w o, published r w = output ∧
     (∀ n ≥ fuel, say P n [] (.call main []) = some (r, w)) ∧
     (∀ n ≥ fuel, ∀ d, performFile file n d = some o) ∧
@@ -217,20 +360,26 @@ def Heard (P : List TalkFun) (main fuel : Nat) (moduleName : String) (permits : 
 theorem hear {P : List TalkFun} {main fuel : Nat} {moduleName : String} {permits : List String}
     {labels : List Label} {source file : Bytes} {r : Result} {output : Output}
     {w : Written} {o : Observation}
-    (printed : renderPrinting fuel moduleName permits labels P = some source)
-    (root : labels[main]?.map (·.names.name) = some "main")
+    (spelled : spells fuel moduleName permits labels P source = true)
+    (root : labels[main]?.map Label.name = some "main")
     (said : say P fuel [] (.call main []) = some (r, w))
     (ran : performFile file fuel 0 = some o)
     (read : published r w = output) (status : answer r = some o.status)
     (stdout : stream false (heard o.events) = stream false w)
     (stderr : stream true (heard o.events) = stream true w) :
     Heard P main fuel moduleName permits labels source file r output := by
-  have ev := silent_eval said
-  have steps := source_steps ev
-  rw [close, substEnvAt] at steps
-  exact ⟨printed, root, ev, steps, w, o, read, fun _ le => say_more le said,
+  refine ⟨spelled, root, fun Q whole => ?_, w, o, read, fun _ le => say_more le said,
     fun _ le d => perform_more file d le o ((perform_reset file fuel d).trans ran),
     status, fun e => by cases e <;> assumption⟩
+  have ev := quiet_eval whole said
+  have steps := source_steps ev
+  rw [close, substEnvAt] at steps
+  exact ⟨ev, steps⟩
+
+-- A loop that is left by the second of two branches: 3 turns.
+example : (perform ⟨7, []⟩ 8 [.block [.loop [.op (.get 0), .op (.c64 3), .op (.simple 89),
+      .jumpIf 1, .op (.get 0), .op (.c64 1), .op (.simple 124), .op (.setLocal 0), .jump 0]],
+      .op (.get 0)] ⟨[.i64 0], [], 0, []⟩).bind closing = some ⟨.returned 3, 0, []⟩ := by rfl
 
 #print axioms perform_more
 #print axioms perform_reset

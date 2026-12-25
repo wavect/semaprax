@@ -30,9 +30,21 @@ class Pure(unittest.TestCase):
 
     def test_literal_offsets(self):
         raw = bytes.fromhex("00 42 e8 00 41 02 10 07 0b")
-        self.assertEqual(printing.literal(raw), (2, 5))
+        events = [[0, [1, 2], 3], [7, [0x68, 2], None]]
+        self.assertEqual(printing.literal(raw, events), (2, 5))
         with self.assertRaises(ValueError):
-            printing.literal(bytes.fromhex("42 00 41 09 10 07"))
+            printing.literal(raw + raw, events)
+
+    def test_straight_bodies(self):
+        end = ("done", ("i", 0))
+        self.assertTrue(printing.straight(("when", ("b", True), end, end, end)))
+        leave = ("when", ("b", True), ("leave", False), ("close",), end)
+        self.assertFalse(printing.straight(leave))
+        self.assertEqual(
+            printing.talk(("bind", ("i", 1), leave)),
+            "(.bind (.intLit (1)) (.when (.boolLit true) (.leave false) (.close) "
+            "(.done (.intLit (0)))))",
+        )
 
 
 @unittest.skipUnless(os.getenv("SPX"), "set SPX to the semaprax executable")
@@ -43,17 +55,38 @@ class Graph(unittest.TestCase):
         output = subprocess.check_output([os.environ["SPX"], "graph", str(path)])
         cls.graph = json.loads(output)
 
-    def test_statements(self):
-        (main,) = reify(self.graph, prints=True)
-        _, statements, tail = main["body"]
+    def test_prints(self):
+        (main,) = reify(self.graph, statements=True)
+        flags, tree = [], main["body"]
+        while tree[0] == "print":
+            flags.append(tree[1:3])
+            tree = tree[4]
         self.assertEqual(
-            [s[1:3] for s in statements],
+            flags,
             [(False, True), (True, True), (True, False), (False, True), (False, False)],
         )
-        self.assertEqual(statements[1][3], ("text", list(b"err\n")))
-        self.assertEqual(tail, ("i", 0))
+        self.assertEqual(tree, ("done", ("i", 0)))
 
-    def test_only_with_prints(self):
+    def test_loops(self):
+        path = HERE / "cases/loops.spx"
+        output = subprocess.check_output([os.environ["SPX"], "graph", str(path)])
+        graph = json.loads(output)
+        table, main = reify(graph, statements=True)
+        rows = table["body"][2]
+        self.assertEqual(rows[:2], ("count", ("i", 1)))
+        self.assertEqual(rows[3][:3], ("count", ("i", 1), rows[3][2]))
+        # The loop of `for` counts in steps of one.
+        for change in (
+            {"value": "2"},
+            {"value": "0"},
+        ):
+            damaged = copy.deepcopy(graph)
+            loop = damaged["nodes"][-2]["body"]["statements"][3]
+            loop["body"]["statements"][1]["value"]["right"].update(change)
+            with self.assertRaises(ValueError):
+                reify(damaged, statements=True)
+
+    def test_only_with_statements(self):
         with self.assertRaises(ValueError):
             reify(self.graph)
 
@@ -89,7 +122,7 @@ class Graph(unittest.TestCase):
             "character": lambda g: value(g)["statements"][0]["value"].update(
                 value="\x00"
             ),
-            "third binding": lambda g: value(g)["statements"].append(
+            "third view": lambda g: value(g)["statements"].append(
                 copy.deepcopy(value(g)["statements"][1])
             ),
             "read count": lambda g: main(g)["body"].update(
@@ -110,7 +143,7 @@ class Graph(unittest.TestCase):
                 graph = copy.deepcopy(self.graph)
                 change(graph)
                 with self.assertRaises(ValueError):
-                    reify(graph, prints=True)
+                    reify(graph, statements=True)
 
 
 @unittest.skipUnless(

@@ -42,6 +42,9 @@ PRINT_WRITES = {
     "core.host.stderr-append": (True, "host_command_call"),
 }
 EFFECTS = {"process.stdout.write", "process.stderr.write"}
+LATCH = {"kind": "condition"}
+NEVER = "never:lexical-exit:v1"
+CLEANUP = "semaprax.cleanup-plan."
 
 
 def need(ok, message):
@@ -81,9 +84,9 @@ def binding(obj, expected_id):
     return obj["id"], scalar(obj, expected_id)
 
 
-def signature(fn, entry, module, prints=False):
+def signature(fn, entry, module, statements=False):
     fields(
-        {k: v for k, v in fn.items() if not (prints and k == "loans")},
+        {k: v for k, v in fn.items() if not (statements and k == "loans")},
         {
             "id",
             "kind",
@@ -113,12 +116,16 @@ def signature(fn, entry, module, prints=False):
         and derived == owner.startswith("auto:"),
         "function identity",
     )
-    need(set(array(fn["effects"])) <= (EFFECTS if prints else set()), "effects")
+    need(set(array(fn["effects"])) <= (EFFECTS if statements else set()), "effects")
     cleanup = fn["cleanup"]
     need(
-        cleanup["schema"] == "semaprax.cleanup-plan.v2"
+        (
+            cleanup["schema"] == CLEANUP + "v2"
+            # The compiler has another plan for functions with an early exit.
+            or (statements and cleanup["schema"] == CLEANUP + "v18")
+        )
         and cleanup["kind"] == "cleanup_plan"
-        and (prints or cleanup["slots"] == [])
+        and (statements or cleanup["slots"] == [])
         and cleanup["entry_state"]["live_owned_parameters"] == [],
         "owned cleanup",
     )
@@ -157,6 +164,20 @@ def fragments(template):
     return found + [text] * bool(text)
 
 
+def hidden(binding):
+    """A name that the compiler gives. It is not one of the source."""
+    return re.fullmatch("_if[0-9]+", name(binding["name"])) is not None
+
+
+def empty(expr):
+    """Whether the arms of an `if` have no value."""
+    if expr["kind"] == "block":
+        return empty(expr["tail"])
+    if expr["kind"] == "if":
+        return empty(expr["then"]) and empty(expr["else"])
+    return expr["type_id"] == NEVER or (expr["kind"] == "int" and expr["value"] == "0")
+
+
 def ascii_bytes(text):
     need(
         type(text) is str and all(c in "\t\n\r" or " " <= c <= "~" for c in text),
@@ -165,7 +186,7 @@ def ascii_bytes(text):
     return list(text.encode())
 
 
-def body(fn, signatures, types, prints=False):
+def body(fn, signatures, types, statements=False):
     owner = fn["id"]
     calls = set()
 
@@ -246,10 +267,12 @@ def body(fn, signatures, types, prints=False):
             and expr["id"] == scoped(owner, "expression", path),
             "print statement",
         )
-        text, borrowed = array(expr["statements"])
-        names = [scoped(owner, "value:local", f"{path}.s{i}") for i in (0, 1)]
-        shapes = (("string", "own"), ("str", "borrow"))
-        for stmt, known, (ty, mode) in zip((text, borrowed), names, shapes):
+        lets = array(expr["statements"])
+        # In a loop the bytes have a name as well.
+        need(len(lets) in (2, 3), "print statement")
+        names = [scoped(owner, "value:local", f"{path}.s{i}") for i in range(3)]
+        shapes = (("string", "own"), ("str", "borrow"), ("slice-u8", "borrow"))
+        for stmt, known, (ty, mode) in zip(lets, names, shapes):
             fields(stmt, {"kind", "binding", "value"})
             fields(stmt["binding"], {"id", "name", "type_id", "ownership_mode"})
             found = stmt["binding"]
@@ -257,9 +280,10 @@ def body(fn, signatures, types, prints=False):
                 stmt["kind"] == "let"
                 and (found["id"], found["type_id"], found["ownership_mode"])
                 == (known, ty, mode)
-                and re.fullmatch("_if[0-9]+", name(found["name"])),
+                and hidden(found),
                 "print binding",
             )
+        text, borrowed = lets[:2]
         tree = message(text["value"], f"{path}.s0.value", env)
         view(
             borrowed["value"],
@@ -284,13 +308,18 @@ def body(fn, signatures, types, prints=False):
         if kind == "call":
             calls.add(operation)
         (argument,) = array(tail["args"])
-        view(
-            argument,
-            f"{path}.tail.arg.0",
-            "slice-u8",
-            "core.str.as-bytes",
-            names[1],
-        )
+        at = f"{path}.tail.arg.0"
+        if len(lets) == 3:
+            fields(argument, {"id", "kind", "type_id", "ownership_mode", "place"})
+            need(
+                argument["kind"] == "place"
+                and argument["type_id"] == "slice-u8"
+                and argument["id"] == scoped(owner, "expression", at)
+                and argument["place"] == {"root": names[2], "projections": []},
+                "printed bytes",
+            )
+            argument, at = lets[2]["value"], f"{path}.s2.value"
+        view(argument, at, "slice-u8", "core.str.as-bytes", names[1])
         # The canonical spelling of a final newline is `println`.
         newline = ("text", [10])
         if tree[0] == "text" and tree[1][-1:] == [10]:
@@ -365,19 +394,6 @@ def body(fn, signatures, types, prints=False):
                 fields(stmt, {"kind", "binding", "value"})
                 need(stmt["kind"] == "let", "non-let statement")
                 slot = f"{path}.s{i}"
-                if prints and path == "body" and stmt["binding"]["type_id"] == "usize":
-                    count = stmt["binding"]
-                    fields(count, {"id", "name", "type_id", "ownership_mode"})
-                    need(
-                        count["id"] == scoped(owner, "value:local", slot)
-                        and count["ownership_mode"] == "value"
-                        and re.fullmatch("_if[0-9]+", name(count["name"])),
-                        "print count",
-                    )
-                    values.append(printed(stmt["value"], slot + ".value", env))
-                    # No type matches a read of the byte count.
-                    env = [(count["id"], None), *env]
-                    continue
                 local = binding(stmt["binding"], scoped(owner, "value:local", slot))
                 value, value_ty = visit(stmt["value"], slot + ".value", env)
                 need(local[1] == value_ty, "initializer type")
@@ -385,8 +401,6 @@ def body(fn, signatures, types, prints=False):
                 env = [local, *env]
             tail, result = child("tail")
             need(result == ty, "block type")
-            if prints and path == "body":
-                return ("talk", values, tail), ty
             for value in reversed(values):
                 tail = ("letIn", value, tail)
             return tail, ty
@@ -404,10 +418,162 @@ def body(fn, signatures, types, prints=False):
             actual.append(tree)
         return ("call", index, actual), ty
 
+    def condition(expr, path, env):
+        tree, ty = visit(expr, path, env)
+        need(ty == "bool", "condition type")
+        return tree
+
+    def block(expr, path, env, unit, start=0):
+        """The statements of a block from `start`, and how it ends. A block without
+        a value has the value 0 in the graph."""
+        fields(expr, {"id", "kind", "type_id", "ownership_mode", "statements", "tail"})
+        need(
+            expr["kind"] == "block"
+            and expr["id"] == scoped(owner, "expression", path)
+            and expr["type_id"] in (NEVER, "i64" if unit else ret),
+            "block",
+        )
+        return chain(expr, path, env, unit, start)
+
+    def chain(expr, path, env, unit, i):
+        lines = array(expr["statements"])
+        if i == len(lines):
+            return ending(expr["tail"], path + ".tail", env, unit)
+        stmt, slot, kind = lines[i], f"{path}.s{i}", lines[i]["kind"]
+
+        def rest(env, step=1):
+            return chain(expr, path, env, unit, i + step)
+
+        if kind == "assign":
+            fields(stmt, {"kind", "target", "value"})
+            target = stmt["target"]
+            fields(target, {"id", "name", "type_id", "ownership_mode"})
+            index = [known for known, _ in env].index(target["id"])
+            value, ty = visit(stmt["value"], slot + ".value", env)
+            need(target["type_id"] == ty == env[index][1], "assignment type")
+            return ("set", index, value, rest(env))
+        if kind in ("while", "lexical_while"):
+            fields(stmt, {"kind", "condition", "body"} | ({"latch"} & stmt.keys()))
+            need(stmt.get("latch", LATCH) == LATCH, "loop latch")
+            test = condition(stmt["condition"], slot + ".condition", env)
+            body = block(stmt["body"], slot + ".body", env, True)
+            return ("loop", test, body, rest(env))
+        need(kind == "let", "statement")
+        fields(stmt, {"kind", "binding", "value"} | ({"mutable"} & stmt.keys()))
+        found, at = stmt["binding"], slot + ".value"
+        fields(found, {"id", "name", "type_id", "ownership_mode"})
+        need(
+            found["id"] == scoped(owner, "value:local", slot)
+            and found["ownership_mode"] == "value",
+            "binding",
+        )
+        # The text of the source shows whether a hidden name was guessed right:
+        # Lean compares it with the tree. No type matches a read of such a value.
+        unread = [(found["id"], None), *env]
+        if found["type_id"] == "usize":
+            need(hidden(found), "print count")
+            return (*printed(stmt["value"], at, env), rest(unread))
+        if hidden(found) and stmt.get("mutable"):
+            return counted(lines, i, path, env, rest)
+        if hidden(found) and stmt["value"]["kind"] == "if" and empty(stmt["value"]):
+            return ("when", *arms(stmt["value"], at, env, True), rest(unread))
+        value, ty = visit(stmt["value"], at, env)
+        need(found["type_id"] == ty, "initializer type")
+        if hidden(found):
+            return ("act", value, rest(unread))
+        return ("bind", value, rest([(found["id"], ty), *env]))
+
+    def counted(lines, i, path, env, rest):
+        """`for name in low..high`: the next number, the limit and a `while`."""
+        cursor, limit, loop = lines[i : i + 3]
+        next_id, limit_id = cursor["binding"]["id"], limit["binding"]["id"]
+        need(
+            hidden(limit["binding"])
+            and limit["kind"] == "let"
+            and not limit.get("mutable")
+            and limit_id == scoped(owner, "value:local", f"{path}.s{i + 1}"),
+            "loop limit",
+        )
+        low, a = visit(cursor["value"], f"{path}.s{i}.value", env)
+        # Nothing in the source can read the next number or the limit.
+        inner = [(next_id, None), *env]
+        high, b = visit(limit["value"], f"{path}.s{i + 1}.value", inner)
+        need(a == b == "i64", "loop range")
+        slot = f"{path}.s{i + 2}"
+        need(loop["kind"] in ("while", "lexical_while"), "loop")
+        inner = [(limit_id, "i64"), (next_id, "i64"), *env]
+        test = condition(loop["condition"], slot + ".condition", inner)
+        need(test == ("cmp", "lt", ("var", 1), ("var", 0)), "loop condition")
+        first, step = array(loop["body"]["statements"])[:2]
+        name_id = scoped(owner, "value:local", slot + ".body.s0")
+        need(first["kind"] == "let" and first["binding"]["id"] == name_id, "loop name")
+        now, _ = visit(first["value"], slot + ".body.s0.value", inner)
+        inner = [(name_id, "i64"), *inner]
+        need(step["kind"] == "assign" and step["target"]["id"] == next_id, "loop step")
+        after, _ = visit(step["value"], slot + ".body.s1.value", inner)
+        need(
+            now == ("var", 1) and after == ("arith", "add", ("var", 2), ("i", 1)),
+            "loop step",
+        )
+        if "latch" in loop:
+            need(loop["latch"] == LATCH, "loop latch")
+        unread = [(limit_id, None), (next_id, None), *env]
+        body = block(loop["body"], slot + ".body", [(name_id, "i64"), *unread], True, 2)
+        return ("count", low, high, body, rest(unread, 3))
+
+    def arms(expr, path, env, unit):
+        fields(expr, {"id", "kind", "type_id", "ownership_mode"} | EXPR_FIELDS["if"])
+        need(
+            expr["id"] == scoped(owner, "expression", path)
+            and expr["type_id"] in (NEVER, "i64" if unit else ret),
+            "if statement",
+        )
+        test = condition(expr["condition"], path + ".condition", env)
+        return (
+            test,
+            block(expr["then"], path + ".then", env, unit),
+            block(expr["else"], path + ".else", env, unit),
+        )
+
+    def ending(expr, path, env, unit):
+        if expr["kind"] == "lexical_exit":
+            fields(
+                expr,
+                {"id", "kind", "type_id", "ownership_mode"}
+                | {"exit_kind", "target", "value"},
+            )
+            need(
+                expr["type_id"] == NEVER
+                and expr["id"] == scoped(owner, "expression", path),
+                "exit",
+            )
+            if expr["exit_kind"] == "return":
+                value, ty = visit(expr["value"], path + ".value", env)
+                need(ty == ret and expr["target"]["kind"] == "function", "returned")
+                return ("give", value)
+            need(
+                expr["exit_kind"] in ("break", "continue")
+                and expr["value"] is None
+                and expr["target"]["kind"] == "loop",
+                "exit",
+            )
+            return ("leave", expr["exit_kind"] == "continue")
+        if expr["kind"] == "if":
+            return ("fork", *arms(expr, path, env, unit))
+        value, ty = visit(expr, path, env)
+        if unit:
+            need(value == ("i", 0), "block without a value")
+            return ("close",)
+        need(ty == ret, "block type")
+        return ("done", value)
+
     _, params, ret = signatures[owner]
     need(fn["body"]["kind"] == "block", "function body")
-    tree, ty = visit(fn["body"], "body", params)
-    need(ty == ret, "function type")
+    if statements:
+        tree = block(fn["body"], "body", params, False)
+    else:
+        tree, ty = visit(fn["body"], "body", params)
+        need(ty == ret, "function type")
 
     def clauses(phase, env):
         found = []
@@ -432,14 +598,13 @@ def body(fn, signatures, types, prints=False):
     }
 
 
-def reify(graph: dict, prints: bool = False) -> list[dict]:
+def reify(graph: dict, statements: bool = False) -> list[dict]:
     """Preserve graph function order. Resolve all signatures before any call.
 
-    With `prints`, a body is `("talk", statements, tail)`. Its statements are
-    values of bindings and `("print", stderr, newline, message)`.
+    With `statements`, a body is a tree of statements, as in `print/Say.lean`.
     """
     try:
-        if prints:
+        if statements:
             # Profile constants that the compiler adds for every program with text.
             graph = {
                 k: v
@@ -466,7 +631,7 @@ def reify(graph: dict, prints: bool = False) -> list[dict]:
             graph["view"] == {"kind": "module"}
             and (
                 set(array(graph["permits"])) <= EFFECTS
-                if prints
+                if statements
                 else graph["schema"] == "semaprax.graph.v10" and graph["permits"] == []
             ),
             "module profile",
@@ -475,7 +640,7 @@ def reify(graph: dict, prints: bool = False) -> list[dict]:
         for fact in array(graph["type_facts"]):
             fields(fact, {"id", "type", "facts"})
             ty = fact["id"]
-            if prints and ty in PRINT_TYPES:
+            if statements and ty in PRINT_TYPES:
                 continue
             need(ty in ("i64", "bool") and ty not in types, "type inventory")
             need(
@@ -517,7 +682,7 @@ def reify(graph: dict, prints: bool = False) -> list[dict]:
             "missing declarations",
         )
         signatures = {
-            fn["id"]: (i, *signature(fn, entry, name(graph["module"]), prints))
+            fn["id"]: (i, *signature(fn, entry, name(graph["module"]), statements))
             for i, fn in enumerate(functions)
         }
         for _, params, ret in signatures.values():
@@ -525,6 +690,6 @@ def reify(graph: dict, prints: bool = False) -> list[dict]:
                 ret in types and all(t in types for _, t in params),
                 "signature type facts",
             )
-        return [body(fn, signatures, types, prints) for fn in functions]
+        return [body(fn, signatures, types, statements) for fn in functions]
     except (TypeError, KeyError, RecursionError) as exc:
         raise ValueError("malformed Kernel-0 graph") from exc

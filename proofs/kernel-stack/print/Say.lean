@@ -1,8 +1,9 @@
-/- Append after Source. Programs whose bodies may print literals and `i64`
-   values between their bindings. `say` is the meaning: a result and the bytes
-   written before it, in order. Replacing each print by an expression that only
-   evaluates its numbers gives a program without output, and `silent_eval`
-   shows that it has the same result. -/
+/- Append after Source. Programs with statements: prints of literals and `i64`
+   values, assignments, loops and early exits. `say` is the meaning: a result and
+   the bytes written before it, in order. `quiet` replaces each print by an
+   expression that only evaluates its numbers. It gives a Kernel-0 program when
+   there is no assignment, loop or early exit, and `quiet_eval` shows that this
+   program has the same result. -/
 namespace KernelStack
 open Kernel0
 
@@ -21,12 +22,33 @@ def Message.parts : Message → List (Sum (List Nat) Expr)
   | .join a b => a.parts ++ b.parts
   | .format parts => parts
 
-/-- `line` is `println` and adds a newline. As in the module, a print statement
-    binds index zero to a value, 0, which stands for the unread byte count. -/
+/-- The statements of a block and how it ends. Index zero is the last binding in
+    scope. Some statements bind a value that no expression can read, as the
+    compiler does. -/
 inductive Talk where
+  -- The value of the block.
   | done (e : Expr)
+  -- The end of a block without a value.
+  | close
+  -- `continue` and `break`
+  | leave (again : Bool)
+  -- `return`
+  | give (e : Expr)
+  -- An `if` at the end of a block.
+  | fork (test : Expr) (yes no : Talk)
   | bind (e : Expr) (rest : Talk)
+  -- An expression for its effects. Its value is bound.
+  | act (e : Expr) (rest : Talk)
+  | set (index : Nat) (e : Expr) (rest : Talk)
+  -- `line` is `println` and adds a newline. It binds 0, for the byte count.
   | print (stderr line : Bool) (message : Message) (rest : Talk)
+  -- An `if` between other statements. It binds 0.
+  | when (test : Expr) (yes no rest : Talk)
+  | loop (test : Expr) (body rest : Talk)
+  -- `for` over `low..high`. It binds the next number and the limit.
+  | count (low high : Expr) (body rest : Talk)
+  -- The turns of such a loop that are left. Not a statement of its own.
+  | turn (body rest : Talk)
   deriving Repr
 
 structure TalkFun where
@@ -40,6 +62,42 @@ structure TalkFun where
 /-- Chunks in the order of writing. `true` is standard error. -/
 abbrev Written := List (Bool × List Nat)
 abbrev Said (α : Type) := Option (Except Fault α × Written)
+
+/-- How a block ends. The environment has the bindings of the block in front. -/
+inductive End where
+  | value (v : Val)
+  | past (ρ : Env)
+  | leave (again : Bool) (ρ : Env)
+  | give (v : Val)
+
+/- The kernel evaluates on demand and keeps what a value was computed from. These
+   functions compute a value before they go on, so that a long loop does not
+   collect such terms. They change nothing else. -/
+def nowNat (n : Nat) (k : Nat → α) : α :=
+  match n with
+  | 0 => k 0
+  | m + 1 => k (m + 1)
+
+def nowInt (n : Int) (k : Int → α) : α :=
+  match n with
+  | .ofNat m => nowNat m fun m => k (.ofNat m)
+  | .negSucc m => nowNat m fun m => k (.negSucc m)
+
+def nowEnv : Env → (Env → α) → α
+  | [], k => k []
+  | .i n :: rest, k => nowInt n fun n => nowEnv rest fun rest => k (.i n :: rest)
+  | .b true :: rest, k => nowEnv rest fun rest => k (.b true :: rest)
+  | .b false :: rest, k => nowEnv rest fun rest => k (.b false :: rest)
+
+theorem nowNat_eq (n : Nat) (k : Nat → α) : nowNat n k = k n := by cases n <;> rfl
+
+theorem nowInt_eq (n : Int) (k : Int → α) : nowInt n k = k n := by
+  cases n <;> simp only [nowInt, nowNat_eq]
+
+theorem nowEnv_eq : ∀ (ρ : Env) (k : Env → α), nowEnv ρ k = k ρ
+  | [], _ => rfl
+  | .i _ :: rest, _ => by simp only [nowEnv, nowInt_eq, nowEnv_eq rest]
+  | .b true :: rest, _ | .b false :: rest, _ => by simp only [nowEnv, nowEnv_eq rest]
 
 def tell (r : Except Fault α) (w : Written := []) : Said α := some (r, w)
 
@@ -74,6 +132,27 @@ private def onBool (yes no : Said α) : Val → Said α
   | .b false => no
   | _ => none
 
+/-- A value of a block without one, and an exit from no loop, have no meaning. -/
+private def result : End → Said Val
+  | .value v | .give v => tell (.ok v)
+  | _ => none
+
+/-- The bindings of the enclosing block, which has `n`. -/
+private def outer (n : Nat) (ρ : Env) : Env := ρ.drop (ρ.length - n)
+
+/-- After an `if` between statements. -/
+private def resume (n : Nat) (next : Env → Said End) : End → Said End
+  | .past ρ => next (.i 0 :: outer n ρ)
+  | .value _ => none
+  | other => tell (.ok other)
+
+/-- After one turn of a loop. -/
+private def turned (n : Nat) (again next : Env → Said End) : End → Said End
+  | .past ρ | .leave true ρ => nowEnv (outer n ρ) again
+  | .leave false ρ => next (outer n ρ)
+  | .give v => tell (.ok (.give v))
+  | .value _ => none
+
 mutual
 def say (P : List TalkFun) (fuel : Nat) (ρ : Env) (e : Expr) : Said Val :=
   match fuel with
@@ -98,9 +177,9 @@ def say (P : List TalkFun) (fuel : Nat) (ρ : Env) (e : Expr) : Said Val :=
       match P[f]? with
       | none => none
       | some fd =>
-        if vs.length = fd.params.length then
+        if vs.length = fd.params.length then nowEnv vs fun vs =>
           andThen (sayAll P n 1 vs fd.requires) fun _ =>
-          andThen (sayBody P n vs fd.body) fun v =>
+          andThen (andThen (sayBody P n vs fd.body) result) fun v =>
           andThen (sayAll P n 2 (v :: vs) fd.ensures) fun _ => tell (.ok v)
         else none
 termination_by structural fuel
@@ -143,17 +222,44 @@ def sayParts (P : List TalkFun) (fuel : Nat) (ρ : Env) (parts : List (Sum (List
       | .b _ => none
 termination_by structural fuel
 
-def sayBody (P : List TalkFun) (fuel : Nat) (ρ : Env) (t : Talk) : Said Val :=
+def sayBody (P : List TalkFun) (fuel : Nat) (ρ : Env) (t : Talk) : Said End :=
   match fuel with
   | 0 => none
   | n + 1 =>
     match t with
-    | .done e => say P n ρ e
-    | .bind e rest => andThen (say P n ρ e) fun v => sayBody P n (v :: ρ) rest
+    | .done e => andThen (say P n ρ e) fun v => tell (.ok (.value v))
+    | .close => tell (.ok (.past ρ))
+    | .leave again => tell (.ok (.leave again ρ))
+    | .give e => andThen (say P n ρ e) fun v => tell (.ok (.give v))
+    | .fork c a b => andThen (say P n ρ c) (onBool (sayBody P n ρ a) (sayBody P n ρ b))
+    | .bind e rest | .act e rest => andThen (say P n ρ e) fun v => sayBody P n (v :: ρ) rest
+    | .set j e rest => andThen (say P n ρ e) fun v =>
+      if j < ρ.length then sayBody P n (ρ.set j v) rest else none
     | .print err line message rest =>
       andThen (sayParts P n ρ message.parts) fun bytes =>
       andThen (tell (.ok ()) [(err, bytes ++ if line then [10] else [])]) fun _ =>
       sayBody P n (.i 0 :: ρ) rest
+    | .when c a b rest =>
+      andThen (andThen (say P n ρ c) (onBool (sayBody P n ρ a) (sayBody P n ρ b)))
+        (resume ρ.length fun ρ => sayBody P n ρ rest)
+    | .loop c body rest =>
+      andThen (say P n ρ c) (onBool
+        (andThen (sayBody P n ρ body) (turned ρ.length
+          (fun ρ => sayBody P n ρ (.loop c body rest)) (fun ρ => sayBody P n ρ rest)))
+        (sayBody P n ρ rest))
+    | .count low high body rest =>
+      andThen (say P n ρ low) fun x => andThen (say P n (x :: ρ) high) fun y =>
+        sayBody P n (y :: x :: ρ) (.turn body rest)
+    | .turn body rest =>
+      match ρ with
+      | .i y :: .i x :: tail =>
+        if x < y then
+          -- Below the limit the next number is in range as well.
+          andThen (sayBody P n (.i x :: .i y :: .i (x + 1) :: tail) body)
+            (turned ρ.length (fun ρ => sayBody P n ρ (.turn body rest))
+              (fun ρ => sayBody P n ρ rest))
+        else sayBody P n ρ rest
+      | _ => none
 termination_by structural fuel
 end
 
@@ -163,15 +269,36 @@ def silentParts (acc : Expr) : List (Sum (List Nat) Expr) → Expr
   | .inl _ :: tail => silentParts acc tail
   | .inr e :: tail => silentParts (.arith .add acc (.arith .mul e (.intLit 0))) tail
 
-def Talk.silent : Talk → Expr
-  | .done e => e
-  | .bind e rest => .letIn e rest.silent
-  | .print _ _ message rest => .letIn (silentParts (.intLit 0) message.parts) rest.silent
+/-- The body without its output. A block without a value gives 0. -/
+def Talk.quiet : Talk → Option Expr
+  | .done e => some e
+  | .close => some (.intLit 0)
+  | .fork c a b => do return .ite c (← a.quiet) (← b.quiet)
+  | .bind e rest | .act e rest => do return .letIn e (← rest.quiet)
+  | .print _ _ message rest => do
+    return .letIn (silentParts (.intLit 0) message.parts) (← rest.quiet)
+  | .when c a b rest => do return .letIn (.ite c (← a.quiet) (← b.quiet)) (← rest.quiet)
+  | _ => none
 
-def TalkFun.silent (fd : TalkFun) : Fun :=
-  ⟨fd.params, fd.ret, fd.body.silent, fd.requires, fd.ensures⟩
+def TalkFun.quiet (fd : TalkFun) : Option Fun := do
+  return ⟨fd.params, fd.ret, ← fd.body.quiet, fd.requires, fd.ensures⟩
 
-def silent (P : List TalkFun) : Prog := P.map TalkFun.silent
+def quiet : List TalkFun → Option Prog
+  | [] => some []
+  | fd :: rest => do return (← fd.quiet) :: (← quiet rest)
+
+private theorem quiet_get : ∀ {P : List TalkFun} {Q : Prog} {f : Nat} {fd : TalkFun},
+    quiet P = some Q → P[f]? = some fd → ∃ g, fd.quiet = some g ∧ Q[f]? = some g
+  | [], _, _, _, _, found => by simp at found
+  | first :: rest, Q, f, fd, h, found => by
+    simp only [quiet, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨g, one, tail, more, rfl⟩ := h
+    cases f with
+    | zero => simp at found; subst found; exact ⟨g, one, rfl⟩
+    | succ f =>
+      have ⟨g', a, b⟩ := quiet_get (P := rest) more found
+      exact ⟨g', a, b⟩
 
 private theorem split {x : Said α} {f : α → Said β} {r w} (h : andThen x f = some (r, w)) :
     (∃ c u, x = some (.error c, u) ∧ r = .error c) ∨
@@ -202,26 +329,43 @@ private theorem timesZero (x : Int) : arith .mul x 0 = .ok (.i 0) := by
   simp only [arith, CheckedArith.binary, Int.mul_zero]
   rfl
 
-private structure Sound (P : List TalkFun) (n : Nat) : Prop where
-  expr : ∀ {ρ e r w}, say P n ρ e = some (r, w) → Eval (silent P) ρ e r
-  args : ∀ {ρ es r w}, sayArgs P n ρ es = some (r, w) → Args (silent P) ρ es r
-  all : ∀ {k ρ qs r w}, sayAll P n k ρ qs = some (r, w) → Checks (silent P) k ρ qs r
-  parts : ∀ {ρ ps r w acc}, sayParts P n ρ ps = some (r, w) →
-    Eval (silent P) ρ acc (.ok (.i 0)) →
-    Eval (silent P) ρ (silentParts acc ps) (r.map fun _ => .i 0)
-  -- An operand that already failed decides the result.
-  body : ∀ {ρ t r w}, sayBody P n ρ t = some (r, w) → Eval (silent P) ρ t.silent r
+/-- The result of the expression that replaces a block. -/
+private def Means (ρ : Env) : Except Fault End → Result → Prop
+  | .error c, r => r = .error c
+  | .ok (.value v), r => r = .ok v
+  | .ok (.past ρ'), r => r = .ok (.i 0) ∧ ∃ more, ρ' = more ++ ρ
+  | _, _ => False
 
+private theorem Means.under {ρ v r r'} (h : Means (v :: ρ) r r') : Means ρ r r' := by
+  match r, h with
+  | .error _, h => exact h
+  | .ok (.value _), h => exact h
+  | .ok (.past _), ⟨a, more, b⟩ => exact ⟨a, more ++ [v], by simp [b]⟩
+
+private theorem same_outer (more ρ : Env) : outer ρ.length (more ++ ρ) = ρ := by
+  simp [outer]
+
+private structure Sound (P : List TalkFun) (Q : Prog) (n : Nat) : Prop where
+  expr : ∀ {ρ e r w}, say P n ρ e = some (r, w) → Eval Q ρ e r
+  args : ∀ {ρ es r w}, sayArgs P n ρ es = some (r, w) → Args Q ρ es r
+  all : ∀ {k ρ qs r w}, sayAll P n k ρ qs = some (r, w) → Checks Q k ρ qs r
+  parts : ∀ {ρ ps r w acc}, sayParts P n ρ ps = some (r, w) →
+    Eval Q ρ acc (.ok (.i 0)) → Eval Q ρ (silentParts acc ps) (r.map fun _ => .i 0)
+  body : ∀ {ρ t e r w}, sayBody P n ρ t = some (r, w) → t.quiet = some e →
+    ∃ r', Eval Q ρ e r' ∧ Means ρ r r'
+
+-- An operand that already failed decides the result.
 private theorem spoiled {P ρ acc c} (h : Eval P ρ acc (.error c)) :
     ∀ ps, Eval P ρ (silentParts acc ps) (.error c)
   | [] => h
   | .inl _ :: ps => spoiled h ps
   | .inr _ :: ps => spoiled (.binL _ _ h) ps
 
-private theorem sound (P : List TalkFun) : ∀ n, Sound P n
+private theorem sound {P : List TalkFun} {Q : Prog} (whole : quiet P = some Q) :
+    ∀ n, Sound P Q n
   | 0 => by constructor <;> intros <;> contradiction
   | n + 1 => by
-    have ih := sound P n
+    have ih := sound whole n
     constructor
     case expr =>
       intro ρ e r w h
@@ -313,17 +457,33 @@ private theorem sound (P : List TalkFun) : ∀ n, Sound P n
         split at h
         · contradiction
         rename_i fd found
+        obtain ⟨g, made, placed⟩ := quiet_get whole found
+        simp only [TalkFun.quiet, Option.bind_eq_bind, Option.pure_def,
+          Option.bind_eq_some_iff, Option.some.injEq] at made
+        obtain ⟨inner, made, rfl⟩ := made
         split at h
         · rename_i arity
-          refine .invoke (fd := fd.silent) (by simp [silent, found]) arity (ih.args l) ?_
+          rw [nowEnv_eq] at h
+          refine .invoke (fd := _) placed arity (ih.args l) ?_
           rcases split h with ⟨c, _, pre, rfl⟩ | ⟨_, _, _, pre, h⟩
           · exact .refused (ih.all pre)
           rcases split h with ⟨c, _, body, rfl⟩ | ⟨v, _, _, body, h⟩
-          · exact .failed (ih.all pre) (ih.body body)
-          rcases split h with ⟨c, _, post, rfl⟩ | ⟨_, _, _, post, h⟩
-          · exact .broke (ih.all pre) (ih.body body) (ih.all post)
-          rw [told h]
-          exact .value (ih.all pre) (ih.body body) (ih.all post)
+          · rcases split body with ⟨c', _, body, eq⟩ | ⟨last, _, _, _, body⟩
+            · cases eq
+              obtain ⟨r', ev, rfl⟩ := ih.body body made
+              exact .failed (ih.all pre) ev
+            · cases last <;> simp only [result] at body <;> first | contradiction | cases told body
+          · rcases split body with ⟨c', _, _, eq⟩ | ⟨last, _, _, body, ended⟩
+            · cases eq
+            obtain ⟨r', ev, means⟩ := ih.body body made
+            cases last <;> simp only [result] at ended <;> try contradiction
+            case value v' =>
+              cases told ended
+              cases means
+              rcases split h with ⟨c, _, post, rfl⟩ | ⟨_, _, _, post, h⟩
+              · exact .broke (ih.all pre) ev (ih.all post)
+              rw [told h]
+              exact .value (ih.all pre) ev (ih.all post)
         · contradiction
     case args =>
       intro ρ es r w h
@@ -369,7 +529,7 @@ private theorem sound (P : List TalkFun) : ∀ n, Sound P n
             · rename_i good
               have product := Eval.bin .mul (ih.expr l) (.int 0 zero) good zero
               rw [timesZero] at product
-              have next : Eval (silent P) ρ (.arith .add acc (.arith .mul e (.intLit 0)))
+              have next : Eval Q ρ (.arith .add acc (.arith .mul e (.intLit 0)))
                   (.ok (.i 0)) := .bin .add start product zero zero
               rcases split h with ⟨c, _, k, rfl⟩ | ⟨_, _, _, k, h⟩
               · have rest := ih.parts k next; exact rest
@@ -377,25 +537,69 @@ private theorem sound (P : List TalkFun) : ∀ n, Sound P n
             · contradiction
           · contradiction
     case body =>
-      intro ρ t r w h
-      cases t with
-      | done e => simp only [sayBody] at h; exact ih.expr h
-      | bind e rest =>
+      intro ρ t e r w h made
+      cases t <;> simp only [Talk.quiet, Option.bind_eq_bind, Option.pure_def,
+        Option.bind_eq_some_iff, Option.some.injEq, reduceCtorEq] at made <;>
         simp only [sayBody] at h
+      case done a =>
+        subst made
+        rcases split h with ⟨c, _, l, rfl⟩ | ⟨v, _, _, l, h⟩
+        · exact ⟨_, ih.expr l, rfl⟩
+        · rw [told h]; exact ⟨_, ih.expr l, rfl⟩
+      case close =>
+        subst made
+        rw [told h]
+        exact ⟨_, .int 0 zero, rfl, [], rfl⟩
+      case fork c a b =>
+        obtain ⟨a', ha, b', hb, rfl⟩ := made
+        rcases split h with ⟨c, _, l, rfl⟩ | ⟨v, _, _, l, h⟩
+        · exact ⟨_, .condErr _ _ (ih.expr l), rfl⟩
+        rcases chose h with ⟨rfl, h⟩ | ⟨rfl, h⟩
+        · obtain ⟨r', ev, m⟩ := ih.body h ha; exact ⟨r', .yes _ (ih.expr l) ev, m⟩
+        · obtain ⟨r', ev, m⟩ := ih.body h hb; exact ⟨r', .no _ (ih.expr l) ev, m⟩
+      case bind a rest | act a rest =>
+        obtain ⟨rest', hr, rfl⟩ := made
         rcases split h with ⟨c, _, l, rfl⟩ | ⟨x, _, _, l, h⟩
-        · exact .bindErr _ (ih.expr l)
-        · exact .bind (ih.expr l) (ih.body h)
-      | print err line message rest =>
-        simp only [sayBody] at h
+        · exact ⟨_, .bindErr _ (ih.expr l), rfl⟩
+        · obtain ⟨r', ev, m⟩ := ih.body h hr
+          exact ⟨r', .bind (ih.expr l) ev, m.under⟩
+      case print err line message rest =>
+        obtain ⟨rest', hr, rfl⟩ := made
         rcases split h with ⟨c, _, l, rfl⟩ | ⟨x, _, _, l, h⟩
-        · exact .bindErr _ (ih.parts l (.int 0 zero))
+        · exact ⟨_, .bindErr _ (ih.parts l (.int 0 zero)), rfl⟩
         rcases split h with ⟨c, _, l', rfl⟩ | ⟨_, _, _, _, h⟩
         · cases l'
-        · exact .bind (ih.parts l (.int 0 zero)) (ih.body h)
+        · obtain ⟨r', ev, m⟩ := ih.body h hr
+          exact ⟨r', .bind (ih.parts l (.int 0 zero)) ev, m.under⟩
+      case when c a b rest =>
+        obtain ⟨a', ha, b', hb, rest', hr, rfl⟩ := made
+        have arms : ∀ {r w}, andThen (say P n ρ c)
+            (onBool (sayBody P n ρ a) (sayBody P n ρ b)) = some (r, w) →
+            ∃ r', Eval Q ρ (.ite c a' b') r' ∧ Means ρ r r' := by
+          intro r w h
+          rcases split h with ⟨c, _, l, rfl⟩ | ⟨v, _, _, l, h⟩
+          · exact ⟨_, .condErr _ _ (ih.expr l), rfl⟩
+          rcases chose h with ⟨rfl, h⟩ | ⟨rfl, h⟩
+          · obtain ⟨r', ev, m⟩ := ih.body h ha; exact ⟨r', .yes _ (ih.expr l) ev, m⟩
+          · obtain ⟨r', ev, m⟩ := ih.body h hb; exact ⟨r', .no _ (ih.expr l) ev, m⟩
+        rcases split h with ⟨c, _, l, rfl⟩ | ⟨last, _, _, l, h⟩
+        · obtain ⟨_, ev, rfl⟩ := arms l
+          exact ⟨_, .bindErr _ ev, rfl⟩
+        obtain ⟨r', ev, m⟩ := arms l
+        cases last with
+        | value v => contradiction
+        | leave | give => exact m.elim
+        | past ρ' =>
+          obtain ⟨rfl, more, rfl⟩ := m
+          simp only [resume, same_outer] at h
+          obtain ⟨r', ev', m⟩ := ih.body h hr
+          exact ⟨r', .bind ev ev', m.under⟩
 
-/-- Without its output a printing program has the same result. -/
-theorem silent_eval {P n ρ e r w} (h : say P n ρ e = some (r, w)) : Eval (silent P) ρ e r :=
-  (sound P n).expr h
+/-- Without its output the program has the same result, when it is one of
+    Kernel-0. -/
+theorem quiet_eval {P Q n ρ e r w} (whole : quiet P = some Q)
+    (h : say P n ρ e = some (r, w)) : Eval Q ρ e r :=
+  (sound whole n).expr h
 
 private def Keeps (x y : Said α) : Prop := ∀ v, x = some v → y = some v
 
@@ -417,6 +621,18 @@ private theorem keepBool {a b c d : Said α} (h : Keeps a b) (k : Keeps c d) :
   | .b true => h
   | .b false => k
   | .i _ => same _
+
+private theorem keepResume (n : Nat) {f g : Env → Said End} (h : ∀ ρ, Keeps (f ρ) (g ρ)) :
+    ∀ e, Keeps (resume n f e) (resume n g e)
+  | .past _ => h _
+  | .value _ | .give _ | .leave .. => same _
+
+private theorem keepTurned (n : Nat) {f g f' g' : Env → Said End}
+    (h : ∀ ρ, Keeps (f ρ) (g ρ)) (k : ∀ ρ, Keeps (f' ρ) (g' ρ)) :
+    ∀ e, Keeps (turned n f f' e) (turned n g g' e)
+  | .past _ | .leave true _ => by simp only [turned, nowEnv_eq]; exact h _
+  | .leave false _ => k _
+  | .value _ | .give _ => same _
 
 private structure More (P : List TalkFun) (n k : Nat) : Prop where
   expr : ∀ ρ e, Keeps (say P n ρ e) (say P k ρ e)
@@ -446,7 +662,9 @@ private theorem more (P : List TalkFun) : ∀ {n k}, n ≤ k → More P n k
         split
         · exact same _
         split
-        · exact keepThen (ih.all _ _ _) fun _ => keepThen (ih.body _ _) fun _ =>
+        · simp only [nowEnv_eq]
+          exact keepThen (ih.all _ _ _) fun _ =>
+            keepThen (keepThen (ih.body _ _) fun _ => same _) fun _ =>
             keepThen (ih.all _ _ _) fun _ => same _
         · exact same _
     case args =>
@@ -474,9 +692,30 @@ private theorem more (P : List TalkFun) : ∀ {n k}, n ≤ k → More P n k
     case body =>
       intro ρ t
       cases t <;> simp only [sayBody]
-      · exact ih.expr _ _
-      · exact keepThen (ih.expr _ _) fun _ => ih.body _ _
-      · exact keepThen (ih.parts _ _) fun _ => keepThen (same _) fun _ => ih.body _ _
+      case close | leave => exact same _
+      case done | give => exact keepThen (ih.expr _ _) fun _ => same _
+      case fork => exact keepThen (ih.expr _ _) (keepBool (ih.body _ _) (ih.body _ _))
+      case bind | act => exact keepThen (ih.expr _ _) fun _ => ih.body _ _
+      case set =>
+        refine keepThen (ih.expr _ _) fun _ => ?_
+        split
+        · exact ih.body _ _
+        · exact same _
+      case print => exact keepThen (ih.parts _ _) fun _ => keepThen (same _) fun _ => ih.body _ _
+      case when =>
+        exact keepThen (keepThen (ih.expr _ _) (keepBool (ih.body _ _) (ih.body _ _)))
+          (keepResume _ fun _ => ih.body _ _)
+      case loop =>
+        exact keepThen (ih.expr _ _) (keepBool (keepThen (ih.body _ _)
+          (keepTurned _ (fun _ => ih.body _ _) fun _ => ih.body _ _)) (ih.body _ _))
+      case count =>
+        exact keepThen (ih.expr _ _) fun _ => keepThen (ih.expr _ _) fun _ => ih.body _ _
+      case turn =>
+        split
+        · split
+          · exact keepThen (ih.body _ _) (keepTurned _ (fun _ => ih.body _ _) fun _ => ih.body _ _)
+          · exact ih.body _ _
+        · exact same _
 
 /-- More fuel never changes a result or its output. -/
 theorem say_more {P n k ρ e v} (le : n ≤ k) (h : say P n ρ e = some v) : say P k ρ e = some v :=
@@ -503,7 +742,16 @@ private def nested : List TalkFun :=
       [], []⟩]
 example : say nested 12 [] (.call 0 []) =
     some (.ok (.i 0), [(true, [45, 52]), (false, [97, 45, 50, 10])]) := by rfl
+-- let mut s = 0; for j in 0..9 { if j == 1 { continue; } if j == 4 { break; } s = s + j; } s
+private def turns : List TalkFun :=
+  [⟨[], .int, .bind (.intLit 0) (.count (.intLit 0) (.intLit 9)
+      (.when (.cmp .eq (.var 0) (.intLit 1)) (.leave true) .close
+        (.when (.cmp .eq (.var 1) (.intLit 4)) (.leave false) .close
+          (.set 5 (.arith .add (.var 5) (.var 2)) .close)))
+      (.done (.var 2))), [], []⟩]
+example : say turns 40 [] (.call 0 []) = some (.ok (.i 5), []) := by rfl
+example : quiet turns = none := rfl
 
-#print axioms silent_eval
+#print axioms quiet_eval
 #print axioms say_more
 end KernelStack

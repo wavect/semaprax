@@ -28,10 +28,23 @@ pub(super) fn reject_native_unit_value(
 /// `if let` is a `match`, so the help names the plain `if` that builds the value.
 pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
 
+/// Source twin of `hir::collection_outcome::arm_owner_leaf`: `string`,
+/// `Bytes`, a map or set, a `Vec`, a `Box` or an `Iter`. Whether the element
+/// of the last three is admitted is the rule of the type itself. Beyond
+/// `string` they pass only through a by-value `match` or `if let`, whose
+/// scrutinee owns nothing.
+fn arm_owner_leaf(ty: &Type) -> bool {
+    matches!(ty, Type::String | Type::Bytes)
+        || crate::map_ops::ast_collection(ty)
+        || matches!(ty, Type::Named { name, arguments }
+            if matches!(name.as_str(), "Vec" | "Box" | "Iter") && arguments.len() == 1)
+}
+
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
     expression: &Expr,
     value: &CheckedValue,
+    by_value: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if value.mode == ParamMode::Value && crate::loop_calls::ast_copy_variant(program, &value.ty) {
@@ -48,13 +61,13 @@ pub(super) fn reject_aggregate_match_result(
             | Type::F32
             | Type::F64
             | Type::Bool
-            | Type::String
-    ) {
+    ) && !(value.ty == Type::String || (by_value && arm_owner_leaf(&value.ty)))
+    {
         diagnostics.push(
             error(
                 program,
                 "SPX-T258",
-                "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data",
+                "a `match` or `if let` arm yields a scalar, a `string`, `Bytes`, a map, a set, a `Vec`, a `Box`, an `Iter`, or a Copy record or variant, not a record or variant that owns other data",
                 expression.span,
             )
             .with_help(AGGREGATE_MATCH_RESULT_HELP),

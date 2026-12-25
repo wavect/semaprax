@@ -447,7 +447,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     value.mode,
                 )
             {
-                reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+                reject_aggregate_match_result(
+                    self.program,
+                    &arm.value,
+                    value,
+                    state.mode == MatchMode::Value,
+                    self.diagnostics,
+                );
             }
         }
         if let Some(arm_value) = arm_value {
@@ -670,7 +676,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             && crate::ast::returns_only(&arm.value);
         if let Some(value) = &arm_value {
             reject_native_unit_value(self.program, &arm.value, value, self.diagnostics);
-            reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+            reject_aggregate_match_result(self.program, &arm.value, value, true, self.diagnostics);
         }
         if let Some(arm_value) = arm_value {
             if let Some(expected) = &state.result {

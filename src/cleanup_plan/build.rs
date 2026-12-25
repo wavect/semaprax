@@ -2746,7 +2746,10 @@ impl<'a> PlanBuilder<'a> {
                         }
                         if *mode == ResolvedMatchMode::Value
                             && self.needs_drop(&arms[0].value.ty)?
-                            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+                            && !crate::hir::collection_outcome::arm_owner_leaf(
+                                &self.program.declarations,
+                                &arms[0].value.ty,
+                            )
                         {
                             return Err(plan_error(
                                 "droppable match result reached the copy-only cleanup slice",
@@ -5944,7 +5947,10 @@ impl<'a> PlanBuilder<'a> {
         }
         if *mode == ResolvedMatchMode::Value
             && self.needs_drop(&arms[0].value.ty)?
-            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+            && !crate::hir::collection_outcome::arm_owner_leaf(
+                &self.program.declarations,
+                &arms[0].value.ty,
+            )
         {
             return Err(plan_error(
                 "droppable match result reached the copy-only cleanup slice",

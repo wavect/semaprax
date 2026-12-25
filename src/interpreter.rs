@@ -2852,6 +2852,9 @@ fn scan_closure(
                 // builds its own, exactly as for a scalar result.
                 let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
                     || expression.ty == ResolvedType::String
+                    // Any other single owner handle, through a by-value match.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && hir::collection_outcome::arm_owner_leaf(declarations, &expression.ty))
                     // Every arm exits, so no value joins.
                     || (*mode == hir::ResolvedMatchMode::Value
                         && expression.ty == ResolvedType::Never)

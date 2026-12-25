@@ -35,6 +35,25 @@ pub(super) fn admits_owned_match_result(
                 .iter()
                 .all(|arm| yields(arm) || arm.value.ty == ResolvedType::Never);
     }
+    // Twin of the builder's join of any other single owner handle, which a
+    // by-value match alone yields: the same rule as for `string`.
+    if matches!(
+        expression.kind,
+        ResolvedExprKind::Match {
+            mode: ResolvedMatchMode::Value,
+            ..
+        }
+    ) && expression.ownership == OwnershipMode::Own
+        && crate::hir::collection_outcome::arm_owner_leaf(program.declarations(), &expression.ty)
+    {
+        let yields = |arm: &ResolvedMatchArm| {
+            arm.value.ty == expression.ty && arm.value.ownership == OwnershipMode::Own
+        };
+        return arms.iter().any(yields)
+            && arms
+                .iter()
+                .all(|arm| yields(arm) || arm.value.ty == ResolvedType::Never);
+    }
     if crate::hir::collection_outcome::match_join(program.declarations(), expression) {
         return expression.ownership == OwnershipMode::Own;
     }

@@ -4827,6 +4827,24 @@ impl Emitter<'_> {
                 if aggregate_result && !self.match_result_is_admitted(expr, *mode, &scrutinee.ty) {
                     return Err(error("copy match result must be i64 or bool"));
                 }
+                // The interpreter and the native target hand such an arm to the
+                // slot of the match. That handoff is not lowered here yet.
+                if *mode == crate::hir::ResolvedMatchMode::Value
+                    && expr.ownership == crate::hir::OwnershipMode::Own
+                    && expr.ty != ResolvedType::String
+                    && crate::hir::collection_outcome::arm_owner_leaf(
+                        &self.program.declarations,
+                        &expr.ty,
+                    )
+                {
+                    return Err(Diagnostic::io(
+                        "SPX-W132",
+                        "a `match` or `if let` arm that yields `Bytes`, a map, a set, a `Vec`, a `Box` or an `Iter` does not build for the Web yet",
+                    )
+                    .with_help(
+                        "select with `if`, which builds: `let k = match o { Some(_) => 1, None => 0, };` then `if k == 1 { ... } else { ... }`; or run the program with `semaprax run` or build a native target",
+                    ));
+                }
                 let scrutinee = if *mode == crate::hir::ResolvedMatchMode::Borrow {
                     let ResolvedExprKind::Place(place) = &scrutinee.kind else {
                         return Err(error("borrowed record match requires an exact place"));

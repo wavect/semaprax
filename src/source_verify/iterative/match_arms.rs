@@ -524,6 +524,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.program,
                         &arm.value,
                         value,
+                        state.mode == MatchMode::Value,
                         self.diagnostics,
                     );
                 }
@@ -780,7 +781,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             if value.mode != ParamMode::Value
                 || !crate::source_verify::copy_record_source_admitted(self.program, &value.ty)
             {
-                reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+                reject_aggregate_match_result(self.program, &arm.value, value, true, self.diagnostics);
             }
         }
         if let Some(arm_value) = arm_value {

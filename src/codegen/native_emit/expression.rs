@@ -1844,12 +1844,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     normal |= value.ty != ResolvedType::Never;
                     if value.ty != ResolvedType::Never {
                         if is_direct_plan_owned(self.program, &expr.ty) {
-                            if expr.ty == ResolvedType::String
-                                && matches!(
-                                    arm.value.kind,
-                                    ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
-                                )
-                            {
+                            if matches!(
+                                arm.value.kind,
+                                ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
+                            ) {
                                 // The If or the nested match settled its selected
                                 // branch into its own result slot. Replay only that
                                 // slot's handoff to this match, not the already

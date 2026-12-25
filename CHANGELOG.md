@@ -1,3 +1,16 @@
+## A by-value `match` or `if let` arm yields one owner handle (2026-12-25)
+
+- `match half(n) { Some(h) => map_set(m, "a", h), None => map_new<string, i64>(2usize), }`
+  was `SPX-T258`: beyond scalars and Copy values, an arm could yield only a
+  `string`. An arm of a by-value `match` or `if let` now also yields `Bytes`,
+  a `Map`, a `Set`, a `Vec`, a `Box` or an `Iter` on the interpreter and
+  natively. Each reached arm hands its value to the slot of the match, as a
+  `string` arm does.
+- A record or variant with an owned field, and any arm of `match own` or
+  `match borrow` outside the earlier rules, keep `SPX-T258`.
+- The Web build refuses such a match with `SPX-W132` and names the `if` form
+  that builds.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

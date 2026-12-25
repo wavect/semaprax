@@ -74,17 +74,18 @@ is `SPX-T204`, so `println("{nmae}")` does not print its typing error; the help
 gives `{{nmae}}` for the text. A name that the file has, but not in this scope, is
 an unknown variable as behind the template. `"{n}" + text` is no template.
 
-Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
-`string_from_i64(n)` and a template. A file that declares its own `println` keeps its
-meaning.
+Any other single argument, such as a number, a `bool` or a `char`, prints as in
+a template: `println(n)` is `println("{}", n)`, and `fmt` writes it as one. A
+value that `{}` refuses keeps that refusal. No argument, or several without a
+template, is `SPX-T203`, and the help names the template. A file that declares
+its own `println` keeps its meaning.
 
 ## Standard error
 
 `eprintln(text)` is the same line through `stderr_write`, under
 `process.stderr.write`. It takes the same arguments, has the same result, and
 repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
-that introduces the name `eprintln` keeps its meaning, and an argument whose
-type the file does not spell keeps `SPX-T203` with help that names the form.
+that introduces the name `eprintln` keeps its meaning.
 
 ## Without the newline
 

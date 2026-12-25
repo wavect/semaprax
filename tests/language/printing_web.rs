@@ -191,7 +191,7 @@ fn prints(source: &str, value: i64, stdout: &str) {
 /// [`prints`] without the text profile of Core Wasm, which has no vectors and
 /// no `str` literal as an argument (`SPX-W111`): the interpreter, native C11
 /// and the default web package.
-fn default_prints(source: &str, value: i64, stdout: &str) {
+pub(super) fn default_prints(source: &str, value: i64, stdout: &str) {
     prints_in(source, value, stdout, false);
 }
 

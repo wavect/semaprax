@@ -57,14 +57,12 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
-/// What the row of a `println` that did not normalize says. The name is
-/// known; the argument is what the file does not spell as a text.
-const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
-/// `println(x)` that did not normalize: its argument is not visibly a text.
-const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
-                            `let text: string = …;` then `println(text);`; print a number with \
-                            `println(string_from_i64(n));`, and several values with a \
-                            template: `println(\"{} of {}\", a, b);`";
+/// What the row of a `println` that did not normalize says.
+const PRINTLN_MESSAGE: &str = "`println` takes one value, or a template and its values";
+/// `println` without a value, or with values and no template.
+const PRINTLN_HELP: &str = "`println(value);` prints a text, a number, a `bool` or a `char`, and \
+                            a template prints several values: `println(\"{} of {}\", a, b);` or \
+                            `println(\"{a} of {b}\");`; an empty line is `println(\"\");`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the

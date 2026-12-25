@@ -177,15 +177,11 @@ fn println_without_authority_gains_the_declared_lines() {
 
 #[test]
 fn println_stays_closed_for_other_types_and_repeated_writes() {
-    for statements in [
-        "    let n = 4;\n    println(n);\n    0",
-        "    println();\n    0",
-        "    println(\"a\", \"b\");\n    0",
-    ] {
+    for statements in ["    println();\n    0", "    println(\"a\", \"b\");\n    0"] {
         let found = errors(&main_with("process.stdout.write", statements));
         assert_eq!(found[0].code, "SPX-T203", "{statements}: {found:?}");
         let help = found[0].help.as_deref().unwrap();
-        assert!(help.contains("println(string_from_i64(n));"), "{help}");
+        assert!(help.contains("println(\"{} of {}\", a, b);"), "{help}");
     }
     // A program whose `main` prints may repeat (`printing_programs`); a file
     // without such a `main` keeps one write per path.
@@ -194,6 +190,28 @@ fn println_stays_closed_for_other_types_and_repeated_writes() {
     assert_eq!(found[0].code, "SPX-T269", "{found:?}");
     let help = found[0].help.as_deref().unwrap();
     assert!(help.contains("println(first + \"\\n\" + second)"), "{help}");
+}
+
+/// A value that is no text prints as in a template (#3044).
+#[test]
+fn a_line_prints_one_value_of_any_printed_type() {
+    let source = main_with(
+        "process.stdout.write",
+        "    let n = 5;\n    let x = 2.5;\n    let c = '7';\n    let v = [3, 1];\n    let s = \"ab\";\n    println(n);\n    println(n > 3);\n    println(n as f64);\n    println(x);\n    println(x * 2.0);\n    println(c);\n    println(c.is_digit());\n    println(v.len());\n    println(v[1]);\n    println(s.starts_with(\"a\"));\n    print(n);\n    print('|');\n    println(-n);\n    println(s);\n    println(7);\n    0",
+    );
+    super::printing_web::default_prints(
+        &source,
+        0,
+        "5\ntrue\n5.0\n2.5\n5.0\n7\ntrue\n2\n1\ntrue\n5|-5\nab\n7\n",
+    );
+    // A value that `{}` refuses keeps that one refusal.
+    let list = main_with(
+        "process.stdout.write",
+        "    let v: Vec<i64> = [1];\n    println(v);\n    0",
+    );
+    let found = errors(&list);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("string_format"), "{found:?}");
 }
 
 #[test]

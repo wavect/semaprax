@@ -135,13 +135,14 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
 pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
     Some(match name {
         "print" | "eprint" => {
-            "`print(text);` writes one `string` or `str` whose type this file spells, without a \
-             newline, and `eprint(text);` writes it to standard error: `let text: string = …;` \
-             then `print(text);`; a number is `print(string_from_i64(n));`"
+            "`print(value);` writes one text, number, `bool` or `char` without a newline, and \
+             `eprint(value);` writes it to standard error; a template writes several values: \
+             `print(\"{} of {}\", a, b);`"
         }
         "eprintln" => {
-            "`eprintln` prints one `string` or `str` whose type this file spells to standard \
-             error, under `process.stderr.write`: `let text: string = …;` then `eprintln(text);`"
+            "`eprintln(value);` prints one text, number, `bool` or `char` to standard error, \
+             under `process.stderr.write`; a template prints several values: \
+             `eprintln(\"{} of {}\", a, b);`"
         }
         "string_to_upper" | "string_to_lower" => {
             "`string_to_upper(text)` and `string_to_lower(text)` change the ASCII letters of a \

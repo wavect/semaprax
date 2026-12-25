@@ -1,3 +1,10 @@
+## `println(n)` prints a number (#3044, 2026-12-25)
+
+- `println`, `print`, `eprintln` and `eprint` take one value of any type that a
+  template prints: `println(n)`, `println(x * 2.0)`, `println(c.is_digit())` and
+  `println(v.len())` were `SPX-T203`. `println(n)` is `println("{}", n)`, and
+  `fmt` writes it so. See [`println`](docs/PRINTLN-V1.md).
+
 ## Loops over scalars and vectors run faster on the interpreter (2026-12-25)
 
 - `run` and `test` lower a loop to register instructions when it computes only

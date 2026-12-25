@@ -87,16 +87,14 @@ fn useful_text_npm_inventory_and_metadata_are_exact_and_deterministic() {
 }
 
 #[test]
-fn a_streaming_command_names_its_profile_and_the_target_that_builds_it() {
+fn a_source_command_names_its_profile_and_the_target_that_builds_it() {
     let manifest = ProjectManifest::parse(include_str!(
-        "../../../examples/stream-utf8-owned-json-project/semaprax.toml"
+        "../../../examples/source-command-project/semaprax.toml"
     ))
     .unwrap();
     let error = render_useful_text_npm_package(&manifest, b"\0asm", &[export()]).unwrap_err();
     assert_eq!(error.code, "SPX-W120");
-    assert!(error
-        .message
-        .contains("`language-command-io.owned-data.v1`"));
+    assert!(error.message.contains("`source-command.v1`"));
     assert_eq!(
         error.help.as_deref(),
         Some("build it with `--target native`")

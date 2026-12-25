@@ -46,8 +46,10 @@ fn provisioned_bytes_call_arguments_asan_ubsan() {
     run(true);
 }
 
+/// These two shapes were `SPX-T258` until a by-value arm could yield one owner
+/// handle; they are the positive cases now.
 #[test]
-fn copy_variant_owned_match_is_rejected_before_cleanup_lowering() {
+fn copy_variant_match_yields_bytes_from_its_arms() {
     let source = r#"module native.closed_variant_match;
 @id("closed.main") fn main() -> i64 { 0 }
 @id("closed.value") fn value(input: borrow Slice<u8>, branch: bool) -> Bytes {
@@ -58,17 +60,13 @@ fn copy_variant_owned_match_is_rejected_before_cleanup_lowering() {
     }
 }
 "#;
-    let errors = semaprax::check(source, "closed-variant-match.spx").unwrap_err();
-    assert_eq!(errors.len(), 2);
-    assert!(errors.iter().all(|error| {
-        error.code == "SPX-T258"
-            && error.message
-                == "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data"
-    }));
+    let program = semaprax::check(source, "closed-variant-match.spx").unwrap();
+    semaprax::hir::resolve(&program).unwrap();
+    semaprax::codegen::emit_c(&program).unwrap();
 }
 
 #[test]
-fn scalar_owned_match_is_rejected_before_cleanup_replay() {
+fn scalar_match_yields_bytes_from_its_arms() {
     for arms in [
         "0 => bytes_copy(input), _ => bytes_copy(input),",
         "0 => bytes, _ => bytes,",
@@ -84,12 +82,8 @@ fn scalar_owned_match_is_rejected_before_cleanup_replay() {
              @id(\"closed.value\") fn value(input: borrow Slice<u8>, branch: i64) -> Bytes {{\n\
              {binding} match branch {{ {arms} }}\n}}\n"
         );
-        let errors = semaprax::check(&source, "closed-scalar-match.spx").unwrap_err();
-        assert_eq!(errors.len(), 2);
-        assert!(errors.iter().all(|error| {
-            error.code == "SPX-T258"
-                && error.message
-                    == "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data"
-        }));
+        let program = semaprax::check(&source, "closed-scalar-match.spx").unwrap();
+        semaprax::hir::resolve(&program).unwrap();
+        semaprax::codegen::emit_c(&program).unwrap();
     }
 }

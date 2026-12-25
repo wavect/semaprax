@@ -10,19 +10,67 @@ and declaration-only logical JSON schemas do not complete #723.
 ## Element and storage boundary
 
 The new element is either primitive `string` or an explicitly identified,
-monomorphic flat record with one through eight fields, of which one or two are
+monomorphic flat record with one through eight fields, of which one or more are
 direct owned `string`/`Bytes` leaves and the rest are direct Copy scalars. The
+first tranche stopped at two owned leaves (`SPX-T281` until 2026-12-25). The
 record declares its own `@id`. A field may keep its automatic identity, as in
 Copy-record collections; renaming such a field changes its identity (`SPX-S112`).
 Typed sort keys still need explicit field identities, and so does a record that
 a function imported from another module borrows (`SPX-G172`).
 SEMAPRAX source spells the text type `string`; `String` below names the
 owned runtime representation, not source syntax.
+
+Since 2026-12-25 an owned leaf may also be a `Vec` of one Copy scalar (#3043); see
+[records that own a vector](#records-that-own-a-vector).
 The scalar set is `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
 Field names and declaration order do not determine admission. Nested, recursive,
-generic, resource, class, third-owned-leaf and borrowed-field elements are
+generic, resource, class and borrowed-field elements are
 outside this tranche. Existing record invariants remain checked at ordinary
 construction. Copy-out duplicates an already checked value exactly.
+
+## Records that own a vector
+
+```semaprax
+@id("school.student")
+record Student {
+    @id("school.student.name") name: string,
+    @id("school.student.scores") scores: Vec<i64>,
+}
+```
+
+`Vec<Student>` admits `vec_with_capacity`, `vec_push`, `vec_len`, `vec_capacity`,
+`vec_clear`, `vec_pop`, `vec_reserve_owned`, `vec_replace` and `vec_clone_at`. A loop
+reads such rows by their index:
+
+```semaprax
+for i in 0usize..vec_len<Student>(students) {
+    let one = vec_clone_at<Student>(students, i);
+    total += average(one.scores);
+}
+```
+
+- The field is `Vec<T>` for one Copy scalar `T`. A vector of texts, records or
+  vectors in a field stays refused (`SPX-T281`).
+- Every field of such a record declares its own `@id`, as in every
+  [record that owns a vector](NESTED-OWNED-COLLECTION-RECORDS-V1.md).
+- A vector in a field is one owned leaf, whatever its length: it charges one carrier
+  and keeps the bounds of a `Bytes` leaf, so a row of a text and a vector allows
+  4,096 rows. Its own capacity is limited like that of any `Vec<T>`.
+- `vec_clone_at` copies the leaves in declaration order; the copy of a vector has the
+  length and the capacity of the original. When one copy fails with `semaprax.vec.v1`
+  code 3, those before it are released and the row is unchanged.
+- Push and replace consume the record with its vectors. Replacing, clearing, popping
+  or dropping a row releases each of them once.
+- `for borrow student in students` and `students[i].name` read the scalars, texts and
+  bytes of a row in place. There is no read or write of the vector inside its row yet:
+  copy the row, or build the new one and `vec_replace` it.
+- `vec_sort_owned`, `vec_sort_by`, the uniqueness query, `vec_update_field` and
+  iterators (`vec_into_iter`, `for own`) refuse such records. A vector has no order
+  that the implicit sort could use.
+
+Native C11 stores the bare address, length and capacity of the vector in the row, 24
+bytes, and gives it an authority entry when it leaves the row. Core Wasm stores the
+handle of the vector; its byte in the shape of the row is 11 and the tag of the scalar.
 
 ## Authoring forms and current limits
 
@@ -62,7 +110,8 @@ existing 131072-byte carrier envelope. Each Copy field charges one eight-byte
 word against the existing 8192-word scalar envelope. Logical capacity is the
 minimum of 8192, `floor(8192 / scalar_count)` when nonzero, and
 `floor(131072 / (16 * owned_count))`. This gives 8192 for `Vec<string>`, 2048 for
-a String-plus-four-scalar record, and 4096 for two owned leaves plus one scalar.
+a String-plus-four-scalar record, 4096 for two owned leaves plus one scalar, and
+1024 for eight owned leaves.
 This is the bound of the contract, and the limit of a vector whose element owns a
 `Bytes`. Where every owned leaf is a `string`, the engines
 [hold more](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds).
@@ -177,7 +226,8 @@ names and synthetic origin grant no permission.
   hostile nominal/field/origin/type-fact drift; stable refusal of unsupported
   shapes and unchanged old profiles.
 - Same-source interpreter, native C11 O0/O2 and strict Core-Wasm success for
-  String vectors and heterogeneous one-/two-owned-leaf records, all scalar widths,
+  String vectors and heterogeneous records of one through eight owned leaves, all
+  scalar widths,
   NUL/Unicode/prefix and multi-key ties, exact NaN bits, empty/full vectors,
   exact/+1 capacities, reserve overflow, get/set bounds and owner renewal.
 - Partial construction, get clone, reserve, replacement and iteration failures;

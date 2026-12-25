@@ -49,7 +49,7 @@ impl Evaluator<'_> {
                 let Value::List(list) = self.evaluate(&args[0], environment, depth)? else {
                     return Err(Flow::Guard("invalid immutable list carrier"));
                 };
-                let mut fields = BTreeMap::new();
+                let mut fields = FieldMap::new();
                 let case = match list.uncons() {
                     ListStep::Nil => hir::CompilerDeclaration::ListNil,
                     ListStep::Cons { head, tail } => {

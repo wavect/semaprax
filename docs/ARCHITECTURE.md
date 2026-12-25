@@ -2862,7 +2862,8 @@ evaluation and harvesting between the existing worker API and the sealed
 `retained_call/owned_handoff.rs` synchronous move-only profile.
 `src/kernel_zero/rung_two_owned_handoff.rs` derives and authenticates its
 exact-source/core-term/target binding once before publishing the immutable
-production boundary through `OnceLock`; each formatter handoff still executes
+boundary through `OnceLock`, in test builds only since formatting processes
+replay no kernel (#2998); each formatter handoff there executes
 the prepared wrapper and checks settlement plus exact output. The test-only
 explicit-delivery path authenticates supplied binding bytes independently.
 `renderer::replayed_core` shares only exact source and entry matches between
@@ -5859,7 +5860,10 @@ The additive [Project v26 source command](PROJECT-MANIFEST-V26.md) is owned
 by `project/source_command.rs`, closed manifest/profile admission and the
 existing owned representation workspace linker. The linked SourceCommand HIR
 emitter replays HIR and exact four-effect authority before reusing
-`codegen/native_source_command.rs`. Native publication retains held-input
+`codegen/native_source_command.rs`. A raw single file has the same runtime, whose
+staged sink `codegen/native_output_stream.rs` replaces by one that publishes each
+write; `cli/program_output.rs` is that sink on the interpreter. Native
+publication retains held-input
 rechecks and fresh output ownership. This native-only profile acquires runtime
 argv/file authority only in its invocation adapter; representation linking and
 Project graph/lock facts carry no host authority.

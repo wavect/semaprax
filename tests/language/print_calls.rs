@@ -101,15 +101,16 @@ fn prints(source: &str, value: i64) {
     let calls = qualifies(source);
     let run = crate::probes::run_cli(source, "print-calls", false);
     let stderr = String::from_utf8(run.stderr).unwrap();
-    assert_eq!(run.status.code(), Some(0), "{stderr}\n{source}");
+    // The value of `main` is the exit status of a file that prints.
+    let status = i32::try_from(value).unwrap();
+    assert_eq!(run.status.code(), Some(status), "{stderr}\n{source}");
     let stdout = String::from_utf8(run.stdout).unwrap();
-    // The value of `main` follows the output, unless a permit for stderr makes it
-    // the exit status.
-    let stdout = stdout
-        .strip_suffix(&format!("{value}\n"))
-        .unwrap_or(&stdout);
     for call in calls.into_iter().flatten() {
-        assert_eq!(call, [&value.to_string(), stdout, &stderr], "{source}");
+        assert_eq!(
+            call,
+            [&value.to_string(), stdout.as_str(), &stderr],
+            "{source}"
+        );
     }
 }
 
@@ -117,7 +118,9 @@ fn fails(source: &str, status: &str) {
     let calls = qualifies(source);
     let run = crate::probes::run_cli(source, "print-calls", false);
     assert_eq!(run.status.code(), Some(1), "{source}");
-    assert_eq!(run.stdout, b"", "{source}");
+    // The interpreter publishes each line at once; a failed call returns none.
+    let [stdout, stderr] = [run.stdout, run.stderr].map(|text| String::from_utf8(text).unwrap());
+    crate::probes::keeps_output(&stdout, &stderr);
     for call in calls.into_iter().flatten() {
         assert_eq!(call, [status, "", ""], "{source}");
     }

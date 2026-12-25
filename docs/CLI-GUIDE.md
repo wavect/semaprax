@@ -106,14 +106,17 @@ reference interpreter, not a generated executable. Set `--max-steps` and
 `--step-profile N` prints the `N` functions with the most interpreter steps to
 stderr ([step profile](INTERPRETER-V1.md#step-profile)).
 When the step budget runs out, the message names the `--max-steps` value the
-program needs, if a few seconds suffice to measure it.
+program needs, if a few seconds suffice to measure it. The largest value is
+160,000,000; a program that needs more runs with `--native`, which has no step
+budget.
 Without `--max-steps` the budget of `run` and of `test` is 10,000,000, and
 [more for a program that reads input](TEXT-TOOLKIT-V1.md#steps-and-input).
 Choose `--native` to run the generated C11 executable. The exact
-`permit { process.stdout.write }` profile uses bounded stdout publication.
+`permit { process.stdout.write }` profile has a bound on its output, which
+appears while the program runs.
 A file that permits `fs.read`, `process.args.read`, or `process.stderr.write`
 is a command-line program: `semaprax run tool.spx -- input.txt` passes the
-arguments after `--`, publishes stdout and stderr after `main` returns, and
+arguments after `--`, [publishes each write at once](PRINTLN-V1.md#when-output-appears), and
 exits with `main`'s result ([Text Toolkit v1](TEXT-TOOLKIT-V1.md)).
 
 For development builds, choose the smallest response that answers your question.
@@ -215,7 +218,7 @@ and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to
 compile and run the authenticated test module's `main` and selected named
-cases:
+cases. Library Projects accept the same target:
 
 ```sh
 semaprax test semaprax.toml --target native

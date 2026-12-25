@@ -108,6 +108,10 @@ impl HirValidator<'_> {
                             &expression.ty,
                         )
                         || crate::loop_calls::resolved_string_vec(&expression.ty)
+                        || crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
                         || crate::loop_calls::resolved_copy_class(
                             &self.program.declarations,
                             &expression.ty,
@@ -325,21 +329,38 @@ impl HirValidator<'_> {
                         continue;
                     }
                     if let Some(instance) = instance {
-                        // Copy data only: no operand or result needs a
-                        // per-iteration owner, so just replay the operands.
-                        if !self
+                        // Copy data and lent vectors only: no operand or result
+                        // needs a per-iteration owner. A lent vector is a whole
+                        // name of the parameter's type; the others are replayed.
+                        let target = self
                             .program
                             .resolve_call_target(callee, Some(instance))
-                            .is_some_and(|target| {
-                                crate::loop_calls::resolved_generic_call_admitted(
-                                    target,
-                                    type_arguments,
-                                )
+                            .filter(|target| {
+                                target.params.len() == args.len()
+                                    && crate::loop_calls::resolved_generic_call_admitted(
+                                        target,
+                                        type_arguments,
+                                    )
                             })
-                        {
-                            return Err(hir_error("while loops cannot contain generic calls"));
+                            .ok_or_else(|| hir_error("while loops cannot contain generic calls"))?;
+                        for (argument, parameter) in args.iter().zip(&target.params).rev() {
+                            if parameter.ownership != OwnershipMode::Borrow {
+                                pending.push(argument);
+                            } else if parameter.ty != argument.ty
+                                || !matches!(&argument.kind, ResolvedExprKind::Place(place)
+                                    if place.projections.is_empty()
+                                        || crate::hir::owned_collection_record::projected_field(
+                                            &self.program.declarations, place, &argument.ty))
+                                || !matches!(
+                                    argument.ownership,
+                                    OwnershipMode::Own | OwnershipMode::Borrow
+                                )
+                            {
+                                return Err(hir_error(
+                                    "while loop borrowed Vec helper requires a whole named Copy-scalar Vec",
+                                ));
+                            }
                         }
-                        pending.extend(args.iter().rev());
                         continue;
                     }
                     let vec_operation = crate::vec_ops::by_id(callee.as_str());
@@ -460,7 +481,10 @@ impl HirValidator<'_> {
                             let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
                                 || matches!(input.kind, ResolvedExprKind::VecFieldRead { .. });
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
-                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty())
+                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID
+                                    && (place.projections.is_empty()
+                                        || crate::hir::projected_string_view::path_admitted(
+                                            &self.program.declarations, &place.projections)))
                                 || crate::vec_ops::string_slot::inspect(input).is_some();
                             if input.ty != ResolvedType::Str
                                 || input.ownership != OwnershipMode::Borrow
@@ -503,8 +527,13 @@ impl HirValidator<'_> {
                             args.iter()
                                 .enumerate()
                                 .rev()
-                                .filter(|(index, _)| {
-                                    *index != 0
+                                .filter(|(index, argument)| {
+                                    // A field read by position evaluates its index.
+                                    (*index != 0
+                                        || matches!(
+                                            argument.kind,
+                                            ResolvedExprKind::VecFieldRead { .. }
+                                        ))
                                         && !(matches!(
                                             operation,
                                             crate::byte_ops::ByteOp::Set1Or5
@@ -637,6 +666,11 @@ impl HirValidator<'_> {
                                 )));
                             }
                         } else if parameter.ownership == OwnershipMode::Borrow
+                            // A vector in a field of a record is no cursor. The
+                            // branch below admits one of Copy scalars there.
+                            && !(crate::vec_ops::resolved_copy_vec(&parameter.ty)
+                                && matches!(&argument.kind, ResolvedExprKind::Place(place)
+                                    if !place.projections.is_empty()))
                             && (crate::hir::iterator_loop::is_owner_renewal_record(
                                 &self.program.declarations,
                                 &parameter.ty,
@@ -679,6 +713,10 @@ impl HirValidator<'_> {
                         } else if parameter.ownership != OwnershipMode::Own
                             || parameter.ty == ResolvedType::String
                             || crate::loop_calls::resolved_string_vec(&parameter.ty)
+                            || crate::loop_calls::resolved_text_variant(
+                                &self.program.declarations,
+                                &parameter.ty,
+                            )
                             || crate::hir::owned_leaf_collection::layout(
                                 &self.program.declarations,
                                 &parameter.ty,
@@ -736,14 +774,19 @@ impl HirValidator<'_> {
                     pending.extend(fields.iter().rev().map(|field| &field.value));
                 }
                 ResolvedExprKind::ConstructVariant { fields, .. } => {
-                    if expression.ownership != OwnershipMode::Value
-                        || !crate::variant_guards::copy_variant(
+                    let copied = expression.ownership == OwnershipMode::Value
+                        && crate::variant_guards::copy_variant(
                             &self.program.declarations,
                             &expression.ty,
-                        )
-                    {
+                        );
+                    let owned = expression.ownership == OwnershipMode::Own
+                        && crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &expression.ty,
+                        );
+                    if !copied && !owned {
                         return Err(hir_error(
-                            "while loop variant construction requires Copy scalar payloads",
+                            "while loop variant construction requires Copy scalar or string payloads",
                         ));
                     }
                     pending.extend(fields.iter().rev().map(|field| &field.value));
@@ -776,7 +819,17 @@ impl HirValidator<'_> {
                 } => {
                     let owned_record = *mode == ResolvedMatchMode::Own
                         && self.is_owned_iterator_record_item(scrutinee, owned_item);
+                    // An owned variant with a text belongs to the iteration:
+                    // `match own` moves the payload of the active case into
+                    // the arm region, which releases it; a borrowing match
+                    // leaves the value to the end of the body.
+                    let owned_text = *mode != ResolvedMatchMode::Value
+                        && crate::loop_calls::resolved_text_variant(
+                            &self.program.declarations,
+                            &scrutinee.ty,
+                        );
                     if !(owned_record
+                        || owned_text
                         || crate::loop_calls::resolved_match_scrutinee_admitted(
                             &self.program.declarations,
                             &scrutinee.ty,
@@ -792,7 +845,7 @@ impl HirValidator<'_> {
                             "while loop match is outside the Copy-scrutinee profile",
                         )
                         .with_help(
-                            "match a Copy scalar or a variant with only Copy scalar payloads, and give at least one arm a value: `match option { Some(v) => { total += v; 0 }, None => { break; }, }`",
+                            "match a Copy scalar or a variant with only Copy scalar payloads, or write `match own` for a variant that holds a `string`, and give at least one arm a value: `match option { Some(v) => { total += v; 0 }, None => { break; }, }`",
                         ));
                     }
                     for arm in arms.iter().rev() {

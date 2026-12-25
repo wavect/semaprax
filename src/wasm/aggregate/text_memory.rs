@@ -52,7 +52,7 @@ pub(super) const MAX_PAGES: u32 = 8475;
 const TABLES: u32 = 192 + 256 * 16 + 32 + 384 + 16;
 /// Vectors that a module keeps, as in [`VECTORS`].
 const VEC_COUNT: u32 = 4096;
-/// The same with vectors of vectors, each of up to 8,192.
+/// The same with vectors of vectors, or of records that own one, each of up to 8,192.
 const ROW_VEC_COUNT: u32 = 16_384;
 /// Entries of the first table of texts, as in [`SOURCE`]. The module makes a larger
 /// one when it needs that.
@@ -198,13 +198,20 @@ pub(super) fn holds_vectors(program: &ResolvedProgram) -> bool {
     selected(program) && super::super::program_uses_vec(program)
 }
 
+/// Whether bytes that `program` reads one by one may live in module memory.
+pub(super) fn holds_byte_views(program: &ResolvedProgram) -> bool {
+    selected(program) && uses_texts(program) && read_windows::reads_bytes(program)
+}
+
 /// Whether the module keeps vectors whose elements hold texts or are vectors.
 fn holds_leaves(program: &ResolvedProgram) -> bool {
     super::super::vec_ops::program_uses_owned_leaf_vec(program)
 }
 
 fn vec_count(program: &ResolvedProgram) -> u32 {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::nested::resolved_uses(program)
+        || crate::vec_ops::nested::resolved_uses_fields(program)
+    {
         ROW_VEC_COUNT
     } else {
         VEC_COUNT
@@ -212,7 +219,20 @@ fn vec_count(program: &ResolvedProgram) -> u32 {
 }
 
 /// Where the memory of the texts starts: after the windows, if there are any.
-fn base(program: &ResolvedProgram) -> u32 {
+/// Frames that need `stack_bytes` of their own come before it.
+fn base(program: &ResolvedProgram, stack_bytes: Option<u32>) -> u32 {
+    stack_bytes.map_or_else(|| floor(program), |bytes| frames(program, bytes).top)
+}
+
+/// The frames of a module with texts or read windows that needs `bytes` for them.
+pub(super) fn frames(program: &ResolvedProgram, bytes: u32) -> shadow_stack::Region {
+    let floor = floor(program);
+    let top = floor + bytes;
+    shadow_stack::Region { floor, top }
+}
+
+/// The first address after the literals and the windows.
+fn floor(program: &ResolvedProgram) -> u32 {
     if read_windows::reads_bytes(program) {
         read_windows::END.next_multiple_of(64)
     } else {
@@ -221,7 +241,11 @@ fn base(program: &ResolvedProgram) -> u32 {
 }
 
 /// The host side, for the runtime text of a Web package.
-pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
+pub(super) fn splice(
+    runtime: String,
+    program: &ResolvedProgram,
+    stack_bytes: Option<u32>,
+) -> String {
     if !selected(program) && !runtime.contains(super::super::printing_web::RUNTIME_START) {
         return runtime;
     }
@@ -247,7 +271,7 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     }
     text.push('\n');
     text.push_str(RUNTIME);
-    let base = format!("  const BASE = {};\n", base(program));
+    let base = format!("  const BASE = {};\n", base(program, stack_bytes));
     replace(&mut text, RUNTIME_BASE, &base);
     let entries = format!(
         "  const VEC_COUNT = {}, KEEPS_LEAVES = {};\n",
@@ -286,20 +310,23 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         }
         "view" => return Some(compiler_function(read_windows::BYTE_VIEW)),
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
+        "byte_span" => return Some(module_function_id("core.bytes.wasm.span.v1")),
+        "join" => return Some(module_function_id("core.string.wasm.join.v1")),
+        "vec_row" => return Some(module_function_id("core.vec.wasm.row.v1")),
         "map_checked" => return Some(map_collections::CHECKED_ID),
         "map_drop" => return Some(map_collections::DROP_ID),
         "list_cons" => return Some(FunctionExecutionId::Monomorphic(list_ops::cell_id())),
         "list_reset" => return Some(FunctionExecutionId::Monomorphic(list_ops::reset_id())),
         "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
-        "vec_view" => {
-            return Some(FunctionExecutionId::Monomorphic(DeclarationId::new(
-                "core.vec.wasm.view.v1",
-            )))
-        }
+        "vec_view" => return Some(module_function_id("core.vec.wasm.view.v1")),
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
+}
+
+fn module_function_id(id: &str) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::new(id))
 }
 
 fn vec_function_id(operation: VecOp) -> FunctionExecutionId {
@@ -418,20 +445,32 @@ pub(super) struct TextMemory {
 
 impl TextMemory {
     /// `taken` holds for an output transcript, whose host fixes the memory, and
-    /// `web_output` for a default Web package that writes.
+    /// `web_output` for a default Web package that writes. `stack_bytes` is what
+    /// `shadow_stack::needed` gives.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
         web_output: bool,
+        stack_bytes: Option<u32>,
         types: &mut Vec<Signature>,
         indexes: &mut HashMap<Signature, u32>,
     ) -> Option<Self> {
         if taken || !(selected(program) || web_output) {
             return None;
         }
-        let base = base(program);
+        let base = base(program, stack_bytes);
         let toolkit = text_toolkit::selected(program);
         let (mut functions, mut constants) = parse(SOURCE, base);
+        if let Some(bytes) = stack_bytes {
+            let frames = frames(program, bytes);
+            for (name, value) in [
+                ("FRAMES", frames.top),
+                ("RANGE_ROOT", frames.floor + 8),
+                ("RANGE_START", frames.floor + 16),
+            ] {
+                constants.insert(name, i64::from(value));
+            }
+        }
         if program_uses_owned_buffer(program) {
             let (bytes, more) = parse(BYTES, base);
             functions.extend(bytes);
@@ -441,6 +480,7 @@ impl TextMemory {
             let (output, more) = parse(OUTPUT, base);
             functions.extend(output);
             constants.extend(more);
+            constants.insert("MAX_OUTPUT", text_output::limit(program) as i64);
         }
         if map_collections::uses(program) {
             let (maps, more) = parse(MAPS, base);
@@ -452,6 +492,11 @@ impl TextMemory {
         let texts = string_runtime::program_uses_runtime(program);
         let orders = texts && string_runtime::program_uses_ordering(program);
         functions.retain(|function| {
+            match function.name {
+                "join" => return texts,
+                "byte_span" => return read_windows::reads_bytes(program),
+                _ => {}
+            }
             text_operation(function.name).is_none_or(|operation| {
                 if text_toolkit::admitted(operation) {
                     toolkit.contains(&operation)
@@ -480,6 +525,7 @@ impl TextMemory {
             functions.extend(vectors.into_iter().filter(|function| match function.name {
                 "vec_reserve" | "vec_set" | "vec_clear" => extended,
                 "vec_pop" => pops,
+                "vec_row" => crate::hir::copy_record_collection::program_uses(program),
                 _ => true,
             }));
             constants.extend(more);
@@ -861,6 +907,21 @@ impl Emitter<'_> {
     /// Where a loop finds the elements of a vector, if the module keeps any.
     pub(super) fn vec_view_function(&self) -> Option<u32> {
         self.replaced("vec_view")
+    }
+
+    /// Where a row of a vector of copied records is, if the module keeps any.
+    pub(super) fn vec_row_function(&self) -> Option<u32> {
+        self.replaced("vec_row")
+    }
+
+    /// Where the bytes of a view are and how many, if the module keeps any.
+    pub(super) fn byte_span_function(&self) -> Option<u32> {
+        self.replaced("byte_span")
+    }
+
+    /// Joins two texts and ends both, if the module keeps any.
+    pub(super) fn text_join_function(&self) -> Option<u32> {
+        self.replaced("join")
     }
 
     pub(super) fn vec_drop_function(&self) -> u32 {

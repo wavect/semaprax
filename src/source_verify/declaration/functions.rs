@@ -361,13 +361,13 @@ pub(super) fn check_function_declarations<'p>(
                                     &param.ty,
                                     types,
                                 ))
-                            || (collection
-                                && crate::source_verify::declared_type::generic_collection::slot(
-                                    function.payload(),
-                                    &param.ty,
-                                ))
                             || (owned_result
-                                && generic_result::slot(function.payload(), &param.ty)))))
+                                && generic_result::slot(function.payload(), &param.ty))))
+                    || (collection
+                        && crate::source_verify::declared_type::generic_collection::carrier_parameter(
+                            function.payload(),
+                            param,
+                        )))
                     && !signature_refusal::unknown_component(
                         program,
                         &param.ty,
@@ -1013,8 +1013,12 @@ pub(super) fn check_function_bodies<'p>(
         );
     let declared = &cells[..program.functions().len()];
     let mut at = 0;
-    while let Some((template, requested)) = generic_plain::next(declared, at, types, diagnostics) {
-        at += 1;
+    while let Some((template, requested)) =
+        generic_plain::next(declared, &mut at, types, diagnostics)
+    {
+        types
+            .instances
+            .enter_body(requested.is_none() && !template.payload().type_parameters.is_empty());
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
@@ -1107,7 +1111,7 @@ pub(super) fn check_function_bodies<'p>(
             } else {
                 std::borrow::Cow::Owned(Vec::new())
             };
-        let mut specialized_diagnostics = HashSet::new();
+        let mut specialized_diagnostics = Vec::new();
         for function in specializations.iter() {
             let specialized_view;
             let function = if std::ptr::eq(function, template.payload()) {
@@ -1439,14 +1443,19 @@ pub(super) fn check_function_bodies<'p>(
                 }
             }
             if !template.payload().type_parameters.is_empty() {
-                let added = diagnostics
-                    .drain(specialized_diagnostic_start..)
-                    .collect::<Vec<_>>();
-                for diagnostic in added {
-                    if specialized_diagnostics.insert(diagnostic.json()) {
-                        diagnostics.push(diagnostic);
-                    }
-                }
+                specialized_diagnostics
+                    .push(diagnostics.drain(specialized_diagnostic_start..).collect());
+            }
+        }
+        let mut seen = HashSet::new();
+        for diagnostic in types.instances.settle(
+            template.payload(),
+            requested.is_some(),
+            types,
+            specialized_diagnostics,
+        ) {
+            if seen.insert(diagnostic.json()) {
+                diagnostics.push(diagnostic);
             }
         }
         generic_plain::explain(

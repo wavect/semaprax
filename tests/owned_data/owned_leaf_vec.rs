@@ -29,6 +29,8 @@ mod sort_keys;
 mod string_slots;
 #[path = "owned_leaf_vec/vec_constructor.rs"]
 mod vec_constructor;
+#[path = "owned_leaf_vec/vector_fields.rs"]
+mod vector_fields;
 
 use std::process::Command;
 

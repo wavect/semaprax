@@ -68,7 +68,8 @@ impl Session {
         assert_eq!(early["error"]["code"], -32002);
         let answer = session.ask(
             "initialize",
-            json!({"rootUri": root.map(uri), "capabilities": client}),
+            json!({"rootUri": root.map(uri), "capabilities": client,
+                "initializationOptions": client["initializationOptions"]}),
         );
         let capabilities = &answer["result"]["capabilities"];
         assert_eq!(capabilities["positionEncoding"], "utf-16");

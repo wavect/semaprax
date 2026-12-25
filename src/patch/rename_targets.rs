@@ -16,38 +16,15 @@ pub(super) fn function_name_positions(
     target: &crate::ast::Function,
 ) -> BTreeSet<(usize, usize)> {
     let mut positions = BTreeSet::from([(target.name_span.start, target.name_span.end)]);
-    let methods = program
-        .types
-        .iter()
-        .flat_map(|declaration| match &declaration.kind {
-            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
-            _ => &[],
-        });
-    let mut collect = |callee: &str, span: crate::ast::Span| {
-        if callee != target.name {
-            return;
+    for start in program.function_name_uses(&target.name) {
+        let token = tokens
+            .binary_search_by_key(&start, |token| token.span.start)
+            .map(|at| &tokens[at]);
+        if let Ok(token) = token {
+            if matches!(&token.kind, lexer::TokenKind::Ident(name) if *name == target.name) {
+                positions.insert((token.span.start, token.span.end));
+            }
         }
-        if let Some(token) = tokens.iter().find(|token| {
-            token.span.start == span.start
-                && matches!(&token.kind, lexer::TokenKind::Ident(name) if name == callee)
-        }) {
-            positions.insert((token.span.start, token.span.end));
-        }
-    };
-    let expressions = program
-        .functions
-        .iter()
-        .chain(methods)
-        .flat_map(|function| {
-            function
-                .requires
-                .iter()
-                .chain(&function.ensures)
-                .chain(std::iter::once(&function.body))
-        })
-        .chain(program.types.iter().flat_map(TypeDeclaration::invariants));
-    for expression in expressions {
-        expression.visit_calls(&mut collect);
     }
     positions
 }

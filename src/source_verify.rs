@@ -82,6 +82,7 @@ pub(crate) mod static_text;
 mod stdin_stream;
 mod string_slot;
 mod type_table;
+pub(crate) use type_table::owned_string_prelude_instance_is_admitted as text_outcome_admitted;
 mod variant_guards;
 mod variant_or;
 mod vec_field;
@@ -288,7 +289,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         allow_moves: bool,
         diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<VerifierFrame<'static>>() == 320) };
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<VariantMatchState<'static>>() == 312) };
         let local_borrow_count = variables
             .values()

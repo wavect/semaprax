@@ -211,6 +211,30 @@ pub(super) fn vector_element(
     ))
 }
 
+/// An iterator over records that own a vector: the indexed form reads them.
+pub(super) fn iterator_element(
+    program: &dyn ProgramSource,
+    refusal: Diagnostic,
+    element: Option<&Type>,
+) -> Diagnostic {
+    let Some(Type::Named { name, .. }) = element else {
+        return refusal;
+    };
+    let vectors = program.types().iter().any(|declaration| {
+        declaration.name == *name
+            && matches!(&declaration.kind, crate::ast::TypeDeclarationKind::Record { fields }
+                if fields.iter().any(|field| crate::vec_ops::ast_copy_vec(&field.ty)))
+    });
+    if !vectors {
+        return refusal;
+    }
+    refusal.with_help(format!(
+        "an iterator hands out no record that owns a vector: write \
+         `for i in 0usize..vec_len<{name}>(items) {{ let item = \
+         vec_clone_at<{name}>(items, i); … }}`"
+    ))
+}
+
 /// `for` over text or a vector that is not a plain traversal: name the
 /// forms that are admitted.
 pub(super) fn string_traversal(
@@ -245,8 +269,8 @@ pub(super) fn string_traversal(
                 [Type::Named { arguments, .. }] if arguments.is_empty() => {
                     diagnostic.with_help(format!(
                         "visit records with `for borrow item in {values} {{ ... }}` and read \
-                         their fields as `item.field`; a record with its own `@id` and at most \
-                         two `string` or `Bytes` fields qualifies"
+                         their fields as `item.field`; a record with its own `@id` whose \
+                         fields are scalars, `string`, `Bytes` or a `Vec` of scalars qualifies"
                     ))
                 }
                 _ => diagnostic,
@@ -1199,7 +1223,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
-            "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
+            "a function that calls itself may repeat `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once from an acyclic caller",
         ),
         _ => None,
     }

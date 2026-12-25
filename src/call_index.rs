@@ -286,6 +286,7 @@ impl PersistentCallIndex {
             Enter(&'a ResolvedExpr),
             Children(&'a ResolvedExpr, usize),
         }
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 16) };
         fn child(expression: &ResolvedExpr, index: usize) -> Option<&ResolvedExpr> {
             match &expression.kind {

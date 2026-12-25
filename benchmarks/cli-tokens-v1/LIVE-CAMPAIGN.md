@@ -156,7 +156,20 @@ the first-turn baseline and subtracted subtotal separately; if any required
 per-turn field is missing, the legacy metric is `null`. The first turn includes
 the task prompt and harness context, so this operational convention is not
 task-only model input and may be negative. It does not alter raw usage or
-list-price estimates. The calibration diagnostic is separate and is never
+list-price estimates.
+
+The recount also reports turns to first pass. A pass is the first call of the
+candidate's own `test.sh` that ends without an error, in either language. A call
+whose status another command hides, as in `./test.sh | tail`, is not judged and
+is counted separately. For each attempt the arm summary gives the turn of that
+pass, and the input-plus-cache and output tokens up to it and after it. These
+tests belong to the author, so a first pass is not acceptance. A report of a
+language's cost should show both parts: process tokens, not the length of the
+program, dominate the cost of an agent session (arXiv 2607.22807, its claim).
+Results saved before this field have no value for it until their transcripts
+are recounted.
+
+The calibration diagnostic is separate and is never
 subtracted here. Output counts are provider-reported output
 tokens (including thinking when the provider includes it in that counter);
 visible text bytes are retained separately. The optional offline authored

@@ -38,7 +38,9 @@ fn owns(ty: &ResolvedType) -> bool {
 }
 
 /// Each field byte is `(type_tag << 4) | physical_slot`. Type tags 1..8
-/// match scalar Vec, 9 is Bytes and 10 is String. Zero bytes terminate a
+/// match scalar Vec, 9 is Bytes and 10 is String. A scalar Vec in a field is
+/// 11 with the tag of its scalar in the low four bits, and its slot is its
+/// position; a whole row is 11 with slot 0. Zero bytes terminate a
 /// descriptor shorter than eight fields. The separate identity is a digest
 /// of the authored declaration and ordered field identities and types.
 pub(super) struct Descriptor {
@@ -98,8 +100,14 @@ pub(super) fn descriptor(
         } else {
             position
         };
+        let low = if id.is_some() && is_row(ty) {
+            usize::try_from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?)
+                .map_err(|_| error("invalid Vec field tag"))?
+        } else {
+            slot
+        };
         let byte = (code << 4)
-            | u8::try_from(slot).map_err(|_| error("Vec field slot exceeds descriptor"))?;
+            | u8::try_from(low).map_err(|_| error("Vec field slot exceeds descriptor"))?;
         shape |= u64::from(byte) << (position * 8);
         if let Some(id) = id {
             digest.update(id.as_str().as_bytes());

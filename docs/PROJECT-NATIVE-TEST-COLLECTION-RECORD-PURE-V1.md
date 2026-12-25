@@ -11,8 +11,8 @@ with optional `--json`, `--native-timeout-ms` and
 `--native-max-output-bytes`. Only exact Project v31
 `language-command-io.collection-record.v1` is admitted. Every other Project
 profile refuses this selector with SPX-B104. Diagnostic timing and interpreter
-limits refuse. `--target native` still selects only the original source-command
-profiles, including its original v31 SPX-B104 refusal.
+limits refuse. `--target native` selects the source-command and library
+profiles and keeps its original v31 SPX-B104 refusal.
 
 The Rust selector is `ProjectNativeTestProfile::CollectionRecordPureV1` passed
 to `native_test_roots_with_profile` and `build_native_test_with_profile`.

@@ -1,6 +1,6 @@
 ;; Vectors whose elements hold texts, beside the vectors of `vec_memory.txt`: of
-;; `string`, `Bytes`, or records with one or two such fields and scalars. And
-;; vectors of vectors of scalars, whose rows are vectors like any other.
+;; `string`, `Bytes`, or records with such fields, vectors of scalars and scalars.
+;; And vectors of vectors of scalars, whose rows are vectors like any other.
 ;;
 ;; Such a vector has the element tag 11. Before its elements come the identity of
 ;; the element type and its shape, which has one byte for each field, the low one
@@ -8,8 +8,10 @@
 ;; the high four bits, and the field's place with the host in the low ones. An
 ;; element is one word for each field in this order. A word that owns a text is
 ;; its carrier or 0, and the text may live here or with the host. The type code of
-;; a row is 11, the second byte of the shape is the tag of its scalars, and its
-;; word is the handle, of a vector here or at the host.
+;; a row is 11 with the place 0, the second byte of the shape is the tag of its
+;; scalars, and its word is the handle, of a vector here or at the host. A vector in
+;; a field of a record has the type code 11 too, but the low four bits are the tag of
+;; its scalars, never 0: its place with the host is that of the byte in the shape.
 ;;
 ;; The host has every row of a vector of vectors that it has. Records with two
 ;; `Bytes` and a scalar have the tag 10 and are never here; Web packages refuse
@@ -122,7 +124,7 @@ fn leaf_free at:i32 count:i32 shape:i64 = - | rest:i64 word:i64
       if -
         local.get at i64.load 0 local.tee word i64.eqz i32.eqz
         if -
-          local.get rest i64.const ROW_CODE i64.eq
+          local.get rest i64.const 240 i64.and i64.const ROW_CODE i64.eq
           if - local.get word call vec_drop else local.get word call drop end
         end
       end
@@ -246,8 +248,9 @@ fn leaf_cell handle:i64 identity:i64 shape:i64 index:i64 column:i64 = i64 | slot
   local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u local.get column call vec_get
 
 ;; Eight words: the element with copies of its texts or its row, then 0. Gives 1
-;; if there is no room for a copy of the row.
-fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i32 at:i32 word:i64
+;; if there is no room for a copy of the row, or of a vector in a field; the copies
+;; made before it end then.
+fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i32 at:i32 word:i64 whole:i64 start:i32
   local.get handle local.get identity local.get shape call leaf_at local.tee slot i32.eqz
   if -
     local.get handle local.get identity local.get shape local.get index local.get out
@@ -263,18 +266,26 @@ fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i
   local.get out i64.const 0 i64.store 40
   local.get out i64.const 0 i64.store 48
   local.get out i64.const 0 i64.store 56
-  local.get shape i64.const 240 i64.and i64.const ROW_CODE i64.eq
+  local.get shape i64.const 255 i64.and i64.const ROW_CODE i64.eq
   if -
     local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u call vec_copy local.tee word i64.eqz
     if - i32.const 1 return end
     local.get out local.get word i64.store 0
     i32.const 0 return
   end
+  local.get shape local.set whole
+  local.get out local.set start
   loop -
     local.get at i64.load 0 local.set word
-    local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
-    local.get word i64.eqz i32.eqz i32.and
-    if - local.get word call copy local.set word end
+    local.get shape i64.const 240 i64.and i64.const ROW_CODE i64.eq
+    if -
+      local.get word local.get shape i32.wrap_i64 i32.const 15 i32.and call vec_copy local.tee word i64.eqz
+      if - local.get start i32.const 1 local.get whole call leaf_free i32.const 1 return end
+    else
+      local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
+      local.get word i64.eqz i32.eqz i32.and
+      if - local.get word call copy local.set word end
+    end
     local.get out local.get word i64.store 0
     local.get at i32.const 8 i32.add local.set at
     local.get out i32.const 8 i32.add local.set out

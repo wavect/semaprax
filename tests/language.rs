@@ -175,6 +175,8 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_prelude_loops.rs"]
+mod owned_prelude_loops;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
@@ -263,6 +265,8 @@ mod string_plus;
 mod string_replacement;
 #[path = "language/string_scalars.rs"]
 mod string_scalars;
+#[path = "language/streamed_output.rs"]
+mod streamed_output;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
 #[path = "language/text_contracts.rs"]
@@ -349,10 +353,14 @@ mod owned_text_loop_exits;
 mod generic_bodies;
 #[path = "language/generic_relay_collections.rs"]
 mod generic_relay_collections;
+#[path = "language/generic_borrowed_vectors.rs"]
+mod generic_borrowed_vectors;
 #[path = "language/generic_type_arguments.rs"]
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
+#[path = "language/owned_vec_replacement.rs"]
+mod owned_vec_replacement;
 
 #[path = "language/cleanup_capacity.rs"]
 mod cleanup_capacity;

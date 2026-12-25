@@ -218,12 +218,17 @@ fn write_fields(program: &mut Program) {
     }
 }
 
+/// Whether the parser put this type in the file, with its identities.
+fn provided(ty: &TypeDeclaration) -> bool {
+    super::tuples::is_name(&ty.name) || super::inferred::record_outcomes::provided(ty)
+}
+
 pub(super) fn write(program: &mut Program) {
     write_fields(program);
     let written = program
         .types
         .iter()
-        .any(|ty| !super::tuples::is_name(&ty.name) && (ty.explicit_id || writes_part(&ty.kind)));
+        .any(|ty| !provided(ty) && (ty.explicit_id || writes_part(&ty.kind)));
     if written || program.types.iter().all(|ty| ty.explicit_id) {
         return;
     }

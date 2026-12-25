@@ -24,10 +24,10 @@ pub(super) fn read(
     if let Value::CheckedString(text) = value {
         let backing = Utf8Backing::Checked(text.borrow());
         return Ok(if bytes {
-            Value::BorrowedSlice(BorrowedSliceValue::from_view(
+            Value::BorrowedSlice(Arc::new(BorrowedSliceValue::from_view(
                 place.root.clone().into(),
                 backing,
-            ))
+            )))
         } else {
             Value::BorrowedStr(BorrowedStrValue {
                 invocation_root: place.root.clone().into(),
@@ -42,7 +42,10 @@ pub(super) fn read(
     // String allocation: no fresh owner, UTF-8 materialization charge or drop.
     let contents = Arc::from(text.as_bytes());
     Ok(if bytes {
-        Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), contents))
+        Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+            place.root.clone(),
+            contents,
+        )))
     } else {
         Value::BorrowedStr(BorrowedStrValue {
             invocation_root: place.root.clone().into(),

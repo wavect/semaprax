@@ -1,6 +1,6 @@
 #ifndef SPX_VEC_ROW_SORT_V1
 #define SPX_VEC_ROW_SORT_V1
-/* A stable sort of rows of at most 80 bytes, merged from sorted runs. Without
+/* A stable sort of rows of at most 128 bytes, merged from sorted runs. Without
    memory for a copy of the rows it inserts each into the sorted ones before
    it, so a sort has no failure of its own. */
 typedef int (*spx_vec_row_order_v1)(const void *context, const unsigned char *a, const unsigned char *b);
@@ -8,7 +8,7 @@ static __attribute__((unused)) void spx_vec_insert_rows_v1(
     unsigned char *rows, uint64_t count, size_t stride, const void *context, spx_vec_row_order_v1 order
 ) {
     for (uint64_t i = 1; i < count; ++i) {
-        unsigned char row[80]; memcpy(row, rows + i * stride, stride);
+        unsigned char row[128]; memcpy(row, rows + i * stride, stride);
         uint64_t low = 0, high = i;
         while (low < high) {
             uint64_t middle = low + (high - low) / 2;
@@ -23,7 +23,7 @@ static __attribute__((unused)) void spx_vec_sort_rows_v1(
     unsigned char *rows, uint64_t count, size_t stride, const void *context, spx_vec_row_order_v1 order
 ) {
     const uint64_t run = 32;
-    if (!stride || stride > 80) spx_runtime_invariant_failure("invalid Vec row stride");
+    if (!stride || stride > 128) spx_runtime_invariant_failure("invalid Vec row stride");
     unsigned char *copy = count > run ? malloc((size_t)count * stride) : NULL;
     if (!copy) { spx_vec_insert_rows_v1(rows, count, stride, context, order); return; }
     for (uint64_t start = 0; start < count; start += run)

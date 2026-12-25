@@ -178,6 +178,11 @@ pub fn interpret_checked(
 fn on_evaluation_thread(
     evaluate: impl FnOnce() -> Result<Interpretation, Vec<Diagnostic>> + Send,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
+    // A WebAssembly host starts no thread. The caller's own stack serves, and
+    // the depth check of each call measures it.
+    if cfg!(any(target_arch = "wasm32", target_arch = "wasm64")) {
+        return evaluate();
+    }
     let observed = super::observation::current();
     let refusal = super::evaluation_stack::current();
     std::thread::scope(|scope| {

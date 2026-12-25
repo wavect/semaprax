@@ -10,7 +10,12 @@ fn run(source: &str, failure: Option<(u32, &str)>, mode: &str) {
 }
 
 /// `allocations` also fixes the number of native allocations of one call.
-fn run_counted(source: &str, failure: Option<(u32, &str)>, mode: &str, allocations: Option<u64>) {
+pub(super) fn run_counted(
+    source: &str,
+    failure: Option<(u32, &str)>,
+    mode: &str,
+    allocations: Option<u64>,
+) {
     let root = crate::temp_dir::TempDir::new("nested-vec");
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();

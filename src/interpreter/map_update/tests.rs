@@ -6,10 +6,21 @@ thread_local! {
     pub(super) static TAKEN: Cell<usize> = const { Cell::new(0) };
 }
 
+const ORDER: &str = r#"@id("order")
+record Order {
+    @id("order.name")
+    name: string,
+    @id("order.amount")
+    amount: i64,
+}
+"#;
+
 /// The outcome, the steps, and how many updates took the operation. A counted
 /// text budget is watched, so `source` runs every update node by node.
 fn run(body: &str, budget: usize, source: bool) -> (Result<Value, String>, usize, usize) {
-    let text = format!("module test.updates;\n\n@id(\"main\")\nfn main() -> i64\n{{\n{body}\n}}\n");
+    let text = format!(
+        "module test.updates;\n\n{ORDER}\n@id(\"main\")\nfn main() -> i64\n{{\n{body}\n}}\n"
+    );
     let program = parse(&text, Path::new("updates.spx")).unwrap();
     assert!(verify::verify(&program).is_empty(), "{text}");
     let resolved = hir::resolve(&program).unwrap();
@@ -90,6 +101,52 @@ fn every_update_agrees_with_its_source() {
         assert!(expected.is_ok(), "{update}");
         assert_eq!(taken, 0, "{update}");
         assert_eq!(run(&body, 100_000, false), (expected, steps, 5), "{update}");
+    }
+}
+
+/// `update` for each of six orders with the names `b a b c a b`.
+fn ordered(capacity: usize, update: &str) -> String {
+    counted(capacity, "").replace(
+        "    for word in words {\n        \n    }\n",
+        &format!(
+            "    let mut orders: Vec<Order> = vec_with_capacity<Order>(8usize);
+    for word in words {{
+        orders = vec_push<Order>(orders, Order {{ name: word.to_string(), amount: 5 }});
+    }}
+    for borrow order in orders {{
+        {update}
+    }}
+"
+        ),
+    )
+}
+
+/// The text of a row is a key and its number an amount, without a copy of the
+/// text for a key that the map has.
+#[test]
+fn an_update_from_a_row_agrees_with_its_source() {
+    for update in [
+        "m = map_add(m, order.name, 1);",
+        "m = map_add(m, string_from_str(order.name), order.amount);",
+        "m = map_add(m, \"a\", order.amount);",
+        "m[order.name] = order.amount;",
+        "m[order.name] = m.get_or(order.name, 0) + order.amount;",
+        "m[order.name] = m.get_or(order.name, order.amount) - step;",
+        "let k = string_from_str(order.name); m[k] = m.get_or(k, 0) + order.amount;",
+    ] {
+        let body = ordered(8, update);
+        let (expected, steps, _) = run(&body, 100_000, true);
+        assert!(expected.is_ok(), "{update}");
+        assert_eq!(run(&body, 100_000, false), (expected, steps, 5), "{update}");
+        for budget in (1..steps).step_by(17) {
+            let (expected, used, _) = run(&body, budget, true);
+            let (outcome, taken, _) = run(&body, budget, false);
+            assert_eq!((outcome, taken), (expected, used), "{update} {budget}");
+        }
+        let full = ordered(2, update);
+        let (expected, steps, _) = run(&full, 100_000, true);
+        let (outcome, used, _) = run(&full, 100_000, false);
+        assert_eq!((outcome, used), (expected, steps), "{update}");
     }
 }
 

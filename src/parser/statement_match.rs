@@ -36,7 +36,9 @@
 //! it is discarded like the value chain followed by `;`, its canonical form.
 //! With an arm that leaves, `"stop" => { break; }`, that text is read as a
 //! statement `if` without the `;`, and the `match` is that statement
-//! (`statement_if::exit_chain`), except as the last item of an `if` branch.
+//! (`statement_if::exit_chain`). As the last item of an `if` branch it is the
+//! value that ends the branch, and a value that is not a name is bound in
+//! `if true { … }` first (`statement_if::scoped_chain`).
 
 use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -114,20 +116,38 @@ impl Parser {
         self.statement_match.at = None;
         let value_end = self.statement_match.value_end.take();
         let unit_end = self.statement_match.unit_end.take();
-        if value_end.or(unit_end) == Some(self.cursor) && leaves(&value) {
+        let scoped = scoped(&value);
+        if value_end.or(unit_end) == Some(self.cursor) && (scoped || leaves(&value)) {
             // The canonical text is the `if` chain, and a chain that leaves
             // is read as a statement where an item or the end of a loop body
-            // or arm follows. The `match` is that statement, so that the text
-            // is the program. A chain that ends a branch stays a value.
+            // or arm follows, and as the value that ends a branch. The
+            // `match` is what its text is read as, so that the text is the
+            // program. A value that is not a name is bound in a scope first.
             let terminated = usize::from(self.at(&TokenKind::Semicolon));
             let next = self.cursor + terminated;
-            let closes = self.kind_at(next) == Some(&TokenKind::RBrace)
-                && !branch
+            let ends = self.kind_at(next) == Some(&TokenKind::RBrace)
                 && (terminated == 1 || (optional_tail && unit_end.is_some()));
             let item = terminated == 1 || self.begins_item(next);
-            if closes || (item && self.separate_from(next)) {
+            let follows = item && self.separate_from(next);
+            if ends && branch && !scoped {
+                self.cursor = next;
+                return Ok(Err(value));
+            }
+            if ends || follows {
                 let end = (terminated == 1).then(|| self.bump().span);
-                return Ok(Ok(self.exit_chain(value, end)));
+                if !scoped {
+                    return Ok(Ok(self.exit_chain(value, end)));
+                }
+                let span = value.span;
+                let ExprKind::Block {
+                    mut statements,
+                    tail,
+                } = value.kind
+                else {
+                    unreachable!("a scoped chain is a block");
+                };
+                let binding = statements.pop().expect("a scoped chain binds its value");
+                return Ok(Ok(self.scoped_chain(binding, *tail, span, end)));
             }
         }
         let Some(end) = unit_end else {
@@ -631,6 +651,22 @@ fn leaves(value: &Expr) -> bool {
         if block(then_branch) && block(else_branch))
         && value.contains_lexical_exit()
         && !crate::ast::has_no_normal_completion(value)
+}
+
+/// Whether `value` is `{ let _if1 = …; chain }` with a chain that `leaves`:
+/// a `match` over the texts of a value that is not a name.
+fn scoped(value: &Expr) -> bool {
+    let ExprKind::Block { statements, tail } = &value.kind else {
+        return false;
+    };
+    matches!(statements.as_slice(), [Statement::Let {
+        syntax: LetSyntax::Authored,
+        name,
+        mutable: false,
+        declared: None,
+        ..
+    }] if crate::ast::expression_statement::is_generated_name(name))
+        && leaves(tail)
 }
 
 fn block(statements: Vec<Statement>, tail: Expr, span: Span) -> Expr {

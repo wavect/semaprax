@@ -83,9 +83,58 @@ pub(in crate::wasm) fn web_admits(program: &ResolvedProgram) -> bool {
 /// The default Web module of a program that writes output, reads its input or uses
 /// only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
+    emit_web_beside(program, program, &[])
+}
+
+/// The same for `rest`, which is `program` without its resources, with the adapters
+/// of `plans`.
+pub(in crate::wasm) fn emit_web_beside(
+    program: &ResolvedProgram,
+    rest: &ResolvedProgram,
+    plans: &[super::super::owned::OwnedPlan],
+) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
+    emit_profile_with_scalar_exports(
+        rest,
+        false,
+        false,
+        true,
+        &[],
+        plans,
+        Some(static_utf8),
+        None,
+    )
+}
+
+/// The same module for a streaming Project: `semaprax_main` is `command`, and
+/// gives the `bool` or `i64` of the command as an `i64`.
+pub(in crate::wasm) fn emit_web_command(
+    program: &ResolvedProgram,
+    command: &DeclarationId,
+) -> Result<Vec<u8>, Diagnostic> {
+    conversions::validate_public_profile(program, false)?;
+    let selected = crate::hir::validate_with_static_text(program)?;
+    emit_profile_with_scalar_exports(
+        program,
+        false,
+        false,
+        true,
+        &[],
+        &[],
+        Some(selected),
+        Some(command),
+    )
+}
+
+/// The most bytes one call of a default Web package may write: what the engines
+/// give a single file, and for a streaming Project the limit of its profile.
+pub(in crate::wasm) fn limit(program: &ResolvedProgram) -> usize {
+    if crate::stdin_stream_ops::resolved_program_uses(program) {
+        crate::command_io_ops::MAX_OUTPUT_BYTES as usize
+    } else {
+        crate::source_command::OUTPUT_BYTES
+    }
 }
 
 /// Packages without a staging runtime refuse a program that writes output and

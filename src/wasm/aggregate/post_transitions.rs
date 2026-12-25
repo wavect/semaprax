@@ -166,7 +166,7 @@ impl Emitter<'_> {
                             && *value_type(value) != ResolvedType::String
                             && !crate::map_ops::is_collection(value_type(value))
                             && !owned_vec(self.program, value_type(value))
-                            && !crate::cleanup::is_owned_bounded_box_type(value_type(value))
+                            && !stdin_stream::is_handle_owner(value_type(value))
                         {
                             return Err(error(
                                 "owned call epoch requires an exact Bytes, String, or bounded Vec carrier",

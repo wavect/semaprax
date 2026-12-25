@@ -200,7 +200,8 @@ impl Pass<'_> {
         }
     }
 
-    /// A literal is already a view, and a named `string` lends one.
+    /// A literal is already a view, and a named `string` or the `string` field
+    /// of a named record lends one.
     pub(super) fn lend_text(&self, argument: &mut Expr, declared: &Type) {
         if *declared != Type::Str {
             return;
@@ -209,6 +210,7 @@ impl Pass<'_> {
             argument.kind = ExprKind::BorrowedUtf8Literal(std::mem::take(text));
         } else if matches!(argument.kind, ExprKind::Var(_))
             && self.certain(argument) == Some(Type::String)
+            || self.scope.body && self.owned_field(argument)
         {
             *argument = call("string_as_str", super::take(argument));
         }

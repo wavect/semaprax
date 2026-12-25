@@ -16,6 +16,11 @@ The eight scalar types and the existing scalar, Bytes, flat Copy-record and
 flat owned-leaf Vec element sets remain unchanged. In particular, this does
 not admit a Vec of nested records or a Vec of Vecs.
 
+[Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector)
+later admitted a flat record whose fields are Copy scalars, `string`, `Bytes` and
+`Vec` of a Copy scalar as an element (#3043). `Vec<T>` of such a record is therefore
+also an admitted field here. It still counts as one owning carrier leaf.
+
 A useful independent application shape is a report containing `Vec<Item>` and
 a nested metrics record. Item can contain an owning String and scalar fields;
 the metrics record can contain only Copy fields. Neither names, wire names,
@@ -49,9 +54,11 @@ Whole record bindings, explicit own/borrow parameters, owning results and exact
 owned destructuring use complete stable field paths. Owned arguments stage
 left to right and transfer together at the ordinary call commit. Record shells
 never retain a second live Vec owner. Result publication follows postconditions
-and non-result cleanup. Vec movement authenticates the existing carrier and
-renews it under its ordinary protocol; copying struct bytes or a Wasm token
-does not create an owner.
+and non-result cleanup. Native Vec movement authenticates the existing carrier,
+hands it over and clears the source. It does not renew the generation: a copy of
+the carrier's bytes made before a move is not detected while the moved vector is
+live and unchanged. Source cannot make such a copy, and copying struct bytes or a
+Wasm token does not create an owner.
 
 Call-local borrowed Vec reads from a named record field are required. For
 example an encoder must be able to inspect the length and clone an admitted

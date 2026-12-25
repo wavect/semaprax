@@ -26,6 +26,9 @@ impl ProjectSnapshot {
         if self.manifest.project_profile() == ProjectProfile::ScalarV1 {
             return self.build_scalar_npm(output);
         }
+        if self.manifest.project_profile().is_stdin_stream() {
+            return self.build_stream_package(output, NPM_PUBLICATION_SUBJECT);
+        }
         let prepared = super::prepare(
             &self.manifest,
             &self.public_api_program,
@@ -38,6 +41,33 @@ impl ProjectSnapshot {
         self.recheck()?;
         prepared.publish(output).map_err(|error| vec![error])?;
         self.published_subject = Some(NPM_PUBLICATION_SUBJECT);
+        self.recheck()
+            .map_err(|drift| self.publication_uncertainty(drift))
+    }
+
+    /// A streaming command has one package for `web`, `wasm` and `npm`. It has no
+    /// inline carrier.
+    pub(in crate::project) fn build_stream_package(
+        &mut self,
+        output: &Path,
+        subject: &'static str,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let prepared = crate::wasm::stream_command::prepare(
+            &self.public_api_program,
+            &crate::wasm::stream_command::Identity {
+                package: self.manifest.name(),
+                version: self.manifest.package_version(),
+                profile: self.manifest.profile().unwrap_or(""),
+                command: self.manifest.command().unwrap_or(""),
+                project_revision: &self.project_revision,
+                workspace_revision: &self.workspace_revision,
+                project_graph_digest: self.semantic.graph_digest(),
+            },
+        )
+        .map_err(|error| vec![error])?;
+        self.recheck()?;
+        prepared.publish(output).map_err(|error| vec![error])?;
+        self.published_subject = Some(subject);
         self.recheck()
             .map_err(|drift| self.publication_uncertainty(drift))
     }

@@ -87,6 +87,7 @@ pub mod assurance_manifest;
 pub mod assurance_policy;
 pub mod ast;
 pub mod audit_capsule;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     dead_code,
     clippy::err_expect,
@@ -414,6 +415,7 @@ pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
 pub mod region_report;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     unknown_lints,
     clippy::chunks_exact_to_as_chunks,
@@ -514,6 +516,7 @@ pub mod workspace;
 pub mod workspace_patch_evidence;
 
 pub mod database_fixture;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     dead_code,
     unused_imports,

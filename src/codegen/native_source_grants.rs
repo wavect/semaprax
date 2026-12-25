@@ -43,6 +43,8 @@ pub fn emit_c_with_source_grants(program: &Program) -> Result<String, Diagnostic
     let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None);
     WITH_FLAGS.with(|flags| flags.set(false));
     let source = plain::single_file_limits(source?)?;
+    // Each write is published when it is made, as in every single file.
+    let source = super::native_output_stream::publish_as_written(source)?;
     super::native_clock::attach(&resolved, source)
 }
 
@@ -537,7 +539,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (result < INT64_C(0) || result > INT64_C(255)) {
-        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255@MAIN_AT@\n", (long long)result);
+        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255@MAIN_AT@\n  help: @EXIT_HELP@\n", (long long)result);
         spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }
@@ -642,6 +644,7 @@ pub(super) fn emit_process_adapter(
             constant(permits(program, crate::filesystem_ops::WRITE_EFFECT)),
         )
         .replace("@NAMES@", constant(names))
+        .replace("@EXIT_HELP@", crate::source_command::EXIT_STATUS_HELP)
         .replace("@MAIN_AT@", &main_at)
         .replace("@ROOT@", root_symbol);
     output.push_str(&adapter);

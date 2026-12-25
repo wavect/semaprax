@@ -353,7 +353,7 @@ fn next(value: i64) -> i64
     assert_eq!(rows[3]["status"], "counterexample");
     assert_eq!(
         rows[3]["evidence"],
-        "refuted from the body: value = 0 gives result = 1"
+        "refuted from the body: value = 0 gives result = 1; to reproduce, call `next(0)`"
     );
 }
 
@@ -446,7 +446,7 @@ fn caller(value: i64) -> i64
     assert_eq!(row["status"], "counterexample");
     assert_eq!(
         row["evidence"],
-        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
+        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1; to reproduce, call `caller(-1)`"
     );
 }
 

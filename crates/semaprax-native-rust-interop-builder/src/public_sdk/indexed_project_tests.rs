@@ -107,6 +107,22 @@ fn indexed_project_rebinds_graph_and_executes_authenticated_package() {
     std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
     std::fs::write(root.join("src/app.spx"), &source).unwrap();
     std::fs::write(root.join("src/tests.spx"), &tests).unwrap();
+    semaprax::project::with_authenticated_indexed_rust_project(
+        &root.join("semaprax.toml"),
+        &bindings,
+        |snapshot| {
+            snapshot.with_authenticated_native_rust_sdk_subject(|input| {
+                let subject = project::ProjectSdkSubject::from_authenticated(&input)?;
+                assert_eq!(subject.project_schema, "semaprax.project.v1");
+                assert_eq!(subject.graph_schema, "semaprax.project-semantic-graph.v5");
+                assert!(subject
+                    .canonical
+                    .starts_with("{\"schema\":\"semaprax.project-native-rust-subject.v2\""));
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
     let output = root.join("sdk");
     reset_build_observer();
     let bundle =

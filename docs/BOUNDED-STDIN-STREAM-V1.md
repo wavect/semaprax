@@ -1,6 +1,6 @@
 # Bounded Standard Input Streaming v1
 
-Audience: Project command authors and native backend contributors.
+Audience: Project command authors and backend contributors.
 
 Status: additive compiler and provider contract under integration. The compiler
 foundation and target implementations require the affected executable gates
@@ -10,9 +10,10 @@ identities left open by [the design draft](DRAFT-STDIN-STREAM-V1.md).
 ## Selection and authority
 
 The profile is `language-command-io.stream.v1`, with input
-`argv-utf8+stdin-stream.v1`. Project v23 selects this input explicitly; its first
-product route is native. Project Wasm and npm routes refuse this profile until
-their complete admitted backend and provider gates exist. Existing command,
+`argv-utf8+stdin-stream.v1`. Project v23 selects this input explicitly. Its
+product routes are the native executable and the
+[Web package](#web-package). The inline Web and npm builds and the OCI target
+refuse this profile, and so does every single file. Existing command,
 line, network, filesystem, environment, and process profiles continue to refuse
 Reader values and streaming operations. The snapshot `stdin_read()` contract,
 including its 65,536-byte complete-input limit, remains unchanged.
@@ -142,6 +143,46 @@ epoch sentinel in this explicit profile. Old profile Slice layouts and artifacts
 remain unchanged. Static loans remain mandatory; runtime checks carry no
 admission authority. The JS provider similarly authenticates its private chunk
 generation. No raw Reader token or stream Slice is a public language ABI.
+
+## Web package
+
+`build --target web`, `wasm` and `npm` write the same package for every profile
+with this input. A manifest whose `[targets] matrix` lacks `wasm32` is refused
+before that. The package has seven files: `app.wasm`, `semaprax.js`,
+`semaprax.bindings.js`, `semaprax.bindings.d.ts`, `semaprax.command.json`,
+`semaprax.command.js` and `package.json`.
+
+`semaprax.command.js` is the command in Node.js 22 or later, with the arguments,
+chunks, exit status and failure sentence of the native executable. Two differences
+come from Node.js: it replaces an argument that is not UTF-8 instead of refusing
+it, and it opens an empty input where the process has no standard input.
+
+A program loads the package like the
+[package of a single file](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package):
+
+```js
+const { instance, output } = await instantiateBytes(bytes, {
+  args: ['--upper'],
+  stdin: buffer => fill(buffer),
+});
+const result = instance.exports.semaprax_main();
+```
+
+- `stdin` is a `Uint8Array`, a string, or a synchronous function. The function gets
+  the reader's 4096-byte buffer, fills it from the start and returns the number of
+  bytes, 0 at the end of the input. It may return less than a full buffer. What it
+  throws is a failed read, `semaprax.command-input.v1` code 3.
+- The input has no size limit. A `Uint8Array` or string is read again by each call
+  of `semaprax_main`, and a function goes on where it was. It must not call the
+  program.
+- `args` has at most 16 arguments and 65,536 bytes. Both outputs together have at
+  most 65,536 bytes; `output()` gives them after a successful call.
+- `semaprax_main` returns the `i64` of the command, or 1 and 0 for a `bool`.
+
+The module holds the reader as one owned host handle. The cleanup plan ends it, as
+in the native backend, and a failed `stdin_stream_next` leaves by the plan's failure
+exit with the staged reader still live. The module reads a chunk in place, and the
+loader refuses a view of an earlier read.
 
 ## Semantic projections and proof boundaries
 

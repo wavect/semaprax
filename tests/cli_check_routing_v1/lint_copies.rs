@@ -94,3 +94,60 @@ fn lint_copies_reach_the_fatal_review_and_repair_routes() {
     assert_eq!(plan["manual"][0]["reason"], "requires_move");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// SPX-LINT022: each copy the parser made for a text that is given away and
+/// read again, with the cheaper parameter where a function of the file takes it.
+#[test]
+fn lint_copies_report_a_text_that_is_given_away_and_read_again() {
+    let root = fixture();
+    let source = "module app.kept;\n\n@id(\"kept.take\")\nfn take(text: string) -> i64\n{\n    string_len(text)\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let name = \"bob\";\n    let first = take(name);\n    let kept = name;\n    first + take(name) + string_len(kept)\n}\n";
+    let mut rows = lint_rows(&root, source);
+    let summary = rows.pop().unwrap();
+    assert_eq!(summary["status"], "verified", "{summary}");
+    let found: Vec<_> = rows
+        .iter()
+        .filter(|row| row["code"] == "SPX-LINT022")
+        .map(|row| {
+            (
+                row["location"]["line"].as_u64().unwrap(),
+                row["message"].as_str().unwrap().to_owned(),
+                row["help"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let message = "`name` is copied here, because it is given away and read again later";
+    assert_eq!(
+        found,
+        [
+            (
+                13,
+                message.to_owned(),
+                "if `take` only reads the text, declare `text: borrow str`: the call `take(name)` then lends the text and nothing is copied".to_owned(),
+            ),
+            (
+                14,
+                message.to_owned(),
+                "the last use of `name` gives the text itself: give it away after the other reads, or keep the copy".to_owned(),
+            ),
+        ]
+    );
+}
+
+/// SPX-LINT022 is for the copy the parser added: a line that prints copies
+/// the name it is given in the same shape, and that copy is no finding. A
+/// payload and a template take a text as a call does.
+#[test]
+fn lint_copies_leave_out_the_copy_of_a_line_that_prints() {
+    let root = fixture();
+    let source = "module app.printed;\n\n@id(\"printed.take\")\nfn take(text: string) -> i64\n{\n    string_len(text)\n}\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let name = \"bob\";\n    println(name);\n    println(\"{name}!\");\n    print(name);\n    let held: Option<string> = Some(name);\n    let label = string_format(\"<{name}>\");\n    let size = match held { Some(text) => string_len(text), None => 0, };\n    size + string_len(label) + take(name)\n}\n";
+    let mut rows = lint_rows(&root, source);
+    let summary = rows.pop().unwrap();
+    assert_eq!(summary["status"], "verified", "{summary}");
+    let lines: Vec<u64> = rows
+        .iter()
+        .filter(|row| row["code"] == "SPX-LINT022")
+        .map(|row| row["location"]["line"].as_u64().unwrap())
+        .collect();
+    // The payload on line 17 and the template on line 18; no line that prints.
+    assert_eq!(lines, [17, 18], "{rows:?}");
+}

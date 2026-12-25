@@ -1,0 +1,17 @@
+module app;
+
+@id("app.percent")
+fn percent(part: i64, total: i64) -> i64
+    requires total > 0
+    requires part >= 0
+    requires part <= total
+{
+    part * 100 / total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    // 50 of 40 breaks the last condition. The run names it and the arguments.
+    percent(50, 40)
+}

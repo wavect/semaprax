@@ -1243,7 +1243,8 @@ This is no longer only an isolated finite candidate. The ordinary character,
 boolean, integer, binary/unary operator, and decoded-string-scalar formatter
 paths now enter the closed production adapter specified by
 [Rung-2 Formatter Authority v1](KERNEL-ZERO-RUNG-TWO-AUTHORITY-V1.md). It
-replays the embedded source before each candidate, uses one caller-owned
+replays the embedded source before each candidate in the tests of the build
+(a formatting process writes the Rust bytes and replays nothing), uses one caller-owned
 20-byte token (the exact `i64::MIN` exception to the otherwise at-most-12-byte
 lanes), and selects candidate bytes only after complete equality with the
 Rust reference. Refusal, drift, oversize, or mismatch preserves the

@@ -31,6 +31,24 @@ pub(in crate::source_verify) fn slot(function: &Function, ty: &Type) -> bool {
         })
 }
 
+/// A vector of a type parameter: the one carrier that a parameter may also
+/// borrow. Each instance is checked as a function over that `borrow Vec<…>`.
+fn vector(function: &Function, ty: &Type) -> bool {
+    slot(function, ty) && matches!(ty, Type::Named { name, .. } if name == "Vec")
+}
+
+/// Whether a parameter passes a carrier in a mode of the profile.
+pub(in crate::source_verify) fn carrier_parameter(
+    function: &Function,
+    param: &crate::ast::Param,
+) -> bool {
+    match param.mode {
+        ParamMode::Own => slot(function, &param.ty),
+        ParamMode::Borrow => vector(function, &param.ty),
+        ParamMode::Value | ParamMode::Shared => false,
+    }
+}
+
 pub(in crate::source_verify) fn callback(function: &Function, ty: &Type) -> bool {
     if !(1..=2).contains(&function.type_parameters.len()) {
         return false;
@@ -67,7 +85,7 @@ fn bounded_profile(function: &Function) -> bool {
     });
     uses && (slot(function, &function.return_type) || copy(&function.return_type))
         && function.params.iter().all(|parameter| {
-            (slot(function, &parameter.ty) && parameter.mode == ParamMode::Own)
+            carrier_parameter(function, parameter)
                 || ((copy(&parameter.ty) || callback(function, &parameter.ty))
                     && parameter.mode == ParamMode::Value)
         })

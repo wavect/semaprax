@@ -3,7 +3,8 @@
 Audience: Project command authors and native backend contributors.
 
 Status: additive native Project profile. Focused Project/native regressions
-cover the executable route; Wasm and npm remain explicitly refused. The
+cover the executable route. Web, Wasm and npm builds write the
+[Web package](BOUNDED-STDIN-STREAM-V1.md#web-package). The
 Bool-returning streaming profile remains frozen.
 
 ## Purpose
@@ -50,9 +51,8 @@ host capability. `stdin_stream_open`, `stdin_stream_next`, chunk loans, true
 EOF, the reusable 4096-byte provider buffer, and the normalized read failure
 remain those of [Bounded Standard Input Streaming v1](BOUNDED-STDIN-STREAM-V1.md).
 
-This profile selects the native executable route only. Project v24 must refuse
-Wasm and npm requests until those backends define and pass their own process
-result contract. It must not fall back to Project v23 or snapshot input.
+The `semaprax.command.js` of the Web package maps the result to the same exit
+status. Neither route falls back to Project v23 or snapshot input.
 
 ## Focused evidence required
 
@@ -67,7 +67,8 @@ Its owning gates must establish:
   publication, with the generic adapter-failure status and diagnostic;
 - unchanged Project v23 bytes, Bool mapping, earlier profile admission, and
   existing streaming-reader cleanup and read-failure behavior; and
-- explicit Wasm/npm refusal before candidate artifacts are created.
+- the same statuses from the Web package, and refusal of inline Web and npm
+  builds.
 
 The implementation must extend the Project profile, retained-link validation,
 and native result handling together. A test wrapper that translates Bool
@@ -99,8 +100,8 @@ Build the native command with
 `semaprax build --manifest-path semaprax.toml --target native --output app` and
 execute the resulting binary with its argv and stdin. `semaprax run` on a Project
 still executes the ordinary entry; it does not acquire the selected command's
-process input or translate its application status. Wasm/npm requests return
-`SPX-W120` before artifact candidates are created.
+process input or translate its application status. Inline Web and npm builds
+return `SPX-W120`.
 
 The native compiler entry is `emit_hir_c_with_stdin_stream_exit_status`. Its
 private runner `spx_language_command_stream_run_v2` uses an explicitly separate

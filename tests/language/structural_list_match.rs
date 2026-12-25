@@ -54,8 +54,11 @@ fn immutable_list_source_matches_real_cons_tail_in_graph_and_interpreter() {
     wasmparser::Validator::new().validate_all(&wasm).unwrap();
 }
 
+/// A raw Core Wasm module gives a list the whole memory, so it still refuses one
+/// beside a record or text and names what it found. The Web package keeps the
+/// cells in the module memory instead and runs the same programs.
 #[test]
-fn a_list_beside_a_record_or_text_names_what_the_web_profile_lacks() {
+fn a_list_beside_a_record_or_text_runs_in_a_web_package_and_not_as_a_raw_module() {
     const SUM: &str = "module web.listed;
 
 @id(\"web.listed.sum\")
@@ -95,12 +98,50 @@ fn text() -> string
         .validate_all(&semaprax::wasm::emit_module(&closed).unwrap())
         .unwrap();
     for (more, named) in [(RECORD, "has the type `Point`"), (TEXT, "has text values")] {
-        let program = semaprax::check(&format!("{SUM}{more}"), "listed.spx").unwrap();
+        let source = format!("{SUM}{more}");
+        let program = semaprax::check(&source, "listed.spx").unwrap();
         let error = semaprax::wasm::emit_module(&program).unwrap_err();
         assert_eq!(error.code, "SPX-W130");
         let help = error.help.unwrap();
         assert!(help.contains(named), "{help}");
         assert!(help.contains("`Vec<i64>`"), "{help}");
+
+        let interpreted = crate::probes::run_cli(&source, "listed", false);
+        assert!(
+            interpreted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&interpreted.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&interpreted.stdout).trim(), "9");
+        if crate::backend_tools::command_available("clang") {
+            let (success, stdout, stderr) = crate::probes::native_cli(&source, "listed");
+            assert!(success, "{stderr}");
+            assert_eq!(stdout, "9");
+        }
+        if crate::backend_tools::command_available("node") {
+            let root = TempDir::new("listed-web");
+            let package = root.join("web");
+            semaprax::wasm::build_web(&program, &package).unwrap();
+            std::fs::write(
+                package.join("probe.mjs"),
+                "import {readFile} from 'node:fs/promises';
+import {instantiateBytes} from './semaprax.js';
+const {instance}=await instantiateBytes(await readFile('./app.wasm'));
+for(let i=0;i<3;i++){const actual=instance.exports.semaprax_main();if(actual!==9n)throw Error(`call ${i}: ${actual}`);}
+",
+            )
+            .unwrap();
+            let output = std::process::Command::new("node")
+                .arg("probe.mjs")
+                .current_dir(&package)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{named}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }
 

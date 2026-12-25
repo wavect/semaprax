@@ -31,7 +31,7 @@ as `string_split` stays out of the file. The rows below show the write that a
 `println(…)` in its place. The same holds for a field of `string_format`
 such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
 field, and the text of the program has the block that pads and the call of the
-provided function `f64_fixed_text` that prints an `f64`.
+provided function, `f64_fixed_text` or `f64_shortest_text`, that prints an `f64`.
 
 A line of a template is `println("{n} of {}", v.len())` in `fmt` of a single
 file: a name or a field of one stands in the braces, and every other value behind
@@ -116,6 +116,7 @@ Names that start with `_` are generated.
 | Written | `fmt` prints | Newer than | Page |
 | --- | --- | --- | --- |
 | `let r: Option<i64> = Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `let mut r: Option<i64> = None; r = Some(n);` | `let mut r: Option<i64> = Option<i64>::None {}; r = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Result<i64, string> = Ok(n);` | `let r: Result<i64, string> = Result<i64, string>::Ok { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |

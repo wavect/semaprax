@@ -176,7 +176,8 @@ without effects, samples its functions
 and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
 `project_revision`). For a Project it accepts what `check <project>` accepts.
 The clauses of a dependency's sources are listed and judged only with
-`--include-dependencies`. Sampling for this verdict checks the postconditions of callees, unlike
+`--include-dependencies`, those of functions that nothing calls too, unless the
+dependencies are too large to check in full. Sampling for this verdict checks the postconditions of callees, unlike
 `properties`. A part that cannot run, such as tests or the sampling
 of one source, is reported with its reason on the clauses that needed it.
 
@@ -242,8 +243,29 @@ whenever the body returns; a body that fails returns nothing. It is refuted only
 when it holds for none of them and the function, run on the ends of the
 parameter intervals and on -1, 0 and 1, met `requires` and made it false. The
 row is then a `counterexample` whose evidence starts `refuted from the body:`
-and names the arguments. When `requires` admits no value here, nothing is
+and names the arguments, each
+moved toward zero and toward the integers written in the function while the
+refutation still holds. When `requires` admits no value here, nothing is
 claimed.
+
+The evidence of a counterexample ends with the call to paste into a test, as in
+`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
+literal (a record or variant with a field that is not a scalar, a generic one, a
+view or an infinite float) and for a method, a
+law, a record invariant or a function with a type parameter or a borrowed
+parameter.
+
+Plain `check`, `check --lint`, their `--sarif` form and the language server
+report the refutations from the body and the
+`ensures` that a property sample breaks, each a call that was run, as
+`SPX-S114` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or `main` runs for this and no
+path is walked. Nothing runs for a file without the word
+`requires` or `ensures`, or for a Project unless a listed function states a
+clause or calls lead from one to a `requires`, in a dependency too. The concrete runs of one file or Project stop after 2,000,000
+evaluated expressions, so a file without the warning may still have a clause
+that `--contract-verdict` refutes. `check`, `--lint`, the SARIF form and the
+language server read them from what loading the Project checked.
 
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The
@@ -275,7 +297,8 @@ it then, and only for functions they called while all of them passed. The
 human report starts every `run_time` row with `sampled, not proved:`.
 Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
-`semaprax.project-contract-verdict.v1` object. The owning gate is
+`semaprax.project-contract-verdict.v1` object, with the same `scope` and
+`premises` as the text. The owning gate is
 `project::developer_loop::verdict`.
 
 ### Path by path (`body_paths`)
@@ -285,13 +308,25 @@ What the intervals leave open is tried path by path. An `ensures` clause is
 returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
-are decided. Fields of record parameters, constructed records and record
+are decided, and `high - low` is positive where the path has `low < high`.
+Sums, differences and products with a constant are compared as sums of
+terms, so `value + value` is `value * 2` where neither can overflow.
+A remainder is smaller than its divisor, and a product with a constant is
+divisible by it.
+Fields of record parameters, constructed records and record
 results are values of their own; record invariants are not assumed. `match`
 follows its arms, patterns and guards, over numbers, bools, variants and
 records. A callee may take records, vectors and views that it cannot share.
 Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
-`byte_get` and `vec_get` give an unknown element. More than 64 paths, field
+`byte_get` and `vec_get` give an unknown element. A function left open is
+walked once more: after each statement, the paths that bind the same values
+are taken together, and the one path keeps only what all of them say (several
+arms of a `match` that give the same `bool`). That walk also reads the body of
+a callee that states no `ensures`, such as a predicate or a named constant, or
+that has no loop and calls only conversions and vector and byte operations, in
+place of its call, two deep; a clause may call such a one if it states no
+`requires` either. More than 64 paths, field
 assignment, other vector and byte operations, `for` over values, `?`,
 recursion and effects decide nothing.
 
@@ -312,3 +347,82 @@ The work is bounded. It counts terms compared, facts scanned and path entries
 carried: at most 40,000,000 for a function and 200,000,000 for all functions of
 a file, taken callees first. A clause past either stays undecided, the same way
 on every machine.
+
+## Contract certificates
+
+`semaprax check <file|project> --emit-certificate` writes one
+`semaprax.contract-certificate.v1` object to standard output: a certificate for
+each `ensures` clause that the rule `linear-paths.v1` shows. It writes no file;
+a Project keeps it as `semaprax.proof.json` beside `semaprax.toml`.
+
+The object has `schema`, `rule`, `scope`, `premises` and `certificates`. A
+certificate has:
+
+- `function`, the stable id, and `clause`, the `ensures` counted from 0;
+- `clause_digest`, the SHA-256 of
+  `semaprax.contract-clause.v1\0<function>\0<clause as written>`;
+- `source_digest`, the SHA-256 of the whole source file;
+- `obligations`, one `{"facts":[[index,multiplier],..],"goal":d}` for each
+  thing to show, in order. It holds neither a compiler version nor a solver
+  trace.
+
+A replayer walks the function, taking every branch in source order. On each
+path it lists linear facts `f <= 0` (parameter and result ranges, `requires`,
+the branches taken, `+`, `-` and multiplication by a constant) and, at the end,
+what must be shown, `g <= 0`; `1 <= 0` says that no run takes a path on which
+the clause is false. Arithmetic inside an `ensures` must also be shown to stay
+in range. An obligation is replayed when the sum of `multiplier * fact` minus
+`d * g` is a constant `k` with `k + d >= 1`. That is one addition: a replayer
+does not search.
+
+The rule reads pure functions over integers, `char` and `bool` with `let`,
+assignment of a whole name, `if`, `match` on a scalar with literal,
+alternative, binding and wildcard patterns and guards, comparisons, `&&`,
+`||`, `!`, the checked integer conversions and the arithmetic above. A product
+or quotient of two variables is any value of its type.
+
+A call with scalar arguments by value and a scalar result is any value of its
+type that meets the callee's `requires` and `ensures`, which the callee checks
+before it returns. A certificate lists each clause used so under `assumes`,
+with its function, phase, index and digest. A replayer takes exactly those as
+premises and never as shown: the callee's own `ensures` needs its own
+certificate. A changed premise makes the certificate stale.
+
+When the rule does not read a body, it tries the clause over every result, so
+a clause that holds by itself still gets a certificate.
+
+A clause that `--contract-verdict` calls proved and that gets no certificate is
+printed on standard error by `--emit-certificate`, with the rule that proved it
+and why this rule has none, and listed under `left_out` in the file. The
+run-time guard stays. Without certificates today are:
+
+- `requires` rows;
+- clauses that need a loop head (`while`, range `for`), or `break`,
+  `continue` or `return`;
+- records, variants, fields and `match` over them;
+- vector, byte and string operations and their lengths;
+- equal values of equal calls or equal products, which are two values here;
+- remainder bounds, interval products and quotients, and the order facts of
+  subtraction and remainder;
+- a callee walked in place of its call: here it says only what its contract
+  says.
+
+`semaprax check <file|project> --replay-only [--json]` accepts stored
+certificates only: `semaprax.proof.json` for a Project, `<file>.proof.json`
+beside a file. It runs no prover, names every replayed `ensures` and every one
+without a certificate, and exits 1 when any is without one, or a certificate is
+stale or fails.
+
+### In a package
+
+A `semaprax.proof.json` beside `semaprax.toml` is optional. When it exists,
+`semaprax lock` replays every certificate in it and records
+`evidence: {path, digest}` in `semaprax.lock`; a certificate that is stale or
+fails stops the command. A lock without the file is unchanged. When the lock
+names the file, `semaprax check <project>` requires the whole lock to verify:
+a missing, changed, stale or failing certificate is `SPX-J123`, and so is any
+other drift of that lock. The file is made from the checked sources, the
+dependencies' included, and travels with the consumer's project; dependency
+subject envelopes do not carry it.
+
+The source of the format is `src/proof_export/contract.rs`.

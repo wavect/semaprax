@@ -289,7 +289,8 @@ impl Parser {
     /// and replacing `text` in the same statement would release the lent
     /// text. The value is bound first: `let fresh = …; text = fresh;`. A call
     /// that takes the `string` itself is left alone: there the one statement
-    /// is the form that verifies.
+    /// is the form that verifies. A vector that its function takes as `borrow
+    /// Vec<T>` is replaced the same way: `grid = step(grid);`.
     fn bind_lent(&mut self, statement: &mut Statement, statements: &mut Vec<Statement>) {
         let Statement::Assign {
             name,
@@ -300,9 +301,22 @@ impl Parser {
         else {
             return;
         };
-        if self.strings.declared(name, self.cursor) != Some(&Type::String) {
-            return;
-        }
+        let lent_type = match self.strings.declared(name, self.cursor) {
+            Some(Type::String) => "str",
+            // An update takes the vector itself, as `v = vec_push(v, x);` does.
+            Some(ty) if super::list_syntax::vec_element(ty).is_some() => match &value.kind {
+                ExprKind::Call {
+                    name: callee, args, ..
+                } if crate::vec_ops::by_name(callee).is_some()
+                    && matches!(args.first(), Some(Expr { kind: ExprKind::Var(word), .. })
+                        if word == name) =>
+                {
+                    return
+                }
+                _ => "Vec",
+            },
+            _ => return,
+        };
         let mut lent = false;
         value.visit_all_nodes(&mut |node| {
             if let ExprKind::Call {
@@ -311,7 +325,7 @@ impl Parser {
             {
                 for (position, arg) in args.iter().enumerate() {
                     lent |= matches!(&arg.kind, ExprKind::Var(word) if word == name)
-                        && self.lends(callee, position);
+                        && self.lends(callee, position, lent_type);
                 }
             }
         });
@@ -329,8 +343,8 @@ impl Parser {
     }
 
     /// Whether the one function `callee` of this file declares its parameter
-    /// at `position` as `borrow str`.
-    fn lends(&self, callee: &str, position: usize) -> bool {
+    /// at `position` as `borrow` of a type that starts with `lent`.
+    fn lends(&self, callee: &str, position: usize, lent: &str) -> bool {
         let Some(open) = self.strings.declaration(callee) else {
             return false;
         };
@@ -348,7 +362,7 @@ impl Parser {
                 TokenKind::Gt => angles = angles.saturating_sub(1),
                 TokenKind::Comma if depth == 1 && angles == 0 => at += 1,
                 TokenKind::Colon if depth == 1 && angles == 0 && at == position => {
-                    return word(index + 1, "borrow") && word(index + 2, "str");
+                    return word(index + 1, "borrow") && word(index + 2, lent);
                 }
                 TokenKind::LBrace | TokenKind::Eof => return false,
                 _ => {}
@@ -388,4 +402,495 @@ fn assigns(value: &Expr, name: &str) -> bool {
         }
     });
     found
+}
+
+/// A text that is given away and read again: the earlier use passes a copy.
+///
+/// ```text
+/// println(greet(name));      greet(string_from_str(string_as_str(name)))
+/// println(greet(name));      greet(name)
+/// ```
+///
+/// A name counts when the body binds it once and the source spells it as
+/// `string`: a `string` parameter, a `let` with that type, with a string
+/// literal, or with a call of a function of the file that returns `string`.
+/// A use gives the text away where it is the whole argument for a `string`
+/// parameter of a function of the file, an operand of `string_concat`, the
+/// value of `vec_push`, a record field, a variant payload, or the value of a
+/// `let` or of an assignment, and a value of `string_format`, which is where
+/// a name in a template stands by now (`string_format("{name}")`). A name
+/// bound to a sum of texts, to `string_from_str(…)` or to `string_format(…)`
+/// counts as spelled `string` too. `println("{name}")` copies its values
+/// itself and is only a read. Such a use is copied when the name is read later on some path,
+/// or replaced by a later statement, which the verifier refuses for a text that
+/// was given away. In a loop, `while` and every `for` form alike, a use of a
+/// name bound outside the loop is followed by itself. `return`, `break` and `continue` end what follows, and a
+/// closure is left as written, so the rule only ever copies less than it could.
+///
+/// Every program that gains a copy was refused before, with `SPX-O101` or
+/// `SPX-T252`; the last use still gives the text itself. Canonical text prints
+/// the copy, and `check --lint` reports each one.
+pub(super) fn copy_reused_texts(program: &mut crate::ast::Program) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut declared: BTreeMap<&str, usize> = BTreeMap::new();
+    for function in &program.functions {
+        *declared.entry(function.name.as_str()).or_default() += 1;
+    }
+    if [FROM_STR, AS_STR, CONCAT, PUSH]
+        .iter()
+        .any(|name| declared.contains_key(name))
+    {
+        return;
+    }
+    let mut takes = BTreeMap::new();
+    let mut returns = BTreeSet::new();
+    for function in &program.functions {
+        if declared[function.name.as_str()] != 1 || !function.type_parameters.is_empty() {
+            continue;
+        }
+        takes.insert(
+            function.name.clone(),
+            function.params.iter().map(spelled_text).collect::<Vec<_>>(),
+        );
+        if function.return_type == Type::String {
+            returns.insert(function.name.clone());
+        }
+    }
+    // Built-ins whose result is a `string` whatever they are given: a sum of
+    // texts, a copy, and a template.
+    returns.extend(
+        [CONCAT, FROM_STR, FORMAT]
+            .into_iter()
+            .filter(|name| !declared.contains_key(name))
+            .map(str::to_owned),
+    );
+    for function in &mut program.functions {
+        let texts = reused_text_names(function, &returns);
+        if texts.is_empty() {
+            continue;
+        }
+        let mut copies = Copies {
+            takes: &takes,
+            texts,
+            live: BTreeSet::new(),
+            replaced: BTreeSet::new(),
+            frozen: false,
+        };
+        copies.value(&mut function.body, false);
+    }
+}
+
+const FROM_STR: &str = "string_from_str";
+const AS_STR: &str = "string_as_str";
+const PUSH: &str = "vec_push";
+const FORMAT: &str = "string_format";
+
+fn spelled_text(param: &crate::ast::Param) -> bool {
+    param.ty == Type::String && param.mode == crate::ast::ParamMode::Value
+}
+
+/// The names of one body that are spelled as `string` and bound once.
+fn reused_text_names(
+    function: &crate::ast::Function,
+    returns: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut bound: BTreeMap<String, usize> = BTreeMap::new();
+    let mut texts = BTreeSet::new();
+    for param in &function.params {
+        *bound.entry(param.name.clone()).or_default() += 1;
+        if spelled_text(param) {
+            texts.insert(param.name.clone());
+        }
+    }
+    function.body.visit_all_nodes(&mut |node| match &node.kind {
+        ExprKind::Block { statements, .. } => {
+            for statement in statements {
+                match statement {
+                    Statement::Let {
+                        name,
+                        declared,
+                        value,
+                        ..
+                    } => {
+                        *bound.entry(name.clone()).or_default() += 1;
+                        let spelled = *declared == Some(Type::String)
+                            || match &value.kind {
+                                ExprKind::String(_) => declared.is_none(),
+                                ExprKind::Call {
+                                    name: callee,
+                                    type_arguments,
+                                    ..
+                                } => {
+                                    declared.is_none()
+                                        && type_arguments.is_empty()
+                                        && returns.contains(callee)
+                                }
+                                _ => false,
+                            };
+                        if spelled {
+                            texts.insert(name.clone());
+                        }
+                    }
+                    Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
+                        *bound.entry(item.clone()).or_default() += 1;
+                    }
+                    Statement::ForBorrow { item, index, .. } => {
+                        *bound.entry(item.clone()).or_default() += 1;
+                        if let Some(index) = index {
+                            *bound.entry(index.name.clone()).or_default() += 1;
+                        }
+                    }
+                    Statement::Assign { .. }
+                    | Statement::Unsafe { .. }
+                    | Statement::While { .. } => {}
+                }
+            }
+        }
+        ExprKind::Match { arms, .. } => {
+            for arm in arms {
+                let mut names = Vec::new();
+                pattern_names(&arm.pattern, &mut names);
+                for name in names {
+                    *bound.entry(name).or_default() += 1;
+                }
+            }
+        }
+        ExprKind::Closure { params, .. } => {
+            for param in params {
+                *bound.entry(param.name.clone()).or_default() += 1;
+            }
+        }
+        _ => {}
+    });
+    texts.retain(|name| bound.get(name) == Some(&1));
+    texts
+}
+
+fn pattern_names(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
+    use crate::ast::MatchPattern;
+    match pattern {
+        MatchPattern::Binding { name, .. } => names.push(name.clone()),
+        MatchPattern::Variant { fields, .. } => {
+            names.extend(fields.iter().map(|field| field.binding.clone()));
+        }
+        MatchPattern::Record { fields, .. } => record_pattern_names(fields, names),
+        MatchPattern::Or { alternatives, .. } => {
+            for alternative in alternatives {
+                pattern_names(alternative, names);
+            }
+        }
+        MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } => {}
+    }
+}
+
+fn record_pattern_names(fields: &[crate::ast::RecordMatchPatternField], names: &mut Vec<String>) {
+    use crate::ast::RecordMatchFieldPattern;
+    for field in fields {
+        match &field.pattern {
+            RecordMatchFieldPattern::Binding { name, .. } => names.push(name.clone()),
+            RecordMatchFieldPattern::Record { fields, .. } => record_pattern_names(fields, names),
+            RecordMatchFieldPattern::Wildcard { .. } => {}
+        }
+    }
+}
+
+/// One body, walked from its end to its start: `live` holds the texts that are
+/// read later on some path, `replaced` those that a later statement replaces
+/// before any read.
+struct Copies<'a> {
+    takes: &'a std::collections::BTreeMap<String, Vec<bool>>,
+    texts: std::collections::BTreeSet<String>,
+    live: std::collections::BTreeSet<String>,
+    replaced: std::collections::BTreeSet<String>,
+    /// Inside a closure nothing is rewritten.
+    frozen: bool,
+}
+
+type After = (
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+);
+
+impl Copies<'_> {
+    /// A pass of a loop is followed by the next one: every text of outside
+    /// that the loop mentions is read again after the body.
+    fn repeat(&mut self, parts: &[&Expr], items: &[&str]) {
+        let mut inside = Vec::new();
+        let mut bound: Vec<String> = items.iter().map(|item| (*item).to_owned()).collect();
+        for part in parts {
+            part.visit_all_nodes(&mut |node| match &node.kind {
+                ExprKind::Var(name) => inside.push(name.clone()),
+                ExprKind::Block { statements, .. } => {
+                    for statement in statements {
+                        match statement {
+                            Statement::Let { name, .. } => bound.push(name.clone()),
+                            Statement::Assign { name, .. } => inside.push(name.clone()),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            });
+        }
+        for name in inside {
+            if self.texts.contains(&name) && !bound.contains(&name) {
+                self.live.insert(name);
+            }
+        }
+    }
+
+    fn after(&self) -> After {
+        (self.live.clone(), self.replaced.clone())
+    }
+
+    fn restore(&mut self, after: &After) {
+        self.live = after.0.clone();
+        self.replaced = after.1.clone();
+    }
+
+    fn join(&mut self, other: After) {
+        self.live.extend(other.0);
+        self.replaced.extend(other.1);
+    }
+
+    fn unbind(&mut self, name: &str) {
+        self.live.remove(name);
+        self.replaced.remove(name);
+    }
+
+    fn read(&mut self, name: &str) {
+        if self.texts.contains(name) {
+            self.replaced.remove(name);
+            self.live.insert(name.to_owned());
+        }
+    }
+
+    /// `taken`: this position takes ownership of a text.
+    fn value(&mut self, value: &mut Expr, taken: bool) {
+        if let ExprKind::Var(name) = &value.kind {
+            let name = name.clone();
+            if taken
+                && !self.frozen
+                && self.texts.contains(&name)
+                && (self.live.contains(&name) || self.replaced.contains(&name))
+            {
+                *value = text_copy(&name, value.span);
+            }
+            self.read(&name);
+            return;
+        }
+        match &mut value.kind {
+            ExprKind::LexicalExit { value, .. } => {
+                self.live.clear();
+                self.replaced.clear();
+                if let Some(value) = value {
+                    self.value(value, false);
+                }
+            }
+            ExprKind::Closure { body, .. } => {
+                let frozen = std::mem::replace(&mut self.frozen, true);
+                self.value(body, false);
+                self.frozen = frozen;
+            }
+            ExprKind::Call { name, args, .. } => {
+                let taken: Vec<bool> = if name.as_str() == CONCAT {
+                    vec![true; args.len()]
+                } else if name.as_str() == PUSH && args.len() == 2 {
+                    vec![false, true]
+                } else if name.as_str() == FORMAT && !self.takes.contains_key(FORMAT) {
+                    // A template takes each text it prints: `"{name}"` is
+                    // `string_format("{}", name)` by now.
+                    vec![true; args.len()]
+                } else {
+                    match self.takes.get(name.as_str()) {
+                        Some(params) if params.len() == args.len() => params.clone(),
+                        _ => vec![false; args.len()],
+                    }
+                };
+                for (argument, taken) in args.iter_mut().zip(taken).rev() {
+                    self.value(argument, taken);
+                }
+            }
+            ExprKind::MethodCall { receiver, args, .. } => {
+                for argument in args.iter_mut().rev() {
+                    self.value(argument, false);
+                }
+                self.value(receiver, false);
+            }
+            ExprKind::SuperMethod { args, .. } => {
+                for argument in args.iter_mut().rev() {
+                    self.value(argument, false);
+                }
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.value(right, false);
+                self.value(left, false);
+            }
+            ExprKind::Block { statements, tail } => {
+                self.value(tail, false);
+                for statement in statements.iter_mut().rev() {
+                    self.statement(statement);
+                }
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let after = self.after();
+                self.value(then_branch, false);
+                let then = self.after();
+                self.restore(&after);
+                self.value(else_branch, false);
+                self.join(then);
+                self.value(condition, false);
+            }
+            ExprKind::Match {
+                scrutinee, arms, ..
+            } => {
+                let after = self.after();
+                let mut joined: Option<After> = None;
+                for arm in arms.iter_mut() {
+                    self.restore(&after);
+                    self.value(&mut arm.value, false);
+                    if let Some(guard) = &mut arm.guard {
+                        self.value(guard, false);
+                    }
+                    let mut names = Vec::new();
+                    pattern_names(&arm.pattern, &mut names);
+                    for name in &names {
+                        self.unbind(name);
+                    }
+                    let arm = self.after();
+                    match &mut joined {
+                        Some(joined) => {
+                            joined.0.extend(arm.0);
+                            joined.1.extend(arm.1);
+                        }
+                        None => joined = Some(arm),
+                    }
+                }
+                self.restore(&joined.unwrap_or(after));
+                self.value(scrutinee, false);
+            }
+            ExprKind::ConstructRecord { fields, .. } => {
+                for field in fields.iter_mut().rev() {
+                    self.value(&mut field.value, true);
+                }
+            }
+            // `Some(name)`, `Note::Text { body: name }`: a payload takes a
+            // text as a record field does.
+            ExprKind::ConstructVariant { fields, .. } => {
+                for field in fields.iter_mut().rev() {
+                    self.value(&mut field.value, true);
+                }
+            }
+            ExprKind::UpdateRecord { base, fields } => {
+                for field in fields.iter_mut().rev() {
+                    self.value(&mut field.value, false);
+                }
+                self.value(base, false);
+            }
+            ExprKind::VecConstructor { value, .. } | ExprKind::Unary { value, .. } => {
+                self.value(value, false);
+            }
+            ExprKind::Try { operand } => self.value(operand, false),
+            ExprKind::Project { base, .. } => self.value(base, false),
+            ExprKind::Yield { request } => self.value(request, false),
+            ExprKind::Int(_)
+            | ExprKind::Int32(_)
+            | ExprKind::Char(_)
+            | ExprKind::Uint8(_)
+            | ExprKind::Usize(_)
+            | ExprKind::ArrayU8(_)
+            | ExprKind::RepeatArrayU8 { .. }
+            | ExprKind::Float32(_)
+            | ExprKind::Float64(_)
+            | ExprKind::Bool(_)
+            | ExprKind::String(_)
+            | ExprKind::BorrowedUtf8Literal(_)
+            | ExprKind::Var(_) => {}
+        }
+    }
+
+    fn statement(&mut self, statement: &mut Statement) {
+        match statement {
+            Statement::Let {
+                name,
+                declared,
+                value,
+                ..
+            } => {
+                self.unbind(name);
+                // A `let` declared as another type takes no text: its
+                // refusal stays as it is.
+                let text = matches!(declared, None | Some(Type::String));
+                self.value(value, text);
+            }
+            Statement::Assign {
+                name,
+                field: None,
+                value,
+                ..
+            } => {
+                self.unbind(name);
+                self.value(value, true);
+                // `text = text + "x";` gives the text away and replaces it in
+                // one statement, which is admitted as written.
+                if self.texts.contains(name.as_str()) && !self.live.contains(name.as_str()) {
+                    self.replaced.insert(name.clone());
+                }
+            }
+            Statement::Assign { name, value, .. } => {
+                self.value(value, false);
+                self.read(name);
+            }
+            Statement::Unsafe { body, .. } => self.value(body, false),
+            Statement::While {
+                condition, body, ..
+            } => {
+                let after = self.after();
+                self.repeat(&[&**condition, &**body], &[]);
+                self.value(body, false);
+                self.value(condition, false);
+                self.join(after);
+            }
+            Statement::For {
+                item, values, body, ..
+            }
+            | Statement::ForOwn {
+                item, values, body, ..
+            }
+            | Statement::ForBorrow {
+                item, values, body, ..
+            } => {
+                // As for `while`: the verifier compares the bindings of
+                // outside after the body of every loop form.
+                let after = self.after();
+                self.repeat(&[&**body], &[item.as_str()]);
+                self.value(body, false);
+                self.unbind(item);
+                self.join(after);
+                self.value(values, false);
+            }
+        }
+    }
+}
+
+/// `string_from_str(string_as_str(name))`, all of it at the place of the name.
+fn text_copy(name: &str, span: Span) -> Expr {
+    let call = |callee: &str, argument: Expr| Expr {
+        kind: ExprKind::Call {
+            name: callee.to_owned(),
+            type_arguments: Vec::new(),
+            args: vec![argument],
+        },
+        span,
+    };
+    let read = Expr {
+        kind: ExprKind::Var(name.to_owned()),
+        span,
+    };
+    call(FROM_STR, call(AS_STR, read))
 }

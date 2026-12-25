@@ -449,6 +449,8 @@ impl Emitter<'_> {
             &operation.return_type(),
             "String operation result",
         )?;
+        let join = self.text_join_function();
+        let joins = operation == StringOp::Concat && join.is_some();
         let mut values = Vec::with_capacity(args.len());
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
@@ -457,7 +459,14 @@ impl Emitter<'_> {
                 values.push(view);
                 continue;
             }
+            // Nothing can fail between the last operand and the join, so a literal
+            // there stays where it is.
+            if joins && parameter_index == 1 && matches!(argument.kind, ResolvedExprKind::String(_))
+            {
+                self.borrowed_literal = Some(argument.id.clone());
+            }
             let value = self.emit_expr(argument)?;
+            self.borrowed_literal = None;
             require_type(value_type(&value), expected, "String operation argument")?;
             if operation.consumes_arguments() {
                 let epoch = crate::cleanup_plan::StorageId::CallArgument {
@@ -537,7 +546,7 @@ impl Emitter<'_> {
                         ))
                     })?;
                 self.output.push(0x10);
-                write_u32(self.output, runtime);
+                write_u32(self.output, join.filter(|_| joins).unwrap_or(runtime));
             }
             _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(operation)),
         }
@@ -551,7 +560,13 @@ impl Emitter<'_> {
         }
         if operation == StringOp::Concat {
             for value in &values {
-                self.drop_internal_string(value)?;
+                match value {
+                    // The join ended both operands.
+                    Value::Scalar { local, .. } if joins => {
+                        owned_strings::emit_clear(self.output, *local);
+                    }
+                    _ => self.drop_internal_string(value)?,
+                }
             }
             // The import returns zero for a text over the bound. The plan has
             // an exit for a refused join.

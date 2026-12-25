@@ -35,11 +35,13 @@ fn prints(source: &str, code: i32, stdout: &str) {
     }
 }
 
-/// The same checked failure on every engine, with no output published.
-fn fails(source: &str, interpreter: &str, native_text: &str) {
+/// The same checked failure on every engine, after `printed`.
+fn fails(source: &str, printed: &str, interpreter: &str, native_text: &str) {
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{native}: {stderr}");
+        assert_eq!(code, Some(1), "{native}: {stderr}");
+        assert!(stdout == printed, "{native}: {} bytes", stdout.len());
+        crate::probes::keeps_output(&stdout, &stderr);
         let text = if native { native_text } else { interpreter };
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
@@ -89,13 +91,27 @@ fn line(name: string, view: borrow str, point: Point) -> string
 
 "#;
 
-/// A file that permits only stdout keeps its behavior: the output, then
-/// `main`'s value on its own line, and status 0 for every value.
+/// A file that permits only stdout is a command like every file with a
+/// permit: the output, and the value of `main` as the exit status, which is
+/// not printed. A value outside `0..=255` is refused with the way out.
 #[test]
 fn a_program_that_only_prints_runs_on_both_engines() {
-    prints(&printing("    println(\"hi\");\n    0"), 0, "hi\n0\n");
-    prints(&printing("    println(\"hi\");\n    -300"), 0, "hi\n-300\n");
-    prints(&printing("    7"), 0, "7\n");
+    prints(&printing("    println(\"hi\");\n    0"), 0, "hi\n");
+    prints(&printing("    println(\"hi\");\n    3"), 3, "hi\n");
+    prints(&printing("    7"), 7, "");
+    for native in engines() {
+        let (code, stdout, stderr) = run(&printing("    println(\"hi\");\n    -300"), native);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "hi\n"),
+            "{native}: {stderr}"
+        );
+        assert!(
+            stderr.contains("returned -300, outside the exit status range 0..=255"),
+            "{native}: {stderr}"
+        );
+        assert!(stderr.contains("end `main` with `0`"), "{native}: {stderr}");
+    }
     prints(
         &main_with(
             "process.stdout.write",
@@ -103,10 +119,11 @@ fn a_program_that_only_prints_runs_on_both_engines() {
             "    let view = \"=\";\n    println(line(\"sum\", string_as_str(view), Point { x: 1, y: 2 }));\n    0",
         ),
         0,
-        "sum=3\n0\n",
+        "sum=3\n",
     );
     fails(
         &printing("    println(\"hi\");\n    let zero = 0;\n    1 / zero"),
+        "hi\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -172,7 +189,7 @@ fn main() -> i64
 #[test]
 fn repeated_writes_print_in_program_order() {
     let expected = "start\n0\n1\none2\na=1\nb=2\nlarge\ntotal 6\n";
-    prints(REPEATED, 0, &format!("{expected}0\n"));
+    prints(REPEATED, 0, expected);
     let command = REPEATED.replace(
         "permit { process.stdout.write }",
         "permit { process.args.read, process.stdout.write }",
@@ -185,7 +202,7 @@ fn repeated_writes_print_in_program_order() {
     // A new `println` in formatted text joins the appends beside it.
     let end = canonical.rfind("    0\n}").unwrap();
     let extended = format!("{}    println(\"end\");\n    0\n}}\n", &canonical[..end]);
-    prints(&extended, 0, &format!("{expected}end\n0\n"));
+    prints(&extended, 0, &format!("{expected}end\n"));
 }
 
 /// `fmt` keeps `println`: its text is read as the program whose text spells
@@ -488,6 +505,34 @@ fn fmt_settles_a_text_match_that_leaves() {
     }
 }
 
+/// Such a `match` as the last item of an `if` branch is the value that ends
+/// the branch, and on a value that is not a name it stands in `if true { … }`
+/// behind the binding of that value. Neither is `SPX-T312`.
+#[test]
+fn fmt_settles_a_text_match_in_a_branch_and_on_a_value() {
+    let path = Path::new("printing.spx");
+    let branch = "    let words: Vec<string> = [\"go\", \"stop\", \"after\"];\n    \
+        let mut count = 0;\n    for word in words {\n        if count < 5 {\n            \
+        match word { \"stop\" => { break; } _ => { count += 1; } }\n        }\n    }\n    \
+        println(\"{count}\");\n    count";
+    let value = "    let mut count = 0;\n    while count < 5 {\n        \
+        match string_from_i64(count) { \"3\" => { break; } _ => { count += 1; } }\n    }\n    \
+        println(\"{count}\");\n    count";
+    for (body, spelled) in [
+        (branch, "if count < 5 { if word == str\"stop\" { break; }"),
+        (value, "if true { let _if"),
+    ] {
+        let source = printing(body);
+        assert!(errors(&source).is_empty(), "{source}");
+        let explicit = round_trips(&source);
+        assert!(explicit.contains(spelled), "{explicit}");
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
 /// A `match` over texts that leaves, as an arm of another `match`: the
 /// source is the program that its text with everything is read as.
 #[test]
@@ -591,7 +636,7 @@ fn fmt_keeps_format_fields() {
 }
 
 /// A width with a precision, and a field without either, are kept as written.
-/// A value whose type the source does not spell needs the precision of six.
+/// Six decimals are written as such: a field without them prints the shortest text.
 #[test]
 fn fmt_keeps_a_width_with_a_precision() {
     let path = Path::new("printing.spx");
@@ -641,7 +686,7 @@ fn single_writes_are_unchanged() {
     let canonical = round_trips(&source);
     assert_eq!(canonical.matches("stdout_write(").count(), 2);
     assert!(!canonical.contains("stdout_append("), "{canonical}");
-    prints(&source, 0, "a\n0\n");
+    prints(&source, 0, "a\n");
 }
 
 /// Stdout and stderr share the budget, and stderr repeats as stdout does.
@@ -689,12 +734,13 @@ fn a_line_on_each_channel_is_admitted() {
 
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
 
-/// A run publishes everything or nothing: a later failure discards earlier
-/// lines, and so does the write that exceeds the budget.
+/// Each line is published when it is written: a later failure keeps the earlier
+/// ones, and so does the write that exceeds the budget (#3039).
 #[test]
-fn a_failed_run_publishes_no_line() {
+fn a_failed_run_keeps_the_lines_before_the_failure() {
     fails(
         &printing("    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0"),
+        "first\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -706,11 +752,12 @@ fn a_failed_run_publishes_no_line() {
     };
     let full = format!("{}\n", "x".repeat(1023)).repeat(64);
     assert_eq!(full.len(), 65_536);
-    prints(&lines(64), 0, &format!("{full}0\n"));
+    prints(&lines(64), 0, &full);
     // The budget of a single file is its own 16 MiB (#3036): one line more
     // than fits. NOT RUN where it was written.
     assert_eq!(semaprax::source_command::OUTPUT_BYTES, 16_384 * 1024);
-    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    let most = full.repeat(256);
+    fails(&lines(16_385), &most, OVER_BUDGET, OVER_BUDGET);
     let (_, _, stderr) = run(&lines(16_385), false);
     assert!(stderr.contains("at most 16777216 bytes"), "{stderr}");
 }
@@ -764,10 +811,10 @@ fn a_loop_may_call_functions_that_print() {
     let source = main_with("process.stdout.write", HELPERS, body);
     assert!(errors(&source).is_empty(), "{:?}", errors(&source));
     let lines = "<a>\n<b>\n<0>\n<->\n<next>\n<1>\n<->\n<next>\n<last>\n";
-    prints(&source, 0, &format!("{lines}2\n"));
+    prints(&source, 2, lines);
     let canonical = round_trips(&source);
     assert!(!canonical.contains("stdout_write("), "{canonical}");
-    prints(&canonical, 0, &format!("{lines}2\n"));
+    prints(&canonical, 2, lines);
 
     // Both channels, in a program whose status is `main`'s value.
     let note = "@id(\"p.note\")\nfn note(n: i64) -> i64\n    uses { process.stderr.write, process.stdout.write }\n{\n    let text = string_from_i64(n);\n    let count = stderr_write(str_as_bytes(string_as_str(text)));\n    println(\"out\");\n    n\n}\n";
@@ -796,7 +843,7 @@ fn a_view_passed_as_a_string_is_copied() {
         let body = format!("    let items: Vec<string> = vec_of<string>(\"a\", \"b\");\n    for x in items {{ show({argument}); }}\n    0");
         main_with("process.stdout.write", &helper, &body)
     };
-    prints(&source("string", "x"), 0, "a\nb\n0\n");
+    prints(&source("string", "x"), 0, "a\nb\n");
     let found = errors("module test.p;\n@id(\"p.size\")\nfn size(text: string) -> i64\n{\n    string_len(text)\n}\n@id(\"p.f\")\nfn f(x: borrow str) -> i64\n    requires size(x) > 0\n{\n    1\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T205");
@@ -804,8 +851,8 @@ fn a_view_passed_as_a_string_is_copied() {
     for repair in ["`borrow str`", "`string_from_str(x)`"] {
         assert!(help.contains(repair), "{help}");
     }
-    prints(&source("borrow str", "x"), 0, "a\nb\n0\n");
-    prints(&source("string", "string_from_str(x)"), 0, "a\nb\n0\n");
+    prints(&source("borrow str", "x"), 0, "a\nb\n");
+    prints(&source("string", "string_from_str(x)"), 0, "a\nb\n");
 }
 
 /// A method that prints shares the budget and the order like a function.
@@ -818,12 +865,12 @@ fn a_loop_may_call_a_method_that_prints() {
         "    let pen = Pen { mark: 10 };\n    let mut sum = 0;\n    for i in 1..4 { sum += pen.put(i); }\n    sum",
     );
     assert!(errors(&source).is_empty(), "{:?}", errors(&source));
-    prints(&source, 0, "11\n12\n13\n6\n");
+    prints(&source, 6, "11\n12\n13\n");
     assert!(round_trips(&source).contains("stdout_append("));
 }
 
 /// The budget counts what functions called from a loop write, and a failure
-/// inside or after them publishes nothing.
+/// inside or after them keeps what they wrote.
 #[test]
 fn functions_called_from_a_loop_share_the_budget() {
     let line = "x".repeat(1021);
@@ -833,14 +880,15 @@ fn functions_called_from_a_loop_share_the_budget() {
     };
     let full = format!("<{line}>\n").repeat(64);
     assert_eq!(full.len(), 65_536);
-    prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    prints(&lines(64), 0, &full);
+    fails(&lines(16_385), &full.repeat(256), OVER_BUDGET, OVER_BUDGET);
     fails(
         &main_with(
             "process.stdout.write",
             HELPERS,
             "    let mut total = 0;\n    for i in 0..3 {\n        total += pair(i);\n        total += 1 / (1 - i);\n    }\n    total",
         ),
+        "<0>\n<->\n<1>\n<->\n",
         "semaprax.arithmetic.v1",
         "checked arithmetic failure",
     );
@@ -858,7 +906,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
     let write = "    let written = stdout_write(str_as_bytes(string_as_str(text)));\n    0";
     let exact = printing(&format!("{}{write}", text(64)));
     assert!(round_trips(&exact).contains("stdout_write("));
-    prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
+    prints(&exact, 0, &"x".repeat(65_536));
     // A text holds at most the 16 MiB that one run may write, so one text is
     // over the budget only after another byte (#3036).
     fails(
@@ -866,6 +914,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
             "{}    print(\"y\");\n    print(text);\n    0",
             text(16_384)
         )),
+        "y",
         OVER_BUDGET,
         OVER_BUDGET,
     );
@@ -884,7 +933,7 @@ fn one_text_over_the_budget_is_the_same_failure() {
     }
 }
 
-/// Conditions, call cycles, single writes in loops and mixed explicit
+/// Conditions, repeated writes of a program that does not print and mixed explicit
 /// operations stay refused, and the help names a form that compiles.
 #[test]
 fn unsupported_repetition_stays_refused_with_a_way_out() {
@@ -910,12 +959,12 @@ fn unsupported_repetition_stays_refused_with_a_way_out() {
         "{found:?}"
     );
 
-    let cycle = main_with(
-        "process.stdout.write",
-        "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    println(\"-\");\n    if n == 0 { 0 } else { down(n - 1) }\n}\n",
-        "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    n",
-    );
-    assert_eq!(errors(&cycle)[0].code, "SPX-T269");
+    // `main` does not print, so the recursive write is one that cannot repeat.
+    let cycle = "module test.p;\npermit { process.stdout.write }\n@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n@id(\"main\")\nfn main() -> i64 { 0 }\n";
+    let found = errors(cycle);
+    assert_eq!(found[0].code, "SPX-T269");
+    let help = found[0].help.as_deref().unwrap();
+    assert!(help.contains("whose `main` prints"), "{help}");
 
     let mixed = printing("    let text = \"x\";\n    let bytes = str_as_bytes(string_as_str(text));\n    let a = stdout_write(bytes);\n    let b = stdout_append(bytes);\n    0");
     let found = errors(&mixed);

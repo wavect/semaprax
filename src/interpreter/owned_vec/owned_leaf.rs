@@ -2,7 +2,6 @@
 mod sort_keys;
 use super::super::OwnedRecordValue;
 use super::*;
-use std::collections::BTreeMap;
 
 impl Evaluator<'_> {
     pub(super) fn clone_owned_vec_element(
@@ -20,7 +19,7 @@ impl Evaluator<'_> {
             .ok()
             .and_then(|index| vector.values.get(index))
             .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
-        if !element_value_matches_type(self.declarations, value, element) {
+        if !self.element_is_authentic(element, value) {
             return Err(Flow::Guard("forged owned Vec clone element"));
         }
         let layout = crate::hir::owned_leaf_collection::layout(self.declarations, element)
@@ -29,7 +28,7 @@ impl Evaluator<'_> {
             let Value::Record(record) = value else {
                 return Err(Flow::Guard("missing owned record"));
             };
-            let mut copied = BTreeMap::new();
+            let mut copied = crate::interpreter::FieldMap::with_capacity(fields.len());
             // Declaration order is evaluation order. On a later failure the local
             // map drops every completed clone, leaving the borrowed vector intact.
             for field in fields {
@@ -126,10 +125,7 @@ impl Evaluator<'_> {
         let layout = crate::hir::owned_leaf_collection::layout(self.declarations, element)
             .ok_or(Flow::Guard("invalid owned Vec sort layout"))?;
         if vector.element != *element
-            || vector
-                .values
-                .iter()
-                .any(|value| !element_value_matches_type(self.declarations, value, element))
+            || !elements_match_type(self.declarations, &vector.values, element)
         {
             return Err(Flow::Guard("forged owned Vec sort element"));
         }

@@ -1,0 +1,108 @@
+//! The shortest text of an `f64` (#3032): what `string_from_f64(x)`, `{}`,
+//! `x.to_string()` and `str(x)` print. Each text here is Python's `repr`;
+//! `scripts/check_f64_text.py` compares a million values with it.
+
+use super::{printing, prints};
+use semaprax::{format, parse, verify};
+use std::path::Path;
+
+/// A literal, and what `repr` prints for it.
+const TEXTS: &[(&str, &str)] = &[
+    ("0.1", "0.1"),
+    ("0.5", "0.5"),
+    ("2.0", "2.0"),
+    ("0.0", "0.0"),
+    ("-0.0", "-0.0"),
+    ("-1234.5678", "-1234.5678"),
+    ("100.0", "100.0"),
+    ("1.0e15", "1000000000000000.0"),
+    ("9007199254740993.0", "9007199254740992.0"),
+    ("9999999999999998.0", "9999999999999998.0"),
+    ("1.0e16", "1e+16"),
+    ("1.0e20", "1e+20"),
+    ("1.2345678901234568e17", "1.2345678901234568e+17"),
+    ("0.0001", "0.0001"),
+    ("0.00012345", "0.00012345"),
+    ("0.00001", "1e-05"),
+    ("1.0e-7", "1e-07"),
+    ("0.3333333333333333", "0.3333333333333333"),
+    ("5.0e-324", "5e-324"),
+    ("2.2250738585072014e-308", "2.2250738585072014e-308"),
+    ("2.225073858507201e-308", "2.225073858507201e-308"),
+    ("1.7976931348623157e308", "1.7976931348623157e+308"),
+    ("8.98846567431158e307", "8.98846567431158e+307"),
+    ("9.5367431640625e-7", "9.5367431640625e-07"),
+    ("1.0e22", "1e+22"),
+    ("1.0e23", "1e+23"),
+    ("9.0e-265", "9e-265"),
+    ("123456789012345.67", "123456789012345.67"),
+    ("4.35", "4.35"),
+    ("0.000123456789012345678", "0.00012345678901234567"),
+    ("5.0e-320", "5e-320"),
+    ("4503599627370497.5", "4503599627370498.0"),
+    ("1.9999999999999998", "1.9999999999999998"),
+];
+
+fn canonical(source: &str) -> String {
+    let program = parse(source, Path::new("float_texts.spx")).unwrap();
+    let found = verify::verify(&program);
+    assert!(
+        !found.iter().any(|item| item.severity.is_error()),
+        "{found:?}"
+    );
+    format::canonical(&program)
+}
+
+#[test]
+fn an_f64_prints_the_shortest_text_on_every_engine() {
+    let body: String = TEXTS
+        .iter()
+        .map(|(literal, _)| format!("    println(string_from_f64({literal}));\n"))
+        .collect();
+    let lines: String = TEXTS.iter().map(|(_, text)| format!("{text}\n")).collect();
+    prints(&printing(&(body + "    0")), 0, &lines);
+}
+
+/// The text names the value again, where it has no exponent.
+#[test]
+fn a_text_without_an_exponent_reads_back_as_the_same_value() {
+    let source = printing(
+        "    let x = 0.1 + 0.2;\n    let text = string_from_f64(x);\n    \
+         match string_to_f64(string_as_str(text)) { Some(y) => println(\"{}\", x == y), None => println(\"none\"), }\n    0",
+    );
+    prints(&source, 0, "true\n");
+}
+
+#[test]
+fn every_spelling_without_decimals_prints_the_same_text() {
+    let source = printing(
+        "    let x = 0.1 + 0.2;\n    let nan = f64_sqrt(-1.0);\n    \
+         println(string_from_f64(x) + \" \" + x.to_string() + \" \" + str(x));\n    \
+         println(\"{} {x} {x:.6} {:>8}\", x, 2.5);\n    println(\"{} {}\", nan, -1.0 / 0.0);\n    0",
+    );
+    let text = canonical(&source);
+    assert_eq!(text.matches("fn f64_shortest_text(").count(), 1, "{text}");
+    let x = "0.30000000000000004";
+    prints(
+        &source,
+        0,
+        &format!("{x} {x} {x}\n{x} {x} 0.300000      2.5\nNaN -inf\n"),
+    );
+}
+
+/// A method alone brings the provided functions in, and `fmt` leaves them out.
+#[test]
+fn fmt_keeps_the_calls_that_print_an_f64() {
+    let path = Path::new("float_texts.spx");
+    let source = printing(
+        "    let x = 0.5;\n    let y = 0.25;\n    println(x.to_string());\n    \
+         println(\"{x} {y:.6}\");\n    0",
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    for kept in ["string_from_f64(x)", "{x} {y:.6}"] {
+        assert!(short.contains(kept), "{kept}\n{short}");
+    }
+    assert!(!short.contains("_text("), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(canonical(&short), canonical(&source));
+}

@@ -120,7 +120,7 @@ fn old_owned_vector_operations_and_primitive_bytes_stay_closed() {
 
 #[test]
 fn owned_leaf_replacement_rejects_reusing_the_consumed_element() {
-    let source = "module t; @id(\"t.main\") fn main()->i64 {let v=vec_with_capacity<string>(1usize);let text=\"a\";let w=vec_push<string>(v,text);string_len(text)}";
+    let source = "module t; @id(\"t.main\") fn main()->i64 {let v=vec_with_capacity<string>(1usize);let text=string_from_i64(7);let w=vec_push<string>(v,text);string_len(text)}";
     let errors = crate::check(source, "moved-owned-leaf.spx").unwrap_err();
     assert!(errors.iter().any(|d| d.code == "SPX-O101"), "{errors:?}");
 }
@@ -209,6 +209,10 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
         vec![
             "bool", "string", "i32", "string", "u8", "usize", "f32", "f64",
         ],
+        vec!["string", "string", "string"],
+        vec![
+            "string", "Bytes", "string", "Bytes", "string", "Bytes", "string", "Bytes",
+        ],
     ] {
         let declarations = fields
             .iter()
@@ -254,19 +258,62 @@ fn every_owned_position_and_mixed_kind_uses_independent_descriptor_charges() {
 }
 
 #[test]
-fn new_operations_keep_three_owned_fields_and_automatic_records_refused() {
+fn new_operations_keep_other_vectors_and_automatic_records_refused() {
     for (identity, fields) in [
         (
             "@id(\"r\")",
-            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:string,",
+            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,@id(\"r.c\") c:Vec<string>,",
+        ),
+        (
+            "@id(\"r\")",
+            "@id(\"r.a\") a:string,@id(\"r.b\") b:string,c:Vec<i64>,",
         ),
         ("", "@id(\"r.a\") a:string,"),
     ] {
         let source = format!(
-            "module t;{identity} record R{{{fields}}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);let w=vec_sort_owned<R>(v);0}}"
+            "module t;{identity} record R{{{fields}}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);let w=vec_reserve_owned<R>(v,1usize);0}}"
         );
         let errors = crate::check(&source, "closed-shape.spx").unwrap_err();
         assert!(errors.iter().any(|d| d.code == "SPX-T281"), "{errors:?}");
+    }
+}
+
+/// A vector of scalars is one owned leaf of its record. It keeps the bound of
+/// the contract, and the operations that order or select rows stay refused.
+#[test]
+fn a_vector_of_scalars_is_an_owned_field_without_an_order() {
+    let source = |body: &str| {
+        format!(
+            "module t;@id(\"r\") record R{{@id(\"r.a\") a:string,@id(\"r.b\") b:i64,@id(\"r.c\") c:Vec<i64>,}}@id(\"main\") fn main()->i64{{let v=vec_with_capacity<R>(0usize);{body}}}"
+        )
+    };
+    let program = checked(&source("let w=vec_reserve_owned<R>(v,1usize);0"));
+    let element = ResolvedType::Nominal {
+        declaration: DeclarationId::new("r"),
+        arguments: Vec::new(),
+    };
+    let found = layout(&program.declarations, &element).unwrap();
+    assert_eq!((found.scalar_count, found.owned_count), (1, 2));
+    assert_eq!(
+        found.owned_fields[1],
+        Some(OwnedField {
+            index: 2,
+            kind: OwnedLeafKind::ScalarVec
+        })
+    );
+    assert!(found.holds_rows());
+    assert_eq!(found.capacity(), 4096);
+    assert!(runtime_element(&program.declarations, &element));
+    assert!(!iterator_element(&program.declarations, &element));
+    for body in [
+        "let w=vec_sort_owned<R>(v);0",
+        "let w=vec_sort_by<R>(v,\"b:asc\");0",
+        "let w=vec_update_field<R>(v,0usize,\"b\",1);0",
+    ] {
+        assert!(
+            crate::check(&source(body), "no-order.spx").is_err(),
+            "{body}"
+        );
     }
 }
 

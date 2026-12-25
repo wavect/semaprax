@@ -869,11 +869,13 @@ pub(super) fn decide<'a>(
     }
 
     let mut found = Vec::new();
+    let mut work: BTreeMap<&str, u64> = BTreeMap::new();
     for (id, calls) in order {
         let (path, function) = (callees[id].path, callees[id].function);
         let mut decisions = judge(function, &callees);
         // What the intervals leave open, or only conditionally, path by path.
-        for at in paths::prove(function, &callees) {
+        let file = work.entry(path).or_insert(paths::FILE_WORK);
+        for at in paths::prove(function, &callees, file) {
             let decision = ProjectDecidedClause {
                 reasoning: "body_paths",
                 derivation: Vec::new(),

@@ -547,18 +547,16 @@ pub(super) fn run_interpreted_source(
         let hosted = execute(interpreter_options.max_steps)
             .map_err(|errors| report(&errors, options.json))?;
         let needed = command_needs(&hosted.evaluation, options.json, execute);
+        let unpublished = hosted.unpublished;
         let hosted = hosted_interpreter::HostedStdoutTranscript {
             evaluation: hosted.evaluation,
             transcript: hosted.stdout,
         };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        return publish_interpreted_stdout(
-            hosted,
-            &interpreter_options,
-            options.json,
-            &detail,
-            needed,
-        );
+        let result =
+            publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail, needed);
+        report_unpublished(unpublished.as_deref(), options.json);
+        return result;
     }
 
     // The canonical profile keeps its pinned closed boundary; a program it
@@ -604,6 +602,13 @@ pub(super) fn run_interpreted_source(
         });
         cli::step_budget::refusal("single-file", budget, needed)
     })
+}
+
+/// After the failure report, say how much output the failed run had staged.
+fn report_unpublished(line: Option<&str>, json: bool) {
+    if let (Some(line), false) = (line, json) {
+        eprintln!("{line}");
+    }
 }
 
 /// The steps of a run that exhausted its budget, measured by running it again.
@@ -762,7 +767,11 @@ fn run_source_command(
                         .at_path(path.display().to_string()),
                     None => Diagnostic::io("SPX-F116", message),
                 };
-                return Err(report(&[refusal], options.json));
+                let status = report(&[refusal], options.json);
+                let staged =
+                    semaprax::source_command::unpublished_output(&hosted.stdout, &hosted.stderr);
+                report_unpublished(staged.as_deref(), options.json);
+                return Err(status);
             }
             Some(*value as u8)
         }
@@ -802,7 +811,7 @@ fn run_source_command(
         }
         println!("{envelope}");
     }
-    match (exit, hosted.evaluation.outcome) {
+    let result = match (exit, hosted.evaluation.outcome) {
         (Some(code), _) => {
             if !options.json {
                 let written = std::io::stderr()
@@ -861,7 +870,9 @@ fn run_source_command(
         (None, ResolvedEvaluationOutcome::ReturnedI64(_)) => {
             unreachable!("returned values map to an exit status")
         }
-    }
+    };
+    report_unpublished(hosted.unpublished.as_deref(), options.json);
+    result
 }
 
 pub(super) fn run_network_project(options: &cli::execution::NetworkRunOptions) -> Result<(), u8> {

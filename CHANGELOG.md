@@ -21,6 +21,12 @@
 - An arm may be a statement `if` or a `match` without a value, without a block around it:
   `'F' => match facing { North => y += 1, … },`.
 
+## `file_status` in a program without texts builds natively (2026-12-25)
+
+- `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran
+  on the interpreter, and the native build stopped with `SPX-B102`: the generated
+  C called a text helper that it left out when no function makes a `string`.
+
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
 - `f64(text)` and `i64(text)` also work in a file with a cast such as `count as f64`.
@@ -34,6 +40,12 @@
 - `map_new()` has room for 65,536 keys, `q.push((1, 2))` makes room on a list of tuples
   that began as a literal, and the last arm of a `match` may leave out its `,`.
 - A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
+
+## A single file's `main` and tests speak for its clauses (#3036, 2026-12-25)
+
+- `check <file> --contract-verdict` reported a clause that `main` or a `test_`
+  function reached, and that held, as not checked: the run is on a thread of its
+  own, which did not keep the record of the functions it entered.
 
 ## Field identities from the record (#3036, 2026-12-25)
 
@@ -51,6 +63,34 @@
   that makes many of these takes about a third longer.
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
+
+## The generated web page shows a failure (#3036, 2026-12-25)
+
+- The page of a `--target web` package shows `Failed:` with the message and the
+  status when the program fails or cannot start. It stayed on `Loading…` before.
+- The module, the loader and what the page shows after a success are unchanged.
+
+## A failed run says how much it did not print (#3036, 2026-12-25)
+
+- After a failure report, stderr has one line such as `not published: 2 lines
+  (13 bytes) of output; a failed run publishes no output`, when the run had
+  printed something. It holds for `semaprax run`, `run --native`, built
+  executables and `semaprax test`.
+- What is published, the exit statuses and `--json` reports are unchanged.
+
+## Validation without short-lived lists (#3036, 2026-12-25)
+
+- Validation asks a plain type such as `i64` about its parts without a list, and
+  walks the children of an expression without one list for each node. The checks,
+  their order and their diagnostics are unchanged.
+
+## Counting in a map in the interpreter (#3036, 2026-12-25)
+
+- `m[key] = m.get_or(key, 0) + 1;`, `m = map_add(m, key, n);` and `m = map_set(m, key, n);`
+  run as one operation in the interpreter and copy the key only when it is new.
+  `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
+  and `--max-bytes` are unchanged. See
+  [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
 
 ## Many texts in a Web package (#3036, 2026-12-25)
 
@@ -204,6 +244,16 @@
 
 - The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
   that pass records, vectors or views use the callee's proved clauses (#3013).
+
+## Path proofs look through `while` (#3036, 2026-12-25)
+
+- `check --contract-verdict` can prove an `ensures` of a function with a `while`.
+  It finds bounds on the differences between the assigned numbers and vector
+  lengths and the unchanged values that hold at every head of the loop, apart for
+  each value of the assigned `bool`s. No invariant is written. Range `for`,
+  `break`, `continue` and `return` are followed. A loop with an assigned field,
+  a `for` over values, and a clause about a product are still left open. See
+  [contracts and tests](docs/CONTRACTS-AND-TESTS-FACTS-V1.md).
 
 ## No verdict counterexample through a failing callee (2026-12-25)
 
@@ -774,6 +824,11 @@
   printed the `match` that writes `limit` in an arm, `None => bad += 1,` for
   `None => { bad += 1; },`, and no `;` behind a statement `match`. A long
   line without a block is broken at the elements of its list.
+- `fmt` of a large file takes fewer parses. Where the small forms of a file
+  do not all fit, the declarations are searched side by side, so one parse
+  answers for each of them, a kind tells its places apart in at most six
+  parses, and a file over 25,000 bytes takes fewer than 40 parses, down to 8,
+  so that about 1,000,000 bytes of candidates are parsed for one file at most.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

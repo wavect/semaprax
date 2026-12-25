@@ -367,12 +367,7 @@ const MAIN_C: &str = r#"    if (!spx_environment_input_is_valid_v1(&input, &envi
             printf("failed %s %u\n", failure->domain_id, (unsigned)failure->code);
         }
     } else {
-        const struct spx_command_output_staging_v1 *staged = &state.environment.command.output;
-        printf("returned %lld\nstdout", (long long)result);
-        spx_declared_hex_v1(staged->stdout_bytes, staged->stdout_length);
-        fputs("\nstderr", stdout);
-        spx_declared_hex_v1(staged->stderr_bytes, staged->stderr_length);
-        fputs("\n", stdout);
+        printf("returned %lld\n", (long long)result);
         for (uint32_t index = UINT32_C(0); index < state.file_count; ++index) {
             if (!state.files[index].written) continue;
             fputs("file", stdout);
@@ -381,7 +376,13 @@ const MAIN_C: &str = r#"    if (!spx_environment_input_is_valid_v1(&input, &envi
             fputs("\n", stdout);
         }
     }
-    fputs("end\n", stdout);
+    /* After a failure the reader keeps only the size of these. */
+    const struct spx_command_output_staging_v1 *staged = &state.environment.command.output;
+    fputs("stdout", stdout);
+    spx_declared_hex_v1(staged->stdout_bytes, staged->stdout_length);
+    fputs("\nstderr", stdout);
+    spx_declared_hex_v1(staged->stderr_bytes, staged->stderr_length);
+    fputs("\nend\n", stdout);
     return fflush(stdout) == 0 ? 0 : 1;
 }
 "#;

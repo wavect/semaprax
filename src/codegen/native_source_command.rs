@@ -107,7 +107,7 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_source_command_runtime(output);
+    super::native_host_output::emit_reporting_source_command_runtime(output);
     if appends_output(program) {
         super::native_host_output::emit_command_append_runtime(output);
     }
@@ -187,6 +187,7 @@ int main(void) {{
     spx_status_token status = {root_symbol}(&spx_ctx, &result);
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
 #if defined(_WIN32)
@@ -539,10 +540,12 @@ int main(int argc, char **argv) {{
 #endif
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
         fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
+        spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}
     if (!spx_source_command_flush_v1(stderr, state.command.output.stderr_bytes, state.command.output.stderr_length) ||

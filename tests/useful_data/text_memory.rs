@@ -157,3 +157,92 @@ fn string_constructors_share_the_exit_for_missing_memory() {
     assert_eq!(c.matches("spx_text_memory: ;").count(), 1);
     assert_eq!(c.matches("goto spx_text_memory;").count(), 300);
 }
+
+/// A streaming command with owners in a loop that ends an iteration early, in a
+/// callee, and beside a `Bytes` that lives to the end.
+const STREAM: &str = r#"module test.stream_memory;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+@id("mem.join")
+fn join(left: string, right: string) -> string
+{
+    let mark = "-";
+    left + mark + right
+}
+
+@id("mem.run")
+fn run() -> i64
+    uses { process.stdin.read, process.stdout.write }
+{
+    let mut reader = stdin_stream_open();
+    while !stdin_stream_eof(reader) {
+        reader = stdin_stream_next(reader);
+        0
+    }
+    let kept = bytes_zeroed(16usize);
+    let mut text = "start";
+    for i in 0..3 {
+        if i == 1 { continue; } else { }
+        let part = string_from_i64(i);
+        text += part;
+    }
+    let all = join(text, string_from_i64(7));
+    let view = string_as_str(all);
+    let copy = bytes_copy(str_as_bytes(view));
+    let written = stdout_write(bytes_as_slice(copy));
+    0
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+/// A Project command that reads standard input as a stream of text or data:
+/// every allocation of a run fails once. The two of the process adapter leave
+/// the sentence alone; each of the program names the allocation status below
+/// it. No run ends the process early, and each frees all it holds.
+#[test]
+fn a_stream_command_without_memory_names_the_status_and_frees_every_owner() {
+    if !command_available("clang") {
+        return;
+    }
+    const SENTENCE: &str = "SEMAPRAX language command failed\n";
+    let named = format!("{SENTENCE}  language status semaprax.status.v1/{STATUS}\n");
+    type Emit = fn(
+        &semaprax::hir::ResolvedProgram,
+        &str,
+    ) -> Result<String, semaprax::diagnostic::Diagnostic>;
+    let profiles: [(&str, Emit); 2] = [
+        ("stream_text_memory", codegen::emit_hir_c_with_stdin_stream_text),
+        ("stream_data_memory", codegen::emit_hir_c_with_stdin_stream_data),
+    ];
+    for (label, emit) in profiles {
+        let c = emit(&resolve(STREAM), "mem.run").unwrap();
+        // No allocator and no site of this program ends the process.
+        assert!(!c.contains("allocation failed"), "{label}");
+        let binary = Binary::program(label, &format!("{}{c}", failing_counter()), Some("-O0"));
+        let (mut adapter, mut program) = (0, 0);
+        for at in 1..600 {
+            let mut command = binary.command();
+            command.env("SPX_TEST_FAIL", at.to_string());
+            let (out, written) = crate::piped_command::run(&mut command, b"abc");
+            let _ = written;
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let sent = crate::long_writes::without_live_report(&stderr)
+                .unwrap_or_else(|| panic!("{label} {at}: {out:?}"));
+            if out.status.code() == Some(0) {
+                assert_eq!(out.stdout, b"start02-7", "{label} {at}");
+                assert!(sent.is_empty(), "{label} {at}: {stderr}");
+                break;
+            }
+            assert_eq!(out.status.code(), Some(2), "{label} {at}: {stderr}");
+            assert!(out.stdout.is_empty(), "{label} {at}: {out:?}");
+            if sent == SENTENCE {
+                adapter += 1;
+            } else {
+                assert_eq!(sent, named, "{label} {at}");
+                program += 1;
+            }
+        }
+        assert_eq!(adapter, 2, "{label}");
+        assert!((8..597).contains(&program), "{label}: {program}");
+    }
+}

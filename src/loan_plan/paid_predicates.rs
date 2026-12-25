@@ -169,6 +169,9 @@ pub(super) fn borrowed_vec_argument(
         return Ok(false);
     };
     let index = program.declarations();
+    if crate::hir::owned_collection_record::vector_projection(index, place, &argument.ty) {
+        return Ok(true);
+    }
     let Some(root) = index
         .declaration(first)
         .and_then(|field| field.owner.as_ref())

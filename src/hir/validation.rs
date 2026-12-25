@@ -764,6 +764,10 @@ impl<'a> HirValidator<'a> {
                         declaration.id
                     )));
                 }
+                let vector_template = super::owned_collection_record::vector_template(
+                    &self.program.declarations,
+                    &declaration.id,
+                );
                 for (position, (field, indexed_field)) in fields.iter().zip(indexed).enumerate() {
                     // Class Inheritance v1: inherited members reappear in a
                     // child's effective sequence; global identity uniqueness
@@ -915,6 +919,7 @@ impl<'a> HirValidator<'a> {
                                             hir_error("type parameter index does not fit usize")
                                         })?)
                                         .is_some() => {}
+                            ResolvedType::Nominal { .. } if vector_template => {}
                             outcome
                                 if matches!(
                                     declaration.kind,

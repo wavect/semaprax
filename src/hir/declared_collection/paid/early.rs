@@ -127,6 +127,9 @@ pub(crate) fn record_admitted(
     index: &DeclarationIndex,
 ) -> Result<bool, Diagnostic> {
     fund(Some(0))?;
+    if crate::hir::owned_collection_record::vector_instance(index, root) {
+        return Ok(true);
+    }
     shape(index, root, 1, 0, false, true)
 }
 fn success(

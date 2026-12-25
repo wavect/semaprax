@@ -69,7 +69,8 @@ such name. Parameters are also indexable in contracts.
 
 A `Vec` keeps rows by the identity of their record. In a file that writes no
 `@id` on any type, field or case, the parser gives a record that a `Vec` holds,
-and a record that holds a `Vec`, the identities `module.Record` and
+and a record that holds a `Vec` (including a single-parameter record with
+a `Vec<T>` field), the identities `module.Record` and
 `module.Record.field`. `fmt` prints them, and from then on a rename keeps them. A
 file that writes one of them says itself what has an identity: there a missing
 one is refused with the declaration it belongs to. One record is filled in: with an

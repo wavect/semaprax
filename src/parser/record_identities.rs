@@ -293,7 +293,14 @@ pub(super) fn write(program: &mut Program) {
         let TypeDeclarationKind::Record { fields } = &mut ty.kind else {
             continue;
         };
-        if ty.explicit_id || !ty.type_parameters.is_empty() || !found.contains(&ty.name) {
+        let vector_template = matches!(ty.type_parameters.as_slice(), [parameter]
+            if fields.iter().any(|field| matches!(&field.ty, Type::Named { name, arguments }
+                if name == "Vec" && matches!(arguments.as_slice(), [Type::Named { name, arguments }]
+                    if name == &parameter.name && arguments.is_empty()))));
+        if ty.explicit_id
+            || (!ty.type_parameters.is_empty() && !vector_template)
+            || !found.contains(&ty.name)
+        {
             continue;
         }
         let id = format!("{module}.{}", ty.name);

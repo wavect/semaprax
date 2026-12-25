@@ -666,10 +666,15 @@ fn bounded_layout_instance_is_admitted(
                 let ResolvedTypeDeclarationKind::Record { fields } = &item.kind else {
                     return false;
                 };
+                let vector_root = owned_vectors
+                    && depth == 1
+                    && matches!(
+                        arguments.as_slice(),
+                        [ResolvedType::I64 | ResolvedType::Bool]
+                    );
                 if arguments.len() != item.type_parameters.len()
                     || (owned_text
-                        && (!arguments.is_empty()
-                            || !item.type_parameters.is_empty()
+                        && ((!arguments.is_empty() && !vector_root)
                             || program
                                 .declarations
                                 .has_unchecked_record_invariant(&declaration, depth)))

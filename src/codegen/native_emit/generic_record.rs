@@ -215,9 +215,19 @@ pub(super) fn is_admitted(
     let mut pending = vec![Frame::Enter(root.clone(), 1)];
     let mut active = BTreeSet::new();
     let mut visited_fields = 0usize;
+    let vector_root = hir::owned_collection_record::vector_instance(&program.declarations, root);
     let mut owned_leaves = 0usize;
     while let Some(frame) = pending.pop() {
         match frame {
+            Frame::Enter(ref ty, 2)
+                if vector_root
+                    && hir::owned_collection_record::vector(&program.declarations, ty) =>
+            {
+                owned_leaves += 1;
+                if owned_leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {
+                    return Ok(false);
+                }
+            }
             Frame::Enter(ResolvedType::Bytes, _) => {
                 owned_leaves = owned_leaves
                     .checked_add(1)

@@ -33,6 +33,10 @@ such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
 field, and the text of the program has the block that pads and the call of the
 provided function `f64_fixed_text` that prints an `f64`.
 
+A line of a template is `println("{n} of {}", v.len())` in `fmt` of a single
+file: a name or a field of one stands in the braces, and every other value behind
+the template. `string_format` outside such a line keeps its values behind it.
+
 `fmt` of a single file also keeps the small forms: `x += 1`, `a + b` for
 `string_concat`, `Some(x)`, `None`, `Ok(x)` and `Err(e)`, `v.len()`,
 `m.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`,
@@ -148,6 +152,7 @@ Names that start with `_` are generated.
 | `let r: string = t;` | `let r: string = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{n} {t}");` | `let r = string_format("{} {}", n, string_from_str(t));` | 0.13.0 | [value in a field](PRINTLN-V1.md) |
 | `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |

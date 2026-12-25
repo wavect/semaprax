@@ -27,9 +27,9 @@ fn main()
     let mut total = 0;
     for score in scores {
         total += score;
-        println("{} is {}", score, label(score));
+        println("{score} is {}", label(score));
     }
-    println("total {}", total);
+    println("total {total}");
 }
 ```
 

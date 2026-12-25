@@ -332,7 +332,7 @@ fn fmt_keeps_methods_ranges_and_returns() {
     let written = semaprax::formatted(&early, path).unwrap();
     let body = "{\n    let n = 3;\n    if n == 0 { println(\"none\"); return 2; }\n    \
         let mut total = 0;\n    for k in 0..n {\n        total += k;\n    }\n    \
-        if total > 9 { return 1; }\n    println(string_format(\"{}\", total));\n    \
+        if total > 9 { return 1; }\n    println(\"{total}\");\n    \
         if total == 3 { 0 } else { 5 }\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
@@ -373,11 +373,20 @@ fn fmt_keeps_format_fields() {
 #[test]
 fn fmt_keeps_a_width_with_a_precision() {
     let path = Path::new("printing.spx");
-    for (kept, other) in [
-        ("string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)", ""),
-        ("string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)", ""),
+    for (written, kept, other) in [
+        (
+            "string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)",
+            "println(\"{pi:>8.2}|{pi:<8.0}|{pi:08.3}\")",
+            "",
+        ),
+        (
+            "string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)",
+            "println(\"{pi}|{pi:>12}|{pi:.2}\")",
+            "",
+        ),
         (
             "string_format(\"{:.6}|{:>12.6}\", item.price, item.price)",
+            "println(\"{item.price:.6}|{item.price:>12.6}\")",
             "item",
         ),
     ] {
@@ -386,7 +395,7 @@ fn fmt_keeps_a_width_with_a_precision() {
         } else {
             "    let item = Item { price: 2.0 };\n"
         };
-        let source = printing(&format!("{bind}    println({kept});\n    0")).replacen(
+        let source = printing(&format!("{bind}    println({written});\n    0")).replacen(
             "@id(",
             "@id(\"p.item\")\nrecord Item {\n    @id(\"p.item.price\")\n    price: f64,\n}\n\n@id(",
             1,

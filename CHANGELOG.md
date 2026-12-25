@@ -1,13 +1,21 @@
-## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
+## Values in the fields of a line (#3036, 2026-12-25)
+
+- `println("{name} is {score:.1}")` prints the values of `name` and `score`, as
+  `println("{} is {:.1}", name, score)` does; also `{row.item}`, `{v[i]}`,
+  `{v.len()}` and `{a + b}`, and in `print`, `eprintln`, `eprint` and
+  `string_format`. `fmt` writes a line of a template this way. See
+  [println](docs/PRINTLN-V1.md).
+- **Changed:** a line of one literal printed `{name}` and `{{name}}` with their
+  braces. `println("{{name}}")` prints `{name}`, and `println("{nmae}")` with a
+  name that the file has not is `SPX-T204`. No committed source had such a line.
+
+## Types of empty lists and bare case names (#3036, 2026-12-25)
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
   later use that shows one: a push or an insert, a function of the file that takes
   the name, or the result. See [an empty list](docs/LIST-SYNTAX-V1.md#an-empty-list).
 - `match light { Red => 3, … }` and `let light = Red;` name a case of a variant
   without the variant. See [pattern sugar](docs/PATTERN-SUGAR-V1.md#rules).
-- **Now refused:** `println("{name}")` with `name` in scope printed the braces and
-  the name. It is `SPX-T204` with the call to write, `println("{}", name)`. No
-  committed source had such a line. See [println](docs/PRINTLN-V1.md).
 
 ## Lists of rows without identities and types (#3036, 2026-12-25)
 

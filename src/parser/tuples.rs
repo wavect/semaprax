@@ -46,14 +46,22 @@ const ELEMENTS: [(&str, &str, Type); 9] = [
     ("string", "String", Type::String),
 ];
 const TYPE_HELP: &str =
-    "a tuple has 2 to 4 elements, each a scalar, `string` or a variant of this file; \
-                         declare a `record` with named fields for any other shape";
+    "a tuple has 2 to 4 elements, each a scalar, `string`, a variant of this file, or a \
+                         `Vec`, `Map`, `Set` or `Option` of those; declare a `record` with named \
+                         fields for any other shape";
 const UNTYPED_HELP: &str = "write the type, as in `let t: (i64, i64) = (…);`; \
                             elements are scalars, `string` or variants of this file";
 const PATTERN_HELP: &str = "write `let (a, b) = value;` with 2 to 4 plain names";
 
 /// A variant of the file is the part `Of<Name>_`, which no other part starts.
 const VARIANT: &str = "Of";
+/// A list, a map, a set or an `Option` is the part `In<Name><count>_` and then
+/// the parts of its `count` type arguments: `InVec1_InOption1_I64` is a
+/// `Vec<Option<i64>>`. No other part starts with `In`.
+const GENERIC: &str = "In";
+const GENERICS: [&str; 4] = ["Vec", "Map", "Set", "Option"];
+/// How deep the type arguments of an element may go.
+const DEPTH: usize = 3;
 
 /// Tuple shapes one file uses.
 #[derive(Default)]
@@ -66,23 +74,121 @@ pub(super) struct Tuples {
 }
 
 /// The record name of `elements`, or `None` for an unsupported shape.
-fn name_of<'a>(
-    elements: impl IntoIterator<Item = &'a str>,
-    variants: &BTreeSet<String>,
-) -> Option<String> {
+fn name_of(elements: &[Type], variants: &BTreeSet<String>) -> Option<String> {
     let mut name = PREFIX.to_owned();
-    let mut count = 0;
     for element in elements {
-        match ELEMENTS.iter().find(|(word, ..)| *word == element) {
-            Some((_, part, _)) => name.push_str(part),
-            None if variants.contains(element) => {
-                name.push_str(&format!("{VARIANT}{element}_"));
-            }
-            None => return None,
-        }
-        count += 1;
+        name.push_str(&part_of(element, variants)?);
     }
-    (2..=FIELDS.len()).contains(&count).then_some(name)
+    (2..=FIELDS.len()).contains(&elements.len()).then_some(name)
+}
+
+/// The part of a record name that spells `element`.
+fn part_of(element: &Type, variants: &BTreeSet<String>) -> Option<String> {
+    if let Some((_, part, _)) = ELEMENTS.iter().find(|(_, _, known)| known == element) {
+        return Some((*part).to_owned());
+    }
+    match element {
+        Type::StringMap => Some(format!("{GENERIC}Map2_StringI64")),
+        Type::Named { name, arguments } if arguments.is_empty() => {
+            variants.contains(name).then(|| format!("{VARIANT}{name}_"))
+        }
+        Type::Named { name, arguments }
+            if GENERICS.contains(&name.as_str()) && arguments.len() <= 2 =>
+        {
+            let mut part = format!("{GENERIC}{name}{}_", arguments.len());
+            for argument in arguments {
+                part.push_str(&part_of(argument, variants)?);
+            }
+            Some(part)
+        }
+        _ => None,
+    }
+}
+
+/// `Name<arguments>` as the type parser reads it.
+fn generic(name: &str, arguments: Vec<Type>) -> Type {
+    if name == "Map" && arguments == [Type::String, Type::I64] {
+        return Type::StringMap;
+    }
+    Type::Named {
+        name: name.to_owned(),
+        arguments,
+    }
+}
+
+/// The type whose first token is at `at`, a word or `Name<…>` of [`GENERICS`]
+/// with at most `depth` levels of type arguments, and the index behind it.
+fn type_at(tokens: &[Token], at: usize, depth: usize) -> Option<(Type, usize)> {
+    let TokenKind::Ident(word) = &tokens.get(at)?.kind else {
+        return None;
+    };
+    if tokens.get(at + 1).map(|token| &token.kind) != Some(&TokenKind::Lt) {
+        let ty = match ELEMENTS.iter().find(|(known, ..)| known == word) {
+            Some((_, _, ty)) => ty.clone(),
+            None => Type::Named {
+                name: word.clone(),
+                arguments: Vec::new(),
+            },
+        };
+        return Some((ty, at + 1));
+    }
+    if depth == 0 || !GENERICS.contains(&word.as_str()) {
+        return None;
+    }
+    let mut arguments = Vec::new();
+    let mut index = at + 2;
+    loop {
+        let (argument, behind) = type_at(tokens, index, depth - 1)?;
+        arguments.push(argument);
+        match tokens.get(behind)?.kind {
+            TokenKind::Comma if arguments.len() < 2 => index = behind + 1,
+            TokenKind::Gt => return Some((generic(word, arguments), behind + 1)),
+            _ => return None,
+        }
+    }
+}
+
+/// The element at the start of `rest`, as a record name spells it, and what
+/// follows it.
+fn element(rest: &str, depth: usize) -> Option<(Type, &str)> {
+    if let Some(variant) = rest.strip_prefix(VARIANT) {
+        let (word, behind) = variant
+            .split_once('_')
+            .filter(|(word, _)| !word.is_empty())?;
+        let ty = Type::Named {
+            name: word.to_owned(),
+            arguments: Vec::new(),
+        };
+        return Some((ty, behind));
+    }
+    if let Some(inner) = rest.strip_prefix(GENERIC) {
+        let (head, mut behind) = inner.split_once('_')?;
+        let count = head.chars().last()?.to_digit(10)? as usize;
+        let name = &head[..head.len() - 1];
+        if depth == 0 || !GENERICS.contains(&name) || !(1..=2).contains(&count) {
+            return None;
+        }
+        let mut arguments = Vec::new();
+        for _ in 0..count {
+            let (argument, after) = element(behind, depth - 1)?;
+            arguments.push(argument);
+            behind = after;
+        }
+        return Some((generic(name, arguments), behind));
+    }
+    let (_, part, ty) = ELEMENTS
+        .iter()
+        .find(|(_, part, _)| rest.starts_with(part))?;
+    Some((ty.clone(), &rest[part.len()..]))
+}
+
+/// The word of an element: of a scalar, a text or a variant its name, of any
+/// other type its spelling, which is no word.
+fn word_of(element: &Type) -> String {
+    match ELEMENTS.iter().find(|(_, _, known)| known == element) {
+        Some((word, ..)) => (*word).to_owned(),
+        None => element.to_string(),
+    }
 }
 
 /// The variants of the file without type parameters. A name with a `_` would
@@ -102,27 +208,13 @@ fn variants(tokens: &[Token]) -> BTreeSet<String> {
 }
 
 /// The element types a tuple record name spells, each with its word.
-fn elements(name: &str) -> Option<Vec<(&str, Type)>> {
+fn elements(name: &str) -> Option<Vec<(String, Type)>> {
     let mut rest = name.strip_prefix(PREFIX)?;
     let mut found = Vec::new();
     while !rest.is_empty() {
-        if let Some(variant) = rest.strip_prefix(VARIANT) {
-            let (word, behind) = variant
-                .split_once('_')
-                .filter(|(word, _)| !word.is_empty())?;
-            let ty = Type::Named {
-                name: word.to_owned(),
-                arguments: Vec::new(),
-            };
-            found.push((word, ty));
-            rest = behind;
-            continue;
-        }
-        let (word, part, ty) = ELEMENTS
-            .iter()
-            .find(|(_, part, _)| rest.starts_with(part))?;
-        rest = &rest[part.len()..];
-        found.push((*word, ty.clone()));
+        let (ty, behind) = element(rest, DEPTH)?;
+        found.push((word_of(&ty), ty));
+        rest = behind;
     }
     (2..=FIELDS.len()).contains(&found.len()).then_some(found)
 }
@@ -213,16 +305,14 @@ fn tuple_type(
     if list || tokens[open].kind != TokenKind::LParen {
         return None;
     }
-    let mut words = Vec::new();
+    let mut types = Vec::new();
     let mut index = open + 1;
     loop {
-        let TokenKind::Ident(word) = &tokens.get(index)?.kind else {
-            return None;
-        };
-        words.push(word.as_str());
-        match tokens.get(index + 1)?.kind {
-            TokenKind::Comma if words.len() < FIELDS.len() => index += 2,
-            TokenKind::RParen => return Some((name_of(words, variants)?, index + 1)),
+        let (ty, behind) = type_at(tokens, index, DEPTH)?;
+        types.push(ty);
+        match tokens.get(behind)?.kind {
+            TokenKind::Comma if types.len() < FIELDS.len() => index = behind + 1,
+            TokenKind::RParen => return Some((name_of(&types, variants)?, behind)),
             _ => return None,
         }
     }
@@ -267,12 +357,11 @@ impl Parser {
                     .with_help(TYPE_HELP),
             );
         }
-        let words: Option<Vec<String>> = values
+        let types: Option<Vec<Type>> = values
             .iter()
             .map(|value| self.element_type(value))
             .collect();
-        let name = words
-            .and_then(|words| name_of(words.iter().map(String::as_str), &self.tuples.variants));
+        let name = types.and_then(|types| name_of(&types, &self.tuples.variants));
         self.tuples
             .literals
             .insert(start.start, (span, name.clone()));
@@ -296,17 +385,28 @@ impl Parser {
         })
     }
 
-    /// The type word of an element: `Light::Red` is a `Light`.
-    fn element_type(&self, value: &Expr) -> Option<String> {
+    /// The type of an element: `Light::Red` is a `Light`, and a name whose
+    /// declaration spells a list, a map, a set or an `Option` has that type.
+    fn element_type(&self, value: &Expr) -> Option<Type> {
+        let word = |word: String| super::string_plus::word_type(&word);
         match &value.kind {
             ExprKind::ConstructVariant {
                 type_name,
                 type_arguments,
                 ..
             } if type_arguments.is_empty() && self.tuples.variants.contains(type_name) => {
-                Some(type_name.clone())
+                Some(word(type_name.clone()))
             }
-            _ => self.certain_type(value),
+            ExprKind::Var(name) => match self.strings.declared(name, self.cursor) {
+                Some(ty)
+                    if matches!(ty, Type::StringMap)
+                        || matches!(ty, Type::Named { arguments, .. } if !arguments.is_empty()) =>
+                {
+                    Some(ty.clone())
+                }
+                _ => self.certain_type(value).map(word),
+            },
+            _ => self.certain_type(value).map(word),
         }
     }
 
@@ -473,12 +573,15 @@ impl Parser {
             if target.name == "_" {
                 continue;
             }
-            let known = shape
-                .as_ref()
-                .map(|shape| shape[index].0.to_owned())
-                .or_else(|| self.certain_type(&value));
+            // The type of the element: a list or a map is no word.
+            let known = match &shape {
+                Some(shape) => Some(shape[index].1.clone()),
+                None => self
+                    .certain_type(&value)
+                    .map(|word| super::string_plus::word_type(&word)),
+            };
             statements.push(if binds {
-                self.declare_known(&target.name, known.as_deref());
+                self.declare_type(&target.name, known);
                 Statement::Let {
                     syntax: LetSyntax::Authored,
                     name: target.name,
@@ -645,8 +748,11 @@ impl Parser {
                     };
                     let index = FIELDS.iter().position(|known| known == field);
                     match index.and_then(|index| shape.get(index)) {
-                        Some(element) => return Some(element.0.to_owned()),
-                        None => continue,
+                        // A list or a map has no word.
+                        Some(element) if !element.0.contains('<') => {
+                            return Some(element.0.clone())
+                        }
+                        _ => continue,
                     }
                 }
                 ExprKind::Var(name) => match self.known_name(name) {
@@ -764,7 +870,7 @@ fn variable(name: String, span: Span) -> Expr {
     }
 }
 
-fn is_tuple_record(own: &TypeDeclaration, shape: &[(&str, Type)]) -> bool {
+fn is_tuple_record(own: &TypeDeclaration, shape: &[(String, Type)]) -> bool {
     let TypeDeclarationKind::Record { fields } = &own.kind else {
         return false;
     };
@@ -783,7 +889,7 @@ fn is_tuple_record(own: &TypeDeclaration, shape: &[(&str, Type)]) -> bool {
 fn declaration(
     module: &str,
     name: String,
-    shape: &[(&str, Type)],
+    shape: &[(String, Type)],
     header: Span,
 ) -> TypeDeclaration {
     let span = Span {
@@ -793,7 +899,9 @@ fn declaration(
     let mut stable_id = format!("{module}.tuple");
     for (word, ..) in shape {
         stable_id.push('_');
-        stable_id.push_str(word);
+        // `Vec<Option<i64>>` is `Vec_Option_i64` in an identity.
+        let plain = word.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+        stable_id.push_str(plain.trim_end_matches('_'));
     }
     TypeDeclaration {
         explicit_id: true,

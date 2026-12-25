@@ -432,6 +432,12 @@ impl Parser {
                     .as_ref()
                     .is_some_and(scalar)
             }
+            // `memo[i]` of a `Vec<Option<S>>` (#3055).
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if name == crate::vec_ops::GET_NAME => type_arguments.first().is_some_and(scalar),
             _ => false,
         }
     }

@@ -5,6 +5,12 @@
   and `stack.last()` read a list of a variant, of a recursive variant and of
   `Option<S>`. Before: `SPX-T203`. `v.first()` is new for every list and is
   `v[0]`. Not built and not tested.
+- A tuple holds a `Vec`, `Map`, `Set` or `Option` of scalars, texts and
+  variants: `fn fib(n: i64, memo: Vec<Option<i64>>) -> (i64,
+  Vec<Option<i64>>)`, `return (n, m);`, `let (a, m1) = fib(n - 1, m);`. Before:
+  `SPX-P105`. The destructuring moves the list out once and gives each name
+  its type. `memo[i].unwrap_or(d)` and `memo[i].is_none()` read an element of
+  a `Vec<Option<S>>`. Not built and not tested.
 
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 

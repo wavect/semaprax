@@ -231,6 +231,17 @@
 - `file_exists`, `path_exists`, `is_file` and similar names are answered with
   the form to write.
 
+## `fmt` keeps methods, `a..=b` and the early `return` (2026-12-25)
+
+- `semaprax fmt` of a single file prints `text.split(",")`, `c.is_digit()`,
+  `x.exp()` and sixteen more methods behind a name where it printed the
+  function, `for n in a..=b` where it printed `a..b + 1`, an arm of a
+  statement `match` without its `0`, and `if c { …; return 2; }` followed by
+  the statements where it printed the `if` with the rest of the function in
+  its `else`. Each is kept only where a parse of the result prints the text of
+  the program, within the 40 parses of the small forms. See
+  [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 
 - `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,

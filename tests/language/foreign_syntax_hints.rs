@@ -91,6 +91,7 @@ fn main() -> i64
             .iter()
             .find(|d| d.code == "SPX-T312")
             .expect("value boundary stays closed");
+        assert!(help(diagnostic).contains("`let parsed = match"));
         assert!(help(diagnostic).contains(
             "initializer, argument, aggregate, return-operand, yield and closure crossings"
         ));

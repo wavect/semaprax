@@ -6,13 +6,11 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
-/// `return`, `break` and `continue` inside a value that is assigned, passed
-/// or returned. The one admitted place in a value is the `match` or `if` on
-/// the right of a `let`, so the way out is to bind first.
-const EXIT_IN_VALUE: &str = "`return`, `break` and `continue` are statements, and this one sits \
-    inside a value that is assigned, passed to a call or returned. Bind the value with a `let` \
-    first, where an arm may leave, and use the name after it: `let parsed = match text_number { \
-    Some(n) => n, None => { return 2; }, };` then `limit = parsed;`";
+/// Bind before use when one arm returns and the other supplies a value.
+const EXIT_IN_VALUE: &str = "keep `return`, `break` and `continue` in the body they leave. For a \
+    `match` or `if`, bind the value first with `let parsed = match text_number { Some(n) => n, \
+    None => { return 2; }, };` then use `limit = parsed;`. This rule covers initializer, \
+    argument, aggregate, return-operand, yield and closure crossings";
 
 pub(super) fn validate(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
     for function in program

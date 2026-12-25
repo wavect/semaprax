@@ -158,6 +158,7 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("fs_read_utf8(\"a\")", "file_read_text(path)"),
         ("read_to_string(\"a\")", "file_read_text(path)"),
         ("write_file(\"a\", \"b\")", "file_write_atomic("),
+        ("file_write_text(\"a\", \"b\")", "--allow-write out"),
         ("env_get(\"A\")", "env_get_or(\"NAME\", \"fallback\")"),
         ("getenv(\"A\")", "env_get_or(\"NAME\", \"fallback\")"),
         ("env_get_or(\"A\")", "env_get_or(\"NAME\", \"fallback\")"),

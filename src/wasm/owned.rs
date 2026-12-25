@@ -1086,6 +1086,22 @@ fn emit_return_status_local(output: &mut impl super::ByteOutput, status_local: u
     output.push(0x0f);
 }
 
+/// What to do with a file whose resources keep the rest of it from the Web.
+pub(super) const OWN_FILE: &str = "a program never makes a resource itself, only its host does; move the resource and the functions that take it to their own file, or run this file with `semaprax run`";
+
+/// The adapters of `plans` have a module and a loader of their own, which hold no
+/// text, print nothing and read no input.
+pub(super) fn beside_refusal(program: &ResolvedProgram, plans: &[OwnedPlan]) -> Diagnostic {
+    let name = &program.functions[plans[0].function_index].name;
+    Diagnostic::io(
+        "SPX-W116",
+        format!(
+            "`{name}` takes a resource, and a WebAssembly package with such a function cannot print, read input or hold text"
+        ),
+    )
+    .with_help(OWN_FILE)
+}
+
 fn unsupported() -> Diagnostic {
     Diagnostic::io(
         "SPX-W111",

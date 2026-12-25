@@ -66,13 +66,12 @@ pub(in crate::wasm) fn selected<'a>(
 
 /// Whether the default Web package can publish what `program` writes and supply
 /// the arguments, standard input, files, environment and time it reads: it has no
-/// other effect and no owned export.
-pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
-    !owned_exports
-        && program
-            .permits
-            .iter()
-            .all(|effect| is_effect(effect) || web_input::is_effect(effect))
+/// other effect.
+pub(in crate::wasm) fn web_admits(program: &ResolvedProgram) -> bool {
+    program
+        .permits
+        .iter()
+        .all(|effect| is_effect(effect) || web_input::is_effect(effect))
 }
 
 /// The default Web module of a program that writes output, reads its input or uses

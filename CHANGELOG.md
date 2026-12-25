@@ -1,3 +1,10 @@
+## The refusal of a resource beside output or input (#3036, 2026-12-25)
+
+- `semaprax build --target web` names the function that takes a resource when the
+  file also prints, reads input or holds text, and says to move it to its own
+  file. It said that the package has no way to print, or cannot read arguments.
+  With input the code is now `SPX-W116` instead of `SPX-W114`.
+
 ## Iterators over `Vec<Bytes>` in a Web package (#3036, 2026-12-25)
 
 - `semaprax build --target web` builds a file that moves a `Vec<Bytes>` into an

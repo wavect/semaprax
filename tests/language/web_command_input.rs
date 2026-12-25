@@ -758,3 +758,43 @@ fn other_effects_stay_refused() {
         assert!(!output.exists());
     }
 }
+
+/// The resource keeps such a file from the Web, not its output or input.
+#[test]
+fn a_function_with_a_resource_is_named_beside_output_and_input() {
+    const TOKEN: &str =
+        "@id(\"cli.token\")\nresource Token {\n    @id(\"cli.token.drop\")\n    drop trivial;\n}\n";
+    const HOLD: &str = "\n@id(\"cli.hold\")\nfn hold(token: own Token) -> i64\n{\n    1\n}\n";
+    for (permits, body, functions, code, named) in [
+        (
+            "process.stdout.write",
+            "    println(\"a\");\n    0",
+            HOLD,
+            "SPX-W116",
+            "`hold` takes a resource",
+        ),
+        (
+            "process.args.read",
+            "    i64_from_usize(args_len())",
+            HOLD,
+            "SPX-W116",
+            "`hold` takes a resource",
+        ),
+        (
+            "process.stdout.write",
+            "    println(\"a\");\n    0",
+            "",
+            "SPX-W111",
+            "resource",
+        ),
+    ] {
+        let source = format!("{}\n{TOKEN}{functions}", command(permits, body));
+        let program = parse(&source, Path::new("source.spx")).unwrap();
+        let output = std::env::temp_dir().join(format!("spx-web-resource-{}", std::process::id()));
+        let error = wasm::build_web(&program, &output).unwrap_err();
+        assert_eq!(error.code, code, "{error:?}");
+        assert!(error.message.contains(named), "{error:?}");
+        assert!(error.help.unwrap().contains("to their own file"));
+        assert!(!output.exists());
+    }
+}

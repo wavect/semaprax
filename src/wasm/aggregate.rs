@@ -845,6 +845,7 @@ fn resource_gate() -> Diagnostic {
         "SPX-W111",
         "WebAssembly aggregate resource execution remains private and is not admitted by the public backend",
     )
+    .with_help(super::owned::OWN_FILE)
 }
 
 fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagnostic> {

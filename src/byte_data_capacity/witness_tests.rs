@@ -137,7 +137,10 @@ fn evaluated_nested_call_witness_keeps_alternatives_distinct_and_full_old_primar
         CapacityFlow::Alternative(vec![write("left"), write("right")]),
     )];
     assert_eq!(
-        format!("{:?}", analyze(&branches).unwrap()),
+        // These paths have only direct writes. Restore the old zero counter
+        // in each path so the complete historical summary remains comparable.
+        format!("{:?}", analyze(&branches).unwrap())
+            .replace(", sources: ", ", indirect_append_sites: 0, sources: "),
         format!("{:?}", before::analyze(&old_inputs(&branches)).unwrap())
     );
     let inputs = [
@@ -293,7 +296,10 @@ permit { process.stdout.write }
     let mut program = crate::hir::resolve(&ast).unwrap();
     let admitted = crate::hir::byte_data_capacity_inputs(&program).unwrap();
     assert_eq!(
-        format!("{:?}", analyze(&admitted).unwrap()),
+        // These paths have only direct writes. Restore the old zero counter
+        // in each path so the complete historical summary remains comparable.
+        format!("{:?}", analyze(&admitted).unwrap())
+            .replace(", sources: ", ", indirect_append_sites: 0, sources: "),
         format!("{:?}", before::analyze(&old_inputs(&admitted)).unwrap())
     );
     let emit = program

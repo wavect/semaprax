@@ -199,6 +199,7 @@ const REFUSED: &[(&str, Crossing)] = &[
     ("spx_network_", Crossing::Provider),
     ("spx_process_", Crossing::Provider),
     ("spx_command_", Crossing::Provider),
+    ("spx_output_write_v1", Crossing::Provider),
     ("spx_environment_", Crossing::Provider),
     ("spx_collection_", Crossing::Collection),
     ("spx_format_step_v1", Crossing::Format),

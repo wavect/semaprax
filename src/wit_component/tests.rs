@@ -215,18 +215,15 @@ fn checked_component_v2_is_generated_bound_and_independently_parsed() {
     let second = emit_private_checked_component_v2(&program).unwrap();
     assert_eq!(first, second);
     assert_eq!(first.source_revision(), graph::revision(&program));
-    // The component-byte KAT below moved when issue #293 P2-2 (commit
-    // 10be59b4, following P2-1's fea670ee) gave the legacy scalar-core
-    // emitter its always-on call-depth live-frame counter global: the
-    // generated core's bytes -- and so this component's digest -- changed,
-    // though the fixed runtime core did not.
+    // The generated scalar core and its enclosing component change together.
+    // Pin the fixed runtime independently of the generated module.
     assert_eq!(
         (first.runtime_core_digest(), first.digest()),
         (
             CHECKED_RUNTIME_CORE_V2_SHA256,
             [
-                63, 24, 227, 180, 145, 101, 191, 33, 249, 239, 201, 213, 245, 219, 204, 114, 109,
-                195, 45, 121, 197, 167, 146, 161, 154, 241, 148, 205, 192, 60, 208, 38,
+                15, 130, 130, 127, 55, 219, 71, 93, 48, 202, 156, 52, 245, 4, 50, 82, 179, 49, 133,
+                77, 185, 58, 125, 225, 67, 43, 242, 209, 161, 119, 250, 92,
             ]
         )
     );

@@ -3,7 +3,7 @@
 //! `grid[r][c]` print the same bytes on the interpreter, native C11 and the web
 //! package, and `fmt` prints the operations they spell.
 
-use super::{calls, engines, main_calls, main_with, printing, prints, run};
+use super::{calls, default_prints, engines, main_calls, main_with, printing, prints, run};
 use crate::backend_tools::command_available;
 use semaprax::{format, graph, parse, verify};
 use std::path::Path;
@@ -371,7 +371,7 @@ fn an_empty_list_takes_the_type_of_its_place() {
          for row in grid { print(\"{row.len()} \"); }\n    println(\"\");\n    0",
     );
     canonical(&source);
-    prints(&source, 0, "5 2\n0 1\n0 2 0 0 1 \n");
+    default_prints(&source, 0, "5 2\n0 1\n0 2 0 0 1 \n");
 }
 
 /// `1e21` is a floating-point number, with or without a sign.
@@ -431,7 +431,7 @@ fn a_row_of_a_nested_list_is_an_ordinary_value() {
         text.contains("vec_row_len<Vec<i64>>(grid, 0usize)"),
         "{text}"
     );
-    prints(&source, 0, "2 false 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
+    default_prints(&source, 0, "2 false 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
 }
 
 /// The same for a row that is a record with a text.
@@ -446,7 +446,7 @@ fn a_record_of_a_list_is_an_ordinary_value() {
          println(\"{first.name} {show(ps[0])} {show(first)} {ps[1].n}\");\n    0",
     );
     canonical(&source);
-    prints(&source, 0, "a b7 a1 2\n");
+    default_prints(&source, 0, "a b7 a1 2\n");
 }
 
 /// `f"…"` is `string_format("…")` wherever a text is made.
@@ -463,7 +463,7 @@ fn a_prefixed_text_takes_its_values() {
         !text.contains("f\"") || text.contains("string_format("),
         "{text}"
     );
-    prints(&source, 0, "w4, p5 3.14\n4é4\nplain {n}\n2\n");
+    default_prints(&source, 0, "w4, p5 3.14\n4é4\nplain {n}\n2\n");
 }
 
 /// `for row in grid` visits copies of the rows, forward, backward and with
@@ -481,7 +481,7 @@ fn a_loop_visits_the_rows_of_a_nested_list() {
     );
     let text = canonical(&source);
     assert!(text.contains("= vec_clone_at<Vec<i64>>(grid, "), "{text}");
-    prints(&source, 0, "7\n0: 2\n1: 0\n2: 2\n9\n3\n");
+    default_prints(&source, 0, "7\n0: 2\n1: 0\n2: 2\n9\n3\n");
 }
 
 /// A vector in a row of a list is read where it stands in a larger value.
@@ -500,7 +500,7 @@ fn a_vector_in_a_row_of_a_list_is_read_in_a_value() {
          grid[1] = grid[0];\n    grid[0] = [];\n    println(\"{grid[0].len()} {grid[1][0]}\");\n    0",
     );
     canonical(&source);
-    prints(&source, 0, "2 2 true\n3 c 7\n5\n0 1\n");
+    default_prints(&source, 0, "2 2 true\n3 c 7\n5\n0 1\n");
 }
 
 /// `rows.sort_by("n")` sorts upwards.
@@ -514,7 +514,7 @@ fn a_sort_key_without_an_order_sorts_upwards() {
          println(qs[0].n);\n    0",
     );
     assert!(canonical(&source).contains("\"n:desc,name:asc\""));
-    prints(&source, 0, "a\n2\n");
+    default_prints(&source, 0, "a\n2\n");
 }
 
 /// A list prints as its literal, whatever its elements are.
@@ -526,7 +526,7 @@ fn a_list_prints_as_its_literal() {
          let none: Vec<i64> = [];\n    println(f\"{none}\");\n    println(['x', 'é']);\n    0",
     );
     canonical(&source);
-    prints(
+    default_prints(
         &source,
         0,
         "[1, 2, -3]\n[\"a\", \"b, \\\"c\\\"\"]\n[0.5, 2.0] [true] 2\n[]\n[x, é]\n",
@@ -549,5 +549,5 @@ fn a_literal_and_a_call_show_their_types() {
          for c in word { print(c.to_lowercase()); }\n    println(\"\");\n    0",
     );
     canonical(&source);
-    prints(&source, 0, "3.0\n6.25\n0.5\nAZé1azé1\n");
+    default_prints(&source, 0, "3.0\n6.25\n0.5\nAZé1azé1\n");
 }

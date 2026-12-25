@@ -122,6 +122,18 @@ fn only_a_file_without_identities_gets_them() {
     let (code, text) = refused(&source("record P { x: i64, y: i64 }", "let p = P(1); p.x;"));
     assert_eq!(code, "SPX-P106");
     assert!(text.contains("`P(x, y)`"), "{text}");
+    // A record with an identity and none on its fields gives them theirs where a
+    // call names one; a field that writes its own says so for every other.
+    let sorted = "let v = [P(4, 5)];\n    let w = vec_sort_by(v, \"x:desc\"); w[0].y;";
+    let text = canonical(&source("@id(\"m.q\")\nrecord P { x: i64, y: i64 }", sorted));
+    assert!(
+        text.contains("@id(\"m.q.x\")") && text.contains("@id(\"m.q.y\")"),
+        "{text}"
+    );
+    let some = "@id(\"m.q\")\nrecord P { @id(\"m.q.x\") x: i64, y: i64 }";
+    assert!(refused(&source(some, sorted)).0.starts_with("SPX-T"));
+    let listed = canonical(&source("@id(\"m.q\")\nrecord P { x: i64 }", row));
+    assert!(!listed.contains("@id(\"m.q.x\")"), "{listed}");
     // A function of that name is what the call means.
     let own = source("record P { x: i64 }\nfn P(x: i64) -> i64 { x }", "P(3);");
     assert!(parse(&own, Path::new("rows.spx")).map_or(true, |program| {

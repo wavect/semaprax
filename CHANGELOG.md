@@ -1,3 +1,10 @@
+## Field identities from the record (#3036, 2026-12-25)
+
+- A record with `@id("geo.city")` and none on its fields may be sorted by a field and
+  written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
+  `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
+  message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
+
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from

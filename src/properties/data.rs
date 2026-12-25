@@ -7,6 +7,9 @@ use crate::interpreter::ArgumentValue;
 use crate::runtime_status::normalize_arithmetic;
 use witness::Failure;
 
+/// The reason of a case that made a loop `invariant` false.
+pub(super) const LOOP_INVARIANT_VIOLATED: &str = "loop_invariant_violated";
+
 /// Characters or elements of the longest sampled input.
 const MAX_ITEMS: u64 = 16;
 
@@ -264,6 +267,15 @@ pub(super) fn render_list(value: &[i64]) -> String {
     ArgumentValue::ListI64(value.to_vec()).render()
 }
 
+/// What a false `requires` of `callee` says: a loop invariant is the clause of
+/// the function that has the loop, not of one that it calls.
+pub(super) fn refused_by(callee: &str) -> RuntimeReason {
+    match crate::ast::loop_invariants::check(callee) {
+        Some(_) => RuntimeReason::Status(LOOP_INVARIANT_VIOLATED.into()),
+        None => RuntimeReason::CalleeRequiresViolated,
+    }
+}
+
 fn runtime_reason(status: &crate::conformance::NormalizedStatus) -> RuntimeReason {
     use crate::cleanup_plan::StatusCase::*;
     for (cases, reason) in [
@@ -388,7 +400,7 @@ impl<'a> Analyzer<'a> {
             CaseOutcome::Failed { clause, result } => {
                 Case::Failed(clause, Value::Rendered(result.into()))
             }
-            CaseOutcome::CalleeRequires => Case::Runtime(RuntimeReason::CalleeRequiresViolated),
+            CaseOutcome::CalleeRequires(callee) => Case::Runtime(refused_by(&callee)),
             // The generated function calls only the selected one.
             CaseOutcome::CalleeEnsures {
                 function: callee,

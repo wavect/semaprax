@@ -207,3 +207,29 @@ pub(super) fn collect(
     }
     Ok(())
 }
+
+/// The clause that the check of a loop invariant takes, as written and as
+/// checked, when `source` is the call of one. Nothing is inside it for the
+/// check at entry: the one after a pass has the same text.
+#[allow(clippy::type_complexity)]
+pub(super) fn invariant_clause<'a>(
+    source: &'a Expr,
+    resolved: &'a hir::ResolvedExpr,
+) -> Option<Option<(&'a Expr, &'a hir::ResolvedExpr)>> {
+    let (
+        ExprKind::Call { args, .. },
+        hir::ResolvedExprKind::Call {
+            callee,
+            args: resolved_args,
+            ..
+        },
+    ) = (&source.kind, &resolved.kind)
+    else {
+        return None;
+    };
+    let check = loop_invariants::check(callee.as_str())?;
+    Some(match check.step {
+        loop_invariants::Step::Entry => None,
+        loop_invariants::Step::Pass => args.first().zip(resolved_args.first()),
+    })
+}

@@ -160,7 +160,7 @@ fn a_clause_that_does_not_fit_is_refused() {
         (
             "invariant i",
             "SPX-T205",
-            "argument `invariant` to `loop_invariant_1_entry` expects bool",
+            "a loop `invariant` expects bool, received i64",
         ),
         (
             "invariant seen(i)",
@@ -197,6 +197,15 @@ fn a_clause_that_does_not_fit_is_refused() {
         error.message.contains("a `for` takes no `invariant`"),
         "{error:?}"
     );
+    for clause in ["invariant n >= 0", "decreases n"] {
+        let source = format!("fn main() {{ let mut n = 3; let invariant = Some(1); while let Some(x) = invariant {clause} {{ n -= x; }} }}");
+        let error = parse(&source, Path::new("refused.spx")).unwrap_err();
+        assert!(
+            error.code == "SPX-P106" && error.message.contains("a `while let` takes no"),
+            "{error:?}"
+        );
+        assert!(error.help.unwrap().contains("on a `loop`"));
+    }
 }
 
 #[test]
@@ -214,6 +223,6 @@ fn a_property_report_lists_the_functions_of_the_author() {
     assert_eq!(report["functions"][0]["stable_id"], "app.sum");
     assert_eq!(
         report["functions"][0]["runtime_reasons"][0],
-        "callee_requires_violated"
+        "loop_invariant_violated"
     );
 }

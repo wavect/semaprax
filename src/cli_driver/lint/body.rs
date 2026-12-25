@@ -23,7 +23,7 @@ mod sites;
 pub(super) use sites::certain;
 
 use super::vacuous;
-use semaprax::ast::{BinaryOp as B, UnaryOp};
+use semaprax::ast::{loop_invariants, BinaryOp as B, UnaryOp};
 use semaprax::hir::{
     ResolvedExpr, ResolvedExprKind as E, ResolvedFunction, ResolvedStatement as S,
     ResolvedType as T, ValueId,
@@ -1148,10 +1148,12 @@ fn refused(
             format!(" with {shown}")
         };
         let call = call_of(function, &env);
-        let witness = format!(
-            "`{}`{given} calls `{callee}` with {arguments}{call}",
-            function.id.as_str()
-        );
+        let caller = function.id.as_str();
+        // A run stops before it goes into a loop.
+        let witness = match loop_invariants::check(&callee) {
+            Some(_) => format!("`{caller}`{given} makes this loop invariant false at entry{call}"),
+            None => format!("`{caller}`{given} calls `{callee}` with {arguments}{call}"),
+        };
         found.insert(
             at,
             ProjectDecidedClause {

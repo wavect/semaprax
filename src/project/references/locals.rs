@@ -3,7 +3,7 @@
 //!
 //! A value identity follows the position of its binding in the function and
 //! holds no name, so a rename that keeps every meaning keeps this map.
-use super::{callable, callables, template, Callable};
+use super::{callable, callables, loop_check, template, Callable};
 use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStatement};
 use crate::project::ProjectRevision;
 use std::collections::BTreeMap;
@@ -29,7 +29,9 @@ fn outer<'a>(root: &'a hir::ValueId, captured: &BTreeMap<&'a str, &'a str>) -> &
 
 fn uses<'a>(functions: impl Iterator<Item = Callable<'a>>) -> Uses<'a> {
     let mut uses = Uses::new();
-    for function in functions {
+    // The check of a loop invariant is no function of a source.
+    let written = |function: &Callable| loop_check(function.id).is_none();
+    for function in functions.filter(written) {
         // A rename may order the captures of a closure anew.
         let mut captured = BTreeMap::<&'a str, &'a str>::new();
         let mut pending: Vec<&'a ResolvedExpr> = vec![function.body];

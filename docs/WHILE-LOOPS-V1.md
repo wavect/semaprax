@@ -97,7 +97,8 @@ fn main() -> i64
   function with an effect (`SPX-C102`), assigns nothing and does not leave the loop
   (`SPX-P106`).
 - `fmt` prints the invariants first, then `decreases`, in the line of the loop.
-- `for` and `while let` take no clause. `invariant` stays an ordinary name elsewhere.
+- `for` and `while let` take no clause; the refusal shows the loop that does.
+  `invariant` stays an ordinary name elsewhere.
 - In the graph each clause has two functions with the identities
   `loop:<function>#<number>.entry` and `.pass`, whose `requires` is the clause.
   `doc`, `properties` and a verdict list only the functions of the author.

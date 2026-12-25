@@ -213,7 +213,7 @@ const UNGUARDED: [&str; 4] = [
 /// Why `--strict` fails a report: every function that an input which meets
 /// its `requires` stops at a division, an index or an overflow, every
 /// deferred function and every function with a case that exceeded the call
-/// depth or whose `decreases` measure did not decrease.
+/// depth, broke a loop `invariant` or whose `decreases` measure did not decrease.
 pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
@@ -248,7 +248,11 @@ pub fn strict_failures(report: &str) -> Vec<String> {
                 stops.join(", ")
             ));
         }
-        for reason in ["call_depth_exceeded", "measure_not_decreasing"] {
+        for reason in [
+            "call_depth_exceeded",
+            "measure_not_decreasing",
+            data::LOOP_INVARIANT_VIOLATED,
+        ] {
             let reasons = function["runtime_reasons"].as_array();
             if reasons.is_some_and(|reasons| reasons.iter().any(|found| found == reason)) {
                 failures.push(format!("`{name}` has a case with {reason}"));

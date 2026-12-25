@@ -76,7 +76,9 @@ enum Term {
     /// What a vector or byte operation gave for these arguments.
     Made(String, Vec<Value>),
     Length(Value),
-    /// An assigned name at the head of the loop with this condition.
+    /// An assigned name at the head of the loop in this run of it. A callee
+    /// read in place of its call may run one loop twice on a path, with other
+    /// values, so the run is part of the name.
     Head(usize, ValueId),
 }
 
@@ -109,6 +111,8 @@ struct Walk<'c, 'a> {
     again: bool,
     /// The callees that are being walked in place of a call.
     depth: usize,
+    /// The runs of loops so far.
+    loops: usize,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -938,6 +942,7 @@ fn proved(
         returns: Vec::new(),
         again,
         depth: 0,
+        loops: 0,
     };
     let mut entry = Path {
         env: BTreeMap::new(),

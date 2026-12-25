@@ -144,6 +144,30 @@ fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
         );
         let json = graph::to_json(&checked).unwrap();
         assert_eq!(json, graph::to_json(&again).unwrap());
+        // What `semaprax fmt` prints is read as the same program and printed
+        // as itself.
+        let printed = semaprax::formatted(source, path).unwrap();
+        assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+        let read = semaprax::check(&printed, path).unwrap();
+        assert_eq!(json, graph::to_json(&read).unwrap());
         assert!(json.contains("\"kind\":\"variant\",\"name\":\"Step\""));
     }
+}
+
+/// `[None; n]` of a declared `Vec<Option<i64>>` (#3055) stays as written in
+/// the text that `fmt` prints, which has the graph of the source.
+#[test]
+fn a_memo_table_of_options_round_trips_through_the_canonical_text_and_the_graph() {
+    let source = "fn main() -> i64 {\n    let mut memo: Vec<Option<i64>> = [None; 50];\n    memo[3] = Some(7);\n    match memo[3] {\n        Some(v) => v,\n        None => 0,\n    }\n}\n";
+    let path = "memo.spx";
+    let checked = semaprax::check(source, path).unwrap();
+    let printed = semaprax::formatted(source, path).unwrap();
+    assert!(printed.contains("[None; 50]"), "{printed}");
+    assert!(!printed.contains("vec_filled_option_i64"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    let again = semaprax::check(&printed, path).unwrap();
+    assert_eq!(
+        graph::to_json(&checked).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
 }

@@ -23,6 +23,13 @@
   showed a variant that is refused. Tests of the round trip through `fmt` and
   the graph, of forged elements, of a record field and of such an outcome
   were added. Not built and not tested.
+- A `Vec` stores `Option` of a Copy scalar, in a row of two words: `let mut
+  memo: Vec<Option<i64>> = [None; 50];`, `memo[i] = Some(v);`, `match memo[i]`,
+  `push`, and as a parameter. `[None; n]` and `[Some(x); n]` fill a declared
+  `Vec<Option<S>>` for `i64`, `f64`, `bool`, `char` and `usize`. A case of a
+  declared variant is still not repeated: `[Dir::Up; n]` is refused with
+  `SPX-T262`, and its help now shows the loop to write. Not built and not
+  tested.
 
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 

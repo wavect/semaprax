@@ -84,3 +84,26 @@ fn an_outcome_holds_a_list_of_cases_on_every_engine() {
         "103 7\n",
     );
 }
+
+/// A memo table: `[None; n]` of a declared `Vec<Option<i64>>`, written and
+/// matched by index.
+#[test]
+fn a_memo_table_of_options_is_filled_and_read_on_every_engine() {
+    default_prints(
+        "fn main() -> i64 {\n    let mut memo: Vec<Option<i64>> = [None; 50];\n    memo[0] = Some(0);\n    memo[1] = Some(1);\n    for i in 2usize..45usize {\n        let a = match memo[i - 1usize] {\n            Some(v) => v,\n            None => 0,\n        };\n        let b = match memo[i - 2usize] {\n            Some(v) => v,\n            None => 0,\n        };\n        memo[i] = Some(a + b);\n    }\n    let mut known = 0;\n    for i in 0usize..memo.len() {\n        known += match memo[i] {\n            Some(v) => v - v + 1,\n            None => 0,\n        };\n    }\n    match memo[40] {\n        Some(v) => println(\"{} {} {}\", memo.len(), known, v),\n        None => println(\"none\"),\n    }\n    0\n}\n",
+        0,
+        "50 45 102334155\n",
+    );
+}
+
+/// A vector of `Option<f64>` grows by `push` past its first room and is a
+/// parameter; `Option<bool>` and `Option<char>` keep their values.
+#[test]
+fn a_list_of_options_grows_and_keeps_every_scalar_on_every_engine() {
+    default_prints(
+        "fn total(seen: Vec<Option<f64>>) -> f64 {\n    let mut sum = 0.0;\n    for i in 0usize..seen.len() {\n        sum += match seen[i] {\n            Some(x) => x,\n            None => 0.0,\n        };\n    }\n    sum\n}\n\n\
+         fn main() -> i64 {\n    let mut seen: Vec<Option<f64>> = [];\n    for i in 0..3000 {\n        if i % 3 == 0 {\n            seen.push(None);\n        } else if i % 3 == 1 {\n            seen.push(Some(1.5));\n        } else {\n            seen.push(Some(0.25));\n        }\n    }\n    seen.push(Some(0.5));\n    let count = seen.len();\n    println(\"{} {}\", count, total(seen));\n    let mut flags: Vec<Option<bool>> = [None; 3];\n    flags[1] = Some(true);\n    let mut letters: Vec<Option<char>> = [None; 2];\n    letters[0] = Some('x');\n    for i in 0usize..flags.len() {\n        match flags[i] {\n            Some(on) => println(\"flag {}\", on),\n            None => println(\"no flag\"),\n        }\n    }\n    for i in 0usize..letters.len() {\n        match letters[i] {\n            Some(letter) => println(\"letter {}\", letter),\n            None => println(\"no letter\"),\n        }\n    }\n    0\n}\n",
+        0,
+        "3001 1750.5\nno flag\nflag true\nno flag\nletter x\nno letter\n",
+    );
+}

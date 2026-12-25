@@ -78,8 +78,10 @@ statuses of `semaprax.vec.v1`, and so do `v.push(x)`, `v[i]`, `v[i] = x`,
 order and no field to choose by: `vec_sort`, `vec_sort_by`, `vec_unique_by` and
 the update of one field are refused with `SPX-T281`. A variant with a `string`,
 a `Bytes`, a record, a node of a recursive variant or a type argument, and
-`Option` and `Result`, are not stored; the help of `SPX-T281` names the record
-to store instead. The interpreter keeps the value; native C11 writes and reads
+`Result`, are not stored; the help of `SPX-T281` names the record to store
+instead. `Option<S>` of a Copy scalar `S` is the one instance of a variant with
+a type parameter that is stored: its row is the case and the value, two words,
+and `[None; n]` fills a declared `Vec<Option<S>>`. The interpreter keeps the value; native C11 writes and reads
 the row by case; the web package moves the tag and the bytes of every payload.
 
 ## Evidence and remaining scope

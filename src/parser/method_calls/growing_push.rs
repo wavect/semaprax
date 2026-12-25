@@ -79,6 +79,14 @@ impl Parser {
                 limit: element_limit(0, 1),
             }),
             Type::Named { name, arguments } if arguments.is_empty() => self.record_reserve(name),
+            // `Option<S>` of a scalar: the case and the value (#3055).
+            Type::Named { name, arguments }
+                if name == "Option"
+                    && crate::hir::copy_record_collection::VARIANT_ROWS
+                    && matches!(arguments.as_slice(), [scalar] if casts::is_scalar(scalar)) =>
+            {
+                Some(record_room(2, 0))
+            }
             scalar => casts::is_scalar(scalar).then_some(Reserve {
                 name: RESERVE_EXACT_NAME,
                 limit: element_limit(1, 0),

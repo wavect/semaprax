@@ -174,13 +174,31 @@ pub(in crate::source_verify) fn element(types: &TypeTable<'_>, ty: &Type) -> boo
 
 /// A variant that a vector stores.
 pub(in crate::source_verify) fn variant_element(types: &TypeTable<'_>, ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && types.declaration(name).is_some_and(variant_declaration_admitted))
+}
+
+/// `Option<S>` of a Copy scalar `S`, the source twin of the `Option` row of
+/// `hir::copy_record_collection::variant_cases`.
+pub(crate) fn option_element(ty: &Type) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, Type::Named { name, arguments } if name == "Option"
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::ast_element_is_admitted(scalar)))
+}
+
+/// [`option_element`] for a resolved type.
+fn resolved_option_element(ty: &crate::hir::ResolvedType) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments }
+            if declaration.as_str() == crate::prelude::OPTION_ID
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::resolved_element_is_admitted(scalar)))
 }
 
 /// [`element`] for a pass that holds the program and no type table.
 pub(crate) fn source_element(program: &dyn ProgramSource, ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && program.types().iter().any(|declaration| declaration.name == *name
             && (declaration_admitted(declaration) || variant_declaration_admitted(declaration))))
 }
@@ -190,7 +208,8 @@ pub(crate) fn resolved_source_element(
     program: &dyn ProgramSource,
     ty: &crate::hir::ResolvedType,
 ) -> bool {
-    matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
+    resolved_option_element(ty)
+        || matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
         && program.types().iter().any(|item| item.stable_id == declaration.as_str()
             && (declaration_admitted(item) || variant_declaration_admitted(item))))
 }

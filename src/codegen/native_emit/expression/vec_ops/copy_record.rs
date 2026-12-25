@@ -16,7 +16,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // A variant has a row of words too, and no fields of its own (#3055).
         let cases =
             crate::hir::copy_record_collection::variant_cases(&self.program.declarations, element)
-                .map(<[_]>::to_vec);
+                .map(std::borrow::Cow::into_owned);
         let fields = if cases.is_some() {
             Vec::new()
         } else {

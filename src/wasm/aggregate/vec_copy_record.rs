@@ -75,7 +75,7 @@ impl Emitter<'_> {
             pointer: *pointer,
             ty: ResolvedType::I32,
         }];
-        for case in cases {
+        for case in cases.iter() {
             let case_layout = layout
                 .case(&case.id)
                 .ok_or_else(|| error("variant Vec element has no layout for a case"))?;

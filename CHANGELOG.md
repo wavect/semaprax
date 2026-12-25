@@ -1,3 +1,11 @@
+## One command checks its Project once before it asks (#3034, 2026-12-25)
+
+- `change`, the Project form of `query` and the Project form of `review` opened
+  a semantic service, which checks the Project a second time to fill a cache
+  that only a later refresh reads. They now derive a snapshot from the revision
+  they already checked. Outputs and diagnostics do not change. See
+  [the workflow commands](docs/UNIVERSAL-SEMANTIC-WORKFLOW-CLI-V1.md).
+
 ## A candidate's source review builds nothing for one change (#3034, 2026-12-25)
 
 - The source review replayed the whole candidate: two more Project builds and

@@ -28,6 +28,7 @@ use super::{
 };
 
 mod history;
+mod one_shot;
 mod validation;
 use validation::*;
 

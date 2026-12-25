@@ -4,7 +4,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{self, SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES};
+use semaprax::project::{self, SemanticWorkspaceSnapshot, MAX_SEMANTIC_TRANSACTION_BYTES};
 
 use super::project::{is_project_manifest, resolve_positional};
 
@@ -45,8 +45,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, ReviewError> {
             evidence,
         } => project::with_authenticated_project(&manifest, |snapshot| {
             let bytes = read_transaction(&transaction)?;
-            let service = SemanticWorkspaceService::open(snapshot.retain_revision())?;
-            let artifacts = service.validate_transaction(&bytes)?;
+            let view = SemanticWorkspaceSnapshot::derive(snapshot.retain_revision())?;
+            let artifacts = view.validate_transaction(&bytes)?;
             Ok(if evidence {
                 artifacts.evidence().to_owned()
             } else {

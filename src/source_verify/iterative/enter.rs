@@ -876,15 +876,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         let inferred_arguments;
                         let type_arguments = if type_arguments.is_empty() {
-                            inferred_arguments = crate::source_verify::generic_inference::arguments_ref(
-                                self.program,
-                                self.current,
-                                target,
-                                args,
-                                &self.scopes[scope].bindings,
-                                self.functions,
-                                self.types,
-                            );
+                            inferred_arguments =
+                                self.omitted_type_arguments(target, args, scope, expression.span);
                             inferred_arguments.as_deref().unwrap_or(type_arguments)
                         } else {
                             type_arguments

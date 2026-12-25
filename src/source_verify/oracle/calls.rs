@@ -975,6 +975,18 @@ pub(super) fn oracle_call(
             inferred_arguments = crate::source_verify::generic_inference::arguments(
                 program, current, target.payload(), args, variables, functions, types,
             );
+            if super::matching::in_loop_scope()
+                && inferred_arguments.as_deref().is_some_and(|inferred| {
+                    !crate::loop_calls::ast_generic_call_admitted(target.payload(), inferred)
+                })
+            {
+                diagnostics.push(error(
+                    program,
+                    "SPX-T252",
+                    "generic calls are not yet admitted in while bodies",
+                    expr.span,
+                ));
+            }
             inferred_arguments.as_deref().unwrap_or(type_arguments)
         } else {
             type_arguments

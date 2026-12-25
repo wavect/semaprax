@@ -1,3 +1,11 @@
+## A loop calls a generic function without written type arguments (#3000, 2026-12-25)
+
+- `for i in 0..3 { n += count(a); }` was `SPX-T252` while `count<i64>(a)` ran. A loop
+  body or condition now infers the type arguments as any other code does. The rule
+  for what a loop may call is the same for both forms.
+- An argument that is a field of a named value gives its type: `count(team.scores)` was
+  `SPX-T225` and needed `count<i64>(team.scores)`.
+
 ## A form brings its provided function in every file (#3036, #3043, 2026-12-25)
 
 - `a == b` on two lists and `for name in t.names` over the texts of a field were

@@ -116,11 +116,30 @@ const SOURCE: &str = r#"module test.generic_borrow;
     for step in 0..2 { total = total + sum_of<i64>(items, step); }
     total * 100 + seen[0]
 }
+
+@id("bv.team") record Team
+{ @id("bv.team.scores") scores: Vec<i64>, @id("bv.team.id") id: i64, }
+@id("bv.size") fn size<T>(items: borrow Vec<T>) -> i64 { i64_from_usize(vec_len<T>(items)) }
+@id("run.omits") fn run_omits() -> i64
+{
+    let items = [1, 2, 3];
+    let team = Team { scores: [7, 8], id: 5 };
+    let mut n = size(team.scores);
+    for i in 0..3 { n += size(items); }
+    let mut at = 0;
+    while at < size(items) {
+        n += size(items) * size(team.scores) + at_or(team.scores, 0usize, team.id);
+        for j in 0..2 { n += size(items) + at_or(items, 9usize, j); }
+        at += 1;
+        at < size(items)
+    }
+    n
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() + run_omits() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -130,6 +149,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.through", "ok|3", false),
     ("run.names", "ok|43", false),
     ("run.loops", "ok|45714", false),
+    ("run.omits", "ok|71", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
@@ -147,7 +167,7 @@ fn generic_borrowed_vectors_native_settlement() {
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "4964193");
+        assert_eq!(result.trim().trim_end_matches('n'), "4964264");
     }
 }
 
@@ -192,6 +212,15 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
         ),
         (
             main("let items: Vec<i64> = [1]; let mut n = 0; while n < 1 { n = n + take_all<i64>(items); n < 1 } n"),
+            "SPX-T252",
+        ),
+        (
+            main("let items = [1]; let mut n = 0; while n < 1 { n = n + take_all(items); n < 1 } n"),
+            "SPX-T252",
+        ),
+        (
+            "@id(\"same\") fn same<T>(value: T) -> T { value }\n".to_owned()
+                + &main("for n in 0..2 { let text = same(\"a\"); } 1"),
             "SPX-T252",
         ),
         (

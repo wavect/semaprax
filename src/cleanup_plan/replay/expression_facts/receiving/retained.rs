@@ -316,23 +316,15 @@ pub(in crate::cleanup_plan::replay) fn validate_blocks_and_edges_retained(
                         helpers::validate_place(function, source, storage, leaves, budget)?;
                     let destination_flags =
                         helpers::validate_place(function, destination, storage, leaves, budget)?;
-                    if source_flags.len() != destination_flags.len()
-                        || function
-                            .cleanup_plan
-                            .slots
-                            .iter()
-                            .filter(|slot| {
-                                slot.storage == source.storage
-                                    || slot.storage == destination.storage
-                            })
-                            .any(|slot| {
-                                !matches!(
-                                    &slot.ty,
-                                    ResolvedType::Nominal { declaration, .. }
-                                        if declaration == variant
-                                )
-                            })
-                    {
+                    if !sealed_transfer::ends_agree(
+                        program,
+                        function,
+                        (source, &source_flags),
+                        (destination, &destination_flags),
+                        variant,
+                        leaves,
+                        budget,
+                    )? {
                         return Err(replay_error(
                             function,
                             "variant transfer has incompatible conditional inventories",

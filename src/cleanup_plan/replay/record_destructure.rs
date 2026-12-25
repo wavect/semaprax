@@ -322,7 +322,8 @@ pub(super) fn replay(
                         && !crate::hir::owned_collection_record::vector(
                             program.declarations(),
                             &ty,
-                        );
+                        )
+                        && crate::cleanup::sealed_outcome_lifecycle(&ty).is_none();
                     if needs_drop
                         && mode == ResolvedMatchMode::Own
                         && (bindings.len() >= OWNED_LEAF_LIMIT

@@ -45,7 +45,7 @@ impl Calls {
     /// construct outside the editor profile.
     pub(super) fn of_project(project: &Project, checked: &mut Checked) -> Option<Self> {
         let revision = project.build(checked).ok()?;
-        if let Some(rows) = references::call_index(&revision) {
+        if let Some(rows) = references::editor_snapshot_index(&revision, true, false) {
             let mut paths: Vec<_> = revision.manifest().sources().iter().collect();
             paths.sort_unstable();
             let files = paths.iter().map(|path| {

@@ -505,13 +505,27 @@ fn methods_and_invariants_have_their_calls() {
         ]
     );
 
-    // Editor rows are calls between free functions.
+    // The editor has the same rows: a method with its class, a record as caller.
     let index = with_authenticated_project(&manifest, |snapshot| {
         Ok(semaprax::project::references::editor_index(
             &snapshot.retain_revision(),
         ))
-    });
-    assert!(index.unwrap().is_none());
+    })
+    .unwrap()
+    .unwrap();
+    let names = |key: &str, field: &str| {
+        let rows = index[key].as_array().unwrap().iter();
+        rows.filter_map(|row| Some(row[field].as_str()?.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("functions", "owner"),
+        ["shapes.base", "shapes.base", "shapes.derived"]
+    );
+    assert_eq!(names("records", "id"), ["shapes.seats"]);
+    let callers = names("calls", "caller");
+    let of = |caller: &str| callers.iter().filter(|name| *name == caller).count();
+    assert_eq!((of("shapes.seats"), of("shapes.base.more")), (2, 2));
 
     // A clause that binds names is not read by name.
     let bound = SHAPES.replace(

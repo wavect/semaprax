@@ -1,4 +1,14 @@
 
+## `--editor-project` accepts methods, invariants and laws (#3034, 2026-12-25)
+
+- `check --editor-project` answers for a Project with class methods, invariants
+  or law sources. The index then also has `records`, methods have an `owner`,
+  and the subject of a law contract is an identity row. Reports of other
+  Projects keep their form. See
+  [the wire contract](docs/EDITOR-PROJECT-V1.md#wire-contract).
+- The Python adapter reads these rows for navigation, references and call
+  hierarchies. It has no rename in such a Project.
+
 ## `semaprax lsp` renames parameters and local names (#3034, 2026-12-25)
 
 - References and rename also answer for a parameter or a local value, in a

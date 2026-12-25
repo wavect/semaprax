@@ -432,7 +432,10 @@ fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     })
 }
 
-/// Direct-function editor projection in lexical Project source path order.
+/// Editor projection in lexical Project source path order. A Project with class
+/// methods, invariants or law sources also has `records`, the records whose
+/// invariant clauses call a function, an `owner` for each method, and the
+/// subjects of law contracts in `identities`.
 pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
     editor_snapshot_index(revision, false, false)
 }
@@ -450,6 +453,9 @@ enum EditorRow<'a> {
         end: usize,
         name_start: usize,
         name_end: usize,
+        /// The class of a method.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        owner: Option<&'a str>,
     },
     Identity {
         doc: usize,
@@ -493,24 +499,6 @@ pub fn editor_index_with_contracts(
     unchanged: bool,
     contracts: bool,
 ) -> Option<Value> {
-    index(revision, wide, unchanged, contracts, false)
-}
-
-/// The index for a call hierarchy. Beside the rows of the wide editor index it
-/// takes the methods of classes, each with its `owner`, the subjects of law
-/// contracts as `identities`, and `records`: the records whose invariant
-/// clauses call a function. A `caller` is a function, a method or a record.
-pub fn call_index(revision: &ProjectRevision) -> Option<Value> {
-    index(revision, true, false, false, true)
-}
-
-fn index(
-    revision: &ProjectRevision,
-    wide: bool,
-    unchanged: bool,
-    contracts: bool,
-    members: bool,
-) -> Option<Value> {
     revision.check().ok()?;
     // An editor shows the sources of the manifest, not those of a dependency.
     let mut paths: Vec<_> = revision
@@ -544,13 +532,15 @@ fn index(
         remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
     }
     let own = spans.keys().copied().collect::<BTreeSet<&str>>();
-    // The rows of an editor report are direct calls between free functions.
-    let inventory = inventory(revision)?;
-    if inventory.members && !members {
-        return None;
-    }
+    let mut inventory = inventory(revision)?;
+    let members = inventory.members;
     let mut owners = BTreeMap::new();
     if members {
+        if wide {
+            remaining = remaining.checked_sub(r#","records":[]"#.len())?;
+        }
+        let records = &mut inventory.records;
+        records.sort_unstable_by_key(|record| (record.source.path(), record.whole.start));
         for module in revision.semantic.image_modules() {
             for class in module.types().iter() {
                 if let hir::ResolvedTypeDeclarationKind::Class { methods, .. } = &class.kind {
@@ -569,6 +559,9 @@ fn index(
         let row = json!({"doc":doc,"id":record.id,"name":name,
             "start":record.whole.start,"end":record.whole.end,
             "name_start":record.name.start,"name_end":record.name.end});
+        if wide && !records.is_empty() {
+            remaining = remaining.checked_sub(1)?;
+        }
         remaining -= super::bounded_json::serialized_len(&row, remaining, false)?;
         records.push(row);
     }
@@ -648,6 +641,7 @@ fn index(
                         end: span.end,
                         name_start: start,
                         name_end: end,
+                        owner: owners.get(target).copied(),
                     },
                 )
             }
@@ -684,11 +678,7 @@ fn index(
         remaining -= bytes;
         counts[slot] += 1;
         if !unchanged {
-            let mut row = serde_json::to_value(row).ok()?;
-            if let (0, Some(owner)) = (slot, owners.get(target)) {
-                row["owner"] = json!(owner);
-            }
-            arrays[slot].push(row);
+            arrays[slot].push(serde_json::to_value(row).ok()?);
         }
     }
     if !spans.is_empty() {

@@ -60,7 +60,7 @@ fn verified(
             .collect(),
         wide,
     )?;
-    if checked != sources || !revision.manifest().law_sources().is_empty() {
+    if checked != sources {
         return None;
     }
     // A hit still requires an admissible inventory and reauthentication.
@@ -117,8 +117,7 @@ fn analyze(
             .collect(),
         wide,
     )?;
-    if !base.manifest().law_sources().is_empty()
-        || disk.len() != base.manifest().sources().len()
+    if disk.len() != base.manifest().sources().len()
         || disk
             .iter()
             .any(|(path, _)| !base.manifest().sources().iter().any(|p| p == path))

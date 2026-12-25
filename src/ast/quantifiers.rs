@@ -186,12 +186,20 @@ pub(crate) fn identify(program: &mut Program) {
             identities.push((index, identity(phase, &owner, &function.name)));
         }
     }
+    if identities.is_empty() {
+        return;
+    }
     for (index, identity) in identities {
         let function = &mut program.functions[index];
         function.stable_id = identity;
         // As stable as the identity of the function that has the clause.
         function.explicit_id = true;
     }
+    // A parse supplies library functions after expanding quantifiers. In
+    // canonical text the same library functions are explicit, so they come
+    // before the expansion. Give both parses the same declaration order,
+    // preserving the relative order of authors' functions and of helpers.
+    program.functions.sort_by_key(is_check);
 }
 
 /// The condition of the function for one index.
@@ -472,7 +480,9 @@ fn spell(
             rest = &rest[end..];
             continue;
         }
-        let called = boundary.then(|| name_at(rest)).flatten()
+        let called = boundary
+            .then(|| name_at(rest))
+            .flatten()
             .filter(|name| rest[name.len()..].starts_with('('));
         let clause = called.and_then(|name| clauses.iter().find(|known| known.name == name));
         let Some(known) = clause else {

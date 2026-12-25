@@ -433,6 +433,15 @@ fn a_sorted_result_is_stated_and_kept_by_fmt() {
     );
     default_prints(&holds, 0, "[1, 2, 3]\n[]\n");
     formats(&holds, &[clause]);
+    let printed = semaprax::formatted(&holds, "main.spx").unwrap();
+    assert!(!printed.contains("fn vec_"), "{printed}");
+    let mut before = parse(&holds, "main.spx").unwrap();
+    semaprax::write_main_identity(&mut before);
+    let after = parse(&printed, "main.spx").unwrap();
+    assert_eq!(
+        semaprax::graph::to_json(&before).unwrap(),
+        semaprax::graph::to_json(&after).unwrap()
+    );
     let fails = sorted(
         "v.clone()",
         "println(sorted([1, 2])); println(sorted([3, 5, 2]));",
@@ -507,7 +516,6 @@ fn a_nested_quantifier_and_an_index_of_the_type_of_its_bounds() {
     assert_eq!(each.params[0].ty, semaprax::ast::Type::I64);
 }
 
-
 /// The full Project spelling supplies type arguments on both operations.
 /// A reparse must capture `v` only, never the two generic callees.
 #[test]
@@ -516,7 +524,17 @@ fn canonical_vector_calls_in_a_quantifier_are_not_locals() {
         requires forall i in 0usize..vec_len<i64>(v): vec_get<i64>(v, i) >= 0\n\
         { 0 }\nfn main() -> i64 { 0 }\n";
     let program = parse(source, "main.spx").unwrap();
-    let each = program.functions.iter().find(|f| f.name == "forall_1_at").unwrap();
-    assert_eq!(each.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["i", "v"]);
+    let each = program
+        .functions
+        .iter()
+        .find(|f| f.name == "forall_1_at")
+        .unwrap();
+    assert_eq!(
+        each.params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["i", "v"]
+    );
     formats(source, &["requires forall i in 0..v.len(): v[i] >= 0"]);
 }

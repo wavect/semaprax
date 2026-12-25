@@ -144,7 +144,15 @@ fn without(
         shorter.types.retain(|ty| ty.stable_id != id);
     }
     let text = crate::format::comments::canonical_with_comments(&shorter, comments);
-    (written(&text).as_deref() == Some(target)).then_some(text)
+    let fits = |candidate: &str| written(candidate).as_deref() == Some(target);
+    if shorter
+        .functions
+        .iter()
+        .any(crate::ast::quantifiers::is_check)
+    {
+        return super::quantified::checked(text, |candidate, _| fits(candidate)).ok();
+    }
+    fits(&text).then_some(text)
 }
 
 /// The identity of the provided type `Json` in `module`.

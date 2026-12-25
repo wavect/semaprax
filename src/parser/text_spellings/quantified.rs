@@ -102,6 +102,15 @@ pub(crate) fn clauses_written(
     lowered: String,
     again: impl Fn(&str) -> Option<String>,
 ) -> Result<String, ()> {
+    checked(lowered, |candidate, original| {
+        again(candidate).as_deref() == Some(original)
+    })
+}
+
+/// When omitting a supplied library, the candidate must expand to the full
+/// file, including the omitted declarations. Always restore the clauses
+/// before trying the candidate.
+pub(super) fn checked(lowered: String, fits: impl Fn(&str, &str) -> bool) -> Result<String, ()> {
     let Some((kept, clauses)) = parted(&lowered) else {
         // No quantifier, or functions that are not the parser's.
         let made = lowered.lines().any(|line| line.starts_with(IDENTITY));
@@ -133,7 +142,7 @@ pub(crate) fn clauses_written(
             if tried.contains(&candidate) {
                 continue;
             }
-            if again(&candidate).as_deref() == Some(lowered.as_str()) {
+            if fits(&candidate, &lowered) {
                 return Ok(candidate);
             }
             tried.push(candidate);

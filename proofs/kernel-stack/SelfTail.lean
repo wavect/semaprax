@@ -60,6 +60,24 @@ inductive Loop (P : Prog) (f : Nat) (fd : Fun) : Nat → List Val → Result →
   | next {n vs ws r} (pass : Tail P f fd.params.length vs fd.body (.again ws))
       (rest : Loop P f fd n ws r) : Loop P f fd (n + 1) vs r
 
+/-- The loop replaces the body only. A clause of the contract would run again in
+    every pass, so the function itself must have none. Other functions can. -/
+def Bare (fd : Fun) : Prop := fd.requires = [] ∧ fd.ensures = []
+
+theorem Bare.enter {P vs fd r} (bare : Bare fd) (h : Eval P vs fd.body r) : Enter P vs fd r := by
+  have pre : Checks P 1 vs fd.requires (.ok ()) := by rw [bare.1]; exact .done
+  cases r with
+  | error c => exact .failed pre h
+  | ok v => exact .value pre h (by rw [bare.2]; exact .done)
+
+theorem Bare.body {P vs fd r} (bare : Bare fd) (h : Enter P vs fd r) : Eval P vs fd.body r := by
+  obtain ⟨no, none⟩ := bare
+  cases h with
+  | value _ body _ => exact body
+  | failed _ body => exact body
+  | refused pre => rw [no] at pre; cases pre
+  | broke _ _ post => rw [none] at post; cases post
+
 theorem args_length {P ρ args vs} (h : Args P ρ args (.ok vs)) : vs.length = args.length := by
   induction args generalizing vs with
   | nil => cases h; rfl
@@ -72,11 +90,11 @@ def Finishes (P : Prog) (fd : Fun) : Pass → Result → Prop
   | .again vs, out => vs.length = fd.params.length ∧ Eval P vs fd.body out
 
 /-- Soundness of one pass. -/
-theorem tail_sound {P f fd ρ e p out} (lookup : P[f]? = some fd)
+theorem tail_sound {P f fd ρ e p out} (lookup : P[f]? = some fd) (bare : Bare fd)
     (h : Tail P f fd.params.length ρ e p) (rest : Finishes P fd p out) : Eval P ρ e out := by
   induction h with
   | value _ _ h => cases rest; exact h
-  | jump _ argv => exact .invoke lookup rest.1 argv rest.2
+  | jump _ argv => exact .invoke lookup rest.1 argv (bare.enter rest.2)
   | jumpErr _ argv => cases rest; exact .argErr f argv
   | yes d l _ ih => exact .yes d l (ih rest)
   | no b l _ ih => exact .no b l (ih rest)
@@ -98,11 +116,11 @@ theorem again_length {P f arity ρ e p} (h : Tail P f arity ρ e p) :
   | yes _ _ _ ih | no _ _ _ ih | andT _ _ ih | orF _ _ ih | bind _ _ ih => exact ih
   | _ => intro vs same; cases same
 
-theorem loop_sound {P f fd n vs r} (lookup : P[f]? = some fd) (h : Loop P f fd n vs r) :
+theorem loop_sound {P f fd n vs r} (lookup : P[f]? = some fd) (bare : Bare fd) (h : Loop P f fd n vs r) :
     Eval P vs fd.body r := by
   induction h with
-  | leave pass => exact tail_sound lookup pass rfl
-  | next pass _ ih => exact tail_sound lookup pass ⟨again_length pass _ rfl, ih⟩
+  | leave pass => exact tail_sound lookup bare pass rfl
+  | next pass _ ih => exact tail_sound lookup bare pass ⟨again_length pass _ rfl, ih⟩
 
 /-- The number of calls of a finite evaluation, a measure for restarts. -/
 inductive Calls (P : Prog) : Nat → Env → Expr → Result → Prop where
@@ -111,8 +129,11 @@ inductive Calls (P : Prog) : Nat → Env → Expr → Result → Prop where
   | argErr {n ρ args c} (f : Nat) (argv : Args P ρ args (.error c)) :
       Calls P n ρ (.call f args) (.error c)
   | invoke {n ρ f args fd vs r} (lookup : P[f]? = some fd) (arity : vs.length = fd.params.length)
-      (argv : Args P ρ args (.ok vs)) (body : Calls P n vs fd.body r) :
+      (argv : Args P ρ args (.ok vs)) (bare : Bare fd) (body : Calls P n vs fd.body r) :
       Calls P (n + 1) ρ (.call f args) r
+  | guarded {n ρ f args fd vs r} (lookup : P[f]? = some fd) (arity : vs.length = fd.params.length)
+      (argv : Args P ρ args (.ok vs)) (clauses : ¬ Bare fd) (enter : Enter P vs fd r) :
+      Calls P n ρ (.call f args) r
   | yes {n ρ a b r} (d : Expr) (l : Eval P ρ a (.ok (.b true))) (t : Calls P n ρ b r) :
       Calls P n ρ (.ite a b d) r
   | no {n ρ a d r} (b : Expr) (l : Eval P ρ a (.ok (.b false))) (t : Calls P n ρ d r) :
@@ -133,6 +154,7 @@ inductive Calls (P : Prog) : Nat → Env → Expr → Result → Prop where
       Calls P n ρ (.letIn a b) r
   | bindErr {n ρ a c} (b : Expr) (l : Eval P ρ a (.error c)) : Calls P n ρ (.letIn a b) (.error c)
 
+mutual
 /-- Every finite evaluation has a finite chain of calls in tail position. -/
 theorem calls_exist {P ρ e r} : Eval P ρ e r → ∃ n, Calls P n ρ e r
   | .yes d l t => let ⟨n, h⟩ := calls_exist t; ⟨n, .yes d l h⟩
@@ -146,7 +168,10 @@ theorem calls_exist {P ρ e r} : Eval P ρ e r → ∃ n, Calls P n ρ e r
   | .orErr b l => ⟨0, .orErr b l⟩
   | .bind l t => let ⟨n, h⟩ := calls_exist t; ⟨n, .bind l h⟩
   | .bindErr b l => ⟨0, .bindErr b l⟩
-  | .invoke k a v t => let ⟨n, h⟩ := calls_exist t; ⟨n + 1, .invoke k a v h⟩
+  | .invoke k a v e => by
+    obtain ⟨n, h⟩ := body_exists e
+    exact (Classical.em (Bare _)).elim (fun bare => ⟨n + 1, .invoke k a v bare (h bare)⟩)
+      fun clauses => ⟨0, .guarded k a v clauses e⟩
   | .argErr f v => ⟨0, .argErr f v⟩
   | .int n h => ⟨0, .tree (.int n h) trivial (by simp)⟩
   | .bool b => ⟨0, .tree (.bool b) trivial (by simp)⟩
@@ -163,11 +188,19 @@ theorem calls_exist {P ρ e r} : Eval P ρ e r → ∃ n, Calls P n ρ e r
   | .flip v => ⟨0, .tree (.flip v) trivial (by simp)⟩
   | .flipErr v => ⟨0, .tree (.flipErr v) trivial (by simp)⟩
 
+theorem body_exists {P vs fd r} : Enter P vs fd r → ∃ n, Bare fd → Calls P n vs fd.body r
+  | .value _ t _ => let ⟨n, h⟩ := calls_exist t; ⟨n, fun _ => h⟩
+  | .failed _ t => let ⟨n, h⟩ := calls_exist t; ⟨n, fun _ => h⟩
+  | .refused pre => ⟨0, fun bare => by rw [bare.1] at pre; cases pre⟩
+  | .broke _ _ post => ⟨0, fun bare => by rw [bare.2] at post; cases post⟩
+end
+
 theorem calls_eval {P n ρ e r} (h : Calls P n ρ e r) : Eval P ρ e r := by
   induction h with
   | tree h => exact h
   | argErr f v => exact .argErr f v
-  | invoke k a v _ ih => exact .invoke k a v ih
+  | invoke k a v bare _ ih => exact .invoke k a v (bare.enter ih)
+  | guarded k a v _ enter => exact .invoke k a v enter
   | yes d l _ ih => exact .yes d l ih
   | no b l _ ih => exact .no b l ih
   | condErr b d l => exact .condErr b d l
@@ -182,7 +215,7 @@ theorem calls_eval {P n ρ e r} (h : Calls P n ρ e r) : Eval P ρ e r := by
 
 /-- Completeness of one pass: it ends with the same result, or it jumps and
     fewer calls remain. -/
-theorem tail_complete {P f fd n ρ e r} (lookup : P[f]? = some fd) (h : Calls P n ρ e r) :
+theorem tail_complete {P f fd n ρ e r} (lookup : P[f]? = some fd) (bare : Bare fd) (h : Calls P n ρ e r) :
     Tail P f fd.params.length ρ e (.done r) ∨
       ∃ m vs, m < n ∧ Tail P f fd.params.length ρ e (.again vs) ∧ Calls P m vs fd.body r := by
   induction h with
@@ -194,12 +227,18 @@ theorem tail_complete {P f fd n ρ e r} (lookup : P[f]? = some fd) (h : Calls P 
     by_cases self : g = f ∧ args.length = fd.params.length
     · obtain ⟨rfl, count⟩ := self; exact .inl (.jumpErr count argv)
     · exact .inl (.value trivial self (.argErr g argv))
-  | @invoke m _ g args _ vs _ k a argv body _ =>
+  | @invoke m _ g args _ vs _ k a argv other body _ =>
     by_cases self : g = f ∧ args.length = fd.params.length
     · obtain ⟨rfl, count⟩ := self
       cases lookup.symm.trans k
       exact .inr ⟨m, vs, Nat.lt_succ_self m, .jump count argv, body⟩
-    · exact .inl (.value trivial self (.invoke k a argv (calls_eval body)))
+    · exact .inl (.value trivial self (.invoke k a argv (other.enter (calls_eval body))))
+  | @guarded _ _ g args _ _ _ k a argv clauses enter =>
+    by_cases self : g = f ∧ args.length = fd.params.length
+    · obtain ⟨rfl, _⟩ := self
+      cases lookup.symm.trans k
+      exact absurd bare clauses
+    · exact .inl (.value trivial self (.invoke k a argv enter))
   | yes d l _ ih =>
     exact ih.imp (.yes d l) fun ⟨m, vs, lt, t, b⟩ => ⟨m, vs, lt, .yes d l t, b⟩
   | no b l _ ih =>
@@ -214,31 +253,31 @@ theorem tail_complete {P f fd n ρ e r} (lookup : P[f]? = some fd) (h : Calls P 
   | bind l _ ih => exact ih.imp (.bind l) fun ⟨m, vs, lt, t, b⟩ => ⟨m, vs, lt, .bind l t, b⟩
   | bindErr b l => exact .inl (.bindErr b l)
 
-theorem loop_complete {P f fd} (lookup : P[f]? = some fd) (n : Nat) :
+theorem loop_complete {P f fd} (lookup : P[f]? = some fd) (bare : Bare fd) (n : Nat) :
     ∀ {vs r}, Calls P n vs fd.body r → ∃ k, Loop P f fd k vs r := by
   induction n using Nat.strongRecOn with
   | ind n ih =>
     intro vs r h
-    rcases tail_complete lookup h with pass | ⟨m, ws, lt, pass, rest⟩
+    rcases tail_complete lookup bare h with pass | ⟨m, ws, lt, pass, rest⟩
     · exact ⟨0, .leave pass⟩
     · obtain ⟨k, loop⟩ := ih m lt rest
       exact ⟨k + 1, .next pass loop⟩
 
-/-- For every program, function, arguments and outcome (value or arithmetic
+/-- For every program, function without a contract, arguments and outcome (value or arithmetic
     fault): the restart loop has the outcome exactly when the body has it. -/
-theorem selfTail {P f fd vs r} (lookup : P[f]? = some fd) :
+theorem selfTail {P f fd vs r} (lookup : P[f]? = some fd) (bare : Bare fd) :
     (∃ n, Loop P f fd n vs r) ↔ Eval P vs fd.body r :=
-  ⟨fun ⟨_, h⟩ => loop_sound lookup h, fun h =>
+  ⟨fun ⟨_, h⟩ => loop_sound lookup bare h, fun h =>
     let ⟨n, c⟩ := calls_exist h
-    loop_complete lookup n c⟩
+    loop_complete lookup bare n c⟩
 
 /-- The same for a call expression: replacing the callee's body by its loop
     changes no call anywhere in the program. -/
 theorem selfTailCall {P : Prog} {f : Nat} {fd : Fun} {ρ : Env} {args : List Expr}
-    {vs : List Val} {r : Result} (lookup : P[f]? = some fd)
+    {vs : List Val} {r : Result} (lookup : P[f]? = some fd) (bare : Bare fd)
     (arity : vs.length = fd.params.length) (argv : Args P ρ args (.ok vs)) (n : Nat)
     (loop : Loop P f fd n vs r) : Eval P ρ (.call f args) r :=
-  .invoke lookup arity argv (loop_sound lookup loop)
+  .invoke lookup arity argv (bare.enter (loop_sound lookup bare loop))
 
 /-- The emitted jump pops the arguments into the parameters, last one first. -/
 def assign : List Val → Nat → Env → Env

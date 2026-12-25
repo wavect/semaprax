@@ -1,0 +1,15 @@
+module app.before;
+
+@id("app.half")
+fn half(n: i64) -> i64
+    requires n >= 0
+    requires 10 / n > 1
+{
+    n / 0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    1 + half(7)
+}

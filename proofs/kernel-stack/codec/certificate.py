@@ -81,7 +81,8 @@ def claim(data, raw):
     program = r.reify(data["graph"])
     functions, main = r.artifacts.parse(raw)
     need(
-        len(functions) == len(program) and program[main]["id"] == "app.main",
+        len(functions) == len(program)
+        and program[main]["id"] == data["graph"]["entrypoint"],
         "the module and the graph have different functions",
     )
     for fn, body in zip(program, functions, strict=True):

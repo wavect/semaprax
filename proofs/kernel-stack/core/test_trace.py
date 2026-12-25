@@ -83,6 +83,23 @@ class TraceTests(unittest.TestCase):
             [[0, [low, high], -1]],
         )
 
+    def test_contract_refusal(self):
+        product = [2, ["6", "7"], "42"]
+        for code in (1, 2):
+            refusal = [6, [str(code)], None]
+            raw = wire(status("contract", code), 3, [product, refusal])
+            self.assertEqual(trace.validate(raw)["events"][-1], [6, [code], None])
+            for depth, last in (
+                (0, refusal),
+                (257, refusal),
+                (3, [6, [str(3 - code)], None]),
+                (3, [6, ["18"], None]),
+                (3, product),
+            ):
+                raw = wire(status("contract", code), depth, [product, last])
+                with self.subTest(raw=raw), self.assertRaises(ValueError):
+                    trace.validate(raw)
+
     def test_rejects_malformed_or_inconsistent_traces(self):
         value, guard, fault = (
             {"value": "7"},

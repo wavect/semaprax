@@ -103,6 +103,46 @@ fn clause(source: CertifiedSource<'_>, index: usize) -> (CertificateClause, Stri
     (clause, digest)
 }
 
+/// Why `implementation` states a weaker contract than `interface`, under the
+/// same rule; nothing when every required clause is shown. A clause the rule
+/// cannot read or show counts as weaker.
+pub fn weaker_contract(
+    interface: &ResolvedFunction,
+    implementation: &ResolvedFunction,
+) -> Vec<String> {
+    let signature = |function: &ResolvedFunction| {
+        let params: Vec<_> = function.params.iter().map(|p| p.ty.clone()).collect();
+        (params, function.return_type.clone())
+    };
+    if signature(interface) != signature(implementation) {
+        return vec!["the parameter or result types differ".to_owned()];
+    }
+    if !implementation.effects.is_empty() || implementation.yields.is_some() {
+        return vec!["the implementation has effects".to_owned()];
+    }
+    let unshown = |rows: Vec<Option<Vec<replay::Obligation>>>, reason: &'static str| {
+        rows.into_iter()
+            .enumerate()
+            .filter_map(move |(index, obligations)| {
+                let shown = obligations.is_some_and(|obligations| {
+                    obligations
+                        .iter()
+                        .all(|obligation| produce::combination(obligation).is_some())
+                });
+                (!shown).then(|| reason.replace('#', &index.to_string()))
+            })
+    };
+    let requires = unshown(
+        replay::preconditions(interface, implementation),
+        "requires[#] may refuse a call that the interface admits",
+    );
+    let ensures = unshown(
+        replay::postconditions(interface, implementation),
+        "the interface's ensures[#] is not implied by the implementation's ensures",
+    );
+    requires.chain(ensures).collect()
+}
+
 /// The certificate file for every clause the rule can show.
 pub fn certify_contracts(functions: &[CertifiedSource<'_>]) -> String {
     let mut certificates = Vec::new();

@@ -17,6 +17,8 @@
   `ensures` clauses it can show (`semaprax.contract-certificate.v1`, #3017).
 - A Project's `semaprax.proof.json` is replayed and pinned by `semaprax.lock`;
   when the lock names it, `check` refuses a missing, stale or failing one.
+- `[interfaces]` in the package manifest binds an implementation to a required
+  contract; a weaker or unshown one is refused (`SPX-J146`, #3017).
 - `check --replay-only` accepts stored certificates only and names each
   `ensures` without one.
 - `check`, `build` and `run` no longer replay the formatter's kernel before

@@ -107,3 +107,39 @@ fn replay_only_names_each_clause_without_a_certificate() {
     assert!(String::from_utf8_lossy(&failing.stderr).contains("fails to replay"));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_bound_implementation_may_not_state_a_weaker_contract() {
+    const BOUND: &str = r#"
+@id("calculator.iface") fn iface_double(x: i64) -> i64
+  requires x >= 0 requires x <= 100 ensures result >= x { x + x }
+@id("calculator.strong") fn strong_double(x: i64) -> i64
+  requires x >= 0 - 5 requires x <= 1000 ensures result == x + x { x + x }
+@id("calculator.weak") fn weak_double(x: i64) -> i64
+  requires x >= 1 requires x <= 1000 ensures result >= 0 { x + x }
+"#;
+    let root = fixture();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
+    fs::create_dir(root.join("src")).unwrap();
+    for file in ["src/app.spx", "src/core.spx", "src/tests.spx"] {
+        fs::copy(example.join(file), root.join(file)).unwrap();
+    }
+    let core = fs::read_to_string(root.join("src/core.spx")).unwrap();
+    fs::write(root.join("src/core.spx"), core + BOUND).unwrap();
+    let manifest = |implementation: &str| {
+        format!(
+            "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"calculator\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"calculator.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"calculator.tests\"]\n\n[exports]\nweb = [\"calculator.add\", \"calculator.divide\", \"calculator.is-negative\", \"calculator.multiply\", \"calculator.not\", \"calculator.subtract\"]\n\n[interfaces]\ncalculator.iface = \"{implementation}\"\n"
+        )
+    };
+    fs::write(root.join("semaprax.toml"), manifest("calculator.strong")).unwrap();
+    let accepted = cli(&root, &[]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    fs::write(root.join("semaprax.toml"), manifest("calculator.weak")).unwrap();
+    let refused = cli(&root, &[]);
+    assert!(!refused.status.success(), "{refused:?}");
+    let text = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(text.contains("SPX-J146"), "{text}");
+    assert!(text.contains("requires[0] may refuse"), "{text}");
+    assert!(text.contains("ensures[0] is not implied"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

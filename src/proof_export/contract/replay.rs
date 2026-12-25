@@ -338,6 +338,47 @@ impl Walk {
     }
 }
 
+/// The paths on which `clause` is true. A clause that the rule does not read
+/// says nothing, which leaves the paths as they are.
+fn assume(walk: &mut Walk, paths: Vec<Path>, clause: &ResolvedExpr) -> Option<Vec<Path>> {
+    walk.checking = false;
+    let mut next = Vec::new();
+    let mut unread = false;
+    for path in &paths {
+        let Some(ends) = walk.eval(path.clone(), clause) else {
+            unread = true;
+            break;
+        };
+        next.extend(
+            ends.into_iter()
+                .filter_map(|(path, truth)| matches!(truth, Value::Bool(true)).then_some(path)),
+        );
+        if next.len() > PATHS {
+            return None;
+        }
+    }
+    Some(if unread { paths } else { next })
+}
+
+/// What must be shown for `clause` to be true on every one of `paths`.
+fn show(walk: &mut Walk, paths: Vec<Path>, clause: &ResolvedExpr) -> Option<Vec<Obligation>> {
+    walk.checking = true;
+    walk.obligations.clear();
+    for path in paths {
+        for (path, truth) in walk.eval(path, clause)? {
+            match truth {
+                Value::Bool(true) => {}
+                Value::Bool(false) => walk.obligations.push(Obligation {
+                    facts: path.facts,
+                    goal: Linear::constant(1),
+                }),
+                Value::Int(_) => return None,
+            }
+        }
+    }
+    Some(std::mem::take(&mut walk.obligations))
+}
+
 /// What must be shown for each `ensures` of `function`, in order; nothing for
 /// a clause, or a whole function, that the rule does not read.
 pub(super) fn obligations(function: &ResolvedFunction) -> Vec<Option<Vec<Obligation>>> {
@@ -346,52 +387,45 @@ pub(super) fn obligations(function: &ResolvedFunction) -> Vec<Option<Vec<Obligat
     let Some(returns) = returns(&mut walk, function) else {
         return unread();
     };
-    walk.checking = true;
+    let paths: Vec<Path> = returns
+        .into_iter()
+        .map(|(mut path, result)| {
+            // `ensures` reads the arguments as they were on entry.
+            path.env = path.entry.clone();
+            path.env.insert(function.result_id.clone(), result);
+            path
+        })
+        .collect();
     let clauses = function.ensures.iter();
     clauses
-        .map(|clause| {
-            walk.obligations.clear();
-            for (path, result) in &returns {
-                let mut path = path.clone();
-                path.env = path.entry.clone();
-                path.env.insert(function.result_id.clone(), result.clone());
-                for (path, truth) in walk.eval(path, clause)? {
-                    match truth {
-                        Value::Bool(true) => {}
-                        Value::Bool(false) => walk.obligations.push(Obligation {
-                            facts: path.facts,
-                            goal: Linear::constant(1),
-                        }),
-                        Value::Int(_) => return None,
-                    }
-                }
-            }
-            Some(std::mem::take(&mut walk.obligations))
-        })
+        .map(|clause| show(&mut walk, paths.clone(), clause))
         .collect()
 }
 
-/// Each way the body returns under `requires`.
-fn returns(walk: &mut Walk, function: &ResolvedFunction) -> Ends {
-    if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
-        return None;
-    }
+/// One value of each parameter's type, bound to the parameters of every one of
+/// `functions`, which have the same parameter types.
+fn entries(walk: &mut Walk, functions: &[&ResolvedFunction]) -> Option<Vec<Path>> {
     let mut open = vec![Path::default()];
-    for param in &function.params {
+    for (index, param) in functions[0].params.iter().enumerate() {
         let mut next = Vec::new();
         for mut path in open {
-            if matches!(param.ty, T::Bool) {
-                for truth in [true, false] {
-                    let mut path = path.clone();
-                    path.env.insert(param.id.clone(), Value::Bool(truth));
-                    next.push(path);
-                }
+            let values = if matches!(param.ty, T::Bool) {
+                [true, false]
+                    .map(|truth| (path.clone(), Value::Bool(truth)))
+                    .to_vec()
             } else if range(&param.ty).is_some() {
                 let value = walk.opaque(&mut path, &param.ty)?;
-                path.env.insert(param.id.clone(), value);
-                next.push(path);
+                vec![(path, value)]
             } else {
                 // Unread, so any use of it leaves the rule.
+                next.push(path);
+                continue;
+            };
+            for (mut path, value) in values {
+                for function in functions {
+                    let id = function.params[index].id.clone();
+                    path.env.insert(id, value.clone());
+                }
                 next.push(path);
             }
         }
@@ -403,7 +437,78 @@ fn returns(walk: &mut Walk, function: &ResolvedFunction) -> Ends {
     for path in &mut open {
         path.entry = path.env.clone();
     }
+    Some(open)
+}
+
+/// Obligations under which `implementation` accepts every call that
+/// `interface` does: one row for each of its `requires`.
+pub(super) fn preconditions(
+    interface: &ResolvedFunction,
+    implementation: &ResolvedFunction,
+) -> Vec<Option<Vec<Obligation>>> {
+    let mut walk = Walk::default();
+    let paths = entries(&mut walk, &[interface, implementation]).and_then(|mut paths| {
+        for clause in &interface.requires {
+            paths = assume(&mut walk, paths, clause)?;
+        }
+        Some(paths)
+    });
+    let clauses = implementation.requires.iter();
+    clauses
+        .map(|clause| show(&mut walk, paths.clone()?, clause))
+        .collect()
+}
+
+/// Obligations under which what `implementation` ensures gives what
+/// `interface` ensures: one row for each clause of the latter.
+pub(super) fn postconditions(
+    interface: &ResolvedFunction,
+    implementation: &ResolvedFunction,
+) -> Vec<Option<Vec<Obligation>>> {
+    let mut walk = Walk::default();
+    let paths = entries(&mut walk, &[interface, implementation]).and_then(|mut paths| {
+        for clause in &interface.requires {
+            paths = assume(&mut walk, paths, clause)?;
+        }
+        let mut returned = Vec::new();
+        for mut path in paths {
+            let mut results = Vec::new();
+            if matches!(interface.return_type, T::Bool) {
+                results.push((path.clone(), Value::Bool(true)));
+                results.push((path, Value::Bool(false)));
+            } else if range(&interface.return_type).is_some() {
+                let value = walk.opaque(&mut path, &interface.return_type)?;
+                results.push((path, value));
+            } else {
+                returned.push(path);
+                continue;
+            }
+            for (mut path, value) in results {
+                for function in [interface, implementation] {
+                    path.env.insert(function.result_id.clone(), value.clone());
+                }
+                returned.push(path);
+            }
+        }
+        for clause in &implementation.ensures {
+            returned = assume(&mut walk, returned, clause)?;
+        }
+        Some(returned)
+    });
+    let clauses = interface.ensures.iter();
+    clauses
+        .map(|clause| show(&mut walk, paths.clone()?, clause))
+        .collect()
+}
+
+/// Each way the body returns under `requires`.
+fn returns(walk: &mut Walk, function: &ResolvedFunction) -> Ends {
+    if !function.effects.is_empty() || function.yields.is_some() || function.ensures.is_empty() {
+        return None;
+    }
+    let mut open = entries(walk, &[function])?;
     for clause in &function.requires {
+        walk.checking = false;
         let mut next = Vec::new();
         for path in open {
             let ends = walk.eval(path, clause)?;

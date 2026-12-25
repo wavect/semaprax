@@ -17,6 +17,10 @@ use std::cell::RefCell;
 
 type Observer = Box<dyn FnMut(&ProjectManifest, &[(&str, &str)], Vec<CheckedModule<'_>>)>;
 
+#[path = "interface_bindings.rs"]
+mod interface_bindings;
+pub(super) use interface_bindings::require as require_interfaces;
+
 thread_local! {
     static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
 }

@@ -12,6 +12,7 @@
 //! manifest whose bytes differ from its own rendering and names the first
 //! differing line, so agents get a byte-precise fix instead of a shape error.
 
+mod interfaces;
 mod policy;
 mod profiles;
 use super::{
@@ -89,7 +90,7 @@ pub const PACKAGE_TARGET_NATIVE64: &str = "native64";
 /// The 32-bit WebAssembly target identity admitted in `[targets] matrix`.
 pub const PACKAGE_TARGET_WASM32: &str = "wasm32";
 /// Tables this toolchain admits, in canonical order.
-pub const PACKAGE_MANIFEST_TABLES: [&str; 10] = [
+pub const PACKAGE_MANIFEST_TABLES: [&str; 11] = [
     "package",
     "modules",
     "exports",
@@ -99,16 +100,16 @@ pub const PACKAGE_MANIFEST_TABLES: [&str; 10] = [
     policy::TABLE,
     "dependency-sources",
     "rust-dependencies",
+    interfaces::TABLE,
     "targets",
 ];
 /// Tables the specification reserves for additive revisions. They reject with
 /// `SPX-J120` today so an older toolchain fails closed on a newer manifest.
-pub const PACKAGE_MANIFEST_RESERVED_TABLES: [&str; 6] = [
+pub const PACKAGE_MANIFEST_RESERVED_TABLES: [&str; 5] = [
     "agents",
     "artifacts",
     "compatibility",
     "features",
-    "interfaces",
     "profiles",
 ];
 /// Keys the specification reserves inside `[package]`.
@@ -228,6 +229,7 @@ pub(super) struct TableParts {
     pub(super) dependency_sources: Vec<PackageDependencySource>,
     pub(super) rust_dependencies: Vec<RustDependency>,
     pub(super) target_matrix: Option<Vec<String>>,
+    pub(super) interfaces: Vec<(String, String)>,
 }
 
 enum Value {
@@ -405,6 +407,11 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         )));
     }
 
+    let interfaces = optional_table(&tables, interfaces::TABLE)
+        .map(interfaces::parse)
+        .transpose()?
+        .unwrap_or_default();
+
     let target_matrix = match optional_table(&tables, "targets") {
         None => None,
         Some(mut targets) => {
@@ -448,6 +455,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         dependency_sources,
         rust_dependencies,
         target_matrix,
+        interfaces,
     })
 }
 
@@ -1139,6 +1147,9 @@ pub(super) fn render(manifest: &ProjectManifest) -> String {
             ));
         }
         blocks.push(block);
+    }
+    if !manifest.interfaces.is_empty() {
+        blocks.push(interfaces::render(&manifest.interfaces));
     }
     if let Some(matrix) = &manifest.target_matrix {
         blocks.push(format!(

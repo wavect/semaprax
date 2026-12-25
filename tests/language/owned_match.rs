@@ -198,11 +198,13 @@ fn an_outcome_with_a_text_that_no_program_makes_builds() {
     ] {
         let id = if source.starts_with("fn main") { "app.main" } else { "app.f" };
         let source = format!("module app.outcomes;\n@id(\"{id}\") {source}\n");
-        let program = parse(&source, Path::new("outcomes.spx")).unwrap();
-        let generated = semaprax::codegen::emit_c(&program).unwrap();
-        let mut fixture = Fixture::new(&source);
-        assert_eq!(fixture.native(&generated, "-O0").trim(), "97");
-        fixture.cleanup();
+        let output = crate::probes::run_cli(&source, "outcomes", true);
+        assert!(
+            output.status.success(),
+            "{source}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "97");
     }
 }
 

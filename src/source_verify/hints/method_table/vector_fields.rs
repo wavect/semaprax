@@ -240,6 +240,42 @@ fn assigned_help(program: &dyn ProgramSource, all: &[Record], span: Span) -> Opt
     })
 }
 
+/// `path` as the source names its root. A record whose field changed is kept
+/// under `one_2` where the file has `one` (`field_changes`), and the help
+/// shows the name that the source has.
+fn written(program: &dyn ProgramSource, span: Span, path: &str) -> String {
+    let (root, rest) = match path.split_once('.') {
+        Some((root, rest)) => (root, Some(rest)),
+        None => (path, None),
+    };
+    let Some((base, number)) = root.rsplit_once('_') else {
+        return path.to_owned();
+    };
+    let numbered =
+        !base.is_empty() && !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    if !numbered {
+        return path.to_owned();
+    }
+    let bindings = crate::typed_holes::locate(program, span.start, span.end)
+        .map(|(function, around)| crate::typed_holes::lexical_bindings(program, function, around))
+        .unwrap_or_default();
+    let bound = |wanted: &str| {
+        (bindings.iter().rev())
+            .find(|(bound, _, _)| bound == wanted)
+            .map(|(_, ty, _)| ty.clone())
+    };
+    // Both names are in scope, and no type sets them apart.
+    let same = match (bound(base), bound(root)) {
+        (Some(first), Some(second)) => first.is_none() || second.is_none() || first == second,
+        _ => false,
+    };
+    match (same, rest) {
+        (false, _) => path.to_owned(),
+        (true, Some(rest)) => format!("{base}.{rest}"),
+        (true, None) => base.to_owned(),
+    }
+}
+
 /// The help of `t with { … }` on a record that holds a vector.
 fn update_help(program: &dyn ProgramSource, all: &[Record], span: Span) -> Option<String> {
     let (owner, fields) = at(program, span, |value| match &value.kind {
@@ -252,7 +288,7 @@ fn update_help(program: &dyn ProgramSource, all: &[Record], span: Span) -> Optio
     let record = record_of(program, all, span, &owner, fields.first()?)?;
     let changed: Vec<(&str, &str)> = (fields.iter()).map(|name| (name.as_str(), "…")).collect();
     let form = match path(&owner) {
-        Some(owner) => record.rebuilt(&owner, &changed),
+        Some(owner) => record.rebuilt(&written(program, span, &owner), &changed),
         None => format!("{} after `let t = …;`", record.rebuilt("t", &changed)),
     };
     Some(format!(

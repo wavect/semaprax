@@ -1,3 +1,9 @@
+## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
+
+- The help of `one with { scores: … }` on a record that holds a vector names
+  the record as the source does. Before it printed `one_2.name` after a field
+  of `one` had changed. Not built and not tested.
+
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
 - A local named `result` in a function without `ensures` is read as `outcome`.

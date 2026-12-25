@@ -113,3 +113,22 @@ fn a_while_let_walks_a_chain_of_nodes() {
         "{renamed:?}"
     );
 }
+
+/// An arm of a match on a tree with a text ends in `if c { Ok(a) } else {
+/// Err(b) }`, and the function gives a `Result<f64, string>`: the arms select
+/// a number, with the condition as a guard, and a plain `if` builds the value.
+/// `Ok(v) => println(v)` prints the `f64` that the result of a call holds.
+#[test]
+fn arms_build_a_result_of_a_float_from_a_tree_with_a_text() {
+    let printed = runs(
+        "variant Expr { Num { value: f64 }, Add { left: Expr, right: Expr }, Mul { left: Expr, right: Expr }, Var { name: string } }\n\
+         fn eval(e: Expr, x: f64) -> Result<f64, string> { match e { Expr::Num { value } => Ok(value), Expr::Add { left, right } => { let a = eval(left, x)?; let b = eval(right, x)?; Ok(a + b) } Expr::Mul { left, right } => { let a = eval(left, x)?; let b = eval(right, x)?; Ok(a * b) } Expr::Var { name } => if name == \"x\" { Ok(x) } else { Err(\"unknown \" + name) } } }\n\
+         fn show(e: Expr) -> string { match e { Expr::Num { value } => value.to_string(), Expr::Add { left, right } => \"(\" + show(left) + \" + \" + show(right) + \")\", Expr::Mul { left, right } => show(left) + \" * \" + show(right), Expr::Var { name } => name } }\n\
+         fn main() { let e = Expr::Add { left: Expr::Num { value: 1.5 }, right: Expr::Mul { left: Expr::Var { name: \"x\" }, right: Expr::Num { value: 2.0 } } }; println(show(e)); match eval(e, 3.0) { Ok(v) => println(v), Err(m) => println(m) } match eval(Expr::Var { name: \"y\" }, 1.0) { Ok(v) => println(v), Err(m) => println(m) } }\n",
+        "(1.5 + x * 2.0)\n7.5\nunknown y\n",
+    );
+    assert!(
+        printed.contains("Expr::Var { name } if name == \"x\" =>"),
+        "{printed}"
+    );
+}

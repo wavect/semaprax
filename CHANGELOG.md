@@ -18,6 +18,13 @@
   nodes ran before; the program of the issue stopped at the field shorthand
   in the same body, and then at the name `List`, which the prelude owns
   (`SPX-S113`, whose help says to rename). A test pins both.
+- The arms of a `match` build a `Result<f64, string>` or an `Option` with an
+  `f64` beside a text: the selection of #2990 had no zero for `f64`. An arm
+  that is `if c { Ok(a) } else { Err(b) }` is selected as two arms with `c`
+  as the guard of the first, so `Expr::Var { name } => if name == "x" { Ok(x)
+  } else { Err("unknown " + name) }` on a tree with a text runs. Before:
+  `SPX-T258`. `Ok(v) => println(v)` prints an `f64` that the result of a
+  function of the file holds (before: `SPX-T205`). Not built and not tested.
 
 ## Lists of cases at their ends, in tuples and in arms (#3055, 2026-12-25)
 

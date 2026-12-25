@@ -458,7 +458,7 @@ fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
     for form in [
         "    names.push(\"a\");\n",
         "        v.push(n * 2);\n",
-        "            names.push(string_from_i64(x));\n",
+        "{ names.push(string_from_i64(x)); }",
     ] {
         assert!(short.contains(form), "{form}\n{short}");
     }

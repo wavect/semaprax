@@ -448,3 +448,47 @@ fn main() -> i64
     assert!(text.contains("to reproduce, call `same(0)`"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_remainder_is_smaller_than_its_divisor() {
+    let root = fixture();
+    let source = r#"module p.rem;
+
+@id("p.rem.padded")
+fn padded(n: usize) -> usize
+    requires n <= 1000usize
+    ensures result % 4usize == 0usize
+{
+    (n + 2usize) / 3usize * 4usize
+}
+
+@id("p.rem.rem_euclid")
+fn rem_euclid(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result >= 0
+{
+    let remainder = dividend % divisor;
+    if remainder < 0 { if divisor > 0 { remainder + divisor } else { remainder - divisor } } else { remainder }
+}
+
+@id("p.rem.below")
+fn below(value: i64, upper: i64) -> i64
+    requires value >= 0 && upper > 0
+    ensures result >= 0 && result < upper
+{
+    value % upper
+}
+
+@id("p.rem.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("rem.spx"), source).unwrap();
+    let result = cli(&root, &["rem.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("3 proved statically"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

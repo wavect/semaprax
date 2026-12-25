@@ -190,6 +190,27 @@ impl Walk<'_, '_> {
         Some(between.saturating_add(a.offset).saturating_sub(b.offset))
     }
 
+    /// The term that `value` names, without an offset.
+    fn term(&self, value: Value) -> Option<&Term> {
+        let at = value.name.checked_sub(1).filter(|_| value.offset == 0)?;
+        self.terms.get(at)
+    }
+
+    /// Whether `value` is the remainder of a division by `divisor`, which is
+    /// therefore smaller than `divisor` in magnitude.
+    fn remainder_by(&self, value: Value, divisor: Value) -> bool {
+        matches!(self.term(value), Some(Term::Binary(op, _, by))
+            if *op == B::Rem as u8 && *by == divisor)
+    }
+
+    /// Whether `value` is a product with a constant that `of` divides. A path
+    /// that names a product completed it, so it is exact.
+    fn multiple(&self, value: Value, of: i128) -> bool {
+        let divided = |side: &Value| side.name == 0 && side.offset.checked_rem(of) == Some(0);
+        matches!(self.term(value), Some(Term::Binary(op, a, b))
+            if *op == B::Mul as u8 && (divided(a) || divided(b)))
+    }
+
     /// The interval of `value` on this path, `None` on a contradiction.
     fn bounds(&self, path: &Path, value: Value) -> Option<Range> {
         if value.name == 0 {
@@ -733,6 +754,19 @@ fn operate(
         };
         exact = exact.meet(order).unwrap_or(exact);
     }
+    // A remainder plus a positive divisor, or less a negative one, is positive.
+    let lifted = match op {
+        B::Add => right.low > 0,
+        B::Sub => right.high < 0,
+        _ => false,
+    };
+    if lifted && walk.remainder_by(a, b) {
+        let positive = Range {
+            low: 1,
+            high: i128::MAX,
+        };
+        exact = exact.meet(positive).unwrap_or(exact);
+    }
     if clause
         && !path.completed.contains(&ran)
         && (may_fail || exact.low < every.low || exact.high > every.high)
@@ -759,9 +793,18 @@ fn operate(
             name: a.name,
             offset: a.offset.saturating_sub(b.offset),
         },
+        B::Rem if b.name == 0 && walk.multiple(a, b.offset) => constant(0),
         _ => {
             let result = walk.name(Term::Binary(key.0, key.1, key.2));
             match op {
+                // Below a positive divisor, and no more than a dividend that
+                // is not negative.
+                B::Rem if right.low > 0 => {
+                    fact(&mut path, result, b, -1);
+                    if left.low >= 0 {
+                        fact(&mut path, result, a, 0);
+                    }
+                }
                 // `result - a` is `b`, and `result - b` is `a`.
                 B::Add => {
                     fact(&mut path, result, a, right.high);

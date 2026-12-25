@@ -13,6 +13,9 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- A path knows that a remainder is smaller than its divisor and that a
+  product with a constant is divisible by it, so `result < upper` of
+  `value % upper` is proved.
 - A path that has compared two numbers bounds their difference, so
   `if now >= deadline { 0 } else { deadline - now }` is never negative.
 - The sample behind that warning takes at most 250,000 steps for a source and

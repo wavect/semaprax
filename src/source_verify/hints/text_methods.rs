@@ -104,6 +104,15 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
              vector field of a record is built in such a name first and the record is \
              constructed from it, as in `Name {{ items: items }}`"
         ),
+        "pop" | "pop_back" => format!(
+            "`v.pop();` drops the last element and `let x = v.pop();` takes it, each as a \
+             statement of its own on a `let mut` name whose type is spelled; `v.last()` reads it. \
+             An empty vector fails, so compare `vec_len<{element}>(v)` with `0usize` first"
+        ),
+        "last" => format!(
+            "write `v[v.len() - 1]` on a named vector whose type is spelled, or \
+             `vec_clone_at<{element}>(v, i)` for an element that owns a text"
+        ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \
              vector fails instead of returning an `Option`, so compare it with \

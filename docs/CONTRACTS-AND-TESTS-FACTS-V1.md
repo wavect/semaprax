@@ -171,11 +171,13 @@ invariant clause of the project sources, property sampling, the tests and
 statically, and a clause counts as proved only in the narrow cases below.
 
 A single file needs no manifest: the command accepts what `check <file>`
-accepts, runs the file's `test_` functions, never `main`, samples its functions
+accepts, runs the file's `test_` functions and, only to observe its contracts, a `main`
+without effects, samples its functions
 and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
 `project_revision`). For a Project it accepts what `check <project>` accepts.
 The clauses of a dependency's sources are listed and judged only with
-`--include-dependencies`. A part that cannot run, such as tests or the sampling
+`--include-dependencies`. Sampling for this verdict checks the postconditions of callees, unlike
+`properties`. A part that cannot run, such as tests or the sampling
 of one source, is reported with its reason on the clauses that needed it.
 
 What stays out of reach: an input that `check` refuses. A single file with
@@ -275,3 +277,20 @@ Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
 `semaprax.project-contract-verdict.v1` object. The owning gate is
 `project::developer_loop::verdict`.
+
+### Path by path (`body_paths`)
+
+What the intervals leave open is tried path by path. An `ensures` clause is
+`proved_statically` when no path through the body that meets `requires` and
+returns can make it false or fail while evaluating it. A path knows what its
+own conditions, completed operations, types and proved callee clauses say, as
+differences between values, so `clamp` bounds and `result == left + right`
+are decided. Fields of record parameters, constructed records and record
+results are values of their own; record invariants are not assumed. `match`
+follows its arms, patterns and guards, over numbers, bools, variants and
+records. A callee may take records, vectors and views that it cannot share.
+Lengths of byte views and vectors are followed through `bytes_zeroed`,
+`bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
+`byte_get` and `vec_get` give an unknown element. More than 64 paths, field
+assignment, other vector and byte operations, loops, `?`, recursion and effects
+decide nothing.

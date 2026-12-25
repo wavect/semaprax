@@ -58,6 +58,7 @@ pub(super) fn programs(
             &programs,
             &sources,
             revision.semantic.image_modules(),
+            false,
         )
     });
     if overflow {

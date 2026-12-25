@@ -16,6 +16,9 @@
 //! callee clause which is not itself proved here is not counted as proved: it
 //! is reported as resting on that clause. A callee `requires` is reported as
 //! violated only after its caller was run into the violation.
+#[path = "body/paths.rs"]
+mod paths;
+
 use super::vacuous;
 use semaprax::ast::{BinaryOp as B, UnaryOp};
 use semaprax::hir::{
@@ -868,12 +871,26 @@ pub(super) fn decide<'a>(
     let mut found = Vec::new();
     for (id, calls) in order {
         let (path, function) = (callees[id].path, callees[id].function);
-        let decisions = judge(function, &callees);
+        let mut decisions = judge(function, &callees);
+        // What the intervals leave open, or only conditionally, path by path.
+        for at in paths::prove(function, &callees) {
+            let decision = ProjectDecidedClause {
+                reasoning: "body_paths",
+                derivation: Vec::new(),
+                witness: None,
+                rests_on: Vec::new(),
+            };
+            match decisions.iter_mut().find(|(known, _)| *known == at) {
+                Some((_, known)) if !known.rests_on.is_empty() => *known = decision,
+                Some(_) => {}
+                None => decisions.push((at, decision)),
+            }
+        }
         let proved = function.ensures.iter().enumerate().filter(|(_, clause)| {
             vacuous::proof(clause).is_some()
                 || decisions.iter().any(|(at, decision)| {
                     *at == (clause.span.start, clause.span.end)
-                        && decision.reasoning == "body_interval"
+                        && decision.rests_on.is_empty()
                         && decision.witness.is_none()
                 })
         });

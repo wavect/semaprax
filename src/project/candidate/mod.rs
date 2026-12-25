@@ -470,8 +470,8 @@ impl ProjectCandidate {
         let generic_rename = generic_rename::plan(&self.revision, &programs, &change.intent)?;
         let (summary, addition) = match change.intent.get("kind").and_then(Value::as_str) {
             Some("rename_declaration")
-                if type_rename::eligible(
-                    &self.revision,
+                if type_rename::selects(
+                    &programs,
                     change.intent["target"].as_str().unwrap_or(""),
                 )? =>
             {
@@ -1005,6 +1005,15 @@ fn require_revision(revision: &ProjectRevision, expected: &str) -> Result<(), Ve
         return Err(stale("semantic change base revision is stale"));
     }
     Ok(())
+}
+
+/// The rule of a method rename in a candidate, for a rename in an editor.
+pub(super) fn method_rename_stands_alone(
+    revision: &ProjectRevision,
+    target: &str,
+    name: &str,
+) -> Result<(), Vec<Diagnostic>> {
+    type_rename::method_stands_alone(&parse_revision(revision)?, target, name)
 }
 
 fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagnostic>> {

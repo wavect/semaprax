@@ -19,6 +19,7 @@ mod assertions;
 mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
+mod captured;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -42,11 +43,13 @@ mod lazy_run;
 mod let_exit;
 mod lexical_exit;
 mod list_syntax;
+mod list_values;
 mod lookahead;
 mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod open_lists;
 mod owned_arms;
 mod owned_match;
 mod pattern_sugar;
@@ -55,9 +58,11 @@ mod prefix_atoms;
 mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
+mod record_identities;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;
+mod row_writes;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -204,6 +209,7 @@ impl Parser {
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         self.inferred_spellings(&mut program);
+        record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {
@@ -893,6 +899,7 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
@@ -1177,7 +1184,15 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.open_call(&name, &type_arguments, &args, span);
+                self.vec_call(&name, &mut type_arguments, &args);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1338,6 +1353,9 @@ impl Parser {
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1376,6 +1394,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",
@@ -1533,7 +1554,10 @@ impl Parser {
     }
 
     fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        self.match_expression_with_arm(start, |parser| parser.expression(0))
+        self.match_expression_with_arm(start, |parser| {
+            let value = parser.expression(0)?;
+            Ok(parser.popped_arm(value))
+        })
     }
 
     fn match_expression_with_arm(
@@ -1570,6 +1594,7 @@ impl Parser {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
+            self.declare_popped(&pattern, &scrutinee);
             let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
@@ -1584,10 +1609,15 @@ impl Parser {
             self.arm_comma(arms.last().map(|arm| &arm.value))?;
         }
         self.settle_none_arms(&mut arms);
+        let end = self.current().span;
+        if mode == crate::ast::MatchMode::Value {
+            if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
+                self.bump();
+                return Ok(value);
+            }
+        }
         let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
-        let end = self
-            .expect(&TokenKind::RBrace, "`}` after match arms")?
-            .span;
+        self.expect(&TokenKind::RBrace, "`}` after match arms")?;
         Ok(Expr {
             kind: ExprKind::Match {
                 mode,

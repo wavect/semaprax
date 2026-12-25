@@ -6,6 +6,9 @@
 ;; `leaf_memory.txt`. Numbers compare by value, floats in the total order of
 ;; IEEE 754, everything else without a sign, and texts byte by byte.
 
+;; Fewer words are merged sooner than counted.
+const RADIX_FROM 128
+
 ;; The bytes of one element: a word for each field.
 fn leaf_stride shape:i64 = i32
   i32.const 71 local.get shape call leaf_fields i64.clz i32.wrap_i64 i32.sub i32.const -8 i32.and
@@ -59,7 +62,14 @@ fn sort_elements a:i32 b:i32 shape:i64 policy:i64 = i32 | field:i32 found:i32
 fn sort_rows at:i32 count:i32 shape:i64 policy:i64 = i32 | stride:i32 place:i32 from:i32 to:i32 size:i32 run:i32 done:i32 p:i32 q:i32 middle:i32 stop:i32 out:i32
   local.get count i32.const 2 i32.lt_u
   if - i32.const 1 return end
-  local.get shape call leaf_stride local.tee stride local.get count i32.mul local.tee size
+  local.get shape call leaf_stride local.tee stride local.get count i32.mul local.set size
+  local.get stride i32.const 8 i32.eq local.get count i32.const RADIX_FROM i32.ge_u i32.and
+  if -
+    local.get at local.get count local.get shape i64.const 4 i64.shr_u i32.wrap_i64 i32.const 15 i32.and
+    local.get policy i32.wrap_i64 i32.const 1 i32.and call sort_radix
+    if - i32.const 1 return end
+  end
+  local.get size
   call block local.tee place i32.eqz
   if - i32.const 0 return end
   local.get place i32.const 1 i32.store 4
@@ -110,6 +120,114 @@ fn sort_rows at:i32 count:i32 shape:i64 policy:i64 = i32 | stride:i32 place:i32 
   if - local.get at local.get from local.get size memory.copy end
   local.get place call release
   i32.const 1
+
+;; Sorts words of the type `code` byte by byte from the lowest on, which compares
+;; none. Gives 0 for texts and without room for a second copy; nothing changed then.
+fn sort_radix at:i32 count:i32 code:i32 down:i32 = i32 | place:i32 counts:i32 size:i32 from:i32 to:i32 p:i32 cell:i32 digit:i32 flip:i32 sum:i32 shift:i64 word:i64
+  local.get code i32.const 9 i32.ge_u if - i32.const 0 return end
+  ;; Words in order already need no copy.
+  local.get at local.set p
+  i32.const 1 local.set digit
+  loop -
+    local.get digit local.get count i32.ge_u if - i32.const 1 return end
+    i32.const 0
+    local.get p i64.load 0 local.get p i64.load 8 local.get code call sort_words local.tee sum
+    i32.sub local.get sum local.get down select i32.const 1 i32.lt_s
+    if -
+      local.get p i32.const 8 i32.add local.set p
+      local.get digit i32.const 1 i32.add local.set digit
+      br 1
+    end
+  end
+  local.get count i32.const 3 i32.shl local.tee size call block local.tee place i32.eqz
+  if - i32.const 0 return end
+  local.get place i32.const 1 i32.store 4
+  i32.const 8192 call block local.tee counts i32.eqz
+  if - local.get place call release i32.const 0 return end
+  local.get counts i32.const 1 i32.store 4
+  local.get counts i32.const 16 i32.add local.tee counts i32.const 0 i32.const 8192 memory.fill
+  local.get at local.get size local.get code call sort_flip
+  local.get at local.set p
+  loop -
+    local.get p i64.load 0 local.set word
+    local.get counts local.get word i64.const 0 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 0 i32.const 1 i32.add i32.store 0
+    local.get counts local.get word i64.const 8 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 1024 i32.const 1 i32.add i32.store 1024
+    local.get counts local.get word i64.const 16 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 2048 i32.const 1 i32.add i32.store 2048
+    local.get counts local.get word i64.const 24 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 3072 i32.const 1 i32.add i32.store 3072
+    local.get counts local.get word i64.const 32 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 4096 i32.const 1 i32.add i32.store 4096
+    local.get counts local.get word i64.const 40 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 5120 i32.const 1 i32.add i32.store 5120
+    local.get counts local.get word i64.const 48 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 6144 i32.const 1 i32.add i32.store 6144
+    local.get counts local.get word i64.const 56 i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add local.tee cell local.get cell i32.load 7168 i32.const 1 i32.add i32.store 7168
+    local.get p i32.const 8 i32.add local.tee p local.get at i32.sub local.get size i32.lt_u br_if 0
+  end
+  local.get at local.set from
+  local.get place i32.const 16 i32.add local.set to
+  loop -
+    ;; A byte that all words share moves none.
+    local.get counts local.get from i64.load 0 local.get shift i64.shr_u i32.wrap_i64 i32.const 255 i32.and
+    i32.const 2 i32.shl i32.add i32.load 0 local.get count i32.ne
+    if -
+      ;; Counts become addresses. Negative numbers go before others, and all of them
+      ;; the other way round if down.
+      i32.const 255 i32.const 0 local.get down select local.set flip
+      local.get code i32.const 3 i32.lt_u local.get code i32.const 6 i32.eq i32.or local.get code i32.const 7 i32.eq i32.or
+      local.get shift i64.const 24 i64.const 56
+      local.get code i32.const 2 i32.eq local.get code i32.const 6 i32.eq i32.or select i64.eq i32.and
+      if - local.get flip i32.const 128 i32.xor local.set flip end
+      local.get to local.set sum
+      i32.const 0 local.set digit
+      loop -
+        local.get counts local.get digit local.get flip i32.xor i32.const 2 i32.shl i32.add local.tee cell
+        i32.load 0 local.set p
+        local.get cell local.get sum i32.store 0
+        local.get sum local.get p i32.const 3 i32.shl i32.add local.set sum
+        local.get digit i32.const 1 i32.add local.tee digit i32.const 256 i32.lt_u br_if 0
+      end
+      local.get from local.set p
+      loop -
+        local.get counts local.get p i64.load 0 local.tee word local.get shift i64.shr_u i32.wrap_i64
+        i32.const 255 i32.and i32.const 2 i32.shl i32.add local.tee cell i32.load 0 local.tee sum
+        local.get word i64.store 0
+        local.get cell local.get sum i32.const 8 i32.add i32.store 0
+        local.get p i32.const 8 i32.add local.tee p local.get from i32.sub local.get size i32.lt_u br_if 0
+      end
+      local.get from local.set p
+      local.get to local.set from
+      local.get p local.set to
+    end
+    local.get counts i32.const 1024 i32.add local.set counts
+    local.get shift i64.const 8 i64.add local.tee shift
+    i64.const 32 i64.const 64
+    local.get code i32.const 2 i32.eq local.get code i32.const 6 i32.eq i32.or select i64.lt_u br_if 0
+  end
+  local.get from local.get at i32.ne
+  if - local.get at local.get from local.get size memory.copy end
+  local.get at local.get size local.get code call sort_flip
+  local.get counts i32.const 16 i32.sub
+  i32.const 4096 i32.const 8192
+  local.get code i32.const 2 i32.eq local.get code i32.const 6 i32.eq i32.or select i32.sub call release
+  local.get place call release
+  i32.const 1
+
+;; Turns the magnitude of negative floats around, which a second call undoes.
+fn sort_flip at:i32 size:i32 code:i32 = - | word:i64
+  local.get code i32.const 6 i32.eq local.get code i32.const 7 i32.eq i32.or i32.eqz if - return end
+  loop -
+    local.get at local.get size i32.const 8 i32.sub local.tee size i32.add
+    local.get at local.get size i32.add i64.load 0 local.tee word
+    local.get word i64.const 32 i64.shl local.get word local.get code i32.const 6 i32.eq select
+    i64.const 63 i64.shr_s
+    i64.const 33 i64.const 1 local.get code i32.const 6 i32.eq select i64.shr_u i64.xor i64.store 0
+    local.get size br_if 0
+  end
 
 ;; One element of at least one word.
 fn sort_move to:i32 from:i32 stride:i32 = -

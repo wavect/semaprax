@@ -421,6 +421,40 @@ fn both_channels_leave_in_one_successful_call() {
     fails(&large, [OVER_BUDGET; 2], OVER_BUDGET_STATUS);
 }
 
+/// The module gathers short writes of each channel, and a longer one goes to the
+/// host. The bytes keep their order around every change between the two.
+#[test]
+fn gathered_and_long_writes_keep_their_order_on_every_engine() {
+    let source = main_with(
+        "process.stderr.write, process.stdout.write",
+        "",
+        "    let mut line = \"ab\";\n    for i in 0..13 {\n        for j in 0..7 {\n            println(line);\n            eprint(line);\n            print(string_from_i64(i * 100 + j));\n        }\n        let half = string_from_str(string_as_str(line));\n        line = string_concat(line, half);\n    }\n    for j in 0..3 {\n        print(string_from_i64(j));\n        eprint(\"e\");\n    }\n    0",
+    );
+    let (mut out, mut err) = (String::new(), String::new());
+    for i in 0..13 {
+        let line = "ab".repeat(1 << i);
+        for j in 0..7 {
+            out += &format!("{line}\n{}", i * 100 + j);
+            err += &line;
+        }
+    }
+    out += "012";
+    err += "eee";
+    for native in engines() {
+        assert_eq!(
+            run(&source, native),
+            (Some(0), out.clone(), err.clone()),
+            "native={native}"
+        );
+    }
+    if command_available("node") {
+        for outcome in main_calls(&source) {
+            assert_eq!(outcome["stdout"], out);
+            assert_eq!(outcome["stderr"], err);
+        }
+    }
+}
+
 /// A single write has no failure exit in the cleanup plan, yet it fails like
 /// repeated ones, releases its owners and leaves the module usable.
 #[test]
@@ -792,14 +826,14 @@ fn refused_packages_name_the_profile_that_prints() {
     let fixture = Fixture::new(&source);
     let output = fixture.root.join("refused");
     let exports = ["main".to_owned()];
-    let arguments = main_with(
-        "process.args.read, process.stdout.write",
+    let writer = main_with(
+        "fs.write, process.stdout.write",
         "",
-        "    let count = args_len();\n    println(\"hi\");\n    0",
+        "    println(\"hi\");\n    0",
     );
-    let arguments = semaprax::parse(&arguments, Path::new("printing.spx")).unwrap();
+    let writer = semaprax::parse(&writer, Path::new("printing.spx")).unwrap();
     for error in [
-        wasm::build_web(&arguments, &output).unwrap_err(),
+        wasm::build_web(&writer, &output).unwrap_err(),
         wasm::build_web_with_scalar_exports(&program, &output, &exports).unwrap_err(),
     ] {
         assert_eq!(error.code, "SPX-W116");
@@ -1013,13 +1047,19 @@ mod growing_push;
 mod implied_output;
 #[path = "printing_web/joined.rs"]
 mod joined;
+#[path = "printing_web/list_values.rs"]
+mod list_values;
 #[path = "printing_web/loops.rs"]
 mod loops;
 #[path = "printing_web/number.rs"]
 mod number;
+#[path = "printing_web/open_lists.rs"]
+mod open_lists;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
+#[path = "printing_web/taken_values.rs"]
+mod taken_values;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;

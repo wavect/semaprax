@@ -13,6 +13,8 @@ use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
 mod growing_push;
+mod last;
+pub(super) mod taken;
 
 use super::{lazy_run, string_plus::Text, Parser};
 
@@ -48,6 +50,20 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        self.open_method(receiver, method, args, span);
+        if let Some(value) = self.popped_or(receiver, method, args, span) {
+            return Some(value);
+        }
+        if let ("unwrap", []) = (method, args) {
+            if let Some(number) = self.unwrapped_number(receiver, span) {
+                return Some(number);
+            }
+        }
+        if let ("unwrap_or", [fallback]) = (method, args) {
+            if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
+                return Some(value);
+            }
+        }
         if named(receiver) && args.is_empty() && matches!(method, "len" | "is_empty") {
             if let Some(element) = self.list_element(receiver) {
                 let length = call(LEN_NAME, vec![element], vec![receiver.clone()], span);
@@ -66,6 +82,14 @@ impl Parser {
                     return Some(length);
                 }
             }
+        }
+        if named(receiver) && args.is_empty() && method == "last" {
+            if let Some(last) = self.last_method(receiver, span) {
+                return Some(last);
+            }
+        }
+        if named(receiver) && args.is_empty() && method == "pop" {
+            return self.pop_value(receiver, span);
         }
         if let Some(read) = self.map_method(receiver, method, args, span) {
             return Some(read);

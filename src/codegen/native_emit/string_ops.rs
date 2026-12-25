@@ -61,18 +61,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // Arguments evaluate left-to-right. Only concat reaches a consuming
         // CallArgument epoch; borrowed temporaries remain plan-live until the
         // canonical region finalizer selects their cleanup.
-        let character = if op == crate::string_ops::StringOp::Concat {
-            self.appended_character(args, expression)
-        } else {
-            None
-        };
+        let mut appended = None;
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
-            if let (1, Some(character)) = (index, character) {
-                let value = self.emit_expr(character)?;
-                self.require_type(&value.ty, &ResolvedType::Char, "appended character")?;
-                arguments.push(value);
-                continue;
+            if index == 1 && op == crate::string_ops::StringOp::Concat {
+                appended = self.emit_appended_piece(argument, expression)?;
+                if appended.is_some() {
+                    continue;
+                }
             }
             if let Some(view) = self.emit_view_operand(argument)? {
                 arguments.push(view);
@@ -125,13 +121,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 }
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
-                    let right = &arguments[1].code;
-                    if character.is_some() {
-                        self.emit_character_append(&temporary, left, right)?;
+                    if let Some(piece) = &appended {
+                        self.emit_piece_append(&temporary, left, piece)?;
                     } else if self.string_appends.contains(expression) {
+                        let right = &arguments[1].code;
                         self.emit_text_join_check(left, right)?;
                         self.emit_string_append(&temporary, left, right)?;
                     } else {
+                        let right = &arguments[1].code;
                         self.emit_text_join_check(left, right)?;
                         self.emit_resource_concat_check(left, right)?;
                         self.line(&format!(

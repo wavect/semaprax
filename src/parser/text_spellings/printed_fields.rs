@@ -120,7 +120,7 @@ fn field(text: &str, implied: bool) -> Option<(String, &str)> {
 
 /// The `{}` of a template literal, quotes included, as byte ranges; `{{` and
 /// `}}` are text.
-fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
+pub(super) fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
     let bytes = template.as_bytes();
     let mut found = Vec::new();
     let mut at = 1;

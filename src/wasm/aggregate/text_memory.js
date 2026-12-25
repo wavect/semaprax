@@ -4,19 +4,22 @@
 // limits, and a module makes no text before `open` publishes them. The same holds
 // for the maps of `map_memory.txt`, of which `takeMap` moves one to the host, and
 // for the vectors of `vec_memory.txt` and `leaf_memory.txt`, which the host reads,
-// ends and makes too.
+// ends and makes too. Of the writes that `output_memory.txt` gathers, `takeOutput`
+// gives those of one channel.
 function createTextMemory() {
   const BASE = 262144;
-  const ENTRY_COUNT = 2048, VEC_COUNT = 4096, KEEPS_LEAVES = true;
-  const TOKEN_BIT = 0x40000000, ENTRY_MASK = ENTRY_COUNT - 1, MAX_PAGES = 8475;
+  const VEC_COUNT = 4096, KEEPS_LEAVES = true;
+  const TOKEN_BIT = 0x40000000, ENTRY_COUNT = 2048, MAX_PAGES = 8475;
   const MOST_PAGES = BASE + 188;
-  const FREE = BASE + 32, MAP_TABLE = BASE + 192, VEC_TABLE = MAP_TABLE + 256 * 16 + 32 + 384,
-    TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
+  const FREE = BASE + 32, MAP_TABLE = BASE + 192, TABLE_MOVED = MAP_TABLE + 256 * 16 + 32 + 384,
+    VEC_TABLE = TABLE_MOVED + 16, TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
   const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160;
+  // The block and the used bytes of stdout and of stderr, then the bytes of the call.
+  const OUTPUT = BASE + 32;
   const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180, VEC_USED = BASE + 184;
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
@@ -29,10 +32,12 @@ function createTextMemory() {
   };
   const load = at => words().getUint32(at, true);
   const store = (at, value) => words().setUint32(at, value, true);
+  // Where the entry for a token is in the present table of the module.
+  const place = token => TABLE + load(TABLE_MOVED) + (token * 16 & load(TABLE_MOVED + 4));
   // An entry starts with the carrier: its length, then its root.
   const slot = ({ token, length }) => {
     if (memory === null || (token & TOKEN_BIT) === 0) return 0;
-    const at = TABLE + (token & ENTRY_MASK) * 16;
+    const at = place(token);
     return load(at + 4) === token + 0x80000000 && load(at) === length ? at : 0;
   };
   const free = block => {
@@ -101,7 +106,10 @@ function createTextMemory() {
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
-      if (load(BUMP) === 0) store(BUMP, ARENA);
+      if (load(BUMP) === 0) {
+        store(BUMP, ARENA);
+        store(TABLE_MOVED + 4, ENTRY_COUNT * 16 - 16);
+      }
       mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
       store(MOST_PAGES, mostPages);
       store(MAX_BYTES, maxBytes);
@@ -120,7 +128,7 @@ function createTextMemory() {
     unused(token) {
       if (memory === null || token < TOKEN_BIT) return token;
       store(MAX_ENTRIES, 0);
-      while (token <= 0x7fffffff && load(TABLE + (token & ENTRY_MASK) * 16 + 4) === token + 0x80000000) token++;
+      while (token <= 0x7fffffff && load(place(token) + 4) === token + 0x80000000) token++;
       return token;
     },
     resolve(carrier) {
@@ -137,6 +145,20 @@ function createTextMemory() {
       store(BYTES, load(BYTES) - carrier.length);
       free(load(at + 8));
       return true;
+    },
+    // A view of what the module gathered for channel 0 or 1 and nobody took yet.
+    // It holds until the module runs again.
+    takeOutput(channel) {
+      const at = OUTPUT + channel * 8, length = memory === null ? 0 : load(at + 4);
+      if (length === 0) return new Uint8Array(0);
+      const from = load(at) + 16;
+      whole(from, length);
+      store(at + 4, 0);
+      return new Uint8Array(memory.buffer, from, length);
+    },
+    // Forgets what a call gathered. The blocks stay for the next one.
+    clearOutput() {
+      if (memory !== null) [4, 12, 16].forEach(word => store(OUTPUT + word, 0));
     },
     limitMaps(...most) {
       if (memory !== null) most.forEach((value, index) => store(MAP_LIMITS + index * 4, value));

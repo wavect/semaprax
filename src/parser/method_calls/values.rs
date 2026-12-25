@@ -153,6 +153,7 @@ impl Parser {
 
     /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`,
     /// after a reserve when the vector is full (`growing_push`),
+    /// `name.pop();` as `name = vec_pop<T>(name);`,
     /// and `name.sort();` as `name = vec_sort<T>(name);`, for texts
     /// `vec_sort_owned<string>`. Any other value, and any other receiver, is
     /// returned unchanged.
@@ -174,7 +175,10 @@ impl Parser {
         let (ExprKind::Var(name), []) = (&receiver.kind, type_arguments.as_slice()) else {
             return Err(value);
         };
-        if !matches!((method.as_str(), args.len()), ("push", 1) | ("sort", 0)) {
+        if !matches!(
+            (method.as_str(), args.len()),
+            ("push", 1) | ("sort" | "pop", 0)
+        ) {
             return Err(value);
         }
         let Some(element) = self.list_element(receiver) else {
@@ -182,6 +186,8 @@ impl Parser {
         };
         let function = match method.as_str() {
             "push" => PUSH_NAME,
+            "pop" if element == Type::Bytes => return Err(value),
+            "pop" => crate::vec_ops::pop::NAME,
             _ if element == Type::String => SORT_OWNED_NAME,
             _ if is_scalar(&element) => SORT_NAME,
             _ => return Err(value),
@@ -198,7 +204,8 @@ impl Parser {
         // A push makes room first where the vector has a reserve (#3020).
         let reserve = self
             .reserve_of(&element)
-            .filter(|_| method == "push" && self.is_mutable_local(name));
+            .filter(|_| method == "push" && self.is_mutable_local(name))
+            .filter(|_| self.room_is_open(name, &element));
         Ok(match reserve {
             Some(reserve) => self.growing_push(name, receiver, &element, reserve, assign),
             None => assign,

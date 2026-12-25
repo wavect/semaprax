@@ -61,6 +61,9 @@ Operations AST/HIR occurrence collector, namespace checks, source-token planner,
 canonical rendering with comments and independent candidate replay. It infers one nominal
 declaration operation from the retained source and returns canonical sources.
 It does not call managed-workspace publication or open paths and locks.
+The declarations, modules and edges of the base are those that the checked
+Project retains (`workspace_graph/retained_operation_facts.rs`); no second base
+graph is built.
 
 The collector joins checked type and expression facts instead of guessing by
 spelling. Additional pairings cover built-in scalar/byte/borrow types and

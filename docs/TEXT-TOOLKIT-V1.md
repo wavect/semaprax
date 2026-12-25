@@ -182,6 +182,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_chars(text)` | every Unicode scalar as a `Vec<char>` | 268 |
 | `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
 | `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
+| `vec_string_at(values, index)` | a copy of one text of a borrowed `Vec<string>`; `day.names[i]` means it | 151 |
 | `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
@@ -207,6 +208,13 @@ module name adds its length once.
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
   The help for `text.parse()`, `parse_int(text)` and their kin names it.
+- `i64(text)` and `f64(text)`, also `int(text)` and `float(text)`, are the number
+  itself, as `string_to_i64(text).unwrap()` is. They mean the provided functions
+  `i64_from_text` and `f64_from_text`. A text without a number fails with
+  `semaprax.contract.v1` code 1 in `text_is_number`; use
+  `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
+  number whose type the source shows, the same words convert it as `x as i64`
+  does. A function of the file with one of these names is called instead.
 - `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
   with 1 to 54 digits. The digits before the point are an `i64`. The value is
   the nearest `f64`, the even one of two equally near, which is what the same
@@ -467,8 +475,9 @@ in one call.
   In a recording and in an `@expect` call rule it is a `file_read` call.
 - The reference interpreter opens and reads the file to answer; native C11
   opens it and reads its size (`fstat`), without following links, exactly as
-  the first half of its `file_read_text`. Core Wasm and the browser refuse a
-  program that calls it (`SPX-W116`).
+  the first half of its `file_read_text`. The default Web package asks for the
+  [supplied files](#input-files-and-environment-of-a-web-package); every
+  other WebAssembly module refuses a program that calls it (`SPX-W116`).
 
 ### Limits of one run
 
@@ -487,8 +496,8 @@ bytes of the Project command profiles, which stay as they are.
   buffers of that size; the pages it does not write are never touched.
 - The default Web package has the same output limit and sentence
   ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
-  `text-toolkit-v1` package keeps 65,536 bytes. No Web package takes arguments
-  or standard input: a single file that permits either is refused.
+  `text-toolkit-v1` package keeps 65,536 bytes. The default package also has
+  the input limits, with the same sentences.
 - `semaprax test` answers a test from its declared inputs and keeps 65,536
   bytes for both.
 - The standard input of a single file is one `Bytes` value of up to the input
@@ -569,6 +578,59 @@ printf 'hello\n' | semaprax run count.spx --native
   that permits `process.stdin.read` is refused with `SPX-T273` if any function
   calls them, even one that `main` does not reach.
 
+### Input, files and environment of a Web package
+
+`semaprax build app.spx --target web -o web` builds a single file that permits
+nothing beyond `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read`, `clock.read`, `process.stdout.write` and
+`process.stderr.write`. The program that loads the package supplies the input:
+
+```js
+const { instance, output } = await instantiateBytes(bytes, {
+  args: ['--upper', 'word'],
+  stdin: 'one\ntwo\n',
+  files: { 'data/words.txt': 'one\n' },
+  env: { LANG: 'en' },
+  clockMs: Date.now(),
+});
+const status = instance.exports.semaprax_main();
+```
+
+- `args` is an array of strings and `stdin` a `Uint8Array` or a string; an absent
+  option is empty. `instantiate(url, options)` takes the same options.
+- The checks are those of `run`: at most 16 arguments without a NUL, and at most
+  16,777,216 bytes together with standard input. Loading fails with the sentence
+  that `run` prints. A string that is not well-formed Unicode is refused too.
+- `args_len`, `arg_utf8`, `arg_i64`, `stdin_read` and `stdin_text` answer as in the
+  other engines. Every call of `semaprax_main` reads the same input again.
+- The value of `semaprax_main` is what `run` would take as the exit status. Nothing
+  checks its range, and the program does not end the process.
+- The page of the package supplies the time of its load and no other input.
+- `files` is an object with the contents of each file, a `Uint8Array` or a string,
+  by its path. The package copies them when it loads and reads nothing else: no
+  request, no disk. A path that `file_read_text` refuses, such as `./a` or `/a`,
+  fails the load.
+- `file_read_text` and `file_status` answer as in the other engines: 2 for a path
+  that is not in `files`, 7 for a directory of a supplied file, 4 for a file over
+  1 MiB or an operation past the 64 of one call of `semaprax_main`. Paths are
+  compared byte by byte, also where the disk of `run` ignores case.
+- Without `files` the program may read nothing, and each read fails with 6. The
+  option [`fileReadText`](WASM-TEXT-TOOLKIT-V1.md) supplies a function instead; the
+  two exclude each other.
+- `env` is an object of strings by name; an absent one is empty. `env_len`,
+  `env_name_utf8`, `env_value_utf8` and `env_get_or` read it, in the
+  [order and with the limits](BOUNDED-ENVIRONMENT-IO-V1.md#snapshot-contract) of
+  the other engines: 256 variables, 65,536 bytes of names and values. The runtime
+  never looks at the environment of the process. `semaprax run` still refuses such
+  a file; `semaprax test` answers it from `@given_env`.
+- `clockMs` is the time that `clock_read` returns, an integer of milliseconds since
+  1970. Every call on one instance reads the same time; load the package again for
+  another. A program that reads the clock does not load without a time, or with one
+  outside the [bounds](#read-the-clock).
+- A file with any other permit is refused, with `SPX-W116` if it prints and
+  `SPX-W114` otherwise. Other Web packages take no arguments, no standard
+  input and no environment.
+
 ### Steps and input
 
 The interpreter stops a run at its step budget; native C11 and the Web have none.
@@ -636,7 +698,9 @@ clock. A test fixes the time: with
 command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
 with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
 [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
-`declared_inputs::tests_at`. The web profiles do not admit `clock.read`.
+`declared_inputs::tests_at`. A default Web package
+takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
+profiles do not admit `clock.read`.
 
 #### Time in a Project
 

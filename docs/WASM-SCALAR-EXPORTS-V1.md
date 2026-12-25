@@ -210,14 +210,13 @@ A module that imports `env.spx_box_new`, `spx_box_get`, `spx_box_into_inner` or
 `spx_box_drop` gets a `Box` of one scalar: at most 4,096 live at once, with the
 `semaprax.box.v1` status of the other engines beyond that.
 
-The message of `SPX-W131` names the import and, for the known shapes, the value
-that needs it:
+A module that imports `env.spx_vec_record_push_v2`, `spx_iter_bytes_*`,
+`spx_iter_record_*` or `spx_box_*_v2` also gets `src/wasm/declared_owners.cjs`, as
+`semaprax test --target wasm` does: vectors of at most 4,096 records with two
+`Bytes` fields and one scalar field, the consuming iterators over those and
+over `Vec<Bytes>`, and a `Box` that owns `Bytes`.
 
-| Refused shape | Rewrite |
-| --- | --- |
-| `Box<T>` that owns `Bytes` | a local, a parameter or a record field |
-| `Vec` of records with two `Bytes` fields and one scalar field | `string` fields |
-| consuming iterator over `Vec<Bytes>` | `Vec<string>` |
+The message of `SPX-W131` names the import.
 
 ### Live owned values
 
@@ -255,10 +254,13 @@ moving work into a helper function keeps fewer alive.
 
 ### Memory of the module
 
-A module that holds texts, maps or vectors in its own memory starts with 6 to 26
-pages of 64 KiB and grows as values need room. Its memory declares a maximum of
+A module that holds texts, maps or vectors in its own memory starts with 6 to 13
+pages of 64 KiB and grows as values need
+room. Its memory declares a maximum of
 8,475 pages (555,417,600 bytes, 530 MiB): 16 MiB for texts and maps, 512 MiB for
-vectors, and the tables.
+vectors, and the tables. The table of texts starts with room for 1,536 of them. When
+it is full, the module makes one with room for 8 times as many, up to 786,432 texts in
+16 MiB, and moves the texts there.
 
 The option `maxMemoryBytes` of `instantiateBytes(bytes, options)` lowers where it
 stops, from 1 to 555,417,600 bytes; the default is that maximum. Any other value

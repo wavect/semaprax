@@ -39,7 +39,7 @@ impl Parser {
     }
 
     /// The `{` of `record name { … }` in this file.
-    fn record_opens(&self, name: &str) -> Option<usize> {
+    pub(super) fn record_opens(&self, name: &str) -> Option<usize> {
         (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && self.ident_at(index - 1) == Some(name)
@@ -49,7 +49,7 @@ impl Parser {
 
     /// The fields that the record `name` of this file, or one it imports from
     /// its Project, declares with one word as their type, and that word.
-    fn record_fields(&self, name: &str) -> Vec<(&str, &str)> {
+    pub(super) fn record_fields(&self, name: &str) -> Vec<(&str, &str)> {
         let Some(open) = self.record_opens(name) else {
             return self.strings.imported.words(name).collect();
         };
@@ -100,17 +100,14 @@ impl Parser {
     }
 
     /// The element type of the vector in `name.field` or a longer path of
-    /// record fields. The functions read a `Vec<string>` or `Vec<Bytes>` only
-    /// by its own name.
+    /// record fields.
     pub(super) fn path_element(&mut self, value: &Expr) -> Option<Type> {
         let ExprKind::Project { base, field, .. } = &value.kind else {
             return None;
         };
         let record = self.path_record(base)?;
         let list = self.list_field(&record, field)?;
-        super::list_syntax::vec_element(&list)
-            .filter(|element| !matches!(element, Type::String | Type::Bytes))
-            .cloned()
+        super::list_syntax::vec_element(&list).cloned()
     }
 
     /// The fields that the record `name` declares as `string`.
@@ -122,17 +119,69 @@ impl Parser {
             .collect()
     }
 
+    /// The type of `field` in the record `record` of this file, where one word
+    /// spells it.
+    pub(super) fn record_field(&self, record: &Type, field: &str) -> Option<Type> {
+        let Type::Named { name, arguments } = record else {
+            return None;
+        };
+        let fields = self.record_fields(name).into_iter();
+        let mut fields = fields.filter(|_| arguments.is_empty());
+        let (_, word) = fields.find(|(known, _)| *known == field)?;
+        Some(match word {
+            "Bytes" => Type::Bytes,
+            _ => super::string_plus::word_type(word),
+        })
+    }
+
+    /// The type of `value`, a field of a name whose record this file declares,
+    /// a field of such a field, or a field of `rows[index]`.
+    pub(super) fn field_type(&self, value: &Expr) -> Option<Type> {
+        let ExprKind::Project { base, field, .. } = &value.kind else {
+            return None;
+        };
+        let record = match &base.kind {
+            ExprKind::Var(name) if self.strings.lends_field(name, field, self.cursor) => {
+                return Some(Type::Str)
+            }
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor)?.clone(),
+            ExprKind::Project { .. } => self.field_type(base)?,
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if name == GET_NAME => type_arguments.first()?.clone(),
+            _ => return None,
+        };
+        self.record_field(&record, field)
+    }
+
+    /// The type of the item of a loop over `values`: a scalar, or a record.
+    pub(super) fn item_type(&self, values: &Expr) -> Option<Type> {
+        let ExprKind::Var(name) = &values.kind else {
+            return None;
+        };
+        let element = self.strings.element(name, self.cursor)?;
+        let known = super::casts::is_scalar(element)
+            || matches!(element, Type::Named { arguments, .. } if arguments.is_empty());
+        known.then(|| element.clone())
+    }
+
     /// The type word of `field` in the rows of a `Vec` of `element`, when those
     /// rows own a text or bytes, so that no read copies a row out.
-    fn owned_row_field(&self, element: &Type, field: &str) -> Option<&str> {
+    pub(super) fn owned_row_field(&self, element: &Type, field: &str) -> Option<&str> {
         let Type::Named { name, arguments } = element else {
             return None;
         };
         if !arguments.is_empty() {
             return None;
         }
+        let mut fields = self.record_fields(name);
+        if fields.is_empty() {
+            fields = super::tuples::words(name);
+        }
         let (mut owns, mut found) = (false, None);
-        for (known, ty) in self.record_fields(name) {
+        for (known, ty) in fields {
             owns |= matches!(ty, "string" | "Bytes");
             if known == field {
                 found = Some(ty);

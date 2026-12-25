@@ -581,7 +581,6 @@ pub(super) fn wrapper(target: u32, reset: &[u8]) -> Vec<u8> {
 pub(crate) fn runner() -> String {
     const LITERALS: &str = "const OWNED_UTF8_LITERAL_BASE = 196608;";
     const MEMORY: &str = "OWNED_UTF8_MEMORY_BYTES";
-    const VECTOR_IMPORTS: &str = "  return {\n    ...payload,\n";
     let browser = super::owned_vec_web::splice(include_str!("browser_runtime.js"));
     let (_, runtime) = browser
         .split_once("function createByteDataRuntime(")
@@ -595,13 +594,7 @@ pub(crate) fn runner() -> String {
         .replacen(LITERALS, "const OWNED_UTF8_LITERAL_BASE = 131072;", 1)
         .replacen(&format!("const {MEMORY} = 262144;"), "", 1)
         .replace(MEMORY, "memoryBytes()");
-    let vectors = super::owned_vec_web::RUNTIME;
-    assert_eq!(vectors.matches(VECTOR_IMPORTS).count(), 1);
-    let vectors = vectors.replacen(
-        VECTOR_IMPORTS,
-        &format!("{VECTOR_IMPORTS}    ...createOwnerImports({{ payload, vectors, iterators, mint, renew, vector, bytesOf, release, output, invariant }}),\n"),
-        1,
-    );
+    let vectors = super::owned_vec_web::link_owners(super::owned_vec_web::RUNTIME);
     format!(
         "\"use strict\";\nconst LAYOUT = {{ entry: \"{TEST_EXPORT}\", count: {COUNT}, undeclared: {UNDECLARED}, result: {RESULT}, files: {FILES}, slot: {SLOT}, boxes: {}, records: {}n }};\nfunction createByteDataRuntime({runtime}\n{vectors}\n{}\n{}",
         crate::box_ops::MAX_LIVE_ALLOCATIONS,

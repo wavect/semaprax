@@ -26,6 +26,7 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use super::{string_plus::Text, Parser};
 
 mod arithmetic;
+mod captured_fields;
 pub(super) mod char_classes;
 pub(super) mod characters;
 mod clash;
@@ -37,16 +38,19 @@ pub(super) mod joined;
 mod laid_out;
 pub(super) mod left_out;
 pub(super) mod lists;
+mod match_forms;
 mod method_forms;
 mod number;
 mod printed_fields;
 mod printed_lines;
+mod read_numbers;
 pub(super) mod replace;
 mod roots;
 mod short_forms;
 mod small_forms;
 pub(super) mod split;
 pub(super) mod statistics;
+mod text_forms;
 mod transcendental;
 mod trigonometric;
 pub(super) mod words;
@@ -162,6 +166,11 @@ impl Parser {
         match name {
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
+            word if read_numbers::WORDS.contains(&word) => self.number_of(word, argument, span),
+            // The view of a `str` is that `str`.
+            "string_as_str" if self.certain_text(argument) == Some(Text::View) => {
+                Some(argument.clone())
+            }
             _ => None,
         }
     }

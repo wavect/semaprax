@@ -43,6 +43,8 @@ impl<O: COutput> CEmitter<'_, O> {
             } => {
                 let saved = self.variables.clone();
                 let saved_resource_text_views = self.resource_text_views.clone();
+                // Names of borrowed owners: the block releases none of them.
+                let mut borrowed_names = Vec::new();
                 for statement in statements {
                     match statement {
                         ResolvedStatement::CopyDiscard { value, .. } => {
@@ -102,6 +104,7 @@ impl<O: COutput> CEmitter<'_, O> {
                             let local = if unplanned
                                 && is_direct_plan_owned(self.program, &binding.ty)
                             {
+                                borrowed_names.push(binding.id.clone());
                                 value.code.clone()
                             } else if is_direct_plan_owned(self.program, &binding.ty) {
                                 let plan = self.bytes_plan.ok_or_else(|| {
@@ -364,7 +367,9 @@ impl<O: COutput> CEmitter<'_, O> {
                         .variables
                         .iter()
                         .filter(|(id, binding)| {
-                            matches!(binding.ty, ResolvedType::String) && !saved.contains_key(*id)
+                            matches!(binding.ty, ResolvedType::String)
+                                && !saved.contains_key(*id)
+                                && !borrowed_names.contains(*id)
                         })
                         .map(|(_, binding)| binding.name.clone())
                         .collect();

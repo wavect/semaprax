@@ -113,6 +113,12 @@ impl ProjectSemanticState {
         self.analysis.edges()
     }
 
+    pub(super) fn image_declarations(
+        &self,
+    ) -> &[workspace_graph::WorkspaceGraphProjectionDeclaration] {
+        self.analysis.projection().declarations()
+    }
+
     pub(super) fn image_symbol(&self, id: &str) -> Option<serde_json::Value> {
         let mut symbol = self.analysis.image_symbol(id)?;
         if let Some(function) = self.rename_functions.get(id) {

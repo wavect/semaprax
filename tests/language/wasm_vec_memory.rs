@@ -132,6 +132,52 @@ fn sorted() -> i64
     mix(values)
 }
 
+// Enough words of each kind that a sort counts their bytes, and few enough that it
+// does not.
+@id("vec.counted")
+fn counted() -> i64
+{
+    let mut check = 0;
+    for size in [127, 128, 700] {
+        let mut wide = vec_with_capacity<i64>(700usize);
+        let mut narrow = vec_with_capacity<i32>(700usize);
+        let mut unsigned = vec_with_capacity<usize>(700usize);
+        let mut floats = vec_with_capacity<f64>(700usize);
+        let mut small = vec_with_capacity<u8>(700usize);
+        let mut state = 11;
+        let mut other = 11i32;
+        for i in 0..size {
+            state = (state * 1103 + 12345) % 1000003;
+            other = (other * 1103i32 + 12345i32) % 1000003i32;
+            let signed = state - 500000;
+            wide = vec_push<i64>(wide, if i == 5 { 0 - 9223372036854775807 } else { signed * 9000000000001 });
+            narrow = vec_push<i32>(narrow, (other - 500000i32) * 4001i32);
+            unsigned = vec_push<usize>(unsigned, if i == 5 { 18446744073709551615usize } else { usize_from_i64(state) });
+            floats = vec_push<f64>(floats, if i % 90 == 0 { -0.0 } else { if i % 90 == 1 { 0.0 } else { f64_from_i64(signed) / 64.0 } });
+            small = vec_push<u8>(small, u8_from_i64(state % 256));
+            0
+        }
+        wide = vec_sort<i64>(wide);
+        narrow = vec_sort<i32>(narrow);
+        unsigned = vec_sort<usize>(unsigned);
+        floats = vec_sort<f64>(floats);
+        small = vec_sort<u8>(small);
+        let mut before = vec_get<i32>(narrow, 0usize);
+        for i in 0usize..usize_from_i64(size) {
+            let next = vec_get<i32>(narrow, i);
+            check = check + (if next < before { 100 } else { 0 }) + (if next < 0i32 { 1 } else { 0 }) + (if next == before { 0 } else { 7 });
+            before = next;
+            check = (check * 31 + vec_get<i64>(wide, i) % 1000003) % 1000003;
+            check = (check * 31 + i64_from_u8(vec_get<u8>(small, i)) + (if vec_get<usize>(unsigned, i) > 500000usize { 1 } else { 0 })) % 1000003;
+            let number = vec_get<f64>(floats, i);
+            check = check + (if number < 0.0 { 1 } else { if 1.0 / number < 0.0 { 2 } else { 3 } });
+            0
+        }
+        0
+    }
+    check
+}
+
 @id("vec.Shot")
 record Shot {
     @id("vec.Shot.team")
@@ -358,6 +404,7 @@ const CASES: &[(&str, &str, u32)] = &[
     // The host notes the fields of the records, once for each type.
     ("records", "ok|921093", 1),
     ("sorted", "ok|464747", 0),
+    ("counted", "ok|958854", 0),
     ("stable", "ok|965624", 1),
     ("capped", "ok|573375", 0),
     // The host owns the table and its rows. A copy of a row belongs to the module.

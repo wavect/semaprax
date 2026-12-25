@@ -179,9 +179,11 @@ impl Parser {
         self.kind_at(index) == Some(&TokenKind::RBrace) || self.begins_item(index)
     }
 
-    /// The `;` that ends an assignment, or nothing before the `,` of an arm.
+    /// The `;` that ends an assignment, or nothing where an arm ends.
     pub(super) fn assignment_end(&mut self) -> Result<Span, Diagnostic> {
-        if std::mem::take(&mut self.statement_match.arm_assignment) && self.at(&TokenKind::Comma) {
+        if std::mem::take(&mut self.statement_match.arm_assignment)
+            && (self.at(&TokenKind::Comma) || self.at(&TokenKind::RBrace))
+        {
             return Ok(self.previous_span());
         }
         Ok(self
@@ -270,7 +272,7 @@ impl Parser {
         }
         if !arms.statement {
             arms.valued.get_or_insert(value.span);
-            return Ok(value);
+            return Ok(self.popped_arm(value));
         }
         let span = value.span;
         let statement = match self.push_statement(value, span) {
@@ -283,8 +285,12 @@ impl Parser {
         Ok(block(vec![statement], zero(span), span))
     }
 
-    /// The `,` that ends a match arm. An arm that is a block may leave it out.
+    /// The `,` that ends a match arm. The last arm may leave it out, and so may
+    /// an arm that is a block.
     pub(super) fn arm_comma(&mut self, value: Option<&Expr>) -> Result<(), Diagnostic> {
+        if self.at(&TokenKind::RBrace) {
+            return Ok(());
+        }
         let block = value.is_some_and(|value| matches!(value.kind, ExprKind::Block { .. }))
             && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace);
         if block && !self.at(&TokenKind::Comma) && self.ends_block_arm(self.cursor) {
@@ -298,7 +304,7 @@ impl Parser {
         let kind = |offset: usize| self.tokens.get(index + offset).map(|token| &token.kind);
         kind(0) == Some(&TokenKind::LParen)
             && kind(1) == Some(&TokenKind::RParen)
-            && kind(2) == Some(&TokenKind::Comma)
+            && matches!(kind(2), Some(TokenKind::Comma | TokenKind::RBrace))
     }
 
     /// Whether an arm from the cursor on, which stands after the first `=>`,

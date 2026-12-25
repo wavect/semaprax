@@ -306,8 +306,8 @@ active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`, or that
+each build one tuple or record of scalars and `string`; for other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
 yield `string`; only the selected one is built.
 
 Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
@@ -854,6 +854,9 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
+- On the web: with only argument, stdin, `fs.read`, environment, clock and output effects,
+  `--target web` builds; load it with `instantiateBytes(bytes,
+  { args: ["a"], stdin: "text", files: { "a.txt": "text" }, env: { NAME: "value" }, clockMs: Date.now() })`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
   stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the
@@ -861,8 +864,8 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `file_status(path)` was asked first (2: no such file).
 - `run` neither writes files nor reads the environment: redirect stdout, pass
   values as arguments. `env_get_or("NAME", "fallback")` under
-  `process.environment.read` answers in `semaprax test` only (`SPX-F102`,
-  `SPX-B103` under `run`).
+  `process.environment.read` answers in `semaprax test` and on the web
+  (`SPX-F102`, `SPX-B103` under `run`).
 - `SPX-T269`: a loop condition or a call cycle cannot write.
   [Text Toolkit](TEXT-TOOLKIT-V1.md),
   [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).
@@ -1001,6 +1004,10 @@ Borrowing needs a named carrier: `let values = make();` then
 `vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
+
+A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
+`v.pop()` is the element wherever a value stands and fails on an empty vector;
+`while let Some(x) = v.pop() { … }` ends there ([Vec Pop](VEC-POP-V1.md)).
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
@@ -1232,7 +1239,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | reuse after own|SPX-O101|Callee borrow or fresh value|
 | plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
-| missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
+| missing arm comma|SPX-P106|Arm commas; last arm/field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|
@@ -1263,7 +1270,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
-| {:x}, {0}, {name}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
+| {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|

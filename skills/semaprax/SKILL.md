@@ -27,9 +27,9 @@ fn main()
     let mut total = 0;
     for score in scores {
         total += score;
-        println("{} is {}", score, label(score));
+        println("{score} is {}", label(score));
     }
-    println("total {}", total);
+    println("total {total}");
 }
 ```
 
@@ -43,7 +43,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; `stdin_text()` under `process.stdin.read`.
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.
 - `for borrow row in rows` visits records; pass fields, not the row.
-- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.
+- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(user.name)`.
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
 - Text: `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.

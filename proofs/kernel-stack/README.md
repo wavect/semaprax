@@ -113,9 +113,9 @@ the positive cases and changed inputs by ordinary kernel reduction.
 The proof inventory disallows extra axioms beyond `propext`,
 `Classical.choice` and `Quot.sound`.
 
-The replay profile requires an ASCII scalar module with explicit stable
-IDs, a zero-argument function named `main` returning `i64` and no effects or
-ownership. The entry can have any stable ID. The renderer supports initial let chains in each function
+The replay profile requires an ASCII scalar module with a zero-argument function named `main` returning `i64` and no effects or
+ownership. The entry can have any stable ID. A function without `@id` has the
+identity `auto:<module>.<name>`, and the renderer prints no line for it. The renderer supports initial let chains in each function
 with distinct local and parameter names, and a restricted identifier
 and integer spelling grammar. Arbitrarily nested lets are covered by
 the symbolic theorem. Input source is bounded to 64 KiB, the Wasm file
@@ -273,7 +273,7 @@ memory, and the import then throws an error that is no language status.
 | `spx_bytes_copy c` | If `bytes c = b`: `T[next] := b`, returns the carrier of `next` and the length of `b`, `next := next + 1` |
 | `spx_bytes_as_slice c` | If `bytes c` is defined: returns `c`, no change |
 | `spx_bytes_drop c` | If `c` is a token of `T` with its length: removes it. Returns nothing |
-| `spx_output_write_v1 c f` | If `bytes c = b` and the length of `W` and `b` together is at most 65,536: appends `b` to `W` for stream `f mod 2`, returns 0. If it is more: returns 72, no change |
+| `spx_output_write_v1 c f` | If `bytes c = b` and the length of `W` and `b` together is at most 16,777,216: appends `b` to `W` for stream `f mod 2`, returns 0. If it is more: returns 72, no change |
 | `spx_string_from_i64_v1 n` | Allocates the decimal digits of the signed `n`, with `-` for a negative number and no leading zero |
 | `spx_string_concat_v1 a b` | If `bytes a` and `bytes b` are valid UTF-8: returns 0 if their lengths add up to more than 16,777,216, otherwise allocates `bytes a ++ bytes b`. Both inputs stay in `T` |
 | `spx_format_step_v1 op a b` | For format strings: 0 copies `a`, 1 joins `a` and `b`, 2 and 3 allocate the signed and unsigned digits of `a`. Returns 0 if there is no room |
@@ -306,10 +306,134 @@ from the instructions.
 3. `string_from_i64` and concatenation: two imports, assumption 4.
 4. Format strings: `spx_format_step_v1` and its helper functions.
 
-A smaller step would be possible in the compiler. If a module that prints only
-literals kept the scalar layout and called one import with an address and a
-length, step 1 would shrink to a data segment, and the import would be the only
-new assumption.
+## Printing literals and numbers in the scalar layout
+
+The compiler has this module shape (`src/wasm/print_calls.rs`). The proof does
+not have it yet: `render` and the certifier refuse a program that prints. A
+module whose only texts are printed keeps the scalar layout and calls two
+imports with the literal in a constant. The second function layout of the plan
+above is then not needed for such a program.
+
+### Which programs qualify
+
+The compiler decides for the whole program. All of these must hold, otherwise it
+emits the module with texts.
+
+1. Every value has a scalar type, apart from the arguments of print statements.
+   There is no declared record or variant, no import and no used generic
+   function. All calls are of functions of the program or scalar conversions.
+2. Each print is a statement: `print`, `println` or their standard error forms.
+   Its value is not used.
+3. Each argument is built from literals, `string_from_i64`, `+`, and
+   `string_format` with `{}` on `i64`.
+4. The only permits are for writes to standard output and standard error.
+5. All literals together have at most 65,536 bytes.
+6. The build is the default Web package.
+
+### Module shape
+
+Only these parts differ from the scalar module.
+
+| Section | Content |
+| --- | --- |
+| Type | One more signature, `(i64, i32) -> ()`, directly after the signature of `spx_contract_fail` |
+| Import | `env.spx_print_literal_v1`, index 7, and `env.spx_print_i64_v1`, index 8. Both are always there |
+| Function | Unchanged, but the first defined function has index 9 |
+| Code | See below. No memory, data segment or second export |
+
+A print statement is these instructions, in this order:
+
+1. For each number, from left to right: its expression, then `local.set` of a
+   local of its own.
+2. For each piece, from left to right. Neighbouring literals are one piece, and
+   an empty literal is none.
+   - Literal: for each 8 bytes and for the rest, `i64.const word`,
+     `i32.const count`, `call 7`. The first byte is in the lowest bits of the
+     word, and unused bits are 0. The count is 1 to 8, plus 16 for standard error.
+   - Number: `local.get`, `i32.const stream`, `call 8`. The stream is 0 for
+     standard output and 1 for standard error.
+3. `i64.const 0` and `local.set` for the byte count, which nothing reads.
+
+So a print is a `let` for each number and a `let` of a call that returns 0. A
+print inside an argument writes its bytes first, as with a text. The pieces are
+not observable: the output of a failed call is dropped, and the budget counts
+the same bytes. The call depth counts the frames of the program as written.
+
+### Assumptions about printing
+
+These are assumptions, not proved facts. The proof can be about the calls that
+the module makes and their arguments. Nothing proves that the JavaScript behaves
+like this. The tests compare it with the interpreter.
+
+`W0` and `W1` are the bytes staged for standard output and standard error since
+`semaprax_main` was called.
+
+1. **Literal.** `spx_print_literal_v1(word, count)` with `n = count mod 16` from 1
+   to 8 and `s = count / 16` equal to 0 or 1: if the lengths of `W0` and `W1` and
+   `n` add up to at most 16,777,216, it appends the lowest `n` bytes of `word` to
+   `Ws`, the lowest byte first, and returns.
+2. **Number.** `spx_print_i64_v1(value, s)` with `s` equal to 0 or 1 does the same
+   with the decimal digits of the signed `value`: ASCII, with `-` for a negative
+   number, without a leading zero. These are the digits of `BigInt.toString`.
+3. **Budget.** If the bytes do not fit, both throw `semaprax.command-output.v1`,
+   code 1, and the throw ends the call of `semaprax_main`.
+4. **Nothing else.** Neither import changes another part of the state, calls the
+   module or ends in another way. In particular the engine has memory for the
+   staged bytes.
+5. **Publication.** The wrapper of `semaprax_main` in the JavaScript empties `W0`
+   and `W1` before the call. After a return `output()` gives exactly their bytes,
+   after a throw it gives none.
+
+Assumptions 1 to 4 are of the same kind as those about the seven present
+imports. Assumption 5 is new: this code is outside the module. The assumptions
+of the plan about tokens, drops and memory access are not needed.
+
+### What the proof adds
+
+1. **Source.** `Expr` stays that of Kernel-0. A print is a new kind of entry in
+   the function table, with a stream and pieces. A piece is a literal or a
+   parameter. A print statement is `letIn` of a call to it. The
+   translation into Kernel-0 gives that entry the body `0`, so the
+   small-step theorem stays. `Eval` gets the list of written bytes as one more
+   result, and `Fault` gets `output`.
+2. **Observation.** It gets the bytes of both streams, empty after a fault. The
+   trace check compares them with `output()` in Node.
+3. **Lowering and simulation.** One new case: the pieces, then the constant 0.
+4. **Decoder and writer.** Import count 7 or 9.
+
+### What the certifier has to check
+
+1. The graph has only `i64` and `bool` values, except in the exact expression that
+   the compiler makes from a print statement: the text, its two views and the
+   write. The hidden names `_if1`, `_if2` and so on occur nowhere else.
+2. `render` gives the canonical source, now with the `permit` and `uses` lines, the
+   print statements and the escapes in literals. The canonical form has `println`
+   exactly for a text that ends in a newline literal. A first version can refuse
+   literals that are not ASCII.
+3. The writer gives exactly the bytes of the module.
+4. The JavaScript is the pinned template of a package with these two imports.
+
+### What it brings
+
+Counted by script over `graph` output of 163 valid single-file probe programs from
+seven probe rounds. "Inside" means that every construct has a model.
+
+| Proof covers | Inside, of 163 | Share |
+| --- | ---: | ---: |
+| Today | 2 | 1.2% |
+| Literals, scalar layout | 4 | 2.5% |
+| Literals and numbers, scalar layout | 9 | 5.5% |
+| Second layout, with the same source forms | 9 | 5.5% |
+| Second layout and text values | 12 | 7.4% |
+| Second layout, text values and records | 24 | 14.7% |
+
+Two of the 9 programs use recursion that is not a tail call. The theorem about
+finite evaluations covers them, but the receipt check refuses a call cycle, so it
+would certify 7.
+
+The second layout brings nothing more until values other than `i64` and `bool`
+are modeled. It is needed for all of those, so the scalar layout postpones it and
+does not replace it.
 
 ## Limits
 

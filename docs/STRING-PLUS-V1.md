@@ -211,7 +211,7 @@ function.
   two that are as near the one whose last digit is even.
   [`f64_round_to`](NUMERIC-FUNCTIONS-V1.md) has the same rule, in the same
   function `f64_scaled_round`. A negative value that
-  rounds to zero prints `0.000000`, without a sign. From 2^53 on an `f64` has no
+  rounds to zero prints `-0.000000`, and so does `-0.0`, as in those languages. From 2^53 on an `f64` has no
   fraction, and every decimal is `0`.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
@@ -235,9 +235,12 @@ function.
   tie goes to the even digit, as in Python, C, Rust and Go, so `2.5` with `{:.0}` is `2`,
   `3.5` is `4` and `0.125` with `{:.2}` is `0.12`. Only an exact tie does:
   `2.675` is `2.67`, `0.615` is `0.61` and `1.005` is `1.00`, because the `f64`
-  that each of them names is a little smaller. A value that rounds to zero has no
-  sign. A precision on a value of another type is refused. Every other field,
-  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
+  that each of them names is a little smaller. A negative value keeps
+  its sign: `-0.004` with `{:.2}` is `-0.00`. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{0}` or `{:8}`, is `SPX-T204`, whose help lists these.
+- A field may [hold its value](PRINTLN-V1.md): `string_format("{n} {x:.2}")` is
+  `string_format("{} {:.2}", n, x)`. A `string` name is consumed as behind the
+  template; the calls that print copy it.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

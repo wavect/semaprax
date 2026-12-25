@@ -31,6 +31,8 @@ python3 -I -B certificate.py --module web/app.wasm \
 `--certify` writes `app.wasm.receipt.json` beside the module. The receipt has the
 digest of the module, the canonical source, its graph and one row for each
 export. It is a claim: the build runs no proof.
+[Wasm Kernel Receipt v1](../../../docs/WASM-KERNEL-RECEIPT-V1.md) states both formats
+and the trusted base.
 
 [certificate.py](certificate.py) needs the module, the receipt, Lean 4.34.0 and
 this directory tree, but neither SEMAPRAX nor Node. It trusts nothing in the

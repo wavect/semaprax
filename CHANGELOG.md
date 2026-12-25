@@ -1,4 +1,13 @@
 
+## `semaprax lsp` renames parameters and local names (#3034, 2026-12-25)
+
+- References and rename also answer for a parameter or a local value, in a
+  project and in a single file. The result is checked, and each expression must
+  use the value that it used before; a closure parameter that would take over a
+  captured value is refused although the text checks.
+- A single file also has rename for functions, fields and cases. See
+  [language server](docs/LANGUAGE-SERVER-V1.md#rename).
+
 ## `semaprax lsp` answers references and rename (#3034, 2026-12-25)
 
 - The installed language server lists every name of a function, method, type,

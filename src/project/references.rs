@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub mod editor;
+mod locals;
 mod members;
 mod nominal;
 
@@ -89,24 +90,31 @@ struct Callable<'a> {
     ensures: &'a [hir::ResolvedExpr],
 }
 
+fn callable(function: &hir::ResolvedFunction) -> Callable<'_> {
+    Callable {
+        id: function.id.as_str(),
+        name: &function.name,
+        span: function.span,
+        body: &function.body,
+        requires: &function.requires,
+        ensures: &function.ensures,
+    }
+}
+
+fn template(template: &hir::ResolvedFunctionTemplate) -> Callable<'_> {
+    Callable {
+        id: template.id.as_str(),
+        name: &template.name,
+        span: template.span,
+        body: &template.body,
+        requires: &template.requires,
+        ensures: &template.ensures,
+    }
+}
+
 fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
-    let functions = module.functions().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    let templates = module.function_templates().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    functions.chain(templates)
+    let functions = module.functions().iter().map(callable);
+    functions.chain(module.function_templates().iter().map(template))
 }
 
 impl ProjectRevision {

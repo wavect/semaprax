@@ -139,27 +139,27 @@ impl Calls {
         ))
     }
 
-    /// The function that a name at a position stands for.
-    fn at(&self, uri: &str, offset: usize) -> Option<&str> {
+    /// The function that a name at a position stands for, and that name.
+    pub(super) fn at(&self, uri: &str, offset: usize) -> Option<(&str, (usize, usize))> {
         let here = text::path(uri);
         let file = self
             .files
             .iter()
             .position(|(other, _)| other == uri || (here.is_some() && text::path(other) == here))?;
-        let (_, _, id) = self
+        let (_, place, id) = self
             .names
             .iter()
             .find(|(at, (start, end), _)| *at == file && (*start..=*end).contains(&offset))?;
-        Some(id)
+        Some((id, *place))
     }
 
     pub(super) fn prepare(&self, uri: &str, offset: usize) -> Option<Value> {
-        Some(json!([self.item(self.at(uri, offset)?)?]))
+        Some(json!([self.item(self.at(uri, offset)?.0)?]))
     }
 
     /// Every name of the function at a position, without its quoted IDs.
     pub(super) fn references(&self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
-        let id = self.at(uri, offset)?;
+        let (id, _) = self.at(uri, offset)?;
         let function = self.functions.get(id)?;
         let mut places = Vec::new();
         for (file, place, target) in &self.names {

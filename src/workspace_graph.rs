@@ -1666,11 +1666,18 @@ impl WorkspaceGraphBuild {
         linked.agents = selected;
         hir::validate(linked).map_err(|error| vec![error])
     }
+    /// Every linker returns a program that it validated, and `linked` must be
+    /// that program unchanged. The selection always runs. The validation is
+    /// reused only if attaching the selected agents cannot change the program.
     fn attach_project_agents(
         &self,
         linked: &mut hir::ResolvedProgram,
     ) -> Result<(), Vec<Diagnostic>> {
-        linked.agents = retained_vectors::project_agents(&self.hir.modules, linked)?;
+        let selected = retained_vectors::project_agents(&self.hir.modules, linked)?;
+        if linked.agents.is_empty() && selected.is_empty() {
+            return Ok(());
+        }
+        linked.agents = selected;
         hir::validate(linked).map_err(|error| vec![error])
     }
     /// Standalone projection for tests which do not build a Project entry first.

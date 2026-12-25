@@ -58,6 +58,7 @@ mod node_texts;
 mod open_lists;
 mod owned_arms;
 mod owned_match;
+pub(crate) mod param_modes;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
@@ -95,6 +96,8 @@ use types::expression_path;
 mod yields;
 pub struct Parser {
     tokens: Vec<Token>,
+    /// The tokens before any rewrite, to parse again with chosen modes.
+    file: Vec<Token>,
     generic_closes: Vec<lookahead::GenericClose>,
     type_depth: usize,
     levels: depth::Levels,

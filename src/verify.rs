@@ -101,5 +101,51 @@ fn with_earlier_use(program: &Program, item: Diagnostic) -> Diagnostic {
         label,
         owner: None,
     };
-    item.with_related(location)
+    let why = function.and_then(|function| why_taken(program, function, name, span));
+    let item = item.with_related(location);
+    match why {
+        Some(why) => {
+            let help = match &item.help {
+                Some(help) => format!("{help}; {why}"),
+                None => why,
+            };
+            item.with_help(help)
+        }
+        None => item,
+    }
+}
+
+/// Why the call that took `name` at `span` has an `own` parameter there: the
+/// place in the callee that gives the value away, which is also what decides a
+/// mode that is not written.
+fn why_taken(
+    program: &Program,
+    function: &crate::ast::Function,
+    name: &str,
+    span: crate::ast::Span,
+) -> Option<String> {
+    let mut call = None;
+    function.body.visit_all_nodes(&mut |expression| {
+        if let crate::ast::ExprKind::Call {
+            name: callee, args, ..
+        } = &expression.kind
+        {
+            let taken = args.iter().position(|argument| {
+                argument.span == span
+                    && matches!(&argument.kind, crate::ast::ExprKind::Var(used) if used == name)
+            });
+            if let Some(index) = taken {
+                call = Some((callee.clone(), index));
+            }
+        }
+    });
+    let (callee, index) = call?;
+    let (place, how) = crate::parser::param_modes::given_away(program, &callee, index)?;
+    let target = program.functions.iter().find(|item| item.name == callee)?;
+    let param = &target.params.get(index)?.name;
+    Some(format!(
+        "`{callee}` takes `{param}` as `own` because line {}, column {} {how}; a mode that is \
+         not written is chosen from the body",
+        place.line, place.column
+    ))
 }

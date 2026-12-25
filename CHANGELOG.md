@@ -4,6 +4,16 @@
   made: a binding, a list, an argument, `names.push(f"…")`. Before, it was
   refused as a missing `;`. A text without the `f` stays what it is.
 
+## A parameter mode that is not written (#3052, 2026-12-25)
+
+- A parameter of an owning type, such as `Vec<i64>`, `Map<string, i64>`, a
+  record with a text or `Result<string, i64>`, may omit `own` and `borrow`: it
+  is `own` where the body gives the value or a part of it away, otherwise
+  `borrow`. `str` and `Slice<u8>` without a mode are `borrow`. Before,
+  `SPX-O001`, `SPX-T263` or `SPX-O115`.
+- `fmt`, `doc` and `graph` show the chosen mode. A written mode keeps its
+  meaning. `SPX-O101` after a call says where the callee takes the value.
+
 ## `?` on a scalar in a function that returns a text (#3030, 2026-12-25)
 
 - `let v = f(n)?; Ok(string_from_i64(v))` with `f` returning

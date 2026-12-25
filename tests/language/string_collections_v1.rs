@@ -461,15 +461,6 @@ fn misplaced_maps_have_stable_diagnostics() {
         .0,
         "SPX-S113"
     );
-    // Collection parameters require an explicit ownership mode.
-    assert_eq!(
-        first_code(
-            "@id(\"t.f\")\nfn f(m: Map<i64, i64>) -> i64\n{\n    0\n}\n\n",
-            "    0",
-        )
-        .0,
-        "SPX-O001"
-    );
     // Whole replacement and reuse after the reopen keep their ownership codes.
     assert_eq!(
         first_code(

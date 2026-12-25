@@ -31,6 +31,7 @@ impl Parser {
         path: String,
         earlier: &super::text_spellings::split::Provided,
     ) -> Result<Self, Diagnostic> {
+        let file = tokens.clone();
         let tokens = super::case_values::plain_lists(tokens);
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
@@ -52,6 +53,7 @@ impl Parser {
         strings.provided = provided;
         Ok(Self {
             tokens,
+            file,
             generic_closes,
             type_depth: 0,
             levels: Default::default(),
@@ -79,8 +81,26 @@ impl Parser {
     /// each value in a template (`captured`).
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let written = std::mem::take(&mut self.strings.written);
-        let (program, mut tokens) = self.parse_with_types()?;
+        let (program, mut tokens) = self.parse_with_modes()?;
         written.restore(&mut tokens);
+        Ok((program, tokens))
+    }
+
+    /// Parse the tokens, again with each parameter mode that the file omits
+    /// and a body decides written in (`param_modes`).
+    fn parse_with_modes(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+        let mut file = std::mem::take(&mut self.file);
+        let imported = self.strings.imported.clone();
+        let path = self.path.clone();
+        let (program, tokens) = self.parse_with_types()?;
+        let edits = super::param_modes::choose(&program, &imported);
+        if !super::param_modes::write(&mut file, &edits) {
+            return Ok((program, tokens));
+        }
+        let mut again = Self::from_tokens(file, path)?;
+        again.strings.imported = imported;
+        let (program, mut tokens) = again.parse_with_types()?;
+        super::param_modes::strip(&mut tokens);
         Ok((program, tokens))
     }
 

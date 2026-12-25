@@ -98,6 +98,11 @@ or `uses` line; `fmt` writes them out, and rewrites other short forms too.
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
   `own` and `borrow` qualify parameters; the result type determines ownership.
+- A parameter of a vector, map, record, variant, `Option` or `Result` that owns
+  data may omit the mode: `own` where the body gives the value or a part of it
+  away (returns, binds, stores, changes or passes it to an `own` parameter),
+  else `borrow`; `str` is `borrow str`. `fmt` writes it. Not for `Bytes`, `T`
+  or a signature without a body.
 - A function body is statements (`let`, assignment, `if`, `while`, `for`,
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
@@ -395,7 +400,7 @@ fn main() -> i64
   arguments: `identity<i64>(4)`.
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
   pair with `string`. `match` and `if let` consume them (`match borrow` reads a
-  named value); parameters need `own` or `borrow`; `?` propagates the same error
+  named value); parameters take `own` or `borrow`, also chosen from the body; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`, but not in a loop. Not in fields or Project
   signatures, nor `?` while an owned `string` made earlier or passed in is live
   (`SPX-T218`): apply `?` first, or take `borrow str`. In a function that returns

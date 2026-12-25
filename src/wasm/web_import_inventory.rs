@@ -136,11 +136,6 @@ fn shape(name: &str) -> Option<(&'static str, &'static str)> {
             "a `Box<T>` that owns `Bytes` needs it",
             "keep the `Bytes` in a local, a parameter or a record field instead of a `Box<T>`; a `Box` of one scalar builds for the Web",
         ))
-    } else if name == "spx_vec_record_push_v2" || name.starts_with("spx_iter_record_") {
-        Some((
-            "a vector of records with two `Bytes` fields and one scalar field needs it",
-            "store the text in `string` fields; a `Vec` of such records builds for the Web",
-        ))
     } else {
         None
     }
@@ -317,10 +312,6 @@ mod tests {
         assert!(!admit(&module_with(&[("env", "spx_add", true)]), false).unwrap());
         let foreign = module_with(&[("host", "spx_vec_leaf_push_v1", true)]);
         assert_eq!(refusal(&foreign, false).code, "SPX-W131");
-        for refused in ["spx_vec_record_push_v2", "spx_iter_record_into_v3"] {
-            let bytes = module_with(&[("env", refused, true)]);
-            assert_eq!(refusal(&bytes, false).code, "SPX-W131");
-        }
     }
 
     #[test]

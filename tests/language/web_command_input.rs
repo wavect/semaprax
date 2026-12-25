@@ -604,6 +604,56 @@ fn a_consuming_iterator_over_bytes_agrees_on_every_engine() {
     Program::new(BYTE_ITEMS).gives(&[], b"", (17, "", "152\n"));
 }
 
+const BYTE_ROWS: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.line")
+record Line {
+    @id("app.line.id") id: Bytes,
+    @id("app.line.label") label: Bytes,
+    @id("app.line.quantity") quantity: i64,
+}
+
+@id("app.filled")
+fn filled() -> Vec<Line>
+{
+    let none = vec_with_capacity<Line>(2usize);
+    let one = vec_push<Line>(none, Line { id: bytes_zeroed(3usize), label: bytes_zeroed(0usize), quantity: 0 - 7 });
+    vec_push<Line>(one, Line { id: bytes_zeroed(1usize), label: bytes_zeroed(5usize), quantity: 4 })
+}
+
+@id("app.weight")
+fn weight(line: own Line) -> i64
+{
+    match own line {
+        Line { id, label, quantity } => {
+            byte_len(bytes_as_slice(id)) as i64 * 100 + byte_len(bytes_as_slice(label)) as i64 * 10 + quantity
+        },
+    }
+}
+
+@id("main")
+fn main() -> i64
+{
+    let held = filled();
+    let mut total = vec_len<Line>(held) as i64;
+    let lines = vec_into_iter<Line>(filled());
+    for own line in lines { total = total + weight(line); 0 }
+    println(string_from_i64(total));
+    match own iter_next<Line>(vec_into_iter<Line>(held)) {
+        IterStep::Done {} => 0,
+        IterStep::Yield { item, rest } => weight(item) - 200,
+    }
+}
+"#;
+
+/// Rows of two `Bytes` and one number stay with the host, which ends the last ones.
+#[test]
+fn rows_of_two_byte_values_agree_on_every_engine() {
+    Program::new(BYTE_ROWS).gives(&[], b"", (93, "", "449\n"));
+}
+
 const LISTS: &str = r#"module cli.probe;
 
 permit { process.args.read, process.stdout.write }

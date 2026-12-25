@@ -1,55 +1,149 @@
-//! Arguments and standard input of the default Web package.
+//! What the default Web package gives to a program: arguments, standard input and
+//! what `file_status` finds. `file_read_text` is an import of `text_toolkit`.
 //!
-//! The host holds the bytes that `input_runtime.js` checked, and each operation
-//! is one import. A failure is the zero that no carrier is: the module gives it a
-//! private wire status, which the runtime reports as `semaprax.command-input.v1`.
+//! The host holds the bytes that `input_runtime.js` and `files_runtime.js` checked,
+//! and each operation is one import. A failure of a host operation is the zero that
+//! no carrier is: the module gives it a private wire status, which the runtime
+//! reports in the domain of the operation.
 
 use super::*;
 use crate::command_io_ops::{ARGS_LEN_ID, ARG_UTF8_ID, STDIN_READ_ID};
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Op};
+use crate::string_ops::{StringOp, FILE_READ_TEXT_ID, FILE_STATUS_ID};
 
-/// The imports, in index order.
-pub(in crate::wasm) const IMPORT_NAMES: [&str; 3] =
+/// One import: its name, its declaration and its parameters. Each gives an `i64`.
+type Import = (&'static str, &'static str, &'static [u8]);
+
+pub(in crate::wasm) const INPUT_IMPORT_NAMES: [&str; 3] =
     ["spx_args_len_v1", "spx_arg_utf8_v1", "spx_stdin_read_v1"];
-const DECLARATIONS: [&str; 3] = [ARGS_LEN_ID, ARG_UTF8_ID, STDIN_READ_ID];
+pub(in crate::wasm) const FILE_STATUS_IMPORT_NAME: &str = "spx_file_status_v1";
+const INPUT: [Import; 3] = [
+    (INPUT_IMPORT_NAMES[0], ARGS_LEN_ID, &[]),
+    (INPUT_IMPORT_NAMES[1], ARG_UTF8_ID, &[I64]),
+    (INPUT_IMPORT_NAMES[2], STDIN_READ_ID, &[]),
+];
+const FILE_STATUS: [Import; 1] = [(FILE_STATUS_IMPORT_NAME, FILE_STATUS_ID, &[I64])];
 /// Private wire statuses of `arg_utf8` past the last argument and of a second
 /// `stdin_read`.
 pub(in crate::wasm) const NO_ARGUMENT_STATUS: i32 = 73;
 pub(in crate::wasm) const SECOND_READ_STATUS: i32 = 74;
 
-/// Which import `operation` is.
-pub(super) fn position(operation: Op) -> Option<usize> {
+/// What a program asks of its loader.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in crate::wasm) struct Needs {
+    /// `args_len`, `arg_utf8` or `stdin_read`.
+    pub(in crate::wasm) input: bool,
+    /// `file_read_text` or `file_status`.
+    pub(in crate::wasm) files: bool,
+    pub(in crate::wasm) file_status: bool,
+}
+
+impl Needs {
+    /// What any body or contract of `program` uses.
+    pub(in crate::wasm) fn of(program: &ResolvedProgram) -> Self {
+        let mut needs = Self::default();
+        for (function, _) in executable_functions(program) {
+            let mut pending = vec![&function.body];
+            pending.extend(function.requires.iter().chain(&function.ensures));
+            while let Some(expression) = pending.pop() {
+                match &expression.kind {
+                    ResolvedExprKind::HostCommandCall(call) => {
+                        needs.input |= declaration(call.operation).is_some();
+                    }
+                    ResolvedExprKind::Call { callee, .. } => {
+                        needs.file_status |= callee.as_str() == FILE_STATUS_ID;
+                        needs.files |=
+                            [FILE_STATUS_ID, FILE_READ_TEXT_ID].contains(&callee.as_str());
+                    }
+                    _ => {}
+                }
+                crate::hir::push_resolved_expression_children_in_authored_order(
+                    expression,
+                    &mut pending,
+                );
+            }
+        }
+        needs
+    }
+
+    /// The imports, in index order.
+    pub(super) fn imports(self) -> impl Iterator<Item = &'static Import> {
+        let input: &[Import] = if self.input { &INPUT } else { &[] };
+        let status: &[Import] = if self.file_status { &FILE_STATUS } else { &[] };
+        input.iter().chain(status)
+    }
+
+    /// Whether the module has an import that only the default Web package supplies.
+    pub(in crate::wasm) fn has_imports(self) -> bool {
+        self.imports().next().is_some()
+    }
+
+    /// Whether the package supplies the host operation.
+    pub(super) fn admits(self, operation: Op) -> bool {
+        self.input && declaration(operation).is_some()
+    }
+
+    /// Refuses a program whose package does not supply its imports.
+    pub(in crate::wasm) fn refusal(self) -> Diagnostic {
+        if self.input {
+            refusal()
+        } else {
+            crate::string_ops::text_toolkit_wasm_refusal(StringOp::FileStatus)
+        }
+    }
+
+    pub(super) fn import_types(
+        self,
+        types: &mut Vec<Signature>,
+        type_indexes: &mut HashMap<Signature, u32>,
+    ) -> Vec<u32> {
+        self.imports()
+            .map(|(_, _, params)| {
+                let signature = Signature {
+                    params: params.to_vec(),
+                    results: vec![I64],
+                };
+                intern_type(signature, types, type_indexes)
+            })
+            .collect()
+    }
+
+    /// `first` is the index of the first import.
+    pub(super) fn insert_indexes(
+        self,
+        indexes: &mut HashMap<FunctionExecutionId, u32>,
+        first: u32,
+    ) {
+        for ((_, declaration, _), index) in self.imports().zip(first..) {
+            indexes.insert(import_id(declaration), index);
+        }
+    }
+}
+
+/// The import of a host operation that the package can supply.
+fn declaration(operation: Op) -> Option<&'static str> {
     match operation {
-        Op::ArgsLen => Some(0),
-        Op::ArgUtf8 => Some(1),
-        Op::StdinRead => Some(2),
+        Op::ArgsLen => Some(ARGS_LEN_ID),
+        Op::ArgUtf8 => Some(ARG_UTF8_ID),
+        Op::StdinRead => Some(STDIN_READ_ID),
         _ => None,
     }
 }
 
-pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
-    effect == crate::command_io_ops::ARGS_READ_EFFECT
-        || effect == crate::command_io_ops::STDIN_READ_EFFECT
+pub(in crate::wasm) fn is_import(name: &str) -> bool {
+    INPUT
+        .iter()
+        .chain(&FILE_STATUS)
+        .any(|(import, _, _)| *import == name)
 }
 
-/// Whether any body of `program` reads arguments or standard input.
-pub(in crate::wasm) fn uses(program: &ResolvedProgram) -> bool {
-    executable_functions(program).iter().any(|(function, _)| {
-        let mut pending = vec![&function.body];
-        pending.extend(function.requires.iter().chain(&function.ensures));
-        while let Some(expression) = pending.pop() {
-            if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
-                if position(call.operation).is_some() {
-                    return true;
-                }
-            }
-            crate::hir::push_resolved_expression_children_in_authored_order(
-                expression,
-                &mut pending,
-            );
-        }
-        false
-    })
+pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
+    [
+        crate::command_io_ops::ARGS_READ_EFFECT,
+        crate::command_io_ops::STDIN_READ_EFFECT,
+        crate::string_ops::FILE_READ_TEXT_EFFECT,
+    ]
+    .contains(&effect)
 }
 
 /// Refuses host operations of a module that nobody supplies them to.
@@ -59,38 +153,63 @@ pub(in crate::wasm) fn refusal() -> Diagnostic {
         "command I/O operations require the Language Command I/O v1 WebAssembly lane",
     )
     .with_help(
-        "a single file builds for `--target web` without `--export` if it permits only `process.args.read`, `process.stdin.read`, `process.stdout.write` and `process.stderr.write`; run any other with `semaprax run`",
+        "a single file builds for `--target web` without `--export` if it permits only `fs.read`, `process.args.read`, `process.stdin.read`, `process.stdout.write` and `process.stderr.write`; run any other with `semaprax run`",
     )
 }
 
-pub(super) fn import_types(
-    types: &mut Vec<Signature>,
-    type_indexes: &mut HashMap<Signature, u32>,
-) -> [u32; 3] {
-    [Vec::new(), vec![I64], Vec::new()].map(|params| {
-        let signature = Signature {
-            params,
-            results: vec![I64],
-        };
-        intern_type(signature, types, type_indexes)
-    })
-}
-
-fn import_id(position: usize) -> FunctionExecutionId {
-    FunctionExecutionId::Monomorphic(DeclarationId::new(DECLARATIONS[position]))
-}
-
-/// `first` is the index of the first import.
-pub(super) fn insert_indexes(indexes: &mut HashMap<FunctionExecutionId, u32>, first: u32) {
-    for (position, index) in (0..IMPORT_NAMES.len()).zip(first..) {
-        indexes.insert(import_id(position), index);
-    }
+fn import_id(declaration: &str) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::new(declaration))
 }
 
 impl Emitter<'_> {
-    /// Whether this module takes its input from the default Web package.
+    /// Whether this module takes arguments and standard input from the default Web
+    /// package.
     pub(super) fn takes_web_input(&self) -> bool {
-        self.function_indexes.contains_key(&import_id(0))
+        self.function_indexes.contains_key(&import_id(ARGS_LEN_ID))
+    }
+
+    /// Whether the default Web package supplies `operation` to this module.
+    pub(super) fn web_supplies(&self, operation: Op) -> bool {
+        self.takes_web_input() && declaration(operation).is_some()
+    }
+
+    fn web_import(&self, declaration: &str) -> Result<u32, Diagnostic> {
+        self.function_indexes
+            .get(&import_id(declaration))
+            .copied()
+            .ok_or_else(|| error("Web input import missing"))
+    }
+
+    /// Whether this module asks its loader what a file read would meet.
+    pub(super) fn asks_file_status(&self) -> bool {
+        self.function_indexes
+            .contains_key(&import_id(FILE_STATUS_ID))
+    }
+
+    /// The answer is a value, so nothing fails here.
+    pub(super) fn emit_web_file_status(
+        &mut self,
+        expression: &ResolvedExpr,
+        args: &[ResolvedExpr],
+    ) -> Result<Value, Diagnostic> {
+        let import = self.web_import(FILE_STATUS_ID)?;
+        let [path] = args else {
+            return Err(error("file_status arity mismatch"));
+        };
+        require_type(&expression.ty, &ResolvedType::I64, "file_status result")?;
+        let path = self.emit_expr(path)?;
+        self.require_scalar(&path, &ResolvedType::Str, "file_status path")?;
+        self.apply_call_commit(&expression.id)?;
+        self.get_scalar(&path);
+        self.output.push(0x10);
+        write_u32(self.output, import);
+        let local = self.plan.expr_scalar(expression)?;
+        self.output.push(0x21);
+        write_u32(self.output, local);
+        Ok(Value::Scalar {
+            local,
+            ty: ResolvedType::I64,
+        })
     }
 
     pub(super) fn emit_web_input(
@@ -98,12 +217,9 @@ impl Emitter<'_> {
         expression: &ResolvedExpr,
         call: &ResolvedHostCommandCall,
     ) -> Result<Value, Diagnostic> {
-        let position =
-            position(call.operation).ok_or_else(|| error("operation reads no Web input"))?;
-        let import = *self
-            .function_indexes
-            .get(&import_id(position))
-            .ok_or_else(|| error("Web input import missing"))?;
+        let declaration =
+            declaration(call.operation).ok_or_else(|| error("operation reads no Web input"))?;
+        let import = self.web_import(declaration)?;
         if call.args.len() != crate::command_io_ops::arity(call.operation) {
             return Err(error("Web input operation arity mismatch"));
         }

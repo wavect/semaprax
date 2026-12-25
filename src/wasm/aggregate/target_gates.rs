@@ -30,10 +30,10 @@ pub(super) fn reject_unsupported_profiles(program: &ResolvedProgram) -> Result<(
 
 /// Refuse command input, files, network and processes in a module without the
 /// imports and globals of the command lane. Output has its own refusal, and with
-/// `web_input` the default Web package supplies arguments and standard input.
+/// `web_input` the default Web package supplies what the program needs of it.
 pub(super) fn reject_host_commands(
     program: &ResolvedProgram,
-    web_input: bool,
+    web_input: super::web_input::Needs,
 ) -> Result<(), Diagnostic> {
     for (function, _) in super::executable_functions(program) {
         let mut pending = vec![&function.body];
@@ -42,7 +42,7 @@ pub(super) fn reject_host_commands(
             let supplied = match &expression.kind {
                 ResolvedExprKind::HostCommandCall(call) => {
                     super::text_output::written_bytes(expression).is_some()
-                        || web_input && super::web_input::position(call.operation).is_some()
+                        || web_input.admits(call.operation)
                 }
                 _ => true,
             };

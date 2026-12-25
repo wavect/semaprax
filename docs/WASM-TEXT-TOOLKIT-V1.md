@@ -41,6 +41,9 @@ conversion, collection, and filesystem outcomes. The browser UI authenticates th
 before constructing controls, and the runtime authenticates the exact module
 bytes and closed import/export inventory before instantiation.
 
+The default Web package also takes the
+[files themselves](TEXT-TOOLKIT-V1.md#arguments-standard-input-and-files-in-a-web-package).
+
 `instantiate(bytes, {fileReadText: {read(pathBytes, maximum)}})` supplies optional
 read-only authority. The callback receives a copied relative path and the
 maximum of 1048576 bytes; it returns `{ok:true, bytes:Uint8Array}` or

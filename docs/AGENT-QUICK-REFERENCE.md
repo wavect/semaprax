@@ -854,8 +854,9 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   `1usize` (`SPX-T208`).
 - A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
   `arg.starts_with("--")`.
-- On the web: with only argument, stdin and output effects, `--target web` builds;
-  load it with `instantiateBytes(bytes, { args: ["a"], stdin: "text" })`.
+- On the web: with only argument, stdin, `fs.read` and output effects, `--target web`
+  builds; load it with
+  `instantiateBytes(bytes, { args: ["a"], stdin: "text", files: { "a.txt": "text" } })`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
   stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run writes nothing to stdout, names the

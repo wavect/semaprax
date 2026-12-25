@@ -82,7 +82,7 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
                 && (owned_vec
                     || LOADER_BASE_IMPORTS.contains(&import.name)
                     || import.name == super::aggregate::text_output::WEB_IMPORT_NAME
-                    || super::aggregate::web_input::IMPORT_NAMES.contains(&import.name)
+                    || super::aggregate::web_input::is_import(import.name)
                     || (owned_branch && super::owned::IMPORT_NAMES.contains(&import.name)));
             if !supplied {
                 return Err(unsupported(import.module, import.name, import.ty));

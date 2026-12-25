@@ -1,5 +1,5 @@
 //! Function result staging and the single postcondition/publication epilogue.
-use super::provided_text::ProvidedText;
+use super::provided_text::{Compared, ProvidedText};
 use super::scalar_form::{ScalarForm, ScalarRuns};
 use super::*;
 
@@ -8,28 +8,43 @@ pub(super) type SelfTailSites = Option<Arc<[usize]>>;
 /// How many frames one activation takes, its self tail calls, the operation of a
 /// function that the compiler provides, with whether it was compared with the
 /// source, and the form of a function of scalars.
-type FrameFacts = (u32, SelfTailSites, Option<(ProvidedText, bool)>, ScalarForm);
+type FrameFacts = (
+    u32,
+    SelfTailSites,
+    Option<(ProvidedText, Compared)>,
+    ScalarForm,
+);
 
 #[derive(Default)]
-pub(super) struct FrameFactCache<'a> {
+pub(super) struct FrameFactCache {
     /// By function address: every function outlives its evaluator.
     known: HashMap<usize, FrameFacts>,
     /// Frames the active calls take beyond one each.
     pub(super) extra: usize,
     pub(super) scalar: ScalarRuns,
     /// By the address of the field that a vector read names.
-    pub(super) field_reads: HashMap<usize, vec_field::FieldRead<'a>>,
+    pub(super) field_reads: HashMap<usize, Arc<vec_field::FieldRead>>,
+    /// The rows that a push admits, by the address of its element type.
+    pub(super) row_shapes: HashMap<usize, vec_field::RowShape>,
+    /// The last owned reads of texts in the functions above, by address.
+    pub(super) last_text_reads: std::collections::HashSet<usize>,
+    /// Vector operations that the declarations admit for an element, by the
+    /// address of the element.
+    pub(super) vec_operations: HashMap<usize, (crate::vec_ops::VecOp, ResolvedType)>,
 }
 
 impl Evaluator<'_> {
     pub(super) fn call_frame_inner(
         &mut self,
         function: &ResolvedFunction,
-        values: Vec<(ValueId, Value)>,
+        mut values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
         let (_, sites, provided, form) = self.frame_facts(function);
         if let Some(provided) = provided {
+            if let Some(outcome) = self.charged_text(provided, function, &mut values, depth) {
+                return outcome;
+            }
             if let Some(value) = self.provided_text(provided, function, &values, depth) {
                 return Ok(value);
             }
@@ -63,10 +78,16 @@ impl Evaluator<'_> {
 
     pub(super) fn frame_facts(&mut self, function: &ResolvedFunction) -> FrameFacts {
         let declarations = self.declarations;
+        let last_text_reads = &mut self.frame_facts.last_text_reads;
         self.frame_facts
             .known
             .entry(function as *const ResolvedFunction as usize)
             .or_insert_with(|| {
+                last_text_reads.extend(
+                    hir::last_text_read::sites(function)
+                        .into_iter()
+                        .map(|site| site as *const ResolvedExpr as usize),
+                );
                 let sites = hir::self_tail::sites(function);
                 let sites = (!sites.is_empty()).then(|| {
                     sites
@@ -77,20 +98,24 @@ impl Evaluator<'_> {
                 (
                     hir::call_units::call_units(declarations, function),
                     sites,
-                    ProvidedText::of(function).map(|operation| (operation, false)),
+                    ProvidedText::of(function).map(|operation| (operation, Compared::NotYet)),
                     ScalarForm::of(function),
                 )
             })
             .clone()
     }
 
-    /// Keep the operation of `function` when it agrees with the source.
+    /// Keep whether the operation of `function` agrees with the source.
     pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
         let address = function as *const ResolvedFunction as usize;
         if let Some((_, _, provided, _)) = self.frame_facts.known.get_mut(&address) {
-            *provided = provided
-                .filter(|_| agrees)
-                .map(|(operation, _)| (operation, true));
+            if let Some((_, compared)) = provided {
+                *compared = if agrees {
+                    Compared::Agrees
+                } else {
+                    Compared::Differs
+                };
+            }
         }
     }
 

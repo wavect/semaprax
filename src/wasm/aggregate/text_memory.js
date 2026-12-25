@@ -83,12 +83,16 @@ function createTextMemory() {
   // The fields of an element of a vector that holds texts: the place of each with
   // the host, in the order of the module.
   const LEAF_TAG = 11;
-  // A row is one word, whatever its scalars are.
-  const isTable = shape => (shape & 0xf0n) === 0xb0n;
+  // A row is one word, whatever its scalars are. A vector in a field of a record
+  // has the tag of its scalars where other fields have their place, which is that
+  // of the byte in the shape.
+  const isTable = shape => (shape & 0xffn) === 0xb0n;
   const places = shape => {
     if (isTable(shape)) return [0];
     const list = [];
-    for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) list.push(Number(raw & 15n));
+    for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) {
+      list.push((raw & 0xf0n) === 0xb0n ? list.length : Number(raw & 15n));
+    }
     return list;
   };
   // Where a live module vector is.

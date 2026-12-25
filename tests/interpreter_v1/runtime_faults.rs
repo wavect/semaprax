@@ -179,13 +179,32 @@ fn native_run_locates_by_replay_only_without_effects() {
         "module fault;\npermit { process.stdout.write }\n@id(\"app.main\") fn main() -> i64 { let zero = 0; 7 / zero }\n",
     );
     let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
-    // A printing program runs in the command-line profile: status 1, as on
-    // the interpreter.
+    // A printing program is a command. It is not run again: it says itself how
+    // to find the place, and `run` does find it.
+    let help = "  help: `semaprax run <file>` with the same arguments and input reports where it failed; that performs the effects of the program again\n";
     assert_eq!((exit, output.as_str()), (1, ""), "{error}");
-    assert!(
-        error.contains("a program with effects is not replayed") && !error.contains("  fault: "),
-        "{error}"
+    assert_eq!(
+        error.replace("\r\n", "\n"),
+        format!("SEMAPRAX checked arithmetic failure: invalid division\n{help}")
     );
+    let (exit, _, error) = cli(&["run", path.to_str().unwrap()]);
+    assert_eq!(exit, 1, "{error}");
+    assert!(error.contains("  fault: 7 / zero in app.main\n"), "{error}");
+
+    // A clause, and the value 1 of `main`, which is no failure.
+    for (body, clause) in [
+        ("need(0)", "  contract: requires n > 0 in fault.need\n"),
+        ("1", ""),
+    ] {
+        let path = write_temp(&format!(
+            "module fault;\npermit {{ process.stdout.write }}\n@id(\"fault.need\") fn need(n: i64) -> i64 requires n > 0 {{ n }}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
+        ));
+        let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
+        let error = error.replace("\r\n", "\n");
+        assert_eq!((exit, output.as_str()), (1, ""), "{error}");
+        assert_eq!(error.contains(help), !clause.is_empty(), "{error}");
+        assert!(error.contains(clause), "{error}");
+    }
 
     // A replay has the interpreter's bounds: the native run already ended.
     for (body, note) in [

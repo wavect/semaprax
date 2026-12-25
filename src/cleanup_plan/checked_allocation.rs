@@ -61,6 +61,15 @@ impl<'hir> Function<'hir> {
     pub(crate) fn held_by(self, program: &ResolvedProgram, function: &ResolvedFunction) -> bool {
         std::ptr::eq(self.program, program) && std::ptr::eq(self.function, function)
     }
+    /// For the rebuild that the release orders of a refusal compare with the
+    /// plan a function already has. What is built is compared and dropped, so
+    /// this gives no function a plan it did not have.
+    pub(in crate::cleanup_plan) fn for_comparison(
+        program: &'hir ResolvedProgram,
+        function: &'hir ResolvedFunction,
+    ) -> Self {
+        Self { program, function }
+    }
 }
 
 /// First boundary: a nonescaping scalar command, with internal owning helpers.

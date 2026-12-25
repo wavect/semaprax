@@ -15,7 +15,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Binary {
                 op, left, right, ..
             } => {
-                let lhs = self.evaluate(left, environment, depth)?;
+                // The text of a row that is compared stays in the row.
+                let lhs = if vec_field::is_text(left) {
+                    self.evaluate_view(left, std::slice::from_ref(&**right), environment, depth)?
+                } else {
+                    self.evaluate(left, environment, depth)?
+                };
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
@@ -40,7 +45,11 @@ impl Evaluator<'_> {
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
-                        let rhs = self.evaluate(right, environment, depth)?;
+                        let rhs = if vec_field::is_text(right) {
+                            self.evaluate_view(right, &[], environment, depth)?
+                        } else {
+                            self.evaluate(right, environment, depth)?
+                        };
                         test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
@@ -92,9 +101,11 @@ impl Evaluator<'_> {
                 let operation = call_operation::of(callee.as_str());
                 let complete = instance.is_none()
                     && match operation {
-                        Some(CallOperation::Vec(_) | CallOperation::Box(_)) => {
-                            type_arguments.len() == 1
-                        }
+                        Some(
+                            CallOperation::Vec(_)
+                            | CallOperation::Box(_)
+                            | CallOperation::List(crate::list_ops::ListOp::Node),
+                        ) => type_arguments.len() == 1,
                         Some(CallOperation::Iterator(_) | CallOperation::Map(_)) => true,
                         _ => false,
                     };
@@ -112,8 +123,9 @@ impl Evaluator<'_> {
                 if let Some(CallOperation::Str(op)) = operation {
                     self.charge()?;
                     let mut values = Vec::with_capacity(args.len());
-                    for argument in args {
-                        values.push(self.evaluate(argument, environment, depth)?);
+                    for (index, argument) in args.iter().enumerate() {
+                        let later = &args[index + 1..];
+                        values.push(self.evaluate_view(argument, later, environment, depth)?);
                     }
                     return match op {
                         crate::str_ops::StrOp::ByteAt => match values.as_slice() {
@@ -237,12 +249,12 @@ impl Evaluator<'_> {
                             let (case, fields) = match decoded {
                                 Some(value) => (
                                     Id::OptionSome,
-                                    BTreeMap::from([(
+                                    FieldMap::from([(
                                         DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (Id::OptionNone, BTreeMap::new()),
+                                None => (Id::OptionNone, FieldMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),
@@ -317,6 +329,7 @@ impl Evaluator<'_> {
                         )));
                     }
                     transcript.extend_from_slice(value.bytes());
+                    self.publish_write(false, value.bytes())?;
                     return Ok(Value::Usize(value.bytes().len() as u64));
                 }
                 let execution = instance
@@ -410,7 +423,9 @@ impl Evaluator<'_> {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
                                 Ok(bound) => {
-                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                    if let Err(flow) =
+                                        measures::check(&binding.id, value.span, &bound)
+                                    {
                                         interrupted = Some(flow);
                                         break;
                                     }
@@ -481,8 +496,12 @@ impl Evaluator<'_> {
                         | ResolvedStatement::LexicalWhile {
                             condition, body, ..
                         } => {
+                            let latch = match statement {
+                                ResolvedStatement::LexicalWhile { latch, .. } => Some(latch),
+                                _ => None,
+                            };
                             if let Err(flow) =
-                                self.evaluate_while(condition, body, environment, depth)
+                                self.evaluate_while(condition, body, latch, environment, depth)
                             {
                                 interrupted = Some(flow);
                                 break 'statements;

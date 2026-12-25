@@ -15,7 +15,7 @@ use semaprax::{parse, wasm};
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
 /// Runs `main` twice on one instance: both calls read the same input.
-const RUN: &str = r#"import {readFile} from 'node:fs/promises';
+pub(super) const RUN: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
@@ -174,10 +174,10 @@ fn main() -> i64
 }
 "#;
 
-struct Program(PathBuf);
+pub(super) struct Program(pub(super) PathBuf);
 
 impl Program {
-    fn new(source: &str) -> Self {
+    pub(super) fn new(source: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "spx-web-command-input-{}-{}",
             std::process::id(),
@@ -209,7 +209,12 @@ impl Program {
     }
 
     /// Status, stderr and stdout of one run.
-    fn run(&self, native: bool, arguments: &[&str], stdin: &[u8]) -> (i32, String, String) {
+    pub(super) fn run(
+        &self,
+        native: bool,
+        arguments: &[&str],
+        stdin: &[u8],
+    ) -> (i32, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
         command.current_dir(&self.0).args(["run", "source.spx"]);
         if native {
@@ -233,7 +238,7 @@ impl Program {
         )
     }
 
-    fn node(&self, script: &str, arguments: &[&str]) -> String {
+    pub(super) fn node(&self, script: &str, arguments: &[&str]) -> String {
         let web = self.0.join("web");
         std::fs::write(web.join("probe.mjs"), script).unwrap();
         let output = Command::new("node")
@@ -249,7 +254,7 @@ impl Program {
 
     /// The outcome is `expected` on every engine: the status, then the text on
     /// stderr, or a part of the report of a failure, and the text on stdout.
-    fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
+    pub(super) fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
         let (code, error, stdout) = expected;
         let fails = error.starts_with("\"domain_id\"");
         for native in [false, true] {
@@ -792,42 +797,65 @@ fn other_effects_stay_refused() {
     }
 }
 
-/// The resource keeps such a file from the Web, not its output or input.
+/// The program and the functions that only its host can call share one module.
 #[test]
-fn a_function_with_a_resource_is_named_beside_output_and_input() {
+fn functions_that_take_a_resource_work_beside_output_and_input() {
     const TOKEN: &str =
         "@id(\"cli.token\")\nresource Token {\n    @id(\"cli.token.drop\")\n    drop trivial;\n}\n";
-    const HOLD: &str = "\n@id(\"cli.hold\")\nfn hold(token: own Token) -> i64\n{\n    1\n}\n";
-    for (permits, body, functions, code, named) in [
+    const FUNCTIONS: &str = "\n@id(\"cli.hold\")\nfn hold(token: own Token, n: i64) -> i64\n{\n    n + 1\n}\n\n@id(\"cli.pass\")\nfn pass(token: own Token) -> Token\n{\n    token\n}\n";
+    const SCRIPT: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes}=await import('./semaprax.js');
+const {instance,output,owned}=await instantiateBytes(await readFile('./app.wasm'),{args:['a','bc']});
+const seen=[];
+for(let round=0;round<2;round++){
+  seen.push(String(instance.exports.semaprax_main()),Buffer.from(output?.().stdout??[]).toString().trim());
+  if(owned===undefined)continue;
+  const adopt=()=>owned.adopt(owned.prepareTrustedAdoption({}));
+  const passed=owned.invoke('semaprax_owned_1',[adopt()],'resource');
+  seen.push(String(owned.invoke('semaprax_owned_0',[passed.value,41n],'i64').value));
+  seen.push(owned.invoke('semaprax_owned_0',[adopt(),(1n<<63n)-1n],'i64').status.domain_id);
+  seen.push(String(owned.liveHandleCount()));
+}
+process.stdout.write(seen.join(' '));
+"#;
+    let print = "    let mut all: Vec<string> = [];\n    for i in 0usize..args_len() { all.push(string_from_str(arg_utf8(i))); }\n    println(all.join(\"+\"));\n    3";
+    for (permits, body, functions, round) in [
         (
-            "process.stdout.write",
-            "    println(\"a\");\n    0",
-            HOLD,
-            "SPX-W116",
-            "`hold` takes a resource",
+            "process.args.read, process.stdout.write",
+            print,
+            FUNCTIONS,
+            "3 a+bc 42 semaprax.arithmetic.v1 0",
+        ),
+        (
+            "process.args.read, process.stdout.write",
+            print,
+            "",
+            "3 a+bc",
         ),
         (
             "process.args.read",
             "    i64_from_usize(args_len())",
-            HOLD,
-            "SPX-W116",
-            "`hold` takes a resource",
-        ),
-        (
-            "process.stdout.write",
-            "    println(\"a\");\n    0",
-            "",
-            "SPX-W111",
-            "resource",
+            FUNCTIONS,
+            "2  42 semaprax.arithmetic.v1 0",
         ),
     ] {
-        let source = format!("{}\n{TOKEN}{functions}", command(permits, body));
-        let program = parse(&source, Path::new("source.spx")).unwrap();
-        let output = std::env::temp_dir().join(format!("spx-web-resource-{}", std::process::id()));
-        let error = wasm::build_web(&program, &output).unwrap_err();
-        assert_eq!(error.code, code, "{error:?}");
-        assert!(error.message.contains(named), "{error:?}");
-        assert!(error.help.unwrap().contains("to their own file"));
-        assert!(!output.exists());
+        let program = Program::new(&format!("{}\n{TOKEN}{functions}", command(permits, body)));
+        if command_available("node") {
+            assert_eq!(program.node(SCRIPT, &[]), format!("{round} {round}"));
+        }
     }
+
+    // The adapters know one resource.
+    let second = TOKEN.replace("oken", "icket");
+    let source = format!(
+        "{}\n{TOKEN}\n{second}{FUNCTIONS}",
+        command("process.stdout.write", "    println(\"a\");\n    0")
+    );
+    let program = parse(&source, Path::new("source.spx")).unwrap();
+    let output = std::env::temp_dir().join(format!("spx-web-resource-{}", std::process::id()));
+    let error = wasm::build_web(&program, &output).unwrap_err();
+    assert_eq!(error.code, "SPX-W111", "{error:?}");
+    assert!(!output.exists());
 }

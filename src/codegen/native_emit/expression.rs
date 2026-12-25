@@ -141,7 +141,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     /// The condition of a loop has a region of its own only when it makes a
-    /// `string` temporary. Without one there is no exit to replay here.
+    /// text or a map. Without one there is no exit to replay here.
     fn emit_loop_condition_scope_exit(
         &mut self,
         condition: &ResolvedExpr,
@@ -862,7 +862,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !self.output_profile.supports_stdout_transcript() {
                             return Err(backend_error(
                                 "host stdout write requires the native stdout-transcript profile",
-                            ));
+                            )
+                            .with_help(crate::source_command::PROFILE_HELP));
                         }
                         if args.len() != 1 {
                             return Err(backend_error(
@@ -1405,7 +1406,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         self.line(&format!(
                             "{temporary}.spx_payload.{case_symbol}.{} = {};",
                             c_field_symbol(&field.field),
-                            if crate::iterator_ops::is_step(&expr.ty) {
+                            if field.value_kind
+                                == crate::variant_layout::VariantFieldValueKind::Node
+                            {
+                                format!("&{}", value.code)
+                            } else if crate::iterator_ops::is_step(&expr.ty) {
                                 super::super::native_iter::item_bits(&value.code, &value.ty)
                             } else {
                                 value.code
@@ -1794,6 +1799,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                     && crate::iterator_ops::is_step(&scrutinee.ty)
                                 {
                                     super::super::native_iter::item_read(&staged, &field.ty)
+                                } else if field.value_kind
+                                    == crate::variant_layout::VariantFieldValueKind::Node
+                                {
+                                    // Nothing writes to a node: the binding reads it.
+                                    format!(
+                                        "(*({staged}).spx_payload.{case_symbol}.{})",
+                                        c_field_symbol(&field.field)
+                                    )
                                 } else if pattern_field.binding.ownership
                                     == hir::OwnershipMode::Value
                                 {
@@ -1843,12 +1856,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     normal |= value.ty != ResolvedType::Never;
                     if value.ty != ResolvedType::Never {
                         if is_direct_plan_owned(self.program, &expr.ty) {
-                            if expr.ty == ResolvedType::String
-                                && matches!(
-                                    arm.value.kind,
-                                    ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
-                                )
-                            {
+                            if matches!(
+                                arm.value.kind,
+                                ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
+                            ) {
                                 // The If or the nested match settled its selected
                                 // branch into its own result slot. Replay only that
                                 // slot's handoff to this match, not the already

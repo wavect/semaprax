@@ -376,13 +376,12 @@ pub(super) fn resolved_call_params(
             return Ok(crate::command_io_ops::resolved_params(op));
         }
         if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-            if !type_arguments.is_empty() {
-                return Err(replay_error(
-                    function,
-                    "immutable list call has incorrect type arity",
-                ));
-            }
-            return Ok(op.resolved_params());
+            return op
+                .resolved_signature(type_arguments)
+                .map(|signature| signature.0)
+                .ok_or_else(|| {
+                    replay_error(function, "immutable list call has incorrect type arity")
+                });
         }
         if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
             let [element] = type_arguments else {

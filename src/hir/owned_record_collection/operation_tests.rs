@@ -385,8 +385,9 @@ fn get_set_and_reserve_exact_stay_refused_with_a_stable_diagnostic() {
 }
 
 /// The exact three-field v1 classifier stays closed; the later owned-leaf
-/// profile independently admits this four-field record. A third owned leaf
-/// remains outside both profiles at source and HIR boundaries.
+/// profile independently admits this four-field record, with a third owned leaf
+/// or a vector of scalars too. A field that is a vector of texts remains outside
+/// both profiles at source and HIR boundaries.
 #[test]
 fn a_structurally_similar_record_is_still_refused_by_the_operation_surface() {
     let source = r#"
@@ -417,9 +418,31 @@ module owned_record_collection.foreign;
         crate::hir::owned_leaf_collection::layout(&resolved.declarations, &element).unwrap();
     assert_eq!((layout.scalar_count, layout.owned_count), (2, 2));
     crate::hir::validate(&resolved).unwrap();
-    let source = source.replace("extra: i64", "extra: Bytes");
+    let wide = source.replace("extra: i64", "extra: Bytes");
+    let checked = crate::check(&wide, "owned-record-collection-three-owners.spx").unwrap();
+    let resolved = crate::hir::resolve(&checked).unwrap();
+    assert!(!super::is_admitted_owned_record_collection_element(
+        &resolved.declarations,
+        &element
+    ));
+    let layout =
+        crate::hir::owned_leaf_collection::layout(&resolved.declarations, &element).unwrap();
+    assert_eq!((layout.scalar_count, layout.owned_count), (1, 3));
+    crate::hir::validate(&resolved).unwrap();
+    let listed = source.replace("extra: i64", "extra: Vec<i64>");
+    let checked = crate::check(&listed, "owned-record-collection-vector.spx").unwrap();
+    let resolved = crate::hir::resolve(&checked).unwrap();
+    assert!(!super::is_admitted_owned_record_collection_element(
+        &resolved.declarations,
+        &element
+    ));
+    let layout =
+        crate::hir::owned_leaf_collection::layout(&resolved.declarations, &element).unwrap();
+    assert_eq!((layout.scalar_count, layout.owned_count), (1, 3));
+    crate::hir::validate(&resolved).unwrap();
+    let source = source.replace("extra: i64", "extra: Vec<string>");
     let verified = crate::check(&source, "owned-record-collection-foreign.spx")
-        .expect_err("a third owned leaf must be refused by both profiles");
+        .expect_err("a vector of texts in a field must be refused by both profiles");
     assert!(verified
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-T281"));

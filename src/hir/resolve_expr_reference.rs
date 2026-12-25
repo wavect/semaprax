@@ -1066,13 +1066,20 @@ impl Resolver<'_, '_> {
                                 initializer.name_span,
                             )
                         })?;
-                    let value = self.resolve_expr_recursive_reference_inner(
+                    let node = self.node_field(&case, &field);
+                    let trail = if node.is_some() { ".arg.0" } else { "" };
+                    let mut value = self.resolve_expr_recursive_reference_inner(
                         function,
                         &initializer.value,
                         bindings,
-                        &format!("{path}.field.{index}.value"),
+                        &format!("{path}.field.{index}.value{trail}"),
                         nearest,
                     )?;
+                    if let Some(node) = node {
+                        let id =
+                            ExpressionId::new(function, &format!("{path}.field.{index}.value"));
+                        value = crate::recursive_variants::node_call(id, node, value);
+                    }
                     resolved_fields.push(ResolvedFieldInitializer { field, value });
                 }
                 let ty = ResolvedType::Nominal {

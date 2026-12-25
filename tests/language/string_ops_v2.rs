@@ -327,7 +327,7 @@ fn main() -> i64 { 7 }
 module test.v2_moves;
 @id("app.main")
 fn main() -> i64 {
-    let a = string_concat("hello", "world");
+    let a = string_from_i64(12345);
     let b = string_concat(a, "!");
     if string_starts_with(a, "he") { 7 } else { if string_len_chars(b) == 12 { 9 } else { 8 } }
 }

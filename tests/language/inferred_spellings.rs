@@ -125,7 +125,8 @@ fn main() -> i64
     v[slot(0)] = v[slot(1)];
     let total = mix(noisy(1), make(2), noisy(3), make(4));
     stdout_write(str_as_bytes(string_as_str(name())));
-    total
+    println(string_from_i64(total));
+    0
 }
 "#;
 
@@ -365,7 +366,7 @@ fn module(items: &str, body: &str) -> String {
 #[test]
 fn inferred_spellings_change_no_check() {
     let owned = "@id(\"a.f\") fn f(n: borrow Vec<i64>) -> i64 { n[0] }";
-    let assigned = "@id(\"a.f\") fn f(n: own Vec<i64>) -> i64 { n = [1]; 0 }";
+    let assigned = "@id(\"a.f\") fn f(n: borrow Vec<i64>) -> i64 { n = [1]; 0 }";
     for (items, body, code) in [
         // `usize` arithmetic is not turned into `i64` arithmetic.
         (
@@ -382,8 +383,8 @@ fn inferred_spellings_change_no_check() {
             "let s = \"a\"; f(s, s)",
             "SPX-T265",
         ),
-        // Only a scalar parameter is copied.
-        (assigned, "f([1])", "SPX-U101"),
+        // A borrowed parameter is not copied.
+        (assigned, "let v = [1]; f(v)", "SPX-U101"),
     ] {
         let errors = semaprax::check(&module(items, body), "refused.spx").unwrap_err();
         assert!(
@@ -401,6 +402,42 @@ fn inferred_types_follow_each_scope_and_the_owner_outlives_the_call() {
     let body = "let s = \"ab\"; f(1, true) + f(1, false) * 10 + length(string_as_str(s)) * 100 + length(\"abc\") * 1000 + length(text()) * 10000 + length(string_as_str(text())) * 100000 + use_record(make()) * 1000000 + str_len_bytes(string_as_str(string_trim(s))) * 0";
     let source = module(items, body);
     returns(&source, "1443272");
+}
+
+/// A body that assigns an `own` collection or a `string` parameter means the
+/// function with a `let mut` of a second name.
+#[test]
+fn an_owned_parameter_is_assigned_like_its_mutable_copy() {
+    let functions = |parameters: [&str; 4]| {
+        let [s, c, v, q] = parameters;
+        let copy = |parameter: &str, name: &str| {
+            if parameter == name {
+                String::new()
+            } else {
+                format!("let mut {name} = {parameter}; ")
+            }
+        };
+        format!(
+            "@id(\"a.p\") record P {{ @id(\"a.p.x\") x: i64, @id(\"a.p.t\") t: string, }}\n\
+             @id(\"a.f\") fn f({s}: string) -> string {{ {}s = s + \"x\"; s }}\n\
+             @id(\"a.m\") fn m({c}: own Map<string, i64>, k: string) -> Map<string, i64> {{ {}c[k] = 3; c }}\n\
+             @id(\"a.g\") fn g({v}: own Vec<i64>) -> Vec<i64> {{ {}for i in 0..3 {{ v.push(i); }} v.sort(); v[0] = 9; v }}\n\
+             @id(\"a.q\") fn grown({q}: own Vec<P>, n: i64) -> Vec<P> {{ {}if n > 0 {{ q.push(P {{ x: n, t: \"a\" }}); }} q }}",
+            copy(s, "s"),
+            copy(c, "c"),
+            copy(v, "v"),
+            copy(q, "q"),
+        )
+    };
+    let body = "let l: Vec<i64> = [5]; let w = g(l); let e: Map<string, i64> = map_new(4usize); let d = m(e, \"k\"); let r: Vec<P> = []; w[0] + i64_from_usize(vec_len(w)) * 10 + d[\"k\"] * 100 + i64_from_usize(vec_len(grown(r, 2))) * 1000 + string_len(f(\"a\")) * 10000";
+    let short = module(&functions(["s", "c", "v", "q"]), body);
+    returns(&short, "21349");
+    returns(&module(&functions(["a", "b", "d", "e"]), body), "21349");
+    let program = semaprax::parse(&short, Path::new("owned.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(!canonical.contains("v = vec_push<i64>(v,"), "{canonical}");
+    let again = semaprax::parse(&canonical, Path::new("owned.spx")).unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
 }
 
 #[test]

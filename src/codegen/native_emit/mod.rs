@@ -57,6 +57,7 @@ mod literals;
 mod map_collections;
 mod narrow_remainder;
 mod native_list;
+mod native_nodes;
 mod nested_owned;
 mod network_io;
 mod output_profile;
@@ -300,6 +301,7 @@ fn emit_native_prelude_inner(
         box_authority: native_box::program_uses_box(program),
         owned_iterator: native_iter::program_uses_owned_runtime(program),
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
+        nodes: crate::recursive_variants::program_uses(program),
         selected_final_utf8: strings.selected_final_utf8,
     }
     .emit(output);
@@ -311,6 +313,7 @@ fn emit_native_prelude_inner(
         NATIVE_SCALAR_RUNTIME_C
     });
     native_list::emit_runtime(output, program);
+    native_nodes::emit_runtime(output, program);
     if closure::enabled(program) || program_uses_u8_arithmetic(program) {
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
@@ -394,7 +397,7 @@ fn emit_native_prelude_inner(
     }
     if owned_carrier::uses_bytes(program) || strings.provider_carriers || strings.command_carriers {
         if strings.stream_epochs {
-            native_byte_data::emit_stream_epoch_runtime(output);
+            native_byte_data::emit_stream_epoch_runtime(output, strings.allocation_status);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
         } else {
@@ -555,12 +558,7 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
     }) || string_runtime_functions(program, include_instances).any(|function| {
-        // An outcome names its text in no declaration of the program.
-        function
-            .params
-            .iter()
-            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
-            || function_uses_strings(function)
+        function_uses_strings(function) || owned_carrier::outcome_owns_text(program, function)
     })
 }
 
@@ -975,13 +973,13 @@ fn emit_variant_declaration(
             output.push_str("            uint8_t spx_empty_variant_payload;\n");
         } else {
             for field in case.fields.iter().filter(|field| field.size != 0) {
-                writeln!(
-                    output,
-                    "            {} {};",
-                    c_value_type(program, resource_abi, &field.ty)?,
-                    c_field_symbol(&field.field)
-                )
-                .expect("writing to a string cannot fail");
+                let ty = if field.value_kind == crate::variant_layout::VariantFieldValueKind::Node {
+                    native_nodes::field_c_type(&field.ty)
+                } else {
+                    c_value_type(program, resource_abi, &field.ty)?
+                };
+                writeln!(output, "            {ty} {};", c_field_symbol(&field.field))
+                    .expect("writing to a string cannot fail");
             }
         }
         writeln!(output, "        }} {};", c_case_symbol(&case.case))
@@ -2095,6 +2093,9 @@ fn emit_function_with_limits(
     });
     if crate::list_ops::resolved_program_uses_list(program) {
         output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_list_release(spx_ctx);\n");
+    }
+    if crate::recursive_variants::program_uses(program) {
+        output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_node_release(spx_ctx);\n");
     }
     if !borrowed_params.is_empty() || !borrowed_byte_params.is_empty() {
         output.push_str("    if (spx_ctx->borrowed_str_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"borrowed str call depth underflow\");\n");

@@ -77,7 +77,7 @@ function checked(value, operation) {
 }
 
 // Where the JavaScript engine has no memory for a value, an import gives zero, which
-// no carrier is, or status 37. An older module would read that zero as a value.
+// no carrier is, or status 38. An older module would read that zero as a value.
 function requireHostMemory(module) {
   if (WebAssembly.Module.imports(module).some(item => item.name === "spx_bytes_copy")
       && WebAssembly.Module.customSections(module, SPX_HOST_MEMORY).length === 0) {
@@ -344,7 +344,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     new DataView(supplied.buffer, supplied.byteOffset, 0); // Reject detached provider views.
     if (supplied.length > 1048576) return 68;
-    return orNone(37, () => {
+    return orNone(38, () => {
       const snapshot = new Uint8Array(supplied);
       if (!validUtf8(snapshot)) return 25;
       output.setBigInt64(0, allocate(snapshot, true), true);
@@ -650,7 +650,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (!Number.isInteger(offset) || offset < 65536 || offset % 8 !== 0 || offset > 131072 - 8) throw new Error("SEMAPRAX collection output slot invariant");
     return new DataView(bytes.buffer, offset, 8);
   };
-  const collectionChecked = orNone(37, (op, kind, token, keyWord, valueWord, offset) => {
+  const collectionChecked = orNone(38, (op, kind, token, keyWord, valueWord, offset) => {
     if (!Number.isInteger(op) || op < 1 || op > 9 || !Number.isInteger(kind) || (kind & ~0x1ffff) !== 0) throw new Error("SEMAPRAX collection operation invariant");
     const keyTag = kind & 255, valueTag = (kind >>> 8) & 255, legacy = (kind & 65536) !== 0;
     if (keyTag < 1 || keyTag > 3 || valueTag < 1 || valueTag > 9 || (legacy && (keyTag !== 1 || valueTag !== 2))) throw new Error("SEMAPRAX collection type invariant");
@@ -801,7 +801,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     // String import inputs are authenticated carrier values. Every operation
     // validates UTF-8 before inspection or publication; concat leaves its
     // committed inputs intact for the canonical emitted drop transitions.
-    spx_string_slice_v2: orNone(37, (carrier, start, end, offset) => {
+    spx_string_slice_v2: orNone(38, (carrier, start, end, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       if (!textRange(start, bytes.length) || !textRange(end, bytes.length) || start > end) return 23;
       if (!textBoundary(bytes, Number(start)) || !textBoundary(bytes, Number(end))) return 24;
@@ -833,7 +833,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       output.setBigInt64(8, valid ? (negative ? -value : value) : 0n, true);
       return 0;
     },
-    spx_string_trim_v2: orNone(37, (carrier, offset) => {
+    spx_string_trim_v2: orNone(38, (carrier, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       let start = 0, end = bytes.length;
       while (start < end && textWhitespace(bytes[start])) start++;
@@ -845,12 +845,12 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (!textRange(index, bytes.length) || index === BigInt(bytes.length)) return 23;
       output.setBigInt64(0, BigInt(bytes[Number(index)]), true); return 0;
     },
-    spx_string_from_utf8_v1: orNone(37, (carrier, offset) => {
+    spx_string_from_utf8_v1: orNone(38, (carrier, offset) => {
       const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 21;
       output.setBigInt64(0, allocate(bytes), true); return 0;
     }),
-    spx_string_from_str_v2: orNone(37, (carrier, offset) => {
+    spx_string_from_str_v2: orNone(38, (carrier, offset) => {
       const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 25;
       output.setBigInt64(0, allocate(bytes), true); return 0;
@@ -922,7 +922,7 @@ export const imports = {
       // normalizes to the identical status the native C11 backend's
       // `spx_rt_call_depth_failure` reports.
       if (code === 18) throw new SpxSemanticFailure("semaprax.runtime.v1", 1, "SEMAPRAX call-depth admission failure");
-      if (code === 37) throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
+      if (code === 38) throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
       if (code === 36) throw new SpxSemanticFailure("semaprax.runtime.v1", 3, "SEMAPRAX text length limit exceeded");
       if (code === 34) throw new SpxSemanticFailure("semaprax.string-format.v1", 1, "SEMAPRAX checked literal format failure");
       if (code === 11) throw new SpxSemanticFailure("semaprax.byte-range.v1", 1, "SEMAPRAX byte range failure");

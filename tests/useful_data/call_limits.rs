@@ -132,3 +132,45 @@ fn a_program_without_recursion_keeps_the_table_of_64_live_vectors() {
     assert!(c.contains("if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {"));
     assert!(!c.contains("spx_ctx->call_depth += "));
 }
+
+/// Eight records of eight numbers in a frame, and `before` in front of the call.
+fn eight_records(before: &str, value: &str, calls: usize) -> String {
+    let fields = (0..8)
+        .map(|at| format!("f{at}: i64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let lets = (0..8)
+        .map(|row| {
+            let values = (0..8)
+                .map(|at| format!("f{at}: n + {}", row + at))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("        let r{row} = Row {{ {values} }};\n")
+        })
+        .collect::<String>();
+    let sum = (0..8)
+        .map(|row| format!(" + r{row}.f{row}"))
+        .collect::<String>();
+    let second = if before.is_empty() { "" } else { SECOND };
+    program(
+        &format!("@id(\"app.Row\")\nrecord Row {{ {fields} }}\n\n{second}"),
+        &format!("    if n == 0 {{ 0 }} else {{\n{lets}{before}        let rest: i64 = f(n - 1);\n        rest{sum}{value}\n    }}\n"),
+        calls,
+    )
+}
+
+const SECOND: &str = "@id(\"app.second\")\nfn second(input: borrow Slice<u8>) -> i64 {\n    let part = byte_range(input, 1usize, 3usize);\n    match byte_get(part, 1usize) { Some(b) => i64_from_u8(b), None => 0, }\n}\n\n";
+
+/// The frames of a Web module had 64 KiB, which holds 63 of these, and ended with a
+/// bare trap. Texts, byte ranges and maps take addresses in those frames.
+#[test]
+fn records_in_250_nested_calls_have_room_on_every_engine() {
+    returns("eight_records", &eight_records("", "", 250));
+    let texts = "        let label: string = string_concat(\"label \", string_from_i64(n));\n        let at: i64 = string_find(label, \" \", 0);\n        let part: i64 = second(str_as_bytes(string_as_str(label)));\n";
+    returns(
+        "eight_records_texts",
+        &eight_records(texts, " + at + part", 250),
+    );
+    let maps = "        let mut counts: Map<string, i64> = map_new<string, i64>(8usize);\n        counts = map_add(counts, \"a\", n);\n        let got: i64 = map_get_or(counts, \"a\", 0);\n";
+    returns("eight_records_maps", &eight_records(maps, " + got", 250));
+}

@@ -638,8 +638,12 @@ pub(crate) fn failure(
         30..=33 => (crate::map_ops::STATUS_DOMAIN, status - 29),
         34 => ("semaprax.string-format.v1", 1),
         35 => (crate::byte_ops::SET_STATUS_DOMAIN, 2),
-        37 => (crate::cleanup_plan::ALLOCATION_DOMAIN_V1, 1),
         36 => ("semaprax.runtime.v1", 3),
+        37 => (
+            crate::list_ops::STATUS_DOMAIN,
+            crate::recursive_variants::LIMIT_CODE,
+        ),
+        38 => (crate::cleanup_plan::ALLOCATION_DOMAIN_V1, 1),
         65..=71 => (crate::filesystem_ops::STATUS_DOMAIN, status - 64),
         _ => return None,
     })

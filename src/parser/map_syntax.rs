@@ -168,7 +168,7 @@ impl Parser {
     }
 
     /// A map call with the names other languages use, the type arguments its
-    /// map declares, and `str` operands copied into the `string` it takes.
+    /// map declares, and `str` and `char` operands as the `string` it takes.
     pub(super) fn map_call(
         &mut self,
         name: &mut String,
@@ -214,11 +214,22 @@ impl Parser {
         Ok(())
     }
 
-    /// Copy a `str` view that stands where the map takes a `string`.
+    /// Copy a `str` view that stands where the map takes a `string`, and make a
+    /// `char` there the text of that one character. A `+` is left alone: its
+    /// other side may be a text whose type is not read yet.
     fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
-        if *ty == Type::String {
-            self.own_text(operand);
+        if *ty != Type::String {
+            return;
         }
+        if !matches!(operand.kind, ExprKind::Binary { .. })
+            && self.scalar_type(operand) == Some(Type::Char)
+        {
+            if let Some(text) = self.shown_scalar(operand, operand.span) {
+                *operand = text;
+                return;
+            }
+        }
+        self.own_text(operand);
     }
 
     /// `[key]` after a map name.
@@ -398,6 +409,12 @@ impl Parser {
             ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
                 Err(self.traversal_changed(name, "vector", list.span))
             }
+            ExprKind::Project { .. } => match super::field_vectors::root(list) {
+                Some(name) if crate::loop_calls::body_assigns(body, name) => {
+                    Err(self.traversal_changed(name, "record", list.span))
+                }
+                _ => Ok(()),
+            },
             _ => Ok(()),
         }
     }

@@ -45,6 +45,23 @@ pub(super) fn references(
     rows.collect::<Option<Vec<_>>>().map(Value::Array)
 }
 
+/// The declaration of the name at a position, as the checked project has it.
+pub(super) fn definition(
+    project: &Project,
+    checked: &mut Checked,
+    path: &Path,
+    offset: usize,
+) -> Option<Value> {
+    let source = project.source_at(path)?;
+    let revision = project.build(checked).ok()?;
+    let places = editor::places(&revision, &source.relative, offset).ok()?;
+    let declared = places.iter().filter(|place| place.declares);
+    // The alias in this file before one in another file.
+    let place = declared.min_by_key(|place| place.path != source.relative)?;
+    let source = project.source_named(&place.path)?;
+    Some(json!({"uri": source.uri, "range": range(source, &place.range)}))
+}
+
 /// The name that a rename at a position replaces, or why there is none.
 pub(super) fn prepare(
     project: &Project,

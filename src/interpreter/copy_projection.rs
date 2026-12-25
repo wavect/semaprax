@@ -101,7 +101,7 @@ impl Evaluator<'_> {
         let members = declarations
             .record_fields(declaration)
             .ok_or(Flow::Guard("Copy upcast ancestor"))?;
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::with_capacity(members.len());
         for member in members {
             let value = record
                 .fields

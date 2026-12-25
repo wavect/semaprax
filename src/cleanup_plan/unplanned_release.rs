@@ -49,8 +49,15 @@ impl RefusalOrders {
         function: &ResolvedFunction,
     ) -> Result<Self, Diagnostic> {
         let states = RefusalStates::default();
-        let rebuilt = build_noting_refusals(program, function, &states)?;
         let plan = &function.cleanup_plan;
+        // A plan with allocation branches is rebuilt with them, or no rebuild
+        // would equal it and no refusal in such a function had an order.
+        let rebuilt = if plan.schema == super::CLEANUP_PLAN_SCHEMA_V20 {
+            let current = super::checked_allocation::Function::for_comparison(program, function);
+            super::build::checked_allocation::candidate_noting_refusals(current, &states)?
+        } else {
+            build_noting_refusals(program, function, &states)?
+        };
         if rebuilt != *plan {
             return Err(Diagnostic::io(
                 "SPX-H006",

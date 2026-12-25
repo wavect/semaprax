@@ -111,6 +111,7 @@ mod source_command;
 use snapshot_building::load_snapshot_building;
 mod source_hint;
 pub(crate) mod standard_dependencies;
+pub mod type_detail;
 mod std_collections;
 mod std_mem;
 mod target_cache;
@@ -359,7 +360,9 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
-pub use checked_modules::{operation_effects, CheckedModule, CheckedModules};
+pub use checked_modules::{
+    observing_checked_modules, operation_effects, CheckedModule, CheckedModules,
+};
 pub use contract_lock::{
     compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
     CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,
@@ -380,12 +383,12 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause, ProjectDecidedClauses, ProjectExecution,
-    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectLockStatus,
-    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
-    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA,
-    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    sampled_counterexamples, source_contract_verdict, verify_execution_envelope, AffectedTests,
+    ProjectContractArgument, ProjectContractFailure, ProjectContractVerdict, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
+    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
+    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,
@@ -459,8 +462,9 @@ pub use manifest::{
     PROJECT_SCHEMA_V5, PROJECT_SCHEMA_V6, PROJECT_SCHEMA_V7, PROJECT_SCHEMA_V8, PROJECT_SCHEMA_V9,
 };
 pub use native_sdk::{
-    with_native_owned_data_sdk_subject, ProjectNativeRustPackage, ProjectNativeRustPackageMode,
-    ProjectNativeSdkExport, ProjectNativeSdkSubject, ProjectOwnedDataNativeSdkSubject,
+    native_sdk_subject_version, with_native_owned_data_sdk_subject, ProjectNativeRustPackage,
+    ProjectNativeRustPackageMode, ProjectNativeSdkExport, ProjectNativeSdkSubject,
+    ProjectNativeSdkSubjectVersion, ProjectOwnedDataNativeSdkSubject,
 };
 pub use nested_owned_record::{
     derive_nested_owned_record_api_descriptor, render_nested_owned_record_c_header,
@@ -680,7 +684,8 @@ pub(crate) fn validate_owned_utf8_closure_function(
 pub(crate) use rename::{PreparedProjectRename, ProjectRenameDerivation};
 pub use revision::{ForeignCallerCertificate, ProjectRevision};
 pub use semantic::{
-    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_IMPACT_SCHEMA,
+    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMAS,
+    PROJECT_SEMANTIC_IMPACT_SCHEMA,
 };
 
 #[cfg(any(
@@ -1003,6 +1008,9 @@ impl ProjectSnapshot {
                 "SPX-W120",
                 "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet",
             )]);
+        }
+        if self.manifest.project_profile().is_stdin_stream() {
+            return self.build_stream_package(output, WEB_PUBLICATION_SUBJECT);
         }
         // Project v2-v7 each have one public JavaScript product: their exact
         // schema-selected npm/Web package. Keeping `web` and the default route as

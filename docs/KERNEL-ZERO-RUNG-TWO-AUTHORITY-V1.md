@@ -17,6 +17,19 @@ embedded-source lanes, in bootstrap-v2 order: `char`, `bool`, `int`,
 `src/format/kernel_zero_tokens.rs`; each renderer replays its exact source
 before evaluating a candidate.
 
+## When the kernel is replayed (#2998)
+
+The kernel is replayed in the tests of this build, not in each process. A
+candidate could only ever be published when it equalled the Rust bytes, so a
+formatting process writes those bytes directly and runs no renderer, replay or
+handoff. `src/kernel_zero/rendered_tokens.tsv` records the digest of the five
+renderer sources and the bytes of a fixed set of inputs: both booleans and all
+fifteen operators, and integers, characters and string scalars at their
+boundaries. `kernel_zero::rendered_tokens` pins the table by its own digest,
+replays the kernel for every row and compares. The library tests also replay
+it for every token they format. Nothing is claimed for a scalar or integer
+that no test formatted, and the table is not read in production.
+
 The adapter accepts a caller-owned 20-byte token. The longest supported value,
 canonical `i64::MIN`, is `-9223372036854775808` (20 ASCII bytes); all other
 lanes are shorter. A new lane or longer reference requires review and a new
@@ -24,7 +37,8 @@ versioned contract, never a silent array enlargement.
 
 ## Selection protocol
 
-For each ordinary formatter token, the adapter evaluates the candidate first.
+In a test build, for each ordinary formatter token, the adapter evaluates the
+candidate first.
 That evaluation replays the component's embedded source through its retained
 binding before it can return text. The candidate then traverses the private
 exact-bound synchronous owned handoff; actual last-owner release and successful

@@ -10,6 +10,10 @@ use semaprax::ast::Program;
 use semaprax::interpreter::{observation, source_entry, FailureDetail};
 use std::path::Path;
 
+/// What a failed command says under `run --native`. Its effects happened, so
+/// nothing runs it again unasked. No character needs an escape in C.
+pub(super) const RUN_AGAIN: &str = "  help: `semaprax run <file>` with the same arguments and input reports where it failed; that performs the effects of the program again";
+
 /// Exit codes of the generated `main` (`public_failure.c`).
 const ARITHMETIC_EXIT: u8 = 71;
 const OPERATION_EXIT: u8 = 73;
@@ -34,18 +38,14 @@ pub(super) fn run_status(exit: u8) -> u8 {
 /// that has no place. The program itself already named a failed contract clause
 /// and its arguments, so a contract gets only the position.
 pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> String {
-    // A program that prints runs in the command-line profile, whose failures
-    // all leave with status 1.
-    let prints = semaprax::source_command::prints_only(&program.permits);
     let contract = exit == CONTRACT_EXIT;
     if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT)
-        && !(prints && exit == 1)
         && !(contract && program.permits.is_empty())
     {
         return String::new();
     }
     if !program.permits.is_empty() {
-        return "  help: a program with effects is not replayed to locate its failure; `semaprax run <file>` reports the expression\n".to_owned();
+        return format!("{RUN_AGAIN}\n");
     }
     let entry = program
         .functions

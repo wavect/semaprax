@@ -44,8 +44,9 @@ while round < 3 {
 A vector made in the iteration may also move into an `own Vec<string>`
 parameter, by name or directly from the helper that made it, as in
 `std.text.ops.join(split(line, comma), dash)`. The callee then releases it.
-Consuming a vector that was bound before the loop keeps `SPX-T252`, and
-assigning a new vector to an outer binding keeps `SPX-U105`.
+Consuming a vector that was bound before the loop keeps `SPX-T252`. A new
+vector may [replace](STRING-REPLACEMENT-V1.md#an-owned-vector) an outer
+`let mut` binding.
 
 A text element or literal is a direct operand of the borrowed readers and of
 `string_from_str`: `str_len_bytes(vec_str_at(parts, i))` needs no `let`.
@@ -54,6 +55,36 @@ The source verifier, recursive oracle, HIR resolver, and independent HIR
 validator share the signature admission predicates in `src/loop_calls.rs`.
 Each `while` body undergoes ordinary type and ownership checking; failures
 retain source locations and their ordinary stable diagnostic codes.
+
+## Variants that own a string
+
+`Option<string>`, the `Result` types of
+[Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md) and a declared variant
+without type parameters whose payloads are `string`, Copy scalars or flat Copy
+records may be made in a loop body, returned by a call there, passed to an `own`
+parameter and consumed by `match own`:
+
+```text
+for i in 0..3 {
+    match parse(i) {
+        Ok(number) => { total += number; }
+        Err(message) => { println("{message}"); }
+    }
+}
+```
+
+The value belongs to the iteration. `match own` moves the payload of the active
+case into the arm, and the arm releases it. A value that nothing consumed is
+released with the body region, guarded by its active case. `break`, `continue`,
+`return` and a failure release what is live where they stand. A `while` condition
+may consume such a value too, and releases it before the loop decides. These are the
+conditional-case transitions and finalizers of straight-line code; no plan
+schema, transition or runtime function is added. The loop-entry ownership rule
+does not change: consuming a value from before the loop is `SPX-T252`.
+
+`match borrow` reads such a value and leaves it to the end of the body; it may
+also read one from before the loop. `Bytes` payloads allocate and stay refused
+in loops, as do postfix `?` and replacing a `let mut` variant (`SPX-U105`).
 
 ## Matches in loop bodies
 
@@ -90,9 +121,9 @@ coverage: exhaustive unguarded fallback remains required (`SPX-M101`). Calls,
 blocks and guarded wildcards/or-patterns are authored by
 [General Loop Match v1](GENERAL-LOOP-MATCH-V1.md), including private Copy
 variant helper parameters/results and Copy variant arm results. Owned payload
-guards retain `SPX-T254`. Owned or borrowed non-Copy
-scrutinees, including `Option<string>`, remain
-`SPX-T252`. [Loop Copy Variant Construction v1](LOOP-COPY-VARIANT-CONSTRUCTION-V1.md)
+guards retain `SPX-T254`. `match own` consumes a
+[variant that owns a string](#variants-that-own-a-string), which `match borrow`
+may read; other owned scrutinees remain `SPX-T252`. [Loop Copy Variant Construction v1](LOOP-COPY-VARIANT-CONSTRUCTION-V1.md)
 adds direct concrete Copy-scalar variant construction in bodies and otherwise
 admitted conditions. Other variant construction, records outside the
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) and owned-leaf

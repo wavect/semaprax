@@ -297,15 +297,38 @@ impl Parser {
         separate
     }
 
+    /// `if true { binding; chain }`: the scope of a `match` over the texts of
+    /// a value that is not a name, with an arm that leaves. The chain ends
+    /// the branch, as its text is read. `end` is the `;` of the `match`.
+    pub(super) fn scoped_chain(
+        &mut self,
+        binding: Statement,
+        chain: Expr,
+        span: Span,
+        end: Option<Span>,
+    ) -> Statement {
+        let condition = Expr {
+            kind: ExprKind::Bool(true),
+            span: Span {
+                end: span.start,
+                ..span
+            },
+        };
+        let body = Branch {
+            statements: vec![binding],
+            tail: Some(chain),
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, end, syntax)
+    }
+
     /// The value chain `if … { … } else { … }` of a discarded `match` over
     /// texts with an arm that leaves, as the statement `if` that its canonical
     /// text is read as: every branch keeps its value. `end` is its `;`.
     pub(super) fn exit_chain(&mut self, value: Expr, end: Option<Span>) -> Statement {
-        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
-            branches: vec![BranchTail::Retained],
-            alternative: Some(BranchTail::Retained),
-        });
-        self.discard(value.span, value, end, syntax)
+        self.discard(value.span, value, end, exit_chain_syntax())
     }
 
     fn open_branch(&mut self, description: &str) -> Result<Span, Diagnostic> {
@@ -603,6 +626,15 @@ fn zero(span: Span) -> Expr {
         kind: ExprKind::Int(0),
         span,
     }
+}
+
+/// How `Parser::exit_chain` is written: a statement `if` with one `else`,
+/// each branch with its value.
+pub(super) fn exit_chain_syntax() -> LetSyntax {
+    LetSyntax::StatementIf(StatementIfSyntax {
+        branches: vec![BranchTail::Retained],
+        alternative: Some(BranchTail::Retained),
+    })
 }
 
 /// The `0` of a loop body that ends without a value.

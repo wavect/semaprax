@@ -317,12 +317,9 @@ fn independent_shapes_spellings_and_record_envelopes_derive_without_fixture_cons
     assert_eq!(proof.induction().name, "index_before");
     assert!(proof.producer_site_matches("different.entry.body.s2.body.s0.value.field.2"));
 
-    // The owned-leaf Vec slice has no envelope for a third owned field, at
-    // any row count.
-    assert_eq!(
-        MAX_ROW_OWNED_FIELDS,
-        crate::hir::owned_leaf_collection::MAX_OWNED_FIELDS
-    );
+    // A vector stores rows with more owned fields; the fused construction
+    // takes at most two, at any row count.
+    assert_eq!(MAX_ROW_OWNED_FIELDS, 2);
     assert_eq!(
         MAX_ROW_FIELDS,
         crate::hir::owned_leaf_collection::MAX_FIELDS

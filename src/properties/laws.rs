@@ -18,13 +18,15 @@ pub struct LawSample {
 /// default. `linked` are the programs of a Project that resolve its imports;
 /// the first one that holds a law evaluates its calls into other modules.
 pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSample> {
-    sample_selected_laws(program, linked, &|_| true)
+    sample_selected_laws(program, linked, &[], &|_| true)
 }
 
 /// `sample_laws` for the laws whose stable identity `selected` accepts.
+/// `measured` are the sources of the Project that may declare `decreases`.
 pub(crate) fn sample_selected_laws(
     program: &Program,
     linked: &[&ResolvedProgram],
+    measured: &[Program],
     selected: &dyn Fn(&str) -> bool,
 ) -> Vec<LawSample> {
     let options = PropertyTestOptions::default();
@@ -42,7 +44,7 @@ pub(crate) fn sample_selected_laws(
                 .any(|function| function.id.as_str() == law.stable_id)
         });
         if holder != held {
-            analyzer.cases = holder.map(|holder| Some(Cases::linked(linked[holder])));
+            analyzer.cases = holder.map(|holder| Some(Cases::linked(linked[holder], measured)));
             held = holder;
         }
         // One law cannot spend the steps of the next.

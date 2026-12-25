@@ -84,7 +84,7 @@ impl<'a> TypeTable<'a> {
             || matches!(ty, Type::Named { name, arguments }
             if matches!(name.as_str(), "Iter" | "IterStep")
             && matches!(arguments.as_slice(), [element]
-                if super::declared_type::owned_leaf_collection::runtime_element(self, element)))
+                if super::declared_type::owned_leaf_collection::iterator_element(self, element)))
     }
     pub(super) fn new(program: &'a dyn ProgramSource) -> Self {
         let declarations: HashMap<&'a str, &'a TypeDeclaration> = program
@@ -423,9 +423,12 @@ impl<'a> TypeTable<'a> {
                         match &declaration.kind {
                             TypeDeclarationKind::Record { fields }
                             | TypeDeclarationKind::Class { fields, .. } => Box::new(fields.iter()),
-                            TypeDeclarationKind::Variant { cases } => {
-                                Box::new(cases.iter().flat_map(|case| &case.fields))
-                            }
+                            TypeDeclarationKind::Variant { cases } => Box::new(
+                                cases
+                                    .iter()
+                                    .flat_map(|case| &case.fields)
+                                    .filter(|field| !self.is_recursive_variant(&field.ty)),
+                            ),
                             TypeDeclarationKind::Resource { .. } => unreachable!(),
                         };
                     for field in fields.rev() {
@@ -526,9 +529,12 @@ impl<'a> TypeTable<'a> {
                                 | TypeDeclarationKind::Class { fields, .. } => {
                                     Box::new(fields.iter())
                                 }
-                                TypeDeclarationKind::Variant { cases } => {
-                                    Box::new(cases.iter().flat_map(|case| &case.fields))
-                                }
+                                TypeDeclarationKind::Variant { cases } => Box::new(
+                                    cases
+                                        .iter()
+                                        .flat_map(|case| &case.fields)
+                                        .filter(|field| !self.is_recursive_variant(&field.ty)),
+                                ),
                                 TypeDeclarationKind::Resource { .. } => unreachable!(),
                             };
                         for field in fields.rev() {
@@ -799,7 +805,13 @@ impl<'a> TypeTable<'a> {
     pub(super) fn is_admitted_owned_string_variant_field(&self, ty: &Type) -> bool {
         *ty == Type::String
             || owned_byte_record_copy_field_is_admitted(ty)
-            || self.is_admitted_copy_aggregate_variant_field(ty)
+            || (self.is_admitted_copy_aggregate_variant_field(ty) && !self.is_recursive_variant(ty))
+    }
+
+    /// Recursive Variants v1: a variant that its own case fields reach again.
+    /// A case field of this type refers to a node; it holds no value.
+    pub(super) fn is_recursive_variant(&self, ty: &Type) -> bool {
+        crate::recursive_variants::ast_is_recursive(|name| self.declaration(name), ty)
     }
 
     /// Direct, monomorphic owned-string variant profile. `string` is a
@@ -871,7 +883,9 @@ impl<'a> TypeTable<'a> {
         let Some(declaration) = self.declaration(name) else {
             return false;
         };
-        matches!(declaration.kind, TypeDeclarationKind::Record { .. }) && !self.needs_drop(ty)
+        (matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+            || self.is_recursive_variant(ty))
+            && !self.needs_drop(ty)
     }
 
     pub(super) fn is_opaque_resource(&self, ty: &Type) -> bool {
@@ -1156,7 +1170,7 @@ pub(super) fn owned_byte_prelude_instance_is_admitted(name: &str, arguments: &[T
 
 /// Owned Prelude Strings v1, before resolution. The HIR twin is
 /// `hir::collection_outcome::prelude_string_instance`.
-pub(super) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
+pub(crate) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
     match arguments {
         [Type::String] => name == "Option",
         [Type::String, other] | [other, Type::String] => {

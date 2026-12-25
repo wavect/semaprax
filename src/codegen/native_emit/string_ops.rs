@@ -62,7 +62,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // CallArgument epoch; borrowed temporaries remain plan-live until the
         // canonical region finalizer selects their cleanup.
         let mut appended = None;
-        let mut arguments = Vec::with_capacity(args.len());
+        let mut arguments: Vec<CValue> = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
             if index == 1 && op == crate::string_ops::StringOp::Concat {
                 let left = arguments[0].code.clone();

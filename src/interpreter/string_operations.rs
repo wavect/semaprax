@@ -2,6 +2,7 @@
 use super::sorted_rows::{Probe, SortedRows};
 use super::string_reads::text_failure;
 use super::*;
+use crate::string_ops::StringOp;
 
 impl Evaluator<'_> {
     /// All dynamic values are staged before the first render operation. Once
@@ -144,6 +145,17 @@ impl Evaluator<'_> {
                     continue;
                 }
             }
+            if index == 1 && matches!(op, StringOp::MapHas | StringOp::MapGetOr) {
+                if let Some(key) = self.evaluate_uncopied(argument, &args[2..], environment, depth)
+                {
+                    values.push(key?);
+                    continue;
+                }
+            }
+            if op == StringOp::FromStr {
+                values.push(self.evaluate_view(argument, &[], environment, depth)?);
+                continue;
+            }
             if index == 1 && environment.control.is_none() {
                 if let Some(view) = map_update::viewed_key(op, args) {
                     self.begin_expression(argument, depth)?;
@@ -204,10 +216,10 @@ impl Evaluator<'_> {
             return outcome;
         }
         let outcome = match op {
-            crate::string_ops::StringOp::Concat => match (values.first(), values.get(1)) {
-                (Some(Value::String(left)), Some(Value::String(right))) => {
+            crate::string_ops::StringOp::Concat => match values.as_mut_slice() {
+                [Value::String(left), Value::String(right)] => {
                     self.charge_utf8_join(left, right)?;
-                    joined_text(&[left, right]).map(Value::String)
+                    string_append::extended(std::mem::take(left), right).map(Value::String)
                 }
                 _ => Err(Flow::Guard("ill-typed string operation operand")),
             },

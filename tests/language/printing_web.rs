@@ -191,18 +191,26 @@ fn prints(source: &str, value: i64, stdout: &str) {
 /// [`prints`] without the text profile of Core Wasm, which has no vectors and
 /// no `str` literal as an argument (`SPX-W111`): the interpreter, native C11
 /// and the default web package.
-fn default_prints(source: &str, value: i64, stdout: &str) {
+pub(super) fn default_prints(source: &str, value: i64, stdout: &str) {
     prints_in(source, value, stdout, false);
 }
 
 fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     for native in engines() {
-        // A program that may only print also prints the value of `main`.
-        assert_eq!(
-            run(source, native),
-            (Some(0), format!("{stdout}{value}\n"), String::new()),
-            "native={native}\n{source}"
-        );
+        // A file with a permit, written or implied by a `println`, is a
+        // command: the value of `main` is its exit status and is not printed
+        // (every value here is in `0..=255`). A file without one is a
+        // calculation: the value is printed and the status is 0.
+        let command = !semaprax::parse(source, Path::new("printing.spx"))
+            .unwrap()
+            .permits
+            .is_empty();
+        let expected = if command {
+            (Some(value as i32), stdout.to_owned(), String::new())
+        } else {
+            (Some(0), format!("{stdout}{value}\n"), String::new())
+        };
+        assert_eq!(run(source, native), expected, "native={native}\n{source}");
     }
     if command_available("node") {
         let toolkit = if text_profile {
@@ -219,7 +227,8 @@ fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     }
 }
 
-/// `main` fails the same way on every engine and publishes nothing.
+/// `main` fails the same way on every engine. The interpreter and native C11 keep
+/// the same output (#3039); a Web package publishes none.
 fn fails(source: &str, texts: [&str; 2], failure: &str) {
     fails_in(source, texts, failure, true);
 }
@@ -231,12 +240,15 @@ fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
 
 fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
     let over_budget = texts == [OVER_BUDGET; 2];
+    let mut printed = None;
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
         if over_budget {
             assert!(stderr.contains(OUTPUT_MEANING), "native={native}: {stderr}");
         }
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!(code, Some(1), "native={native}: {stderr}");
+        crate::probes::keeps_output(&stdout, &stderr);
+        assert!(*printed.get_or_insert(stdout.clone()) == stdout, "{source}");
         let text = texts[usize::from(native)];
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
@@ -339,8 +351,7 @@ fn the_output_budget_agrees_on_every_engine() {
     for native in engines() {
         let (code, stdout, stderr) = run(&most, native);
         assert_eq!(code, Some(0), "native={native}: {stderr}");
-        // The value of `main` follows the output.
-        assert_eq!(stdout.len(), OUTPUT_BYTES + 2, "native={native}");
+        assert_eq!(stdout.len(), OUTPUT_BYTES, "native={native}");
     }
     if command_available("node") {
         let lengths = main_package(&most, |web| node(web, LENGTHS, &[]));
@@ -381,20 +392,22 @@ fn nested_appends_share_the_budget_on_every_engine() {
 }
 
 #[test]
-fn a_failure_after_output_publishes_nothing_on_every_engine() {
+fn a_failure_after_output_keeps_it_except_in_a_web_package() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
     fails(&printing(division), ARITHMETIC, "semaprax.arithmetic.v1 4");
-    // The report says how much was printed, and shows none of it.
-    let staged = printing(
+    // What was printed stays, and the report says how much it is.
+    let printed = printing(
         "    println(\"first\");\n    print(\"rest\");\n    let zero = 0;\n    println(\"no\");\n    1 / zero",
     );
     for native in engines() {
-        let (code, stdout, stderr) = run(&staged, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
-        let line =
-            "  not published: 2 lines (13 bytes) of output; a failed run publishes no output";
+        let (code, stdout, stderr) = run(&printed, native);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "first\nrestno\n"),
+            "native={native}"
+        );
+        let line = "  published before the failure: 2 lines (13 bytes) of output\n";
         assert_eq!(stderr.matches(line).count(), 1, "native={native}: {stderr}");
-        assert!(!stderr.contains("first"), "native={native}: {stderr}");
     }
     let contract = printing("    println(\"first\");\n    1").replace(
         "    uses { process.stdout.write }\n",
@@ -520,9 +533,9 @@ fn one_text_over_the_limit_fails_on_every_engine() {
     // A long text that is not written is an ordinary value.
     let unwritten = long(100).replace(
         "println(text);\n    0",
-        "println(\"ok\");\n    string_len(text)",
+        "println(\"ok\");\n    if string_len(text) == 103423 { 0 } else { 1 }",
     );
-    prints(&unwritten, 100 * 1024 + 1023, "ok\n");
+    prints(&unwritten, 0, "ok\n");
 }
 
 /// Statements that build `text` with exactly `length` bytes by doubling it.
@@ -572,12 +585,8 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
         }
     }
     // Reading a long text as bytes is not a write.
-    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    i64_from_usize(byte_len(bytes))";
-    prints(
-        &printing(&format!("{}{read}", sized(1 << 21))),
-        1 << 21,
-        "ok\n",
-    );
+    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    if byte_len(bytes) == 2097152usize { 0 } else { 1 }";
+    prints(&printing(&format!("{}{read}", sized(1 << 21))), 0, "ok\n");
     if !command_available("node") {
         return;
     }
@@ -762,7 +771,8 @@ fn the_default_package_prints_values_outside_the_toolkit() {
     for native in engines() {
         assert_eq!(
             run(&source, native),
-            (Some(0), format!("{expected}5\n"), String::new()),
+            // The value of `main`, 5, is the exit status of a file that prints.
+            (Some(5), expected.to_owned(), String::new()),
             "native={native}"
         );
     }
@@ -799,11 +809,15 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
     for native in engines() {
         assert_eq!(
             run(&canonical, native),
-            (Some(0), "first\n6\n3\n".to_owned(), String::new()),
+            (Some(3), "first\n6\n".to_owned(), String::new()),
             "native={native}"
         );
         let (code, stdout, stderr) = run(&broken, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(1), "first\n"),
+            "native={native}"
+        );
         assert!(stderr.contains("requires low <= high"), "{stderr}");
     }
     if command_available("node") {
@@ -843,15 +857,21 @@ fn the_page_shows_a_failure_and_no_output() {
     }
 }
 
-/// A program that prints nothing keeps the loader without output.
+/// A program that may write but does not has an `output` that gives nothing. Its
+/// loader has none of the text that stages output.
 #[test]
-fn a_silent_program_gets_no_output_entry() {
+fn a_silent_program_has_an_empty_output() {
     main_package(&printing("    7"), |web| {
         let loader = std::fs::read_to_string(web.join("semaprax.js")).unwrap();
         assert!(!loader.contains("rogramOutput"));
         let page = std::fs::read_to_string(web.join("index.html")).unwrap();
         assert!(!page.contains("output()"));
     });
+    for outcome in main_calls(&printing("    7")) {
+        assert_eq!(outcome["value"], "7", "{outcome}");
+        assert_eq!(outcome["stdout"], "", "{outcome}");
+        assert_eq!(outcome["stderr"], "", "{outcome}");
+    }
 }
 
 /// Packages that cannot publish the output refuse the program and name the
@@ -1078,8 +1098,12 @@ mod classes;
 mod everyday;
 #[path = "printing_web/exponential.rs"]
 mod exponential;
+#[path = "printing_web/field_vectors.rs"]
+mod field_vectors;
 #[path = "printing_web/first_tries.rs"]
 mod first_tries;
+#[path = "printing_web/float_texts.rs"]
+mod float_texts;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
 #[path = "printing_web/implied_output.rs"]
@@ -1094,6 +1118,10 @@ mod loops;
 mod number;
 #[path = "printing_web/open_lists.rs"]
 mod open_lists;
+#[path = "printing_web/remainders.rs"]
+mod remainders;
+#[path = "printing_web/row_vectors.rs"]
+mod row_vectors;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

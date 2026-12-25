@@ -8,7 +8,9 @@
 //!
 //! The second line is what `m[key] = m.get_or(key, d) + n;` means, with the key
 //! of a `str` copied into a name before it. Such a copy is made only for a key
-//! that enters the map.
+//! that enters the map. A key and a number may also be fields of a row,
+//! `rows[i].name` and `rows[i].amount` with a named index: that is what the
+//! fields of the item of a `for borrow` loop are.
 //!
 //! As for the provided text functions, the operation is a shortcut and never an
 //! authority. It answers only where the source would complete. Where the source
@@ -19,6 +21,7 @@
 
 use super::call_operation::{self, CallOperation};
 use super::string_operations::StringMapValue;
+use super::vec_field::FieldRead;
 use super::*;
 use crate::hir::{ResolvedBinding, ResolvedStatement as Statement};
 use crate::string_ops::StringOp;
@@ -38,12 +41,23 @@ enum Key {
     Literal(String),
     /// A `string` or a `str` with a name.
     Named(ValueId),
+    /// A `string` of a row.
+    Field(RowField),
+}
+
+/// `rows[index].field`, with what the declarations say about it.
+#[derive(Debug)]
+struct RowField {
+    rows: ValueId,
+    index: ValueId,
+    read: FieldRead,
 }
 
 #[derive(Debug)]
 enum Operand {
     Literal(i64),
     Named(ValueId),
+    Field(RowField),
 }
 
 /// `+ n` or `- n`.
@@ -127,15 +141,51 @@ pub(super) fn viewed_key(op: StringOp, args: &[ResolvedExpr]) -> Option<&Resolve
     match (op, args) {
         (StringOp::MapHas, [_, key]) => crate::string_ops::conditions::view_source(key),
         (StringOp::MapGetOr, [_, key, fallback]) => {
-            operand(fallback)?;
+            scalar(fallback)?;
             crate::string_ops::conditions::view_source(key)
         }
         _ => None,
     }
 }
 
+/// The field of a row of a named vector at a named index.
+fn row_field(declarations: &hir::DeclarationIndex, expression: &ResolvedExpr) -> Option<RowField> {
+    let ResolvedExprKind::VecFieldRead {
+        element,
+        field,
+        bytes: false,
+        args,
+        ..
+    } = &expression.kind
+    else {
+        return None;
+    };
+    let [rows, index] = args.as_slice() else {
+        return None;
+    };
+    Some(RowField {
+        rows: name(rows)?.clone(),
+        index: name(index)?.clone(),
+        read: FieldRead::of(declarations, element, field, false)?,
+    })
+}
+
+/// An `i64` that [`scalar`] or a row gives, and the steps that evaluating it takes.
+fn operand(
+    declarations: &hir::DeclarationIndex,
+    expression: &ResolvedExpr,
+) -> Option<(Operand, usize)> {
+    if expression.ty == ResolvedType::I64 {
+        if let Some(field) = row_field(declarations, expression) {
+            // The read and its index.
+            return Some((Operand::Field(field), 2));
+        }
+    }
+    scalar(expression)
+}
+
 /// An `i64` literal or name, and the steps that evaluating it takes.
-fn operand(expression: &ResolvedExpr) -> Option<(Operand, usize)> {
+fn scalar(expression: &ResolvedExpr) -> Option<(Operand, usize)> {
     match &expression.kind {
         ResolvedExprKind::Int(value) => Some((Operand::Literal(*value), 1)),
         ResolvedExprKind::Unary {
@@ -153,7 +203,7 @@ fn operand(expression: &ResolvedExpr) -> Option<(Operand, usize)> {
 }
 
 /// A key and the steps that evaluating it takes.
-fn key(expression: &ResolvedExpr) -> Option<(Key, usize)> {
+fn key(declarations: &hir::DeclarationIndex, expression: &ResolvedExpr) -> Option<(Key, usize)> {
     if expression.ty != ResolvedType::String {
         return None;
     }
@@ -166,6 +216,10 @@ fn key(expression: &ResolvedExpr) -> Option<(Key, usize)> {
     let (StringOp::FromStr, [view]) = call(expression)? else {
         return None;
     };
+    if let Some(field) = row_field(declarations, view) {
+        // The call, its operation, the read and its index.
+        return Some((Key::Field(field), 4));
+    }
     let name = match &view.kind {
         ResolvedExprKind::BorrowPlace { operation, place }
             if place.projections.is_empty()
@@ -181,7 +235,10 @@ fn key(expression: &ResolvedExpr) -> Option<(Key, usize)> {
 }
 
 /// `inner`, `inner + n` or `inner - n`, with the steps besides those of `inner`.
-fn delta(expression: &ResolvedExpr) -> Option<(&ResolvedExpr, Option<Delta>, usize)> {
+fn delta<'e>(
+    declarations: &hir::DeclarationIndex,
+    expression: &'e ResolvedExpr,
+) -> Option<(&'e ResolvedExpr, Option<Delta>, usize)> {
     let ResolvedExprKind::Binary { op, left, right } = &expression.kind else {
         return Some((expression, None, 0));
     };
@@ -190,7 +247,7 @@ fn delta(expression: &ResolvedExpr) -> Option<(&ResolvedExpr, Option<Delta>, usi
         BinaryOp::Sub => true,
         _ => return None,
     };
-    let (amount, steps) = operand(right)?;
+    let (amount, steps) = operand(declarations, right)?;
     Some((left, Some(Delta { subtracts, amount }), 1 + steps))
 }
 
@@ -216,7 +273,12 @@ pub(super) fn starts(statements: &[Statement], index: usize) -> bool {
     target(statements, index).is_some()
 }
 
-fn recognise(statements: &[Statement], tail: &ResolvedExpr, index: usize) -> Option<Update> {
+fn recognise(
+    declarations: &hir::DeclarationIndex,
+    statements: &[Statement],
+    tail: &ResolvedExpr,
+    index: usize,
+) -> Option<Update> {
     let (at, map_binding) = target(statements, index)?;
     let (op @ (StringOp::MapAdd | StringOp::MapSet), [owner, stored_key, amount]) =
         call(statements[at].value())?
@@ -226,12 +288,12 @@ fn recognise(statements: &[Statement], tail: &ResolvedExpr, index: usize) -> Opt
     if name(owner)? != &map_binding.id {
         return None;
     }
-    let (mut entry_key, key_steps) = key(stored_key)?;
+    let (mut entry_key, key_steps) = key(declarations, stored_key)?;
     // The assigned call, its operation and the map.
     let mut steps = 3 + key_steps;
     let lets = &statements[index..at];
     let change = if lets.is_empty() {
-        let (amount, amount_steps) = operand(amount)?;
+        let (amount, amount_steps) = operand(declarations, amount)?;
         steps += amount_steps;
         if op == StringOp::MapAdd {
             Change::Add(amount)
@@ -258,7 +320,7 @@ fn recognise(statements: &[Statement], tail: &ResolvedExpr, index: usize) -> Opt
                 if format!("{:?}{tail:?}", &statements[at + 1..]).contains(&needle) {
                     return None;
                 }
-                let (copied, copy_steps) = key(value)?;
+                let (copied, copy_steps) = key(declarations, value)?;
                 entry_key = copied;
                 steps += copy_steps;
                 Some(binding.id.clone())
@@ -268,23 +330,26 @@ fn recognise(statements: &[Statement], tail: &ResolvedExpr, index: usize) -> Opt
         let Statement::Let { binding, value, .. } = read else {
             return None;
         };
-        let (lookup, read, read_steps) = delta(value)?;
+        let (lookup, read, read_steps) = delta(declarations, value)?;
         let (StringOp::MapGetOr, [map, read_key, fallback]) = call(lookup)? else {
             return None;
         };
-        let (read_key, read_key_steps) = key(read_key)?;
+        let (read_key, read_key_steps) = key(declarations, read_key)?;
         let same_key = match (&entry_key, &read_key) {
             (Key::Literal(stored), Key::Literal(read)) => stored == read,
             (Key::Named(stored), Key::Named(read)) => {
                 stored == read || copied_key.as_ref() == Some(read)
             }
+            (Key::Field(stored), Key::Field(read)) => stored.is(read),
+            // The copied key is the text of the row.
+            (Key::Field(_), Key::Named(read)) => copied_key.as_ref() == Some(read),
             _ => false,
         };
-        let (bound, stored, stored_steps) = delta(amount)?;
+        let (bound, stored, stored_steps) = delta(declarations, amount)?;
         if name(map)? != name(owner)? || !same_key || name(bound)? != &binding.id {
             return None;
         }
-        let (fallback, fallback_steps) = operand(fallback)?;
+        let (fallback, fallback_steps) = operand(declarations, fallback)?;
         // The read call and its operation; then the bound value. A borrowed map
         // operand takes no step.
         steps += 2 + read_key_steps + fallback_steps + read_steps + 1 + stored_steps;
@@ -305,11 +370,39 @@ fn recognise(statements: &[Statement], tail: &ResolvedExpr, index: usize) -> Opt
     })
 }
 
+impl RowField {
+    fn is(&self, other: &Self) -> bool {
+        self.rows == other.rows && self.index == other.index && self.read == other.read
+    }
+
+    /// The field, checked as the source checks it. `None` where the source
+    /// would refuse or fail.
+    fn value<'v>(&self, environment: &'v Environment) -> Option<&'v Value> {
+        let Value::Vec(rows) = environment.get(&self.rows)? else {
+            return None;
+        };
+        let Value::Usize(index) = environment.get(&self.index)? else {
+            return None;
+        };
+        if !self.read.reads_record(&rows.element) {
+            return None;
+        }
+        match rows.values.get(usize::try_from(*index).ok()?)? {
+            Value::Record(row) => self.read.value(row),
+            _ => None,
+        }
+    }
+}
+
 impl Operand {
     fn value(&self, environment: &Environment) -> Option<i64> {
         match self {
             Self::Literal(value) => Some(*value),
             Self::Named(name) => match environment.get(name)? {
+                Value::Int(value) => Some(*value),
+                _ => None,
+            },
+            Self::Field(field) => match field.value(environment)? {
                 Value::Int(value) => Some(*value),
                 _ => None,
             },
@@ -345,6 +438,10 @@ impl Update {
             Key::Named(name) => match environment.get(name)? {
                 Value::String(text) => Some(text),
                 Value::BorrowedStr(text) => std::str::from_utf8(text.bytes.as_ref()).ok(),
+                _ => None,
+            },
+            Key::Field(field) => match field.value(environment)? {
+                Value::String(text) => Some(text),
                 _ => None,
             },
         }
@@ -443,8 +540,9 @@ impl Evaluator<'_> {
             return None;
         }
         let address = &statements[index] as *const Statement as usize;
+        let declarations = self.declarations;
         let site = self.map_updates.entry(address).or_insert_with(|| {
-            recognise(statements, tail, index)
+            recognise(declarations, statements, tail, index)
                 .map_or(Site::Source, |update| Site::Untested(Arc::new(update)))
         });
         match site.clone() {

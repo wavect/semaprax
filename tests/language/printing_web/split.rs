@@ -45,7 +45,7 @@ fn a_line_may_end_in_a_character_of_several_bytes() {
          let mut out = \"\";\n    for row in rows {\n        out = out + \"<\" + row + \">\";\n    }\n    \
          println(out);\n    0",
     );
-    prints(&source, 0, "<café><€><><😀\r>\n");
+    prints(&source, 0, "<café><€><><😀>\n");
 }
 
 /// `fmt` keeps the calls and leaves out each function that the shorter text
@@ -62,8 +62,14 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         "{short}"
     );
     // The file's own lines keep their small forms (`small_forms`).
-    assert!(short.contains("    let line = \"a,bb,,c\" + \"\";\n"), "{short}");
-    assert!(full.contains("let line = string_concat(\"a,bb,,c\", \"\");"), "{full}");
+    assert!(
+        short.contains("    let line = \"a,bb,,c\" + \"\";\n"),
+        "{short}"
+    );
+    assert!(
+        full.contains("let line = string_concat(\"a,bb,,c\", \"\");"),
+        "{full}"
+    );
     // File formatting also recovers println; expand it before comparing
     // the authored prefix with the full project representation.
     assert!(short.contains("println(out);"), "{short}");

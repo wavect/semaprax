@@ -11,9 +11,17 @@
 //! parser and the resolver lower it, so each function is compared with its source
 //! once in an evaluation, on arguments that take every branch
 //! ([`ProvidedText::probes`]). A function that disagrees stays with its source.
+//!
+//! `f64_shortest_text` and `string_to_f64` are counted another way. Their sources
+//! take thousands of steps for one long number, so a call has a fixed charge
+//! ([`ProvidedText::charge`]) on every route. Where something counts texts or
+//! stage work the source still runs and gives the value; only its steps are not
+//! those that count.
 
 use super::owned_vec::OwnedVecValue;
 use super::*;
+
+mod numbers;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ProvidedText {
@@ -35,14 +43,24 @@ pub(super) enum ProvidedText {
     Reverse,
     SumI64,
     SumF64,
+    ToF64,
+    ShortestF64,
 }
 
 use ProvidedText::{
     Chars, Count, EndsWith, IndexOf, Join, Lines, PadLeft, PadRight, Repeat, Replace, Reverse,
-    Split, SumF64, SumI64, TrimChars, TrimEnd, TrimStart, Words,
+    ShortestF64, Split, SumF64, SumI64, ToF64, TrimChars, TrimEnd, TrimStart, Words,
 };
 
-const NAMES: [(&str, ProvidedText); 18] = [
+/// What is known of an operation in this evaluation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Compared {
+    NotYet,
+    Agrees,
+    Differs,
+}
+
+const NAMES: [(&str, ProvidedText); 20] = [
     ("string_split", Split),
     ("string_lines", Lines),
     ("string_words", Words),
@@ -61,10 +79,12 @@ const NAMES: [(&str, ProvidedText); 18] = [
     ("vec_reverse_string", Reverse),
     ("vec_sum_i64", SumI64),
     ("vec_sum_f64", SumF64),
+    ("string_to_f64", ToF64),
+    ("f64_shortest_text", ShortestF64),
 ];
 
-/// What the source would have used.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// What the source would have used. Nothing where the charge is fixed.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Work {
     steps: u64,
     /// Stage work: one for the frame and one for each loop iteration.
@@ -238,6 +258,17 @@ impl ProvidedText {
             return None;
         };
         (tail.span == function.body.span && function.ensures.is_empty()).then_some(*operation)
+    }
+
+    /// The steps of one call, where they are fixed and not those of the source.
+    fn charge(self, values: &[(ValueId, Value)]) -> Option<usize> {
+        match (self, values) {
+            (ShortestF64, _) => Some(numbers::TEXT_STEPS),
+            (ToF64, [(_, whole)]) => {
+                numbers::NUMBER_STEPS.checked_add(text(whole).map_or(0, str::len))
+            }
+            _ => None,
+        }
     }
 
     fn run(
@@ -483,6 +514,20 @@ impl ProvidedText {
                 let count = values.len();
                 (Value::Float64(total), work(count, 13, &[(count, 18)])?)
             }
+            (ToF64, [whole]) => {
+                let number = numbers::number(text(whole)?);
+                let number = copy_try::option(
+                    ResolvedType::Nominal {
+                        declaration: hir::DeclarationId::new(crate::prelude::OPTION_ID),
+                        arguments: vec![ResolvedType::F64],
+                    },
+                    number.map(Value::Float64),
+                );
+                (number, Work::default())
+            }
+            (ShortestF64, [Value::Float64(value)]) => {
+                (owned(&numbers::shortest_text(*value))?, Work::default())
+            }
             _ => return None,
         })
     }
@@ -556,6 +601,20 @@ impl ProvidedText {
                 ResolvedType::F64,
                 vec![Value::Float64(0.5), Value::Float64(4.0)],
             )]],
+            // No number; one below eighteen digits; one that all digits decide.
+            ToF64 => vec![
+                vec![view(0, "1e")?],
+                vec![view(0, "-2.5E-7")?],
+                vec![view(0, "9007199254740993.00000000000000000001")?],
+            ],
+            // A quotient, an exponent, digits from the exact arithmetic, and two
+            // numbers that are equally near.
+            ShortestF64 => vec![
+                vec![Value::Float64(-1234.5)],
+                vec![Value::Float64(1e22)],
+                vec![Value::Float64(5.684341886080802e-14)],
+                vec![Value::Float64(2.9802322387695312e-8)],
+            ],
         };
         probes
             .iter()
@@ -568,24 +627,13 @@ impl Evaluator<'_> {
     /// The value of a call of `function`, or `None` where its source has to run.
     pub(super) fn provided_text(
         &mut self,
-        (operation, agrees): (ProvidedText, bool),
+        (operation, known): (ProvidedText, Compared),
         function: &ResolvedFunction,
         values: &[(ValueId, Value)],
         depth: usize,
     ) -> Option<Value> {
-        if depth == 0 || self.is_watched() {
+        if depth == 0 || self.is_watched() || !self.agrees(operation, known, function, depth) {
             return None;
-        }
-        if !agrees {
-            let agrees = operation.probes(function).is_some_and(|probes| {
-                probes
-                    .into_iter()
-                    .all(|probe| self.agrees_with_source(operation, function, probe, depth))
-            });
-            self.settle_provided_text(function, agrees);
-            if !agrees {
-                return None;
-            }
         }
         let arguments = values.iter().map(|(_, value)| value).collect::<Vec<_>>();
         let room = self.budget.checked_sub(self.steps)? as u64;
@@ -597,6 +645,99 @@ impl Evaluator<'_> {
         #[cfg(test)]
         tests::TAKEN.with(|taken| taken.set(taken.get() + 1));
         Some(value)
+    }
+
+    /// A call whose charge is fixed, or `None` for every other call. The steps
+    /// are charged one by one, so a step profile, a cancellation and the budget
+    /// see them as they see the steps of a source.
+    pub(super) fn charged_text(
+        &mut self,
+        (operation, known): (ProvidedText, Compared),
+        function: &ResolvedFunction,
+        values: &mut Vec<(ValueId, Value)>,
+        depth: usize,
+    ) -> Option<Result<Value, Flow>> {
+        if depth == 0 {
+            return None;
+        }
+        let steps = operation.charge(values)?;
+        for _ in 0..steps {
+            if let Err(flow) = self.charge() {
+                return Some(Err(flow));
+            }
+        }
+        if self.counts_texts_or_work() {
+            let values = std::mem::take(values);
+            return Some(self.uncounted_source(function, values));
+        }
+        let arguments = values.iter().map(|(_, value)| value).collect::<Vec<_>>();
+        if self.agrees(operation, known, function, depth) {
+            if let Some((value, _)) = operation.run(self.declarations, &arguments, u64::MAX) {
+                #[cfg(test)]
+                tests::TAKEN.with(|taken| taken.set(taken.get() + 1));
+                return Some(self.semantic_charge().map(|()| value));
+            }
+        }
+        let values = std::mem::take(values);
+        Some(self.uncounted_source(function, values))
+    }
+
+    /// Whether the texts or the stage work inside a provided function count, so
+    /// that its source has to do them.
+    fn counts_texts_or_work(&self) -> bool {
+        self.semantic.is_reported()
+            || self.checked_allocation.is_some()
+            || self.partition.is_some()
+            || !self.fused.is_idle()
+            || !matches!(
+                self.utf8_materialization_budget,
+                Utf8MaterializationBudget::UnlimitedLegacy
+            )
+            || !matches!(self.resumption, resumable::Resumption::Refused)
+    }
+
+    /// The outcome of the source of `function`, whose steps nothing sees. The
+    /// frames below it do not count either: an operation has none.
+    fn uncounted_source(
+        &mut self,
+        function: &ResolvedFunction,
+        values: Vec<(ValueId, Value)>,
+    ) -> Result<Value, Flow> {
+        let steps = std::mem::replace(&mut self.steps, 0);
+        let budget = std::mem::replace(&mut self.budget, usize::MAX);
+        let trace_limit = std::mem::replace(&mut self.trace_limit, 0);
+        let frames = std::mem::replace(&mut self.frame_facts.extra, 0);
+        let cancellation = std::mem::replace(&mut self.cancellation, PreparedCancellation::Never);
+        let observer = self.observer.take();
+        let outcome = self.source_frames(function, values, 1, &None);
+        self.steps = steps;
+        self.budget = budget;
+        self.trace_limit = trace_limit;
+        self.frame_facts.extra = frames;
+        self.cancellation = cancellation;
+        self.observer = observer;
+        outcome
+    }
+
+    /// Whether the operation of `function` agrees with its source, compared at
+    /// its first use.
+    fn agrees(
+        &mut self,
+        operation: ProvidedText,
+        known: Compared,
+        function: &ResolvedFunction,
+        depth: usize,
+    ) -> bool {
+        if known != Compared::NotYet {
+            return known == Compared::Agrees;
+        }
+        let agrees = operation.probes(function).is_some_and(|probes| {
+            probes
+                .into_iter()
+                .all(|probe| self.agrees_with_source(operation, function, probe, depth))
+        });
+        self.settle_provided_text(function, agrees);
+        agrees
     }
 
     /// Whether something counts or records more of the run than its steps, so
@@ -631,6 +772,11 @@ impl Evaluator<'_> {
         };
         let steps = std::mem::replace(&mut self.steps, 0);
         let budget = std::mem::replace(&mut self.budget, 100_000);
+        let watched = (
+            std::mem::replace(&mut self.trace_limit, 0),
+            std::mem::replace(&mut self.cancellation, PreparedCancellation::Never),
+            self.observer.take(),
+        );
         let semantic = std::mem::take(&mut self.semantic);
         let failure = self.failure_detail.take();
         let allocated = (self.next_byte_allocation, self.allocated_byte_payload);
@@ -639,15 +785,16 @@ impl Evaluator<'_> {
             .iter()
             .map(|param| param.id.clone())
             .zip(arguments)
-            .collect();
+            .collect::<Vec<_>>();
+        let fixed = operation.charge(&values).is_some();
         let outcome = self.source_frames(function, values, depth, &None);
         let agrees = matches!(&outcome, Ok(value) if *value == expected)
-            && self.steps as u64 == work.steps
-            && self.semantic.used() == work.units
+            && (fixed || self.steps as u64 == work.steps && self.semantic.used() == work.units)
             && allocated == (self.next_byte_allocation, self.allocated_byte_payload);
         (self.next_byte_allocation, self.allocated_byte_payload) = allocated;
         self.steps = steps;
         self.budget = budget;
+        (self.trace_limit, self.cancellation, self.observer) = watched;
         self.semantic = semantic;
         self.failure_detail = failure;
         agrees

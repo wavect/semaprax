@@ -236,7 +236,6 @@ fn casts_of_compiler_results_and_loop_binders_run() {
 #[test]
 fn casts_of_undeclared_binders_stay_refused() {
     for statements in [
-        "let o: Result<i64, i64> = Ok(1);\n    match o { Ok(v) => v as usize, Err(e) => 0usize, };\n    0",
         "let m = map_new<i64, string>(1usize);\n    map_get_or<i64, string>(m, 1, \"a\") as i64",
         "let names = vec_of<string>(\"a\");\n    let mut t = 0;\n    for name in names { t += name as i64; }\n    t",
     ] {

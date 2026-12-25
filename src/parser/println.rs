@@ -16,6 +16,10 @@
 //! at least one value after it, so one argument alone keeps its text. A field
 //! that holds its value, `{a}`, has it after the template already (`captured`).
 //!
+//! `println(n)` of a value whose text type the file does not spell, such as a
+//! number or a `bool`, is `println("{}", n)`; a value that `{}` refuses keeps
+//! the refusal of `string_format`.
+//!
 //! The rewrite adds no authority: `stdout_write` keeps requiring the
 //! `process.stdout.write` effect and permit. A name is copied, not consumed.
 //! The value is the byte count of `stdout_write`, so discarding it hides
@@ -91,9 +95,17 @@ impl Parser {
         let field = self.text_field_view(argument);
         let branches = self.printed_branches(argument);
         let argument = field.as_ref().or(branches.as_ref()).unwrap_or(argument);
-        let string = branches.is_some() || self.is_string_text(argument);
+        let string = branches.is_some()
+            || self.is_string_text(argument)
+            || self.certain_text(argument).is_none() && self.noted_text(argument);
         if !string && !self.is_str_text(argument) {
-            return None;
+            // A value that is no text prints as in `println("{}", value)`.
+            let [value] = args else { return None };
+            if self.introduces(FORMAT) {
+                return None;
+            }
+            let template = text("{}".to_owned(), value.span);
+            return self.printed(&[template, value.clone()], span, write, newline);
         }
         let mut statements = Vec::new();
         let line = match &argument.kind {

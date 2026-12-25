@@ -21,7 +21,10 @@ names other languages share.
 ## Where the type comes from
 
 Only a written type supplies arguments: the function result, for tail
-expressions and `return` operands, and `let name: T = …`. The rule reaches the
+expressions and `return` operands, `let name: T = …`, the parameter of a function
+of the file that has no type parameters (`find(Some(4))`), the field of a record
+or class (`User { age: 3, nick: None }`, also in `with`), and the declared
+variable of an assignment (`best = Some(n);`). The rule reaches the
 final values of blocks, `if` branches and `match` arms. Values, calls and later
 uses never supply a type. A constructor elsewhere keeps `SPX-T221`, and a short
 name elsewhere keeps `SPX-T203` or `SPX-T202`.
@@ -36,6 +39,31 @@ outside this profile.
 `string_to_i64`, `string_to_f64`, a function of the file that declares that result,
 or a name declared with that type. The fallback is a literal or a name, because a
 call would run also where there is a value. Everything else keeps `SPX-T203`.
+
+## A record in an `Option` or a `Result`
+
+`Option<R>`, `Result<R, E>` and `Result<T, R>` for a record or a class `R` of the
+file with 1 to 16 fields, each a scalar or a `string`, and without type
+parameters, parent or `requires`, is the variant that a person would declare:
+
+| Written | Normalized to |
+| --- | --- |
+| `-> Option<Point>` | `-> OptionOfPoint`, and `variant OptionOfPoint { Some { x: i64, y: f64, }, None, }` in the file |
+| `Result<Point, i64>` | `ResultOfPointOrI64` with `Ok { x: i64, y: f64, }` and `Err { error: i64, }` |
+| `Some(p)`, `Some(Point { x: 1, y: 2.0 })` | `OptionOfPoint::Some { x: p.x, y: p.y }`, the fields as written |
+| pattern `Some(p)`, then `p.x` | `OptionOfPoint::Some { x: _if1, y: _if2 }`, then `_if1` |
+| pattern `Some(p)`, then `p` as a value | the same with `let p = Point { x: _if1, y: _if2 };` first |
+| `find(n)?` where neither side holds a `string` | the `match` whose `Err` arm returns the error |
+
+- Every such type was `SPX-T223`, so no accepted program changes. The printed
+  variant is an ordinary declaration with identities below the module name.
+- Cases of scalars are Copy and work in loops, as `Option<i64>` does. A value
+  that holds a `string` is consumed by its `match`, as any variant that owns a
+  text is: not in a loop, and an arm yields an `i64`, a `bool` or nothing.
+- The `match` sees the type where its value is a call of a function of the file
+  or a name that such a call or a declared type gave its value.
+- A file that declares the name of the variant, a record with any other field
+  and a record from another module keep `SPX-T223`.
 
 ## Names keep their owners
 

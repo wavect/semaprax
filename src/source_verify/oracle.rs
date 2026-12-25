@@ -1270,7 +1270,7 @@ pub(super) fn check_expr(
                             Type::Named { name, arguments } if name == "Iter" && actual.mode == ParamMode::Own
                                 && matches!(arguments.as_slice(), [ty] if crate::vec_ops::ast_element_is_admitted(ty)
                                     || *ty == Type::Bytes
-                                    || crate::source_verify::declared_type::owned_leaf_collection::runtime_element(types, ty)
+                                    || crate::source_verify::declared_type::owned_leaf_collection::iterator_element(types, ty)
                                     || crate::source_verify::declared_type::generic_collection::slot(current, &actual.ty)) => Some(arguments[0].clone()),
                             _ => None,
                         });

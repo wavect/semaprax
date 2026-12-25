@@ -1,7 +1,7 @@
 //! What a module does when the host has no memory for a value.
 //!
 //! The imports of `browser_runtime.js` that make a text, `Bytes` or a map then
-//! give zero, which no carrier is, or the status 37, and have changed nothing.
+//! give zero, which no carrier is, or the status 38, and have changed nothing.
 //! The module releases every live owner in the order of the cleanup plan and
 //! fails with the status of the native backend, `semaprax.allocation.v1` code 1.
 //!
@@ -10,7 +10,7 @@
 use super::*;
 
 /// The private wire status, as `spx_contract_fail` of the loader reads it.
-pub(super) const STATUS: i32 = 37;
+pub(super) const STATUS: i32 = 38;
 /// The same name is `SPX_HOST_MEMORY` in `browser_runtime.js`.
 const SECTION: &str = "semaprax.host-memory.v1";
 

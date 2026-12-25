@@ -16,6 +16,11 @@ from artifacts import need  # noqa: E402
 def expose(raw):
     # Decode the entire pristine envelope before locating the export section.
     artifacts.decode(raw)
+    return with_depth(raw)
+
+
+def with_depth(raw):
+    """Add the export `depth`. The caller has decoded the module."""
     reader = artifacts.Reader(raw)
     reader.take(8)
     for tag in (1, 2, 3, 6):

@@ -5,7 +5,6 @@ use super::{
     argument_of, hir, ArgumentValue, OwnedRecordValue, OwnedVariantValue, ResolvedType,
     ResumableChannelValue, ResumableScalar, Value,
 };
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub(crate) const MAX_CHANNEL_BYTES: usize = 1024;
@@ -148,7 +147,7 @@ pub(super) fn value_of(
     if canonical.len() != fields.len() {
         return None;
     }
-    let mut built = BTreeMap::new();
+    let mut built = crate::interpreter::FieldMap::new();
     for (field, value) in canonical.iter().zip(fields) {
         built.insert(field.id.clone(), field_value(&field.ty, value, allocation)?);
     }

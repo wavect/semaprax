@@ -3,21 +3,31 @@
 //! A module that reads arguments, standard input, files, the environment or the
 //! clock gets the imports of what it uses, and `instantiate` and `instantiateBytes`
 //! take the options `args` and `stdin`, `files`, `env`, and `clockMs`. The host
-//! checks and holds them, with the limits and sentences of `semaprax run`, as only a
-//! single file has this package. Packages that read nothing keep their bytes.
+//! checks and holds them, with the limits and sentences of `semaprax run` for a
+//! single file. A streaming Project command has the limit of its profile for the
+//! arguments, and reads `stdin` in chunks. Packages of files without permits keep
+//! their bytes.
 
+use super::aggregate::stdin_stream::READ_FAILED_STATUS;
 use super::aggregate::web_input::{
     Needs, CLOCK_IMPORT_NAME, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME,
     INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
+    STREAM_IMPORT_NAMES,
 };
+use super::printing_web::SILENT;
 use crate::clock_ops;
-use crate::command_io_ops::{ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, STDIN_READ_FAILED};
+use crate::command_io_ops::{
+    ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, MAX_INPUT_BYTES, STDIN_READ_FAILED,
+};
 use crate::environment_ops;
 use crate::source_command::{ARGUMENTS_REFUSAL, INPUT_BYTES, STDIN_REFUSAL};
 
 const INPUT_RUNTIME: &str = include_str!("input_runtime.js");
 const ENVIRONMENT_RUNTIME: &str = include_str!("environment_runtime.js");
 const FILES_RUNTIME: &str = include_str!("files_runtime.js");
+const STREAM_RUNTIME: &str = include_str!("stream_runtime.js");
+/// The reader itself, as a module of its own for its tests.
+const STREAM_PROVIDER: &str = include_str!("stdin_stream_provider.mjs");
 /// Every call of `semaprax_main` starts with all of its input unread.
 const READING_RUNTIME: &str = r#"
 function readingInstance(result, programInput) {
@@ -31,8 +41,7 @@ function readingInstance(result, programInput) {
 }
 "#;
 
-/// Where the loader hands out the instance, without and with program output.
-const SILENT: &str = "    return Object.freeze(result);\n";
+/// Where the loader hands out the instance of a program that prints.
 const PRINTING: &str = "    return printingInstance(result, ";
 
 const FAILURES: &str = "    spx_contract_fail: code => {\n";
@@ -42,18 +51,23 @@ const IMPORTS: &str = "    spx_format_step_v1: formatStep,\n";
 const RUNTIME_PARTS: &str = "    imports: byteImports,\n";
 const STATE: &str = "  const byteImports = Object.freeze({\n";
 
-/// Extends the runtime text after `printing_web`, which `prints` says it did, and
+/// Extends the runtime text after `printing_web`, which `prints` says took output, and
 /// before the module texts.
 pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     let mut result = runtime.to_owned();
     let mut instance = "result".to_owned();
-    if needs.input {
-        input(&mut result);
+    // A streaming command has its arguments checked even if it reads none.
+    if needs.input || needs.stream {
+        input(&mut result, needs.stream);
         instance = format!("readingInstance({instance}, byteRuntime.programInput)");
     }
     if needs.files {
         files(&mut result, needs.file_status);
         instance = format!("readingInstance({instance}, byteRuntime.fileOperations)");
+    }
+    if needs.stream {
+        stream(&mut result);
+        instance = format!("readingInstance({instance}, byteRuntime.programStream)");
     }
     if needs.environment {
         environment(&mut result);
@@ -79,8 +93,8 @@ pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     result
 }
 
-/// The options `args` and `stdin`.
-fn input(runtime: &mut String) {
+/// The options `args` and `stdin`. With `streams`, `stdin` is that of [`stream`].
+fn input(runtime: &mut String, streams: bool) {
     let [len, text, read] = INPUT_IMPORT_NAMES;
     let failures = [
         (NO_ARGUMENT_STATUS, ARG_INDEX_OUT_OF_BOUNDS),
@@ -100,18 +114,62 @@ fn input(runtime: &mut String) {
         &format!("    {len}: programInput.length,\n    {text}: programInput.carrier,\n    {read}: orNone(0n, () => programInput.read(allocate)),\n"),
     );
     after(runtime, RUNTIME_PARTS, "    programInput,\n");
+    let given = if streams {
+        "{ args: options.args }"
+    } else {
+        "options"
+    };
     before(
         runtime,
         STATE,
-        "  const programInput = createProgramInput(options, encoder, () => nextToken++);\n",
+        &format!(
+            "  const programInput = createProgramInput({given}, encoder, () => nextToken++);\n"
+        ),
     );
     runtime.push('\n');
-    runtime.push_str(
-        &INPUT_RUNTIME
-            .replace("__SEMAPRAX_INPUT_LIMIT__", &INPUT_BYTES.to_string())
-            .replace("__SEMAPRAX_ARGUMENTS_REFUSAL__", ARGUMENTS_REFUSAL)
-            .replace("__SEMAPRAX_STDIN_REFUSAL__", STDIN_REFUSAL),
+    let text = INPUT_RUNTIME
+        .replace("__SEMAPRAX_ARGUMENTS_REFUSAL__", ARGUMENTS_REFUSAL)
+        .replace("__SEMAPRAX_STDIN_REFUSAL__", STDIN_REFUSAL);
+    let single = INPUT_BYTES.to_string();
+    let text = if streams {
+        let limit = MAX_INPUT_BYTES.to_string();
+        text.replace("single-file command", "streaming command")
+            .replace(&single, &limit)
+            .replace("__SEMAPRAX_INPUT_LIMIT__", &limit)
+    } else {
+        text.replace("__SEMAPRAX_INPUT_LIMIT__", &single)
+    };
+    runtime.push_str(&text);
+}
+
+/// The option `stdin` of a streaming command.
+fn stream(runtime: &mut String) {
+    let [open, next, chunk, eof, drop] = STREAM_IMPORT_NAMES;
+    after(
+        runtime,
+        FAILURES,
+        &failure(READ_FAILED_STATUS, INPUT_STATUS_DOMAIN, STDIN_READ_FAILED),
     );
+    after(
+        runtime,
+        RESOLVE,
+        "    const chunk = programStream.chunk(decoded);\n    if (chunk !== undefined) return chunk;\n",
+    );
+    after(
+        runtime,
+        IMPORTS,
+        &format!("    {open}: orNone(0n, programStream.open),\n    {next}: programStream.next,\n    {chunk}: programStream.view,\n    {eof}: programStream.eof,\n    {drop}: programStream.drop,\n"),
+    );
+    after(runtime, RUNTIME_PARTS, "    programStream,\n");
+    before(
+        runtime,
+        STATE,
+        "  const programStream = createProgramStream(options, encoder, () => nextToken++);\n",
+    );
+    runtime.push('\n');
+    runtime.push_str(STREAM_RUNTIME);
+    runtime.push('\n');
+    runtime.push_str(&STREAM_PROVIDER.replace("\nexport ", "\n"));
 }
 
 /// The option `env`.

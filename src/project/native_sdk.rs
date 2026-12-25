@@ -76,6 +76,54 @@ pub fn with_native_owned_data_sdk_subject<T>(
     })
 }
 
+/// Which `semaprax.project-native-rust-subject` version records one pair of
+/// Project schema and Project graph schema.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProjectNativeSdkSubjectVersion {
+    /// Exactly Project schema v1 with Project graph v1.
+    V1,
+    /// Every other known pair.
+    V2,
+}
+
+/// The subject version of a pair, or a message that names the schema no
+/// subject records.
+pub fn native_sdk_subject_version(
+    project_schema: &str,
+    graph_schema: &str,
+) -> Result<ProjectNativeSdkSubjectVersion, String> {
+    let known_project = project_schema
+        .strip_prefix("semaprax.project.v")
+        .filter(|version| !version.starts_with(['0', '+']))
+        .and_then(|version| version.parse::<u32>().ok())
+        .is_some_and(|version| (1..=LATEST_PROJECT_SCHEMA_VERSION).contains(&version));
+    let unknown = |kind: &str, schema: &str| {
+        let named = schema.chars().take(128).collect::<String>();
+        Err(format!(
+            "Native Rust Project SDK subject names an unknown {kind} schema `{named}`"
+        ))
+    };
+    if !known_project {
+        return unknown("Project", project_schema);
+    }
+    if !super::PROJECT_SEMANTIC_GRAPH_SCHEMAS.contains(&graph_schema) {
+        return unknown("Project graph", graph_schema);
+    }
+    Ok(
+        if (project_schema, graph_schema)
+            == (super::PROJECT_SCHEMA, super::PROJECT_SEMANTIC_GRAPH_SCHEMA)
+        {
+            ProjectNativeSdkSubjectVersion::V1
+        } else {
+            ProjectNativeSdkSubjectVersion::V2
+        },
+    )
+}
+
+/// `semaprax.project.v34` is the newest schema a manifest can have. A later
+/// one is refused here until this names it.
+const LATEST_PROJECT_SCHEMA_VERSION: u32 = 34;
+
 /// One manifest-selected stable-ID export and its authenticated declaration
 /// origin inside the complete Project source set.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -109,6 +157,8 @@ pub struct ProjectNativeSdkSubject<'a> {
     project_name: &'a str,
     project_revision: &'a str,
     workspace_revision: &'a str,
+    project_schema: &'static str,
+    project_graph_schema: &'a str,
     project_graph_digest: &'a str,
     entry_module: &'a str,
     sources: &'a [ProjectSource],
@@ -140,6 +190,8 @@ impl<'a> ProjectNativeSdkSubject<'a> {
             project_name: snapshot.manifest.name(),
             project_revision: &snapshot.project_revision,
             workspace_revision: &snapshot.workspace_revision,
+            project_schema: snapshot.manifest.schema(),
+            project_graph_schema: snapshot.semantic.graph_schema(),
             project_graph_digest: snapshot.semantic.graph_digest(),
             entry_module: snapshot.manifest.entry(),
             sources: &snapshot.sources,
@@ -162,6 +214,16 @@ impl<'a> ProjectNativeSdkSubject<'a> {
 
     pub fn workspace_revision(&self) -> &str {
         self.workspace_revision
+    }
+
+    /// The Project schema of the manifest, whatever its layout.
+    pub fn project_schema(&self) -> &'static str {
+        self.project_schema
+    }
+
+    /// The schema of the graph that [`Self::project_graph_digest`] covers.
+    pub fn project_graph_schema(&self) -> &str {
+        self.project_graph_schema
     }
 
     pub fn project_graph_digest(&self) -> &str {
@@ -563,6 +625,50 @@ fn rust_build_error(message: impl Into<String>) -> Diagnostic {
 
 fn subject_error(message: &str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-J112", message)]
+}
+
+#[cfg(test)]
+mod subject_version_tests {
+    use super::{native_sdk_subject_version, ProjectNativeSdkSubjectVersion as Version};
+    use crate::project::{
+        PROJECT_SCHEMA, PROJECT_SCHEMA_V22, PROJECT_SCHEMA_V34, PROJECT_SEMANTIC_GRAPH_SCHEMAS,
+    };
+
+    #[test]
+    fn a_native_sdk_subject_version_follows_the_two_schemas() {
+        let [v1, .., v7, v8] = PROJECT_SEMANTIC_GRAPH_SCHEMAS;
+        assert_eq!(
+            native_sdk_subject_version(PROJECT_SCHEMA, v1),
+            Ok(Version::V1)
+        );
+        for (project, graph) in [
+            (PROJECT_SCHEMA, v7),
+            (PROJECT_SCHEMA_V22, v1),
+            (PROJECT_SCHEMA_V34, v8),
+        ] {
+            assert_eq!(native_sdk_subject_version(project, graph), Ok(Version::V2));
+        }
+        for unknown in [
+            "semaprax.project.v35",
+            "semaprax.project.v0",
+            "semaprax.project.v01",
+            "semaprax.manifest.v1",
+            "",
+        ] {
+            let message = native_sdk_subject_version(unknown, v1).unwrap_err();
+            assert!(
+                message.contains(&format!("Project schema `{unknown}`")),
+                "{message}"
+            );
+        }
+        let message =
+            native_sdk_subject_version(PROJECT_SCHEMA, "semaprax.project-semantic-graph.v9")
+                .unwrap_err();
+        assert!(
+            message.contains("graph schema `semaprax.project-semantic-graph.v9`"),
+            "{message}"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -178,11 +178,15 @@ fn apply_inner(
                     "candidate declaration name conflicts with a call binding",
                 ));
             }
+            let uses = programs[owner].function_name_uses(&old_name);
             let mut nodes = 0;
             walk_program(&mut programs[owner], &mut nodes, &mut |expression| {
-                if let ExprKind::Call { name: call, .. } = &mut expression.kind {
-                    if bindings.get(call).is_some_and(|id| id == target) {
-                        *call = name.to_owned();
+                let start = expression.span.start;
+                if let ExprKind::Call { name: used, .. } | ExprKind::Var(used) =
+                    &mut expression.kind
+                {
+                    if *used == old_name && uses.contains(&start) {
+                        *used = name.to_owned();
                         migrated_calls += 1;
                     }
                 }

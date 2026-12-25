@@ -1,0 +1,22 @@
+module nested;
+
+permit { process.stdout.write }
+
+@id("nested.next")
+fn next(n: i64) -> i64
+    uses { process.stdout.write }
+    requires n > 0
+    ensures result > n
+{
+    print("next ");
+    n + 1
+}
+
+@id("nested.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("got " + string_from_i64(next(next(1))));
+    let big = next(4) > 4;
+    if big { next(8) } else { 0 }
+}

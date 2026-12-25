@@ -7,7 +7,7 @@ declares it, and the host running the program provides it.
 
 ## Print a number
 
-<!-- handbook-smoke: {"stdout":"420\n"} -->
+<!-- handbook-smoke: {"stdout":"42"} -->
 ```semaprax
 module app.print_count;
 
@@ -25,7 +25,7 @@ fn main() -> i64
 }
 ```
 
-`run` prints `42` from `stdout_write`, then `0`, the value `main` returns.
+`run` prints `42` from `stdout_write`; the `0` that `main` returns is the exit status.
 `stdout_write` returns the number of bytes written, so compare it and fail
 loudly on a short write. Use `string_from_i64` for signed values.
 

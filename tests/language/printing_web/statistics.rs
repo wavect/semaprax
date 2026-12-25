@@ -144,7 +144,7 @@ fn the_methods_are_the_functions_and_fmt_leaves_them_out() {
     everywhere(&source, "true\n");
     let full = format::canonical(&parse(&source, path).unwrap());
     let short = formatted(&source, path).unwrap();
-    assert!(full.contains("fn vec_variance_f64("), "{full}");
+    assert!(full.contains("fn vec_variance_part_f64("), "{full}");
     assert_eq!(short.matches("\nfn ").count(), 1, "{short}");
     assert_eq!(formatted(&full, path).unwrap(), short);
 }

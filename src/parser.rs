@@ -21,6 +21,7 @@ mod bit_operators;
 mod branch_texts;
 mod byte_array_literal;
 mod captured;
+mod case_values;
 mod casts;
 mod cell_writes;
 mod closures;
@@ -29,6 +30,7 @@ mod depth;
 mod entry;
 mod env_text;
 mod expression_statement;
+mod field_vectors;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
@@ -78,6 +80,7 @@ mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+pub(crate) use text_operands::braced_names;
 mod text_spellings;
 mod tuples;
 mod types;
@@ -111,6 +114,8 @@ pub struct Parser {
     strings: string_plus::Strings,
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
+    /// The type parameters of the function being parsed.
+    type_names: Vec<String>,
     lists: list_syntax::Lists,
     /// Tuple shapes this file uses.
     tuples: tuples::Tuples,
@@ -801,6 +806,10 @@ impl Parser {
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
         let type_parameters = self.type_parameters()?;
+        self.type_names = type_parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect();
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:{module}.{name}"));
         self.expect(&TokenKind::LParen, "`(` after function name")?;
@@ -1137,7 +1146,7 @@ impl Parser {
                 while !self.at(&TokenKind::RBrace) {
                     let (name, name_span) = self.ident("record initializer field name")?;
                     let value = if self.take(&TokenKind::Colon) {
-                        self.expression(0)?
+                        self.field_value(&type_name, &type_arguments, &name)?
                     } else {
                         Expr {
                             kind: ExprKind::Var(name.clone()),
@@ -1199,6 +1208,7 @@ impl Parser {
                 }
                 self.open_call(&name, &type_arguments, &args, span);
                 self.vec_call(&name, &mut type_arguments, &args);
+                self.sorted_texts(&mut name, &type_arguments);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1424,7 +1434,8 @@ impl Parser {
         } else {
             self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        let mut value = self.expression(0)?;
+        let list = field.is_none() && compound.is_none();
+        let mut value = self.assigned_value(list.then_some(name.as_str()))?;
         if let Some(op) = compound {
             let target = Expr {
                 kind: ExprKind::Var(name.clone()),

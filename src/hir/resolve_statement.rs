@@ -433,6 +433,9 @@ impl Resolver<'_, '_> {
                         .find(|function| function.name() == name.as_str());
                     if let Some(declared) = declared {
                         let scalar_signature = self.byte_helpers.target_ref(declared)
+                            || crate::loop_calls::ast_omitted_generic_call_admitted(
+                                declared.payload(),
+                            )
                             || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                             || (crate::loop_calls::effects_admitted(&declared.payload().effects)
                                 && crate::loop_calls::ast_result_admitted(
@@ -524,10 +527,11 @@ impl Resolver<'_, '_> {
                     if !crate::loop_calls::resolved_match_scrutinee_admitted(
                         &self.declarations,
                         &resolved,
-                    ) {
+                    ) && !crate::loop_calls::resolved_text_variant(&self.declarations, &resolved)
+                    {
                         return Err(self.error(
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                     }

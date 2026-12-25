@@ -31,7 +31,7 @@ as `string_split` stays out of the file. The rows below show the write that a
 `println(…)` in its place. The same holds for a field of `string_format`
 such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
 field, and the text of the program has the block that pads and the call of the
-provided function `f64_fixed_text` that prints an `f64`.
+provided function, `f64_fixed_text` or `f64_shortest_text`, that prints an `f64`.
 
 A line of a template is `println("{n} of {}", v.len())` in `fmt` of a single
 file: a name or a field of one stands in the braces, and every other value behind
@@ -48,8 +48,30 @@ blocks, one line for each statement and each arm, and again inside where a
 line is still too long; what fits stays on one line. Each form is kept only where a parse of the result
 prints the text of the program byte for byte, so a `+` of numbers stays. What
 `fmt` prints depends on the program alone: two files of one program, and the
-text with everything, are printed alike. It still writes `permit`, `uses` and
-`@id`.
+text with everything, are printed alike. It still writes `permit` and `@id`.
+A `uses` that the parser derives from the `permit` and the calls of a function
+is left out: the `permit` names every authority of the file once. A `uses`
+that is narrower, one in another order than the derived one, and the `uses`
+of a test with a declared input stay written.
+
+`fmt` writes no text that is not read back as the same program. Where the
+text with everything of a file is not, `fmt` and `fmt --check` fail and the
+file keeps its bytes: with the refusal that `check` has for the source, or
+with `SPX-P106` at the function whose text is not read.
+
+It writes `} else if c { … }` for `} else { if c { … } }`, and
+`const SIZE: i64 = 5;` with `SIZE` for `fn SIZE() -> i64 { 5 }` with `SIZE()`:
+the declarations and every use together, or none of them.
+
+It writes `v[i].f` for `vec_field<T>(v, i, "f")`, `v[i].f += x`,
+`if let Some(x) = v.pop() { … }` and `v.pop().unwrap_or(d)` for the `if` that
+takes the last element off, `v.len() as i64`, `match f(x)` for `match own f(x)`,
+`|x| e` for `fn(x: T) -> U { e }`, and a character among the values of a format
+without `string_from_char`.
+
+It writes `(a, b)` for `TupleI64I64 { first: a, second: b }`, and `(i64, i64)`
+for `TupleI64I64` without the declaration of that record, where every value
+of it is written as a tuple.
 
 It keeps four more forms by the same rule. A method stands for its function
 behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
@@ -97,6 +119,7 @@ Names that start with `_` are generated.
 | Written | `fmt` prints | Newer than | Page |
 | --- | --- | --- | --- |
 | `let r: Option<i64> = Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `let mut r: Option<i64> = None; r = Some(n);` | `let mut r: Option<i64> = Option<i64>::None {}; r = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Result<i64, string> = Ok(n);` | `let r: Result<i64, string> = Result<i64, string>::Ok { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |

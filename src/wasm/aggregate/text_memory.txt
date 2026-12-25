@@ -55,7 +55,12 @@ const TOKEN_BIT 1073741824
 const ROOT_BITS -1073741824
 ;; Bit 30 alone, which marks a range.
 const RANGE_BIT 1073741824
+;; The frames end here. A range counts from their start, to which the offsets of its
+;; root and its first byte are relative; a module with more room for frames has
+;; other numbers.
 const FRAMES 131072
+const RANGE_ROOT 8
+const RANGE_START 16
 const PAGE 65536
 ;; Most pages that the memory may grow to, which the host sets.
 at MOST_PAGES 188
@@ -250,12 +255,12 @@ fn copy carrier:i64 = i64 | made:i64 whole:i64 at:i32 from:i32 length:i32
   local.get carrier i64.const 32 i64.shr_u i32.wrap_i64 local.tee from i32.const ROOT_BITS i32.and
   i32.const RANGE_BIT i32.eq
   if -
-    local.get from i32.const 65535 i32.and i32.const 3 i32.shl local.tee from i64.load 8 local.set whole
-    local.get from i64.load 16 i32.wrap_i64 local.set at
+    local.get from i32.const 65535 i32.and i32.const 3 i32.shl local.tee from i64.load RANGE_ROOT local.set whole
+    local.get from i64.load RANGE_START i32.wrap_i64 local.set at
   end
   local.get whole call address local.tee from i32.eqz
   if -
-    ;; The frames are the first FRAMES bytes of the memory.
+    ;; No frame is at FRAMES or above.
     local.get whole i64.const 32 i64.shr_u i32.wrap_i64 local.set from
     local.get whole i32.wrap_i64 local.set length
     local.get from i32.const FRAMES i32.ge_u

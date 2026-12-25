@@ -11,7 +11,7 @@ use std::process::Command;
 
 /// Name, effect and body of `main`, and the statuses that its failed
 /// allocations give besides `semaprax.allocation.v1` code 1.
-const PROGRAMS: [(&str, &str, &str, &[&str]); 9] = [
+const PROGRAMS: [(&str, &str, &str, &[&str]); 12] = [
     (
         "texts",
         "",
@@ -116,7 +116,110 @@ const PROGRAMS: [(&str, &str, &str, &[&str]); 9] = [
 "#,
         &["semaprax.command-input.v1 3"],
     ),
+    // Only the memory of the module can hold a node, so without room there no call
+    // returns, and each releases the texts beside the nodes.
+    (
+        "nodes",
+        "",
+        r#"    let mut root = Tree::Leaf;
+    let mut text = "keys";
+    for key in [5, 2, 8, 1] {
+        root = insert(root, key);
+        text = text + string_from_i64(total(root));
+    }
+    let copied = bytes_copy(str_as_bytes(string_as_str(text)));
+    total(root) + string_len(text) + sum(bytes_as_slice(copied))
+"#,
+        &["semaprax.runtime.v1 4"],
+    ),
+    // A copy of an element copies two texts and the vector between them.
+    (
+        "vector_fields",
+        "",
+        r#"    let mut teams = vec_with_capacity<Team>(2usize);
+    teams.push(Team { name: "alpha", scores: [1, 2, 3], note: "first" });
+    teams.push(Team { name: "beta", scores: [4, 5], note: "second" });
+    let one = vec_clone_at<Team>(teams, 0usize);
+    let two = vec_clone_at<Team>(teams, 1usize);
+    string_len(one.name) + string_len(two.note) + rated(one.scores) * 10 + rated(two.scores)
+"#,
+        &["semaprax.vec.v1 3"],
+    ),
+    (
+        "replaced_vectors",
+        "",
+        r#"    let mut words: Vec<string> = ["alpha"];
+    for i in 0..5 { words = longer(words, string_from_i64(i)); }
+    let mut n = 0;
+    for word in words { n = n + string_len(word); }
+    n
+"#,
+        &["semaprax.vec.v1 3"],
+    ),
 ];
+
+/// Declarations that one program of [`PROGRAMS`] needs.
+fn declarations(name: &str) -> &'static str {
+    match name {
+        "nodes" => {
+            r#"
+@id("tree")
+variant Tree {
+    @id("tree.leaf") Leaf,
+    @id("tree.node") Node { @id("tree.left") left: Tree, @id("tree.key") key: i64, @id("tree.right") right: Tree, },
+}
+
+@id("tree.insert")
+fn insert(tree: Tree, key: i64) -> Tree
+{
+    match tree {
+        Tree::Leaf => Tree::Node { left: Tree::Leaf, key: key, right: Tree::Leaf },
+        Tree::Node { left, key: here, right } => if key < here {
+            Tree::Node { left: insert(left, key), key: here, right: right }
+        } else {
+            Tree::Node { left: left, key: here, right: insert(right, key) }
+        },
+    }
+}
+
+@id("tree.total")
+fn total(tree: Tree) -> i64
+{
+    match tree {
+        Tree::Leaf => 0,
+        Tree::Node { left, key, right } => total(left) + key + total(right),
+    }
+}
+"#
+        }
+        "vector_fields" => {
+            r#"
+@id("team")
+record Team { @id("team.name") name: string, @id("team.scores") scores: Vec<i64>, @id("team.note") note: string, }
+
+@id("rated")
+fn rated(scores: borrow Vec<i64>) -> i64
+{
+    let mut n = 0;
+    for score in scores { n = n + score; }
+    n
+}
+"#
+        }
+        "replaced_vectors" => {
+            r#"
+@id("longer")
+fn longer(words: own Vec<string>, word: string) -> Vec<string>
+{
+    let mut grown = words;
+    grown.push(word + "!");
+    grown
+}
+"#
+        }
+        _ => "",
+    }
+}
 
 const HELPERS: &str = r#"
 @id("pair")
@@ -140,7 +243,7 @@ fn sum(bytes: borrow Slice<u8>) -> i64
 }
 "#;
 
-fn source(effect: &str, body: &str) -> String {
+fn source(name: &str, effect: &str, body: &str) -> String {
     let (permit, uses) = if effect.is_empty() {
         (String::new(), String::new())
     } else {
@@ -149,7 +252,8 @@ fn source(effect: &str, body: &str) -> String {
             format!("    uses {{ {effect} }}\n"),
         )
     };
-    format!("module test.host_memory;\n{permit}{HELPERS}\n@id(\"app.main\")\nfn main() -> i64\n{uses}{{\n{body}}}\n")
+    let declarations = declarations(name);
+    format!("module test.host_memory;\n{permit}{HELPERS}{declarations}\n@id(\"app.main\")\nfn main() -> i64\n{uses}{{\n{body}}}\n")
 }
 
 /// Fails each allocation of a call once. With `module` the values live in the module
@@ -174,7 +278,8 @@ arrays.slice=function(...range){if(this.length>0)allocates();return slice.apply(
 const encode=TextEncoder.prototype.encode;
 TextEncoder.prototype.encode=function(text){if(text!=='')allocates();return encode.call(this,text)};
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
-const base=Number(/const BASE = (\d+);/.exec(await readFile('./semaprax.js','utf8'))[1]);
+const loader=await readFile('./semaprax.js','utf8'),base=Number(/const BASE = (\d+);/.exec(loader)[1]);
+const most_vectors=Number(/const VEC_COUNT = (\d+)/.exec(loader)?.[1]??0);
 for(const mode of process.argv.slice(2)){
   const {instance,output}=await instantiateBytes(await readFile('./app.wasm'),{stdin:'abc'});
   const memory=instance.exports.__spx_byte_memory,words=()=>new DataView(memory.buffer);
@@ -189,7 +294,7 @@ for(const mode of process.argv.slice(2)){
   const live=()=>{
     const held=[8,12,16,20,148,160].map(at=>words().getUint32(base+at,true));
     let vectors=0;
-    for(let index=0;index<4096;index++)if(words().getUint32(base+4720+index*16+8,true)!==0)vectors++;
+    for(let index=0;index<most_vectors;index++)if(words().getUint32(base+4720+index*16+8,true)!==0)vectors++;
     return [...held,vectors].join(' ');
   };
   const call=()=>{
@@ -208,6 +313,8 @@ for(const mode of process.argv.slice(2)){
   };
   const normal=call(),total=count,seen=new Set();
   if(!normal.endsWith(' 0 0 0 0 0 0 0'))throw Error(`values are left: ${normal}`);
+  const returned=normal.startsWith('returned');
+  if(!returned)seen.add(normal.split(' ').slice(0,2).join(' '));
   for(let index=1;index<=total;index++){
     wanted=index;
     const failed=call();
@@ -219,9 +326,11 @@ for(const mode of process.argv.slice(2)){
     if(!failed.endsWith(' 0 0 0 0 0 0 0'))throw Error(`${mode}, allocation ${index}: ${failed}`);
     seen.add(failed.split(' ').slice(0,2).join(' '));
   }
-  console.log(JSON.stringify([mode,normal.split(' ')[1],total,[...seen].sort()]));
+  console.log(JSON.stringify([mode,returned?normal.split(' ')[1]:null,total,[...seen].sort()]));
 }
 "#;
+
+const MODES: [&str; 6] = ["module", "host", "64", "1024", "4096", "8192"];
 
 fn package<T>(source: &str, check: impl FnOnce(&Path) -> T) -> T {
     let fixture = Fixture::new(source);
@@ -255,33 +364,139 @@ fn every_failed_host_allocation_releases_the_call_and_keeps_the_instance() {
     if !command_available("node") {
         return;
     }
-    const MODES: [&str; 6] = ["module", "host", "64", "1024", "4096", "8192"];
     for (name, effect, body, others) in PROGRAMS {
-        let lines = package(&source(effect, body), |web| node(web, FAIL_EACH, &MODES));
-        let mut values = std::collections::BTreeSet::new();
-        for line in lines.lines() {
-            let (mode, value, total, statuses): (String, String, usize, Vec<String>) =
-                serde_json::from_str(line).unwrap();
-            values.insert(value);
-            for status in &statuses {
+        let lines = package(&source(name, effect, body), |web| {
+            node(web, FAIL_EACH, &MODES)
+        });
+        assert_outcomes(name, &lines, others);
+    }
+}
+
+/// The value is the same in every mode, and each status is one that `others` names
+/// or that of a value without memory. The latter is among those of the host alone.
+fn assert_outcomes(name: &str, lines: &str, others: &[&str]) {
+    let mut values = std::collections::BTreeSet::new();
+    for line in lines.lines() {
+        let (mode, value, total, statuses): (String, Option<String>, usize, Vec<String>) =
+            serde_json::from_str(line).unwrap();
+        match value {
+            Some(value) => drop(values.insert(value)),
+            None => {
                 assert!(
-                    status == "semaprax.allocation.v1 1" || others.contains(&status.as_str()),
+                    name == "nodes" && mode != "module" && mode != "host",
+                    "{line}"
+                );
+                assert_eq!(statuses, ["semaprax.runtime.v1 4"], "{line}");
+            }
+        }
+        for status in &statuses {
+            assert!(
+                status == "semaprax.allocation.v1 1" || others.contains(&status.as_str()),
+                "{name} {line}"
+            );
+        }
+        if mode == "host" {
+            assert!(total > 0 && !statuses.is_empty(), "{name} {line}");
+            if name != "input" {
+                assert!(
+                    statuses.contains(&"semaprax.allocation.v1 1".to_owned()),
                     "{name} {line}"
                 );
             }
-            if mode == "host" {
-                assert!(total > 0 && !statuses.is_empty(), "{name} {line}");
-                if name != "input" {
-                    assert!(
-                        statuses.contains(&"semaprax.allocation.v1 1".to_owned()),
-                        "{name} {line}"
-                    );
-                }
-            }
         }
-        assert_eq!(lines.lines().count(), MODES.len(), "{name}");
-        assert_eq!(values.len(), 1, "{name}\n{lines}");
     }
+    assert_eq!(lines.lines().count(), MODES.len(), "{name}");
+    assert_eq!(values.len(), 1, "{name}\n{lines}");
+}
+
+/// A Project command that reads its input in chunks. The buffer of the reader is the
+/// first value of the host, and without it the read fails.
+const STREAM_MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "stream-memory"
+version = "0.1.0"
+profile = "language-command-io.owned-data.v1"
+
+[modules]
+entry = "stream.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["stream.tests"]
+
+[exports]
+web = ["stream.command"]
+
+[command]
+function = "stream.command"
+input = "argv-utf8+stdin-stream.v1"
+
+[capabilities]
+required = ["process.args.read", "process.stderr.write", "process.stdin.read", "process.stdout.write"]
+"#;
+const STREAM_APP: &str = r#"module stream.app;
+
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+@id("stream.app.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("stream.command")
+fn command() -> i64
+    uses { process.stdin.read, process.stdout.write }
+{
+    let mut reader = stdin_stream_open();
+    let copied = { let chunk = stdin_stream_chunk(reader); bytes_copy(chunk) };
+    let mut size = 0;
+    while !stdin_stream_eof(reader) {
+        let n = { let chunk = stdin_stream_chunk(reader); byte_len(chunk) };
+        size = size + i64_from_usize(n);
+        reader = stdin_stream_next(reader);
+        0
+    }
+    let text = string_from_i64(size) + " bytes";
+    let view = string_as_str(text);
+    let written = stdout_write(str_as_bytes(view));
+    size + i64_from_usize(byte_len(bytes_as_slice(copied)))
+}
+"#;
+const STREAM_TESTS: &str = r#"module stream.tests;
+
+@id("stream.tests.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+#[test]
+fn a_streaming_command_without_host_memory_releases_its_reader_and_values() {
+    if !command_available("node") {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("semaprax-stream-memory-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("semaprax.toml"), STREAM_MANIFEST).unwrap();
+    for (name, source) in [("app.spx", STREAM_APP), ("tests.spx", STREAM_TESTS)] {
+        let program = semaprax::parse(source, Path::new(name)).unwrap();
+        std::fs::write(
+            root.join("src").join(name),
+            semaprax::format::canonical(&program),
+        )
+        .unwrap();
+    }
+    let root = root.canonicalize().unwrap();
+    let web = root.join("web");
+    semaprax::project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+        snapshot.build_web(&web)
+    })
+    .unwrap();
+    let lines = node(&web, FAIL_EACH, &MODES);
+    assert_outcomes("stream", &lines, &["semaprax.command-input.v1 3"]);
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 /// Renames the custom section as if an older compiler had made the module, with the
@@ -308,7 +523,7 @@ fn the_loader_refuses_a_module_that_does_not_check_its_host() {
     if !command_available("node") {
         return;
     }
-    let source = source("", PROGRAMS[0].2);
+    let source = source("texts", "", PROGRAMS[0].2);
     assert_eq!(
         package(&source, |web| node(web, OLD_MODULE, &[])),
         "1 SEMAPRAX module lacks the section semaprax.host-memory.v1: an older compiler made it, and this loader cannot run it\n"

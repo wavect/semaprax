@@ -88,7 +88,8 @@ let rows = text.lines();
   one. The separator is any text of one byte or more.
 - `string_lines` gives every line without its `\n` or `\r\n`. A final line
   needs no terminator and a terminator at the end opens no further line:
-  `"a\nb\n"` has two lines and `""` has none.
+  `"a\nb\n"` has two lines and `""` has none. A `\r` at the end of the text is
+  left out as before a `\n`; any other `\r` stays in its line.
 - Both take `borrow str` values. A `string` name or literal is lent, so the
   call consumes nothing.
 
@@ -175,7 +176,7 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
 | `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
 | `string_repeat(text, count)` | `text` `count` times | 308 |
-| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,465, and 5,744 for `f64_near_decimal`, `f64_text_rounds_up` and `f64_long_product` |
 | `string_to_i64_radix(text, radix: i64)` | the `Option<i64>` that digits of a radix from 2 to 36 spell | 950 |
 | `string_trim_chars(text, set)` | `text` without the characters of `set` at both ends | 504 |
 | `string_trim_start(text, set)`, `string_trim_end(text, set)` | the same at one end | 463, 415 |
@@ -183,6 +184,8 @@ failure inside one is reported at the call. Every text parameter is a
 | `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
 | `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
 | `vec_string_at(values, index)` | a copy of one text of a borrowed `Vec<string>`; `day.names[i]` means it | 151 |
+| `vec_copied_i64(values)`, also `_f64`, `_bool`, `_char` and `_string` | a second vector with the same elements; `values.clone()` means it | 247 to 370 |
+| `vec_equal_i64(values, others)`, also `_usize`, `_u8`, `_f64`, `_bool`, `_char` and `_string` | whether both have the same length and equal elements; `values == others` means it | 387 to 411 |
 | `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
@@ -215,11 +218,17 @@ module name adds its length once.
   `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
   number whose type the source shows, the same words convert it as `x as i64`
   does. A function of the file with one of these names is called instead.
-- `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
-  with 1 to 54 digits. The digits before the point are an `i64`. The value is
-  the nearest `f64`, the even one of two equally near, which is what the same
-  digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
-  `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
+- `string_to_f64(text)` reads an optional `-`, digits, optionally a point with
+  digits, and optionally an `e` or `E` with an optional `+` or `-` and digits:
+  `12`, `-0.5`, `1e+16`, `1E-5`, `2.5e3`. Every text that `string_from_f64`
+  writes for a finite value reads back as the same bits. The value is the
+  nearest `f64` to the whole text, however long it is, and the even one of two
+  equally near, also below `2.2250738585072014e-308`. As Python's `float` does,
+  it gives `inf` from `1.7976931348623159e308` on, where the nearest `f64` would
+  need a larger exponent, and `0.0` for `1e-400`; both keep the sign.
+- `None` answers every other text: `""`, `.5`, `5.`, `1.e5`, `1e`, `+1`, `inf`,
+  `NaN`, `0x10`, `1_000`, and a text with a space anywhere. `f64(text)` and
+  `float(text)` fail for these.
 - `string_to_i64_radix(text, radix)` reads an optional `-` and digits in either
   case, without a `0x`. It reads every `i64`; `None` answers a larger number and
   every other text. Another `radix` is a contract failure.
@@ -234,9 +243,12 @@ module name adds its length once.
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
-- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
-  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
-  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+- `f64_shortest_text(value)` is what `string_from_f64(x)` and an `f64` in a `{}`
+  mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a file that
+  prints one so gets it with `f64_exact_text`, `f64_limb_order`, `f64_placed_text`
+  and the functions behind `f64_fixed_text`.
+- `f64_fixed_text(value, scale)` is what a field such as `{:.2}` means; a
+  file that prints an `f64` so gets it with `f64_large_text`, `f64_point_text`,
   `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
   A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
   then call that function; one that declares another of these names with another
@@ -362,26 +374,24 @@ A single `.spx` file whose `permit` set is a nonempty subset of
 `process.stdout.write` is a command-line program. It may also permit
 [`clock.read`](#read-the-clock) and
 [`process.stdin.read`](#read-standard-input). A file that permits exactly
-`process.stdout.write` runs in the same profile on both engines, but takes no
-arguments, prints the value of `main` after its output and exits with 0
-([Println](PRINTLN-V1.md#engines)). For the others:
+`process.stdout.write`, written or implied by a `println`, is such a program
+too ([Println](PRINTLN-V1.md#engines)):
 
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
   arguments of strict UTF-8, within the [input limit](#limits-of-one-run).
-- `stdout_write` and `stderr_write` stage at most one write per channel and
+- `stdout_write` and `stderr_write` make at most one write per channel and
   path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
   `stdout_append` and `stderr_append`, within the
-  [output limit](#limits-of-one-run) for both channels together. Both are
-  published, stderr first, only after `main` returns and its
-  cleanup settles.
+  [output limit](#limits-of-one-run) for both channels together. Each
+  completed write is [published at once](PRINTLN-V1.md#when-output-appears).
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
   interpreter) and exits with 1.
 - A checked failure (`semaprax.text.v1`, `semaprax.filesystem.v1`,
-  arithmetic, contract) discards both channels, prints one line naming the
-  status to stderr, and exits with 1. The interpreter then
+  arithmetic, contract) keeps what was printed before it, prints one line naming
+  the status to stderr, and exits with 1. The interpreter then
   [locates the failure](INTERPRETER-V1.md#locate-a-run-time-fault).
 - With `fs.read` permitted, `file_read_text` reads regular files **below the
   directory the program was started in**: relative paths only, no `.` or
@@ -487,13 +497,13 @@ bytes of the Project command profiles, which stay as they are.
 | What | Limit | Over it |
 | --- | --- | --- |
 | Arguments and standard input together | 16,777,216 bytes, 16 arguments | status 2 before `main` runs; the refusal names the limit |
-| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
+| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing of the write over the limit published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
 | One file of `file_read_text` | 1,048,576 bytes, 64 file operations a run | `semaprax.filesystem.v1` code 4 |
 | A `Bytes` value the program makes (`bytes_copy`, `bytes_zeroed`) | 131,072 bytes | `semaprax.byte-buffer.v1` code 2 for a copy of a longer view |
 
 - The limits hold on the reference interpreter and in native C11. A native
-  program holds its two output channels and its standard input in static
-  buffers of that size; the pages it does not write are never touched.
+  program holds its standard input in a static buffer of that size, whose
+  unused pages are never touched, and at most 65,536 bytes of its output.
 - The default Web package has the same output limit and sentence
   ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
   `text-toolkit-v1` package keeps 65,536 bytes. The default package also has
@@ -521,22 +531,23 @@ This is the rule for `semaprax run <file>` on the interpreter and with
 
 | Single file | `main` returns | A run-time failure |
 | --- | --- | --- |
-| no `permit` | the output, then the value on its own line; status 0 | status 1 |
-| only `process.stdout.write` | the output, then the value on its own line; status 0 | status 1 |
-| command-line program | both channels, then the value as the status | status 1 |
+| no `permit`: a calculation | the value on its own line; status 0 | status 1 |
+| any `permit`, written or implied by a `println`: a command | both channels, then the value as the status | status 1 |
 
 - A run-time failure is a false contract, an overflow, a division by zero, an
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
-  writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines. Stderr also says
-  [how much output was not published](PRINTLN-V1.md).
+  names the failure on stderr and ends with status 1 on both engines. What was
+  printed before it stays, and stderr also says
+  [how much that is](PRINTLN-V1.md#when-output-appears).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value
-  is a failure of its own: both channels are discarded, the value is named on
+  is a failure of its own: the output stays, the value is named on
   stderr with the position of `main` (`SPX-F116` on the interpreter) and the
-  status is 1. It is never cut to its low byte.
+  status is 1. It is never cut to its low byte. A help line names the way
+  out for a `main` that returned its answer: end `main` with `0`, and print
+  the result with `println(string_from_i64(value));`.
 - `run <file> --profile fused-construction-v1 --native` follows the same
   rule for a failure.
 - Status 2 is a refused invocation: arguments for a program that takes none,

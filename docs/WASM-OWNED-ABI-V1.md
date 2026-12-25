@@ -35,6 +35,12 @@ cleanup actions nor reconstructs destruction order from source syntax. Owned
 publication is admitted only when the plan commits an owned provisional result
 and the HIR result is the same owned parameter.
 
+The rest of the file is not restricted by these rules. If it prints, reads its input
+or uses text, records or collections, the module of the default Web package has
+the adapters behind its other functions, and `instantiateBytes` returns `owned` beside
+`output`. No function of the program can call an adapter, since only the host has a
+resource. A generic function in the file is still refused.
+
 ## Core Wasm ABI
 
 Each admitted function is listed in `semaprax.manifest.json` and exported as a

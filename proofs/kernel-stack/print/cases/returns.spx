@@ -1,0 +1,24 @@
+module returns;
+
+permit { process.stdout.write }
+
+@id("returns.count")
+fn count(n: i64) -> i64
+    uses { process.stdout.write }
+{
+    let mut found = 0;
+    for i in 0..n {
+        if i == 1 { continue; }
+        if i > 4 { break; }
+        found += count(i - 1) + 1;
+    }
+    if n == 7 { println("seven"); return 100 + found; }
+    found
+}
+
+@id("returns.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    count(9) + count(7)
+}

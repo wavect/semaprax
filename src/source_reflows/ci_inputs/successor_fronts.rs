@@ -753,6 +753,12 @@ fn next_custody_front(
             let live = only_line(&restored, prefix);
             restored = restored.replacen(&live, &only_line(&archived, prefix), 1);
         }
+        // One declared code line: the lookup-local packet still repeats every
+        // fresh read, and its original composition is restored here exactly.
+        let live = "    let packet = packet_reacquire::packet();\n";
+        let old = "    let packet = compose(super::packet_before_overlay());\n";
+        assert_eq!(restored.matches(live).count(), 1);
+        restored = restored.replacen(live, old, 1);
         assert_eq!(restored, archived, "exact V12 policy-pin inverse");
         predecessor = restored;
         predecessor.as_str()

@@ -1176,7 +1176,8 @@ fn resolved_function_uses_list(function: &ResolvedFunction) -> bool {
             .any(|expression| {
                 let mut found = false;
                 visit_resolved_calls(expression, &mut |callee, _, _| {
-                    found |= crate::list_ops::by_id(callee.as_str()).is_some();
+                    found |= crate::list_ops::by_id(callee.as_str())
+                        .is_some_and(|op| op != crate::list_ops::ListOp::Node);
                 });
                 found
             })

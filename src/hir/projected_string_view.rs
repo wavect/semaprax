@@ -7,12 +7,45 @@ use super::{
 /// A declaration of the source: with a written identity, or with the automatic
 /// one that the parser gives it. A view needs no identity that survives a
 /// rename. An origin that contradicts its identity is a forgery.
-fn authored(declaration: &Declaration) -> bool {
+pub(super) fn authored(declaration: &Declaration) -> bool {
     match declaration.identity_origin {
         IdentityOrigin::Explicit => true,
         IdentityOrigin::Automatic => declaration.id.as_str().starts_with("auto:"),
         IdentityOrigin::CompilerOwned => false,
     }
+}
+
+/// Every declaration that a stored type is made of has the origin that its
+/// identity says, whatever holds the type: a payload, a box, a map or a vector.
+pub(super) fn validate_origins(
+    index: &DeclarationIndex,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    for declaration in index.declarations() {
+        if !matches!(
+            declaration.kind,
+            DeclarationKind::Resource
+                | DeclarationKind::Record
+                | DeclarationKind::Class
+                | DeclarationKind::Variant
+                | DeclarationKind::VariantCase
+                | DeclarationKind::Field
+                | DeclarationKind::CaseField
+        ) {
+            continue;
+        }
+        let compiler = crate::prelude::is_compiler_owned_id(declaration.id.as_str());
+        let consistent = match declaration.identity_origin {
+            IdentityOrigin::CompilerOwned => compiler,
+            _ => !compiler && authored(declaration),
+        };
+        if !consistent {
+            return Err(super::hir_error(format!(
+                "declaration `{}` has an origin that contradicts its identity",
+                declaration.id
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The root's ownership and availability belong to the caller's live scope.

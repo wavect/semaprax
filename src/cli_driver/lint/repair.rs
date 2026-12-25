@@ -39,6 +39,8 @@ fn propose(source: &str, rule: Rule, span: Span, advice: &Advices) -> Result<Edi
         | Rule::Contract
         | Rule::Endless
         | Rule::Argument
+        | Rule::Name
+        | Rule::Kept
         | Rule::Repeat => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
         Rule::Unused => {

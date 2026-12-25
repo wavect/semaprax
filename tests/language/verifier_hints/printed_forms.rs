@@ -100,6 +100,72 @@ fn a_data_parameter_without_a_mode_names_both_modes() {
     assert!(written.is_empty(), "{written:?}");
 }
 
+/// A list of variants is refused with the form that a list does store, and
+/// that form verifies as written.
+#[test]
+fn a_list_of_variants_names_the_record_to_store() {
+    let declarations = "module habit.shapes;\n@id(\"s.shape\")\nvariant Shape {\n    @id(\"s.circle\")\n    Circle { @id(\"s.r\") r: i64, },\n    @id(\"s.square\")\n    Square { @id(\"s.side\") side: i64, },\n}\n@id(\"s.row\")\nrecord ShapeRow { @id(\"s.kind\") kind: i64, @id(\"s.size\") size: i64, }\n";
+    let refused = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}, Shape::Square {{ side: 2 }}];\n    0\n}}\n"
+    ));
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "a vector does not store the variant `Shape`: store a record with a number for the case and the values of the cases, `record ShapeRow { kind: i64, size: i64 }`, and choose with `match row.kind { 0 => …, _ => … }`"
+    );
+    let written = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<ShapeRow> = [ShapeRow {{ kind: 0, size: 1 }}, ShapeRow {{ kind: 1, size: 2 }}];\n    let mut total = 0;\n    for row in shapes {{ total += match row.kind {{ 0 => row.size, _ => row.size * row.size, }}; }}\n    total\n}}\n"
+    ));
+    assert!(written.is_empty(), "{written:?}");
+}
+
+/// A plain text with `{name}` for a name of its function prints the braces.
+/// `check` says so with a warning and the template to write; a template, a
+/// text that is no field and a name that is not there stay silent.
+#[test]
+fn a_plain_text_with_a_braced_name_warns_with_the_template() {
+    let file = |helper: &str, body: &str| {
+        format!(
+            "module habit.braces;\n@id(\"b.parity\")\nfn parity(n: i64) -> Result<i64, string>\n{{\n    {helper}\n}}\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.stdout.write }}\n{{\n    let n = 3;\n    let p = match parity(n) {{ Ok(v) => v, Err(e) => string_len(e), }};\n{body}\n    p\n}}\n"
+        )
+    };
+    let even = "if n % 2 == 0 { Ok(n) } else { Err(\"odd {n}\") }";
+    let found = diagnostics(&file(even, "    let s = \"v={n}\";\n    println(s);"));
+    let lines: Vec<_> = found
+        .iter()
+        .map(|item| (item.code, item.severity.is_error(), item.span.unwrap().line))
+        .collect();
+    assert_eq!(
+        lines,
+        [("SPX-S115", false, 5), ("SPX-S115", false, 13)],
+        "{found:?}"
+    );
+    assert_eq!(
+        found[0].message,
+        "this text prints `{n}` as written, not the value of `n`"
+    );
+    assert!(
+        help(&found[0]).contains("write `string_format(\"… {n} …\")` for the value of `n`"),
+        "{}",
+        help(&found[0])
+    );
+    // The form of the help, and every text that is no mistake.
+    let written = "if n % 2 == 0 { Ok(n) } else { Err(string_format(\"odd {n}\")) }";
+    for body in [
+        "    let s = string_format(\"v={n}\");\n    println(s);",
+        "    println(\"v={n}\");",
+        "    let s = string_format(\"v={{n}}\");\n    println(s);",
+        "    let s = \"{\\\"n\\\": 1}\";\n    println(s);",
+        "    let s = \"{missing} {} {n }\";\n    println(s);",
+    ] {
+        let found = diagnostics(&file(written, body));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 fn main_of(body: &str) -> String {
     format!(
         "module habit.forms;\n@id(\"habit.mk\")\nfn mk() -> Vec<i64>\n{{\n    [1, 2]\n}}\n\
@@ -111,19 +177,9 @@ fn main_of(body: &str) -> String {
 /// write, and is not repeated for a value that was itself refused.
 #[test]
 fn a_for_over_a_value_without_a_name_names_the_form() {
-    let call = only(
-        &main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t"),
-        "SPX-T284",
-    );
-    assert_eq!(
-        call.message,
-        "`for` runs over a vector, a text or a map that a name holds, or over a range `a..b`"
-    );
-    assert!(
-        help(&call).starts_with("bind the value to a name first"),
-        "{call}"
-    );
-    // The forms of the help verify as printed.
+    // A call in braces is a vector like any other; so are these forms.
+    let call = main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t");
+    assert!(diagnostics(&call).is_empty(), "{:?}", diagnostics(&call));
     let fixed = main_of(
         "    let mut t = 0;\n    let n = 3;\n    for i in 0..n { t += i; }\n    \
          let items: Vec<i64> = mk();\n    for x in items { t += x; }\n    t",
@@ -209,13 +265,11 @@ fn an_i64_against_a_usize_names_the_conversions() {
              @id(\"habit.mk\")",
         )
     };
-    let refusal = only(&program("field"), "SPX-T208");
-    let shown = help(&refusal);
-    assert!(shown.contains("`usize_from_i64(field)`"), "{refusal}");
-    assert!(shown.contains("`i64_from_usize("), "{refusal}");
-    // The form that the help names verifies.
-    let fixed = diagnostics(&program("usize_from_i64(field)"));
-    assert!(fixed.is_empty(), "{fixed:?}");
+    // The count is compared as an `i64`, and the written conversion stays.
+    for test in ["field", "usize_from_i64(field)"] {
+        let found = diagnostics(&program(test));
+        assert!(found.is_empty(), "{test}: {found:?}");
+    }
 }
 
 /// An exit inside an operand names the `let` that admits it, and the form
@@ -242,7 +296,7 @@ fn an_exit_inside_an_assigned_value_names_the_let_form() {
 #[test]
 fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
     let source = main_of(
-        "    let mut previous: string = \"\";\n    let line: string = \"a\";\n    \
+        "    let mut previous = string_from_i64(0);\n    let line: string = \"a\";\n    \
          let shown = string_len(string_format(\"{}\", previous));\n    previous = line;\n    \
          shown + string_len(previous)",
     );

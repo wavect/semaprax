@@ -187,7 +187,7 @@ const FIELDS: [(&str, &str, &str); 12] = [
     (
         "print(\"{x:.2}|{n:>3}|{x} \");",
         "print(\"{:.2}|{:>3}|{} \", x, n, x);",
-        "1.50|  2|1.500000 ",
+        "1.50|  2|1.5 ",
     ),
     (
         "println(\"{name} {row.item} {row.count}\");",

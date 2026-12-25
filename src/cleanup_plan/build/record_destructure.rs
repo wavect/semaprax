@@ -255,7 +255,8 @@ pub(super) fn derive(
                         && !crate::hir::owned_collection_record::vector(
                             &program.declarations,
                             &field_ty,
-                        );
+                        )
+                        && crate::cleanup::sealed_outcome_lifecycle(&field_ty).is_none();
                     if needs_drop && mode == ResolvedMatchMode::Own {
                         if owned_bindings.len() >= MAX_OWNED_LEAVES {
                             return Err(super::plan_error(

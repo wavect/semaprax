@@ -25,6 +25,7 @@ pub(crate) use foreign_functions::path_help;
 pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
+pub(super) mod recursive;
 mod text_methods;
 pub(super) mod text_values;
 
@@ -56,14 +57,12 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
-/// What the row of a `println` that did not normalize says. The name is
-/// known; the argument is what the file does not spell as a text.
-const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
-/// `println(x)` that did not normalize: its argument is not visibly a text.
-const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
-                            `let text: string = …;` then `println(text);`; print a number with \
-                            `println(string_from_i64(n));`, and several values with a \
-                            template: `println(\"{} of {}\", a, b);`";
+/// What the row of a `println` that did not normalize says.
+const PRINTLN_MESSAGE: &str = "`println` takes one value, or a template and its values";
+/// `println` without a value, or with values and no template.
+const PRINTLN_HELP: &str = "`println(value);` prints a text, a number, a `bool` or a `char`, and \
+                            a template prints several values: `println(\"{} of {}\", a, b);` or \
+                            `println(\"{a} of {b}\");`; an empty line is `println(\"\");`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -211,6 +210,30 @@ pub(super) fn vector_element(
     ))
 }
 
+/// An iterator over records that own a vector: the indexed form reads them.
+pub(super) fn iterator_element(
+    program: &dyn ProgramSource,
+    refusal: Diagnostic,
+    element: Option<&Type>,
+) -> Diagnostic {
+    let Some(Type::Named { name, .. }) = element else {
+        return refusal;
+    };
+    let vectors = program.types().iter().any(|declaration| {
+        declaration.name == *name
+            && matches!(&declaration.kind, crate::ast::TypeDeclarationKind::Record { fields }
+                if fields.iter().any(|field| crate::vec_ops::ast_copy_vec(&field.ty)))
+    });
+    if !vectors {
+        return refusal;
+    }
+    refusal.with_help(format!(
+        "an iterator hands out no record that owns a vector: write \
+         `for i in 0usize..vec_len<{name}>(items) {{ let item = \
+         vec_clone_at<{name}>(items, i); … }}`"
+    ))
+}
+
 /// `for` over text or a vector that is not a plain traversal: name the
 /// forms that are admitted.
 pub(super) fn string_traversal(
@@ -245,8 +268,8 @@ pub(super) fn string_traversal(
                 [Type::Named { arguments, .. }] if arguments.is_empty() => {
                     diagnostic.with_help(format!(
                         "visit records with `for borrow item in {values} {{ ... }}` and read \
-                         their fields as `item.field`; a record with its own `@id` and at most \
-                         two `string` or `Bytes` fields qualifies"
+                         their fields as `item.field`; a record with its own `@id` whose \
+                         fields are scalars, `string`, `Bytes` or a `Vec` of scalars qualifies"
                     ))
                 }
                 _ => diagnostic,
@@ -1199,7 +1222,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
-            "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
+            "a function that calls itself may repeat `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once from an acyclic caller",
         ),
         _ => None,
     }

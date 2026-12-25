@@ -43,8 +43,14 @@ that class. The receiver declares its class when it is a parameter, a `let` with
 a type, a `let` or an expression that constructs the class, a call of a function
 in the module, or `super`. Any other receiver type is not inferred: that method,
 and a field after `.`, resolves only when one declaration in the module and its
-imports has the name.
-A name from the standard library shows its library entry and has no location.
+imports has the name. For any other name, such as the field of a loop row or a
+field key, `definition` asks the checked project, if it has no errors.
+A name from the standard library shows its library entry; its definition is its
+`use` in the same file, because the package has no file to open.
+
+With the initialization option `{"semaprax": {"typeDetail": true}}` a type
+mismatch also shows the steps that set the expected type, as
+[`check --type-detail`](TYPE-DETAIL-V1.md#the-detailed-mode) does.
 
 ## Hierarchies
 
@@ -105,8 +111,9 @@ refuses links to files and folders outside the opened folder. It writes no
 file, starts no process and opens no connection. It does not replay law proofs:
 use `semaprax check` or `semaprax verify` for a verdict on a protected project.
 
-The server keeps the last project that passed. Hierarchies, references, quick
-fixes and renames use it until the manifest or a source text changes. The texts
+The server keeps the last two projects that passed: after a rename, the one
+before and the one after it. Hierarchies, references, quick fixes and renames
+use them until the manifest or a source text changes. The texts
 are read and compared for each request. A project with package dependencies is checked
 again each time, because its package files are not compared.
 

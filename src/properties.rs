@@ -228,6 +228,45 @@ pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String,
     Ok(build_report(source, path, &program, &options, true))
 }
 
+/// [`sample_checked_source`] of the functions that state an `ensures`, in at
+/// most `budget` steps, which it takes from `budget`. Each function gets an
+/// equal share of what is left, so none takes the share of a later one; a
+/// function that uses up its share has no row. The inputs are those of the
+/// full report.
+pub(crate) fn sample_within(
+    source: &str,
+    path: &Path,
+    budget: &mut usize,
+) -> Result<String, Diagnostic> {
+    let program = parse(source, path)?;
+    let options = PropertyTestOptions::new(
+        DEFAULT_MAX_CASES,
+        MAX_FUNCTIONS_LIMIT,
+        graph::MAX_AGENT_CONTEXT_BYTES,
+        DEFAULT_SEED,
+    )?;
+    let mut analyzer = Analyzer::new(&program);
+    analyzer.source = Some(source);
+    analyzer.strict_nested = true;
+    let allowed = (*budget).min(MAX_TOTAL_STEPS);
+    let functions = program.functions.iter().enumerate();
+    let stated: Vec<_> = functions
+        .filter(|(_, function)| !function.ensures.is_empty())
+        .collect();
+    let mut entries = Vec::new();
+    for (at, &(index, function)) in stated.iter().enumerate() {
+        let share = allowed.saturating_sub(analyzer.steps) / (stated.len() - at);
+        analyzer.limit = analyzer.steps + share;
+        if let FunctionOutcome::Analyzed(entry) =
+            analyzer.analyze_function(index, function, &options)
+        {
+            entries.push(entry.json);
+        }
+    }
+    *budget -= analyzer.steps.min(allowed);
+    Ok(format!("{{\"functions\":[{}]}}", entries.join(",")))
+}
+
 pub fn generate(
     source_path: &Path,
     options: &PropertyTestOptions,
@@ -581,6 +620,8 @@ struct Analyzer<'a> {
     admitted: BTreeMap<&'a str, &'a Function>,
     names: BTreeSet<&'a str>,
     steps: usize,
+    /// Evaluation stops when `steps` reaches this.
+    limit: usize,
     strict_nested: bool,
     nested_failure: Option<(String, usize)>,
     /// The last `decreases` measure that did not decrease.
@@ -607,6 +648,7 @@ impl<'a> Analyzer<'a> {
             admitted,
             names,
             steps: 0,
+            limit: MAX_TOTAL_STEPS,
             strict_nested: false,
             nested_failure: None,
             measure_failure: None,
@@ -644,7 +686,7 @@ impl<'a> Analyzer<'a> {
 
     fn scan(&mut self, expression: &Expr) -> Option<&'static str> {
         self.steps += 1;
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Some(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED);
         }
         match &expression.kind {
@@ -734,7 +776,7 @@ impl<'a> Analyzer<'a> {
         depth: usize,
     ) -> Outcome {
         self.steps += 1;
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Outcome::Exhausted;
         }
         match &expression.kind {
@@ -929,7 +971,7 @@ impl<'a> Analyzer<'a> {
                         Statement::While {
                             condition, body, ..
                         } => loop {
-                            if self.steps >= MAX_TOTAL_STEPS {
+                            if self.steps >= self.limit {
                                 interrupted = Some(Outcome::Exhausted);
                                 break;
                             }
@@ -1039,7 +1081,7 @@ impl<'a> Analyzer<'a> {
         let mut measure_json = String::new();
 
         for case_index in 0..options.max_cases {
-            if self.steps >= MAX_TOTAL_STEPS {
+            if self.steps >= self.limit {
                 return FunctionOutcome::Exhausted;
             }
             cases_attempted += 1;

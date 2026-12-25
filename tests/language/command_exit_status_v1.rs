@@ -113,11 +113,17 @@ const FAILURES: &[(&str, &str)] = &[
 fn a_run_time_failure_is_status_one_on_every_engine() {
     for (name, source) in FAILURES {
         let program = Program::new(source);
+        // A line that was printed before the failure stays (#3039).
+        let printed = if source.contains("\"hi\"") {
+            "hi\n"
+        } else {
+            ""
+        };
         for &native in engines() {
             let (status, stdout, stderr) = program.run(native, &[], b"");
             assert_eq!(
                 (status, stdout.as_str()),
-                (1, ""),
+                (1, printed),
                 "{name} native={native}: {stderr}"
             );
             assert!(!stderr.is_empty(), "{name} native={native}");
@@ -130,16 +136,17 @@ const RANGE: &str = "module e.exitcode;\n\npermit { process.args.read, process.s
 #[test]
 fn the_value_of_main_follows_one_rule_on_every_engine() {
     // A command-line program: the value is the status, and a value outside
-    // 0..=255 is reported with status 1 and no output.
+    // 0..=255 is reported with status 1 after the output.
     let program = Program::new(RANGE);
     for &native in engines() {
         for (arguments, value) in [(&[][..], "300"), (&["--", "a"][..], "-1")] {
             let (status, stdout, stderr) = program.run(native, arguments, b"");
             assert_eq!(
                 (status, stdout.as_str()),
-                (1, ""),
+                (1, "hi\n"),
                 "native={native}: {stderr}"
             );
+            crate::probes::keeps_output(&stdout, &stderr);
             assert!(
                 stderr.contains(&format!(
                     "returned {value}, outside the exit status range 0..=255"
@@ -160,23 +167,52 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
             "native={native}"
         );
     }
-    // Without a command permit the value is printed whole, after the output,
-    // and the status is 0: no range applies.
-    for (source, output) in [
-        ("module e.plain;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    300\n}\n", "300\n"),
+    // Without a permit the value is printed whole and the status is 0: no
+    // range applies. With any permit, also the one a `println` implies, the
+    // value is the status and is not printed.
+    for (source, status, output) in [
+        ("module e.plain;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    300\n}\n", 0, "300\n"),
         (
-            "module e.prints;\n\npermit { process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"hi\");\n    0 - 300\n}\n",
-            "hi\n-300\n",
+            "module e.prints;\n\npermit { process.stdout.write }\n\n@id(\"e.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    println(\"hi\");\n    7\n}\n",
+            7,
+            "hi\n",
+        ),
+        (
+            "module e.implied;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    print(\"done\");\n    0\n}\n",
+            0,
+            "done",
         ),
     ] {
         let program = Program::new(source);
         for &native in engines() {
             assert_eq!(
                 program.run(native, &[], b""),
-                (0, output.to_owned(), String::new()),
+                (status, output.to_owned(), String::new()),
                 "native={native}: {source}"
             );
         }
+    }
+    // A printing `main` that returns its answer is told the way out.
+    let program = Program::new(
+        "module e.answer;\n\n@id(\"e.main\")\nfn main() -> i64\n{\n    println(\"hi\");\n    0 - 300\n}\n",
+    );
+    for &native in engines() {
+        let (status, stdout, stderr) = program.run(native, &[], b"");
+        assert_eq!(
+            (status, stdout.as_str()),
+            (1, "hi\n"),
+            "native={native}: {stderr}"
+        );
+        assert!(
+            stderr.contains("returned -300, outside the exit status range 0..=255"),
+            "native={native}: {stderr}"
+        );
+        assert!(
+            stderr.contains(
+                "end `main` with `0`, and print a result with `println(string_from_i64(value));`"
+            ),
+            "native={native}: {stderr}"
+        );
     }
 }
 
@@ -617,5 +653,32 @@ fn a_single_file_that_streams_standard_input_is_told_of_stdin_read() {
             "native={native}: {stderr}"
         );
         assert!(!stderr.contains("file_read_text"), "{stderr}");
+    }
+}
+
+const LITERAL_PATHS: &str = r#"permit { fs.read }
+
+fn main() -> i64
+{
+    let name = "present.txt";
+    let text = file_read_text("present.txt") + file_read_text(name);
+    print(text);
+    file_status("absent.txt") + file_status(name)
+}
+"#;
+
+/// A path written as a literal, or held in a `string`, is lent to the host
+/// reads as it is to a function of the file (#3036). NOT RUN where it was
+/// written.
+#[test]
+fn a_literal_path_is_read_on_every_engine() {
+    let program = Program::new(LITERAL_PATHS);
+    std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b""),
+            (2, "hello\nhello\n".to_owned(), String::new()),
+            "native={native}"
+        );
     }
 }

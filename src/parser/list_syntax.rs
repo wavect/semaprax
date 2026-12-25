@@ -103,6 +103,12 @@ impl Parser {
                 break;
             }
         }
+        if self.at_keyword("for") {
+            // `[x * 2 for x in v]`.
+            return Err(self
+                .error_here("SPX-P106", "expected `]` after list literal")
+                .with_help(hints::STAGE_HELP));
+        }
         let end = self
             .expect(&TokenKind::RBracket, "`]` after list literal")?
             .span;
@@ -163,6 +169,24 @@ impl Parser {
             });
         }
         Ok(array)
+    }
+
+    /// The value of `name = value;`, which is a list of the type that `name`
+    /// was declared with, as after `let`: `row = [];`.
+    pub(super) fn assigned_value(&mut self, name: Option<&str>) -> Result<Expr, Diagnostic> {
+        let declared = name
+            .and_then(|name| self.strings.declared(name, self.cursor))
+            .filter(|ty| vec_element(ty).is_some())
+            .cloned();
+        let Some(declared) = declared else {
+            return self.expression(0);
+        };
+        let outer = self.expect_list_type(Some(&declared));
+        let value = self.expression(0);
+        self.restore_list_type(outer);
+        let mut value = value?;
+        self.expect_constructors(&mut value, &declared)?;
+        Ok(value)
     }
 
     /// `value` stands where the source declares a `Vec` of `element`.
@@ -295,6 +319,17 @@ impl Parser {
         }
         if let Some(element) = args.first().and_then(|vector| self.list_element(vector)) {
             type_arguments.push(element);
+        }
+    }
+
+    /// `vec_sort<string>(names)` is the sort of owned texts that
+    /// `names.sort();` is: one spelling for every element that sorts.
+    pub(super) fn sorted_texts(&mut self, name: &mut String, type_arguments: &[Type]) {
+        if name.as_str() == crate::vec_ops::SORT_NAME
+            && type_arguments == [Type::String]
+            && !self.introduces(name)
+        {
+            *name = crate::vec_ops::SORT_OWNED_NAME.to_owned();
         }
     }
 

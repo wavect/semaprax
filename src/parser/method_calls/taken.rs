@@ -178,6 +178,9 @@ impl Parser {
             None => self.read_number(scrutinee),
         };
         self.declare_type(&field.binding, element);
+        if let Some((name, ty)) = self.noted_payload(pattern, scrutinee) {
+            self.declare_type(&name, Some(ty));
+        }
     }
 
     /// The value of an arm, where it is `v.pop()` alone.

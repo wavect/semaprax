@@ -3,8 +3,10 @@
 //!
 //! Generated semantic functions see only the invocation context. The adapter
 //! snapshots argv, and standard input when the module permits
-//! `process.stdin.read`, before the root runs, stages stdout and stderr in memory,
-//! and writes them only after the root and its cleanup settle. `main`'s `i64`
+//! `process.stdin.read`, before the root runs. The adapter of a Project stages
+//! stdout and stderr in memory and writes them only after the root and its
+//! cleanup settle; `native_output_stream` makes a single file publish each write
+//! at once instead. `main`'s `i64`
 //! result becomes the process exit status. `file_read_text` reads regular
 //! files below the directory the process started in: the root descriptor is
 //! opened once before the program runs, every component is opened relative to
@@ -16,8 +18,8 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 
 /// Resolve source and emit a single-file command-line program
-/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
-/// stdout and stderr, reads text files below the invocation directory when it
+/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, publishes
+/// each write to stdout and stderr, reads text files below the invocation directory when it
 /// permits `fs.read`, and exits with `main`'s result. A program that permits
 /// only `process.stdout.write` prints that result after its output instead.
 pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
@@ -28,8 +30,15 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     let profile = super::NativeOutputProfile::SourceCommand;
     let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
     let source = single_file_limits(source)?;
+    let source = super::native_output_stream::publish_as_written(source)?;
     super::native_clock::attach(&resolved, source)
 }
+
+/// What the shared failure table prints for `semaprax.command-output.v1/1`. A
+/// profile with an output limit of its own replaces the first occurrence, which
+/// is the table's: the table comes before every definition of the program.
+pub(super) const SHARED_MEANING: &str =
+    "\"one run may write at most 65536 bytes to stdout and stderr together\"";
 
 /// Give one emitted single-file program the profile's own input and output
 /// limits (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`). The runtime and
@@ -46,8 +55,6 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
 fn single_file_limits(source: String) -> Result<String, Diagnostic> {
     const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
-    const SHARED_MEANING: &str =
-        "\"one run may write at most 65536 bytes to stdout and stderr together\"";
     const SHARED_ARGUMENTS: &str =
         "\"SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\\n\"";
     let missing =
@@ -97,7 +104,6 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
             );
         }
     }
-    // A program that only prints has no argument loop and no such refusal.
     if let Some(at) = source.rfind(SHARED_ARGUMENTS) {
         let own = format!("\"{}\\n\"", crate::source_command::ARGUMENTS_REFUSAL);
         source.replace_range(at..at + SHARED_ARGUMENTS.len(), &own);
@@ -157,56 +163,6 @@ pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }
     false
-}
-
-/// The process `main` of a program that only prints: no arguments and no file
-/// root. It writes the settled output and then `main`'s result on its own
-/// line, as a program without permits prints it, and exits with 0.
-fn emit_printing_adapter(output: &mut impl COutput, root_symbol: &str) {
-    writeln!(
-        output,
-        r#"#if defined(_WIN32)
-#include <fcntl.h>
-#include <io.h>
-#endif
-
-#ifndef SPX_NO_ENTRY_WRAPPER
-int main(void) {{
-    static struct spx_source_command_state_v1 state;
-    static const struct spx_language_command_input_v1 input = {{0}};
-    if (!spx_language_command_input_is_valid_v1(&input)) return 72;
-    state.command.input = &input;
-    state.file_root = -1;
-    struct spx_status_entry spx_status_entries[UINT32_C(1)];
-    struct spx_context spx_ctx = {{0}};
-    if (!spx_context_init(&spx_ctx, UINT64_C(1), spx_status_entries, UINT32_C(1), NULL, NULL, &state)) {{
-        fputs("SEMAPRAX native runtime invariant failure: context initialization\n", stderr);
-        return 72;
-    }}
-    int64_t result = INT64_C(0);
-    spx_status_token status = {root_symbol}(&spx_ctx, &result);
-    if (status != SPX_STATUS_SUCCESS) {{
-        (void)spx_public_failure(&spx_ctx, status);
-        spx_source_command_unpublished_v1(&state.command.output);
-        return 1;
-    }}
-#if defined(_WIN32)
-    if (_setmode(_fileno(stdout), _O_BINARY) == -1) {{
-        fputs("SEMAPRAX native runtime invariant failure: stdout binary mode\n", stderr);
-        return 72;
-    }}
-#endif
-    size_t length = (size_t)state.command.output.stdout_length;
-    if ((length != 0u && fwrite(state.command.output.stdout_bytes, 1u, length, stdout) != length) ||
-        printf("%lld\n", (long long)result) < 0 || fflush(stdout) != 0) {{
-        fputs("SEMAPRAX program: cannot write stdout\n", stderr);
-        return 1;
-    }}
-    return 0;
-}}
-#endif"#
-    )
-    .expect("writing the native printing adapter cannot fail");
 }
 
 const FILE_SHARED_RUNTIME_C: &str = r#"#if !defined(_WIN32)
@@ -452,9 +408,6 @@ pub(super) fn emit_process_adapter(
     root_symbol: &str,
     program: &crate::hir::ResolvedProgram,
 ) {
-    if crate::source_command::prints_only(&program.permits) {
-        return emit_printing_adapter(output, root_symbol);
-    }
     // Line and column of `main`, as the interpreter's SPX-F116 gives them.
     let main_at = program
         .functions
@@ -466,6 +419,7 @@ pub(super) fn emit_process_adapter(
                 main.span.line, main.span.column
             )
         });
+    let exit_help = crate::source_command::EXIT_STATUS_HELP;
     let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
         STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
     } else {
@@ -541,10 +495,11 @@ int main(int argc, char **argv) {{
     if (status != SPX_STATUS_SUCCESS) {{
         (void)spx_public_failure(&spx_ctx, status);
         spx_source_command_unpublished_v1(&state.command.output);
+        spx_source_command_help_v1();
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
-        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
+        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n  help: {exit_help}\n", (long long)result);
         spx_source_command_unpublished_v1(&state.command.output);
         return 1;
     }}

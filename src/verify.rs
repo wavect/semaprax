@@ -29,9 +29,31 @@ pub fn analyze(program: &Program) -> crate::hir::Analysis {
     analysis
 }
 
+/// `"odd {n}"` outside a template prints its braces. Where `n` is a name of
+/// the function, the author most likely meant its value: a warning, since the
+/// text is a valid one.
+fn braced_names(program: &Program) -> impl Iterator<Item = Diagnostic> + '_ {
+    crate::parser::braced_names(program)
+        .into_iter()
+        .map(move |(span, name)| {
+            Diagnostic::warning(
+                "SPX-S115",
+                format!("this text prints `{{{name}}}` as written, not the value of `{name}`"),
+                span,
+            )
+            .at_path(program.path.clone())
+            .with_help(format!(
+                "a text takes values only in a template: write `string_format(\"… {{{name}}} …\")` \
+                 for the value of `{name}`, or `string_format(\"… {{{{{name}}}}} …\")` to keep the \
+                 braces and end this warning"
+            ))
+        })
+}
+
 /// The warning for a missing `@id` says that a rename changes the identity.
 /// The entry function must be named `main`, so it does not apply there.
 fn without_main_warning(program: &Program, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    found.extend(braced_names(program));
     let main = program
         .functions
         .iter()
@@ -40,4 +62,44 @@ fn without_main_warning(program: &Program, mut found: Vec<Diagnostic>) -> Vec<Di
         found.retain(|item| item.code != "SPX-S103" || item.span != Some(main.name_span));
     }
     found
+        .into_iter()
+        .map(|item| with_earlier_use(program, item))
+        .collect()
+}
+
+/// `SPX-O101` with the use of the name before the refused one: the statement
+/// that took the value, where the function has one before it (#3036).
+fn with_earlier_use(program: &Program, item: Diagnostic) -> Diagnostic {
+    let name = item
+        .message
+        .strip_prefix("use of resource `")
+        .and_then(|rest| rest.strip_suffix("` after ownership was moved"));
+    let (Some(name), Some(refused), "SPX-O101") = (name, item.span, item.code) else {
+        return item;
+    };
+    let function = program
+        .functions
+        .iter()
+        .find(|function| function.span.start <= refused.start && refused.end <= function.span.end);
+    let mut earlier: Option<crate::ast::Span> = None;
+    if let Some(function) = function {
+        function.body.visit_all_nodes(&mut |expression| {
+            let named = matches!(&expression.kind, crate::ast::ExprKind::Var(used) if used == name);
+            let before = expression.span.start < refused.start;
+            if named && before && earlier.is_none_or(|found| found.start < expression.span.start) {
+                earlier = Some(expression.span);
+            }
+        });
+    }
+    let Some(span) = earlier else {
+        return item;
+    };
+    let label = format!("`{name}` was last used here, before this use");
+    let location = crate::diagnostic::RelatedLocation {
+        path: None,
+        span,
+        label,
+        owner: None,
+    };
+    item.with_related(location)
 }

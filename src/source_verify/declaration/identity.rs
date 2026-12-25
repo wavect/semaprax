@@ -28,7 +28,7 @@ fn reserved_type_help(program: &dyn ProgramSource, declaration: &TypeDeclaration
     );
     if declaration.name == "List" {
         help.push_str(
-            "; a type cannot contain itself, so keep a growing sequence in the built-in `Vec<T>`",
+            "; keep a growing sequence in the built-in `Vec<T>`, or let a case field name its own variant",
         );
     }
     help

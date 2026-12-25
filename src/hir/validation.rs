@@ -418,6 +418,7 @@ impl<'a> HirValidator<'a> {
         // Rebuild the target-neutral storage/call-flow projection from the
         // hostile HIR rather than trusting Graph or backend-attached totals.
         self.analyze_capacity()?;
+        super::projected_string_view::validate_origins(&self.program.declarations)?;
         self.finish_static_pool()
     }
 
@@ -473,8 +474,11 @@ impl<'a> HirValidator<'a> {
             let execution = FunctionExecutionId::Monomorphic(template.id.clone());
             for (index, parameter) in template.params.iter().enumerate() {
                 if !parameter.id.matches_parameter(&execution, index)
-                    || parameter.ownership
-                        != template_ownership(self.program, template, &parameter.ty)
+                    || !generic_template::parameter_ownership_is_valid(
+                        self.program,
+                        template,
+                        parameter,
+                    )
                 {
                     return Err(hir_error(format!(
                         "generic template `{}` has invalid parameter identity or ownership",
@@ -500,8 +504,11 @@ impl<'a> HirValidator<'a> {
                     template.id
                 )));
             }
-            let substitutions =
-                generic_template::substitutions(self.program, template, transparent_owned_wrapper);
+            let substitutions = generic_template::proved_substitutions(
+                self.program,
+                template,
+                transparent_owned_wrapper,
+            )?;
             for arguments in substitutions {
                 let materialized = materialize_function_template(template, &arguments)?;
                 let saved_expression_ids = self.expression_ids.clone();
@@ -4192,6 +4199,15 @@ impl<'a> HirValidator<'a> {
                         &field_ty,
                         "variant payload field",
                     )?;
+                    if !crate::recursive_variants::initializer_agrees(
+                        &validator.program.declarations,
+                        &field_ty,
+                        &initializer.value,
+                    ) {
+                        return Err(hir_error(
+                            "a node field holds a value that no node call makes",
+                        ));
+                    }
                     let ownership = validator.expected_ownership(&field_ty, OwnershipMode::Own)?;
                     if initializer.value.ownership != ownership {
                         return Err(scope_checkpoint::paths::diagnostic(format_args!(
@@ -6386,11 +6402,7 @@ impl<'a> HirValidator<'a> {
                 }
                 for (argument, param) in args.iter().zip(&params) {
                     if let Some(place) = Self::lent_argument(argument, param.ownership) {
-                        Self::require_lent_argument(
-                            place,
-                            scope.get(&place.root),
-                            argument.span,
-                        )?;
+                        Self::require_lent_argument(place, scope.get(&place.root), argument.span)?;
                     }
                 }
                 let ownership = if matches!(
@@ -6447,11 +6459,7 @@ impl<'a> HirValidator<'a> {
                 }
                 for (argument, param) in call.args.iter().zip(&params) {
                     if let Some(place) = Self::lent_argument(argument, param.ownership) {
-                        Self::require_lent_argument(
-                            place,
-                            scope.get(&place.root),
-                            argument.span,
-                        )?;
+                        Self::require_lent_argument(place, scope.get(&place.root), argument.span)?;
                     }
                 }
                 (
@@ -6811,8 +6819,10 @@ impl<'a> HirValidator<'a> {
                             } else if !crate::hir::iterator_loop::is_step_reassignment(
                                 assigned,
                                 &binding.id,
-                            ) && !crate::stdin_stream_ops::hir_reopen(assigned, &binding.id)
-                            {
+                            ) && !crate::stdin_stream_ops::hir_reopen(
+                                assigned,
+                                &binding.id,
+                            ) {
                                 // As the iterative validator: the target is
                                 // renewed, every other binding keeps what the
                                 // value did to it.
@@ -7192,6 +7202,15 @@ impl<'a> HirValidator<'a> {
                     )?;
                     let field_ty = substitute_type(&field.ty, variant, arguments)?;
                     self.require_type(&initializer.value.ty, &field_ty, "variant payload field")?;
+                    if !crate::recursive_variants::initializer_agrees(
+                        &self.program.declarations,
+                        &field_ty,
+                        &initializer.value,
+                    ) {
+                        return Err(hir_error(
+                            "a node field holds a value that no node call makes",
+                        ));
+                    }
                     let ownership = self.expected_ownership(&field_ty, OwnershipMode::Own)?;
                     if initializer.value.ownership != ownership {
                         return Err(hir_error(format!(

@@ -468,6 +468,26 @@ The comparison uses the interpreter.
 Agreement covers the declared inputs only. A file operation counts as a call also
 when it is refused, such as one with an invalid path.
 
+### Keep a witness as a test
+
+```sh
+semaprax test before.spx --against after.spx --as-test app.test_ann
+semaprax test before.spx --against after.spx --as-test 'app.test_ann#2' --name test_order
+```
+
+This prints a test that repeats one differing run on its declared inputs and
+states one thing that the first version did and the second does not: the result,
+the output, a written file, the order of two calls (`@expect_followed_by`) or
+their number. `#2` names the second run of a test whose inputs have several
+answers. The new test calls the old one, so append it to a file that has both.
+
+The command runs the new test first: it must pass in the first version and fail
+in the second. Otherwise nothing is printed and the status is 1, also when the
+versions agree in this run, when the first version did not return, and when they
+differ only in what no attribute names, such as the limit of a read. No file is
+changed. The option works on two source files; `--allow` and `--json` do not go
+with it.
+
 ### Keep a change inside its scope
 
 ```sh

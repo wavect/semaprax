@@ -426,6 +426,7 @@ pub(super) trait OrdinaryShape<'program> {
             FinishRecord(&'a DeclarationId, usize),
         }
 
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 40) };
 
         let mut frames = vec![Frame::Enter(ty)];
@@ -454,6 +455,19 @@ pub(super) trait OrdinaryShape<'program> {
                         continue;
                     }
                     if let Some(tag) = inventory_leaf(program, ty) {
+                        shapes.push(self.leaf(
+                            storage,
+                            &projections,
+                            None,
+                            DeclarationId::compiler(tag),
+                        )?);
+                        continue;
+                    }
+                    // Only a record field is entered below a projection. A
+                    // variant payload is derived with its case instead.
+                    if let Some(tag) =
+                        sealed_outcome_lifecycle(ty).filter(|_| !projections.is_empty())
+                    {
                         shapes.push(self.leaf(
                             storage,
                             &projections,
@@ -721,6 +735,7 @@ impl InventoryBuilder<'_> {
             AddUpdateBase(&'a ResolvedExpr),
         }
 
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 24) };
 
         let mut frames = if self.physical.is_some() {

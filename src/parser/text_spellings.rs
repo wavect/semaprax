@@ -10,13 +10,13 @@
 //!                                  if code < 97 { code } else { if code > 122 { code } else { code - 32 } })));
 //!                          }
 //!                          string_concat(out, "") }
-//! string_from_f64(x)     f64_fixed_text(x, 1000000.0)
+//! string_from_f64(x)     f64_shortest_text(x)
 //! ```
 //!
 //! The case functions change the letters `a` to `z` and `A` to `Z` only; every
-//! other scalar is copied. `string_from_f64` prints the nearest number of six
-//! decimals, a tie to the even digit, by a function that the compiler provides as source
-//! (`decimals`), so every backend prints the same bytes. A call is rewritten
+//! other scalar is copied. `string_from_f64` prints the shortest number that
+//! reads back as the same value, by a function that the compiler provides as source
+//! (`shortest`), so every backend prints the same bytes. A call is rewritten
 //! only where the source spells the type of its argument and the file
 //! introduces no such name.
 
@@ -33,6 +33,7 @@ mod clash;
 mod command_line;
 mod decimals;
 pub(super) mod filled;
+mod first_forms;
 mod generated_names;
 mod grown;
 pub(super) mod joined;
@@ -48,8 +49,10 @@ mod read_numbers;
 pub(super) mod replace;
 mod roots;
 mod short_forms;
+mod shortest;
 mod small_forms;
 pub(super) mod split;
+mod uses_lines;
 pub(super) mod statistics;
 mod text_forms;
 mod transcendental;
@@ -64,8 +67,6 @@ const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";
 const FROM_F64: &str = "string_from_f64";
 const FORMAT: &str = crate::literal_format::NAME;
-/// The digits after the decimal point of `string_from_f64`.
-const DIGITS: u32 = 6;
 
 /// Builds the generated nodes of one call at its span.
 #[derive(Clone, Copy)]
@@ -273,9 +274,12 @@ impl Parser {
             .then(|| At(argument.span).call("string_from_char", vec![argument.clone()]))
     }
 
-    pub(super) fn float_text(&mut self, argument: &Expr, span: Span) -> Option<Expr> {
-        (self.scalar_type(argument) == Some(Type::F64))
-            .then(|| self.decimal_text(argument, DIGITS, span))
+    /// An `f64` as the shortest text that reads back as the same value.
+    pub(super) fn float_text(&self, argument: &Expr, span: Span) -> Option<Expr> {
+        (self.scalar_type(argument) == Some(Type::F64)).then(|| {
+            self.strings.text_methods.read(shortest::SHORTEST, span);
+            At(span).call(shortest::SHORTEST, vec![argument.clone()])
+        })
     }
 
     /// An `f64` with `digits` decimals, at most 17: a call of the provided

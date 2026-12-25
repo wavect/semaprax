@@ -206,11 +206,8 @@ fn independent_allocation_status_replay_keeps_take_total_and_implicit_reads_clon
                     .collect();
                 assert_eq!(
                     operations,
-                    vec![
-                        AllocationOperation::StringLiteral,
-                        AllocationOperation::StringClone
-                    ],
-                    "take forwards the original carrier; an ordinary owning read still clones"
+                    vec![AllocationOperation::StringLiteral],
+                    "take forwards the original carrier; `string_len` reads the named text in place"
                 );
             },
         )

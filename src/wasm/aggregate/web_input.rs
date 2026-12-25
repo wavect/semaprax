@@ -12,6 +12,7 @@ use crate::clock_ops;
 use crate::command_io_ops::{ARGS_LEN_ID, ARG_UTF8_ID, STDIN_READ_ID};
 use crate::environment_ops;
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Op};
+use crate::stdin_stream_ops;
 use crate::string_ops::{StringOp, FILE_READ_TEXT_ID, FILE_STATUS_ID};
 
 /// One import: its name, its declaration and its parameters. Each gives an `i64`.
@@ -49,6 +50,21 @@ const ENVIRONMENT: [Import; 3] = [
     ),
 ];
 const FILE_STATUS: [Import; 1] = [(FILE_STATUS_IMPORT_NAME, FILE_STATUS_ID, &[I64])];
+/// Open, next, chunk, eof and drop, in this order.
+pub(in crate::wasm) const STREAM_IMPORT_NAMES: [&str; 5] = [
+    "spx_stdin_stream_open_v1",
+    "spx_stdin_stream_next_v1",
+    "spx_stdin_stream_chunk_v1",
+    "spx_stdin_stream_eof_v1",
+    "spx_stdin_stream_drop_v1",
+];
+const STREAM: [Import; 5] = [
+    (STREAM_IMPORT_NAMES[0], stdin_stream_ops::OPEN_ID, &[]),
+    (STREAM_IMPORT_NAMES[1], stdin_stream_ops::NEXT_ID, &[I64]),
+    (STREAM_IMPORT_NAMES[2], stdin_stream_ops::CHUNK_ID, &[I64]),
+    (STREAM_IMPORT_NAMES[3], stdin_stream_ops::EOF_ID, &[I64]),
+    (STREAM_IMPORT_NAMES[4], stdin_stream_ops::DROP_ID, &[I64]),
+];
 const CLOCK: [Import; 1] = [(CLOCK_IMPORT_NAME, clock_ops::ID, &[])];
 /// Private wire statuses of `arg_utf8` past the last argument, of a second
 /// `stdin_read` and of an index past the last variable.
@@ -68,6 +84,8 @@ pub(in crate::wasm) struct Needs {
     /// `file_read_text` or `file_status`.
     pub(in crate::wasm) files: bool,
     pub(in crate::wasm) file_status: bool,
+    /// A `StdinReader`, which only a streaming Project command has.
+    pub(in crate::wasm) stream: bool,
 }
 
 impl Needs {
@@ -75,6 +93,7 @@ impl Needs {
     pub(in crate::wasm) fn of(program: &ResolvedProgram) -> Self {
         let mut needs = Self::default();
         for (function, _) in executable_functions(program) {
+            needs.stream |= stdin_stream_ops::resolved_function_uses(function);
             let mut pending = vec![&function.body];
             pending.extend(function.requires.iter().chain(&function.ensures));
             while let Some(expression) = pending.pop() {
@@ -109,7 +128,13 @@ impl Needs {
         let status: &[Import] = if self.file_status { &FILE_STATUS } else { &[] };
         let environment: &[Import] = if self.environment { &ENVIRONMENT } else { &[] };
         let clock: &[Import] = if self.clock { &CLOCK } else { &[] };
-        input.iter().chain(environment).chain(clock).chain(status)
+        let stream: &[Import] = if self.stream { &STREAM } else { &[] };
+        input
+            .iter()
+            .chain(environment)
+            .chain(clock)
+            .chain(status)
+            .chain(stream)
     }
 
     /// Whether the module has an import that only the default Web package supplies.
@@ -125,7 +150,7 @@ impl Needs {
 
     /// Refuses a program whose package does not supply its imports.
     pub(in crate::wasm) fn refusal(self) -> Diagnostic {
-        if self.input || self.environment || self.clock {
+        if self.input || self.environment || self.clock || self.stream {
             target_gates::host_command_refusal()
         } else {
             crate::string_ops::text_toolkit_wasm_refusal(StringOp::FileStatus)
@@ -167,6 +192,9 @@ fn declaration(operation: Op) -> Option<&'static str> {
         Op::ArgUtf8 => Some(ARG_UTF8_ID),
         Op::StdinRead => Some(STDIN_READ_ID),
         Op::ClockRead => Some(clock_ops::ID),
+        operation if stdin_stream_ops::is_host(operation) => {
+            Some(crate::command_io_ops::id(operation))
+        }
         operation if environment_ops::is_environment(operation) => {
             Some(environment_ops::id(operation))
         }
@@ -180,6 +208,7 @@ pub(in crate::wasm) fn is_import(name: &str) -> bool {
         .chain(&ENVIRONMENT)
         .chain(&CLOCK)
         .chain(&FILE_STATUS)
+        .chain(&STREAM)
         .any(|(import, _, _)| *import == name)
 }
 
@@ -211,7 +240,7 @@ impl Emitter<'_> {
             .is_some_and(|declaration| self.function_indexes.contains_key(&import_id(declaration)))
     }
 
-    fn web_import(&self, declaration: &str) -> Result<u32, Diagnostic> {
+    pub(super) fn web_import(&self, declaration: &str) -> Result<u32, Diagnostic> {
         self.function_indexes
             .get(&import_id(declaration))
             .copied()
@@ -255,6 +284,9 @@ impl Emitter<'_> {
         expression: &ResolvedExpr,
         call: &ResolvedHostCommandCall,
     ) -> Result<Value, Diagnostic> {
+        if stdin_stream_ops::is_host(call.operation) {
+            return self.emit_stdin_stream_host(expression, call);
+        }
         let declaration =
             declaration(call.operation).ok_or_else(|| error("operation reads no Web input"))?;
         let import = self.web_import(declaration)?;

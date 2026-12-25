@@ -29,8 +29,44 @@ use super::nodes::{
 };
 use super::{validate, Binding, Resolver};
 
+/// The refusals of loop admission that checked source can reach: each names a
+/// limit of loop bodies, which the source verifier refuses with `SPX-T252` where
+/// it sees it. Every other `SPX-H006` is a defect of the resolved program.
+const LOOP_LIMITS: [&str; 10] = [
+    LOOP_PLACE_LIMIT,
+    "loop string_from_str requires",
+    "loop text reads require",
+    "while loop byte range lacks",
+    "while loop byte ranges require",
+    "while loop indexed byte read lacks",
+    "while loop indexed byte reads require",
+    "while loops cannot construct byte views",
+    "while loops cannot contain fixed-array literals",
+    "while loops cannot contain generic calls",
+];
+const LOOP_PLACE_LIMIT: &str = "while loop places must be Copy scalars";
+
+fn loop_refusal(mut refusal: Diagnostic) -> Diagnostic {
+    if refusal.code != "SPX-H006"
+        || !LOOP_LIMITS
+            .iter()
+            .any(|limit| refusal.message.starts_with(limit))
+    {
+        return refusal;
+    }
+    refusal.code = "SPX-T252";
+    if refusal.message.starts_with(LOOP_PLACE_LIMIT) {
+        refusal.message = "a loop body cannot use a whole value of this type, such as a list of records that hold texts".into();
+    }
+    if refusal.help.is_none() {
+        refusal.help = Some("move this step into a function that takes and returns scalars or texts, and call it in the loop".into());
+    }
+    refusal
+}
+
 /// A placed internal refusal also names the file, like any source diagnostic.
 fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    let refusal = loop_refusal(refusal);
     // `SPX-T252` here is validation's refusal of one exact method call in a loop,
     // `SPX-T218` the cleanup plan's refusal of a `?` beside a live owned value.
     if matches!(refusal.code, "SPX-H006" | "SPX-T218" | "SPX-T252")

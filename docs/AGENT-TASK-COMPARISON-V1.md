@@ -28,6 +28,23 @@ comparison requires a separately reviewed semantic port, provisioned official
 toolchain and adapter, and exact observations. Semaprax results cannot be
 silently reused, translated, or estimated for that lane.
 
+### The Zero subject is historical
+
+Reviewed on 2026-12-25 from the public repository. The pinned revision, of
+31 August 2026, is the last change to Zero as a programming language with a
+semantic graph and checked patches; the last release of that language is v0.3.4.
+On 13 December the repository replaced it, and since v0.10.0 (v0.18.0 on
+24 December) `zero` is a set of tools for machine code that an agent writes
+directly. It states that it has no source language, compiler, assembler or
+linker.
+
+The lane therefore stays reserved for that historical language only. A result
+for it would say nothing about a current release, and a current release cannot
+fill it: there is no graph query, patch or source to pair with these tasks. A
+comparison with today's tool needs a new lane with its own subject and tasks.
+The frozen manifest keeps its subject and `external_unrun`, because recorded
+results bind its digest.
+
 ## Corpus and pairing
 
 [`manifest.json`](../benchmarks/agent-task-comparison-v1/manifest.json) binds

@@ -94,12 +94,16 @@ pub(super) fn reads_bytes(program: &ResolvedProgram) -> bool {
 /// Adds the host side of the windows and of the module texts to the runtime text
 /// of a Web package. A module without either gets the text unchanged.
 pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> String {
-    let mut text = text_memory::splice(runtime, program);
+    let stack_bytes = shadow_stack::needed(program);
+    let mut text = text_memory::splice(runtime, program, stack_bytes);
     let texts = text.contains(text_memory::RUNTIME_START);
     let windows = reads_bytes(program);
     if texts || windows {
         for (marker, replacement) in LAYOUT {
             text_memory::replace(&mut text, marker, replacement);
+        }
+        if let Some(bytes) = stack_bytes {
+            shadow_stack::splice(&mut text, text_memory::frames(program, bytes));
         }
     }
     if windows {

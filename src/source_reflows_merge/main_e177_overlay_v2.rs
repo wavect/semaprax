@@ -661,7 +661,7 @@ fn affected_row(source: &str) -> Option<Value> {
     if !affected(&policy, source) {
         return None;
     }
-    let packet = compose(super::packet_before_overlay());
+    let packet = packet_reacquire::packet();
     Some(
         packet["rows"]
             .as_array()

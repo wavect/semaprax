@@ -256,6 +256,16 @@ pub(super) fn fixed_array_view(validator: &HirValidator<'_>, expression: &Resolv
         && matches!(&source.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
 }
 
+/// `rows[i].data` lends the bytes of one row to this read only. Ordinary
+/// expression replay authenticates the live vector, the index and the loan.
+fn vec_field_byte_view(validator: &HirValidator<'_>, expression: &ResolvedExpr) -> bool {
+    expression.ty == ResolvedType::SliceU8
+        && expression.ownership == OwnershipMode::Borrow
+        && matches!(&expression.kind, ResolvedExprKind::VecFieldRead { element, field, bytes, .. }
+            if crate::hir::vec_field::field(&validator.program.declarations, element, field)
+                .is_some_and(|selected| selected.result_type(*bytes) == Some(ResolvedType::SliceU8)))
+}
+
 /// Authenticate one compiler-owned byte operation inside a bounded `while`.
 ///
 /// Two shapes qualify. The established read-only indexed profile is
@@ -368,6 +378,7 @@ pub(super) fn require_admitted_while_operation(
     let slice = &args[0];
     if fixed_array_view(validator, slice)
         || iterator_byte_view_is_admitted(slice, owned_item, finite_scratch)
+        || vec_field_byte_view(validator, slice)
     {
         return Ok(());
     }

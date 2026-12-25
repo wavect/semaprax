@@ -3,8 +3,8 @@ use super::super::declared_type::owned_leaf_collection::declaration_admitted;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclarationKind};
 
-/// The help for a refused `Vec` of `element`, when it names a record of this
-/// program: the missing record identity, the field limits, or the operations
+/// The help for a refused `Vec` of `element`, when it names a variant of this
+/// program, which no vector stores, or a record of it: the missing record identity, the field limits, or the operations
 /// that read an admitted record without copying it out.
 pub(in crate::source_verify) fn help(
     program: &dyn ProgramSource,
@@ -20,6 +20,16 @@ pub(in crate::source_verify) fn help(
     if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
         return None;
     }
+    if crate::recursive_variants::ast_program_is_recursive(program, element?) {
+        return Some(super::recursive::element(name));
+    }
+    if let TypeDeclarationKind::Variant { .. } = &declaration.kind {
+        return Some(format!(
+            "a vector does not store the variant `{name}`: store a record with a number for \
+             the case and the values of the cases, `record {name}Row {{ kind: i64, size: i64 }}`, \
+             and choose with `match row.kind {{ 0 => …, _ => … }}`"
+        ));
+    }
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };
@@ -30,18 +40,50 @@ pub(in crate::source_verify) fn help(
             name.to_ascii_lowercase()
         )
     } else if declaration_admitted(declaration) {
-        let first = fields.first().map_or("field", |field| field.name.as_str());
-        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
-        format!(
-            "a row that owns a text or bytes is read in place: `items[index].{first}`, or \
-             `for borrow item in items {{ ... item.{first} ... }}`; `{name}` has the fields {}; \
-             `vec_clone_at<{name}>(items, index)` copies the whole record",
+        let (vectors, read): (Vec<_>, Vec<_>) = fields
+            .iter()
+            .partition(|field| crate::vec_ops::ast_copy_vec(&field.ty));
+        let names = |fields: &[&crate::ast::FieldDeclaration]| {
+            let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
             names.join(", ")
+        };
+        let Some(vector) = vectors.first().map(|field| field.name.as_str()) else {
+            let first = read.first().map_or("field", |field| field.name.as_str());
+            return Some(format!(
+                "a row that owns a text or bytes is read in place: `items[index].{first}`, or \
+                 `for borrow item in items {{ ... item.{first} ... }}`; `{name}` has the fields \
+                 {}; `vec_clone_at<{name}>(items, index)` copies the whole record",
+                names(&read)
+            ));
+        };
+        let in_place = read.first().map_or(String::new(), |field| {
+            format!(
+                "; `items[index].{}` reads one of {} in place",
+                field.name,
+                names(&read)
+            )
+        });
+        format!(
+            "copy a row that owns a vector: `let item = vec_clone_at<{name}>(items, index);`, \
+             then read `item.{vector}`{in_place}; such rows are not sorted, and \
+             `vec_replace<{name}>(items, index, item)` changes one"
+        )
+    } else if fields
+        .iter()
+        .any(|field| crate::vec_ops::ast_copy_vec(&field.ty) && (1..=8).contains(&fields.len()))
+        && fields.iter().any(|field| !field.explicit_id)
+    {
+        format!(
+            "a record that owns a vector needs an `@id` on each of its fields: write \
+             `record {name} {{ @id(\"your.namespace.{}.{}\") {}: …, … }}`",
+            name.to_ascii_lowercase(),
+            fields[0].name,
+            fields[0].name
         )
     } else {
         format!(
-            "a vector stores a record of 1 to 8 fields that are Copy scalars or `string` or \
-             `Bytes`, at most two of them `string` or `Bytes`; `{name}` is outside that shape"
+            "a vector stores a record of 1 to 8 fields that are each a Copy scalar, \
+             `string` or `Bytes`, or a `Vec` of a Copy scalar; `{name}` is outside that shape"
         )
     })
 }

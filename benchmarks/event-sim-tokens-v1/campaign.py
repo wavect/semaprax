@@ -1563,6 +1563,7 @@ def summarize(
                 sum(row.get("observed", {}).get("turns_with_usage", 0) for row in selected)
                 if selected else None
             ),
+            **common.first_pass_summary(selected),
             "turns_with_usage_per_attempt": [
                 row.get("observed", {}).get("turns_with_usage", 0) for row in selected
             ],

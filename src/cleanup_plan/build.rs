@@ -58,6 +58,7 @@ mod record_destructure;
 pub(super) mod refusal_states;
 mod renewal;
 mod schema;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transfer;
@@ -2546,16 +2547,15 @@ impl<'a> PlanBuilder<'a> {
                             }
                             crate::host_io_ops::resolved_params(op)
                         } else if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-                            if instance.is_some()
-                                || !type_arguments.is_empty()
-                                || args.len() != op.argument_count()
-                            {
-                                return Err(plan_error(format!(
-                                    "cleanup immutable list call `{}` has inconsistent shape",
-                                    expression.id
-                                )));
-                            }
-                            op.resolved_params()
+                            op.resolved_signature(type_arguments)
+                                .filter(|_| instance.is_none() && args.len() == op.argument_count())
+                                .ok_or_else(|| {
+                                    plan_error(format!(
+                                        "cleanup immutable list call `{}` has inconsistent shape",
+                                        expression.id
+                                    ))
+                                })?
+                                .0
                         } else if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
                             iterator::resolved_params(
                                 &self.program.declarations,
@@ -2746,7 +2746,10 @@ impl<'a> PlanBuilder<'a> {
                         }
                         if *mode == ResolvedMatchMode::Value
                             && self.needs_drop(&arms[0].value.ty)?
-                            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+                            && !crate::hir::collection_outcome::arm_owner_leaf(
+                                &self.program.declarations,
+                                &arms[0].value.ty,
+                            )
                         {
                             return Err(plan_error(
                                 "droppable match result reached the copy-only cleanup slice",
@@ -5944,7 +5947,10 @@ impl<'a> PlanBuilder<'a> {
         }
         if *mode == ResolvedMatchMode::Value
             && self.needs_drop(&arms[0].value.ty)?
-            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+            && !crate::hir::collection_outcome::arm_owner_leaf(
+                &self.program.declarations,
+                &arms[0].value.ty,
+            )
         {
             return Err(plan_error(
                 "droppable match result reached the copy-only cleanup slice",

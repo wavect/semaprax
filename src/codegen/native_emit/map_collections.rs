@@ -12,7 +12,7 @@ pub(super) fn emit_runtime(
     if legacy || typed {
         output.push_str(include_str!("map_ring.c"));
         output.push_str(include_str!("map_chunks.c"));
-        text_allocation::emit_map_runtime(output, strings);
+        text_allocation::emit_map_runtime(output, program, strings);
     }
     if legacy {
         string_collections::emit_runtime(output, program, typed);

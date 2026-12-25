@@ -1483,7 +1483,7 @@ fn collect_operation_field_values(
         collect_operation_expr_occurrences(
             program,
             &field.value,
-            &resolved.value,
+            crate::recursive_variants::authored(&resolved.value),
             tokens,
             owner,
             declaration_index,

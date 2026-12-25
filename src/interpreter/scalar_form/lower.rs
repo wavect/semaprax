@@ -1,4 +1,4 @@
-//! From the resolved source of a function to its scalar form.
+//! From the resolved source of a function, or of one loop, to its scalar form.
 //!
 //! Every charge of the evaluator is known here: one step for each expression,
 //! one for a compiler-owned operation, one for each test of a loop and one for
@@ -9,6 +9,7 @@ use super::machine::{Compare, Form, Op};
 use super::*;
 use crate::ast::{BinaryOp, LexicalExitKind, UnaryOp};
 use crate::string_ops::StringOp;
+use crate::vec_ops::VecOp;
 
 /// Registers for parameters and literals; the rest is for bindings and values.
 const MAX_FIXED: usize = 200;
@@ -30,6 +31,8 @@ enum Want {
 
 struct Loop<'a> {
     site: &'a hir::ExpressionId,
+    /// What `continue` stores before the next test, in a loop over a vector.
+    step: Option<(&'a ValueId, &'a ResolvedExpr)>,
     breaks: Vec<usize>,
     continues: Vec<usize>,
 }
@@ -40,6 +43,59 @@ struct Contents<'a> {
     read: BTreeSet<&'a ValueId>,
     /// It repeats something, so that one call can be worth a form.
     repeats: bool,
+    /// Only for a loop: what it has in common with the code around it.
+    around: Option<Names<'a>>,
+}
+
+#[derive(Default)]
+struct Names<'a> {
+    bound: BTreeSet<&'a ValueId>,
+    /// The scalar variables that it reads or assigns, with whether it assigns.
+    used: BTreeMap<&'a ValueId, (&'a ResolvedType, bool)>,
+    /// The fields of records that it reads.
+    fields: Vec<(&'a hir::Place, &'a ResolvedType)>,
+    returns: bool,
+}
+
+/// A loop as a form, and what the code around it has to give and to take.
+pub(super) struct LoopForm {
+    pub(super) form: Form,
+    /// The parameters of the form, in their order.
+    pub(super) outer: Vec<Outer>,
+    pub(super) reads: Reads,
+    pub(super) returns: Vec<Return>,
+}
+
+pub(super) struct Outer {
+    pub(super) place: hir::Place,
+    pub(super) ty: ResolvedType,
+    pub(super) assigned: bool,
+}
+
+/// The vectors that a loop reads. The declarations have not been asked yet.
+#[derive(Default)]
+pub(super) struct Reads {
+    /// Where each vector is, and the type of its elements.
+    pub(super) vectors: Vec<(hir::Place, ResolvedType)>,
+    pub(super) operations: Vec<(VecOp, ResolvedType)>,
+    /// The type of a row and the field that is read of it.
+    pub(super) fields: Vec<(ResolvedType, hir::DeclarationId)>,
+}
+
+/// A `return` in a loop. Its source runs, with the loop's own bindings.
+pub(super) struct Return {
+    pub(super) expression: hir::ExpressionId,
+    pub(super) bindings: Vec<(ValueId, ResolvedType, u8)>,
+}
+
+/// The part of a lowering that only a loop has.
+#[derive(Default)]
+struct Around<'a> {
+    fields: Vec<(&'a hir::Place, u8)>,
+    /// The loop's own bindings that are live.
+    live: Vec<(&'a ValueId, &'a ResolvedType, u8)>,
+    reads: Reads,
+    returns: Vec<Return>,
 }
 
 struct Lowering<'a, 'c> {
@@ -59,6 +115,7 @@ struct Lowering<'a, 'c> {
     loops: Vec<Loop<'a>>,
     /// With postconditions, every return stores its value and goes to them.
     result: Option<(u8, Vec<usize>)>,
+    around: Option<Around<'a>>,
     self_tail: &'c [usize],
     /// The form of a function by its execution identity.
     callee: &'c mut dyn FnMut(&'a str) -> Option<u32>,
@@ -102,25 +159,7 @@ pub(super) fn lower<'a>(
     }
     let contents = Contents::of(function)?;
     let parameters = function.params.len();
-    let free = parameters + contents.literals.len();
-    if free > MAX_FIXED {
-        return Err(Outside);
-    }
-    let mut lowering = Lowering {
-        code: Vec::new(),
-        contents,
-        parameters,
-        registers: BTreeMap::new(),
-        free,
-        pending: 0,
-        ways: Vec::new(),
-        added: BTreeMap::new(),
-        dead: false,
-        loops: Vec::new(),
-        result: None,
-        self_tail,
-        callee,
-    };
+    let mut lowering = Lowering::new(contents, parameters, self_tail, callee)?;
     for (register, param) in (0u8..).zip(&function.params) {
         lowering.registers.insert(&param.id, register);
     }
@@ -133,16 +172,114 @@ pub(super) fn lower<'a>(
     })
 }
 
+/// Lowers one loop of a function that has no form itself. Nothing in the loop
+/// can change a vector or a record, so both stay where they are while it runs.
+pub(super) fn lower_loop<'a>(
+    condition: &'a ResolvedExpr,
+    body: &'a ResolvedExpr,
+    latch: Option<&'a hir::LoopLatchKind>,
+    callee: &mut dyn FnMut(&'a str) -> Option<u32>,
+) -> Lowered<LoopForm> {
+    let mut contents = Contents::of_loop(condition, body)?;
+    let names = contents.around.take().ok_or(Outside)?;
+    let parameters = names.used.len() + names.fields.len();
+    let mut lowering = Lowering::new(contents, parameters, &[], callee)?;
+    let mut around = Around::default();
+    let mut outer = Vec::with_capacity(parameters);
+    for (id, (ty, assigned)) in names.used {
+        let register = u8::try_from(outer.len()).map_err(|_| Outside)?;
+        lowering.registers.insert(id, register);
+        outer.push(Outer {
+            place: hir::Place {
+                root: id.clone(),
+                projections: Vec::new(),
+            },
+            ty: ty.clone(),
+            assigned,
+        });
+    }
+    for (place, ty) in names.fields {
+        let register = u8::try_from(outer.len()).map_err(|_| Outside)?;
+        around.fields.push((place, register));
+        outer.push(Outer {
+            place: place.clone(),
+            ty: ty.clone(),
+            assigned: false,
+        });
+    }
+    lowering.around = Some(around);
+    lowering.repeat(condition, body, latch)?;
+    lowering.end(0)?;
+    let around = lowering.around.ok_or(Outside)?;
+    Ok(LoopForm {
+        form: Form {
+            parameters,
+            literals: lowering.contents.literals,
+            code: lowering.code,
+            frames: 0,
+        },
+        outer,
+        reads: around.reads,
+        returns: around.returns,
+    })
+}
+
+/// How many operands of a vector operation follow the vector, for those that
+/// only read a scalar.
+fn vector_read(callee: &hir::DeclarationId) -> Option<(VecOp, usize)> {
+    let Some(call_operation::CallOperation::Vec(op)) = call_operation::of(callee.as_str()) else {
+        return None;
+    };
+    match op {
+        VecOp::Len => Some((op, 0)),
+        VecOp::Get | VecOp::RowLen => Some((op, 1)),
+        VecOp::Cell => Some((op, 2)),
+        _ => None,
+    }
+}
+
+impl<'a> Names<'a> {
+    fn uses(&mut self, id: &'a ValueId, ty: &'a ResolvedType, assigned: bool) {
+        self.used.entry(id).or_insert((ty, false)).1 |= assigned;
+    }
+}
+
 impl<'a> Contents<'a> {
     fn of(function: &'a ResolvedFunction) -> Lowered<Self> {
+        let clauses = function.requires.iter().chain(&function.ensures);
+        Self::collect(clauses.chain([&function.body]).collect(), None)
+    }
+
+    fn of_loop(condition: &'a ResolvedExpr, body: &'a ResolvedExpr) -> Lowered<Self> {
+        let mut contents = Self::collect(vec![condition, body], Some(Names::default()))?;
+        let names = contents.around.as_mut().ok_or(Outside)?;
+        let bound = &names.bound;
+        names.used.retain(|id, _| !bound.contains(id));
+        if names
+            .fields
+            .iter()
+            .any(|(place, _)| bound.contains(&place.root))
+        {
+            return Err(Outside);
+        }
+        // Code after the loop can read what it assigns, and a `return` in it
+        // can read what it binds.
+        let assigned = names.used.iter().filter(|(_, (_, assigned))| *assigned);
+        contents.read.extend(assigned.map(|(id, _)| *id));
+        if names.returns {
+            contents.read.extend(bound);
+        }
+        Ok(contents)
+    }
+
+    fn collect(mut pending: Vec<&'a ResolvedExpr>, around: Option<Names<'a>>) -> Lowered<Self> {
         let mut contents = Self {
             // The results of `&&` and `||`.
             literals: vec![0, 1],
             read: BTreeSet::new(),
             repeats: false,
+            around,
         };
-        let clauses = function.requires.iter().chain(&function.ensures);
-        let mut pending: Vec<_> = clauses.chain([&function.body]).collect();
         while let Some(expression) = pending.pop() {
             if expression.ty != ResolvedType::Never && !is_scalar(&expression.ty) {
                 return Err(Outside);
@@ -150,6 +287,13 @@ impl<'a> Contents<'a> {
             match &expression.kind {
                 ResolvedExprKind::Place(place) => {
                     contents.read.insert(&place.root);
+                    if let Some(names) = &mut contents.around {
+                        if place.projections.is_empty() {
+                            names.uses(&place.root, &expression.ty, false);
+                        } else if !names.fields.iter().any(|(known, _)| *known == place) {
+                            names.fields.push((place, &expression.ty));
+                        }
+                    }
                 }
                 ResolvedExprKind::Unary { value, .. } => pending.push(value),
                 ResolvedExprKind::Binary { left, right, .. } => pending.extend([&**left, right]),
@@ -158,14 +302,34 @@ impl<'a> Contents<'a> {
                     then_branch,
                     else_branch,
                 } => pending.extend([&**condition, then_branch, else_branch]),
-                ResolvedExprKind::Call { args, .. } => {
+                ResolvedExprKind::Call { callee, args, .. } => {
                     contents.repeats = true;
-                    pending.extend(args);
+                    // The vector is no operand that is evaluated.
+                    let read = contents.around.is_some() && vector_read(callee).is_some();
+                    pending.extend(args.get(usize::from(read)..).ok_or(Outside)?);
                 }
-                ResolvedExprKind::LexicalExit { value, .. } => pending.extend(value.as_deref()),
+                ResolvedExprKind::VecFieldRead { args, .. } if contents.around.is_some() => {
+                    pending.extend(args.get(1..).ok_or(Outside)?);
+                }
+                ResolvedExprKind::LexicalExit { kind, value, .. } => match &mut contents.around {
+                    // Its source runs, whatever it returns.
+                    Some(names) if *kind == LexicalExitKind::Return => names.returns = true,
+                    _ => pending.extend(value.as_deref()),
+                },
                 ResolvedExprKind::Block { statements, tail } => {
                     pending.push(tail);
                     for statement in statements {
+                        if let Some(names) = &mut contents.around {
+                            match statement {
+                                ResolvedStatement::Let { binding, .. } => {
+                                    names.bound.insert(&binding.id);
+                                }
+                                ResolvedStatement::Assign { binding, .. } => {
+                                    names.uses(&binding.id, &binding.ty, true);
+                                }
+                                _ => {}
+                            }
+                        }
                         match statement {
                             ResolvedStatement::Let { value, .. }
                             | ResolvedStatement::CopyDiscard { value, .. }
@@ -178,7 +342,9 @@ impl<'a> Contents<'a> {
                             | ResolvedStatement::LexicalWhile {
                                 condition,
                                 body,
-                                latch: hir::LoopLatchKind::Condition,
+                                latch:
+                                    hir::LoopLatchKind::Condition
+                                    | hir::LoopLatchKind::SourceForStep { .. },
                                 ..
                             } => {
                                 contents.repeats = true;
@@ -211,6 +377,16 @@ fn literal(kind: &ResolvedExprKind) -> Option<u64> {
         ResolvedExprKind::Bool(value) => u64::from(*value),
         _ => return None,
     })
+}
+
+/// The position of `item` in `items`, where it is put if it is not there.
+fn place_of<T: PartialEq>(items: &mut Vec<T>, item: T) -> Lowered<u8> {
+    let position = items.iter().position(|known| *known == item);
+    let position = position.unwrap_or_else(|| {
+        items.push(item);
+        items.len() - 1
+    });
+    u8::try_from(position).map_err(|_| Outside)
 }
 
 /// The comparison of `op` on operands of `ty`, and whether they change places.
@@ -302,6 +478,61 @@ fn is_leaf_block(expression: &ResolvedExpr) -> bool {
             && (matches!(tail.kind, ResolvedExprKind::Place(_)) || literal(&tail.kind).is_some()))
 }
 
+/// The statement at the end of `body` that a loop over a vector steps with.
+fn step<'a>(
+    body: &'a ResolvedExpr,
+    latch: Option<&hir::LoopLatchKind>,
+) -> Lowered<Option<(&'a ValueId, &'a ResolvedExpr)>> {
+    let step = match latch {
+        None | Some(hir::LoopLatchKind::Condition) => return Ok(None),
+        Some(hir::LoopLatchKind::SourceForStep { step, .. }) => step,
+        Some(_) => return Err(Outside),
+    };
+    let ResolvedExprKind::Block { statements, .. } = &body.kind else {
+        return Err(Outside);
+    };
+    let found = statements.iter().find_map(|statement| match statement {
+        ResolvedStatement::Assign {
+            binding,
+            field: None,
+            value,
+            ..
+        } if value.id == *step => Some((&binding.id, value)),
+        _ => None,
+    });
+    found.map(Some).ok_or(Outside)
+}
+
+impl<'a, 'c> Lowering<'a, 'c> {
+    fn new(
+        contents: Contents<'a>,
+        parameters: usize,
+        self_tail: &'c [usize],
+        callee: &'c mut dyn FnMut(&'a str) -> Option<u32>,
+    ) -> Lowered<Self> {
+        let free = parameters + contents.literals.len();
+        if free > MAX_FIXED {
+            return Err(Outside);
+        }
+        Ok(Self {
+            code: Vec::new(),
+            contents,
+            parameters,
+            registers: BTreeMap::new(),
+            free,
+            pending: 0,
+            ways: Vec::new(),
+            added: BTreeMap::new(),
+            dead: false,
+            loops: Vec::new(),
+            result: None,
+            around: None,
+            self_tail,
+            callee,
+        })
+    }
+}
+
 impl<'a> Lowering<'a, '_> {
     fn function(&mut self, function: &'a ResolvedFunction) -> Lowered<()> {
         let mut failures = Vec::new();
@@ -349,6 +580,16 @@ impl<'a> Lowering<'a, '_> {
         if !self.dead {
             let steps = self.flush()?;
             self.emit(Op::Return { value, steps });
+        }
+        Ok(())
+    }
+
+    /// The end of a loop that is lowered by itself: zero after its last test,
+    /// otherwise the number of the `return` that runs from its source.
+    fn end(&mut self, exit: u32) -> Lowered<()> {
+        if !self.dead {
+            let steps = self.flush()?;
+            self.emit(Op::End { exit, steps });
         }
         Ok(())
     }
@@ -505,6 +746,27 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn expression(&mut self, expression: &'a ResolvedExpr, want: Want) -> Lowered<u8> {
+        if let (
+            Some(around),
+            ResolvedExprKind::LexicalExit {
+                kind: LexicalExitKind::Return,
+                ..
+            },
+        ) = (&mut self.around, &expression.kind)
+        {
+            let live = around.live.iter();
+            around.returns.push(Return {
+                expression: expression.id.clone(),
+                bindings: live
+                    .map(|(id, ty, register)| ((*id).clone(), (*ty).clone(), *register))
+                    .collect(),
+            });
+            let exit = u32::try_from(around.returns.len()).map_err(|_| Outside)?;
+            // The source charges the expression.
+            self.end(exit)?;
+            self.dead = true;
+            return Ok(0);
+        }
         let free = self.free;
         self.charge(1)?;
         if let Some(word) = literal(&expression.kind) {
@@ -515,6 +777,36 @@ impl<'a> Lowering<'a, '_> {
             ResolvedExprKind::Place(place) if place.projections.is_empty() => {
                 let register = *self.registers.get(&place.root).ok_or(Outside)?;
                 Ok(self.copied(register, want))
+            }
+            ResolvedExprKind::Place(place) => {
+                let around = self.around.as_ref().ok_or(Outside)?;
+                let mut fields = around.fields.iter();
+                let (_, register) = *fields.find(|(known, _)| *known == place).ok_or(Outside)?;
+                Ok(self.copied(register, want))
+            }
+            ResolvedExprKind::VecFieldRead {
+                element,
+                field,
+                bytes: false,
+                args,
+                ..
+            } => {
+                let [vector, index] = args.as_slice() else {
+                    return Err(Outside);
+                };
+                let vector = self.vector(vector, element)?;
+                let reads = &mut self.around.as_mut().ok_or(Outside)?.reads;
+                let field = place_of(&mut reads.fields, (element.clone(), field.clone()))?;
+                let index = self.value(index, Want::Anywhere)?;
+                self.free = free;
+                let to = self.register_for(want)?;
+                self.emit(Op::Field {
+                    to,
+                    vector,
+                    index,
+                    field,
+                });
+                Ok(to)
             }
             ResolvedExprKind::Unary { op, value } => {
                 let a = self.value(value, Want::Anywhere)?;
@@ -558,14 +850,21 @@ impl<'a> Lowering<'a, '_> {
                 value,
             } => self.exit(*kind, target, value.as_deref()),
             ResolvedExprKind::Block { statements, tail } => {
+                let live = self.around.as_ref().map_or(0, |around| around.live.len());
                 for statement in statements {
                     self.statement(statement)?;
                     if self.dead {
-                        self.free = free;
-                        return Ok(0);
+                        break;
                     }
                 }
-                let value = self.expression(tail, want)?;
+                let value = if self.dead {
+                    0
+                } else {
+                    self.expression(tail, want)?
+                };
+                if let Some(around) = &mut self.around {
+                    around.live.truncate(live);
+                }
                 self.free = free;
                 // The registers of this block's bindings are free again.
                 if !self.dead && matches!(want, Want::Anywhere) && usize::from(value) >= free {
@@ -720,6 +1019,39 @@ impl<'a> Lowering<'a, '_> {
             return Err(Outside);
         };
         let free = self.free;
+        if let Some((op, operands)) = vector_read(callee).filter(|_| self.around.is_some()) {
+            let ([element], Some((vector, args))) = (type_arguments.as_slice(), args.split_first())
+            else {
+                return Err(Outside);
+            };
+            if args.len() != operands {
+                return Err(Outside);
+            }
+            // One for the operation and one for the vector that it borrows.
+            self.charge(2)?;
+            let vector = self.vector(vector, element)?;
+            let reads = &mut self.around.as_mut().ok_or(Outside)?.reads;
+            place_of(&mut reads.operations, (op, element.clone()))?;
+            let (index, column) = match args {
+                [] => (0, 0),
+                [index] => (self.value(index, Want::Anywhere)?, 0),
+                [index, column, ..] => self.operands(index, column)?,
+            };
+            self.free = free;
+            let to = self.register_for(want)?;
+            self.emit(match op {
+                VecOp::Len => Op::Length { to, vector },
+                VecOp::Get => Op::Element { to, vector, index },
+                VecOp::RowLen => Op::RowLength { to, vector, index },
+                _ => Op::Cell {
+                    to,
+                    vector,
+                    index,
+                    column,
+                },
+            });
+            return Ok(to);
+        }
         if let Some(operation) = call_operation::of(callee.as_str()) {
             let call_operation::CallOperation::String(op) = operation else {
                 return Err(Outside);
@@ -765,6 +1097,15 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// The number of a vector among those that the loop reads.
+    fn vector(&mut self, vector: &ResolvedExpr, element: &ResolvedType) -> Lowered<u8> {
+        let ResolvedExprKind::Place(place) = &vector.kind else {
+            return Err(Outside);
+        };
+        let reads = &mut self.around.as_mut().ok_or(Outside)?.reads;
+        place_of(&mut reads.vectors, (place.clone(), element.clone()))
+    }
+
     fn exit(
         &mut self,
         kind: LexicalExitKind,
@@ -789,6 +1130,12 @@ impl<'a> Lowering<'a, '_> {
             let hir::ControlTarget::Loop { site, .. } = target else {
                 return Err(Outside);
             };
+            let position = self.loops.iter().rposition(|around| around.site == site);
+            let step = self.loops[position.ok_or(Outside)?].step;
+            if let (LexicalExitKind::Continue, Some((variable, value))) = (kind, step) {
+                let register = *self.registers.get(variable).ok_or(Outside)?;
+                self.expression(value, Want::In(register))?;
+            }
             let jump = self.jump()?;
             let around = self
                 .loops
@@ -815,6 +1162,9 @@ impl<'a> Lowering<'a, '_> {
                 let register = self.register()?;
                 self.expression(value, Want::In(register))?;
                 self.registers.insert(&binding.id, register);
+                if let Some(around) = &mut self.around {
+                    around.live.push((&binding.id, &binding.ty, register));
+                }
                 self.free = free + 1;
                 return Ok(());
             }
@@ -837,10 +1187,13 @@ impl<'a> Lowering<'a, '_> {
             }
             ResolvedStatement::While {
                 condition, body, ..
-            }
-            | ResolvedStatement::LexicalWhile {
-                condition, body, ..
-            } => self.repeat(condition, body)?,
+            } => self.repeat(condition, body, None)?,
+            ResolvedStatement::LexicalWhile {
+                condition,
+                body,
+                latch,
+                ..
+            } => self.repeat(condition, body, Some(latch))?,
             _ => return Err(Outside),
         }
         self.free = free;
@@ -849,7 +1202,12 @@ impl<'a> Lowering<'a, '_> {
 
     /// The condition is lowered twice: before the loop, and at its end, where
     /// one instruction tests, charges the iteration and goes back.
-    fn repeat(&mut self, condition: &'a ResolvedExpr, body: &'a ResolvedExpr) -> Lowered<()> {
+    fn repeat(
+        &mut self,
+        condition: &'a ResolvedExpr,
+        body: &'a ResolvedExpr,
+        latch: Option<&hir::LoopLatchKind>,
+    ) -> Lowered<()> {
         let free = self.free;
         self.charge(1)?;
         let mut left = self.condition(condition, None)?;
@@ -861,6 +1219,7 @@ impl<'a> Lowering<'a, '_> {
         self.added.remove(&entered);
         self.loops.push(Loop {
             site: &condition.id,
+            step: step(body, latch)?,
             breaks: Vec::new(),
             continues: Vec::new(),
         });

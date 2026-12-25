@@ -1,7 +1,11 @@
 //! Independently authenticated flat Copy-record Vec element profile.
+use super::projected_string_view::authored;
 use super::{
     DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration, ResolvedType,
 };
+
+#[cfg(test)]
+mod origin_tests;
 
 pub(crate) const MAX_FIELDS: usize = 8;
 
@@ -29,6 +33,9 @@ pub(crate) fn fields<'a>(
         || fields
             .iter()
             .any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+        || !fields
+            .iter()
+            .all(|field| index.declaration(&field.id).is_some_and(authored))
     {
         return None;
     }
@@ -67,7 +74,9 @@ pub(crate) fn fields_with_work<'a>(
     }
     for field in fields {
         super::renewal_probes::units(work, 1)?;
-        if !crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+        if !crate::vec_ops::resolved_element_is_admitted(&field.ty)
+            || !index.declaration(&field.id, work)?.is_some_and(authored)
+        {
             return Ok(None);
         }
     }
@@ -139,9 +148,11 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
                     .iter()
                     .all(|field| scalar(field) || scalar_variant(index, &field.ty))
         }),
-        Some(DeclarationKind::Variant) => index
-            .variant_cases(declaration)
-            .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
+        Some(DeclarationKind::Variant) => index.variant_cases(declaration).is_some_and(|cases| {
+            cases.iter().flat_map(|case| &case.fields).all(|field| {
+                scalar(field) || crate::recursive_variants::is_recursive(index, &field.ty)
+            })
+        }),
         // The members of a class include the inherited ones.
         Some(DeclarationKind::Class) => {
             arguments.is_empty()
@@ -153,7 +164,8 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
     }
 }
 
-/// A variant without type arguments whose every payload is a Copy scalar.
+/// A variant without type arguments whose every payload is a Copy scalar or a
+/// node (`recursive_variants`).
 fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
     if arguments.is_empty()
@@ -163,7 +175,10 @@ fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
             cases
                 .iter()
                 .flat_map(|case| &case.fields)
-                .all(|field| super::is_scalar_resolved_type(&field.ty))
+                .all(|field| {
+                    super::is_scalar_resolved_type(&field.ty)
+                        || crate::recursive_variants::is_recursive(index, &field.ty)
+                })
         }))
 }
 

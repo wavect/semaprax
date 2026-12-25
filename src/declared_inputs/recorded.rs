@@ -48,11 +48,7 @@ pub fn case_from_recording(
             entry.name
         )));
     }
-    if !name.starts_with(crate::project::TEST_CASE_PREFIX)
-        || !name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
+    if !is_test_name(name) {
         return Err(refused(format!(
             "`{name}` is not `test_` and then letters, digits or `_`"
         )));
@@ -85,6 +81,13 @@ pub fn case_from_recording(
             "the program does not repeat the recorded run on these inputs: {failure}"
         ))),
     }
+}
+
+pub(super) fn is_test_name(name: &str) -> bool {
+    name.starts_with(crate::project::TEST_CASE_PREFIX)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 fn refused(message: String) -> Vec<Diagnostic> {
@@ -149,19 +152,28 @@ fn attributes(entry: &Function, run: &RecordedRun) -> Result<Vec<TestInput>, Vec
 }
 
 fn case(entry: &Function, id: &str, name: &str, items: Vec<TestInput>, returned: bool) -> String {
+    let (yes, no) = if returned { (0, 1) } else { (1, 0) };
+    let body = format!("if {}() {{ {yes} }} else {{ {no} }}", entry.name);
+    render(id, name, &items, &entry.effects, &body)
+}
+
+/// A test function in canonical text.
+pub(super) fn render(
+    id: &str,
+    name: &str,
+    items: &[TestInput],
+    effects: &[String],
+    body: &str,
+) -> String {
     let mut case = format!("@id(\"{id}\")\n");
-    for item in &items {
+    for item in items {
         crate::format::write_test_input(&mut case, item);
         case.push('\n');
     }
     case.push_str(&format!("fn {name}() -> i64\n"));
-    if !entry.effects.is_empty() {
-        case.push_str(&format!("    uses {{ {} }}\n", entry.effects.join(", ")));
+    if !effects.is_empty() {
+        case.push_str(&format!("    uses {{ {} }}\n", effects.join(", ")));
     }
-    let (yes, no) = if returned { (0, 1) } else { (1, 0) };
-    case.push_str(&format!(
-        "{{\n    if {}() {{ {yes} }} else {{ {no} }}\n}}\n",
-        entry.name
-    ));
+    case.push_str(&format!("{{\n    {body}\n}}\n"));
     case
 }

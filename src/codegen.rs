@@ -51,6 +51,7 @@ mod native_host_output;
 mod native_iter;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod native_module_lease;
+mod native_output_stream;
 pub(crate) mod native_owned_data_provider;
 mod native_resource;
 mod native_runtime;
@@ -242,12 +243,13 @@ pub(crate) fn emit_hir_c_with_source_resource_command(
         crate::command_io_ops::CommandOperationProfile::SourceResourceV1,
     )?;
     reject_native_rust_for_native(program)?;
-    emit_hir_c_with_labels(
+    let source = emit_hir_c_with_labels(
         program,
         &HashMap::new(),
         NativeOutputProfile::SourceResourceCommand,
         None,
-    )
+    )?;
+    native_source_resource_command::state_limits(source)
 }
 
 /// Resolve source and emit the closed native Useful Data Command process.

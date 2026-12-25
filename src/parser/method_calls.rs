@@ -51,6 +51,10 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        // The text field of a record is read where it is.
+        if let Some(view) = self.text_field_view(receiver) {
+            return self.known_method(&view, method, args, span);
+        }
         self.open_method(receiver, method, args, span);
         if let Some(value) = self.popped_or(receiver, method, args, span) {
             return Some(value);
@@ -91,6 +95,9 @@ impl Parser {
         }
         if named(receiver) && args.is_empty() && method == "pop" {
             return self.pop_value(receiver, span);
+        }
+        if let Some(value) = self.field_vector_method(receiver, method, args, span) {
+            return Some(value);
         }
         if let Some(read) = self.map_method(receiver, method, args, span) {
             return Some(read);

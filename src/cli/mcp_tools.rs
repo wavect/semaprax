@@ -13,6 +13,7 @@ use std::sync::Arc;
 use semaprax::diagnostic::{related, Diagnostic};
 use semaprax::interpreter::{source_entry, InterpreterOptions};
 use semaprax::parse;
+use semaprax::project::type_detail::explain_saved;
 use semaprax::project::{with_authenticated_project, ProjectExecutionOptions, ProjectRevision};
 use semaprax::semantic_service_mcp::{McpToolAnswer, SemanticServiceMcpHost};
 use serde_json::{json, Map, Value};
@@ -51,10 +52,15 @@ impl ProjectTools {
         Self { manifest }
     }
 
-    fn check(&self) -> Answer {
+    fn check(&self, arguments: &Arguments) -> Answer {
+        let detail = type_detail(arguments)?;
         with_authenticated_project(&self.manifest, |snapshot| {
             snapshot.check()?;
             Ok(format!("verified project {}", snapshot.manifest().name()))
+        })
+        .map_err(|errors| match detail {
+            true => explain_saved(&self.manifest, errors),
+            false => errors,
         })
         .map_err(|errors| self.refusal(errors))
     }
@@ -112,13 +118,13 @@ impl SemanticServiceMcpHost for ProjectTools {
             ),
             tool(
                 "check_source",
-                "Check one complete module given as text.",
-                json!({"source":source.clone()}),
+                "Check one complete module.",
+                json!({"source":source.clone(),"type_detail":{"type":"boolean"}}),
                 &["source"],
             ),
             tool(
                 "run_source",
-                "Run `main` of one effect-free module; max_bytes bounds the text it builds.",
+                "Run `main` of one effect-free module; max_bytes bounds its text.",
                 json!({
                     "source":source,
                     "max_steps":steps.clone(),
@@ -128,8 +134,8 @@ impl SemanticServiceMcpHost for ProjectTools {
             ),
             tool(
                 "check_project",
-                "Check the Project files on disk.",
-                json!({}),
+                "Check the Project on disk.",
+                json!({"type_detail":{"type":"boolean"}}),
                 &[],
             ),
             tool(
@@ -163,9 +169,9 @@ impl SemanticServiceMcpHost for ProjectTools {
         let accepted: &[&str] = match name {
             "language_help" => &["topic", "max_bytes"],
             "library_help" => &["query", "max_bytes"],
-            "check_source" => &["source"],
+            "check_source" => &["source", "type_detail"],
             "run_source" => &["source", "max_steps", "max_bytes"],
-            "check_project" => &[],
+            "check_project" => &["type_detail"],
             "test_project" => &["max_steps"],
             _ => return None,
         };
@@ -178,7 +184,7 @@ impl SemanticServiceMcpHost for ProjectTools {
                 "library_help" => help_text(arguments, "query", library),
                 "check_source" => check_source(arguments),
                 "run_source" => run_source(arguments),
-                "check_project" => self.check(),
+                "check_project" => self.check(arguments),
                 _ => self.test(arguments),
             }
         }))
@@ -213,7 +219,6 @@ fn closed(name: &str, arguments: &Arguments, accepted: &[&str]) -> Result<(), St
         .find(|key| !accepted.contains(&key.as_str()))
     {
         None => Ok(()),
-        Some(_) if accepted.is_empty() => Err(format!("{name} takes no arguments")),
         Some(_) => Err(format!("{name} accepts only {}", accepted.join(", "))),
     }
 }
@@ -259,9 +264,22 @@ fn rows(diagnostics: &[Diagnostic]) -> String {
     text
 }
 
-fn checked(source: &str) -> Result<(semaprax::ast::Program, String), String> {
+/// Whether a check explains its type mismatches, as `check --type-detail` does.
+fn type_detail(arguments: &Arguments) -> Result<bool, String> {
+    let value = arguments.get("type_detail");
+    value.map_or(Ok(false), |value| {
+        value
+            .as_bool()
+            .ok_or_else(|| "type_detail must be a boolean".to_owned())
+    })
+}
+
+fn checked(source: &str, detail: bool) -> Result<(semaprax::ast::Program, String), String> {
     let program = parse(source, LABEL).map_err(|error| rows(&[error]))?;
-    let diagnostics = semaprax::verify::analyze(&program).diagnostics;
+    let mut diagnostics = semaprax::verify::analyze(&program).diagnostics;
+    if detail {
+        semaprax::typed_holes::explain_types(&program, &mut diagnostics);
+    }
     let text = rows(&diagnostics);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         Err(text)
@@ -271,7 +289,8 @@ fn checked(source: &str) -> Result<(semaprax::ast::Program, String), String> {
 }
 
 fn check_source(arguments: &Arguments) -> Answer {
-    checked(source(arguments)?).map(|(_, warnings)| format!("verified\n{warnings}"))
+    let detail = type_detail(arguments)?;
+    checked(source(arguments)?, detail).map(|(_, warnings)| format!("verified\n{warnings}"))
 }
 
 fn run_source(arguments: &Arguments) -> Answer {
@@ -281,7 +300,7 @@ fn run_source(arguments: &Arguments) -> Answer {
     let bytes = number(arguments, "max_bytes", MAX_RUN_TEXT, 1, MAX_RUN_TEXT)?;
     let options =
         InterpreterOptions::new(defaults.max_bytes, steps).map_err(|error| rows(&[error]))?;
-    let (program, _) = checked(source)?;
+    let (program, _) = checked(source, false)?;
     if !program.permits.is_empty() {
         let refusal = Diagnostic::io(
             "SPX-F102",
@@ -303,7 +322,12 @@ fn run_source(arguments: &Arguments) -> Answer {
         .map_err(|errors| rows(&errors))?;
     let detail = contract_detail::single_file(label, source, run.failure.as_ref());
     interpretation_text(&run.envelope, &detail, || {
-        format!("step budget of {steps} exhausted; max_steps accepts at most {MAX_STEPS}")
+        let advice = if steps < MAX_STEPS {
+            format!("max_steps accepts at most {MAX_STEPS}")
+        } else {
+            "that is the largest max_steps".to_owned()
+        };
+        format!("step budget of {steps} exhausted; {advice}")
     })
     .map_err(|error| rows(&[error]))?
     .map(|value| format!("returned {value}"))

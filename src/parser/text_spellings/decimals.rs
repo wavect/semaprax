@@ -1,9 +1,8 @@
-//! The text of an `f64`: what `string_from_f64(x)`, an `f64` value of
-//! `string_format` and a field such as `{:.2}` mean (`docs/STRING-PLUS-V1.md`,
-//! case and float text).
+//! The text of an `f64` with a number of decimals: what a field such as `{:.2}`
+//! of `string_format` means (`docs/STRING-PLUS-V1.md`, case and float text). A
+//! text without that number is the one of `shortest`.
 //!
-//! `string_from_f64(x)` is `f64_fixed_text(x, 1000000.0)` and `{:.2}` is
-//! `f64_fixed_text(x, 100.0)`, a provided function of `split`. Only the parse
+//! `{:.2}` is `f64_fixed_text(x, 100.0)`, a provided function of `split`. Only the parse
 //! knows that a value is an `f64`, so it asks for the function as a method call
 //! does. Every finite value has a text, and so do NaN and the infinities. The
 //! functions use `i64` and `f64` arithmetic and joined texts alone, so every
@@ -183,13 +182,6 @@ fn f64_limb_text(above: string, limb: i64) -> string
     }
 }
 "#;
-
-/// The calls that a value becomes [`FIXED`] in. No name of a method is read.
-pub(super) const WRITTEN: [&str; 2] = ["string_format", "string_from_f64"];
-
-/// The calls that become a `string_format` where they have a template, a
-/// literal with a `{` (`println`).
-pub(super) const PRINTED: [&str; 4] = ["println", "print", "eprintln", "eprint"];
 
 /// Name, the method that `method_calls` reads for it or `""`, and source. A
 /// function stands before those that it calls.

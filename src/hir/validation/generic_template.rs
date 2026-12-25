@@ -92,11 +92,66 @@ pub(super) fn is_owned_record_expression(expression: &ResolvedExpr) -> bool {
     )
 }
 
+/// A parameter has the ownership of its type, or it borrows a vector of a type
+/// parameter in a template of the collection profile.
+pub(super) fn parameter_ownership_is_valid(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    parameter: &ResolvedParam,
+) -> bool {
+    parameter.ownership == template_ownership(program, template, &parameter.ty)
+        || (parameter.ownership == OwnershipMode::Borrow
+            && super::super::generic_collection::vector(
+                &parameter.ty,
+                &template.id,
+                template.type_parameters.len(),
+            )
+            && super::super::generic_collection::profile(template))
+}
+
+/// Whether `ty` is a vector of a type parameter in a template that borrows one:
+/// a value of that type can be the borrowed vector or a second name of it.
+fn lends(template: &ResolvedFunctionTemplate, ty: &ResolvedType) -> bool {
+    let vector = |ty: &ResolvedType| {
+        super::super::generic_collection::vector(ty, &template.id, template.type_parameters.len())
+    };
+    vector(ty)
+        && template
+            .params
+            .iter()
+            .any(|parameter| parameter.ownership == OwnershipMode::Borrow && vector(&parameter.ty))
+}
+
+/// The ownership of a vector of such a template. A read of a parameter has the
+/// mode of that parameter. Whether any other value owns its vector is decided for
+/// each instance, whose body is validated as an ordinary function.
+fn lent_ownership_is_valid(template: &ResolvedFunctionTemplate, expression: &ResolvedExpr) -> bool {
+    let parameter = match &expression.kind {
+        ResolvedExprKind::Place(place) if place.projections.is_empty() => template
+            .params
+            .iter()
+            .find(|parameter| parameter.id == place.root),
+        _ => None,
+    };
+    parameter.map_or_else(
+        || {
+            matches!(
+                expression.ownership,
+                OwnershipMode::Own | OwnershipMode::Borrow
+            )
+        },
+        |parameter| parameter.ownership == expression.ownership,
+    )
+}
+
 pub(super) fn expression_ownership_is_valid(
     program: &ResolvedProgram,
     template: &ResolvedFunctionTemplate,
     expression: &ResolvedExpr,
 ) -> bool {
+    if lends(template, &expression.ty) {
+        return lent_ownership_is_valid(template, expression);
+    }
     expression.ownership == template_ownership(program, template, &expression.ty)
         || (expression.ownership != OwnershipMode::Value
             && program
@@ -707,6 +762,129 @@ pub(super) fn proof_signature(
     ))
 }
 
+/// The substitutions under which the body of `template` has to be valid.
+///
+/// An operator on `T` that some scalars lack (`a > b` for `bool`) leaves those
+/// substitutions out, as in the source verifier, but only where the program holds
+/// no instance for them: an instance is always proved. `i64` and `i32` lack no
+/// arithmetic or ordering, so a template that fails for one of them mixes operand
+/// types: it keeps every substitution, and its refusal stays.
+pub(super) fn proved_substitutions(
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    transparent_owned_wrapper: bool,
+) -> Result<Vec<Vec<ResolvedType>>, Diagnostic> {
+    let all = substitutions(program, template, transparent_owned_wrapper);
+    if !(super::super::generic_plain::profile(template)
+        || super::super::generic_collection::profile(template))
+        || !lacks_operator(
+            &template.requires,
+            &template.body,
+            &template.ensures,
+            &|ty| matches!(ty, ResolvedType::TypeParameter { .. }),
+        )
+    {
+        return Ok(all);
+    }
+    let mut kept = Vec::with_capacity(all.len());
+    for arguments in &all {
+        let materialized = materialize_function_template(template, arguments)?;
+        let lacks = lacks_operator(
+            &materialized.requires,
+            &materialized.body,
+            &materialized.ensures,
+            &|_| false,
+        );
+        if lacks
+            && arguments
+                .iter()
+                .all(|ty| matches!(ty, ResolvedType::I64 | ResolvedType::I32))
+        {
+            return Ok(all);
+        }
+        if !lacks
+            || program.function_instances.iter().any(|instance| {
+                instance.template == template.id && instance.type_arguments == *arguments
+            })
+        {
+            kept.push(arguments.clone());
+        }
+    }
+    Ok(kept)
+}
+
+/// Whether an arithmetic, ordering or negation operand has a type that `open`
+/// accepts or that lacks the operator.
+fn lacks_operator(
+    requires: &[ResolvedExpr],
+    body: &ResolvedExpr,
+    ensures: &[ResolvedExpr],
+    open: &dyn Fn(&ResolvedType) -> bool,
+) -> bool {
+    use crate::ast::{BinaryOp, UnaryOp};
+    let mut pending = requires
+        .iter()
+        .chain(std::iter::once(body))
+        .chain(ensures)
+        .collect::<Vec<_>>();
+    while let Some(expression) = pending.pop() {
+        let found = match &expression.kind {
+            ResolvedExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => {
+                open(&value.ty)
+                    || !matches!(
+                        value.ty,
+                        ResolvedType::I64
+                            | ResolvedType::I32
+                            | ResolvedType::F32
+                            | ResolvedType::F64
+                            | ResolvedType::TypeParameter { .. }
+                    )
+            }
+            ResolvedExprKind::Unary { value, .. } => {
+                open(&value.ty)
+                    || !matches!(
+                        value.ty,
+                        ResolvedType::Bool | ResolvedType::TypeParameter { .. }
+                    )
+            }
+            ResolvedExprKind::Binary { op, left, right } => {
+                let whole = matches!(
+                    left.ty,
+                    ResolvedType::I64
+                        | ResolvedType::I32
+                        | ResolvedType::U8
+                        | ResolvedType::Usize
+                        | ResolvedType::TypeParameter { .. }
+                );
+                let number = whole || matches!(left.ty, ResolvedType::F32 | ResolvedType::F64);
+                let admitted = match op {
+                    BinaryOp::Eq | BinaryOp::Ne => true,
+                    BinaryOp::And | BinaryOp::Or => matches!(
+                        left.ty,
+                        ResolvedType::Bool | ResolvedType::TypeParameter { .. }
+                    ),
+                    BinaryOp::Rem => whole,
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => number,
+                    BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                        number || matches!(left.ty, ResolvedType::Char | ResolvedType::String)
+                    }
+                };
+                !matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+                    && (!admitted || left.ty != right.ty || open(&left.ty) || open(&right.ty))
+            }
+            _ => false,
+        };
+        if found {
+            return true;
+        }
+        super::super::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
+}
+
 pub(super) fn substitutions(
     program: &ResolvedProgram,
     template: &ResolvedFunctionTemplate,
@@ -1016,8 +1194,13 @@ impl HirValidator<'_> {
                     &format!("{path}.value"),
                     (false, allow_aggregate_root),
                 )?;
+                let ownership = if lends(template, &binding.ty) {
+                    value.ownership
+                } else {
+                    template_ownership(self.program, template, &binding.ty)
+                };
                 if !binding.id.matches_local(execution, path)
-                    || binding.ownership != template_ownership(self.program, template, &binding.ty)
+                    || binding.ownership != ownership
                     || binding.ty != value.ty
                 {
                     return Err(hir_error("generic template binding is not canonical"));

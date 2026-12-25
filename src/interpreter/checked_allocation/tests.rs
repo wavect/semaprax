@@ -116,13 +116,14 @@ fn actual_interpreter_provider_refusal_sweep_preserves_default_clone_and_whole_d
             .unwrap_err();
     assert!(legacy[0].message.contains("unsupported_callee"));
     assert!(matches!(ordinary(&owner, 1000), Ok(Value::Int(3))));
-    for refused in 0..=4 {
+    for refused in 0..=3 {
         for _ in 0..3 {
             let ((), observed) = crate::test_allocation_observer::measure(|| {
-                // Two literals, concat, then the ORIGINAL owning Place clone.
-                let provider = Inventory::acquire(&["a", "β", "aβ", "aβ"], refused);
+                // Two literals and the concat. `string_len` reads the named
+                // text in place (#2995), so no request follows for a clone.
+                let provider = Inventory::acquire(&["a", "β", "aβ"], refused);
                 let outcome = projection.run(provider.clone(), 1000);
-                if refused == 4 {
+                if refused == 3 {
                     assert!(matches!(outcome, Ok(Value::Int(3))));
                 } else {
                     let Err(Flow::Failure(status)) = &outcome else {
@@ -136,7 +137,7 @@ fn actual_interpreter_provider_refusal_sweep_preserves_default_clone_and_whole_d
                 }
                 assert_eq!(
                     provider.requests.load(Ordering::SeqCst),
-                    if refused == 4 { 4 } else { refused + 1 }
+                    if refused == 3 { 3 } else { refused + 1 }
                 );
                 drop(outcome);
                 drop(provider);

@@ -430,7 +430,7 @@ impl DeclarationIndex {
                                 .get(declaration)?
                                 .iter()
                                 .flat_map(|case| &case.fields)
-                                .map(|field| &field.ty),
+                                .map(|field| crate::recursive_variants::fact_type(self, &field.ty)),
                             declaration,
                             arguments,
                             storage,

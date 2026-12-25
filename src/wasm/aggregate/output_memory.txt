@@ -13,6 +13,7 @@ at OUTPUT 32
 ;; What this call wrote to both channels, with the host or here.
 at OUTPUT_TOTAL 48
 const OUTPUT_ROOM 4080
+;; `text_output::limit` replaces this for a streaming Project.
 const MAX_OUTPUT 16777216
 const OVER_BUDGET 72
 

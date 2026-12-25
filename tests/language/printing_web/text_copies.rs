@@ -147,7 +147,9 @@ fn a_copy_hides_no_move() {
     };
     for (statements, code) in [
         (
-            "let s: string = \"a\"; let n = size(s); let m = size(s);",
+            // A text of a built-in call: a name spelled as `string` would be
+            // copied at the first call (`docs/STRING-PLUS-V1.md`).
+            "let s = string_from_i64(1); let n = size(s); let m = size(s);",
             "SPX-O101",
         ),
         ("let n = both(words, words[0usize]);", "SPX-O101"),
@@ -251,13 +253,10 @@ fn a_refused_view_or_value_names_the_fix() {
         &format!("{sale}@id(\"t.show\")\nfn show(row: borrow Sale) -> string\n{{\n    string_format(\"{{}}\", row.item)\n}}\n"),
         "    println(\"\");\n    0",
     );
+    // Nothing can move out of a borrowed record, so its text is copied here
+    // (`remainders.rs` runs it).
     let found = errors(&borrowed);
-    assert_eq!(found[0].code, "SPX-O108", "{found:?}");
-    let help = found[0].help.as_deref().unwrap();
-    assert!(
-        help.contains("`string_from_str(string_as_str(row.item))`"),
-        "{help}"
-    );
+    assert!(found.is_empty(), "{found:?}");
 }
 
 const PLACES: &str = r#"@id("t.sale")

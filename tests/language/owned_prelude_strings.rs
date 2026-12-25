@@ -363,8 +363,12 @@ fn owned_prelude_strings_round_trip_in_source_and_graph() {
 
 #[test]
 fn owned_prelude_strings_run_on_the_interpreter() {
-    let fixture = Fixture::new(&format::canonical(&program(SOURCE)));
-    for (id, expected) in CASES {
+    interpreted(SOURCE, CASES);
+}
+
+pub(super) fn interpreted(source: &str, cases: &[(&str, &str)]) {
+    let fixture = Fixture::new(&format::canonical(&program(source)));
+    for (id, expected) in cases {
         let result = interpreter::internal_strings::interpret(
             &fixture.source,
             id,
@@ -392,17 +396,21 @@ fn owned_prelude_strings_run_on_the_interpreter() {
 /// must leave no allocation behind, whether it returned or failed.
 #[test]
 fn native_c_frees_every_prelude_string_exactly_once() {
+    settled_native(SOURCE, CASES);
+}
+
+pub(super) fn settled_native(source: &str, cases: &[(&str, &str)]) {
     if !command_available("clang") {
         return;
     }
-    let generated = semaprax::codegen::emit_c(&program(SOURCE)).unwrap();
+    let generated = semaprax::codegen::emit_c(&program(source)).unwrap();
     let mut probe = format!(
         "{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c")
     );
     let mut expected = String::new();
-    for (id, observation) in CASES {
+    for (id, observation) in cases {
         let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
@@ -424,7 +432,7 @@ fn native_c_frees_every_prelude_string_exactly_once() {
         expected.push_str(&format!("{id}|{observation}\n"));
     }
     probe.push_str("return 0; }\n");
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(source);
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), expected);
     }
@@ -435,16 +443,20 @@ fn native_c_frees_every_prelude_string_exactly_once() {
 /// twice-released owner poisons the instance and the next call throws.
 #[test]
 fn wasm_text_toolkit_settles_every_prelude_string() {
+    settled_toolkit(SOURCE, CASES);
+}
+
+pub(super) fn settled_toolkit(source: &str, cases: &[(&str, &str)]) {
     if !command_available("node") {
         return;
     }
-    let ids = CASES
+    let ids = cases
         .iter()
         .map(|(id, _)| (*id).to_owned())
         .collect::<Vec<_>>();
     let artifact =
-        emit_text_toolkit_module(&program(SOURCE), &ids, InternalStringOptions::default()).unwrap();
-    let mut fixture = Fixture::new(SOURCE);
+        emit_text_toolkit_module(&program(source), &ids, InternalStringOptions::default()).unwrap();
+    let mut fixture = Fixture::new(source);
     fixture.write("program.wasm", artifact.wasm_bytes());
     fixture.write("program.mjs", artifact.runtime_source());
     let script = fixture.write(
@@ -476,7 +488,7 @@ for(const id of {}){{
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let expected = CASES
+    let expected = cases
         .iter()
         .map(|(id, observation)| format!("{id}|{observation}\n"))
         .collect::<String>();
@@ -618,7 +630,7 @@ fn shapes_outside_the_profile_stay_refused() {
     for (declarations, body, code) in [
         ("@id(\"r\") fn r() -> Option<Option<string>> { Option<Option<string>>::None {} }", "0", "SPX-T223"),
         ("@id(\"r\") fn r() -> Result<Option<i64>, string> { Err(\"x\") }", "0", "SPX-T223"),
-        ("@id(\"p\") record P { @id(\"p.x\") x: i64, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
+        ("@id(\"p\") record Q { @id(\"p.x\") x: i64, } @id(\"q\") record P { @id(\"q.x\") x: Q, } @id(\"r\") fn r() -> Result<P, string> { Err(\"x\") }", "0", "SPX-T223"),
         ("@id(\"r\") fn r<T>(v: own Result<T, string>) -> Result<T, string> { v }", "0", "SPX-T224"),
         ("@id(\"r\") fn r() -> Result<Bytes, string> { Err(\"x\") }", "0", "SPX-T268"),
         ("@id(\"p\") record P { @id(\"p.x\") x: Option<string>, }", "0", "SPX-T223"),
@@ -630,7 +642,8 @@ fn shapes_outside_the_profile_stay_refused() {
         ("", "match own make(0) { Ok(v) => v, _ => 0, }", "SPX-O117"),
         ("", "let r = make(0); let a = match own r { Ok(v) => v, Err(e) => 0, }; a + match own r { Ok(v) => v, Err(e) => 0, }", "SPX-O101"),
         ("", "let mut r = make(0); r = make(1); 0", "SPX-U105"),
-        ("", "let mut n = 0; while n < 2 { let r = make(n); n = n + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
+        // A value of before the loop would be consumed on the first iteration.
+        ("", "let mut n = 0; let r = make(0); while n < 2 { n = n + 1 + match own r { Ok(v) => v, Err(e) => 1, }; 0 } n", "SPX-T252"),
         ("@id(\"r\") fn r(v: borrow Result<i64, string>) -> string { match borrow v { Ok(n) => \"ok\", Err(e) => e, } }", "0", "SPX-T216"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, i64> { let v = make(n)?; Ok(v) }", "0", "SPX-T219"),
         ("@id(\"r\") fn r(n: i64) -> Result<i64, string> { let held = \"x\"; let v = make(n)?; Ok(v + string_len(held)) }", "0", "SPX-T218"),
@@ -649,23 +662,13 @@ fn shapes_outside_the_profile_stay_refused() {
     }
 }
 
-/// Issues #3003 and #3018: an arm that ends in anything but a constructor of
-/// the declared type keeps `SPX-T258`, and its help names the plain `if`.
+/// Issues #3003 and #3018: an arm may end in a plain `if` whose branches make
+/// the declared type. A by-value match without a `string` is left as written.
 #[test]
 fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
-    let refused = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { if n > 0 { Ok(n) } else { Err(\"low\") } } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
-    let errors = verify::verify(&program(refused));
-    let refusal = errors
-        .iter()
-        .find(|error| error.code == "SPX-T258")
-        .unwrap_or_else(|| panic!("{errors:?}"));
-    let help = refusal.help.as_deref().unwrap();
-    assert!(help.contains("`match` or `if let`"), "{help}");
-    assert!(
-        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
-        "{help}"
-    );
-    // A by-value match whose type carries no `string` is left as written.
+    let nested = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { if n > 0 { Ok(n) } else { Err(\"low\") } } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let errors = verify::verify(&program(nested));
+    assert!(errors.is_empty(), "{errors:?}");
     let copy = program("module t; @id(\"t.half\") fn half(n: i64) -> Result<i64, i64> { match n % 2 { 0 => Ok(n / 2), _ => Err(n), } } @id(\"app.main\") fn main() -> i64 { 0 }");
     assert!(verify::verify(&copy).is_empty());
     let canonical = format::canonical(&copy);
@@ -716,7 +719,9 @@ fn a_try_into_an_owned_result_names_the_arms() {
             "module test.try_shape;\n\n@id(\"t.parse\")\nfn parse(n: i64) -> Result<i64, i64>\n{{\n    if n > 3 {{ Ok(n - 3) }} else {{ Err(n) }}\n}}\n\n@id(\"t.subject\")\nfn subject(n: i64) -> Result<string, i64>\n{{\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    match subject(8) {{ Ok(v) => string_len(v), Err(e) => 0 - e, }}\n}}\n"
         )
     };
-    let refused = program(&source("    let q = parse(n)?;\n    Ok(string_from_i64(q))"));
+    let refused = program(&source(
+        "    let q = parse(n)?;\n    Ok(string_from_i64(q))",
+    ));
     let errors = hir::resolve(&refused).unwrap_err();
     let refusal = errors
         .iter()
@@ -733,6 +738,7 @@ fn a_try_into_an_owned_result_names_the_arms() {
     let errors = verify::verify(&written);
     assert!(errors.is_empty(), "{errors:?}");
     hir::validate(&hir::resolve(&written).unwrap()).unwrap();
+}
 
 const BUILT: &str = r#"module test.built_variants;
 
@@ -824,6 +830,148 @@ fn a_built_variant_lends_its_text_payload_on_every_engine() {
     }
     if command_available("node") {
         let web = crate::probes::verify_web(&checked, &["22"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}
+
+const LOOP_OUTCOMES: &str = r#"module test.loop_outcomes;
+
+@id("o.find")
+fn find(i: i64) -> Option<string>
+{
+    if i % 2 == 0 { Some(string_concat("n", string_from_i64(i))) } else { None }
+}
+
+@id("o.parse")
+fn parse(i: i64) -> Result<i64, string>
+{
+    if i < 3 { Ok(i * 2) } else { Err(string_concat("bad ", string_from_i64(i))) }
+}
+
+@id("o.calls")
+fn calls() -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        match find(i) {
+            Some(text) => { total += string_len(text); },
+            None => { total += 100; },
+        }
+        let got = match parse(i) {
+            Ok(n) => n,
+            Err(message) => string_len(message) * 1000,
+        };
+        total += got;
+    }
+    total
+}
+
+@id("o.named")
+fn named() -> i64
+{
+    let mut total = 0;
+    let mut i = 0;
+    while i < 6 {
+        i += 1;
+        let found = find(i);
+        let unused = parse(i);
+        if i == 3 { continue; }
+        let size = match borrow found {
+            Some(text) => string_len(text),
+            None => 7,
+        };
+        if i == 5 { break; }
+        total += size;
+    }
+    total
+}
+
+@id("o.built")
+fn built() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let made: Option<string> = Some(string_from_i64(i * 100));
+        let failed: Result<i64, string> = Err("no");
+        total += match made {
+            Some(text) => string_len(text),
+            None => 0,
+        };
+        total += match failed {
+            Ok(n) => n,
+            Err(message) => string_len(message) * 10,
+        };
+    }
+    total
+}
+
+@id("o.stops")
+fn stops() -> i64
+{
+    let mut total = 0;
+    for i in 0..6 {
+        let found = find(i + 1);
+        match borrow found {
+            Some(text) => {
+                if i == 3 { break; }
+                total += string_len(text);
+            },
+            None => { continue; },
+        }
+        total += 1;
+    }
+    total
+}
+
+@id("o.leaves")
+fn leaves(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..limit {
+        match parse(i) {
+            Ok(n) => { total += n; },
+            Err(message) => { return string_len(message) * 10; },
+        }
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    calls() + named() * 100000 + built() * 10000000 + stops() * 1000000000 + leaves(5) * 10000000000 + leaves(2) * 1000000000000
+}
+"#;
+
+/// A loop body may build an `Option<string>` or a `Result<T, string>`, take
+/// one from a call, name it and match it, by value and with `match borrow`.
+/// The value belongs to the iteration: an arm that takes the text releases it
+/// at its end, and the end of the body, `continue`, `break` and `return`
+/// release what is left. Until now each of these was `SPX-T252` and the body
+/// had to move into a helper function.
+#[test]
+fn a_loop_body_holds_a_text_outcome_on_every_engine() {
+    // calls 10212, named 11, built 67, stops 3, leaves 50 and 2.
+    let value = "2503671110212";
+    let interpreted = crate::probes::run_cli(LOOP_OUTCOMES, "loop-outcomes", false);
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        value,
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    let checked = program(LOOP_OUTCOMES);
+    if command_available("clang") {
+        let native = crate::probes::run_native(&checked);
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(String::from_utf8_lossy(&native.stdout).trim(), value);
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&checked, &[value]);
         assert!(
             web.status.success(),
             "{}",

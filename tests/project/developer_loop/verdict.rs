@@ -325,6 +325,7 @@ fn next(value: i64) -> i64
     ensures result <= 11
     ensures result > value
     ensures result > 100
+    ensures result * result > value
 {
     value + 1
 }
@@ -348,22 +349,26 @@ fn next(value: i64) -> i64
     assert_eq!(rows[0]["reasoning"], "body_interval");
     assert_eq!(rows[0]["derivation"], json!({"result":["1","11"]}));
     assert_eq!(rows[1]["status"], "proved_statically");
-    // True, but the intervals do not relate `result` to `value`.
-    assert_eq!(rows[2]["status"], "not_checked");
+    // The intervals do not relate `result` to `value`; the paths do.
+    assert_eq!(rows[2]["status"], "proved_statically");
+    assert_eq!(rows[2]["reasoning"], "body_paths");
+    // True, but no rule relates a product to `value`.
+    assert_eq!(rows[4]["status"], "not_checked");
     assert_eq!(rows[3]["status"], "counterexample");
     assert_eq!(
         rows[3]["evidence"],
-        "refuted from the body: value = 0 gives result = 1"
+        "refuted from the body: value = 0 gives result = 1; to reproduce, call `next(0)`"
     );
 }
 
 #[test]
-fn an_operation_that_can_overflow_proves_nothing() {
+fn an_operation_that_can_overflow_is_not_assumed_to_succeed() {
     let function = r#"
 @id("aff.twice")
 fn twice(value: i64) -> i64
     requires value > 0
     ensures result > 0
+    ensures result + 2 > 0
 {
     value * 2
 }
@@ -372,10 +377,20 @@ fn twice(value: i64) -> i64
     let fixture = project("verdict-overflow", &core, TESTS);
     lock(&fixture);
     let (value, _) = verdict(&fixture);
-    assert_eq!(value["counts"]["proved_statically"], 0, "{value}");
+    let rows: Vec<_> = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["function"] == "aff.twice" && row["phase"] == "ensures")
+        .collect();
+    // A body that returns did not overflow, so its result is twice `value`.
+    assert_eq!(rows[0]["status"], "proved_statically", "{value}");
+    // The clause's own sum stops for the largest even result.
+    assert_ne!(rows[1]["status"], "proved_statically", "{value}");
+    assert_eq!(value["counts"]["proved_statically"], 2, "{value}");
 }
 
-/// `pass_on` proves one clause of its own and leaves one to run time.
+/// `pass_on` proves both its clauses, and a path may walk its body in place.
 const PASSED_ON: &str = r#"
 @id("aff.pass-on")
 fn pass_on(value: i64) -> i64
@@ -398,6 +413,24 @@ fn caller(value: i64) -> i64
 {
     pass_on(value)
 }
+
+@id("aff.hold")
+fn hold(value: i64) -> i64
+    requires value >= 0 && value <= 10
+    ensures result >= value
+{
+    let mut held = 0;
+    held = value % 11;
+    held
+}
+
+@id("aff.holder")
+fn holder(value: i64) -> i64
+    requires value >= 0 && value <= 10
+    ensures result >= 0
+{
+    hold(value)
+}
 "#;
     let core = format!("{CORE}{PASSED_ON}{caller}");
     let fixture = project("verdict-call", &core, TESTS);
@@ -412,10 +445,20 @@ fn caller(value: i64) -> i64
     // `result <= 10` needs only the clause of the callee that is proved.
     assert_eq!(rows[0]["status"], "proved_statically", "{value}");
     assert_eq!(rows[0]["reasoning"], "body_interval");
-    // `result >= 0` needs `result >= value`, which only the guard checks.
-    assert_ne!(rows[1]["status"], "proved_statically", "{value}");
-    assert_eq!(rows[1]["reasoning"], "body_interval_assuming_callees");
-    assert_eq!(rows[1]["rests_on"], json!(["aff.pass-on ensures[0]"]));
+    // `result >= 0` needs `result >= value`, which is proved from the body.
+    assert_eq!(rows[1]["status"], "proved_statically", "{value}");
+    assert_eq!(rows[1]["reasoning"], "body_interval");
+    // `hold` assigns, so it is read by its contract, and no rule shows
+    // `result >= value` of a remainder: only the guard checks it.
+    let held = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["function"] == "aff.holder" && row["phase"] == "ensures")
+        .unwrap();
+    assert_ne!(held["status"], "proved_statically", "{value}");
+    assert_eq!(held["reasoning"], "body_interval_assuming_callees");
+    assert_eq!(held["rests_on"], json!(["aff.hold ensures[0]"]));
 }
 
 #[test]
@@ -446,7 +489,7 @@ fn caller(value: i64) -> i64
     assert_eq!(row["status"], "counterexample");
     assert_eq!(
         row["evidence"],
-        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
+        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1; to reproduce, call `caller(-1)`"
     );
 }
 
@@ -472,6 +515,7 @@ fn width(scalar: i32) -> u8
 @id("aff.next")
 fn next(value: u8) -> u8
     ensures result >= 1u8
+    ensures result + 200u8 > 0u8
 {
     value + 1u8
 }
@@ -492,8 +536,10 @@ fn next(value: u8) -> u8
     assert_eq!(status("aff.digit", 0), "proved_statically", "{value}");
     assert_eq!(status("aff.width", 0), "proved_statically", "{value}");
     assert_eq!(status("aff.width", 1), "counterexample", "{value}");
-    // `value + 1u8` can overflow, so the analysis knows nothing of the sum.
-    assert_ne!(status("aff.next", 0), "proved_statically", "{value}");
+    // A body that returns did not overflow, so the sum is at least 1.
+    assert_eq!(status("aff.next", 0), "proved_statically", "{value}");
+    // The clause's own sum stops from `value` = 55 on.
+    assert_ne!(status("aff.next", 1), "proved_statically", "{value}");
 }
 
 /// A record parameter is outside every Project profile, and a single file
@@ -509,6 +555,7 @@ record Pair {
 @id("one.left")
 fn left_of(pair: Pair) -> i64
     ensures result == pair.left
+    ensures result + 1 > pair.left
 {
     pair.left
 }
@@ -555,7 +602,15 @@ fn a_single_file_gets_a_verdict_without_a_manifest() {
     };
     assert_eq!(row("one.half", "ensures")["status"], "proved_statically");
     assert_eq!(row("one.half", "requires")["status"], "run_time");
-    assert_ne!(row("one.left", "ensures")["status"], "proved_statically");
+    assert_eq!(row("one.left", "ensures")["status"], "proved_statically");
+    // The clause's own sum stops for the largest `left`.
+    let second = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["function"] == "one.left" && row["index"] == 1)
+        .unwrap();
+    assert_ne!(second["status"], "proved_statically", "{value}");
 }
 
 const PATHS: &str = r#"module path.file;

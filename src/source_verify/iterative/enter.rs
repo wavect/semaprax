@@ -677,13 +677,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         || element.is_none_or(|ty| {
                             !crate::iterator_ops::ast_element_is_admitted(ty)
                                     && !crate::source_verify::declared_type::
-                                        owned_leaf_collection::runtime_element(
-                                            self.types,
-                                            ty,
-                                        )
+                                        owned_leaf_collection::iterator_element(self.types, ty)
                         })
                     {
-                        self.diagnostics.push(error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span));
+                        self.diagnostics.push(hints::iterator_element(
+                            self.program,
+                            error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span),
+                            element,
+                        ));
                     }
                     VerifierCallTarget::Ordinary(element.map(|element| {
                         VerifierFunctionSignature::Specialized {
@@ -875,15 +876,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         let inferred_arguments;
                         let type_arguments = if type_arguments.is_empty() {
-                            inferred_arguments = crate::source_verify::generic_inference::arguments_ref(
-                                self.program,
-                                self.current,
-                                target,
-                                args,
-                                &self.scopes[scope].bindings,
-                                self.functions,
-                                self.types,
-                            );
+                            inferred_arguments =
+                                self.omitted_type_arguments(target, args, scope, expression.span);
                             inferred_arguments.as_deref().unwrap_or(type_arguments)
                         } else {
                             type_arguments
@@ -910,11 +904,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             )
                             && !crate::box_ops::source_arguments_are_admitted_ref(self.program, target, type_arguments)
                         {
-                            self.diagnostics.push(error(
-                                self.program,
-                                "SPX-T225",
-                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
-                                expression.span,
+                            self.diagnostics.push(hints::with_optional_help(
+                                error(
+                                    self.program,
+                                    "SPX-T225",
+                                    format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
+                                    expression.span,
+                                ),
+                                hints::recursive::type_argument(self.types, name, type_arguments),
                             ));
                             return None;
                         }

@@ -258,7 +258,7 @@ fn provisioned_ordinary_native_string_asan_ubsan() {
 fn ordinary_string_evidence_preserves_move_and_stdout_authority_diagnostics() {
     let moved = r#"module native.invalid_move;
 @id("s.main") fn main() -> i64 {
-    let a = string_concat("hello", "world");
+    let a = string_from_i64(12345);
     let b = string_concat(a, "!");
     if string_starts_with(a, "he") { 7 } else { string_len_chars(b) }
 }"#;

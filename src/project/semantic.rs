@@ -14,6 +14,17 @@ use crate::workspace_analysis::{
 use crate::workspace_graph::{self, WorkspaceGraphProjection};
 
 pub const PROJECT_SEMANTIC_GRAPH_SCHEMA: &str = "semaprax.project-semantic-graph.v1";
+/// Every version a Project semantic graph can have (`workspace_graph::project_render`).
+pub const PROJECT_SEMANTIC_GRAPH_SCHEMAS: [&str; 8] = [
+    PROJECT_SEMANTIC_GRAPH_SCHEMA,
+    "semaprax.project-semantic-graph.v2",
+    "semaprax.project-semantic-graph.v3",
+    "semaprax.project-semantic-graph.v4",
+    "semaprax.project-semantic-graph.v5",
+    "semaprax.project-semantic-graph.v6",
+    "semaprax.project-semantic-graph.v7",
+    "semaprax.project-semantic-graph.v8",
+];
 pub const PROJECT_SEMANTIC_CONTEXT_SCHEMA: &str = "semaprax.project-semantic-context.v1";
 pub const PROJECT_SEMANTIC_IMPACT_SCHEMA: &str = crate::workspace_analysis::PROJECT_IMPACT_SCHEMA;
 
@@ -99,6 +110,15 @@ impl ProjectSemanticState {
 
     pub(super) fn graph_digest(&self) -> &str {
         &self.graph_digest
+    }
+
+    /// The schema the rendered graph names itself, one of
+    /// [`PROJECT_SEMANTIC_GRAPH_SCHEMAS`].
+    pub(super) fn graph_schema(&self) -> &str {
+        self.graph_json
+            .strip_prefix("{\"schema\":\"")
+            .and_then(|rest| rest.split_once('"'))
+            .map_or("", |(schema, _)| schema)
     }
 
     pub(super) fn image_indexes(&self) -> serde_json::Value {

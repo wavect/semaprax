@@ -243,6 +243,24 @@ fn active() -> Option<Rc<Budget>> {
     ACTIVE.with(|active| active.borrow().clone())
 }
 
+/// Read the active budget in place. A caller that only asks or debits needs no
+/// owner of its own, and validation asks once for nearly every node. `operation`
+/// must not enter or leave a budget. It is a closure, so it hides the call site
+/// from [`record_refusal`]: refuse outside it.
+fn with_active<T>(operation: impl FnOnce(Option<&Budget>) -> T) -> T {
+    ACTIVE.with(|active| operation(active.borrow().as_deref()))
+}
+
+/// Whether the required reservation of `length` would be admitted.
+fn admits(budget: Option<&Budget>, length: usize) -> bool {
+    budget.is_none_or(|budget| {
+        !budget.overflowed.get()
+            && length
+                .checked_add(budget.floor.get())
+                .is_some_and(|required| required <= budget.remaining.get())
+    })
+}
+
 #[track_caller]
 fn record_refusal(budget: &Budget, length: usize) {
     if budget.first_refusal.get().is_none() {
@@ -331,18 +349,17 @@ pub(crate) fn reserve_active(length: usize) -> bool {
 /// Read-only eligibility for a prospective required reservation. This grants
 /// no storage, spends no bytes and leaves the original refusal frontier intact.
 pub(crate) fn active_required_fits(length: usize) -> bool {
-    active().is_none_or(|budget| {
-        !budget.overflowed.get()
-            && length
-                .checked_add(budget.floor.get())
-                .is_some_and(|required| required <= budget.remaining.get())
-    })
+    with_active(|budget| admits(budget, length))
 }
 
 /// Required work cannot turn a reserved-floor refusal into successful output.
 /// Preserve the ordinary reservation debit while making every refusal sticky.
 #[track_caller]
 pub(crate) fn reserve_active_required(length: usize) -> bool {
+    // An admitted request records no site, so it may be debited in place.
+    if with_active(|budget| admits(budget, length) && reserve_optional(budget, length)) {
+        return true;
+    }
     let budget = active();
     if budget
         .as_ref()
@@ -423,23 +440,30 @@ pub(crate) fn active_ledger_snapshot(
 }
 
 pub(crate) fn active_remaining() -> Option<usize> {
-    active().map(|budget| budget.remaining.get())
+    with_active(|budget| budget.map(|budget| budget.remaining.get()))
 }
 
 /// Read-only allowance outside the reserved trailer lane; grants no storage.
 pub(crate) fn active_usable_remaining() -> Option<usize> {
-    active().map(|budget| budget.remaining.get().saturating_sub(budget.floor.get()))
+    with_active(|budget| {
+        budget.map(|budget| budget.remaining.get().saturating_sub(budget.floor.get()))
+    })
 }
 
 /// Infallible bounded helpers may return an empty carrier after refusal.
 /// Publication boundaries must reject that sticky state even when their
 /// surrounding operation otherwise returned success.
 pub(crate) fn active_refused() -> bool {
-    active().is_some_and(|budget| budget.overflowed.get())
+    with_active(|budget| budget.is_some_and(|budget| budget.overflowed.get()))
 }
 
 pub(crate) fn active_limit() -> Option<usize> {
-    active().map(|budget| budget.initial)
+    with_active(|budget| budget.map(|budget| budget.initial))
+}
+
+/// Whether no budget is active or the active one has refused, in one lookup.
+pub(crate) fn active_absent_or_refused() -> bool {
+    with_active(|budget| budget.is_none_or(|budget| budget.overflowed.get()))
 }
 
 fn reserve_sink(captured: Option<&Rc<Budget>>, length: usize) -> bool {

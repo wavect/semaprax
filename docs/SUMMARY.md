@@ -335,6 +335,7 @@ Audience: all documentation readers.
 - [List Syntax v1](LIST-SYNTAX-V1.md)
 - [Method Calls v1](METHOD-CALLS-V1.md)
 - [Map Syntax v1](MAP-SYNTAX-V1.md)
+- [JSON Value v1](JSON-VALUE-V1.md)
 - [Casts v1](CASTS-V1.md)
 - [Self Tail Calls v1](SELF-TAIL-CALLS-V1.md)
 - [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md)

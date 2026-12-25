@@ -30,6 +30,7 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::{self, Token, TokenKind};
 
 use super::clash::{Callers, Clash};
+use super::json;
 
 pub(in crate::parser) const SPLIT: &str = "string_split";
 pub(in crate::parser) const LINES: &str = "string_lines";
@@ -191,6 +192,7 @@ const OWN: [Function; 2] = [
 /// Every provided function, in the order a file gets them.
 pub(super) fn functions() -> impl Iterator<Item = Function> {
     OWN.into_iter()
+        .chain(super::json::FUNCTIONS)
         .chain(super::joined::FUNCTIONS)
         .chain(super::replace::FUNCTIONS)
         .chain(super::char_classes::FUNCTIONS)
@@ -315,8 +317,12 @@ impl Provided {
         self.clashes.clear();
         let mut callers = Callers::default();
         let mut words = Words::of(&tokens);
+        let own_json = json::declared(&tokens);
         for (name, methods, source) in functions() {
             if !words.hold(name, methods) && self.read.iter().all(|(read, _)| *read != name) {
+                continue;
+            }
+            if own_json && json::holds(name) {
                 continue;
             }
             // The rows of one function with several methods bring it in once.
@@ -353,6 +359,14 @@ impl Provided {
                     words.read(&tokens[end..]);
                     self.calls.push((call, in_file));
                 }
+            }
+        }
+        // The type of the functions for JSON, also where a signature alone names it.
+        let named = json::named(&tokens).map(|token| token.span);
+        if let Some(call) = named.filter(|_| !own_json) {
+            let in_file = tokens[..own].iter().any(|token| token.span == call);
+            if append(&mut tokens, json::RECORD, path, call) {
+                self.calls.push((call, in_file));
             }
         }
         // Kept for every file: which forms ask for a provided function is known

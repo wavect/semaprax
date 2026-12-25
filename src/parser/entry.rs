@@ -38,6 +38,7 @@ impl Parser {
         let (tokens, lowered) = super::field_changes::methods::normalize(tokens, &path)?;
         let (tokens, shortened) = super::field_changes::parts::normalize(tokens, &path)?;
         let tokens = super::case_values::plain_lists(tokens);
+        let (tokens, read) = super::json_values::normalize(tokens, &path)?;
         let tokens = super::list_chains::normalize(super::known_forms::calls(tokens));
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
@@ -85,7 +86,7 @@ impl Parser {
             type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
-            reordered: lowered || shortened || moved || parted || renewed,
+            reordered: lowered || shortened || read || moved || parted || renewed,
         })
     }
 

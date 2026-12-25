@@ -5,7 +5,8 @@
 //! fields of the records that a file imports with `use type`. They decide
 //! which explicit form a spelling such as `rows[i].name` prints; the printed
 //! form needs no other file (`docs/LIST-SYNTAX-V1.md`). In the same way a file
-//! knows which parameters of an imported function are a `str` (`views`).
+//! knows which parameters of an imported function are a `str` (`views`), and
+//! which tuple it returns (`shared_tuples`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,6 +37,8 @@ pub struct ProjectRecords(
     BTreeSet<String>,
     /// The functions that take a text by view.
     views::Views,
+    /// The tuples that functions of one file show another.
+    shared_tuples::SharedTuples,
 );
 
 /// The records of other files that one file imports, by their name there.
@@ -45,18 +48,25 @@ pub(super) struct Imported {
     lists: BTreeMap<String, Vec<(String, Type)>>,
     owning: BTreeSet<String>,
     views: views::Views,
+    tuples: BTreeMap<String, String>,
 }
 
 impl Imported {
     /// Whether a value of the imported type `name` owns data.
     pub(super) fn owns(&self, name: &str) -> bool {
-        self.owning.contains(name)
+        let text = |(_, word): &(&str, &str)| *word == "string";
+        self.owning.contains(name) || super::tuples::words(name).iter().any(text)
     }
 
     /// For each parameter of the imported function `name` whether it is a
     /// `str`. Empty where none is.
     pub(super) fn views(&self, name: &str) -> &[bool] {
         self.views.get(name).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The tuple record that the imported function `name` returns.
+    pub(super) fn tuple(&self, name: &str) -> Option<&str> {
+        self.tuples.get(name).map(String::as_str)
     }
 
     /// The fields of `record` that one word types.
@@ -140,11 +150,13 @@ impl ProjectRecords {
         let mut mentions = BTreeMap::new();
         let mut texts = views::Views::new();
         let mut wanted = BTreeSet::new();
+        let mut files = shared_tuples::Files::default();
         for source in sources {
             let Ok(tokens) = crate::lexer::lex(source, "") else {
                 continue;
             };
             let tokens = super::int_alias::normalize(tokens);
+            files.add(&tokens);
             views::declared(&tokens, &mut texts);
             views::wanted(&tokens, &mut wanted);
             let mut names: BTreeMap<&str, &str> = imports(&tokens, "type").collect();
@@ -158,7 +170,12 @@ impl ProjectRecords {
             }
         }
         views::bundled(&wanted, &mut texts);
-        Self(records, owners::owning(&mentions), texts)
+        Self(records, owners::owning(&mentions), texts, files.shared())
+    }
+
+    /// Lets `program` import the tuple records that another file declares.
+    pub(crate) fn share_tuples(&self, program: &mut crate::ast::Program) {
+        self.3.apply(program);
     }
 
     /// Those that the file of `tokens` imports. A field of a record type is
@@ -196,6 +213,9 @@ impl ProjectRecords {
         for (name, id) in imports(tokens, "function") {
             if let Some(views) = self.2.get(id) {
                 imported.views.insert(name.to_owned(), views.clone());
+            }
+            if let Some(tuple) = self.3.result(id) {
+                imported.tuples.insert(name.to_owned(), tuple.clone());
             }
         }
         imported
@@ -252,6 +272,7 @@ fn fields(tokens: &[Token], open: usize, names: &BTreeMap<&str, &str>) -> Vec<(S
 }
 
 mod owners;
+mod shared_tuples;
 mod views;
 
 #[cfg(test)]

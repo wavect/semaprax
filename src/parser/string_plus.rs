@@ -556,7 +556,10 @@ impl Parser {
             return Some("string".to_owned());
         }
         let Some(Some(at)) = self.strings.results.get(name) else {
-            return self.scalar_result(name, &[]).map(|ty| ty.to_string());
+            return match self.strings.imported.tuple(name) {
+                Some(tuple) => Some(tuple.to_owned()),
+                None => self.scalar_result(name, &[]).map(|ty| ty.to_string()),
+            };
         };
         let longer = matches!(
             self.tokens.get(at + 1).map(|token| &token.kind),

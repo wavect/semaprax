@@ -747,6 +747,7 @@ fn written(
     let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Parse);
     let (mut program, comments) = parser::Parser::parse_among(source, path, records)?;
     write_main_identity(&mut program);
+    records.share_tuples(&mut program);
     let full = format::comments::canonical_with_comments(&program, &comments);
     Ok((program, comments, full))
 }

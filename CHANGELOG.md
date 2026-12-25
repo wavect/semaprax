@@ -1,3 +1,11 @@
+## Tuples between the modules of a Project (#3057, 2026-12-25)
+
+- `fn pair(n: i64) -> (i64, string)` in one module and `let (a, t) = pair(3);` in
+  another: `semaprax fmt` on the Project lets one module declare the record and
+  the others import it. It reads the result of an imported function, so the type
+  may be left out. Before: `SPX-T232`, and `SPX-P106` without the type.
+  Not built and not tested.
+
 ## A test needs no identity (#3057, 2026-12-25)
 
 - `fn test_twice() { assert_eq(twice(3), 6); }` without `@id` is a test of a file

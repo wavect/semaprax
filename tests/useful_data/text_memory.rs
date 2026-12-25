@@ -99,6 +99,26 @@ fn a_string_without_memory_ends_with_a_status_and_frees_every_owner() {
     every_failed_allocation_is_reported("text_memory_exact", &SOURCE.replace("EXIT", skip));
 }
 
+/// Exercise the doubling loop from #2993 with a bounded 256-byte result.
+/// Refuse each real request in turn instead of exhausting the host.
+#[test]
+fn a_doubling_text_reports_each_failed_request_and_releases_the_old_text() {
+    if !command_available("clang") {
+        return;
+    }
+    let source = r#"module app.main;
+@id("main") fn main() -> i64 {
+    let mut text = "x";
+    for i in 0..8 {
+        let twin = string_from_str(string_as_str(text));
+        text += twin;
+    }
+    string_len(text)
+}
+"#;
+    every_failed_allocation_is_reported("text_memory_doubling", source);
+}
+
 /// Maps, sets and `Bytes`, whose storage and copies need memory too.
 const COLLECTIONS: &str = include_str!("text_memory/collections.spx");
 

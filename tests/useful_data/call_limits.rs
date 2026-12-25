@@ -67,25 +67,28 @@ fn web(source: &str, expected: &str) {
 }
 
 /// Every engine returns the same value, and native code frees everything.
-fn returns(label: &str, source: &str) {
+fn returns(label: &str, source: &str) -> i64 {
     let out = interpret(source);
     assert!(out.status.success(), "{label}: {out:?}");
     let value = String::from_utf8(out.stdout).unwrap();
     web(source, value.trim());
+    let result = value.trim().parse().unwrap();
     if !command_available("clang") {
-        return;
+        return result;
     }
     let c = codegen::emit_hir_c(&resolve(source)).unwrap();
     for optimization in ["-O0", "-O1"] {
         let binary = Binary::program(label, &format!("{COUNTER}{c}"), Some(optimization));
         let out = binary.command().output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{label}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), value, "{stderr}");
         assert!(
             crate::long_writes::without_live_report(&stderr).is_some(),
             "{label}: {stderr}"
         );
     }
+    result
 }
 
 /// A function of 1000 values takes two frames, one of 2000 takes four. `main`
@@ -108,7 +111,7 @@ fn a_function_with_a_large_frame_counts_as_several_frames_on_every_engine() {
 /// as in the interpreter and Core Wasm.
 #[test]
 fn live_vectors_end_only_at_the_call_depth_limit_on_every_engine() {
-    for vectors in [1, 5] {
+    for vectors in [1_i64, 5] {
         let lets = (0..vectors)
             .map(|at| format!("    let v{at} = vec_of<i64>(n, {at});\n"))
             .collect::<String>();
@@ -118,9 +121,48 @@ fn live_vectors_end_only_at_the_call_depth_limit_on_every_engine() {
         let body =
             format!("{lets}    let rest = if n == 0 {{ 0 }} else {{ f(n - 1) }};\n    rest{sum}\n");
         let label = format!("live_vectors_{vectors}");
-        returns(&label, &program("", &body, 254));
-        refuse(&label, &program("", &body, 255), "256");
+        // Each live vector contributes its frame's n, from 254 down to 0.
+        assert_eq!(
+            returns(&label, &program("", &body, 254)),
+            vectors * (254 * 255 / 2)
+        );
+        let beyond = program("", &body, 255);
+        refuse(&label, &beyond, "256");
+        web(&beyond, "error:call-depth");
     }
+}
+
+/// Hold one vector in each activation, including the base case. The former
+/// native table stopped a legal recursion at 65 owners.
+#[test]
+fn the_sixty_fifth_live_vector_succeeds_on_every_engine() {
+    let body = "    let v = vec_of<i64>(n, 1);\n    let rest = if n == 0 { 0 } else { f(n - 1) };\n    rest + v[1usize]\n";
+    for count in [64, 65] {
+        let source = program("", body, count - 1);
+        assert_eq!(returns("live_vectors_boundary", &source), count as i64);
+    }
+}
+
+/// A text view can exceed the owned byte buffer limit. Only the copy is
+/// constrained. Count native allocations on both sides of the boundary.
+#[test]
+fn copying_a_text_view_at_the_buffer_limit_and_one_byte_over() {
+    let source = r#"module app.main;
+@id("main") fn main() -> i64 {
+    let mut text = "x";
+    for i in 0..17 {
+        let twin = string_from_str(string_as_str(text));
+        text += twin;
+    }
+    let raw = str_as_bytes(string_as_str(text));
+    let kept = bytes_copy(raw);
+    i64_from_usize(byte_len(bytes_as_slice(kept)))
+}
+"#;
+    assert_eq!(returns("copy_at_limit", source), 131_072);
+    let beyond = source.replace("    let raw =", "    text += \"x\";\n    let raw =");
+    refuse("copy_over_limit", &beyond, "semaprax.byte-buffer.v1/2");
+    web(&beyond, "error:owned byte buffer capacity exceeded");
 }
 
 /// The table of live vectors keeps its size for a program that needs no more.

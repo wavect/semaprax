@@ -239,8 +239,11 @@ aborted. The status is reported like any other, so an executable without
   (`semaprax.string-format.v1` code 1), vectors (`semaprax.vec.v1` code 3),
   `Box` (`semaprax.box.v1` code 1), lists, and host input such as files.
 - `str_contains` needs memory only to be fast, and compares without it.
-- The library providers, the stdin-stream commands and the older command
-  profiles of a project still abort. Their runtimes are fixed.
+- Native Project commands in the stdin-stream text and data profiles report
+  the allocation status when the emitter can release every live owner. A
+  constructor with no cleanup order for that exit still aborts. The two
+  older stdin-stream profiles with terminated strings, library providers and
+  older Project command profiles retain their original allocation policy.
 
 An operation that can also fail in the language, such as `map_add` or
 `bytes_zeroed_bounded`, takes its own planned exit. The other points of one

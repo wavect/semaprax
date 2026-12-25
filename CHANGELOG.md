@@ -505,6 +505,9 @@
 
 - A Web program whose nested calls had no more room for their records ended with a bare
   `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
+- A Web package has room for the records of 256 nested calls, up to 8 MiB, or 512 KiB
+  with `byte_range`. It had 64 KiB, which 64 calls with eight records of eight numbers
+  used up, while the interpreter and native code returned the result.
 
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
@@ -696,12 +699,13 @@
   `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
 - `SPX-T320` says that the record and its fields need an `@id`.
 
-## The refusal of a resource beside output or input (#3036, 2026-12-25)
+## Resource functions beside the rest of a program in a Web package (#3036, 2026-12-25)
 
-- `semaprax build --target web` names the function that takes a resource when the
-  file also prints, reads input or holds text, and says to move it to its own
-  file. It said that the package has no way to print, or cannot read arguments.
-  With input the code is now `SPX-W116` instead of `SPX-W114`.
+- `semaprax build --target web` builds a file that has functions which take a
+  resource and also prints, reads input or uses text, records or collections. The
+  loader returns `owned` and `output` together. Such a file was refused with
+  `SPX-W116`, `SPX-W114` or `SPX-W111`.
+- A file that declares a resource and has no such function builds as well.
 
 ## Iterators over `Vec<Bytes>` in a Web package (#3036, 2026-12-25)
 

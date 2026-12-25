@@ -263,6 +263,11 @@ impl Emitter<'_> {
     ) -> Result<(), Diagnostic> {
         let (scratch, binding) = self.range_binding(site)?;
         local_get(self.output, scratch.descriptor);
+        if shadow_stack::floor() != 0 {
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(shadow_stack::floor()));
+            self.output.push(0x6b);
+        }
         self.output.extend([0x41, 0x03, 0x76, 0x41]); // ptr / 8
         write_i64(self.output, i64::from(RANGE_DESCRIPTOR_POINTER_MASK));
         self.output.extend([0x71, 0x41]);

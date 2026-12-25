@@ -70,6 +70,12 @@ library caller on a smaller thread stack, or a Windows program with its 1 MiB
 default, must reserve as much. A JavaScript host has its own stack limit and
 reports it with its own error.
 
+A Core Wasm module keeps records, variants and call results in its memory. It has
+64 KiB for them, or for a program that can need more as much as 256 nested calls
+take, up to 8 MiB. The bound is 512 KiB in a program that uses `byte_range`, and
+64 KiB remain in a module outside a Web package that has text or bytes. A call
+without room there ends with the same `semaprax.runtime.v1` code 1.
+
 ## Implementation
 
 `hir::self_tail::sites` alone decides which calls qualify. After call-depth

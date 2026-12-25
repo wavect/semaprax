@@ -217,7 +217,20 @@ fn vec_count(program: &ResolvedProgram) -> u32 {
 }
 
 /// Where the memory of the texts starts: after the windows, if there are any.
-fn base(program: &ResolvedProgram) -> u32 {
+/// Frames that need `stack_bytes` of their own come before it.
+fn base(program: &ResolvedProgram, stack_bytes: Option<u32>) -> u32 {
+    stack_bytes.map_or_else(|| floor(program), |bytes| frames(program, bytes).top)
+}
+
+/// The frames of a module with texts or read windows that needs `bytes` for them.
+pub(super) fn frames(program: &ResolvedProgram, bytes: u32) -> shadow_stack::Region {
+    let floor = floor(program);
+    let top = floor + bytes;
+    shadow_stack::Region { floor, top }
+}
+
+/// The first address after the literals and the windows.
+fn floor(program: &ResolvedProgram) -> u32 {
     if read_windows::reads_bytes(program) {
         read_windows::END.next_multiple_of(64)
     } else {
@@ -226,7 +239,11 @@ fn base(program: &ResolvedProgram) -> u32 {
 }
 
 /// The host side, for the runtime text of a Web package.
-pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
+pub(super) fn splice(
+    runtime: String,
+    program: &ResolvedProgram,
+    stack_bytes: Option<u32>,
+) -> String {
     if !selected(program) && !runtime.contains(super::super::printing_web::RUNTIME_START) {
         return runtime;
     }
@@ -252,7 +269,7 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     }
     text.push('\n');
     text.push_str(RUNTIME);
-    let base = format!("  const BASE = {};\n", base(program));
+    let base = format!("  const BASE = {};\n", base(program, stack_bytes));
     replace(&mut text, RUNTIME_BASE, &base);
     let entries = format!(
         "  const VEC_COUNT = {}, KEEPS_LEAVES = {};\n",
@@ -426,20 +443,32 @@ pub(super) struct TextMemory {
 
 impl TextMemory {
     /// `taken` holds for an output transcript, whose host fixes the memory, and
-    /// `web_output` for a default Web package that writes.
+    /// `web_output` for a default Web package that writes. `stack_bytes` is what
+    /// `shadow_stack::needed` gives.
     pub(super) fn select(
         program: &ResolvedProgram,
         taken: bool,
         web_output: bool,
+        stack_bytes: Option<u32>,
         types: &mut Vec<Signature>,
         indexes: &mut HashMap<Signature, u32>,
     ) -> Option<Self> {
         if taken || !(selected(program) || web_output) {
             return None;
         }
-        let base = base(program);
+        let base = base(program, stack_bytes);
         let toolkit = text_toolkit::selected(program);
         let (mut functions, mut constants) = parse(SOURCE, base);
+        if let Some(bytes) = stack_bytes {
+            let frames = frames(program, bytes);
+            for (name, value) in [
+                ("FRAMES", frames.top),
+                ("RANGE_ROOT", frames.floor + 8),
+                ("RANGE_START", frames.floor + 16),
+            ] {
+                constants.insert(name, i64::from(value));
+            }
+        }
         if program_uses_owned_buffer(program) {
             let (bytes, more) = parse(BYTES, base);
             functions.extend(bytes);

@@ -98,6 +98,7 @@ mod byte_view;
 mod row_loan;
 mod scalar_shape;
 mod self_tail;
+mod shadow_stack;
 mod stored_copy;
 pub(super) mod string_runtime;
 mod string_slot;
@@ -182,9 +183,10 @@ pub(super) const SHADOW_STACK_TOP: u32 = 65_536;
 #[allow(dead_code)] // Used by the compile-time bound below and its unit-test witness.
 pub(super) const RANGE_DESCRIPTOR_ADDRESS_LIMIT: u32 = (RANGE_DESCRIPTOR_POINTER_MASK + 1) * 8;
 // Range descriptors are eight-byte aligned allocations in the private shadow
-// stack. The carrier stores their address in eight-byte units, so the entire
-// stack must remain representable without truncation. Function entry traps on
-// stack underflow before a descriptor can be constructed.
+// stack. The carrier stores their distance from its floor in eight-byte units, so
+// the entire stack must remain representable without truncation; `shadow_stack`
+// bounds a larger region by this limit. Function entry refuses a frame without
+// room before a descriptor can be constructed.
 const _: () = assert!(SHADOW_STACK_TOP <= RANGE_DESCRIPTOR_ADDRESS_LIMIT);
 pub(super) const STATUS_SUCCESS: i32 = 0;
 pub(super) const STATUS_ADD_OVERFLOW: i32 = 1;
@@ -2198,7 +2200,7 @@ fn emit_profile(
     test_exports: bool,
     host_output: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None)
+    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], &[], None)
 }
 
 fn emit_profile_with_scalar_exports(
@@ -2207,6 +2209,7 @@ fn emit_profile_with_scalar_exports(
     host_output: bool,
     web_package: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
+    adapters: &[super::owned::OwnedPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
     let _scope = crate::program_scope::enter(program);
@@ -2348,10 +2351,12 @@ fn emit_profile_with_scalar_exports(
     // Only the Web and scalar package runtimes install the matching arena
     // and read windows. Standalone modules use fixed memory and host handles.
     let package_memory = web_package || !scalar_exports.is_empty();
+    let stack_bytes = shadow_stack::needed(program);
     let text_memory = text_memory::TextMemory::select(
         program,
         host_output || !package_memory,
         web_output,
+        stack_bytes,
         &mut types,
         &mut type_indexes,
     );
@@ -2429,6 +2434,16 @@ fn emit_profile_with_scalar_exports(
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let input_types = web_input.import_types(&mut types, &mut type_indexes);
     let input_count = input_types.len() as u32;
+    let adapter_import_types =
+        (!adapters.is_empty()).then(|| super::owned::import_types(&mut types, &mut type_indexes));
+    let adapter_import_count = adapter_import_types.map_or(0, |types| types.len() as u32);
+    let owned_adapter_types = adapters
+        .iter()
+        .map(|plan| {
+            let (params, results) = plan.signature();
+            intern_type(Signature { params, results }, &mut types, &mut type_indexes)
+        })
+        .collect::<Vec<_>>();
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2467,19 +2482,21 @@ fn emit_profile_with_scalar_exports(
                     + u32::from(web_output)
                     + input_count
                     + u32::from(partition_type.is_some())
+                    + adapter_import_count
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    // The partition import is the last one; the input imports precede it, and the
-    // output import comes before those.
+    // The imports of the adapters are the last ones. The partition import precedes
+    // them, before it are the input imports, and before those the output import.
     let imports_end = function_indexes
         .values()
         .copied()
         .min()
         .expect("checked main function")
-        - text_helper_count;
+        - text_helper_count
+        - adapter_import_count;
     let partition_index = partition_type.map(|_| imports_end - 1);
     str_helpers::insert_indexes(text_helper_count, &mut function_indexes)?;
     if let Some(index) = partition_index {
@@ -2518,7 +2535,8 @@ fn emit_profile_with_scalar_exports(
             + u32::from(partition_type.is_some())
             + owned_leaf_import_count
             + u32::from(web_output)
-            + input_count,
+            + input_count
+            + adapter_import_count,
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2606,6 +2624,11 @@ fn emit_profile_with_scalar_exports(
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
     }
+    if let Some(types) = adapter_import_types {
+        for (name, ty) in super::owned::IMPORT_NAMES.into_iter().zip(types) {
+            function_import(&mut imports, "env", name, ty);
+        }
+    }
     section(&mut module, 2, imports);
 
     let static_utf8 = match checked_static_utf8 {
@@ -2619,6 +2642,18 @@ fn emit_profile_with_scalar_exports(
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
         host_output || uses_heap || !package_memory,
     );
+    let stack_region = stack_bytes.and_then(|bytes| {
+        if text_memory.is_some() || windows.is_some() {
+            Some(text_memory::frames(program, bytes))
+        } else {
+            // Nothing else is in this memory, and no host knows it.
+            (!uses_byte_data).then_some(shadow_stack::Region {
+                floor: 0,
+                top: bytes,
+            })
+        }
+    });
+    let _shadow_stack = shadow_stack::activate(stack_region);
     let memory_types = windows
         .iter()
         .flat_map(read_windows::Windows::function_types)
@@ -2638,6 +2673,7 @@ fn emit_profile_with_scalar_exports(
                 + scalar_export_types.len()
                 + adapter_types.len()
                 + memory_types.len()
+                + owned_adapter_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate functions"))?,
@@ -2653,7 +2689,11 @@ fn emit_profile_with_scalar_exports(
     for ty in scalar_export_types {
         write_u32(&mut function_section, ty);
     }
-    for ty in adapter_types.iter().chain(&memory_types) {
+    for ty in adapter_types
+        .iter()
+        .chain(&memory_types)
+        .chain(&owned_adapter_types)
+    {
         write_u32(&mut function_section, *ty);
     }
     section(&mut module, 3, function_section);
@@ -2690,7 +2730,9 @@ fn emit_profile_with_scalar_exports(
             let pages = if let Some(texts) = &text_memory {
                 texts.pages
             } else if windows.is_some() {
-                u32::from(read_windows::PAGES)
+                stack_region.map_or(u32::from(read_windows::PAGES), |region| {
+                    region.top.div_ceil(65_536)
+                })
             } else if owned_utf8 {
                 4
             } else {
@@ -2711,7 +2753,8 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut memory, texts.pages);
             write_u32(&mut memory, text_memory::MAX_PAGES);
         } else {
-            memory.extend([0x00, 0x01]);
+            memory.push(0x00);
+            write_u32(&mut memory, shadow_stack::top(SHADOW_STACK_TOP) / 65_536);
         }
     }
     section(&mut module, 5, memory);
@@ -2734,11 +2777,11 @@ fn emit_profile_with_scalar_exports(
     globals.extend([I32, 0x01, 0x41]);
     write_i64(
         &mut globals,
-        i64::from(if uses_byte_data {
+        i64::from(shadow_stack::top(if uses_byte_data {
             131_072
         } else {
             SHADOW_STACK_TOP
-        }),
+        })),
     );
     globals.push(0x0b);
     if host_output {
@@ -2752,7 +2795,7 @@ fn emit_profile_with_scalar_exports(
     let _call_admission = call_admission::activate(call_admission_base)?;
     let list_heap_global = list_ops::append_heap_global(
         &mut globals,
-        uses_heap.then_some(list_ops::HEAP_START),
+        uses_heap.then(|| shadow_stack::top(list_ops::HEAP_START)),
         call_admission_base,
     );
     section(&mut module, 6, globals);
@@ -2772,7 +2815,9 @@ fn emit_profile_with_scalar_exports(
         + extra_exports
         + u32::from(uses_byte_data)
         + u32::from(exports_region)
-        + if host_output { 4 } else { 0 };
+        + if host_output { 4 } else { 0 }
+        + adapters.len() as u32
+        + u32::from(!adapters.is_empty());
     write_u32(
         &mut exports,
         if scalar_exports.is_empty() {
@@ -2798,7 +2843,7 @@ fn emit_profile_with_scalar_exports(
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
         .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
-        .and_then(|value| value.checked_add(input_count))
+        .and_then(|value| value.checked_add(input_count + adapter_import_count))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?
@@ -2863,11 +2908,25 @@ fn emit_profile_with_scalar_exports(
             );
         }
     }
-    section(&mut module, 7, exports);
 
     let closure_adapter_base = function_indexes.values().copied().max().unwrap_or(0)
         + 1
         + (1 + scalar_exports.len()) as u32;
+    let memory_base = closure_adapter_base + adapter_types.len() as u32;
+    if !adapters.is_empty() {
+        // The facade of the adapters takes a result at address 0, below every frame.
+        write_name(&mut exports, "memory");
+        exports.push(0x02);
+        write_u32(&mut exports, 0);
+        let first = memory_base + memory_types.len() as u32;
+        for (index, plan) in (first..).zip(adapters) {
+            write_name(&mut exports, &plan.export);
+            exports.push(0x00);
+            write_u32(&mut exports, index);
+        }
+    }
+    section(&mut module, 7, exports);
+
     if !function_value_plan.signatures.is_empty() {
         let mut elements = Vec::new();
         write_u32(&mut elements, 1);
@@ -2888,7 +2947,6 @@ fn emit_profile_with_scalar_exports(
         }
         section(&mut module, 9, elements);
     }
-    let memory_base = closure_adapter_base + adapter_types.len() as u32;
     if let Some(windows) = &windows {
         windows.insert_indexes(&mut function_indexes, memory_base);
     }
@@ -2905,6 +2963,7 @@ fn emit_profile_with_scalar_exports(
                 + scalar_exports.len()
                 + adapter_types.len()
                 + memory_types.len()
+                + adapters.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate function bodies"))?,
@@ -2953,6 +3012,12 @@ fn emit_profile_with_scalar_exports(
         windows.append_bodies(&mut code);
     }
     for body in text_bodies {
+        write_u32(&mut code, body.len() as u32);
+        code.extend(body);
+    }
+    for plan in adapters {
+        let mut body = Vec::new();
+        plan.emit_body_into(&mut body, imports_end);
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
@@ -3352,7 +3417,7 @@ fn emit_external_byte_root_admission(
     body.push(0x20);
     write_u32(body, old_stack);
     body.push(0x41);
-    write_i64(body, 131_072);
+    write_i64(body, i64::from(shadow_stack::top(131_072)));
     body.extend([0x46, 0x04, 0x40]);
     body.extend([0x42, 0x00, 0x21]);
     write_u32(body, charged);
@@ -7293,7 +7358,13 @@ impl Emitter<'_> {
         write_u32(self.output, scratch.high_word);
         self.output.push(0x41);
         write_i64(self.output, i64::from(RANGE_DESCRIPTOR_POINTER_MASK));
-        self.output.extend([0x71, 0x41, 0x03, 0x74, 0x21]);
+        self.output.extend([0x71, 0x41, 0x03, 0x74]);
+        if shadow_stack::floor() != 0 {
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(shadow_stack::floor()));
+            self.output.push(0x6a);
+        }
+        self.output.push(0x21);
         write_u32(self.output, scratch.descriptor);
 
         // pointer + descriptor size <= current memory bytes
@@ -7446,7 +7517,7 @@ impl Emitter<'_> {
         self.output.extend([0x83, 0x50, 0x45]);
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0xa7, 0xad, 0x42]);
-        write_i64(self.output, 131_072);
+        write_i64(self.output, i64::from(shadow_stack::top(131_072)));
         self.get_scalar(value);
         self.output.extend([0xa7, 0xad, 0x7d, 0x58]);
         if let Some(base) = self
@@ -8591,7 +8662,11 @@ fn emit_wrapper(
     body.push(I32);
     write_u32(&mut body, 1);
     body.push(I32);
-    list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
+    list_ops::emit_heap_reset(
+        &mut body,
+        list_heap_global,
+        shadow_stack::top(list_ops::HEAP_START),
+    );
     if let Some(reset) = list_reset {
         body.push(0x10);
         write_u32(&mut body, reset);

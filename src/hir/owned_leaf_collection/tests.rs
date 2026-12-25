@@ -67,15 +67,26 @@ fn owned_leaf_metadata_and_source_drift_cannot_forge_admission() {
         })
     );
     assert_eq!(shape.capacity(), 4096);
-    let mut forged = program.clone();
-    forged
-        .declarations
-        .declarations
-        .get_mut(&DeclarationId::new("owned.leaf.key"))
-        .unwrap()
-        .identity_origin = IdentityOrigin::Automatic;
-    assert!(layout(&forged.declarations, &entry()).is_none());
-    assert!(hir::validate(&forged).is_err());
+    // A field may keep the automatic identity that the parser gives it, but a
+    // written identity is not automatic, and no field here is the compiler's.
+    for origin in [IdentityOrigin::Automatic, IdentityOrigin::CompilerOwned] {
+        for (declaration, name) in [("owned.leaf.key", "field"), ("owned.leaf.entry", "record")] {
+            let mut forged = program.clone();
+            forged
+                .declarations
+                .declarations
+                .get_mut(&DeclarationId::new(declaration))
+                .unwrap()
+                .identity_origin = origin;
+            assert!(
+                layout(&forged.declarations, &entry()).is_none(),
+                "{name}: {origin:?}"
+            );
+            assert!(hir::validate(&forged).is_err(), "{name}: {origin:?}");
+        }
+    }
+    let unnamed = checked(&SOURCE.replace("@id(\"owned.leaf.key\") ", ""));
+    assert!(layout(&unnamed.declarations, &entry()).is_some());
     let mut forged = program.clone();
     forged
         .declarations
@@ -106,7 +117,8 @@ fn owned_leaf_metadata_and_source_drift_cannot_forge_admission() {
 fn old_owned_vector_operations_and_primitive_bytes_stay_closed() {
     for (ty, operation) in [
         ("string", "vec_get<string>(v,0usize)"),
-        ("string", "vec_sort<string>(v)"),
+        ("string", "vec_set<string>(v,0usize,\"a\")"),
+        ("Bytes", "vec_sort<Bytes>(v)"),
         ("Bytes", "vec_clone_at<Bytes>(v,0usize)"),
         ("i64", "vec_clone_at<i64>(v,0usize)"),
     ] {
@@ -115,6 +127,25 @@ fn old_owned_vector_operations_and_primitive_bytes_stay_closed() {
         );
         let errors = crate::check(&source, "old-operations.spx").unwrap_err();
         assert!(errors.iter().any(|d| d.code == "SPX-T281"), "{errors:?}");
+    }
+    // `vec_sort<string>` is a spelling of the owned sort. The scalar sort itself
+    // still takes no text.
+    let sorted = |operation: &str| {
+        let source = format!(
+            "module t; @id(\"t.main\") fn main()->i64{{let v=vec_with_capacity<string>(0usize);let w={operation}<string>(v);0}}"
+        );
+        crate::format::canonical(&crate::check(&source, "sort.spx").unwrap())
+    };
+    assert_eq!(sorted("vec_sort"), sorted("vec_sort_owned"));
+    let declarations = &checked(SOURCE).declarations;
+    for (operation, admitted) in [
+        (crate::vec_ops::VecOp::Sort, false),
+        (crate::vec_ops::VecOp::SortOwned, true),
+    ] {
+        assert_eq!(
+            vec_operation_admitted(declarations, operation, &ResolvedType::String),
+            admitted
+        );
     }
 }
 
@@ -182,7 +213,7 @@ fn owned_byte_clone_retains_the_existing_no_allocation_in_loops_boundary() {
     let diagnostics = crate::check(source, "clone-loop.spx").unwrap_err();
     assert!(
         diagnostics.iter().any(|d| d.code == "SPX-T267"
-            && d.message.contains("bytes_copy")
+            && d.message.contains("vec_clone_at")
             && d.message.contains("while")),
         "{diagnostics:?}"
     );

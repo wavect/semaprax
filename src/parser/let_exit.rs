@@ -627,7 +627,8 @@ impl Rewrite<'_> {
                 TokenKind::LParen,
                 TokenKind::LBrace,
             ];
-            if self.before(index, &[TokenKind::Dot, TokenKind::ColonColon])
+            if super::list_chains::field(self.tokens, index)
+                || self.before(index, &[TokenKind::ColonColon])
                 || labels.iter().any(|kind| self.is(index + 1, kind))
             {
                 continue;

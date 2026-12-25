@@ -482,3 +482,20 @@ fn an_empty_map_takes_the_type_of_its_place() {
     );
     assert!(text.contains("map_new<i64, bool>("), "{text}");
 }
+
+/// `0..shop.n` reads the field that changed, not the one of before.
+#[test]
+fn a_range_ends_at_the_changed_field() {
+    let text = prints(
+        SHOP,
+        "    let mut shop = made();
+    shop.n += 4;
+    shop.names.push(\"r\");
+    let mut seen = 0;
+    for i in 0..shop.n { seen += 1; }
+    for i in shop.n..7 { seen += 10; }
+    println(seen);",
+        "25\n",
+    );
+    assert!(text.contains("shop_n"), "{text}");
+}

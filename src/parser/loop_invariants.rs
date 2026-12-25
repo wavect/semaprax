@@ -28,6 +28,35 @@ pub(super) struct Clauses {
     pub(super) measure: Option<Statement>,
 }
 
+impl Clauses {
+    /// The printed text has the invariants first and the measure last, so the
+    /// hidden names of the checks are those of that order, wherever the
+    /// source has its `decreases`: both texts are the same program.
+    fn name_as_printed(&mut self) {
+        let Some(measure) = self.measure.as_mut() else {
+            return;
+        };
+        let checks = (self.entry.iter_mut().zip(self.pass.iter_mut()))
+            .flat_map(|(entry, pass)| [entry, pass]);
+        let mut places: Vec<&mut String> = checks
+            .chain(std::iter::once(measure))
+            .filter_map(|statement| match statement {
+                Statement::Let { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect();
+        let number = |name: &String| name.trim_start_matches("_if").parse::<usize>().ok();
+        let mut names: Vec<String> = places.iter().map(|name| (**name).clone()).collect();
+        if names.iter().any(|name| number(name).is_none()) {
+            return;
+        }
+        names.sort_by_key(number);
+        for (place, name) in places.iter_mut().zip(names) {
+            **place = name;
+        }
+    }
+}
+
 fn begins_clause(tokens: &[Token], at: usize) -> bool {
     matches!(word(tokens, at), Some("invariant" | "decreases"))
 }
@@ -78,6 +107,7 @@ impl Parser {
             let pass = self.invariant_clause(Step::Pass)?;
             clauses.pass.push(pass);
         }
+        clauses.name_as_printed();
         Ok(clauses)
     }
 

@@ -284,6 +284,7 @@ returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
 are decided. Fields of record parameters, constructed records and record
-results are values of their own; record invariants are not assumed. More than
-64 paths, field assignment, a record passed to a call, loops, `match` and
-effects decide nothing.
+results are values of their own; record invariants are not assumed. `match`
+follows its arms, patterns and guards, over numbers, bools, variants and
+records. More than 64 paths, field assignment, a record or variant passed to a
+call, loops, `?` and effects decide nothing.

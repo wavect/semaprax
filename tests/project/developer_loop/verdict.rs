@@ -635,3 +635,71 @@ fn paths_prove_relations_and_record_fields() {
     }
     assert_ne!(status("path.open"), "proved_statically", "{value}");
 }
+
+const MATCHES: &str = r#"module arm.file;
+
+@id("arm.shape")
+variant Shape {
+    @id("arm.shape.dot")
+    Dot {},
+    @id("arm.shape.line")
+    Line { @id("arm.shape.line.length") length: i64 },
+}
+
+@id("arm.status")
+fn status_for(route: i64) -> i64
+    ensures result >= 200 && result <= 405
+{
+    match route { 0 => 200, 1 | 2 => 404, n if n > 10 => 405, _ => 400, }
+}
+
+@id("arm.keep")
+fn keep(length: i64) -> Shape
+    ensures match result { Shape::Dot {} => false, Shape::Line { length: seen } => seen == length, }
+{
+    Shape::Line { length: length }
+}
+
+@id("arm.zero")
+fn zero(shape: Shape) -> i64
+    ensures result == 0
+{
+    match shape { Shape::Dot {} => 0, Shape::Line { length } => length - length, }
+}
+
+@id("arm.open")
+fn open(shape: Shape) -> i64
+    ensures result == 0
+{
+    match shape { Shape::Dot {} => 0, Shape::Line { length } => length, }
+}
+
+@id("arm.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_follow_match_arms() {
+    let fixture = Fixture::new("verdict-match");
+    fs::write(fixture.root.join("arm.spx"), MATCHES).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "arm.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in ["arm.status", "arm.keep", "arm.zero"] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    assert_ne!(status("arm.open"), "proved_statically", "{value}");
+}

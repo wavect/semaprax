@@ -1,3 +1,8 @@
+## Path proofs follow `match` (2026-12-25)
+
+- The contract verdict proves `ensures` clauses through `match` arms, guards
+  and variant constructors (#3013).
+
 ## The contract verdict proves path by path (2026-12-25)
 
 - `ensures` clauses such as `result == left + right`, the bounds of a `clamp`

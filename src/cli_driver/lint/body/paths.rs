@@ -8,15 +8,19 @@
 //! path only from its own conditions, from operations that it completed, from
 //! the types, and from `ensures` clauses of callees that are proved. A record
 //! is a value whose fields are values; nothing here assigns a field, and no
-//! record reaches a call. More than
+//! record reaches a call. A variant value is its case and its fields; `match`
+//! follows the arms. More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
 use super::{apply, conversion, judged, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, UnaryOp};
 use semaprax::hir::{
-    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind as E, ResolvedFunction,
-    ResolvedStatement as S, ResolvedType, ValueId,
+    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind as E, ResolvedFieldInitializer,
+    ResolvedFunction, ResolvedStatement as S, ResolvedType, ValueId,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "paths/matching.rs"]
+mod matching;
 
 const PATHS: usize = 64;
 /// Expressions walked for one function, over all paths.
@@ -51,6 +55,7 @@ enum Term {
     Call(String, Vec<Value>),
     Record(Vec<(DeclarationId, Value)>),
     Field(Value, DeclarationId),
+    Case(DeclarationId, Vec<(DeclarationId, Value)>),
 }
 
 #[derive(Clone)]
@@ -61,6 +66,10 @@ struct Path {
     /// The operations that this path completed, so they cannot fail again in
     /// the same type, named by its least and greatest value.
     completed: BTreeSet<(u8, Value, Value, i128, i128)>,
+    /// The variant case that a `match` found a value to be.
+    cases: BTreeMap<Value, DeclarationId>,
+    /// The variant cases that a `match` found a value not to be.
+    ruled_out: BTreeSet<(Value, DeclarationId)>,
 }
 
 struct Walk<'c, 'a> {
@@ -113,9 +122,11 @@ impl Walk<'_, '_> {
         None
     }
 
-    /// One field of a record value.
+    /// One field of a record or variant value.
     fn field(&mut self, of: Value, field: &DeclarationId) -> Value {
-        if let Some(Term::Record(fields)) = of.name.checked_sub(1).map(|at| &self.terms[at]) {
+        if let Some(Term::Record(fields) | Term::Case(_, fields)) =
+            of.name.checked_sub(1).map(|at| &self.terms[at])
+        {
             if let Some((_, value)) = fields.iter().find(|(known, _)| known == field) {
                 return *value;
             }
@@ -236,27 +247,18 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
                 Vec::new()
             }
         }
-        // A constructor may fail its invariant, so no clause may hold one.
-        E::ConstructRecord { fields, .. } if !clause => {
-            let mut open: Vec<(Path, Vec<(DeclarationId, Value)>)> = vec![(path, Vec::new())];
-            for field in fields {
-                let mut next = Vec::new();
-                for (path, values) in open {
-                    for (path, value) in eval(walk, &field.value, path, clause)? {
-                        let mut values = values.clone();
-                        values.push((field.field.clone(), value));
-                        next.push((path, values));
-                    }
-                    if next.len() > PATHS {
-                        return None;
-                    }
-                }
-                open = next;
-            }
-            open.into_iter()
-                .map(|(path, values)| (path, walk.name(Term::Record(values))))
-                .collect()
-        }
+        // A record may fail its invariant, so no clause may construct one.
+        E::ConstructRecord { fields, .. } if !clause => parts(walk, fields, path, clause)?
+            .into_iter()
+            .map(|(path, values)| (path, walk.name(Term::Record(values))))
+            .collect(),
+        E::ConstructVariant { case, fields, .. } => parts(walk, fields, path, clause)?
+            .into_iter()
+            .map(|(path, values)| (path, walk.name(Term::Case(case.clone(), values))))
+            .collect(),
+        E::Match {
+            scrutinee, arms, ..
+        } => matching::arms(walk, scrutinee, arms, path, clause)?,
         E::Unary { op, value } => {
             let mut found = Vec::new();
             for (mut path, value) in eval(walk, value, path, clause)? {
@@ -443,6 +445,33 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
     (found.len() <= PATHS).then_some(found)
 }
 
+type Parts = Vec<(Path, Vec<(DeclarationId, Value)>)>;
+
+/// The paths through the fields of a constructor, in authored order.
+fn parts(
+    walk: &mut Walk,
+    fields: &[ResolvedFieldInitializer],
+    path: Path,
+    clause: bool,
+) -> Option<Parts> {
+    let mut open: Parts = vec![(path, Vec::new())];
+    for field in fields {
+        let mut next = Vec::new();
+        for (path, values) in open {
+            for (path, value) in eval(walk, &field.value, path, clause)? {
+                let mut values = values.clone();
+                values.push((field.field.clone(), value));
+                next.push((path, values));
+            }
+            if next.len() > PATHS {
+                return None;
+            }
+        }
+        open = next;
+    }
+    Some(open)
+}
+
 /// One checked operation.
 fn operate(
     walk: &mut Walk,
@@ -588,6 +617,8 @@ fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, 
         env: BTreeMap::new(),
         facts: Vec::new(),
         completed: BTreeSet::new(),
+        cases: BTreeMap::new(),
+        ruled_out: BTreeSet::new(),
     };
     for (index, param) in function.params.iter().enumerate() {
         let value = walk.name(Term::Parameter(index));

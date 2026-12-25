@@ -364,9 +364,10 @@ fn the_functions_of_a_quantifier_are_not_reported() {
         std::env::temp_dir().join(format!("semaprax-quantifiers-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("small.spx");
-    std::fs::write(&path, source).unwrap();
+    let executable = format!("{source}\n@id(\"demo.main\")\nfn main() -> i64 {{ 0 }}\n");
+    std::fs::write(&path, &executable).unwrap();
     let report = properties::generate(&path, &properties::PropertyTestOptions::default());
-    let broken = source.replace("ensures result == n", "ensures forall j in 0..2: j == 0");
+    let broken = executable.replace("ensures result == n", "ensures forall j in 0..2: j == 0");
     std::fs::write(&path, broken).unwrap();
     let failed = properties::generate(&path, &properties::PropertyTestOptions::default()).unwrap();
     assert!(failed.contains("quantified_ensures_violated"), "{failed}");
@@ -504,4 +505,18 @@ fn a_nested_quantifier_and_an_index_of_the_type_of_its_bounds() {
         .find(|function| function.name == "forall_1_at")
         .unwrap();
     assert_eq!(each.params[0].ty, semaprax::ast::Type::I64);
+}
+
+
+/// The full Project spelling supplies type arguments on both operations.
+/// A reparse must capture `v` only, never the two generic callees.
+#[test]
+fn canonical_vector_calls_in_a_quantifier_are_not_locals() {
+    let source = "fn first(v: Vec<i64>) -> i64\n    \
+        requires forall i in 0usize..vec_len<i64>(v): vec_get<i64>(v, i) >= 0\n\
+        { 0 }\nfn main() -> i64 { 0 }\n";
+    let program = parse(source, "main.spx").unwrap();
+    let each = program.functions.iter().find(|f| f.name == "forall_1_at").unwrap();
+    assert_eq!(each.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["i", "v"]);
+    formats(source, &["requires forall i in 0..v.len(): v[i] >= 0"]);
 }

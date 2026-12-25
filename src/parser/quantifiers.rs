@@ -395,6 +395,9 @@ fn one(
         .collect();
     let mut renamed = false;
     for part in &read {
+        // Canonical list reads spell the operation with type arguments.
+        // The name in `vec_get<i64>(v, i)` is a callee, just like `f(v, i)`.
+        let closes = super::lookahead::generic_closes(part);
         for (place, token) in part.iter().enumerate() {
             let K::Ident(name) = &token.kind else {
                 continue;
@@ -406,6 +409,8 @@ fn one(
             let after = part.get(place + 1).map(|after| &after.kind);
             let no_value = matches!(before, Some(K::Dot | K::ColonColon))
                 || matches!(after, Some(K::LParen | K::ColonColon | K::LBrace))
+                || matches!(after, Some(K::Lt))
+                    && super::assertions::type_arguments(part, &closes, place + 1)
                 || WORDS_OF_SYNTAX.contains(&name.as_str())
                 || SCALARS.contains(&name.as_str())
                 || name.starts_with(|first: char| first.is_uppercase())

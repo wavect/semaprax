@@ -72,6 +72,9 @@ type Percent = i64 where self >= 0 && self <= 100;
 
 @id("example.invalid")
 fn invalid(x: Percent) -> Percent { x + 101 }
+
+@id("example.main")
+fn main() -> i64 { 0 }
 "#;
     let directory =
         std::env::temp_dir().join(format!("semaprax-refinements-{}", std::process::id()));

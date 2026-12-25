@@ -1,3 +1,9 @@
+## `out.push(row);` in a loop over records (#3068, 2026-12-25)
+
+- `for sale in sales { if sale.count > 2 { out.push(sale); } }` pushes a copy of the
+  row, printed by `fmt`; so does `sales.filter(|sale| sale.count > 2)`.
+- `let mut out = [];` takes its type from `out.push(rows[i]);` of a record.
+
 ## A part of a list, `v.remove(i)` and quotes in a template (#3068, 2026-12-25)
 
 - `v[a..b]`, `v[a..=b]`, `v[..n]` and `v[n..]` are a new list. A place outside the

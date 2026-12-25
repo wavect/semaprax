@@ -1120,6 +1120,8 @@ mod growing_push;
 mod implied_output;
 #[path = "printing_web/joined.rs"]
 mod joined;
+#[path = "printing_web/lent_rows.rs"]
+mod lent_rows;
 #[path = "printing_web/list_parts.rs"]
 mod list_parts;
 #[path = "printing_web/list_values.rs"]

@@ -179,6 +179,7 @@ pub(super) fn parse(
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.
+    let written = borrowing;
     let borrowing = borrowing || !consuming && lends_rows(parser, &values);
     let span = start.merge(body.span);
     let traversal = if consuming {
@@ -207,7 +208,12 @@ pub(super) fn parse(
             span,
         }
     };
-    statements.push(parser.with_row_vectors(traversal));
+    let traversal = parser.with_row_vectors(traversal);
+    statements.push(if written {
+        traversal
+    } else {
+        parser.with_row_copies(traversal)
+    });
     Ok(())
 }
 

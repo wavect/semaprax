@@ -309,7 +309,8 @@ impl Parser {
                     body: Box::new(body),
                     span,
                 };
-                statements.push(self.with_row_vectors(traversal));
+                let traversal = self.with_row_vectors(traversal);
+                statements.push(self.with_row_copies(traversal));
                 Ok(Source::Loop)
             }
             ([item], ["rev" | "reversed"]) if read => self

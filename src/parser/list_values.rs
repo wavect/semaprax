@@ -145,7 +145,19 @@ impl Parser {
                 .declared(name, self.cursor)
                 .filter(|ty| matches!(ty, Type::Named { .. }))
                 .cloned(),
-            ExprKind::Call { name, .. } => {
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } => {
+                // `out.push(rows[i])` of a record.
+                if let [element @ Type::Named { arguments, .. }] = type_arguments.as_slice() {
+                    let read =
+                        name == crate::vec_ops::GET_NAME || name == crate::vec_ops::CLONE_AT_NAME;
+                    if read && arguments.is_empty() && !self.introduces(name) {
+                        return Some(element.clone());
+                    }
+                }
                 if let Some(element) = self.list_element(value) {
                     return Some(Type::Named {
                         name: "Vec".to_owned(),

@@ -257,6 +257,15 @@ teams = vec_replace<Team>(teams, i, Team { name: row.name, scores: scores });
 One statement costs time in the size of the row. For many changes of one row write this
 form once and change `scores` in the middle.
 
+## A row put into another list
+
+A loop lends its rows. `out.push(sale);` and `out[i] = sale;` in
+`for sale in sales { … }` put a copy into the other list, which `fmt` prints as
+`out.push(vec_clone_at<Sale>(sales, i));`, or `out.push(points[i]);` for a row of
+scalars. So does `sales.filter(|sale| …)`. A change of the copy leaves `sales` as it
+was. `let kept = sale;`, a call that takes the row for itself, and a loop written
+`for borrow sale in sales` stay `SPX-T284`.
+
 ## Changing a row or an element
 
 | Written | Read as |

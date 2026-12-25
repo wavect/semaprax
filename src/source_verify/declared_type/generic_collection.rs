@@ -124,10 +124,35 @@ pub(crate) fn body_takes_collections(program: &dyn ProgramSource, function: &Fun
                 .all(|param| param.mode != ParamMode::Own || record(&param.ty)))
 }
 
-pub(in crate::source_verify) fn arguments(function: &Function, arguments: &[Type]) -> bool {
-    profile(function)
-        && arguments.len() == function.type_parameters.len()
-        && arguments
+/// A helper whose signature keeps T inside a vector. Other collection
+/// signatures (including callbacks and direct element results) stay scalar.
+pub(crate) fn vector_signature(function: &Function) -> bool {
+    function.type_parameters.len() == 1
+        && !function.params.is_empty()
+        && function
+            .params
             .iter()
-            .all(crate::vec_ops::ast_element_is_admitted)
+            .all(|param| vector(function, &param.ty))
+        && (vector(function, &function.return_type)
+            || crate::vec_ops::ast_element_is_admitted(&function.return_type))
+}
+
+pub(in crate::source_verify) fn arguments(
+    function: &Function,
+    arguments: &[Type],
+    types: &TypeTable<'_>,
+) -> bool {
+    if !profile(function) || arguments.len() != function.type_parameters.len() {
+        return false;
+    }
+    if arguments
+        .iter()
+        .all(crate::vec_ops::ast_element_is_admitted)
+    {
+        return true;
+    }
+    // Ask for a concrete body check as well as the eight scalar checks.
+    vector_signature(function)
+        && matches!(arguments, [ty] if *ty == Type::String || copy_record_collection::element(types, ty))
+        && generic_plain::arguments(function, arguments, types)
 }

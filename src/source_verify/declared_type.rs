@@ -509,7 +509,7 @@ fn generic_function_arguments_fit(
     // Step-bearing collection helper also satisfies the narrower generic
     // variant shape, so it must select its full ordered vector first.
     if generic_collection::profile(function) {
-        return generic_collection::arguments(function, arguments);
+        return generic_collection::arguments(function, arguments, types);
     }
     if generic_variant::profile(function, types) {
         return matches!(arguments,[ty] if crate::vec_ops::ast_element_is_admitted(ty));

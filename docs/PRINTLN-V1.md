@@ -340,8 +340,9 @@ embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
 
 Still refused on Core Wasm:
 
-- every other package, a file with further permits such as `fs.write`,
-  and a file with owned resource exports, with `SPX-W116` and help that names both packages;
+- every other package and a file with further permits such as `fs.write`, with `SPX-W116` and
+  help that names both packages;
+- a file with a function that takes a resource, with `SPX-W116` that names the function;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

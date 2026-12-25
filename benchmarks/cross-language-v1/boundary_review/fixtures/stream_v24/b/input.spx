@@ -1,8 +1,11 @@
 module stream.input;
+
 permit { process.stdin.read }
 
 @id("stream.read")
-fn read_stream() -> bool uses { process.stdin.read } {
+fn read_stream() -> bool
+    uses { process.stdin.read }
+{
     let mut reader = stdin_stream_open();
     let mut saw_chunk = false;
     while !stdin_stream_eof(reader) {

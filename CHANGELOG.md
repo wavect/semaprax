@@ -95,6 +95,110 @@
   `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
 - `SPX-T320` says that the record and its fields need an `@id`.
 
+## The refusal of a resource beside output or input (#3036, 2026-12-25)
+
+- `semaprax build --target web` names the function that takes a resource when the
+  file also prints, reads input or holds text, and says to move it to its own
+  file. It said that the package has no way to print, or cannot read arguments.
+  With input the code is now `SPX-W116` instead of `SPX-W114`.
+
+## Iterators over `Vec<Bytes>` in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a file that moves a `Vec<Bytes>` into an
+  iterator, with `for own` or `iter_next`. It was refused with `SPX-W131`.
+- The same holds for a `Vec` of records with two `Bytes` fields and one scalar
+  field, and for its iterators.
+
+## Path proofs follow lengths (2026-12-25)
+
+- The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
+  that pass records, vectors or views use the callee's proved clauses (#3013).
+
+## No verdict counterexample through a failing callee (2026-12-25)
+
+- The contract verdict no longer reports a counterexample for a clause on a
+  sample that already breaks a callee's `ensures` (#3013).
+
+## The single-file contract verdict observes `main` (2026-12-25)
+
+- `check <file> --contract-verdict` runs a `main` without effects, so the
+  clauses it reaches are no longer reported as not checked (#3013).
+
+## Path proofs follow `match` (2026-12-25)
+
+- The contract verdict proves `ensures` clauses through `match` arms, guards
+  and variant constructors (#3013).
+
+## The contract verdict proves path by path (2026-12-25)
+
+- `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
+  and clauses over record fields are proved as `body_paths` (#3013).
+
+
+## `semaprax lsp` answers references and rename (#3034, 2026-12-25)
+
+- The installed language server lists every name of a function, method, type,
+  case or field in a project, and renames it in all files. A rename is applied
+  to a copy and checked; it is refused when a use would change its declaration.
+- The server keeps the last project that passed and answers hierarchies,
+  references and quick fixes from it until a text changes. Before, each such
+  request linked and validated the project again. See
+  [language server](docs/LANGUAGE-SERVER-V1.md#rename).
+
+## A type or field rename plans from the checked Project (#3034, 2026-12-25)
+
+- `rename_declaration` of a type, class, field, method or case built a graph of
+  the base Project for its plan, although the candidate already held the
+  checked Project. The plan now reads the retained declarations and edges and
+  joins the uses to them. This was 12% of the samples of a field rename on
+  `catalog-normalizer-project`. Results and diagnostics do not change. See
+  [nominal rename](docs/PROJECT-NOMINAL-RENAME-V1.md).
+
+## `patch-receipt` checks its Project once before it asks (#3034, 2026-12-25)
+
+- The command opened a semantic service, which checks the Project a second time
+  to fill a cache that only a later refresh reads. It now asks a snapshot, as
+  `change`, `query` and `review` do. Receipts and diagnostics do not change. See
+  [patch receipts](docs/PROJECT-PATCH-RECEIPT-V1.md).
+
+## `explore` reads the graph once for all its pages (#3034, 2026-12-25)
+
+- Every page read the retained graph again, and every row of a page digested the
+  complete inventory and rendered the page so far. The rows and their digest are
+  now read once for the summary and all pages, and a row is measured by its own
+  length. This was 55% of the samples of `explore` on
+  `catalog-normalizer-project`. The snapshot bytes do not change.
+
+## One command checks its Project once before it asks (#3034, 2026-12-25)
+
+- `change`, the Project form of `query` and the Project form of `review` opened
+  a semantic service, which checks the Project a second time to fill a cache
+  that only a later refresh reads. They now derive a snapshot from the revision
+  they already checked. Outputs and diagnostics do not change. See
+  [the workflow commands](docs/UNIVERSAL-SEMANTIC-WORKFLOW-CLI-V1.md).
+
+## The C and Wasm facts of a candidate share one validation (#3034, 2026-12-25)
+
+- A Project candidate records the C11 and Wasm bytes of its entry and test
+  program. Each target validated the program again, although the first
+  validation still borrowed it. The Wasm target now uses that receipt. A
+  program that native code refuses has none, and Wasm validates it itself.
+
+## A linked program without Agents is validated once (#3034, 2026-12-25)
+
+- Linking an owned-data program ends with a complete validation. The Project
+  build then attached the Agent inventory and validated the program again, also
+  when that inventory was empty. It now repeats the validation only where an
+  Agent changes the program, as the scalar profile did already.
+
+## A file is searched once for the provided functions it uses (#3034, 2026-12-25)
+
+- Every parse walked its tokens several times for each function that the
+  compiler can provide as source. One walk now notes which of their names the
+  file holds, and only those are looked at. In a debug build this was 19% of
+  the samples of a function rename and 18% of `references` on
+  `catalog-normalizer-project`. No accepted file or output changes.
+
 ## Lists beside other values in a Web package (#3036, 2026-12-25)
 
 - `semaprax build --target web` builds a file that has a `List<i64>` beside
@@ -284,6 +388,8 @@
   method calls, and a record as the caller of the functions in its invariant
   clauses. The `check --editor-project` report is unchanged.
 
+
+
 ## The contract verdict proves path by path (2026-12-25)
 
 - `ensures` clauses such as `result == left + right`, the bounds of a `clamp`
@@ -300,6 +406,36 @@
 - The body decision now covers `i32`, `u8` and `usize` with the checked
   conversions between them and `i64`, and `ensures` clauses that join
   comparisons with `!`, `&&` and `||` (#3013).
+
+## Parsing keeps one copy of each token (2026-12-25)
+
+- The tuple pass of the parser copied the text of every name and literal of every
+  file. It now moves each token, so a long text literal is held once less while a
+  file is parsed.
+
+## A single-file `run` reads its program once (2026-12-25)
+
+- `run FILE` parsed and verified the file for its diagnostics and again to evaluate
+  it, and computed the graph revision of an envelope that it does not print. It now
+  evaluates the program it checked, and computes the revision only for `--json`. The
+  revision took almost all of the time of a short run. Values, statuses, refusals
+  and the `--json` envelope are the same.
+
+## A source recheck without a second parse (2026-12-25)
+
+- `run`, `interpret`, the report commands and a patch commit read the file again
+  before they finish and refuse with `SPX-I207` when it changed. They compare its
+  identity and bytes and no longer parse it again to compare the revision, which
+  follows from the bytes. An allocation that failed in that parse ended the process
+  after the program had run.
+
+## Fewer interpreter allocations that cannot report their failure (2026-12-25)
+
+- `string_from_i64`, `string_from_usize` and number fields of `string_format` write
+  their digits without a scratch text, whose failed allocation aborted the process.
+- Adding to, setting in or removing from a map or set updates its one owner in place.
+  It had allocated a new carrier, and a typed collection also its signature, for
+  each operation.
 
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
@@ -499,6 +635,16 @@
   its `else`. Each is kept only where a parse of the result prints the text of
   the program, within the 40 parses of the small forms. See
   [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+- It also prints `println(line)`, `parts[1]`, `v[1]`, `string_len(word)`,
+  `line.contains(p)`, `n as f64`, `v.len()` and `v.sort();` where it printed
+  `string_from_str(line)`, `vec_str_at(parts, 1usize)`, `v[1usize]`,
+  `str_len_bytes(word)`, `str_contains(line, p)`, `f64_from_i64(n)`,
+  `i64_from_usize(v.len())` and `v = vec_sort_owned<T>(v);`, a literal where
+  it printed a generated name for it, and `let n = match … { Some(n) => n,
+  None => { …; return 2; }, };` followed by the statements where it printed
+  the `match` with the rest of the function in its arm.
+- The small forms that do not fit together are now tried by halves of the
+  kinds before the halves of one kind's places, within the same 40 parses.
 
 ## `fmt` keeps the small forms and lays out blocks (2026-12-24)
 

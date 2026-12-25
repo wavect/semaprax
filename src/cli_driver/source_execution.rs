@@ -563,13 +563,18 @@ pub(super) fn run_interpreted_source(
 
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
-    // that take or return `string`) runs there instead. Refusal by both
-    // reports the canonical profile's diagnostics.
+    // that take or return `string`) runs there instead.
+    let checked = interpreter::source_entry::CheckedSource {
+        program: &program,
+        text: &text,
+    };
+    let envelope_use = if options.json {
+        interpreter::source_entry::EnvelopeUse::Published
+    } else {
+        interpreter::source_entry::EnvelopeUse::OutcomeOnly
+    };
     let interpret = |limits: &interpreter::InterpreterOptions| {
-        interpreter::source_entry::interpret(path, &entry, limits).or_else(|errors| {
-            interpreter::source_entry::interpret_internal_strings(path, &entry, limits)
-                .map_err(|_| errors)
-        })
+        interpreter::source_entry::interpret_checked(path, checked, &entry, limits, envelope_use)
     };
     let interpretation =
         interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;

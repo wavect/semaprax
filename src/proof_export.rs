@@ -167,7 +167,7 @@ pub fn export_source(source_path: &Path) -> Result<(ModuleExport, String), Vec<D
     let revision = graph::revision(&program);
     let export = export_module(&program, &revision);
     let coverage = render_coverage(&export);
-    patch::validate_source_unchanged(&canonical, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical, &snapshot)?;
     Ok((export, coverage))
 }
 
@@ -189,7 +189,6 @@ pub fn export_obligation_certificate(
 ) -> Result<String, Vec<Diagnostic>> {
     let canonical = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical)?;
-    let program = crate::parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
     let rendered = source_certificate(
         snapshot.source(),
         source_path,
@@ -197,12 +196,7 @@ pub fn export_obligation_certificate(
         ensures_index,
         kernel,
     )?;
-    patch::validate_source_unchanged(
-        &canonical,
-        source_path,
-        &snapshot,
-        &graph::revision(&program),
-    )?;
+    patch::validate_source_unchanged(&canonical, &snapshot)?;
     Ok(rendered)
 }
 

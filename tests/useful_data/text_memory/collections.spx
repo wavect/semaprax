@@ -14,10 +14,9 @@ fn counts(mark: string) -> i64
     let mut seen = map_new(40usize);
     for i in 0..18 {
         // EXIT
-        let key = string_concat("w", string_from_i64(i % 12));
+        let key = "w" + string_from_i64(i % 12);
         seen = map_add(seen, key, i);
         seen = map_set(seen, mark, i);
-        0
     }
     let first = map_key_at(seen, 0usize);
     seen = map_remove(seen, first);
@@ -33,14 +32,13 @@ fn texts(word: string) -> i64
     for i in 0..10 {
         // EXIT
         let key = string_from_i64(i % 9);
-        held = map_set<string, string>(held, key, word);
-        held = map_set<string, string>(held, key, "again");
-        names = map_set<i64, string>(names, i, key);
+        held.insert(key, word);
+        held.insert(key, "again");
+        names.insert(i, key);
         seen = set_insert<string>(seen, key);
-        0
     }
-    let one = map_get_or<string, string>(held, "1", "none");
-    let none = map_get_or<i64, string>(names, 77, word);
+    let one = held.get_or("1", "none");
+    let none = names.get_or(77, word);
     let key = map_key_at<string, string>(held, 0usize);
     let value = map_value_at<string, string>(held, 0usize);
     let member = set_key_at<string>(seen, 0usize);
@@ -56,9 +54,8 @@ fn numbers() -> i64
     for i in 0..18 {
         // EXIT
         held = map_add<i64, i64>(held, i, i);
-        0
     }
-    map_get_or<i64, i64>(held, 3, 0) + string_len(kept)
+    held.get_or(3, 0) + string_len(kept)
 }
 
 @id("app.view")
@@ -74,16 +71,15 @@ fn view_len(view: borrow Slice<u8>) -> i64
 fn buffers(word: string, size: usize) -> i64
 {
     let mut total = 0;
-    let kept = string_concat(word, "!");
+    let kept = word + "!";
     let zero = bytes_zeroed(64usize);
     let empty = bytes_zeroed(0usize);
     for i in 0..3 {
         // EXIT
         let inner = string_from_i64(i);
-        total = total + string_len(inner);
-        0
+        total += string_len(inner);
     }
-    total = total + view_len(str_as_bytes(string_as_str(kept)));
+    total += view_len(str_as_bytes(string_as_str(kept)));
     let bound = bytes_zeroed_bounded(size, 128usize);
     let pair = Pair { left: string_from_i64(total), data: bytes_copy(bytes_as_slice(bound)) };
     total + string_len(pair.left) + i64_from_usize(byte_len(bytes_as_slice(zero))) + i64_from_usize(byte_len(bytes_as_slice(empty))) + string_len(kept)

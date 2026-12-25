@@ -234,7 +234,7 @@ fn fmt_keeps_the_small_forms() {
     let short = semaprax::formatted(&source, path).unwrap();
     let body = "{\n    let mut total = 0;\n    let found: Option<i64> = Some(4);\n    \
         if let Some(x) = found { total += x; }\n    \
-        let v: Vec<i64> = [1, 2];\n    total += v[0usize] * i64_from_usize(v.len());\n    \
+        let v: Vec<i64> = [1, 2];\n    total += v[0] * v.len();\n    \
         let name = if total > 5 { \"big\" } else { \"small\" };\n    \
         if total > 100 { println(\"huge\"); }\n    \
         println(name + \"!\");\n    total\n}\n";
@@ -334,6 +334,69 @@ fn fmt_keeps_methods_ranges_and_returns() {
         let mut total = 0;\n    for k in 0..n {\n        total += k;\n    }\n    \
         if total > 9 { return 1; }\n    println(\"{total}\");\n    \
         if total == 3 { 0 } else { 5 }\n}\n";
+    assert!(written.ends_with(body), "{written}");
+    assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
+    assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);
+}
+
+/// `fmt` keeps a text that is read, `parts[0]`, `n as f64`, `v.sort()`, and
+/// the `let` of a `match` whose other arm returns.
+#[test]
+fn fmt_keeps_read_texts_and_bound_matches() {
+    let path = Path::new("printing.spx");
+    let body = "{\n    let text = \"3,4\\n5,x\";\n    let lines: Vec<string> = text.lines();\n    \
+        let mut total = 0;\n    let mut longest = 0;\n    for line in lines {\n        \
+        let parts: Vec<string> = line.split(\",\");\n        \
+        if string_len(line) > longest { longest = string_len(line); }\n        \
+        if line.contains(\"x\") { println(line); }\n        let mark = \",\";\n        \
+        if line.contains(mark) { total += 1; }\n        \
+        if let Some(n) = string_to_i64(parts[0]) { total += n; }\n    }\n    \
+        let mut names: Vec<string> = [\"b\", \"a\"];\n    names.sort();\n    \
+        println(names[0]);\n    \
+        println(\"{:.1}\", total as f64 / names.len() as f64);\n    \
+        total + longest\n}\n";
+    let source = printing(
+        body.strip_prefix("{\n")
+            .unwrap()
+            .strip_suffix("\n}\n")
+            .unwrap(),
+    );
+    let explicit = round_trips(&source);
+    for spelled in [
+        "if str_len_bytes(line) > longest { longest = str_len_bytes(line); }",
+        "if { let _if4 = \"x\"; str_contains(line, string_as_str(_if4)) } {",
+        "string_to_i64(string_from_str(vec_str_at(parts, 0usize)))",
+        "names = vec_sort_owned<string>(names);",
+        "f64_from_i64(total) / f64_from_i64(i64_from_usize(vec_len<string>(names)))",
+    ] {
+        assert!(explicit.contains(spelled), "{spelled}\n{explicit}");
+    }
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(short.ends_with(body), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    // The `match` that holds the rest of a function goes back to the `let`
+    // of the name its arm binds.
+    let bound = printing(
+        "    let n = match string_to_i64(\"21\") { Some(n) => n, \
+         None => { println(\"bad\"); return 2; }, };\n    \
+         let m = match string_to_i64(\"2\") { Some(v) => v, None => { return 3; }, };\n    \
+         println(string_format(\"{}\", n * m));\n    0",
+    );
+    let nested = round_trips(&bound);
+    assert!(
+        nested.contains(
+            "match string_to_i64(\"21\") { Option::Some { value: n } => { \
+             match string_to_i64(\"2\") { Option::Some { value: m } => { "
+        ),
+        "{nested}"
+    );
+    let written = semaprax::formatted(&bound, path).unwrap();
+    let body = "{\n    let n = match string_to_i64(\"21\") { Some(n) => n, \
+        None => { println(\"bad\"); return 2; }, };\n    \
+        let m = match string_to_i64(\"2\") { Some(m) => m, None => { return 3; }, };\n    \
+        println(\"{}\", n * m);\n    0\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
     assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);

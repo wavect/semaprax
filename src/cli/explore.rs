@@ -304,12 +304,13 @@ pub(crate) fn run(options: Options) -> Result<(), Vec<Diagnostic>> {
                     256 * 1024,
                 )?;
                 let started = Instant::now();
-                let summary_text = if let Some(candidate_view) = &candidate_view {
-                    candidate_view.summary(mode, target, query)?
+                let inventory = if let Some(candidate_view) = &candidate_view {
+                    candidate_view.inventory(mode, target, query)?
                 } else {
                     let image = image.as_ref().unwrap();
-                    image.explorer_summary(image.image_digest(), mode, target, query)?
+                    image.explorer_inventory(image.image_digest(), mode, target, query)?
                 };
+                let summary_text = inventory.summary()?;
                 timing.projection(started.elapsed());
                 timing.transported(summary_text.len());
                 let started = Instant::now();
@@ -332,29 +333,12 @@ pub(crate) fn run(options: Options) -> Result<(), Vec<Diagnostic>> {
                     let mut cursor: Option<String> = None;
                     loop {
                         let started = Instant::now();
-                        let page_text = if let Some(candidate_view) = &candidate_view {
-                            candidate_view.page(
-                                mode,
-                                target,
-                                query,
-                                view,
-                                handle,
-                                cursor.as_deref(),
-                                ExplorerPageOptions::default(),
-                            )?
-                        } else {
-                            let image = image.as_ref().unwrap();
-                            image.explorer_page(
-                                image.image_digest(),
-                                mode,
-                                target,
-                                query,
-                                view,
-                                handle,
-                                cursor.as_deref(),
-                                ExplorerPageOptions::default(),
-                            )?
-                        };
+                        let page_text = inventory.page(
+                            view,
+                            handle,
+                            cursor.as_deref(),
+                            ExplorerPageOptions::default(),
+                        )?;
                         timing.projection(started.elapsed());
                         timing.transported(page_text.len());
                         let started = Instant::now();

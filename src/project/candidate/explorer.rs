@@ -100,6 +100,16 @@ impl CandidateExplorerView<'_> {
         }
     }
 
+    /// The rows of one request, read once for its summary and all its pages.
+    pub fn inventory<'b>(
+        &'b self,
+        mode: ExplorerMode,
+        target: Option<&'b str>,
+        query: ExplorerQuery,
+    ) -> Result<crate::project::ExplorerInventory<'b>> {
+        crate::project::ExplorerInventory::new(self.subject(), mode, target, query)
+    }
+
     pub fn summary(
         &self,
         mode: ExplorerMode,
@@ -212,5 +222,67 @@ mod tests {
             first_image, changed_view.image as *const ProjectSemanticImage,
             "a new immutable candidate must not inherit a predecessor image cache"
         );
+    }
+    /// A page ends at its row limit or where its probe, the page without the
+    /// three fields added last and without a cursor, has no room for one more.
+    #[test]
+    fn a_page_holds_every_row_that_its_byte_limit_admits() {
+        let candidate = open_candidate();
+        let view = candidate
+            .explorer_view(candidate.candidate_digest(), ExplorerSide::Base)
+            .unwrap();
+        let query = ExplorerQuery::default();
+        let inventory = view.inventory(ExplorerMode::Overview, None, query).unwrap();
+        let summary: Value = serde_json::from_str(&inventory.summary().unwrap()).unwrap();
+        let max_bytes = 6 * 1024;
+        let options = ExplorerPageOptions::new(128, max_bytes).unwrap();
+        let mut full = 0;
+        for row in summary["inventories"].as_array().unwrap() {
+            let kind = ExplorerView::parse(row["view"].as_str().unwrap()).unwrap();
+            let handle = row["handle"].as_str().unwrap();
+            let mut pages = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                let text = inventory
+                    .page(kind, handle, cursor.as_deref(), options)
+                    .unwrap();
+                let direct = view
+                    .page(
+                        ExplorerMode::Overview,
+                        None,
+                        query,
+                        kind,
+                        handle,
+                        cursor.as_deref(),
+                        options,
+                    )
+                    .unwrap();
+                assert_eq!(text, direct);
+                let page: Value = serde_json::from_str(&text).unwrap();
+                cursor = page["next_cursor"].as_str().map(str::to_owned);
+                pages.push(page);
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            let rows: usize = pages
+                .iter()
+                .map(|page| page["items"].as_array().unwrap().len())
+                .sum();
+            assert_eq!(json!(rows), row["total_items"]);
+            for pair in pages.windows(2) {
+                let mut probe = pair[0].clone();
+                for field in ["truncation", "coverage", "nonclaims"] {
+                    probe.as_object_mut().unwrap().remove(field);
+                }
+                probe["next_cursor"] = Value::Null;
+                assert!(probe.to_string().len() <= max_bytes);
+                let next = pair[1]["items"][0].clone();
+                probe["items"].as_array_mut().unwrap().push(next);
+                assert!(probe.to_string().len() > max_bytes);
+                full += 1;
+            }
+        }
+        assert!(full > 0, "the fixture must fill at least one page");
     }
 }

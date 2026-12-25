@@ -431,7 +431,9 @@ The [installed language server](LANGUAGE-SERVER-V1.md) is `src/cli/lsp.rs`.
 `file:` URIs, `lsp/project.rs` reads the listed sources of a project and
 `lsp/features.rs` answers requests from the documentation model.
 `src/editor_sites/reference.rs` resolves the name under a cursor from the
-syntax tree. The server has no write, process or network access.
+syntax tree. `lsp/names.rs` answers references and rename from
+`src/project/references/editor.rs`, which checks a renamed copy. The server has
+no write, process or network access.
 
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
@@ -5799,7 +5801,7 @@ bridge is separate from template-only execution. No new compiler Wasm target,
 provider ABI, or allocator authority is introduced. The separate
 [`public-generic-wasm-provider.v1`](PUBLIC-GENERIC-WASM-PROVIDER-TARGET-V1.md)
 profile now owns compiler-derived generic endpoint admission and replay, but
-all artifact routes fail closed until its Core Wasm provider emitter exists.
+every publication route fails closed; its Core Wasm provider is a compiler API.
 
 
 The private source-owned Step adapter lives under `append/owned_effect/settlement/cleanup/reduce/step`, with its consuming source obligations under the matching `live_upstream` child. `registered_stage/reduce/physical_step/live_append` joins sealed live permits to the existing physical cleanup and Step field mover. Both authority inventories include these production children. These adapters preserve the same accounting ledger and charged Reduce hold through exact durable successor ACKs; the public Agent driver and cumulative/terminal routes remain separate unfinished joins.

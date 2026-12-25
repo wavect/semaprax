@@ -1,7 +1,7 @@
 //! One-shot authority-free patch receipt projections over an authenticated Project.
 
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, SemanticWorkspaceService};
+use semaprax::project::{with_authenticated_project, SemanticWorkspaceSnapshot};
 use std::path::PathBuf;
 
 use super::project::{is_project_manifest, resolve_positional};
@@ -165,32 +165,30 @@ pub(crate) fn run(command: Command, report: impl Fn(&[Diagnostic]) -> u8) -> Res
     .clone();
     let output = with_authenticated_project(&manifest, |snapshot| {
         let revision = snapshot.retain_revision();
-        let service = SemanticWorkspaceService::open(revision)?;
+        let view = SemanticWorkspaceSnapshot::derive(revision)?;
         match command {
             Command::Render {
                 transaction,
                 candidate,
                 ..
-            } => service.patch_receipt(transaction.as_bytes(), &candidate),
+            } => view.patch_receipt(transaction.as_bytes(), &candidate),
             Command::Verify {
                 transaction,
                 candidate,
                 receipt,
                 ..
-            } => {
-                service.verify_patch_receipt(transaction.as_bytes(), &candidate, receipt.as_bytes())
-            }
+            } => view.verify_patch_receipt(transaction.as_bytes(), &candidate, receipt.as_bytes()),
             Command::Refusal {
                 transaction,
                 requested_candidate,
                 ..
-            } => service.patch_receipt_refusal(transaction.as_bytes(), &requested_candidate),
+            } => view.patch_receipt_refusal(transaction.as_bytes(), &requested_candidate),
             Command::VerifyRefusal {
                 transaction,
                 requested_candidate,
                 receipt,
                 ..
-            } => service.verify_patch_receipt_refusal(
+            } => view.verify_patch_receipt_refusal(
                 transaction.as_bytes(),
                 &requested_candidate,
                 receipt.as_bytes(),
@@ -199,7 +197,7 @@ pub(crate) fn run(command: Command, report: impl Fn(&[Diagnostic]) -> u8) -> Res
                 transaction,
                 candidate,
                 ..
-            } => service.patch_receipt_evidence_summary(transaction.as_bytes(), &candidate),
+            } => view.patch_receipt_evidence_summary(transaction.as_bytes(), &candidate),
             Command::EvidencePage {
                 transaction,
                 candidate,
@@ -207,7 +205,7 @@ pub(crate) fn run(command: Command, report: impl Fn(&[Diagnostic]) -> u8) -> Res
                 handle,
                 cursor,
                 ..
-            } => service.patch_receipt_evidence_page(
+            } => view.patch_receipt_evidence_page(
                 transaction.as_bytes(),
                 &candidate,
                 &evidence_id,
@@ -224,7 +222,7 @@ pub(crate) fn run(command: Command, report: impl Fn(&[Diagnostic]) -> u8) -> Res
                 right_candidate,
                 right_receipt,
                 ..
-            } => service.compare_patch_receipts(
+            } => view.compare_patch_receipts(
                 left_transaction.as_bytes(),
                 &left_candidate,
                 left_receipt.as_bytes(),
@@ -243,7 +241,7 @@ pub(crate) fn run(command: Command, report: impl Fn(&[Diagnostic]) -> u8) -> Res
                         )
                     })
                     .collect::<Vec<_>>();
-                service.compare_patch_receipt_set(&inputs)
+                view.compare_patch_receipt_set(&inputs)
             }
         }
     })

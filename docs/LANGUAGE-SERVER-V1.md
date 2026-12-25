@@ -27,6 +27,8 @@ vim.lsp.enable('semaprax')
 | `textDocument/formatting` | One edit to canonical source with comments kept, as `semaprax fmt` writes it. |
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |
+| `textDocument/references` | Every name of the function, method, type, case or field under the cursor, in all listed sources. A quoted ID selects its declaration but is not in the answer. |
+| `textDocument/prepareRename`, `rename` | The checked edits that give a declaration a new name. See [Rename](#rename). |
 | `textDocument/documentSymbol` | Declarations with their members. `detail` holds the identity. |
 | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `outgoingCalls` | The function under the cursor, then its direct callers or the functions it calls, with the calls in the text of the caller. |
 | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `subtypes` | The class, record or protocol under the cursor. Above a class are its parent and the protocols it implements; below are its children. Below a protocol are the types that implement it. |
@@ -65,6 +67,27 @@ the check, its own finding is gone and every other finding is unchanged. The oth
 rules need a decision and have no quick fix. A project shows more findings here
 than on the command line, which stops at 64.
 
+## Rename
+
+A rename needs a project without errors. The cursor is on a name of a function,
+method, type, case or field that a listed source declares. The edits cover every
+name with the declared spelling, the imports and uses in other files included.
+An import with another alias keeps it. With the cursor on such an alias, or on
+the alias of a package declaration, only this file changes.
+
+The server applies the edits to a copy and checks the complete project. It
+returns them only when every use of every declaration is what it was before.
+Otherwise it answers with the reason as error -32803 and changes nothing. It also
+refuses `main`, a new name that is no identifier, a name in a package, and a
+method that overrides another one or is overridden. IDs and comments keep their
+text. A client that supports `documentChanges` gets the edits with the versions
+of its open documents.
+
+References of a file outside a project cover functions only, and such a file has
+no rename. A project that the [occurrence proof](PROJECT-REFERENCES-V1.md) does
+not cover, such as one with a native import, has references and renames of
+functions but not of its types.
+
 ## Project files
 
 A document below a folder the client opened (`rootUri` or `workspaceFolders`)
@@ -78,6 +101,11 @@ package dependencies, the package files that `semaprax check` reads. It
 refuses links to files and folders outside the opened folder. It writes no
 file, starts no process and opens no connection. It does not replay law proofs:
 use `semaprax check` or `semaprax verify` for a verdict on a protected project.
+
+The server keeps the last project that passed. Hierarchies, references, quick
+fixes and renames use it until the manifest or a source text changes. The texts
+are read and compared for each request. A project with package dependencies is checked
+again each time, because its package files are not compared.
 
 ## Limits
 
@@ -93,17 +121,18 @@ session continues. That message may have been an edit, so the server stops
 answering for open documents until their text arrives again. A document over
 its limit gets a warning instead of a check.
 
-Completion, references and rename are not part of this version.
-The [Python adapter](../scripts/editor_lsp/README.md) provides them from a
-source checkout.
+Completion is not part of this version. Parameters and local names have no
+references and no rename here. The
+[Python adapter](../scripts/editor_lsp/README.md) provides them from a source
+checkout.
 
 ## Verification
 
 `projections::language_server` drives the real binary through scripted
 sessions: UTF-16 positions outside the basic plane, formatting, malformed and
-oversized input, and a project with unsaved changes. Its `hierarchy` tests
+oversized input, a project with unsaved changes, and the lint warnings of a file
+and a project beside the output of `semaprax check --lint --json`. Its `names`
+tests apply the edits of a rename and check the result. Its `hierarchy` tests
 compare every function and class of one project with the editor projections, and
 `scripts/editor_lsp/test_server_agreement_live.py` compares the call hierarchy
 with the one of the Python adapter.
-oversized input, a project with unsaved changes, and the lint warnings of a file
-and a project beside the output of `semaprax check --lint --json`.

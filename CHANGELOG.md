@@ -7,6 +7,11 @@
   text of a built-in call. The earlier use now passes a copy, as it does for
   a text the source spells as `string`, so the assignment has a text to
   release.
+- A function of the file that has the name of a local of a provided function
+  keeps its result: `first("ab").unwrap_or(-1)` beside a call of
+  `string_to_f64` was `SPX-T203`.
+- `fmt` writes `println("{row.item}")` back as written; it had printed
+  `println("{}", { let _if7 = string_as_str(row.item); _if7 });`.
 - `fmt` writes the copy of a text that is given away and read again,
   `take(string_from_str(name))`; it had printed `take(name)`.
 

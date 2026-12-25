@@ -160,6 +160,12 @@ helper with another text and also calls a provided function that needs it is
 refused with `SPX-S113` at its declaration, and the help proposes another name.
 Without such a call the name is free.
 
+The names inside a provided function are its own. A function of the file may
+have the name of one of its locals: `string_to_f64` holds a local `first`, and
+`first("ab").unwrap_or(-1)` of a file with `fn first(…) -> Option<i64>` and a
+call of `string_to_f64` keeps its meaning. It was `SPX-T203` "method
+`unwrap_or` on generic class `Option` is not supported in this slice".
+
 Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.

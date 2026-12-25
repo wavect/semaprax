@@ -179,11 +179,11 @@ fn native_run_locates_by_replay_only_without_effects() {
         "module fault;\npermit { process.stdout.write }\n@id(\"app.main\") fn main() -> i64 { let zero = 0; 7 / zero }\n",
     );
     let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
-    // A printing program runs in the command-line profile: status 1, as on
-    // the interpreter.
+    // A printing program is a command: status 1, as on the interpreter, and the
+    // status is all that `run` learns, so it says nothing of a replay.
     assert_eq!((exit, output.as_str()), (1, ""), "{error}");
     assert!(
-        error.contains("a program with effects is not replayed") && !error.contains("  fault: "),
+        error.contains("checked arithmetic failure") && !error.contains("replay"),
         "{error}"
     );
 

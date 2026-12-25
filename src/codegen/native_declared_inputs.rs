@@ -30,6 +30,9 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
     if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
         output.push_str(FILE_TEXT_C);
     }
+    if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileStatus) {
+        output.push_str(FILE_STATUS_C);
+    }
 }
 
 const FILES_C: &str = r#"
@@ -215,6 +218,24 @@ const FILE_TEXT_C: &str = r#"static __attribute__((unused)) spx_status_token spx
     if (!spx_command_utf8_v1(file->bytes, file->length)) return spx_text_failure_v1(ctx, UINT32_C(3));
     *out = spx_string_from_literal(file->length == UINT64_C(0) ? "" : (const char *)file->bytes, file->length);
     return *out == NULL ? spx_string_memory_failure_v1(ctx) : SPX_STATUS_SUCCESS;
+}
+
+"#;
+
+/// `file_status` on declared files: the count and the answer of the read it
+/// stands for, as a value. It is 4 when that read would be one too many.
+const FILE_STATUS_C: &str = r#"static __attribute__((unused)) int64_t spx_host_file_status_v1(
+    struct spx_context *ctx, spx_str_v1 path
+) {
+    struct spx_declared_state_v1 *state = spx_declared_state_of_v1(ctx);
+    const struct spx_declared_file_v1 *file = NULL;
+    if (state->operations >= UINT64_C(63)) {
+        if (state->operations < UINT64_C(64)) state->operations += UINT64_C(1);
+        return INT64_C(4);
+    }
+    uint32_t code = spx_declared_admit_v1(state, UINT64_C(0), path.data, path.len, path.len);
+    if (code == UINT32_C(0)) code = spx_declared_read_v1(state, path.data, path.len, UINT64_C(65536), &file);
+    return (int64_t)code;
 }
 
 "#;

@@ -166,7 +166,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::ToI64
                 | crate::string_ops::StringOp::Trim
                 | crate::string_ops::StringOp::ByteAt
-                | crate::string_ops::StringOp::FileReadText => {
+                | crate::string_ops::StringOp::FileReadText
+                | crate::string_ops::StringOp::FileStatus => {
                     self.emit_text_toolkit_op(op, &arguments, &temporary)?;
                 }
                 crate::string_ops::StringOp::Compare

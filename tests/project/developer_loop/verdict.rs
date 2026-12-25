@@ -919,3 +919,36 @@ fn paths_find_what_holds_at_a_while_head() {
         assert_ne!(status(function), "proved_statically", "{function}: {value}");
     }
 }
+
+const HELD: &str = r#"module held.file;
+
+@id("held.range")
+record Range {
+    @id("held.range.lo")
+    lo: i64,
+    @id("held.range.hi")
+    hi: i64,
+}
+    requires lo <= hi
+
+@id("held.main")
+fn main() -> i64 {
+    let range = Range { lo: 1, hi: 2 };
+    range.hi - range.lo - 1
+}
+"#;
+
+#[test]
+fn a_main_that_returns_speaks_for_a_record_invariant() {
+    let fixture = Fixture::new("verdict-held");
+    fs::write(fixture.root.join("held.spx"), HELD).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "held.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let clause = &value["clauses"][0];
+    assert_eq!(clause["phase"], "invariant", "{value}");
+    assert_eq!(clause["status"], "run_time", "{value}");
+    assert_eq!(clause["evidence"], "held when main ran", "{value}");
+}

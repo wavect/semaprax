@@ -10,6 +10,12 @@
   that began as a literal, and the last arm of a `match` may leave out its `,`.
 - A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
 
+## A single file's `main` and tests speak for its clauses (#3036, 2026-12-25)
+
+- `check <file> --contract-verdict` reported a clause that `main` or a `test_`
+  function reached, and that held, as not checked: the run is on a thread of its
+  own, which did not keep the record of the functions it entered.
+
 ## Field identities from the record (#3036, 2026-12-25)
 
 - A record with `@id("geo.city")` and none on its fields may be sorted by a field and

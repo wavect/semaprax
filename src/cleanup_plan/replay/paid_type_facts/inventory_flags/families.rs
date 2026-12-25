@@ -231,10 +231,9 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn builtin(
         }
         let probes = index.inventory_probes();
         if metadata::with_work(payer, |work| {
-            Ok(
-                crate::hir::copy_record_collection::fields_with_work(&probes, element, work)?
-                    .is_some(),
-            )
+            Ok(crate::hir::copy_record_collection::element_with_work(
+                &probes, element, work,
+            )?)
         })? || owned_record(index, element, payer)?
         {
             return Ok(true);
@@ -277,7 +276,9 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn vector_element(
     let probes = index.inventory_probes();
     // Original outer cleanup order: copy-record, owned-leaf, owned-record.
     if metadata::with_work(payer, |work| {
-        Ok(crate::hir::copy_record_collection::fields_with_work(&probes, element, work)?.is_some())
+        Ok(crate::hir::copy_record_collection::element_with_work(
+            &probes, element, work,
+        )?)
     })? || leaf(index, element, payer)?
     {
         return Ok(true);

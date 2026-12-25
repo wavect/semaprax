@@ -15,7 +15,7 @@ pub(super) struct Row {
 }
 
 pub(super) fn admitted(types: &TypeTable<'_>, element: &Type) -> bool {
-    super::declared_type::copy_record_collection::admitted(types, element)
+    super::declared_type::copy_record_collection::element(types, element)
         || super::declared_type::owned_leaf_collection::runtime_element(types, element)
             && matches!(element, Type::Named { .. })
 }

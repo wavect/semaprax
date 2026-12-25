@@ -233,6 +233,13 @@ impl Index for Probes<'_> {
     ) -> Result<Option<&Vec<ResolvedFieldDeclaration>>, ()> {
         get(&self.0.record_fields, key, &[], work).map(|found| found.map(|values| &**values))
     }
+    fn cases(
+        &self,
+        key: &DeclarationId,
+        work: &mut Work<'_>,
+    ) -> Result<Option<&Vec<super::super::ResolvedVariantCaseDeclaration>>, ()> {
+        get(&self.0.variant_cases, key, &[], work).map(|found| found.map(|values| &**values))
+    }
 }
 impl<'a> Probes<'a> {
     pub(crate) fn cached_identity(

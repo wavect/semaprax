@@ -281,7 +281,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                     } else {
                         type_arguments.len() != 1
                     || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0])
-                                || crate::source_verify::declared_type::copy_record_collection::source_admitted(program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(program, &type_arguments[0]))
+                                || crate::source_verify::declared_type::copy_record_collection::source_element(program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(program, &type_arguments[0]))
                     })
                     || args.len()
                         != if operation == crate::vec_ops::VecOp::UpdateField {

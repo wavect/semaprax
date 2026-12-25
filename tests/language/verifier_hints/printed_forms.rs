@@ -103,13 +103,18 @@ fn main() -> i64
     assert!(written.is_empty(), "{written:?}");
 }
 
-/// A list of variants is refused with the form that a list does store, and
-/// that form verifies as written.
+/// A list of a variant of Copy scalars verifies (#3055). A variant that owns
+/// a text is refused with the form that a list does store, which verifies as
+/// written, and a sort of a list of cases is refused with what it has.
 #[test]
-fn a_list_of_variants_names_the_record_to_store() {
-    let declarations = "module habit.shapes;\n@id(\"s.shape\")\nvariant Shape {\n    @id(\"s.circle\")\n    Circle { @id(\"s.r\") r: i64, },\n    @id(\"s.square\")\n    Square { @id(\"s.side\") side: i64, },\n}\n@id(\"s.row\")\nrecord ShapeRow { @id(\"s.kind\") kind: i64, @id(\"s.size\") size: i64, }\n";
-    let refused = diagnostics(&format!(
+fn a_list_of_variants_names_what_a_list_stores() {
+    let declarations = "module habit.shapes;\n@id(\"s.shape\")\nvariant Shape {\n    @id(\"s.circle\")\n    Circle { @id(\"s.r\") r: i64, },\n    @id(\"s.square\")\n    Square { @id(\"s.side\") side: i64, },\n}\n@id(\"s.named\")\nvariant Named {\n    @id(\"s.plain\")\n    Plain { @id(\"s.n\") n: i64, },\n    @id(\"s.called\")\n    Called { @id(\"s.label\") label: string, },\n}\n@id(\"s.row\")\nrecord ShapeRow { @id(\"s.kind\") kind: i64, @id(\"s.size\") size: i64, }\n";
+    let stored = diagnostics(&format!(
         "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}, Shape::Square {{ side: 2 }}];\n    0\n}}\n"
+    ));
+    assert!(stored.is_empty(), "{stored:?}");
+    let refused = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let names: Vec<Named> = [Named::Plain {{ n: 1 }}];\n    0\n}}\n"
     ));
     let first = refused
         .iter()
@@ -117,7 +122,19 @@ fn a_list_of_variants_names_the_record_to_store() {
         .unwrap_or_else(|| panic!("{refused:?}"));
     assert_eq!(
         help(first),
-        "a vector does not store the variant `Shape`: store a record with a number for the case and the values of the cases, `record ShapeRow { kind: i64, size: i64 }`, and choose with `match row.kind { 0 => …, _ => … }`"
+        "a vector stores a variant whose cases carry only Copy scalars, at most 7 values over all cases; `Named` is outside that shape: store a record with a number for the case and the values of the cases, `record NamedRow { kind: i64, size: i64 }`, and choose with `match row.kind { 0 => …, _ => … }`"
+    );
+    let sorted = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}];\n    shapes = vec_sort<Shape>(shapes);\n    0\n}}\n"
+    ));
+    let first = sorted
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{sorted:?}"));
+    assert!(
+        help(first).starts_with("a vector of the variant `Shape` is made, grown, read and written"),
+        "{}",
+        help(first)
     );
     let written = diagnostics(&format!(
         "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<ShapeRow> = [ShapeRow {{ kind: 0, size: 1 }}, ShapeRow {{ kind: 1, size: 2 }}];\n    let mut total = 0;\n    for row in shapes {{ total += match row.kind {{ 0 => row.size, _ => row.size * row.size, }}; }}\n    total\n}}\n"

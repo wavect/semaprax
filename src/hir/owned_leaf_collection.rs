@@ -316,6 +316,11 @@ pub(crate) fn operation_with_work(
     {
         return Ok(true);
     }
+    if op.admits_variant_row()
+        && super::copy_record_collection::variant_with_work(index, element, work)?
+    {
+        return Ok(true);
+    }
     if super::owned_record_collection::admits_vec_operation(op)
         && super::owned_record_collection::element_with_work(index, element, work)?
     {
@@ -355,6 +360,13 @@ pub(crate) fn copy_or_leaf_admitted(index: &DeclarationIndex, element: &Resolved
     super::copy_record_collection::admitted(index, element) || layout(index, element).is_some()
 }
 
+/// What a vector stores in one of the two profiles: [`copy_or_leaf_admitted`],
+/// or a variant of Copy scalars, which is an element and no record.
+pub(crate) fn vec_element_admitted(index: &DeclarationIndex, element: &ResolvedType) -> bool {
+    copy_or_leaf_admitted(index, element)
+        || super::copy_record_collection::variant_cases(index, element).is_some()
+}
+
 pub(crate) fn is_copy_or_leaf_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     super::copy_record_collection::is_vec(index, ty) || is_vec(index, ty)
 }
@@ -369,6 +381,8 @@ pub(crate) fn vec_operation_admitted(
     }
     crate::vec_ops::resolved_operation_element_is_admitted(op, element)
         || (!op.owned_leaf_only() && super::copy_record_collection::admitted(index, element))
+        || (op.admits_variant_row()
+            && super::copy_record_collection::variant_cases(index, element).is_some())
         || super::owned_record_collection::admits_vec_operation_element(index, op, element)
         || admits_operation(index, op, element)
 }

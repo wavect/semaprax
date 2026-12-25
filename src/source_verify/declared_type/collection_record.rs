@@ -7,7 +7,7 @@ pub(in crate::source_verify) fn vector(types: &TypeTable<'_>, ty: &Type) -> bool
         && types.declaration(name).is_some_and(|d| d.stable_id == crate::prelude::VEC_ID)
         && matches!(arguments.as_slice(), [element]
             if crate::vec_ops::ast_vec_element_is_admitted(element)
-                || super::copy_record_collection::admitted(types, element)
+                || super::copy_record_collection::element(types, element)
                 || super::owned_leaf_collection::runtime_element(types, element)))
 }
 

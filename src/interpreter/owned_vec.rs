@@ -108,6 +108,26 @@ pub(super) fn element_value_matches_type(
     if scalar_value_matches_type(value, ty) || row_matches_type(value, ty) {
         return true;
     }
+    // A variant of Copy scalars (#3055): its type, one of its cases, and a
+    // scalar of the declared type for each payload of that case.
+    if let Value::Variant(variant) = value {
+        return crate::hir::copy_record_collection::variant_cases(declarations, ty).is_some_and(
+            |cases| {
+                variant.ty == *ty
+                    && cases
+                        .iter()
+                        .find(|case| case.id == variant.case)
+                        .is_some_and(|case| {
+                            case.fields.len() == variant.fields.len()
+                                && case.fields.iter().all(|field| {
+                                    variant.fields.get(&field.id).is_some_and(|value| {
+                                        scalar_value_matches_type(value, &field.ty)
+                                    })
+                                })
+                        })
+            },
+        );
+    }
     let Value::Record(record) = value else {
         return false;
     };

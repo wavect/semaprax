@@ -1131,3 +1131,5 @@ mod statistics;
 mod taken_values;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;
+#[path = "printing_web/variant_lists.rs"]
+mod variant_lists;

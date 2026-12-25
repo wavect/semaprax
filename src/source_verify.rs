@@ -100,7 +100,8 @@ use type_table::{resolve_class_method, TypeTable};
 pub(crate) use declaration::{verify, verify_partition, verify_presenting};
 pub(crate) use declared_type::copy_record_collection::{
     resolved_source_admitted as copy_record_resolved_source_admitted,
-    source_admitted as copy_record_source_admitted,
+    resolved_source_element as copy_record_resolved_source_element,
+    source_admitted as copy_record_source_admitted, source_element as copy_record_source_element,
 };
 pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;

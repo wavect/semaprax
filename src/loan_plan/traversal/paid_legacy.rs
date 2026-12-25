@@ -18,7 +18,7 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
         row_index,
         authored,
     }) = prefix(region, |element| {
-        crate::hir::copy_record_collection::admitted(program.declarations(), element)
+        crate::hir::copy_record_collection::element(program.declarations(), element)
             || crate::hir::owned_leaf_collection::layout(program.declarations(), element)
                 .is_some_and(|layout| layout.fields.is_some())
     })
@@ -104,7 +104,7 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
                             || (callee.as_str() == crate::vec_ops::GET_ID
                                 && (args.len() != 2
                                     || !place_is(&args[1], row_index)
-                                    || !crate::hir::copy_record_collection::admitted(
+                                    || !crate::hir::copy_record_collection::element(
                                         program.declarations(),
                                         element,
                                     )))

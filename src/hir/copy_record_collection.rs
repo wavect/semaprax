@@ -87,6 +87,133 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
+/// The cases of a variant that a vector can store in the rows of words of
+/// this profile (#3055): a declared variant without type parameters whose
+/// every payload is a Copy scalar. A row is the number of the case and then
+/// one word for each payload of each case, in the order of the declaration,
+/// so its width is [`variant_width`] and at most [`MAX_FIELDS`]. A word of a
+/// case that the value is not holds zero. `Option`, `Result` and a variant
+/// with a node, a text or another aggregate have no such row.
+///
+/// [`admitted`] answers for a record, which is also a value that other rules
+/// ask about; [`element`] answers for what a vector stores.
+pub(crate) fn variant_cases<'a>(
+    index: &'a DeclarationIndex,
+    ty: &ResolvedType,
+) -> Option<&'a [super::ResolvedVariantCaseDeclaration]> {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return None;
+    };
+    let item = index.declaration(declaration)?;
+    if !VARIANT_ROWS
+        || !arguments.is_empty()
+        || item.kind != DeclarationKind::Variant
+        || !authored(item)
+        || !index.type_parameters(declaration)?.is_empty()
+    {
+        return None;
+    }
+    let cases = index.variant_cases(declaration)?;
+    let mut payloads = cases.iter().flat_map(|case| &case.fields);
+    if cases.is_empty()
+        || variant_width(cases) > MAX_FIELDS
+        || payloads.any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+    {
+        return None;
+    }
+    Some(cases)
+}
+
+/// Whether a vector stores a variant (#3055). With `false` every query about
+/// a variant row answers as before the rows existed.
+pub(crate) const VARIANT_ROWS: bool = true;
+
+/// What a vector of this profile stores: a flat Copy record or a variant of
+/// Copy scalars.
+pub(crate) fn element(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    admitted(index, ty) || variant_cases(index, ty).is_some()
+}
+
+/// The words of one element: the fields of a record, or the row of a variant.
+pub(crate) fn width(index: &DeclarationIndex, ty: &ResolvedType) -> Option<usize> {
+    fields(index, ty)
+        .map(<[_]>::len)
+        .or_else(|| variant_cases(index, ty).map(variant_width))
+}
+
+/// [`element`] under a work account.
+pub(crate) fn element_with_work(
+    index: &dyn super::renewal_probes::Index,
+    ty: &ResolvedType,
+    work: &mut super::renewal_probes::Work<'_>,
+) -> Result<bool, ()> {
+    Ok(fields_with_work(index, ty, work)?.is_some() || variant_with_work(index, ty, work)?)
+}
+
+/// Whether [`variant_cases`] has an answer, under a work account.
+pub(crate) fn variant_with_work(
+    index: &dyn super::renewal_probes::Index,
+    ty: &ResolvedType,
+    work: &mut super::renewal_probes::Work<'_>,
+) -> Result<bool, ()> {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return Ok(false);
+    };
+    if !VARIANT_ROWS || !arguments.is_empty() {
+        return Ok(false);
+    }
+    let Some(item) = index.declaration(declaration, work)? else {
+        return Ok(false);
+    };
+    if item.kind != DeclarationKind::Variant
+        || !authored(item)
+        || !index
+            .parameters(declaration, work)?
+            .is_some_and(|parameters| parameters.is_empty())
+    {
+        return Ok(false);
+    }
+    let Some(cases) = index.cases(declaration, work)? else {
+        return Ok(false);
+    };
+    if cases.is_empty() || variant_width(cases) > MAX_FIELDS {
+        return Ok(false);
+    }
+    for field in cases.iter().flat_map(|case| &case.fields) {
+        super::renewal_probes::units(work, 1)?;
+        if !crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The words of one row of a variant: the case, then every payload.
+pub(crate) fn variant_width(cases: &[super::ResolvedVariantCaseDeclaration]) -> usize {
+    1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
+}
+
+/// The word of the payload `field` of the case at `case`, counted in the row.
+pub(crate) fn variant_word(
+    cases: &[super::ResolvedVariantCaseDeclaration],
+    case: usize,
+    field: usize,
+) -> usize {
+    1 + cases[..case]
+        .iter()
+        .map(|earlier| earlier.fields.len())
+        .sum::<usize>()
+        + field
+}
+
 /// A record without type arguments that has at least one field and whose
 /// every field is a Copy scalar. It reads the declared fields only, never a
 /// computed type fact, so the walks that compute those facts may ask it.
@@ -186,14 +313,14 @@ fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 pub(crate) fn is_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if declaration.as_str() == crate::prelude::VEC_ID
-        && matches!(arguments.as_slice(), [element] if admitted(index, element)))
+        && matches!(arguments.as_slice(), [item] if element(index, item)))
 }
 
 pub(crate) fn capacity(index: &DeclarationIndex, ty: &ResolvedType) -> u64 {
     if *ty == ResolvedType::Bytes {
         return crate::vec_ops::MAX_CAPACITY;
     }
-    let scalars = fields(index, ty).map_or(1, |fields| fields.len());
+    let scalars = width(index, ty).unwrap_or(1);
     crate::vec_ops::element_limit(scalars as u64, 0)
 }
 

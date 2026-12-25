@@ -7,6 +7,17 @@
   entry whose `Option` or `Result` the source shows; a named owner stays usable.
 - A `Vec<Vec<T>>` of scalars prints as its literal.
 
+## A list of cases (#3055, 2026-12-25)
+
+- A `Vec` stores a variant whose cases carry only Copy scalars, at most 7
+  values over all cases: `[Shape::Circle { r: 1.0 }, Shape::Rect { w: 2.0, h:
+  3.5 }]`, `v.push(x)`, `v[i]`, `v[i] = x`, `match v[i] { … }`, `for x in v`,
+  and as a parameter and a result. Before, `SPX-T281` asked for a record with
+  a number for the case. Such a vector is not sorted, made unique or updated
+  in one field, and the help of `SPX-T281` says so. A variant that owns a
+  text or holds a record, a `Map` value, `Option<i64>` elements and a
+  recursive variant are still refused. Not built and not tested.
+
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 
 - A list of scalars or texts prints as its literal: `println([1, 2])`,

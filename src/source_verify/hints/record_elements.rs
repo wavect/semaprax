@@ -30,8 +30,27 @@ pub(in crate::source_verify) fn help(
         if fields.any(|field| super::recursive::names(&field.ty, name)) {
             return Some(super::recursive::element(name));
         }
+        if !crate::hir::copy_record_collection::VARIANT_ROWS {
+            return Some(format!(
+                "a vector does not store the variant `{name}`: store a record with a number for \
+                 the case and the values of the cases, `record {name}Row {{ kind: i64, size: i64 }}`, \
+                 and choose with `match row.kind {{ 0 => …, _ => … }}`"
+            ));
+        }
+        // A variant that a vector stores is refused for the operation.
+        if crate::source_verify::declared_type::copy_record_collection::variant_declaration_admitted(
+            declaration,
+        ) {
+            return Some(format!(
+                "a vector of the variant `{name}` is made, grown, read and written, as in \
+                 `v.push(x)`, `v[i]`, `v[i] = x` and `for x in v`; a variant has no order and no \
+                 field, so it is not sorted, made unique or updated in one field: build the \
+                 other vector in a loop with `match v[i] {{ … }}`"
+            ));
+        }
         return Some(format!(
-            "a vector does not store the variant `{name}`: store a record with a number for \
+            "a vector stores a variant whose cases carry only Copy scalars, at most 7 values \
+             over all cases; `{name}` is outside that shape: store a record with a number for \
              the case and the values of the cases, `record {name}Row {{ kind: i64, size: i64 }}`, \
              and choose with `match row.kind {{ 0 => …, _ => … }}`"
         ));

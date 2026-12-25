@@ -56,7 +56,7 @@ fn owned_builtin_prefix<'t>(
     let prefix = match declaration.as_str() {
         crate::prelude::VEC_PATTERN_ID
             if crate::vec_ops::resolved_vec_element_is_admitted(element)
-                || crate::hir::copy_record_collection::admitted(declarations, element)
+                || crate::hir::copy_record_collection::element(declarations, element)
                 || crate::hir::owned_record_collection::
                     is_admitted_owned_record_collection_element(declarations, element) =>
         {

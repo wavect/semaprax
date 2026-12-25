@@ -46,18 +46,72 @@ impl Emitter<'_> {
         self.cr_index(index, width, field);
         self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
     }
-    /// Stores the fields of a row, whose words `word` puts on the stack.
+    /// The scalars in the storage of `row` that are the words of its row, in
+    /// their order. A record has one for each field. A variant (#3055) has its
+    /// tag and then every payload of every case: the payloads of the cases
+    /// share storage, and all of them together are the bytes of the value,
+    /// whichever case it is, so reading them and storing them back in this
+    /// order moves the value. Here the first word is the tag of the case, not
+    /// its number, and a word of another case holds what those bytes hold; no
+    /// operation of a vector of a variant reads a word for itself.
+    fn cr_slots(&self, row: &Value, element: &ResolvedType) -> Result<Vec<Value>, Diagnostic> {
+        let declarations = &self.program.declarations;
+        if let Some(fields) = crate::hir::copy_record_collection::fields(declarations, element) {
+            return fields
+                .iter()
+                .map(|field| self.project_value(row, &field.id))
+                .collect();
+        }
+        let cases = crate::hir::copy_record_collection::variant_cases(declarations, element)
+            .ok_or_else(|| error("Copy record Vec element is not admitted"))?;
+        let Value::Aggregate { pointer, ty } = row else {
+            return Err(error("variant Vec element is not aggregate storage"));
+        };
+        let layout = variant_layout(self.variant_layouts, ty)?;
+        if layout.tag_size != 4 {
+            return Err(error("variant Vec element has no 32-bit tag"));
+        }
+        let mut slots = vec![Value::ScalarMemory {
+            pointer: *pointer,
+            ty: ResolvedType::I32,
+        }];
+        for case in cases {
+            let case_layout = layout
+                .case(&case.id)
+                .ok_or_else(|| error("variant Vec element has no layout for a case"))?;
+            for field in &case.fields {
+                let found = case_layout
+                    .field(&field.id)
+                    .ok_or_else(|| error("variant Vec element has no layout for a payload"))?;
+                let offset = pointer
+                    .offset
+                    .checked_add(layout.payload_offset)
+                    .and_then(|offset| offset.checked_add(found.offset))
+                    .ok_or_else(|| error("variant field pointer overflows u32"))?;
+                slots.push(super::function_value::value_at(
+                    Pointer {
+                        local: pointer.local,
+                        offset,
+                    },
+                    field.ty.clone(),
+                    self.program,
+                )?);
+            }
+        }
+        Ok(slots)
+    }
+
+    /// Stores the words of a row, which `word` puts on the stack, in `slots`.
     fn cr_row(
         &mut self,
-        row: &Value,
-        fields: &[crate::hir::ResolvedFieldDeclaration],
+        slots: &[Value],
         word: impl Fn(&mut Self, usize),
     ) -> Result<(), Diagnostic> {
-        for (index, field) in fields.iter().enumerate() {
-            let Value::ScalarMemory { pointer, ty } = self.project_value(row, &field.id)? else {
+        for (index, slot) in slots.iter().enumerate() {
+            let Value::ScalarMemory { pointer, ty } = slot else {
                 return Err(error("Copy record field is not scalar memory"));
             };
-            self.emit_pointer(pointer);
+            self.emit_pointer(*pointer);
             word(self, index);
             match ty {
                 ResolvedType::F64 => self.output.push(0xbf),
@@ -65,7 +119,7 @@ impl Emitter<'_> {
                 ResolvedType::I64 | ResolvedType::Usize => {}
                 _ => self.output.push(0xa7),
             }
-            self.store_scalar(&ty);
+            self.store_scalar(ty);
         }
         Ok(())
     }
@@ -135,11 +189,16 @@ impl Emitter<'_> {
         args: &[ResolvedExpr],
     ) -> Result<Value, Diagnostic> {
         use crate::vec_ops::VecOp;
+        // Sorting reads the fields of a record; a variant has a row and none.
         let fields =
             crate::hir::copy_record_collection::fields(&self.program.declarations, element)
-                .ok_or_else(|| error("Copy record Vec element is not admitted"))?
-                .to_vec();
-        let width = fields.len();
+                .map(<[_]>::to_vec)
+                .unwrap_or_default();
+        let width = crate::hir::copy_record_collection::width(&self.program.declarations, element)
+            .ok_or_else(|| error("Copy record Vec element is not admitted"))?;
+        if fields.is_empty() && !op.admits_variant_row() {
+            return Err(error("a Vec of a variant has no such operation"));
+        }
         let scratch = self
             .plan
             .copy_record_scratch
@@ -185,7 +244,8 @@ impl Emitter<'_> {
             self.get_scalar(&result);
             self.output.push(0x50);
             self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
-            if vec_owned_leaf::binds_record_keys(self.program) {
+            // Keys are bound for a sort, and a variant is never sorted.
+            if !fields.is_empty() && vec_owned_leaf::binds_record_keys(self.program) {
                 self.explicit_sort(expr, element, &result, true)?;
                 self.cr_set(scalar_local(&result)?);
                 self.get_scalar(&result);
@@ -213,6 +273,12 @@ impl Emitter<'_> {
                 pointer: self.plan.expr_pointer(expr)?,
                 ty: element.clone(),
             };
+            let slots = self.cr_slots(&result, element)?;
+            if fields.is_empty() {
+                // The bytes between the payloads are not part of a row.
+                let size = variant_layout(self.variant_layouts, element)?.size;
+                self.fill(self.plan.expr_pointer(expr)?, 0, size);
+            }
             // One lookup finds a row that is in module memory. For every other the
             // operations for its words answer, and refuse a wrong index.
             let row = self.vec_row_function();
@@ -233,12 +299,12 @@ impl Emitter<'_> {
             self.output.push(0x80);
             self.output.push(0x5a);
             self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
-            self.cr_row(&result, &fields, |emitter, field| {
+            self.cr_row(&slots, |emitter, field| {
                 emitter.cr_word(owner, scratch[0], width, field);
             })?;
             if row.is_some() {
                 self.output.push(0x05);
-                self.cr_row(&result, &fields, |emitter, field| {
+                self.cr_row(&slots, |emitter, field| {
                     emitter.cr_get(scratch[5]);
                     // After the header of the block, a word for each field.
                     emitter.output.extend([0xa7, 0x29, 0x03]);
@@ -278,13 +344,14 @@ impl Emitter<'_> {
                     self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 }
                 let item = &values[if op == VecOp::Push { 1 } else { 2 }];
-                for (index, field) in fields.iter().enumerate() {
+                let slots = self.cr_slots(item, element)?;
+                for (index, slot) in slots.iter().enumerate() {
                     self.cr_get(owner);
                     self.cr_tag();
                     if op == VecOp::Set {
                         self.cr_index(scratch[0], width, index);
                     }
-                    self.emit_vec_element_bits(&self.project_value(item, &field.id)?, &field.ty)?;
+                    self.emit_vec_element_bits(slot, value_type(slot))?;
                     self.cr_call(self.vec_function(op));
                     self.cr_host_result(
                         expr,

@@ -371,7 +371,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             } else {
                                 type_arguments.len() != 1
                             || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0])
-                                || crate::source_verify::declared_type::copy_record_collection::source_admitted(self.program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(self.program, &type_arguments[0]))
+                                || crate::source_verify::declared_type::copy_record_collection::source_element(self.program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(self.program, &type_arguments[0]))
                             })
                             || args.len() != operation.arity()
                         {

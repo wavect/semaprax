@@ -142,6 +142,49 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
             && fields.iter().all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
 }
 
+/// The source twin of `hir::copy_record_collection::variant_cases`: a variant
+/// without type parameters whose every payload is a Copy scalar and whose row,
+/// the case and every payload, has at most `MAX_FIELDS` words (#3055).
+pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && declaration.type_parameters.is_empty()
+        && matches!(&declaration.kind, TypeDeclarationKind::Variant { cases }
+            if !cases.is_empty()
+            && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
+                <= crate::hir::copy_record_collection::MAX_FIELDS
+            && cases.iter().flat_map(|case| &case.fields)
+                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
+}
+
+/// The source twin of `hir::copy_record_collection::element`: what a vector
+/// of this profile stores, a flat Copy record or a variant of Copy scalars.
+pub(in crate::source_verify) fn element(types: &TypeTable<'_>, ty: &Type) -> bool {
+    admitted(types, ty) || variant_element(types, ty)
+}
+
+/// A variant that a vector stores.
+pub(in crate::source_verify) fn variant_element(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && types.declaration(name).is_some_and(variant_declaration_admitted))
+}
+
+/// [`element`] for a pass that holds the program and no type table.
+pub(crate) fn source_element(program: &dyn ProgramSource, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && program.types().iter().any(|declaration| declaration.name == *name
+            && (declaration_admitted(declaration) || variant_declaration_admitted(declaration))))
+}
+
+/// [`source_element`] for a resolved type.
+pub(crate) fn resolved_source_element(
+    program: &dyn ProgramSource,
+    ty: &crate::hir::ResolvedType,
+) -> bool {
+    matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
+        && program.types().iter().any(|item| item.stable_id == declaration.as_str()
+            && (declaration_admitted(item) || variant_declaration_admitted(item))))
+}
+
 pub(crate) fn source_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && program.types().iter().any(|declaration| declaration.name == *name && declaration_admitted(declaration)))

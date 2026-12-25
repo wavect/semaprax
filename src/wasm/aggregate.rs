@@ -6536,7 +6536,7 @@ impl Emitter<'_> {
         let [element] = type_arguments else {
             return Err(error("Vec operation requires one exact type argument"));
         };
-        if crate::hir::copy_record_collection::admitted(&self.program.declarations, element) {
+        if crate::hir::copy_record_collection::element(&self.program.declarations, element) {
             return self.emit_copy_record_vec(expr, op, element, args);
         }
         if crate::hir::owned_record_collection::is_admitted_owned_record_collection_element(

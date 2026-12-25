@@ -648,3 +648,99 @@ fn a_loop_body_builds_a_list_on_every_engine() {
         );
     }
 }
+
+const EXIT_PUSHES: &str = r#"module test.exit_pushes;
+
+@id("e.pick")
+fn pick(i: i64) -> Option<i64>
+{
+    if i == 3 { None } else { Some(i + 1) }
+}
+
+@id("e.skips")
+fn skips() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { continue; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.stops")
+fn stops() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let w = "xy";
+    let mut count = 0;
+    for i in 0..6 {
+        let n = match pick(i) { Some(n) => n, None => { break; }, };
+        s.push(n);
+        count += 1;
+    }
+    s[count] * 10 + count + string_len(w)
+}
+
+@id("e.leaves")
+fn leaves(text: string) -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let words = text.split(" ");
+    for word in words {
+        let n = match string_to_i64(word) { Some(n) => n, None => { return 500 + s[0]; }, };
+        s[0] = s[0] + n;
+    }
+    s[0]
+}
+
+@id("e.reads")
+fn reads() -> i64
+{
+    let mut s: Vec<i64> = [0];
+    let mut i = 0;
+    while i < 3 {
+        i += 1;
+        match string_to_i64("4") { Some(n) => { s.push(n + i); }, None => { return 9; }, }
+    }
+    s[1] + s[3]
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    skips() + stops() * 100 + leaves("3 4") * 10000 + leaves("3 x 4") * 100000 + reads() * 100000000
+}
+"#;
+
+/// `let n = match … { Some(n) => n, None => { continue; }, };` moves the rest
+/// of the block into the arm that goes on, as a discarded `match`. The plan's
+/// list of vector updates skipped that statement, so `s.push(n)` behind it
+/// was planned as a new owner behind every later one and resolution stopped
+/// with `SPX-H006`.
+#[test]
+fn a_list_grows_behind_a_leaving_match_arm_on_every_engine() {
+    // skips 67, stops 35, leaves 7 and 503, reads 12.
+    let value = "1250373567";
+    assert_eq!(
+        run(EXIT_PUSHES, "exit-pushes", false),
+        (true, value.to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(EXIT_PUSHES, "exit-pushes", true),
+            (true, value.to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(EXIT_PUSHES), &[value]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}

@@ -888,7 +888,11 @@
   function where the parser derives it from the `permit` of the file and the
   calls of the function. The `permit { … }` line stays and names every
   authority once; the text with everything and the sources of a Project keep
-  every `uses`. A `uses` that is narrower or in another order stays written.
+  every `uses`. A `uses` that is narrower stays written.
+- The effects of the `uses` of a function are kept and printed in order,
+  whatever order they were written in: `uses { process.stdout.write, fs.read }`
+  prints as `uses { fs.read, process.stdout.write }`. The text with everything
+  of a source that wrote another order changes; the program does not.
 
 ## `fmt` keeps methods, `a..=b` and the early `return` (2026-12-25)
 

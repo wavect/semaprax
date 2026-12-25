@@ -51,8 +51,8 @@ prints the text of the program byte for byte, so a `+` of numbers stays. What
 text with everything, are printed alike. It still writes `permit` and `@id`.
 A `uses` that the parser derives from the `permit` and the calls of a function
 is left out: the `permit` names every authority of the file once. A `uses`
-that is narrower, one in another order than the derived one, and the `uses`
-of a test with a declared input stay written.
+that is narrower and the `uses` of a test with a declared input stay written.
+The effects of a `uses` print in order, whatever order they were written in.
 
 `fmt` writes no text that is not read back as the same program. Where the
 text with everything of a file is not, `fmt` and `fmt --check` fail and the

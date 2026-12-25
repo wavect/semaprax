@@ -24,6 +24,9 @@
 //! was accepted permits what its functions declare, so it keeps its text.
 //! Methods of a class and calls through a function value are not followed:
 //! they keep `SPX-E102`, and the effects of a method keep `SPX-E101`.
+//!
+//! The effects of the `uses` of a function are kept in order. A `uses`
+//! written in another order is the same set, and prints in order.
 
 use std::collections::BTreeMap;
 
@@ -79,6 +82,11 @@ fn add(list: &mut Vec<String>, effect: &str) -> bool {
 /// Write the effects that the functions of `program` need and do not declare,
 /// and permit the output effects that a function then declares.
 pub(super) fn declare(program: &mut Program) {
+    // A `uses` is a set: its effects are kept in order, whatever order was
+    // written, so one program has one text.
+    for function in &mut program.functions {
+        function.effects.sort();
+    }
     let mut effects = OUTPUT.map(str::to_owned).to_vec();
     for permit in &program.permits {
         if !effects.contains(permit) {

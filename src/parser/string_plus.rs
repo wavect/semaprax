@@ -100,7 +100,7 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 impl Strings {
     pub(super) fn inventory(
         tokens: &[Token],
-        brought: impl Fn(crate::diagnostic::Span) -> bool,
+        brought: impl Fn(crate::ast::Span) -> bool,
     ) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();

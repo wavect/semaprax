@@ -23,7 +23,7 @@ pub const PROJECT_CONTRACT_VERDICT_SCHEMA: &str = "semaprax.project-contract-ver
 pub struct ProjectDecidedClause {
     pub reasoning: &'static str,
     /// The interval of each value that the clause names, when the body decides.
-    pub derivation: Vec<(String, i64, i64)>,
+    pub derivation: Vec<(String, i128, i128)>,
     /// Arguments that make the clause false; `None` for a proved clause.
     pub witness: Option<String>,
     /// Callee clauses, checked only at run time, that the decision assumes.

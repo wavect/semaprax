@@ -1,3 +1,9 @@
+## The contract verdict judges more integer types and compound clauses (2026-12-25)
+
+- The body decision now covers `i32`, `u8` and `usize` with the checked
+  conversions between them and `i64`, and `ensures` clauses that join
+  comparisons with `!`, `&&` and `||` (#3013).
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

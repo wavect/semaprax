@@ -449,3 +449,49 @@ fn caller(value: i64) -> i64
         "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
     );
 }
+
+#[test]
+fn the_body_decides_the_other_integer_types_and_compound_comparisons() {
+    let functions = r#"
+@id("aff.digit")
+fn digit(byte: u8) -> i64
+    ensures result >= -1 && result <= 9
+{
+    if byte == 48u8 { 0 } else { if byte == 57u8 { 9 } else { -1 } }
+}
+
+@id("aff.width")
+fn width(scalar: i32) -> u8
+    ensures result <= 4u8
+    ensures result > 4u8
+{
+    let bytes: usize = if scalar < 128i32 { 1usize } else { 4usize };
+    u8_from_i64(i64_from_usize(bytes))
+}
+
+@id("aff.next")
+fn next(value: u8) -> u8
+    ensures result >= 1u8
+{
+    value + 1u8
+}
+"#;
+    let core = format!("{CORE}{functions}");
+    let fixture = project("verdict-integers", &core, TESTS);
+    lock(&fixture);
+    let (value, _) = verdict(&fixture);
+    let status = |function: &str, index: u64| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["index"] == index)
+            .unwrap()["status"]
+            .clone()
+    };
+    assert_eq!(status("aff.digit", 0), "proved_statically", "{value}");
+    assert_eq!(status("aff.width", 0), "proved_statically", "{value}");
+    assert_eq!(status("aff.width", 1), "counterexample", "{value}");
+    // `value + 1u8` can overflow, so the analysis knows nothing of the sum.
+    assert_ne!(status("aff.next", 0), "proved_statically", "{value}");
+}

@@ -206,10 +206,11 @@ Record invariants, generic functions and clauses of law sources are not judged.
 
 ### Decided from the body (`body_interval`)
 
-An `ensures` clause that compares `result`, a parameter or a written value with
-another one is also judged from the body. The function must take and return
-`i64` or `bool`, declare no effect, and use only `let`, assignment, `if`, the
-operators and calls of functions that take and return the same types without an
+An `ensures` clause made of comparisons of `result`, parameters and written
+values, joined by `!`, `&&` and `||`, is also judged from the body. The function must take and return
+`i64`, `i32`, `u8`, `usize` or `bool`, declare no effect, and use only `let`, assignment, `if`, the
+operators, the checked conversions between those integer types and calls of
+functions that take and return the same types without an
 effect: no recursion, generic call, loop, early exit, record or text. A function
 that calls itself, directly or through others, is left alone, and so are its
 callers.
@@ -218,7 +219,7 @@ Each value gets an interval. `requires` narrows the parameters where it compares
 them, a branch narrows by its condition, and the values of two branches are
 joined. `+`, `-`, `*`, `/`, `%` and negation follow the checked arithmetic: an
 operation that can overflow or divide by zero for some value of its operands
-gives every `i64`, never a wrapped value. Nothing else is remembered about how
+gives every value of its type, never a wrapped value. Nothing else is remembered about how
 values relate, so `ensures result >= value` for `{ value }` stays at run time.
 
 A clause is proved when it holds for every value of the intervals, which means

@@ -558,6 +558,14 @@
   that began as a literal, and the last arm of a `match` may leave out its `,`.
 - A list without a type also takes it from `if let Some(n) = string_to_i64(text)`.
 
+## A record with a text can state an invariant (#3036, 2026-12-25)
+
+- In a single file, `record Account { owner: string, balance: i64, }` with
+  `requires balance >= 0` can be built and passed. It was `SPX-T309`. A literal
+  and a `with` update are checked; a clause reads scalar fields and `string_len`
+  of a text. A field of such a record is not written in place, and a Project
+  still refuses it. See [record invariants](docs/RECORD-INVARIANTS-V1.md).
+
 ## A field store into a record that owns a value is refused plainly (#3036, 2026-12-25)
 
 - `row.n = 2` on a record that owns a `string` or `Bytes` ended in the internal

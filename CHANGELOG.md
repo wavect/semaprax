@@ -1,3 +1,14 @@
+## Refusals in generic functions name the type parameter (#3000, 2026-12-25)
+
+- `a > 0` for `a: T` was refused once per scalar type, and most rows said to write
+  `0i32` or `0u8`. One row now says that `>` expects `T` operands, with the form that
+  takes the other value as a parameter. An element `items[0]` of a `Vec<T>` counts too.
+- `item: borrow Box<T>` said that `Box` is not a type parameter in scope. It is now
+  `SPX-T224` with the two forms to write. A file that names `Box` and calls no box
+  operation is told when that type is known.
+- `let mut sum = a + b; sum = sum + c;` with a refused `a + b` no longer adds that
+  `sum` is unknown.
+
 ## `println(n)` prints a number (#3044, 2026-12-25)
 
 - `println`, `print`, `eprintln` and `eprint` take one value of any type that a

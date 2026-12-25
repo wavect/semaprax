@@ -5,6 +5,7 @@
 //! function", and before a nearest-name guess such as `string_len` for
 //! `text_lines`.
 
+mod carriers;
 mod forms;
 mod sort_form;
 mod vector_fields;
@@ -723,6 +724,7 @@ pub(in crate::source_verify) fn settle(
             .iter()
             .any(|(start, end)| span.start <= *start && *end <= span.end)
     });
+    generic_operator_rows(program, diagnostics);
     for row in diagnostics.iter_mut() {
         if row.code == "SPX-T204" && row.help.is_none() {
             row.help = if row.message == FIELD_REFUSAL {
@@ -734,14 +736,12 @@ pub(in crate::source_verify) fn settle(
         if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
             row.help = row_help(program, row);
         }
-        if row.help.is_none() && row.message.starts_with("operator `") {
-            row.help = generic_operator_help(program, row);
-        }
         if row.help.is_none() {
             row.help = ownership_help(&row.message);
         }
     }
     generic_vector_help(program, diagnostics);
+    carriers::settle(program, diagnostics);
     for row in diagnostics.iter_mut() {
         if row.message.starts_with("resource parameter `") {
             if let Some(help) = parameter_mode_help(program, row) {
@@ -790,17 +790,53 @@ fn parameter_mode_help(
     })
 }
 
-/// An operator on a value of the type parameter: which scalar types lack it,
-/// and what a generic body can do today.
+/// The body of a generic function is checked for each scalar, so an operator on
+/// a `T` and another type is refused with the operand type of each of them. The
+/// source has one operand type there, `T`, and one row says so.
+fn generic_operator_rows(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    let mut mixed = Vec::new();
+    for row in diagnostics.iter_mut() {
+        // A suffix that fits one of the scalars is no help for `T`.
+        let open = row.help.as_deref().is_none_or(|help| {
+            help.starts_with("integer literals are `i64` unless suffixed; write `")
+        });
+        if row.code != "SPX-T208" || !open {
+            continue;
+        }
+        let Some((message, help)) = generic_operator_help(program, row) else {
+            continue;
+        };
+        row.help = Some(help);
+        if let Some(message) = message {
+            row.message = message.into();
+            mixed.extend(row.span.map(|span| (span.start, span.end)));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    diagnostics.retain(|row| {
+        let Some(place) = row.span.map(|span| (span.start, span.end)) else {
+            return true;
+        };
+        row.code != "SPX-T208" || !mixed.contains(&place) || seen.insert(place)
+    });
+}
+
+/// An operator on a value of the type parameter. Beside another type: the row
+/// for `T` and the form that takes both operands as a `T`. Otherwise: which
+/// scalar types lack the operator, and the form for one type.
 fn generic_operator_help(
     program: &dyn crate::ast::program_source::ProgramSource,
     row: &crate::diagnostic::Diagnostic,
-) -> Option<String> {
+) -> Option<(Option<String>, String)> {
     use crate::ast::ExprKind;
-    let operator = row
+    let (operator, expected) = row
         .message
         .strip_prefix("operator `")?
-        .strip_suffix("` expects i64 operands")?;
+        .strip_suffix(" operands")?
+        .split_once("` expects ")?;
     let lacking = match operator {
         "<" | "<=" | ">" | ">=" => "`bool` has",
         "+" | "-" | "*" | "/" => "`bool` and `char` have",
@@ -818,36 +854,51 @@ fn generic_operator_help(
         }
     });
     let bindings = crate::typed_holes::lexical_bindings(program, function, around);
-    let (name, parameter) = read.iter().find_map(|name| {
-        let (_, ty, _) = bindings.iter().find(|(bound, _, _)| bound == name)?;
-        let parameter = function
-            .type_parameters
-            .iter()
-            .find(|parameter| Some(parameter.name.as_str()) == ty.as_deref())?;
-        Some((name, &parameter.name))
-    })?;
+    // A value of `T`, or a vector whose elements are.
+    let held = |list: bool| {
+        read.iter().find_map(|name| {
+            let (_, ty, _) = bindings.iter().find(|(bound, _, _)| bound == name)?;
+            let mut ty = ty.as_deref()?;
+            if list {
+                ty = ty.strip_prefix("Vec<")?.strip_suffix('>')?;
+            }
+            let parameter = function
+                .type_parameters
+                .iter()
+                .find(|parameter| parameter.name == ty)?;
+            let named = if list { "an element of " } else { "" };
+            Some((format!("{named}`{name}`"), &parameter.name))
+        })
+    };
+    let (value, parameter) = held(false).or_else(|| held(true))?;
     let whole = |name: &String| {
         bindings
             .iter()
             .any(|(bound, ty, _)| bound == name && ty.as_deref() == Some(parameter.as_str()))
     };
     if read.len() < 2 || !read.iter().all(whole) {
-        return Some(format!(
-            "`{name}` has the generic type `{parameter}`, and `{operator}` needs a `{parameter}` on \
+        let message = format!("operator `{operator}` expects `{parameter}` operands");
+        let help = format!(
+            "{value} has the generic type `{parameter}`, and `{operator}` needs a `{parameter}` on \
              both sides: a literal or an `i64` is not one, so take the other value as a parameter, \
              as in `fn above<{parameter}>(value: {parameter}, limit: {parameter})`"
-        ));
+        );
+        return Some((Some(message), help));
+    }
+    if expected != "i64" {
+        return None;
     }
     let example = if lacking == "`bool` has" {
         format!("fn larger(a: i64, b: i64) -> i64 {{ if a {operator} b {{ a }} else {{ b }} }}")
     } else {
         format!("fn combine(a: i64, b: i64) -> i64 {{ a {operator} b }}")
     };
-    Some(format!(
-        "`{name}` has the generic type `{parameter}`, and this body is checked for every scalar \
+    let help = format!(
+        "{value} has the generic type `{parameter}`, and this body is checked for every scalar \
          type, of which {lacking} no `{operator}`: `==` and `!=` work on `{parameter}`; for \
          `{operator}` write the function once per type, as in `{example}`"
-    ))
+    );
+    Some((None, help))
 }
 
 /// A vector of the type parameter without `borrow` or `own`: the forms that are
@@ -1092,6 +1143,17 @@ fn drop_cascades(
             }
             ExprKind::Block { statements, .. } => {
                 for statement in statements {
+                    // An assignment to a refused binding names it like a read.
+                    if let Statement::Assign {
+                        name, name_span, ..
+                    } = statement
+                    {
+                        if refused.iter().any(|(held, from, until)| {
+                            held == name && *from <= name_span.start && name_span.end <= *until
+                        }) {
+                            read_at.push((name_span.start, name_span.end));
+                        }
+                    }
                     if let Statement::For {
                         item,
                         values,

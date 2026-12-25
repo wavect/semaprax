@@ -170,7 +170,8 @@ const SOURCE: &str = r#"module test.generic_borrow;
     let items: Vec<i64> = [4, 1, 4, 7];
     let flags: Vec<bool> = [true, false, true];
     let rest = without<i64>(items, 4);
-    let none: Vec<char> = without<char>(['x'], 'x');
+    let one: Vec<char> = ['x'];
+    let none: Vec<char> = without<char>(one, 'x');
     let mut n = pairs<i64>(items) * 10 + pairs<bool>(flags) + pairs<char>(none);
     if last_at<bool>(flags, true) == 2usize { n += 100; }
     if last_at<i64>(items, 5) == 9usize { n += 1000; }
@@ -198,13 +199,14 @@ const CASES: &[(&str, &str, bool)] = &[
 
 #[test]
 fn generic_borrowed_vectors_interpreter() {
-    assert_roundtrip(SOURCE);
-    assert_interpreter(SOURCE, CASES);
+    let source = [SOURCE, MAIN].concat();
+    assert_roundtrip(&source);
+    assert_interpreter(&source, CASES);
 }
 
 #[test]
 fn generic_borrowed_vectors_native_settlement() {
-    assert_native_settlement(SOURCE, CASES);
+    assert_native_settlement(&[SOURCE, MAIN].concat(), CASES);
 }
 
 #[test]
@@ -284,6 +286,41 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
             rows.iter().any(|row| row.code == code),
             "{rest}: {code} is missing in {rows:?}"
         );
+    }
+}
+
+/// One row with the form to write, whether or not the file calls a box operation.
+/// An unknown `Box` elsewhere says when the type is known.
+#[test]
+fn a_borrowed_generic_box_names_the_admitted_forms() {
+    let row = |text: &str| {
+        let source =
+            format!("module test.boxes;\n{text}\n@id(\"main\") fn main() -> i64 {{ 1 }}\n");
+        let mut rows = semaprax::check(&source, "boxes.spx").unwrap_err();
+        assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        rows.remove(0)
+    };
+    let boxed = "@id(\"g\") fn g(x: i64) -> i64 { let item = box_new<i64>(x); box_get<i64>(item) }";
+    for more in ["", boxed] {
+        let refused = row(&format!(
+            "@id(\"f\") fn f<T>(item: borrow Box<T>) -> i64 {{ 1 }}\n{more}"
+        ));
+        assert_eq!(refused.code, "SPX-T224");
+        assert_eq!(
+            refused.help.as_deref(),
+            Some(
+                "a generic function borrows only a `Vec<T>`: write `item: own Box<T>` to take the \
+                 value, or write the function for one type, as in `item: borrow Box<i64>`"
+            )
+        );
+    }
+    for (text, code) in [
+        ("f<T>(item: own Box<T>)", "SPX-T220"),
+        ("f(item: borrow Box<i64>)", "SPX-T001"),
+    ] {
+        let refused = row(&format!("@id(\"f\") fn {text} -> i64 {{ 1 }}"));
+        assert_eq!(refused.code, code);
+        assert!(refused.message.contains("calls `box_new`"), "{refused:?}");
     }
 }
 

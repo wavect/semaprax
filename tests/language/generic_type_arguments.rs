@@ -497,7 +497,13 @@ fn generic_type_arguments_operator_help() {
     semaprax::check(&source("if a > b { a } else { a % b }"), "ok.spx").unwrap();
     for (body, operator) in [("if a > 0 { a } else { b }", ">"), ("a + 1", "+")] {
         let refused = semaprax::check(&source(body), "refused.spx").unwrap_err();
+        // The body is checked for eight scalars and refused once, for `T`.
+        assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].code, "SPX-T208", "{refused:?}");
+        assert_eq!(
+            refused[0].message,
+            format!("operator `{operator}` expects `T` operands")
+        );
         assert_eq!(
             refused[0].help.as_deref(),
             Some(
@@ -510,6 +516,14 @@ fn generic_type_arguments_operator_help() {
             )
         );
     }
+    let element = "module test.elements;\n@id(\"of\") fn of<T>(items: borrow Vec<T>) -> bool { items[0] > 0 }\n@id(\"main\") fn main() -> i64 { 1 }\n";
+    let refused = semaprax::check(element, "refused.spx").unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    let help = refused[0].help.as_deref().unwrap();
+    assert!(
+        help.starts_with("an element of `items` has the generic type `T`"),
+        "{help}"
+    );
     // The same refusal outside a generic body keeps its row without this help.
     let plain =
         "module test.plain;\n@id(\"main\") fn main() -> i64 { if true < false { 1 } else { 0 } }\n";

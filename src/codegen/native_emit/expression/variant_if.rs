@@ -82,8 +82,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(value)
     }
 
-    /// Direct Vec, Map, Set, Box and iterator carriers use the same canonical
-    /// branch handoff as Bytes. A pointer assignment alone leaves the selected
+    /// Direct Vec, Map and Set carriers use the same canonical branch
+    /// handoff as Bytes. A pointer assignment alone leaves the selected
     /// arm live and the join slot uninitialized.
     /// Owned strings use it whenever the function has a cleanup plan; the
     /// legacy standalone String runtime retains its existing fallback.

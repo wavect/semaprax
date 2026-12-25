@@ -1,10 +1,7 @@
-## A Box or an iterator as the value of an `if` (2026-12-25)
+## A lent Box or iterator needs a name (2026-12-25)
 
-- `let b = if p { first } else { second };` with a `Box<T>` or an `Iter<T>` ended a
-  native program with a runtime invariant failure, and as a call argument it was
-  refused with `SPX-B104` at build; the interpreter was right.
-- `box_get<i64>(make())` and `read(if p { a } else { b })` with a borrowed `Box<T>`
-  or `Iter<T>` parameter passed `check` and were refused by `run` and `build`.
+- `read(if p { a } else { b })` with a borrowed `Box<T>` or `Iter<T>` parameter, and
+  `box_get<i64>(make())`, passed `check` and were refused by `run` and `build`.
   `check` now asks for a name (`SPX-O118`), as for a `Vec`.
 
 ## The contract verdict follows calls through contracts (2026-12-24)

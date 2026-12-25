@@ -10,14 +10,19 @@
 //! step. A status, its position and the last counted step are always those of
 //! the source. Where single steps are watched, no form is used at all.
 //!
-//! See `docs/INTERPRETER-V1.md`, "Scalar functions".
+//! A loop of a function that has no form can be one itself: see [`loops`].
+//!
+//! See `docs/INTERPRETER-V1.md`, "Scalar functions" and "Scalar loops".
 
 use super::*;
 
+mod loops;
 mod lower;
 mod machine;
 #[cfg(test)]
 mod tests;
+
+pub(super) use loops::LoopRun;
 
 /// A form calls at most this many different functions.
 const MAX_FUNCTIONS: usize = 256;
@@ -56,6 +61,7 @@ pub(super) struct ScalarRuns {
     /// The source is on its way to a failure or a limit. It must not try the
     /// form again for every call that leads there.
     given_up: bool,
+    loops: loops::Loops,
 }
 
 fn word(value: &Value) -> Option<u64> {
@@ -97,6 +103,31 @@ impl Evaluator<'_> {
             && !super::contract_trace::is_active()
     }
 
+    /// Whether a form may run in a frame at `depth`.
+    fn admits_forms(&self, depth: usize) -> bool {
+        #[cfg(test)]
+        if tests::SOURCE_ONLY.with(std::cell::Cell::get) {
+            return false;
+        }
+        !self.frame_facts.scalar.given_up
+            && self.runs_unwatched()
+            && !measures::is_active()
+            && !(depth == 0 && test_decision::is_active())
+            && crate::bounded_output::active_remaining().is_none()
+            && self
+                .command_input
+                .as_ref()
+                .is_none_or(|state| state.hosted_budget.is_none())
+    }
+
+    fn form_limits(&self, depth: usize) -> Option<machine::Limits> {
+        Some(machine::Limits {
+            steps: self.budget.checked_sub(self.steps)? as u64,
+            depth: depth + self.frame_facts.extra,
+            max_depth: MAX_CALL_DEPTH,
+        })
+    }
+
     /// The value of a call of `function`, or `None` where its source has to run.
     pub(super) fn scalar_form(
         &mut self,
@@ -106,21 +137,9 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Option<Value> {
         if matches!(form, ScalarForm::Source)
-            || self.frame_facts.scalar.given_up
             || values.len() != function.params.len()
-            || !self.runs_unwatched()
-            || measures::is_active()
-            || depth == 0 && test_decision::is_active()
-            || crate::bounded_output::active_remaining().is_some()
-            || self
-                .command_input
-                .as_ref()
-                .is_some_and(|state| state.hosted_budget.is_some())
+            || !self.admits_forms(depth)
         {
-            return None;
-        }
-        #[cfg(test)]
-        if tests::SOURCE_ONLY.with(std::cell::Cell::get) {
             return None;
         }
         let forms = match form {
@@ -142,16 +161,13 @@ impl Evaluator<'_> {
             .iter()
             .map(|(_, value)| word(value))
             .collect::<Option<Vec<_>>>()?;
-        let limits = machine::Limits {
-            steps: self.budget.checked_sub(self.steps)? as u64,
-            depth: depth + self.frame_facts.extra,
-            max_depth: MAX_CALL_DEPTH,
-        };
-        let ran = self
-            .frame_facts
-            .scalar
-            .machine
-            .run(&forms, 0, &arguments, limits);
+        let limits = self.form_limits(depth)?;
+        let carriers = loops::Carriers::default();
+        let ran =
+            self.frame_facts
+                .scalar
+                .machine
+                .run(&forms, 0, &arguments, carriers, limits);
         let Some(ran) = ran.filter(|ran| self.semantic.take(ran.units)) else {
             self.frame_facts.scalar.given_up = true;
             return None;
@@ -164,28 +180,50 @@ impl Evaluator<'_> {
 
     /// The forms of `function` and of every function that it reaches.
     fn scalar_forms(&mut self, function: &ResolvedFunction) -> Option<Forms> {
-        let mut reached = vec![function];
         let mut forms = Vec::new();
-        while let Some(function) = reached.get(forms.len()).copied() {
+        self.lower_reached(&mut vec![function], &mut forms)?;
+        Some(forms.into())
+    }
+}
+
+impl<'a> Evaluator<'a> {
+    /// Append the forms of `reached` and of every function that these reach. The
+    /// forms that are there already come first and call by the same numbers.
+    fn lower_reached<'f>(
+        &mut self,
+        reached: &mut Vec<&'f ResolvedFunction>,
+        forms: &mut Vec<machine::Form>,
+    ) -> Option<()>
+    where
+        'a: 'f,
+    {
+        let first = forms.len();
+        while let Some(function) = reached.get(forms.len() - first).copied() {
             let (frames, self_tail, _, _) = self.frame_facts(function);
             let form = lower::lower(
                 function,
                 self_tail.as_deref().unwrap_or_default(),
                 frames as usize,
-                &mut |execution| {
-                    let callee = self.admitted.get(execution)?;
-                    let known = reached
-                        .iter()
-                        .position(|known| std::ptr::eq(*known, callee));
-                    let index = known.unwrap_or_else(|| {
-                        reached.push(callee);
-                        reached.len() - 1
-                    });
-                    (index < MAX_FUNCTIONS).then_some(index as u32)
-                },
+                &mut |execution| number(self.admitted.get(execution)?, reached, first),
             );
             forms.push(form.ok()?);
         }
-        Some(forms.into())
+        Some(())
     }
+}
+
+/// The number of the form of `callee`, which is reached from now on.
+fn number<'f>(
+    callee: &'f ResolvedFunction,
+    reached: &mut Vec<&'f ResolvedFunction>,
+    first: usize,
+) -> Option<u32> {
+    let known = reached
+        .iter()
+        .position(|known| std::ptr::eq(*known, callee));
+    let index = known.unwrap_or_else(|| {
+        reached.push(callee);
+        reached.len() - 1
+    });
+    (index < MAX_FUNCTIONS).then_some((first + index) as u32)
 }

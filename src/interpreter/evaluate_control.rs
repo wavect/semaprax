@@ -493,8 +493,12 @@ impl Evaluator<'_> {
                         | ResolvedStatement::LexicalWhile {
                             condition, body, ..
                         } => {
+                            let latch = match statement {
+                                ResolvedStatement::LexicalWhile { latch, .. } => Some(latch),
+                                _ => None,
+                            };
                             if let Err(flow) =
-                                self.evaluate_while(condition, body, environment, depth)
+                                self.evaluate_while(condition, body, latch, environment, depth)
                             {
                                 interrupted = Some(flow);
                                 break 'statements;

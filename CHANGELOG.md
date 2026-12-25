@@ -40,6 +40,23 @@
   refuses the query, and the editor indexes keep to calls between free
   functions.
 
+## Character loops and text reads without copies (2026-12-25)
+
+- Native `out = string_concat(out, string_from_char(c))` writes the bytes of the
+  character into `out` and makes no text for it. `string_to_upper` takes about 5 ns
+  per byte instead of 20.
+- In a Web package `string_starts_with`, `string_contains`, `string_len_chars`,
+  `string_compare`, `==`, `<`, `string_byte_at` and `string_trim` read texts of the
+  module without a host call. One `string_byte_at` took about 420 ns and takes 3 ns.
+- `string_to_i64_radix` makes no copy of its text and divides only for a number
+  near the lowest `i64`.
+
+## Character loops in Web packages (2026-12-25)
+
+- `string_from_char(c)` makes its text in module memory, so a loop that builds a
+  text character by character, `string_to_upper` and `string_to_lower` make no
+  host calls. `string_to_upper` of 64 KB took about 120 ms and takes about 2 ms.
+
 ## The contract verdict follows calls through contracts (2026-12-24)
 
 - The body decision now reads a call of a non-recursive `i64`/`bool` function
@@ -71,7 +88,6 @@
 - `text.ends_with(suffix)` failed the same way when the suffix was as long as a part
   of the last characters: `"é".ends_with("a")`. It is `false` now.
 - `text.lines()` takes about 40 percent less time natively.
-
 
 ## Lines and fields past the list limit name the limit (#3036, 2026-12-24)
 
@@ -926,7 +942,6 @@
   whose help says to run `fmt`. It writes both out again. A file outside a
   Project keeps the short text. See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
-
 
 
 ## The contract verdict decides simple `ensures` clauses from the body (2026-12-23)

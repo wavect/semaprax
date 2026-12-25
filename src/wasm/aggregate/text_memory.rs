@@ -358,11 +358,18 @@ fn text_operation(name: &str) -> Option<StringOp> {
     Some(match name {
         "from_i64" => StringOp::FromI64,
         "from_usize" => StringOp::FromUsize,
+        "from_char" => StringOp::FromChar,
         "concat" => StringOp::Concat,
         "slice" => StringOp::Slice,
         "find" => StringOp::Find,
         "to_i64" => StringOp::ToI64,
         "from_str" => StringOp::FromStr,
+        "trim" => StringOp::Trim,
+        "byte_at" => StringOp::ByteAt,
+        "starts_with" => StringOp::StartsWith,
+        "contains" => StringOp::Contains,
+        "len_chars" => StringOp::LenChars,
+        "text_compare" => StringOp::Compare,
         _ => return None,
     })
 }
@@ -414,10 +421,13 @@ impl TextMemory {
         // The module imports a checked operation only if the program uses it, and
         // the others only with the text runtime.
         let texts = string_runtime::program_uses_runtime(program);
+        let orders = texts && string_runtime::program_uses_ordering(program);
         functions.retain(|function| {
             text_operation(function.name).is_none_or(|operation| {
                 if text_toolkit::admitted(operation) {
                     toolkit.contains(&operation)
+                } else if operation == StringOp::Compare {
+                    orders
                 } else {
                     texts
                 }
@@ -533,10 +543,17 @@ impl TextMemory {
             ("host.concat", "concat"),
             ("host.from_i64", "from_i64"),
             ("host.from_usize", "from_usize"),
+            ("host.from_char", "from_char"),
             ("host.slice", "slice"),
             ("host.find", "find"),
             ("host.to_i64", "to_i64"),
             ("host.from_str", "from_str"),
+            ("host.trim", "trim"),
+            ("host.byte_at", "byte_at"),
+            ("host.starts_with", "starts_with"),
+            ("host.contains", "contains"),
+            ("host.len_chars", "len_chars"),
+            ("host.compare", "text_compare"),
             ("host.map_checked", "map_checked"),
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),

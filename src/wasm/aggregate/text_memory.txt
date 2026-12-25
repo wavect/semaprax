@@ -241,6 +241,32 @@ fn from_usize value:i64 = i64 | made:i64
   if - local.get value call host.from_usize local.set made end
   local.get made
 
+;; The UTF-8 text of one scalar value. The host refuses any other number.
+fn from_char scalar:i32 = i64 | length:i32 lead:i32 at:i32 made:i64
+  local.get scalar i32.const 1114111 i32.gt_u
+  local.get scalar i32.const -2048 i32.and i32.const 55296 i32.eq i32.or
+  if - local.get scalar call host.from_char return end
+  i32.const 1
+  local.get scalar i32.const 128 i32.ge_u i32.add
+  local.get scalar i32.const 2048 i32.ge_u i32.add
+  local.get scalar i32.const 65536 i32.ge_u i32.add local.tee length
+  i32.const 0 i32.const 0 call claim local.tee made i64.eqz
+  if - local.get scalar call host.from_char return end
+  local.get made call address local.set at
+  local.get length i32.const 1 i32.gt_u
+  if -
+    ;; As many high bits as the text has bytes, then a zero.
+    i32.const -256 local.get length i32.shr_u local.set lead
+    loop -
+      local.get at local.get length i32.const 1 i32.sub local.tee length i32.add
+      local.get scalar i32.const 63 i32.and i32.const 128 i32.or i32.store8 0
+      local.get scalar i32.const 6 i32.shr_u local.set scalar
+      local.get length i32.const 1 i32.gt_u br_if 0
+    end
+  end
+  local.get at local.get scalar local.get lead i32.or i32.store8 0
+  local.get made
+
 ;; The host owns the rule for a text over the bound: it gives 0.
 fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
   local.get left call address local.tee a i32.eqz
@@ -280,7 +306,17 @@ fn boundary at:i32 length:i64 index:i64 = i32
     i32.const 192 i32.and i32.const 128 i32.ne
   end
 
-fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 slot:i32 length:i64 made:i64
+;; The text of `length` bytes at `at` inside the text or literal `carrier`, or 0.
+fn part carrier:i64 at:i32 length:i32 = i64 | slot:i32 made:i64
+  local.get carrier call entry local.tee slot
+  if -
+    local.get length local.get slot i32.load 8 local.get at call claim return
+  end
+  local.get length i32.const 0 i32.const 0 call claim local.tee made i64.eqz i32.eqz
+  if - local.get made call address local.get at local.get length memory.copy end
+  local.get made
+
+fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 length:i64 made:i64
   local.get carrier call address local.tee at i32.eqz
   if - local.get carrier local.get start local.get stop local.get out call host.slice return end
   local.get carrier i64.const 4294967295 i64.and local.set length
@@ -289,19 +325,165 @@ fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 slot:i32 length:i
   local.get at local.get length local.get start call boundary
   local.get at local.get length local.get stop call boundary i32.and i32.eqz
   if - i32.const 24 return end
-  local.get at local.get start i32.wrap_i64 i32.add local.set at
-  local.get stop local.get start i64.sub local.set length
-  local.get carrier call entry local.tee slot
-  if -
-    local.get length i32.wrap_i64 local.get slot i32.load 8 local.get at call claim local.set made
-  else
-    local.get length i32.wrap_i64 i32.const 0 i32.const 0 call claim local.tee made i64.eqz i32.eqz
-    if - local.get made call address local.get at local.get length i32.wrap_i64 memory.copy end
-  end
-  local.get made i64.eqz
+  local.get carrier local.get at local.get start i32.wrap_i64 i32.add
+  local.get stop local.get start i64.sub i32.wrap_i64 call part local.tee made i64.eqz
   if - local.get carrier local.get start local.get stop local.get out call host.slice return end
   local.get out local.get made i64.store 0
   i32.const 0
+
+;; Whether `trim` removes a byte: a space, or one from 9 to 13.
+fn blank at:i32 = i32 | byte:i32
+  local.get at i32.load8_u 0 local.tee byte i32.const 32 i32.eq
+  local.get byte i32.const 9 i32.sub i32.const 5 i32.lt_u i32.or
+
+fn trim carrier:i64 out:i32 = i32 | at:i32 stop:i32 made:i64
+  local.get carrier call address local.tee at i32.eqz
+  if - local.get carrier local.get out call host.trim return end
+  local.get at local.get carrier i32.wrap_i64 i32.add local.set stop
+  block -
+    loop -
+      local.get at local.get stop i32.eq br_if 1
+      local.get at call blank i32.eqz br_if 1
+      local.get at i32.const 1 i32.add local.set at
+      br 0
+    end
+  end
+  block -
+    loop -
+      local.get at local.get stop i32.eq br_if 1
+      local.get stop i32.const 1 i32.sub call blank i32.eqz br_if 1
+      local.get stop i32.const 1 i32.sub local.set stop
+      br 0
+    end
+  end
+  local.get carrier local.get at local.get stop local.get at i32.sub call part local.tee made i64.eqz
+  if - local.get carrier local.get out call host.trim return end
+  local.get out local.get made i64.store 0
+  i32.const 0
+
+fn byte_at carrier:i64 index:i64 out:i32 = i32 | at:i32
+  local.get carrier call address local.tee at i32.eqz
+  if - local.get carrier local.get index local.get out call host.byte_at return end
+  local.get index local.get carrier i64.const 4294967295 i64.and i64.ge_u
+  if - i32.const 23 return end
+  local.get out local.get at local.get index i32.wrap_i64 i32.add i64.load8_u 0 i64.store 0
+  i32.const 0
+
+;; Whether the `n` bytes at `a` and at `b` are the same.
+fn same_bytes a:i32 b:i32 n:i32 = i32
+  local.get a local.get b i32.eq if - i32.const 1 return end
+  block -
+    loop -
+      local.get n i32.const 8 i32.lt_u br_if 1
+      local.get a i64.load 0 local.get b i64.load 0 i64.ne if - i32.const 0 return end
+      local.get a i32.const 8 i32.add local.set a
+      local.get b i32.const 8 i32.add local.set b
+      local.get n i32.const 8 i32.sub local.set n
+      br 0
+    end
+  end
+  block -
+    loop -
+      local.get n i32.eqz br_if 1
+      local.get a i32.load8_u 0 local.get b i32.load8_u 0 i32.ne if - i32.const 0 return end
+      local.get a i32.const 1 i32.add local.set a
+      local.get b i32.const 1 i32.add local.set b
+      local.get n i32.const 1 i32.sub local.set n
+      br 0
+    end
+  end
+  i32.const 1
+
+;; Equality is this too, for two texts of one length.
+fn starts_with carrier:i64 prefix:i64 = i32 | a:i32 b:i32
+  local.get carrier call address local.tee a i32.eqz
+  local.get prefix call address local.tee b i32.eqz i32.or
+  if - local.get carrier local.get prefix call host.starts_with return end
+  local.get prefix i32.wrap_i64 local.get carrier i32.wrap_i64 i32.gt_u
+  if - i32.const 0 return end
+  local.get a local.get b local.get prefix i32.wrap_i64 call same_bytes
+
+fn contains carrier:i64 needle:i64 = i32 | a:i32 b:i32 m:i32 last:i32 first:i32
+  local.get carrier call address local.tee a i32.eqz
+  local.get needle call address local.tee b i32.eqz i32.or
+  if - local.get carrier local.get needle call host.contains return end
+  local.get needle i32.wrap_i64 local.tee m i32.eqz
+  if - i32.const 1 return end
+  local.get m local.get carrier i32.wrap_i64 i32.gt_u
+  if - i32.const 0 return end
+  local.get a local.get carrier i32.wrap_i64 i32.add local.get m i32.sub local.set last
+  local.get b i32.load8_u 0 local.set first
+  loop -
+    local.get a i32.load8_u 0 local.get first i32.eq
+    if - local.get a local.get b local.get m call same_bytes if - i32.const 1 return end end
+    local.get a i32.const 1 i32.add local.tee a local.get last i32.le_u br_if 0
+  end
+  i32.const 0
+
+;; Every byte but those from 128 to 191 starts a character. Eight bytes at a
+;; time have a 1 in each such byte, and a product adds them up.
+fn len_chars carrier:i64 = i64 | at:i32 n:i32 count:i64 word:i64
+  local.get carrier call address local.tee at i32.eqz
+  if - local.get carrier call host.len_chars return end
+  local.get carrier i32.wrap_i64 local.tee n i64.extend_i32_u local.set count
+  block -
+    loop -
+      local.get n i32.const 8 i32.lt_u br_if 1
+      local.get at i64.load 0 local.tee word i64.const 7 i64.shr_u
+      local.get word i64.const -1 i64.xor i64.const 6 i64.shr_u i64.and
+      i64.const 72340172838076673 i64.and i64.const 72340172838076673 i64.mul i64.const 56 i64.shr_u
+      local.set word
+      local.get count local.get word i64.sub local.set count
+      local.get at i32.const 8 i32.add local.set at
+      local.get n i32.const 8 i32.sub local.set n
+      br 0
+    end
+  end
+  block -
+    loop -
+      local.get n i32.eqz br_if 1
+      local.get count
+      local.get at i32.load8_u 0 i32.const 192 i32.and i32.const 128 i32.eq i64.extend_i32_u
+      i64.sub local.set count
+      local.get at i32.const 1 i32.add local.set at
+      local.get n i32.const 1 i32.sub local.set n
+      br 0
+    end
+  end
+  local.get count
+
+;; -1, 0 or 1 by the first byte that differs, or by length.
+fn text_compare left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 x:i32 y:i32
+  local.get left call address local.tee a i32.eqz
+  local.get right call address local.tee b i32.eqz i32.or
+  if - local.get left local.get right call host.compare return end
+  local.get left i32.wrap_i64 local.tee x local.get right i32.wrap_i64 local.tee y
+  local.get x local.get y i32.lt_u select local.set n
+  block -
+    loop -
+      local.get n i32.const 8 i32.lt_u br_if 1
+      local.get a i64.load 0 local.get b i64.load 0 i64.ne br_if 1
+      local.get a i32.const 8 i32.add local.set a
+      local.get b i32.const 8 i32.add local.set b
+      local.get n i32.const 8 i32.sub local.set n
+      br 0
+    end
+  end
+  block -
+    loop -
+      local.get n i32.eqz br_if 1
+      local.get a i32.load8_u 0 local.tee x local.get b i32.load8_u 0 local.tee y i32.ne br_if 1
+      local.get a i32.const 1 i32.add local.set a
+      local.get b i32.const 1 i32.add local.set b
+      local.get n i32.const 1 i32.sub local.set n
+      br 0
+    end
+  end
+  ;; Equal bytes up to the end of one text leave its length to decide.
+  local.get n i32.eqz
+  if - local.get left i32.wrap_i64 local.set x local.get right i32.wrap_i64 local.set y end
+  local.get x local.get y i32.gt_u i64.extend_i32_u
+  local.get x local.get y i32.lt_u i64.extend_i32_u i64.sub
 
 fn find carrier:i64 needle:i64 from:i64 out:i32 = i32 | a:i32 b:i32 m:i32 at:i32 last:i32 k:i32 found:i64
   local.get carrier call address local.tee a i32.eqz

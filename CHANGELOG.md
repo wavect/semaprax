@@ -1,4 +1,3 @@
-## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from
@@ -9,6 +8,7 @@
   loader.
 - Such a module starts with 266 pages of memory instead of 26.
 
+## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first
   later use that shows one: a push or an insert, a function of the file that takes

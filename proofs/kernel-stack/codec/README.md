@@ -31,6 +31,8 @@ python3 -I -B certificate.py --module web/app.wasm \
 `--certify` writes `app.wasm.receipt.json` beside the module. The receipt has the
 digest of the module, the canonical source, its graph and one row for each
 export. It is a claim: the build runs no proof.
+[Wasm Kernel Receipt v1](../../../docs/WASM-KERNEL-RECEIPT-V1.md) states both formats
+and the trusted base.
 
 [certificate.py](certificate.py) needs the module, the receipt, Lean 4.34.0 and
 this directory tree, but neither SEMAPRAX nor Node. It trusts nothing in the
@@ -44,29 +46,40 @@ refuses unless both are the same canonical text.
 
 The report answers two questions apart from each other. **What do these exact bytes
 compute?** That is `claim`: the text whose meaning is proved, the scope (the entry
-takes no arguments), that the run ends, the failure codes that the theorem covers,
+without arguments, or each certified export with every argument), that the run ends, the failure codes that the theorem covers,
 and what is assumed. **Is that the program I wrote?** That is `source.compared`:
 `matches` with `--source`, else `not compared`. Inside the profile no link between
 the source text and the bytes is left to the compiler.
 
-`--replay LEANCHECKER` (experimental: #3066) compiles the proof and lets the `leanchecker` of the same Lean
-release check every declaration again, without the elaborator. `lean.replayed` says
-so, and `lean.axioms` lists the axioms used; any other than `propext`,
+`--replay LEANCHECKER` compiles the proof and lets the `leanchecker` of the same Lean
+release check every declaration again in an empty environment, with those of the
+Lean library and without the elaborator. `lean.replayed` says so, and `lean.axioms` lists the axioms used; any other than `propext`,
 `Classical.choice` and `Quot.sound` is refused. A receipt holds data only. It cannot
 bring Lean code: names must match a fixed pattern before they reach the proof file.
 
 | Exit | Meaning |
 | ---: | --- |
 | 0 | Every export is `certified`. |
-| 3 | The receipt fits the module, but an export is `uncertified`, with a reason. No proof ran. |
+| 3 | The receipt fits the module, but an export is `uncertified`, with a reason. The others are `certified`. |
 | 1 | Refused: another module, a changed receipt, or a proof that fails. Nothing is on standard output. |
 
-The proof covers complete files with one export, the entry. One function outside
-the profile, or one `--export`, therefore leaves every export uncertified. The
-profile has `i64` and `bool`, no effects, recursion or declarations other than
-functions. Functions can have [contracts](../README.md#contracts). A compiler
-that lists such an export as `uncertified` is too careful: the check proves the
-file anyway.
+The profile has `i64` and `bool`, no effects, loops or recursion. Functions can have
+[contracts](../README.md#contracts). If the entry is the only export and the whole file
+is in the profile, the proof covers the complete file. Otherwise
+[Entries.lean](Entries.lean) has a theorem for each export whose function and callees
+are in the profile, for every argument list, and the other exports get a reason:
+
+```sh
+semaprax build modules.spx --target wasm --certify -o web \
+  --export app.distance --export app.mean --export app.near
+```
+
+[modules.spx](modules.spx) has a loop in `sum`, so `mean`, which calls it, is
+`uncertified`. The other two are `certified`. A module with a memory, for example for a
+text or an `Option`, has no certified export. The document lists
+[what the theorem needs from the other functions](../../../docs/WASM-KERNEL-RECEIPT-V1.md#single-exports).
+A compiler that lists such an export as `uncertified` is too careful: the check decides
+for itself.
 
 A plain build computes `i64` arithmetic inside the module (#2996). `--certify`
 emits every operation as a call of its host import instead. The checked source

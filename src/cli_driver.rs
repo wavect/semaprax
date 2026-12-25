@@ -437,6 +437,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let options = cli::explain::parse(&args[1..])?;
             cli::explain::run(options, |errors| report(errors, false))
         }
+        CommandId::Certificate => cli::certificate::run(cli::certificate::parse(&args[1..])?),
         CommandId::Fix => {
             let command = cli::fix::parse(&args[1..])?;
             cli::fix::run(command, |errors| report(errors, false))

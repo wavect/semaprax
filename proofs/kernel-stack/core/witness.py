@@ -66,7 +66,7 @@ def body(program, fn):
             (arg,) = args
             ty, x = visit(arg, env)
             require((kind, ty) in (("neg", "i64"), ("not", "bool")))
-            return ty, f"(.neg {x})" if kind == "neg" else f"(.flip {x})"
+            return ty, f"(.neg none nofun {x})" if kind == "neg" else f"(.flip {x})"
         if kind in ("and", "or"):
             a, b = args
             left, x = visit(a, env)
@@ -80,7 +80,7 @@ def body(program, fn):
         require(type(op) is str and left == right)
         if kind == "arith":
             require(op in ARITH and left == "i64")
-            return "i64", f"(.bin .{op} {x} {y})"
+            return "i64", f"(.bin .{op} none nofun {x} {y})"
         require(op in CMP and (left == "i64" or op in ("eq", "ne")))
         valid = "(by intro h; cases h)" if left == "i64" else "(fun _ => trivial)"
         return "bool", f"(.cmp (ty := {TYPES[left]}) .{op} {valid} {x} {y})"

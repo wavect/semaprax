@@ -54,7 +54,7 @@ pub(super) fn reject_aggregate_match_result(
             error(
                 program,
                 "SPX-T258",
-                "aggregate-valued match arms are outside the executable match profile",
+                "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data",
                 expression.span,
             )
             .with_help(AGGREGATE_MATCH_RESULT_HELP),

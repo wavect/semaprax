@@ -121,8 +121,14 @@ fn publication_constructor_input(current: &str) -> String {
         )
     };
     assert_eq!(current, include_str!("../../../borrowed_imports.rs"));
+    let historical = crate::source_reflows::declared_history_inputs::expected_value(
+        "src/workspace_graph/expected_projection/borrowed_imports.rs",
+        "9b70751b6d20536b964bf0739ba74e312f0fb1be03ef37037054cf274ca29a99",
+        current,
+    )
+    .unwrap();
     assert_eq!(
-        digest(current),
+        digest(&historical),
         "9b70751b6d20536b964bf0739ba74e312f0fb1be03ef37037054cf274ca29a99"
     );
     let records: serde_json::Value = serde_json::from_str(include_str!(

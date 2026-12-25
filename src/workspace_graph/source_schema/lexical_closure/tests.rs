@@ -96,6 +96,8 @@ fn control(function: &mut ResolvedFunction) -> &mut crate::cleanup_plan::Lexical
     function.cleanup_plan.lexical_control.as_mut().unwrap()
 }
 
+type FunctionEdit = (&'static str, fn(&mut ResolvedFunction));
+
 #[test]
 fn a_return_beside_a_call_a_record_and_an_import_has_authority() {
     let schemas = built().source_graph_schemas().unwrap();
@@ -106,7 +108,7 @@ fn a_return_beside_a_call_a_record_and_an_import_has_authority() {
 
 #[test]
 fn an_altered_exit_or_plan_has_no_authority() {
-    let edits: [(&str, fn(&mut ResolvedFunction)); 11] = [
+    let edits: [FunctionEdit; 11] = [
         ("no control plan", |function| {
             function.cleanup_plan.lexical_control = None;
         }),

@@ -1,5 +1,5 @@
 /* Private storage shared by the two sorted map profiles. Ranks are logical,
- * and only live entries own their contents. All sizes are bounded by 65,536
+ * and only live entries own their contents. All sizes are bounded by 1,048,576
  * times the size of one fixed-width entry. */
 typedef struct spx_map_ring {
     unsigned char *data;
@@ -36,14 +36,15 @@ static void spx_ring_move(spx_map_ring *ring, size_t width, uint64_t to,
     }
 }
 
-/* Caller checked len < capacity. Linearize only on geometric growth. */
-static void spx_ring_insert(spx_map_ring *ring, size_t width, uint64_t capacity,
+/* Caller checked len < capacity. Linearize only on geometric growth. Without
+ * memory for it, change nothing and give false. */
+static bool spx_ring_insert(spx_map_ring *ring, size_t width, uint64_t capacity,
                             uint64_t len, uint64_t rank) {
     if (len == ring->allocated) {
         uint64_t grown = len == 0 ? 8 : 2 * len;
         if (grown > capacity) grown = capacity;
         unsigned char *data = malloc(grown * width);
-        if (!data) spx_runtime_invariant_failure("map allocation failed");
+        if (!data) return false;
         if (len != 0) {
             uint64_t first = len - ring->head;
             memcpy(data, ring->data + ring->head * width, first * width);
@@ -61,6 +62,7 @@ static void spx_ring_insert(spx_map_ring *ring, size_t width, uint64_t capacity,
     } else {
         spx_ring_move(ring, width, rank + 1, rank, len - rank);
     }
+    return true;
 }
 
 /* Caller released the erased entry. Clear the vacated copy without dropping

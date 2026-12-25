@@ -238,11 +238,14 @@ fn a_protocol_capability_never_satisfies_the_ordinary_effect_check() {
     // `main` calls `commit`, whose transition names `db.write`. Removing
     // `main`'s own `uses` must still be the ordinary SPX-E102 refusal: the
     // protocol's ordering metadata grants `main` nothing.
-    let unauthorized = DECLARED.replacen(
-        "fn main() -> i64\n    uses { db.write }\n",
-        "fn main() -> i64\n",
-        1,
-    );
+    // Without the `permit` too, which would give `main` its `uses` line.
+    let unauthorized = DECLARED
+        .replacen(
+            "fn main() -> i64\n    uses { db.write }\n",
+            "fn main() -> i64\n",
+            1,
+        )
+        .replacen("permit { db.write }\n", "", 1);
     assert_ne!(unauthorized, DECLARED);
     assert!(
         codes(&unauthorized).contains(&"SPX-E102"),

@@ -65,11 +65,14 @@ pub(super) fn check_argument_ownership(
                     && source_place(arg, variables, types)
                         .is_some_and(|place| !place.projections.is_empty())
                 {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-O108",
-                        "cannot move an owned field through a borrowed or shared record",
-                        arg.span,
+                    diagnostics.push(super::hints::with_optional_help(
+                        error(
+                            program,
+                            "SPX-O108",
+                            "cannot move an owned field through a borrowed or shared record",
+                            arg.span,
+                        ),
+                        super::hints::text_values::borrowed_field_help(&actual.ty, arg),
                     ));
                     return;
                 }

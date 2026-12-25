@@ -631,7 +631,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         ));
                     }
                     if op.capacity_argument().is_some_and(|index| {
-                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
                     })
                     {
                         self.diagnostics.push(error(
@@ -639,7 +639,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             "SPX-T282",
                             format!(
                                 "`{name}` literal capacity must be no greater than {}",
-                                crate::vec_ops::MAX_CAPACITY
+                                crate::vec_ops::literal_limit(type_arguments.first())
                             ),
                             expression.span,
                         ));

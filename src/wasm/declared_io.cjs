@@ -8,6 +8,11 @@ const SPX_MAX = (1n << 63n) - 1n;
 const boundedLimit = (value, maximum, name) => name === "owned-collection-byte" ? maximum : 65536;
 const runtimeTagAllocator = () => ({ take: () => 1 });
 
+// The runtime's error for a failure with a status, such as missing memory.
+class SpxSemanticFailure extends RangeError {
+  constructor(domain, code, message) { super(`${message}: ${domain} code ${code}`); }
+}
+
 let memoryBytes;
 
 function unexpected() {
@@ -56,7 +61,7 @@ function main(path) {
 }
 
 try {
-  main(process.argv[1]);
+  main(process.argv[process.argv.length - 1]);
 } catch (error) {
   process.stderr.write(`${error}\n`);
   process.exitCode = 1;

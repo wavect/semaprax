@@ -28,7 +28,10 @@ stay calls, and a [provided function](TEXT-TOOLKIT-V1.md#split-and-lines) such
 as `string_split` stays out of the file. The rows below show the write that a
 `println` means; that is the text of the program, which the graph and a
 [semantic patch](SEMANTIC-PATCH-V2.md) hold, and `fmt` prints
-`println(…)` in its place. In the sources of a Project `fmt <dir>` prints the
+`println(…)` in its place. The same holds for a field of `string_format`
+such as `{:.2}` or `{:>6}` and for `string_from_f64(x)`: `fmt` keeps the
+field, and the text of the program has the block that pads and the call of the
+provided function `f64_fixed_text` that prints an `f64`. In the sources of a Project `fmt <dir>` prints the
 text of the program, the only one a Project admits.
 
 ## In a function body
@@ -70,6 +73,7 @@ Names that start with `_` are generated.
 | `let r = u as i64;` | `let r = i64_from_usize(u);` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = 'a' as i64;` | `let r = i64_from_char('a');` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = match name { "a" \| "b" => 1, _ => 0, };` | `let r = if name == "a" \|\| name == "b" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
+| `let r = match t { "a" => 1, _ => 0, };` | `let r = if t == str"a" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `let r = apply(\|y\| y * 3, n);` | `let r = apply(fn(y: i64) -> i64 { y * 3 }, n);` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `for i in 0..n { x = x + i; }` | `for i in 0..n { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |
 | `for i in 0..=n { x = x + i; }` | `for i in 0..n + 1 { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |
@@ -87,7 +91,7 @@ Names that start with `_` are generated.
 | `let r = t.to_string();` | `let r = string_from_str(t);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.len();` | `let r = vec_len<i64>(v);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.is_empty();` | `let r = vec_len<i64>(v) == 0usize;` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
-| `v.push(n);` | `v = vec_push<i64>(v, n);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
+| `v.push(n);` | `let _if8 = { let _if7 = if vec_len<i64>(v) == vec_capacity<i64>(v) { let _if6 = vec_len<i64>(v); v = vec_reserve_exact<i64>(v, if _if6 < 4096usize { _if6 + 1usize } else { 8192usize - _if6 }); 0 } else { 0 }; v = vec_push<i64>(v, n); 0 };` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = m["k"];` | `let r = if map_has<string, i64>(m, "k") { map_get_or<string, i64>(m, "k", 0) } else { map_value_at<string, i64>(m, map_len<string, i64>(m)) };` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `m["k"] = n;` | `m = map_set<string, i64>(m, "k", n);` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `for (key, value) in m { x += value; }` | `let mut _if6 = 0usize; let _if7 = map_len<string, i64>(m); while _if6 < _if7 { let key = map_key_at<string, i64>(m, _if6); let value = map_value_at<string, i64>(m, _if6); _if6 = _if6 + 1usize; x = x + value; 0 }` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
@@ -111,6 +115,18 @@ Names that start with `_` are generated.
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: string = t;` | `let r: string = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: string = names[0];` | `let r: string = string_from_str(vec_str_at(names, 0usize));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `s = t;` | `s = string_from_str(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{}", t);` | `let r = string_format("{}", string_from_str(t));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r: Vec<string> = [t, "a"];` | `let r: Vec<string> = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_format("{}", if n > 0 { t } else { "a" });` | `let r = string_format("{}", if n > 0 { string_from_str(t) } else { "a" });` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = string_from_str(name);` | `let r = string_from_str(string_as_str(name));` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = if n > 0 { t } else { "a" };` | `let r: string = if n > 0 { string_from_str(t) } else { "a" };` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = [t, "a"];` | `let r = vec_of<string>(string_from_str(t), "a");` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = v[n];` | `let r = vec_get<i64>(v, usize_from_i64(n));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `let r = v[n - 1];` | `let r = vec_get<i64>(v, usize_from_i64(n - 1));` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
+| `v[n] = 1;` | `v = vec_set<i64>(v, usize_from_i64(n), 1);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = u + 1;` | `let r = u + 1usize;` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = x < v.len();` | `let r = x < i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r: i64 = v.len();` | `let r: i64 = i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
@@ -127,6 +143,8 @@ Names that start with `_` are generated.
 | `@id("app.t") fn t(n: i64) -> (i64, bool) { return (n, true); }` | `@id("app.t") fn t(n: i64) -> TupleI64Bool { TupleI64Bool { first: n, second: true } }` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Ok(n) } else { Err("low") } }` | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Result<i64, string>::Ok { value: n } } else { Result<i64, string>::Err { error: "low" } } }` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `@id("app.one") fn test_one() -> i64 { let n = 1; assert(n == 1); assert_eq(n, 1); 0 }` | `@id("app.one") fn test_one() -> i64 { let n = 1; if !(n == 1) { 1 } else { if n != 1 { 2 } else { 0 } } }` | 0.13.0 | [assertions](PROJECT-TEST-CASES-V1.md) |
+| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 
 ## A whole file
 
@@ -136,5 +154,3 @@ The file is `spelling.spx`.
 | --- | --- | --- | --- |
 | `module app.x; fn main() -> i64 { 0 }` | `module app.x; @id("app.x.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `fn main() -> i64 { 0 }` | `module spelling; @id("spelling.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
-| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
-| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |

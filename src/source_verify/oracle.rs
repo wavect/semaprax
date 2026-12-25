@@ -523,14 +523,17 @@ pub(super) fn check_expr(
                         })
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "field `{}.{}` expects {}, received {}",
-                                type_name, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "field `{}.{}` expects {}, received {}",
+                                    type_name, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -551,6 +554,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -663,14 +667,17 @@ pub(super) fn check_expr(
                     )
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "payload `{}::{}.{}` expects {}, received {}",
-                                type_name, case_name, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "payload `{}::{}.{}` expects {}, received {}",
+                                    type_name, case_name, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -691,6 +698,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -983,14 +991,17 @@ pub(super) fn check_expr(
                         .record_field_type(&base_value.ty, declared)
                         .unwrap_or_else(|| declared.ty.clone());
                     if actual.ty != expected {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T215",
-                            format!(
-                                "field `{}.{}` expects {}, received {}",
-                                base_value.ty, field.name, expected, actual.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T215",
+                                format!(
+                                    "field `{}.{}` expects {}, received {}",
+                                    base_value.ty, field.name, expected, actual.ty
+                                ),
+                                field.value.span,
                             ),
-                            field.value.span,
+                            hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                         ));
                     }
                     if types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -1011,6 +1022,7 @@ pub(super) fn check_expr(
                             ));
                         }
                     } else if types.needs_drop(&expected)
+                        && actual.ty == expected
                         && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
                     {
                         diagnostics.push(error(
@@ -1432,14 +1444,17 @@ pub(super) fn check_expr(
                             diagnostics,
                         );
                     } else if then_value.ty != else_value.ty {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T211",
-                            format!(
-                                "`if` branches return different types: {} and {}",
-                                then_value.ty, else_value.ty
+                        diagnostics.push(hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T211",
+                                format!(
+                                    "`if` branches return different types: {} and {}",
+                                    then_value.ty, else_value.ty
+                                ),
+                                expr.span,
                             ),
-                            expr.span,
+                            hints::text_values::branch_help(&then_value.ty, &else_value.ty),
                         ));
                     }
                     if types.needs_drop(&then_value.ty) && then_value.mode != else_value.mode

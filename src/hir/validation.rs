@@ -64,12 +64,12 @@ use borrowed_argument::{hir_diagnostic_at_span, hir_error_at_span};
 use call_parameters::CallParameters;
 #[cfg(test)]
 pub(crate) use owner_renewal::validate_core;
-pub(crate) use type_profiles::{resolved_type_contains_owned_bytes, variant_owns_string};
 use type_profiles::{
     generic_instance_arguments_are_admitted, resolved_type_is_direct_owned_variant,
     resolved_type_is_flat_owned_byte_variant, template_contains_nested_owned_record_type,
     template_has_owned_record_slot, template_ownership, validate_nested_update_base_shape,
 };
+pub(crate) use type_profiles::{resolved_type_contains_owned_bytes, variant_owns_string};
 #[cfg(test)]
 use unsafe_scan::contains_unsafe_boundary;
 #[derive(Clone)]

@@ -710,10 +710,30 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
+                if schema == self.codec['V26_SCHEMA']:
+                    subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
                 decoded = self.codec['expand_compressed_page'](wire)
                 self.assertEqual(self.codec['canonical'](decoded), self.codec['canonical'](subject))
+
+    def test_v26_filename_references(self):
+        encode = self.codec['try_encode_v26']
+        self.assertIsNone(encode(self.page))
+        name = base64.urlsafe_b64encode(self.digests[1]).decode()[:-1] + '.txt'
+        page = self.page | {'path': 'archive/' + name, 'alias': self.digests[0].hex()}
+        wire = encode(page, zlib.compress)
+        expand = self.codec['expand_compressed_page']
+        self.assertEqual(expand(wire), page)
+        packed = zlib.decompress(self.codec['decode_base92'](wire['payload'].encode()))
+        self.assertIn(b'\x030001.txt', packed)
+        for value in (b'\x030002', b'\x03000A', b'\x03000', b'\x030000'):
+            bad = packed.replace(b'\x030001', value)
+            payload = self.codec['encode_base92'](zlib.compress(bad)).decode()
+            with self.assertRaises(AssertionError):
+                expand(wire | {'payload': payload})
+        with self.assertRaises(AssertionError):
+            expand(wire | {'schema': self.codec['V25_SCHEMA']})
 
     def test_v25_references_only_existing_digests(self):
         encode = self.codec['try_encode_v25']

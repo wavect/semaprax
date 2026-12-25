@@ -661,8 +661,92 @@ fn conditional_owned_call_temporaries_have_exact_guarded_cleanup_paths() {
 }
 
 #[test]
-fn unnamed_owned_temporaries_remain_guarded_across_a_lazy_join() {
+fn borrowed_call_results_settle_after_each_lazy_inspection() {
     let program = resolved();
+    let function = function(&program, "flow.lazy-temp");
+    let plan = &function.cleanup_plan;
+    let ResolvedExprKind::Binary { right, .. } = &block_tail(function).kind else {
+        panic!("lazy join")
+    };
+    let ResolvedExprKind::Binary { left, right, .. } = &right.kind else {
+        panic!("comparison")
+    };
+    let mut exits = plan
+        .exits
+        .iter()
+        .filter(|exit| matches!(exit.continuation, ExitContinuation::Continue(_)));
+    for operand in [left, right] {
+        let ResolvedExprKind::Block { statements, tail } = &operand.kind else {
+            panic!("borrow scope")
+        };
+        let [hir::ResolvedStatement::Let { binding, value, .. }] = statements.as_slice() else {
+            panic!("one owner")
+        };
+        assert!(
+            matches!(&value.kind, ResolvedExprKind::Call { callee, .. } if callee.as_str() == "token.identity")
+        );
+        assert!(
+            matches!(&tail.kind, ResolvedExprKind::Call { callee, .. } if callee.as_str() == "token.inspect")
+        );
+        let owner = StorageId::Value(binding.id.clone());
+        assert!(plan.blocks.iter().flat_map(|block| &block.transitions).any(|transition|
+            matches!(transition, CleanupTransition::Transfer { source, destination, .. }
+                if source.storage == StorageId::Temporary(value.id.clone()) && destination.storage == owner)));
+        let actions = &exits.next().unwrap().finalize_in_order;
+        assert_eq!(actions.len(), 1);
+        assert_finalizer(plan, &actions[0], &owner, &[]);
+        assert_finalizer(
+            plan,
+            &failure_exit(plan, &tail.id).finalize_in_order[0],
+            &owner,
+            &[],
+        );
+    }
+    assert!(exits.next().is_none());
+    let actions = &success_exit(plan).finalize_in_order;
+    assert_eq!(actions.len(), 2);
+    for (action, param) in actions.iter().zip(function.params[1..].iter().rev()) {
+        assert_finalizer(plan, action, &StorageId::Value(param.id.clone()), &[]);
+    }
+}
+
+#[test]
+fn unnamed_owned_temporaries_remain_guarded_across_a_lazy_join() {
+    // Exercise the original direct AST as well as the parser's named
+    // borrow scopes above. Unwrap only the two exact generated lets.
+    use semaprax::ast::{ExprKind, Statement};
+    let mut parsed = parse(SOURCE, Path::new("cleanup-plan.spx")).unwrap();
+    let lazy = parsed
+        .functions
+        .iter_mut()
+        .find(|f| f.stable_id == "flow.lazy-temp")
+        .unwrap();
+    let ExprKind::Block { tail, .. } = &mut lazy.body.kind else {
+        panic!("body")
+    };
+    let ExprKind::Binary { right, .. } = &mut tail.kind else {
+        panic!("lazy join")
+    };
+    let ExprKind::Binary { left, right, .. } = &mut right.kind else {
+        panic!("comparison")
+    };
+    for operand in [left, right] {
+        let ExprKind::Block { statements, tail } = &mut operand.kind else {
+            panic!("borrow scope")
+        };
+        let [Statement::Let { name, value, .. }] = statements.as_slice() else {
+            panic!("one owner")
+        };
+        let ExprKind::Call { args, .. } = &mut tail.kind else {
+            panic!("inspection")
+        };
+        assert!(
+            matches!(args.as_slice(), [arg] if matches!(&arg.kind, ExprKind::Var(v) if v == name))
+        );
+        args[0] = value.clone();
+        *operand = tail.clone();
+    }
+    let program = hir::resolve(&parsed).unwrap();
     let function = function(&program, "flow.lazy-temp");
     let ResolvedExprKind::Binary { right, .. } = &block_tail(function).kind else {
         panic!("lazy_temp must be a lazy binary expression")

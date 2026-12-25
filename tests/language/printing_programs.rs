@@ -210,6 +210,67 @@ fn fmt_keeps_the_lines_a_program_prints() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
+/// `fmt` keeps the fields of `string_format` and `string_from_f64`.
+#[test]
+fn fmt_keeps_format_fields() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let pi = 3.14159;\n    let n = 42;\n    \
+         let line: string = string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n);\n    \
+         println(line);\n    \
+         println(string_format(\"{:<8}|{:.3}\", \"left\", pi) + string_from_f64(pi));\n    0",
+    );
+    let explicit = round_trips(&source);
+    assert!(
+        explicit.contains("f64_fixed_text(pi, 1000.0)"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(&source, path).unwrap();
+    for kept in [
+        "string_format(\"{:.2}|{:>6}|{:05}|{}\", 19.987, n, 7, n)",
+        "string_format(\"{:<8}|{:.3}\", \"left\", pi)",
+        "string_from_f64(pi)",
+    ] {
+        assert!(short.contains(kept), "{kept}\n{short}");
+    }
+    assert!(!short.contains("f64_fixed_text"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
+/// A width with a precision, and a field without either, are kept as written.
+/// A value whose type the source does not spell needs the precision of six.
+#[test]
+fn fmt_keeps_a_width_with_a_precision() {
+    let path = Path::new("printing.spx");
+    for (kept, other) in [
+        ("string_format(\"{:>8.2}|{:<8.0}|{:08.3}\", pi, pi, pi)", ""),
+        ("string_format(\"{}|{:>12}|{:.2}\", pi, pi, pi)", ""),
+        (
+            "string_format(\"{:.6}|{:>12.6}\", item.price, item.price)",
+            "item",
+        ),
+    ] {
+        let bind = if other.is_empty() {
+            "    let pi = 3.14159;\n"
+        } else {
+            "    let item = Item { price: 2.0 };\n"
+        };
+        let source = printing(&format!("{bind}    println({kept});\n    0")).replacen(
+            "@id(",
+            "@id(\"p.item\")\nrecord Item {\n    @id(\"p.item.price\")\n    price: f64,\n}\n\n@id(",
+            1,
+        );
+        let explicit = round_trips(&source);
+        let short = semaprax::formatted(&source, path).unwrap();
+        assert!(short.contains(kept), "{kept}\n{short}");
+        assert!(!short.contains("f64_fixed_text"), "{short}");
+        assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+    }
+}
+
 /// One write per path keeps the write that cannot fail.
 #[test]
 fn single_writes_are_unchanged() {
@@ -360,16 +421,18 @@ fn a_loop_may_call_functions_that_print() {
     }
 }
 
-/// `show(text: string)` takes its own text and a loop item is a view: the help
-/// of the refusal names both ways to write it, and both work.
+/// `show(text: string)` takes its own text and a loop item is a view: the call
+/// copies it (#3032), as the written copy does. `borrow str` copies nothing. In
+/// a contract the refusal names both ways to write it.
 #[test]
-fn a_view_passed_as_a_string_names_both_repairs() {
+fn a_view_passed_as_a_string_is_copied() {
     let source = |parameter: &str, argument: &str| {
         let helper = format!("@id(\"p.show\")\nfn show(text: {parameter})\n    uses {{ process.stdout.write }}\n{{\n    println(text);\n}}\n\n");
         let body = format!("    let items: Vec<string> = vec_of<string>(\"a\", \"b\");\n    for x in items {{ show({argument}); }}\n    0");
         main_with("process.stdout.write", &helper, &body)
     };
-    let found = errors(&source("string", "x"));
+    prints(&source("string", "x"), 0, "a\nb\n0\n");
+    let found = errors("module test.p;\n@id(\"p.size\")\nfn size(text: string) -> i64\n{\n    string_len(text)\n}\n@id(\"p.f\")\nfn f(x: borrow str) -> i64\n    requires size(x) > 0\n{\n    1\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T205");
     let help = found[0].help.as_deref().unwrap();

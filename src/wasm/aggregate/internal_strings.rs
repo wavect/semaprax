@@ -6,6 +6,7 @@
 use super::*;
 // This standalone profile retains its own diagnostic namespace even when it
 // reuses the private owned-data planner.
+use crate::cleanup_plan::RefusalOrders;
 use crate::wasm::internal_strings::error;
 use crate::wasm::internal_strings::{Closure, Export};
 use std::collections::{BTreeMap, HashMap};
@@ -502,13 +503,14 @@ impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
     /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
-    /// They are released in the order that the cleanup plan implies.
+    /// They are released in the order that the plan builder has for them.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
         if self.plan.capacity_cleanup_count() == 0 {
             return Ok(());
         }
         // Without a common order each refusal released its own owners.
-        let Some(mut actions) = self.cleanup_plan.unplanned_release_order() else {
+        let orders = self.refusal_orders()?;
+        let Some(mut actions) = orders.shared().map(<[_]>::to_vec) else {
             return Ok(());
         };
         let runtime = &self.plan.runtime_cleanup_storage;
@@ -521,6 +523,14 @@ impl Emitter<'_> {
         self.emit_cleanup_actions(&actions)?;
         self.output.push(0x0b);
         Ok(())
+    }
+
+    fn refusal_orders(&mut self) -> Result<std::rc::Rc<RefusalOrders>, Diagnostic> {
+        if self.refusal_orders.is_none() {
+            let orders = RefusalOrders::of(self.program, self.function)?;
+            self.refusal_orders = Some(std::rc::Rc::new(orders));
+        }
+        (self.refusal_orders.clone()).ok_or_else(|| error("refused operation has no release order"))
     }
 
     /// Refuse the String operation `site` whose host call returned no token.
@@ -538,19 +548,18 @@ impl Emitter<'_> {
 
     /// Fails an operation that has no exit in the cleanup plan. The frame's
     /// capacity exit settles it, in the one order that all such refusals share.
-    /// If the plan admits no common order, the refusal releases at `site`.
+    /// Without a common order the refusal releases at `site`.
     pub(super) fn refuse_if(&mut self, status: i32, site: &ExpressionId) -> Result<(), Diagnostic> {
         let plan = self.cleanup_plan;
-        let shared = *(self.shared_release_order)
-            .get_or_insert_with(|| plan.unplanned_release_order().is_some());
-        if shared {
+        let orders = self.refusal_orders()?;
+        if orders.shares(site) {
             let source = self.failure_expression.take();
             let result = self.fail_if(status);
             self.failure_expression = source;
             return result;
         }
-        let mut actions = plan
-            .unplanned_release_order_at(site, self.lexical_resume)
+        let mut actions = orders
+            .at(plan, site, self.lexical_resume)
             .ok_or_else(|| error("refused operation has no release order in the plan"))?;
         let runtime = &self.plan.runtime_cleanup_storage;
         actions.retain(|action| runtime.contains(&action.source.storage));
@@ -623,8 +632,22 @@ impl Emitter<'_> {
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
         {
-            let value = self.emit_expr(argument)?;
-            require_type(value_type(&value), expected, "String operation argument")?;
+            // An operand that is read in place is the view itself: the cleanup
+            // plan holds no copy of it, so a copy made here was never released
+            // and the package refused to settle the call.
+            let read = if operation.consumes_arguments() {
+                None
+            } else {
+                self.emit_view_operand(argument)?
+            };
+            let value = match read {
+                Some(view) => view,
+                None => {
+                    let value = self.emit_expr(argument)?;
+                    require_type(value_type(&value), expected, "String operation argument")?;
+                    value
+                }
+            };
             if operation.consumes_arguments() {
                 let epoch = crate::cleanup_plan::StorageId::CallArgument {
                     call: expr.id.clone(),

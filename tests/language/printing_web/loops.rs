@@ -122,11 +122,6 @@ fn vectors_are_visited_with_positions_and_backwards() {
             "for s in reversed(names) { println(s); }".to_owned(),
             "a\nb\n",
         ),
-        (
-            "for (i, x) in v.enumerate() { v[i] = x + 1; } println(string_from_i64(v[2]));"
-                .to_owned(),
-            "21\n",
-        ),
     ] {
         everywhere(&format!("{lists}    {loops}\n    0"), stdout);
     }
@@ -279,8 +274,7 @@ fn a_declared_range_is_not_a_header() {
     assert!(verify::verify(&program).is_empty());
 }
 
-/// A loop over positions refuses what `for x in v` refuses, with its words. An
-/// element may still be set: that keeps every position.
+/// A loop over positions refuses what `for x in v` refuses, with its words.
 #[test]
 fn a_rewritten_loop_keeps_the_rule_of_the_plain_one() {
     let refusal = |header: &str, change: &str| {
@@ -310,6 +304,7 @@ fn a_rewritten_loop_keeps_the_rule_of_the_plain_one() {
         "if x == 1 { v.push(1); }",
         "for j in 0..2 { v = vec_clear<i64>(v); }",
         "v.sort();",
+        "v[0] = 5;",
     ] {
         let plain = refusal("x in v", change);
         assert_eq!(plain[0].0, "SPX-T284", "{change}: {plain:?}");
@@ -321,11 +316,78 @@ fn a_rewritten_loop_keeps_the_rule_of_the_plain_one() {
             assert_eq!(refusal(header, change)[0], plain[0], "{header}: {change}");
         }
     }
+    // Giving the vector away stays refused by the rule of every loop.
     for header in ["(i, x) in v.enumerate()", "x in v.rev()"] {
-        assert!(refusal(header, "v[0] = x;").is_empty(), "{header}");
-        // Giving the vector away stays refused by the rule of every loop.
         assert!(!refusal(header, "let w = v;").is_empty(), "{header}");
     }
+}
+
+/// So does a loop over texts, which is a rewritten loop itself.
+#[test]
+fn a_loop_over_texts_refuses_a_change_of_its_vector() {
+    for header in [
+        "s in names",
+        "s in names.iter()",
+        "(i, s) in names.enumerate()",
+        "s in names.rev()",
+    ] {
+        for change in [
+            "names.push(\"c\");",
+            "names.sort();",
+            "if string_len(s) == 1 { names.sort(); }",
+        ] {
+            let source = printing(&format!(
+                "    let mut names: Vec<string> = [\"b\", \"a\"];\n    for {header} {{ {change} }}\n    0"
+            ));
+            let error = parse(&source, Path::new("loops.spx")).unwrap_err();
+            assert_eq!(error.code, "SPX-T284", "{header}: {change}");
+            assert_eq!(
+                error.message,
+                "for traversal source `names` is assigned in the loop body"
+            );
+            assert!(error
+                .help
+                .is_some_and(|help| help.contains("second vector")));
+        }
+    }
+    // Another vector may grow, and the first one may change after the loop.
+    let body = "    let mut names: Vec<string> = [\"b\", \"a\"];\n    let mut more: Vec<string> = [];\n    for s in names { more.push(s + \"!\"); }\n    names.sort();\n    for s in names { println(s); }\n    for s in more { println(s); }\n    0";
+    let expected = "a\nb\nb!\na!\n";
+    // Sorting reacquires names after more, reversing the terminal order.
+    // Plain loops have no iteration certificate (LEXICAL-STRUCTURED-EXITS-V1).
+    let plain = printing(body);
+    let canonical = format::canonical(&parse(&plain, Path::new("loops.spx")).unwrap());
+    for source in [&plain, &canonical] {
+        assert_eq!(
+            run(source, false),
+            (Some(0), format!("{expected}0\n"), String::new())
+        );
+        let parsed = parse(source, Path::new("loops.spx")).unwrap();
+        assert_eq!(format::canonical(&parsed), canonical);
+        let refusal = semaprax::codegen::emit_c(&parsed).unwrap_err();
+        assert_eq!(refusal.code, "SPX-B104");
+        assert!(
+            refusal
+                .message
+                .contains("iteration execution-boundary certificate"),
+            "{refusal}"
+        );
+    }
+    if command_available("node") {
+        for outcome in main_calls(&plain) {
+            assert_eq!(outcome["value"], "0");
+            assert_eq!(outcome["stdout"], expected);
+        }
+    }
+    // A real lexical exit supplies the iteration certificate. Exercise the
+    // same mutation sequence and its exact output on all three engines.
+    everywhere(
+        &body.replace(
+            "more.push",
+            "if str_len_bytes(s) == 0 { continue; } more.push",
+        ),
+        expected,
+    );
 }
 
 /// `fmt` keeps the headers and the map reads, and what it prints is the same
@@ -334,9 +396,9 @@ fn a_rewritten_loop_keeps_the_rule_of_the_plain_one() {
 fn fmt_keeps_loop_headers_and_map_reads() {
     let path = Path::new("loops.spx");
     let source = printing(
-        "    let mut v: Vec<i64> = [3, 1];\n    let names: Vec<string> = [\"b\", \"a\"];\n    \
+        "    let v: Vec<i64> = [3, 1];\n    let names: Vec<string> = [\"b\", \"a\"];\n    \
          let n = 5;\n    let mut m: Map<string, i64> = map_new(8usize);\n    m[\"b\"] = 2;\n    \
-         for (i, x) in v.enumerate() { v[i] = x + 1; }\n    \
+         for (i, x) in v.enumerate() { println(string_format(\"{} {}\", i, x)); }\n    \
          for (_, x) in v.enumerate() { println(string_from_i64(x)); }\n    \
          for (i, s) in names.enumerate() { println(s); }\n    \
          for x in v.rev() { println(string_from_i64(x)); }\n    \
@@ -376,6 +438,35 @@ fn fmt_keeps_loop_headers_and_map_reads() {
     }
     assert!(!short.contains("while "), "{short}");
     assert!(!short.contains("map_has"), "{short}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+#[test]
+fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
+    let path = Path::new("grown.spx");
+    let source = "module app.main;\n\npermit { process.stdout.write }\n\n\
+        @id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let mut v: Vec<i64> = [];\n    let mut names: Vec<string> = [];\n    \
+        names.push(\"a\");\n    let mut n = 0;\n    \
+        while n < 3 {\n        v.push(n * 2);\n        n += 1;\n    }\n    \
+        for x in v {\n        if x > 0 { names.push(string_from_i64(x)); }\n    }\n    \
+        println(string_from_i64(i64_from_usize(names.len())));\n    0\n}\n";
+    let full = format::canonical(&parse(source, path).unwrap());
+    let short = formatted(source, path).unwrap();
+    for form in [
+        "    names.push(\"a\");\n",
+        "        v.push(n * 2);\n",
+        "{ names.push(string_from_i64(x)); }",
+    ] {
+        assert!(short.contains(form), "{form}\n{short}");
+    }
+    // The text with everything has the reserve and a value in each loop body.
+    assert!(full.contains("vec_reserve_exact<i64>(v, "), "{full}");
+    assert!(full.contains("\n        0\n    }\n"), "{full}");
+    assert!(!short.contains("vec_reserve"), "{short}");
+    assert!(!short.contains("\n        0\n    }\n"), "{short}");
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);

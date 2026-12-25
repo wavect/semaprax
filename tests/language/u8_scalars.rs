@@ -294,9 +294,15 @@ fn pick<T>(value: T) -> T { value }
 fn main() -> i64 { if pick<u8>(2u8) == 2u8 { 7 } else { 8 } }
 "#,
     );
+    assert!(generic_slot.is_empty(), "{generic_slot:?}");
+    let mismatch = diagnostics(
+        r#"module test.u8_generic;
+@id("t.pick") fn pick<T>(value: T) -> T { value }
+@id("app.main") fn main() -> i64 { if pick<u8>(2) == 2u8 { 7 } else { 8 } }"#,
+    );
     assert!(
-        !generic_slot.is_empty(),
-        "u8 stays outside generic instantiation arguments"
+        mismatch.iter().any(|d| d.code == "SPX-T205"),
+        "{mismatch:?}"
     );
 }
 

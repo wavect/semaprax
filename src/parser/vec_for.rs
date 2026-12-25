@@ -11,6 +11,9 @@
 //! }
 //! ```
 //!
+//! A body that assigns `names`, as `names.push(x);` and `names.sort();` do, is
+//! `SPX-T284`, as in a loop over scalars.
+//!
 //! Only a name that the source declares as `Vec<string>` qualifies. Any other
 //! source stays an ordinary traversal with its own diagnostic.
 
@@ -37,6 +40,7 @@ pub(super) fn parse(
     let limit = parser.discard_name();
     parser.declare_parameters(std::iter::once((item.as_str(), &Type::Str)));
     let mut body = parser.loop_body("`for` body")?;
+    parser.refuse_changed(&body, &names)?;
     let span = start.merge(body.span);
     let at = |kind| Expr {
         kind,

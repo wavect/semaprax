@@ -4,8 +4,8 @@
 //!
 //! A declaration is compared by its tokens, so comments and layout do not
 //! count, and a name that a declaration of the same version declares is read
-//! as that declaration's `@id`, so a rename that keeps the `@id` is no change
-//! of the declaration or of its callers.
+//! as that declaration's `@id`, as is the local name of an import, so a rename
+//! that keeps the `@id` is no change of the declaration or of its callers.
 use super::*;
 use semaprax::lexer::{self, Token, TokenKind};
 use serde_json::json;
@@ -183,9 +183,15 @@ fn identity(run: &[(&Token, &str)]) -> (Option<String>, Option<String>) {
         });
     // Past the attributes, each `@name` with its arguments in parentheses.
     let mut at = 0;
-    while run.get(at).is_some_and(|(token, _)| token.kind == TokenKind::At) {
+    while run
+        .get(at)
+        .is_some_and(|(token, _)| token.kind == TokenKind::At)
+    {
         at += 2;
-        if run.get(at).is_some_and(|(token, _)| token.kind == TokenKind::LParen) {
+        if run
+            .get(at)
+            .is_some_and(|(token, _)| token.kind == TokenKind::LParen)
+        {
             let mut depth = 0usize;
             while let Some((token, _)) = run.get(at) {
                 at += 1;
@@ -214,13 +220,32 @@ fn identity(run: &[(&Token, &str)]) -> (Option<String>, Option<String>) {
     (id, name)
 }
 
+/// The local name and the `@id` of a `use … @id("…") from … as name;` run.
+fn import<'a>(run: &[(&'a Token, &'a str)]) -> Option<(&'a str, &'a str)> {
+    let [(_, "use"), .., (name, alias), (end, _)] = run else {
+        return None;
+    };
+    let id = run.iter().find_map(|(token, _)| match &token.kind {
+        TokenKind::String(id) => Some(id.as_str()),
+        _ => None,
+    })?;
+    (matches!(name.kind, TokenKind::Ident(_)) && end.kind == TokenKind::Semicolon)
+        .then_some((*alias, id))
+}
+
 /// Every declaration of a version by its stable ID, and the names that stand
 /// for one stable ID each. What a module holds outside its declarations is
 /// `module:<name>`, and a `main` without `@id` is `main:<name>`.
 #[allow(clippy::type_complexity)]
 fn declarations(
     sources: &[(String, String)],
-) -> Result<(BTreeMap<String, Declaration>, BTreeMap<String, Option<String>>), Vec<Diagnostic>> {
+) -> Result<
+    (
+        BTreeMap<String, Declaration>,
+        BTreeMap<String, Option<String>>,
+    ),
+    Vec<Diagnostic>,
+> {
     let mut found: BTreeMap<String, Declaration> = BTreeMap::new();
     let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
     for (path, source) in sources {
@@ -233,6 +258,7 @@ fn declarations(
             .take_while(|(token, _)| token.kind != TokenKind::Semicolon)
             .map(|(_, text)| *text)
             .collect();
+        let imports: BTreeMap<&str, &str> = runs.iter().filter_map(|run| import(run)).collect();
         for run in &runs {
             let (id, name) = identity(run);
             let key = match (&id, name.as_deref()) {
@@ -254,10 +280,12 @@ fn declarations(
                 words: Vec::new(),
             });
             declaration.words.extend(run.iter().map(|(token, text)| {
-                (
-                    matches!(token.kind, TokenKind::Ident(_)),
-                    (*text).to_owned(),
-                )
+                let is_name = matches!(token.kind, TokenKind::Ident(_));
+                match imports.get(text).filter(|_| is_name) {
+                    // As `fingerprint` writes a name that stands for an `@id`.
+                    Some(id) => (false, format!("@{id}")),
+                    None => (is_name, (*text).to_owned()),
+                }
             }));
         }
     }
@@ -296,7 +324,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let mut lines = String::new();
     let mut outside = 0usize;
     for id in ids {
-        let old = before.get(id).map(|found| fingerprint(found, &before_names));
+        let old = before
+            .get(id)
+            .map(|found| fingerprint(found, &before_names));
         let new = after.get(id).map(|found| fingerprint(found, &after_names));
         let change = match (&old, &new) {
             (Some(old), Some(new)) if old == new => continue,
@@ -314,7 +344,11 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
         lines.push_str(&format!(
             "{} {change} {} at {}:{}\n",
-            if in_scope { "in scope:" } else { "outside scope:" },
+            if in_scope {
+                "in scope:"
+            } else {
+                "outside scope:"
+            },
             terminal_field(id),
             terminal_field(&place.path),
             place.line

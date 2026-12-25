@@ -187,6 +187,9 @@ impl Parser {
                 args,
                 ..
             } => {
+                if let Some(ty) = self.row_field_type(value) {
+                    return is_scalar(&ty).then_some(ty);
+                }
                 return self.scalar_result(name, type_arguments).or_else(|| {
                     // `pick(2.5, 1.5, true)` is what its first `T` argument is.
                     let at = type_arguments

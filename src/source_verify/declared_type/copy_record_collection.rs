@@ -27,6 +27,25 @@ fn copy_class(types: &TypeTable<'_>, ty: &Type) -> bool {
         )
 }
 
+/// The source twin of `hir::copy_record_collection::outcome_argument`: what
+/// `prelude::ast_variant_argument` admits, or for `Option` and `Result` a
+/// record without type arguments whose every field is a Copy scalar.
+#[allow(dead_code)] // Issue #3018: the SPX-T223 check asks it once every later stage admits the type.
+pub(in crate::source_verify) fn outcome_argument(
+    types: &TypeTable<'_>,
+    name: &str,
+    argument: &Type,
+) -> bool {
+    crate::prelude::ast_variant_argument(name, argument)
+        || (matches!(name, "Option" | "Result")
+            && matches!(argument, Type::Named { name, arguments }
+            if arguments.is_empty()
+                && types.declaration(name).is_some_and(|declaration| {
+                    matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+                }))
+            && reassignable(types, argument))
+}
+
 /// `Result<Point, i64>`: the declared variant that carries a record.
 pub(in crate::source_verify) fn outcome_payload_help(
     types: &TypeTable<'_>,

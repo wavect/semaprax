@@ -5,6 +5,17 @@ pub(super) mod owned_leaf;
 mod owned_payload;
 mod sort;
 
+/// The runtimes below spell the limits of `crate::vec_ops`; a change of one
+/// fails this build until the C text follows.
+const _: () = assert!(
+    crate::vec_ops::SCALAR_LIMIT == 16_777_216
+        && crate::vec_ops::TEXT_LIMIT == 1_048_576
+        && crate::vec_ops::MAX_CAPACITY == 8_192
+);
+
+/// The sort of rows that both record runtimes use; its guard admits it twice.
+const ROW_SORT: &str = include_str!("native_vec/row_sort.c");
+
 pub(super) fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
@@ -218,7 +229,7 @@ fn program_uses_extended_ops(program: &crate::hir::ResolvedProgram) -> bool {
 const NATIVE_VEC_RUNTIME_C: &str = r#"#include <stddef.h>
 #include <stdlib.h>
 
-#define SPX_VEC_MAX_CAPACITY UINT64_C(8192)
+#define SPX_VEC_MAX_CAPACITY UINT64_C(16777216)
 
 typedef struct {
     uint64_t *ptr;

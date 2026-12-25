@@ -111,9 +111,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         ),
         _ => match super::method_table::method(Receiver::Vector, method, element) {
             Some(form) => format!("vectors have no method `{method}`; {form}"),
-            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
-                     the vector as its argument"
-                .to_owned(),
+            None => match super::foreign_functions::statistic(method) {
+                Some(form) => format!("this vector has no method `{method}`; {form}"),
+                None => "vectors have no such method; call a compiler-owned `vec_*` function \
+                         with the vector as its argument"
+                    .to_owned(),
+            },
         },
     }
 }
@@ -122,6 +125,11 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
 /// of its argument (`docs/SOURCE-SPELLINGS-V1.md`).
 pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
     Some(match name {
+        "print" | "eprint" => {
+            "`print(text);` writes one `string` or `str` whose type this file spells, without a \
+             newline, and `eprint(text);` writes it to standard error: `let text: string = …;` \
+             then `print(text);`; a number is `print(string_from_i64(n));`"
+        }
         "eprintln" => {
             "`eprintln` prints one `string` or `str` whose type this file spells to standard \
              error, under `process.stderr.write`: `let text: string = …;` then `eprintln(text);`"

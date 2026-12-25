@@ -210,6 +210,143 @@ fn code(value: i64) -> i64
     refused(&root, &["--id", "core.string.len"], 1);
 }
 
+fn kinds(page: &Value) -> Vec<(&str, &str, &str)> {
+    page["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|site| {
+            (
+                site["kind"].as_str().unwrap(),
+                site["path"].as_str().unwrap(),
+                site["text"].as_str().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_type_a_field_and_a_case_have_every_site_a_rename_changes() {
+    let root = crate::calculator_project::calculator("symbol-types");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/pair.spx\", \"src/tests.spx\", \"src/use.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    let pair = r#"module calculator.pair;
+
+@id("pair.pair")
+record Pair {
+    @id("pair.left")
+    left: i64,
+}
+
+@id("pair.sign")
+variant Sign {
+    @id("pair.sign.plus")
+    Plus,
+    @id("pair.sign.minus")
+    Minus,
+}
+
+@id("pair.make")
+fn make(value: i64) -> i64
+{
+    let pair = Pair { left: value };
+    pair.left
+}
+"#;
+    let user = r#"module calculator.use;
+use type @id("pair.pair") from calculator.pair as Both;
+use type @id("pair.sign") from calculator.pair as Mark;
+
+@id("use.left")
+fn left_of(value: i64) -> i64
+{
+    let pair = Both { left: value };
+    let mark = if value > 0 { Mark::Plus {} } else { Mark::Minus {} };
+    match mark { Mark::Plus {} => pair.left, Mark::Minus {} => 0, }
+}
+"#;
+    std::fs::write(root.join("src/pair.spx"), pair).unwrap();
+    std::fs::write(root.join("src/use.spx"), user).unwrap();
+    let record = page(&root, &["--id", "pair.pair"]);
+    assert_eq!(
+        kinds(&record),
+        [
+            ("declaration_id", "src/pair.spx", "\"pair.pair\""),
+            ("declaration", "src/pair.spx", "Pair"),
+            ("use", "src/pair.spx", "Pair"),
+            ("import_id", "src/use.spx", "\"pair.pair\""),
+            ("alias", "src/use.spx", "Both"),
+            ("use", "src/use.spx", "Both"),
+        ]
+    );
+    assert_eq!(record["sites"][2]["owner"], "pair.make");
+    let field = page(&root, &["--id", "pair.left"]);
+    assert_eq!(
+        kinds(&field),
+        [
+            ("declaration_id", "src/pair.spx", "\"pair.left\""),
+            ("declaration", "src/pair.spx", "left"),
+            ("use", "src/pair.spx", "left"),
+            ("use", "src/pair.spx", "left"),
+            ("use", "src/use.spx", "left"),
+            ("use", "src/use.spx", "left"),
+        ]
+    );
+    let case = page(&root, &["--id", "pair.sign.minus"]);
+    assert_eq!(case["total"], 4);
+    assert_eq!(case["sites"][2]["owner"], "use.left");
+    let offset = (user.find("pair.left").unwrap() + 5).to_string();
+    let at = page(&root, &["--at", "src/use.spx", &offset]);
+    assert_eq!(at["target"], "pair.left");
+    // A function keeps its own rows.
+    assert_eq!(page(&root, &["--id", "pair.make"])["total"], 2);
+    refused(&root, &["--id", "pair.right"], 1);
+}
+
+#[test]
+fn a_project_with_a_dependency_or_an_agent_has_its_references() {
+    let example = |name: &str| {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples")
+            .join(name)
+    };
+    let catalog = example("catalog-scoped-record-successor");
+    let own = page(&catalog, &["--id", "catalog.identifier"]);
+    assert_eq!(own["total"], 4);
+    // The function of the dependency: its declaration, the import, two calls.
+    let provided = page(&catalog, &["--id", "std.text.equals"]);
+    assert_eq!(provided["total"], 6);
+    let calls = kinds(&provided)
+        .into_iter()
+        .filter(|(kind, path, _)| *kind == "call" && *path == "src/order.spx")
+        .count();
+    assert_eq!(calls, 2);
+    // An editor gets the sources of the manifest and their own functions.
+    let index = with_authenticated_project(&catalog.join("semaprax.toml"), |snapshot| {
+        Ok(semaprax::project::references::editor_index(
+            &snapshot.retain_revision(),
+        ))
+    })
+    .unwrap()
+    .unwrap();
+    let functions = index["functions"].as_array().unwrap();
+    assert!(functions
+        .iter()
+        .any(|row| row["id"] == "catalog.identifier"));
+    assert!(functions.iter().all(|row| row["doc"].as_u64().unwrap() < 8));
+    assert!(!index.to_string().contains("std.text.equals"));
+
+    let agent = example("everyday-agent-v2-project");
+    let observe = page(&agent, &["--id", "everyday.v2.agent.fn.observe"]);
+    assert!(kinds(&observe)
+        .iter()
+        .any(|(kind, path, _)| *kind == "agent_id" && *path == "src/agent.spx"));
+}
+
 #[test]
 fn source_position_resolves_only_checked_half_open_identifier_ranges() {
     let root = crate::calculator_project::calculator("symbol-point");

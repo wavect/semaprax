@@ -208,3 +208,28 @@ fn refusals_name_the_missing_identity_the_shape_or_the_reading_form() {
         "{found:?}"
     );
 }
+
+/// The push behind the loop makes `a` the latest owner, so exits before and
+/// behind it release the two vectors in opposite orders.
+#[test]
+fn a_plain_loop_before_the_renewal_of_an_older_vector_builds_on_every_engine() {
+    let body = |capacity: u32| {
+        format!(
+            "    let mut a = vec_with_capacity<i64>({capacity}usize);
+    let mut b = vec_with_capacity<i64>(4usize);
+    let mut i = 0;
+    while i < 3 {{
+        i = i + 1;
+        a = vec_push<i64>(a, i);
+        b = vec_push<i64>(b, i);
+    }}
+    a = vec_push<i64>(a, 1);
+    i64_from_usize(vec_len<i64>(a) + vec_len<i64>(b)) + 35"
+        )
+    };
+    run(&source(&body(4)), None);
+    // The third iteration, and the push behind the loop.
+    for capacity in [2, 3] {
+        run(&source(&body(capacity)), Some(("semaprax.vec.v1", 1, "13")));
+    }
+}

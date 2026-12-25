@@ -172,8 +172,11 @@ const fields = shape => {
 const limit = shape => {
   const list = fields(shape), owned = list.filter(field => field.code >= 9).length;
   const scalar = list.length - owned;
-  return [8192n, scalar ? 8192n / BigInt(scalar) : 8192n,
-    131072n / (16n * BigInt(owned))].reduce((a, b) => a < b ? a : b);
+  // Bytes keep the bound of the contract; scalars and texts have the larger one.
+  const texts = list.every(field => field.code !== 9);
+  const words = texts ? 16777216n : 8192n;
+  return [words, scalar ? words / BigInt(scalar) : words,
+    (texts ? 1048576n : 8192n) / BigInt(owned)].reduce((a, b) => a < b ? a : b);
 };
 const checkWord = (word, code, tag) => {
   if (code === 11) { vec(word, tag); return; }
@@ -418,7 +421,7 @@ const env = {
   },
   spx_string_compare_v2:(left,right)=>BigInt(Math.sign(compareBytes(left,right))),
   spx_vec_with_capacity_v2:(tag,capacity)=>{
-    if(tag<1||tag>10||capacity<0n||capacity>(tag===10?4096n:8192n))return 0n;
+    if(tag<1||tag>10||capacity<0n||capacity>(tag===10?4096n:tag===9?8192n:16777216n))return 0n;
     return mint({tag,capacity,values:[]});
   },
   spx_vec_push_v2:(handle,tag,word)=>{
@@ -454,7 +457,7 @@ const env = {
   },
   spx_vec_reserve_exact_v2:(handle,tag,additional)=>{
     const value=vec(handle,tag),target=BigInt(value.values.length)+additional;
-    if(tag===10||additional<0n||target>8192n)return 0n;
+    if(tag===10||additional<0n||target>(tag===9?8192n:16777216n))return 0n;
     value.values=value.values.slice();
     if(target>value.capacity)value.capacity=target;
     return move(handle,value);

@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// The base and candidate graph of a rename have the limits of the Project they
+/// come from. The public multi-operation wire keeps its smaller ones.
+const MAX_FILES: usize = semantic_workspace::MAX_MANAGED_FILES;
+const MAX_GRAPH_BYTES: usize = workspace_graph::MAX_BUILDER_BYTES;
+/// Both graphs, their occurrence facts and the replay of the candidate.
+pub(crate) const MAX_RENAME_BYTES: usize = 4 * MAX_GRAPH_BYTES;
+const BYTES: &str = "rename_builder_bytes";
+
 pub(crate) fn derive_nominal_rename(
     sources: Vec<semantic_workspace::SemanticWorkspaceSource>,
     entry_module: &str,
@@ -15,8 +23,8 @@ pub(crate) fn derive_nominal_rename(
         return Err(binding(false));
     }
     // Preflight owns canonicalization, source cardinality, and source byte limits.
-    if sources.is_empty() || sources.len() > MAX_AFFECTED_PATHS {
-        return Err(limit("managed_files", MAX_AFFECTED_PATHS));
+    if sources.is_empty() || sources.len() > MAX_FILES {
+        return Err(limit("managed_files", MAX_FILES));
     }
     if sources
         .iter()
@@ -33,35 +41,65 @@ pub(crate) fn derive_nominal_rename(
     let base = semantic_workspace::preflight_owned_for_operations(
         &path_set,
         sources,
-        MAX_CANDIDATE_GRAPH_BUILDER_BYTES,
-        MAX_OPERATIONS_BUILDER_BYTES,
+        MAX_GRAPH_BYTES,
+        MAX_RENAME_BYTES,
     )
-    .map_err(map_base_operations_builder_limit)?;
+    .map_err(rename_limit)?;
     let (files, _, _, build) = base.into_snapshot_parts();
     let view = build.into_operation_view()?;
-    let remaining = MAX_OPERATIONS_BUILDER_BYTES
-        .checked_sub(view.builder_bytes)
-        .ok_or_else(|| limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES))?;
-    let (result, overflowed, _) = crate::bounded_output::with_limit_usage(remaining, || {
-        derive(files, view, &path_set, entry_module, target, name)
-    });
+    let mut spent = view.builder_bytes;
+    let (operations, sources) = charged(&mut spent, || {
+        plan(files, &view, entry_module, target, name)
+    })?;
+    // The candidate graph is built outside the budget of the plan. Inside it
+    // the builder may not repeat an attempt with a tighter layout, which a
+    // large Project needs, and each of its bytes would count twice.
+    let remaining = MAX_RENAME_BYTES
+        .checked_sub(spent)
+        .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
+    let candidate = semantic_workspace::preflight_owned_for_operations(
+        &path_set,
+        sources,
+        MAX_GRAPH_BYTES,
+        remaining,
+    )
+    .map_err(rename_limit)?;
+    let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
+    let candidate_view = candidate_build.into_operation_view()?;
+    spent = spent.saturating_add(candidate_view.builder_bytes);
+    charged(&mut spent, || {
+        finish(candidate_files, &view, &candidate_view, &operations)
+    })
+}
+
+/// Run one step of a rename on what is left of its budget.
+fn charged<T>(
+    spent: &mut usize,
+    step: impl FnOnce() -> Result<T, Vec<Diagnostic>>,
+) -> Result<T, Vec<Diagnostic>> {
+    let remaining = MAX_RENAME_BYTES
+        .checked_sub(*spent)
+        .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?;
+    let (result, overflowed, used) = crate::bounded_output::with_limit_usage(remaining, step);
     if overflowed {
-        return Err(limit(
-            "operations_builder_bytes",
-            MAX_OPERATIONS_BUILDER_BYTES,
-        ));
+        return Err(limit(BYTES, MAX_RENAME_BYTES));
     }
+    *spent += used;
     result
 }
 
-fn derive(
+type Plan = (
+    [Operation; 1],
+    Vec<semantic_workspace::SemanticWorkspaceSource>,
+);
+
+fn plan(
     files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
-    view: workspace_graph::WorkspaceGraphOperationView,
-    path_set: &str,
+    view: &workspace_graph::WorkspaceGraphOperationView,
     entry_module: &str,
     target: &str,
     name: &str,
-) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
+) -> Result<Plan, Vec<Diagnostic>> {
     if !view
         .graph
         .modules()
@@ -86,7 +124,7 @@ fn derive(
         file.source()
             .len()
             .checked_mul(4)
-            .ok_or_else(|| limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES))?,
+            .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?,
     )?;
     let program =
         crate::parse(file.source(), Path::new(file.path())).map_err(|error| vec![error])?;
@@ -126,7 +164,7 @@ fn derive(
                     + name.len()
                     + std::mem::size_of::<&PlannedEditFact>(),
             )
-            .ok_or_else(|| limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES))?,
+            .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?,
     )?;
     let mut replacement_bytes = 0usize;
     let mut edits = Vec::with_capacity(occurrences.len());
@@ -177,58 +215,57 @@ fn derive(
             .iter()
             .filter(|edit| edit.path == file.path())
             .collect::<Vec<_>>();
-        let source =
-            if !refs.is_empty() {
-                let replacement = render_candidate_source(file.source(), &refs)?;
-                validate_replacement_source_per_path(&replacement)?;
-                // A renamed label can cease to share its binding's spelling (or
-                // acquire it). Canonicalize the explicit source transformation so
-                // shorthand remains only a projection, never a binding mutation.
-                reserve_operations(replacement.len().checked_mul(4).ok_or_else(|| {
-                    limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES)
-                })?)?;
-                let parsed = crate::parse(&replacement, Path::new(file.path()))
+        let source = if !refs.is_empty() {
+            let replacement = render_candidate_source(file.source(), &refs)?;
+            validate_replacement_source_per_path(&replacement)?;
+            // A renamed label can cease to share its binding's spelling (or
+            // acquire it). Canonicalize the explicit source transformation so
+            // shorthand remains only a projection, never a binding mutation.
+            reserve_operations(
+                replacement
+                    .len()
+                    .checked_mul(4)
+                    .ok_or_else(|| limit(BYTES, MAX_RENAME_BYTES))?,
+            )?;
+            let (parsed, comments) =
+                crate::parse_with_comments(&replacement, Path::new(file.path()))
                     .map_err(|error| vec![error])?;
-                let replacement = crate::format::canonical(&parsed);
-                validate_replacement_source_per_path(&replacement)?;
-                changed_bytes = changed_bytes
-                    .checked_add(replacement.len())
-                    .ok_or_else(|| {
-                        limit(
-                            "total_replacement_source_bytes",
-                            MAX_TOTAL_REPLACEMENT_SOURCE_BYTES,
-                        )
-                    })?;
-                if changed_bytes > MAX_TOTAL_REPLACEMENT_SOURCE_BYTES {
-                    return Err(limit(
+            let replacement = crate::format::comments::canonical_with_comments(&parsed, &comments);
+            validate_replacement_source_per_path(&replacement)?;
+            changed_bytes = changed_bytes
+                .checked_add(replacement.len())
+                .ok_or_else(|| {
+                    limit(
                         "total_replacement_source_bytes",
                         MAX_TOTAL_REPLACEMENT_SOURCE_BYTES,
-                    ));
-                }
-                replacement
-            } else {
-                reserve_operations(file.source().len())?;
-                file.source().to_owned()
-            };
+                    )
+                })?;
+            if changed_bytes > MAX_TOTAL_REPLACEMENT_SOURCE_BYTES {
+                return Err(limit(
+                    "total_replacement_source_bytes",
+                    MAX_TOTAL_REPLACEMENT_SOURCE_BYTES,
+                ));
+            }
+            replacement
+        } else {
+            reserve_operations(file.source().len())?;
+            file.source().to_owned()
+        };
         sources.push(semantic_workspace::SemanticWorkspaceSource {
             path: file.path().to_owned(),
             source,
         });
     }
-    let remaining = crate::bounded_output::active_remaining()
-        .ok_or_else(|| limit("operations_builder_bytes", MAX_OPERATIONS_BUILDER_BYTES))?;
-    let graph_limit = MAX_CANDIDATE_GRAPH_BUILDER_BYTES.min(remaining);
-    let candidate = semantic_workspace::preflight_owned_for_operations(
-        path_set,
-        sources,
-        graph_limit,
-        remaining,
-    )
-    .map_err(|diagnostics| map_candidate_diagnostics(diagnostics, graph_limit, remaining))?;
-    let (candidate_files, _, _, candidate_build) = candidate.into_snapshot_parts();
-    let candidate_view = candidate_build.into_operation_view()?;
-    reserve_operations(candidate_view.builder_bytes)?;
-    replay_candidate(&view, &candidate_view, &operations)?;
+    Ok((operations, sources))
+}
+
+fn finish(
+    candidate_files: Vec<semantic_workspace::SemanticWorkspaceFileFact>,
+    view: &workspace_graph::WorkspaceGraphOperationView,
+    candidate_view: &workspace_graph::WorkspaceGraphOperationView,
+    operations: &[Operation],
+) -> Result<Vec<semantic_workspace::SemanticWorkspaceSource>, Vec<Diagnostic>> {
+    replay_candidate(view, candidate_view, operations)?;
     reserve_operations(
         candidate_files.len() * std::mem::size_of::<semantic_workspace::SemanticWorkspaceSource>(),
     )?;
@@ -242,6 +279,21 @@ fn derive(
             })
         })
         .collect()
+}
+
+/// One name for the budget of a rename, whichever builder used it up.
+fn rename_limit(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    match diagnostics.as_slice() {
+        [only]
+            if only.code == "SPX-G171"
+                && only
+                    .message
+                    .starts_with("Workspace Semantic Graph `change_builder_bytes` exceeds ") =>
+        {
+            limit(BYTES, MAX_RENAME_BYTES)
+        }
+        _ => diagnostics,
+    }
 }
 
 fn source_subject<'a>(

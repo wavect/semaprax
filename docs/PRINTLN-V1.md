@@ -35,11 +35,21 @@ here for a `string` named `text`:
 
 ## Arguments
 
+A `string` field of a record that a name holds or borrows, as in
+`println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
+the record. The record and that field need an `@id`; without one the read is
+`SPX-T266`.
+
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
 `string`, `arg_utf8`, `env_name_utf8`, `env_value_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one
 of these. A name is copied, not consumed, so it stays usable. A computed
 `string` is consumed.
+
+An `if` or `match` whose every value is one of these is such an argument too:
+`println(if n > 1 { w } else { "one" })` prints a copy of the chosen text, and
+the names in its branches keep theirs. A name that a branch itself binds is not
+known here.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 and `string_from_i64(n)`. A file that declares its own `println` keeps its
@@ -53,10 +63,112 @@ repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
 that introduces the name `eprintln` keeps its meaning, and an argument whose
 type the file does not spell keeps `SPX-T203` with help that names the form.
 
+## Without the newline
+
+`print(text)` is `println(text)` without the newline, and `eprint(text)` is
+`eprintln(text)` without it. Everything else is the same: the arguments, the
+result (the byte count), the effect, which a single file may leave out, the
+budget of a run, and the way a write that repeats becomes an append. `fmt`
+keeps the call. A file that introduces the name `print` or `eprint` keeps its
+meaning.
+
+```text
+print("total: ");      total: 42
+println("42");
+```
+
+A file that may only print also prints the value of `main` on a line of its
+own after the output, so end the last line with `println`: after
+`print("done")` the output is `done0`.
+
 ## Authority
 
-The rewrite grants nothing. Without the permit or the effect, the ordinary
-`SPX-E101` and `SPX-E102` help shows the exact line to add, or the exact
+The rewrite of `println` grants nothing: the call it means needs the effect.
+
+### A file that prints needs no declaration
+
+A file may leave the two output effects out. The parser writes them, and `fmt`
+prints the explicit form, so canonical text always shows the authority:
+
+```text
+module app.hello;                 module app.hello;
+
+fn greet() -> i64                 permit { process.stdout.write }
+{
+    println("hello");             fn greet() -> i64
+    0                                 uses { process.stdout.write }
+}                                 {
+                                      println("hello");
+fn main() -> i64                      0
+{                                 }
+    greet()
+}                                 fn main() -> i64
+                                      uses { process.stdout.write }
+                                  {
+                                      greet()
+                                  }
+```
+
+The rule, in `src/parser/implied_output.rs`:
+
+- Only `process.stdout.write` and `process.stderr.write` are implied. A call
+  of `stdout_write`, `stdout_append`, `stderr_write` or `stderr_append` brings
+  its effect; `println` and `eprintln` are such calls. Arguments, the
+  environment, files, the network, standard input and the clock stay declared
+  by hand, [once in the `permit`](#a-permit-once).
+- A function gains the effect in its `uses` when it makes such a call, or
+  calls by name a function of the file that needs the effect. This reaches
+  every caller up to `main`, as `SPX-E102` demands.
+- The module `permit` gains each of the two effects that a function of the
+  file then has in its `uses`, written by hand or by the parser. A file that
+  has a `permit` keeps it and gains the missing entry.
+- Each such file was refused before, with `SPX-E102` for the missing `uses`
+  or `SPX-E101` for the missing `permit`, so no accepted program changes, and
+  a file in the explicit form parses as it did.
+- Methods of a class and calls through a function value are not followed;
+  they keep `SPX-E102`, whose help shows the exact line to add.
+
+The permits that result select how the file runs, as they do when written by
+hand: exactly `process.stdout.write` prints `main`'s value after the output,
+and any set with `process.stderr.write` makes it the exit status
+(`docs/TEXT-TOOLKIT-V1.md`).
+
+A Project admits canonical text only, so a module of a Project carries the
+explicit form. A module that writes output without the declaration is refused
+with `SPX-G170`, and the help names the route and what it writes: run
+`semaprax fmt <project-directory-or-manifest>`, which adds
+`permit { process.stdout.write }` at module level and
+`uses { process.stdout.write }` between the signature and `{` of each function
+it lists. Adding the two lines by hand is not enough where the module spells
+`println`, because the canonical text of a Project also writes that call out;
+`fmt` does both. The parser sees one file: a function of another module that
+calls the printing function keeps `SPX-E102` and `SPX-E101`, whose help shows
+the two lines for that module.
+
+### A permit once
+
+Every other effect needs the `permit` that the author writes. That line states
+the authority of the file, and nothing adds to it. A function without a `uses`
+line gains the permitted effects that its calls need, by the same rule through
+every caller up to `main`, and `fmt` prints the lines:
+
+```text
+permit { process.args.read }      permit { process.args.read }
+
+fn main() -> i64                  fn main() -> i64
+{                                     uses { process.args.read }
+    i64_from_usize(args_len())    {
+}                                     i64_from_usize(args_len())
+                                  }
+```
+
+- An effect that the `permit` does not name stays `SPX-E102`.
+- A `uses` line written by hand is a narrower promise. It is not widened, except
+  by the two output effects, and a call beyond it is `SPX-E102`.
+- Each such file was refused before with `SPX-E102`, so no accepted program
+  changes. A Project carries the printed form, as above.
+
+The `SPX-E101` and `SPX-E102` help shows the exact line to add, or the exact
 replacement when the file already has a `permit` or `uses` set.
 
 ## The result

@@ -13,6 +13,8 @@ use std::path::Path;
 mod arguments;
 #[path = "lint/arms.rs"]
 mod arms;
+#[path = "lint/body.rs"]
+mod body;
 #[path = "lint/conditions.rs"]
 mod conditions;
 #[path = "lint/contracts.rs"]

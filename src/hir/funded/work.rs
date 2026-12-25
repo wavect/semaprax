@@ -581,3 +581,28 @@ pub(crate) fn slice_eq_with_work<E>(
     }
     Ok(true)
 }
+
+#[test]
+fn extending_a_set_reserves_only_new_keys_and_preserves_a_refusal() {
+    let key = ExpressionId::from_owned("first".to_owned());
+    let mut target = BTreeSet::from([key.clone()]);
+    let mut calls = 0;
+    let mut reject = |_: usize| {
+        calls += 1;
+        Err("no space")
+    };
+    extend_set_with_work(
+        &mut target,
+        BTreeSet::from([key.clone()]),
+        &mut |_| Ok(()),
+        &mut reject,
+    )
+    .unwrap();
+    let new = BTreeSet::from([ExpressionId::from_owned("second".to_owned())]);
+    assert_eq!(
+        extend_set_with_work(&mut target, new, &mut |_| Ok(()), &mut reject),
+        Err(FundedError::Refused("no space"))
+    );
+    assert_eq!(calls, 1);
+    assert_eq!(target, BTreeSet::from([key]));
+}

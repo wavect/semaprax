@@ -55,9 +55,9 @@ fn call(name: &str, argument: Expr) -> Expr {
 /// Whether `value` is a view that a copy can read directly.
 fn named_view(value: &Expr) -> bool {
     match &value.kind {
-        ExprKind::Var(_) => true,
+        ExprKind::Var(_) | ExprKind::Project { .. } => true,
         ExprKind::Call { name, args, .. } => match name.as_str() {
-            "vec_str_at" => true,
+            "vec_str_at" | "vec_field" => true,
             "string_as_str" => matches!(
                 args.as_slice(),
                 [Expr {

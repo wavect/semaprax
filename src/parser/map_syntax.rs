@@ -22,7 +22,7 @@ use super::{for_loop::binary, Parser};
 mod methods;
 
 /// The key and value types of a `Map`.
-fn entry(ty: &Type) -> Option<[Type; 2]> {
+pub(super) fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
         Type::StringMap => Some([Type::String, Type::I64]),
         Type::Named { name, arguments } if name == "Map" => match arguments.as_slice() {
@@ -192,7 +192,7 @@ impl Parser {
             )
             .at_path(&self.path)
             .with_help(
-                "pass the largest number of keys, at most 65536: \
+                "pass the largest number of keys, at most 65536 (1048576 in a `Map<string, i64>`): \
                  `let mut counts = map_new<string, i64>(256usize);`",
             ));
         }
@@ -390,6 +390,17 @@ impl Parser {
             return Ok(());
         }
         Err(self.traversal_changed(name, "map", span))
+    }
+
+    /// A loop over a vector that the parser rewrites as a `while` keeps the
+    /// rule the verifier has for `for x in v`: the body does not assign `v`.
+    pub(super) fn refuse_changed(&self, body: &Expr, list: &Expr) -> Result<(), Diagnostic> {
+        match &list.kind {
+            ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
+                Err(self.traversal_changed(name, "vector", list.span))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The refusal of `source_verify::diagnostics::mutable_traversal_refusal`

@@ -2,7 +2,9 @@
 //! staging, publication, or runtime authority.
 
 mod constructor;
+mod language;
 mod tokens;
+pub(crate) use language::is_language_operation;
 use std::collections::BTreeMap;
 use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
 
@@ -1436,8 +1438,21 @@ fn collect_operation_expr_occurrences(
         | (ExprKind::Float32(_), R::Float32(_))
         | (ExprKind::Float64(_), R::Float64(_))
         | (ExprKind::String(_), R::String(_))
+        | (ExprKind::BorrowedUtf8Literal(_), R::BorrowedUtf8Literal(_))
         | (ExprKind::Bool(_), R::Bool(_)) => {}
-        _ => return Err(operation_sidecar_disagreement()),
+        _ => {
+            return language::collect(
+                program,
+                source,
+                resolved,
+                tokens,
+                owner,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )
+        }
     }
     Ok(())
 }
@@ -1793,19 +1808,8 @@ fn push_bound_operation_occurrence(
         } else {
             return Err(operation_sidecar_disagreement());
         }
-    } else if !(family == ModuleUseKind::Type
-        && (crate::map_ops::is_declaration(target_id)
-            || matches!(
-                target_id,
-                crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
-            ))
-        || family == ModuleUseKind::Function
-            && (crate::map_ops::by_id(target_id).is_some()
-                || crate::vec_ops::by_id(target_id).is_some()
-                || crate::byte_ops::by_id(target_id).is_some()
-                || crate::string_ops::by_id(target_id).is_some()
-                || crate::str_ops::by_id(target_id).is_some()
-                || crate::host_io_ops::by_id(target_id).is_some()))
+    } else if !(family == ModuleUseKind::Type && language::is_language_type(target_id)
+        || family == ModuleUseKind::Function && is_language_operation(target_id))
     {
         return Err(operation_sidecar_disagreement());
     }
@@ -1875,16 +1879,7 @@ fn push_member_operation_occurrence(
 ) -> Result<(), Vec<Diagnostic>> {
     let Some(position) = index.get(target).copied() else {
         // Compiler-owned members have no source declaration or rename authority.
-        return if matches!(
-            target,
-            crate::prelude::OPTION_NONE_ID
-                | crate::prelude::OPTION_SOME_ID
-                | crate::prelude::OPTION_SOME_VALUE_ID
-                | crate::prelude::RESULT_OK_ID
-                | crate::prelude::RESULT_OK_VALUE_ID
-                | crate::prelude::RESULT_ERR_ID
-                | crate::prelude::RESULT_ERR_ERROR_ID
-        ) {
+        return if language::is_language_member(target) {
             Ok(())
         } else {
             Err(operation_sidecar_disagreement())

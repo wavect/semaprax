@@ -17,11 +17,11 @@ static __attribute__((unused)) void spx_unique_sift_v1(
 static __attribute__((unused)) spx_status_token spx_unique_ordinals_v1(
     struct spx_context *c, uint64_t n, const void *x, spx_unique_compare_v1 compare, bool *r
 ) {
-    if (!r || !x || !compare || n > UINT64_C(8192))
+    if (!r || !x || !compare || n > SPX_VEC_MAX_CAPACITY)
         spx_runtime_invariant_failure("invalid field uniqueness extent");
     *r = false;
     if (n < 2) { *r = true; return SPX_STATUS_SUCCESS; }
-    /* n <= 8192, so the checked extent cannot overflow size_t. */
+    /* n <= 16777216, so the checked extent cannot overflow size_t. */
     uint32_t *o = malloc((size_t)n * sizeof *o);
     if (!o) return spx_vec_failure(c, 3);
     for (uint64_t i = 0; i < n; ++i) o[i] = (uint32_t)i;

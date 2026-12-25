@@ -690,15 +690,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics,
                     );
                 } else if then_value.ty != else_value.ty {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T211",
-                        format!(
-                            "`if` branches return different types: {} and {}",
-                            type_name(self.program, self.types, &then_value.ty),
-                            type_name(self.program, self.types, &else_value.ty)
+                    self.diagnostics.push(hints::with_optional_help(
+                        error(
+                            self.program,
+                            "SPX-T211",
+                            format!(
+                                "`if` branches return different types: {} and {}",
+                                type_name(self.program, self.types, &then_value.ty),
+                                type_name(self.program, self.types, &else_value.ty)
+                            ),
+                            expression.span,
                         ),
-                        expression.span,
+                        hints::text_values::branch_help(&then_value.ty, &else_value.ty),
                     ));
                 }
                 if self.types.needs_drop(&then_value.ty) && then_value.mode != else_value.mode {

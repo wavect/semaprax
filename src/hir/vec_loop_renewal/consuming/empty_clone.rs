@@ -310,7 +310,7 @@ mod tests {
                     let K::Call { args, .. } = &mut value.kind else {
                         panic!("constructor");
                     };
-                    args[0].kind = K::Usize(crate::vec_ops::MAX_CAPACITY + 1);
+                    args[0].kind = K::Usize(crate::vec_ops::SCALAR_LIMIT + 1);
                 }
                 _ => unreachable!(),
             }

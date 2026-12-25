@@ -132,7 +132,7 @@ fn lint_input_is_silent_once_the_text_is_checked() {
         (format!("if value == str\"a\" || value == str\"b\" {{ {REMOVE} 0 }} else {{ 0 }};"), ""),
         (format!("if show && value == str\"a\" {{ {REMOVE} 0 }} else {{ 0 }};"), ""),
         (format!("if !(value == str\"a\") {{ 0 }} else {{ {REMOVE} 0 }};"), ""),
-        (format!("let owned = string_from_str(value);\n    match owned {{ \"a\" | \"b\" => {{ let view = string_as_str(owned); let done = file_remove(str_as_bytes(view), 1usize); 0 }}, _ => 0, }};"), ""),
+        ("let owned = string_from_str(value);\n    match owned { \"a\" | \"b\" => { let view = string_as_str(owned); let done = file_remove(str_as_bytes(view), 1usize); 0 }, _ => 0, };".to_owned(), ""),
         (format!("if allowed(value) {{ {REMOVE} 0 }} else {{ 0 }};"), allowed),
         (format!("if !allowed(value) {{ return 1; }};\n    {REMOVE}"), allowed),
         (format!("match string_to_i64(string_from_str(value)) {{ Option::Some {{ value: number }} => {{ {REMOVE} 0 }}, Option::None {{}} => 0, }};"), ""),
@@ -198,7 +198,7 @@ fn lint_input_follows_strings_and_functions_and_can_be_accepted() {
 
     let write = format!("let value = arg_utf8(0usize);\n    {REMOVE}");
     let accepted = write.replace("let done", "@audit(\"the user names the file\") let done");
-    let source = module(&accepted, "");
+    let source = module(&accepted, "").replace(EFFECTS, "process.args.read, fs.write");
     assert_eq!(found(&root, &source), [""; 0]);
     fs::write(root.join("accepted.spx"), &source).unwrap();
     let fatal = cli(&root, &["accepted.spx", "--lint", "--fatal-warnings"]);

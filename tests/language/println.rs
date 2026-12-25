@@ -138,29 +138,42 @@ fn println_is_refused_by_core_wasm_like_the_explicit_write() {
     assert_eq!(code(&short), code(&explicit));
 }
 
-/// The shorthand grants nothing: the effect stays declared, and the help names
-/// the exact lines, extending a set that already exists.
+/// A file that prints may leave the output effect out (#3029): the parser
+/// writes it into `uses` and `permit`, extending a set that already exists,
+/// and canonical text shows it. Any other effect stays declared by hand.
 #[test]
-fn println_without_authority_names_the_lines_to_add() {
+fn println_without_authority_gains_the_declared_lines() {
     let bare =
         "module test.p;\n@id(\"main\")\nfn main() -> i64\n{\n    println(\"hi\");\n    0\n}\n";
-    let found = errors(bare);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].code, "SPX-E102");
-    assert_eq!(
-        found[0].help.as_deref(),
-        Some("add `uses { process.stdout.write }` on its own line between the signature and `{`, and add `permit { process.stdout.write }` at module level, below the `module` line")
+    assert_eq!(errors(bare).len(), 0, "{:?}", errors(bare));
+    let written = format::canonical(&program(bare));
+    assert!(
+        written.contains("permit { process.stdout.write }"),
+        "{written}"
     );
+    assert!(
+        written.contains("    uses { process.stdout.write }\n"),
+        "{written}"
+    );
+    assert_eq!(format::canonical(&program(&written)), written);
     let other = main_with(
         "process.args.read",
         "    let count = args_len();\n    println(\"hi\");\n    0",
     );
-    let found = errors(&other);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(
-        found[0].help.as_deref(),
-        Some("replace `uses { process.args.read }` with `uses { process.args.read, process.stdout.write }`, and replace `permit { process.args.read }` with `permit { process.args.read, process.stdout.write }`")
+    assert_eq!(errors(&other).len(), 0, "{:?}", errors(&other));
+    let written = format::canonical(&program(&other));
+    assert!(
+        written.contains("permit { process.args.read, process.stdout.write }")
+            && written.contains("uses { process.args.read, process.stdout.write }"),
+        "{written}"
     );
+    let unread = "module test.p;\n@id(\"main\")\nfn main() -> i64\n{\n    let count = args_len();\n    println(\"hi\");\n    0\n}\n";
+    let found = errors(unread);
+    assert!(!found.is_empty(), "{unread}");
+    for refusal in &found {
+        assert_eq!(refusal.code, "SPX-E102", "{found:?}");
+        assert!(refusal.message.contains("`process.args.read`"), "{found:?}");
+    }
 }
 
 #[test]

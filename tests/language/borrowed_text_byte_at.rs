@@ -79,7 +79,7 @@ fn borrowed_text_byte_at_graph_signature_and_cleanup_are_exact() {
 #[test]
 fn borrowed_text_byte_at_preserves_source_and_hir_refusals() {
     for (body, code) in [
-        ("str_byte_at(text, 0)", "SPX-T205"),
+        ("str_byte_at(text, str_len_bytes(text))", "SPX-T205"),
         ("str_byte_at(text)", "SPX-T204"),
         ("str_byte_at(\"owned\", 0usize)", "SPX-T205"),
         ("str_byte_at<u8>(text, 0usize)", "SPX-T225"),

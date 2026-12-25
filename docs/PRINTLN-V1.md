@@ -37,7 +37,7 @@ here for a `string` named `text`:
 
 A `string` field of a record that a name holds or borrows, as in
 `println(sale.item)`, is read through `string_as_str(sale.item)` and stays in
-the record. The record and that field need an `@id`; without one the read is
+the record. `let sale = Sale { … };` is such a name without a written type. The record and that field need an `@id`; without one the read is
 `SPX-T266`.
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
@@ -51,8 +51,14 @@ An `if` or `match` whose every value is one of these is such an argument too:
 the names in its branches keep theirs. A name that a branch itself binds is not
 known here.
 
+With a template and values, `println("{} of {}", n, name)` is
+`println(string_format("{} of {}", n, name))`, with the fields, precision and
+width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
+of a record are copied here too. The template is a literal that holds a field:
+one argument alone is printed as it is, braces included.
+
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
-and `string_from_i64(n)`. A file that declares its own `println` keeps its
+`string_from_i64(n)` and a template. A file that declares its own `println` keeps its
 meaning.
 
 ## Standard error

@@ -40,13 +40,14 @@ mod number;
 mod printed_fields;
 mod printed_lines;
 pub(super) mod replace;
+mod roots;
 mod short_forms;
 mod small_forms;
-mod roots;
 pub(super) mod split;
 pub(super) mod statistics;
 mod transcendental;
 mod trigonometric;
+pub(super) mod words;
 
 const EPRINTLN: &str = "eprintln";
 /// A text without the newline of `println`, on either channel.
@@ -147,13 +148,16 @@ impl Parser {
         if name == super::env_text::NAME {
             return self.env_get_or(args, span);
         }
+        match name {
+            EPRINTLN => return self.println(args, span, "stderr_write"),
+            PRINT => return self.printed(args, span, super::println::STDOUT, false),
+            EPRINT => return self.printed(args, span, "stderr_write", false),
+            _ => {}
+        }
         let [argument] = args else {
             return None;
         };
         match name {
-            EPRINTLN => self.println(args, span, "stderr_write"),
-            PRINT => self.printed(args, span, super::println::STDOUT, false),
-            EPRINT => self.printed(args, span, "stderr_write", false),
             UPPER | LOWER => self.case_text(name == UPPER, argument, span),
             FROM_F64 => self.float_text(argument, span),
             _ => None,
@@ -161,7 +165,7 @@ impl Parser {
     }
 
     /// The operands of `string_format` with the `{:…}` fields of its template
-    /// (`format_fields`) and each `f64` value as text.
+    /// (`format_fields`) and each `f64` or `char` value as text.
     pub(super) fn float_values(&mut self, name: &str, args: &mut [Expr]) {
         if name != FORMAT || !self.in_function_body {
             return;
@@ -172,7 +176,8 @@ impl Parser {
         }
         for argument in args.iter_mut().skip(1) {
             let span = argument.span;
-            if let Some(text) = self.float_text(argument, span) {
+            let text = self.float_text(argument, span);
+            if let Some(text) = text.or_else(|| self.char_text(argument)) {
                 *argument = text;
             }
         }
@@ -245,6 +250,12 @@ impl Parser {
         // The value is a call, so the canonical text spells a `string` too.
         let whole = at.call(super::string_plus::CONCAT, vec![at.var(&out), at.text("")]);
         Some(at.block(statements, whole))
+    }
+
+    /// A `char` as the text that `string_format` writes for it.
+    pub(super) fn char_text(&self, argument: &Expr) -> Option<Expr> {
+        (self.scalar_type(argument) == Some(Type::Char))
+            .then(|| At(argument.span).call("string_from_char", vec![argument.clone()]))
     }
 
     pub(super) fn float_text(&mut self, argument: &Expr, span: Span) -> Option<Expr> {

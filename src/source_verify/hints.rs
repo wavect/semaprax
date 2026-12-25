@@ -62,7 +62,8 @@ const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type 
 /// `println(x)` that did not normalize: its argument is not visibly a text.
 const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
                             `let text: string = …;` then `println(text);`; print a number with \
-                            `println(string_from_i64(n));`";
+                            `println(string_from_i64(n));`, and several values with a \
+                            template: `println(\"{} of {}\", a, b);`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the

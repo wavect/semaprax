@@ -175,6 +175,31 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `string_words(text)`, also `text.words()` and `text.split_whitespace()`, gives
+  the parts between runs of whitespace, and `string_count(text, part)`, also
+  `text.count(part)`, how often a part stands in a text
+  ([rule](docs/TEXT-TOOLKIT-V1.md#words-and-occurrences)).
+- `let sale = Sale { … };` declares its record type for the parser, so
+  `println(sale.item)` needs no `let sale: Sale`.
+- A `char` is a value of `string_format` and of a `println` template.
+- `limit = match … { Some(n) => n, None => { return 2; }, };` is read as the `let`
+  of the same form is, also with `+=` and for a field
+  ([rule](docs/ACYCLIC-GUARD-RETURNS-V1.md)).
+- `arg_utf8(0)`, `byte_range(view, 0, 4)` and every other call of a compiler
+  function read a literal as a `usize` where the function takes one
+  ([rule](docs/CASTS-V1.md#without-as-and-without-usize)).
+- `for line in string_lines(text) { … }` and `for word in line.split(" ") { … }`
+  run over the result of a call whose type the file declares, and over a list
+  literal; `fmt` prints the name in front of the loop
+  ([rule](docs/RANGE-FOR-V1.md)).
+- `println("{} of {}", n, name)` prints `string_format` of the same arguments,
+  and so do `print`, `eprintln` and `eprint`. A `string` name stays usable. One
+  argument alone is printed as it is, as before
+  ([rule](docs/PRINTLN-V1.md#arguments)).
+- `let Some(n) = value else { return 2; };`, also with `Ok`, `break` and
+  `continue`, goes on with the payload. It is the `let` with a `match` whose
+  other arm leaves; a block that does not leave is refused with the form to write
+  ([rule](docs/PATTERN-SUGAR-V1.md)).
 - The value that a `match` arm binds, and a `let` whose value is a `match` or an
   `if`, have the type that the file declares for them. After `let field = match
   arg_i64(0usize) { Some(n) => n, None => { return 2; }, };` the test

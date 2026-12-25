@@ -78,6 +78,12 @@ admits. Canonical text prints the explicit form.
   `loop { if let pattern = value { … } else { break; } }`, which is also its
   canonical text. The value is read again before each round. A value that starts
   with `if` or `match` is refused; bind it first.
+- `let Some(n) = value else { … };` is `let n = match value { Some(n) => n, None => { … }, };`,
+  and `let Ok(n) = value else { … };` the same with `Err(_)`. The rest of the block
+  then runs in the arm that goes on, which is the canonical text. The last
+  statement of the block after `else` is `return`, `break` or `continue`; any other
+  block, a pattern with more than one name and a value that starts with `if` or
+  `match` are refused with `SPX-P106` and the form to write.
 
 The owning gates are `language::pattern_sugar`, `language::owned_match` and,
 for the statement `match`, `language::statement_match`.

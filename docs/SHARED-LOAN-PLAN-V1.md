@@ -90,6 +90,9 @@ parameter, stays borrowed, so passing it to an owning parameter is `SPX-O102`.
 A borrowed record or variant that owns data keeps one name: `let mine = r;`
 is `SPX-O118`, because only the interpreter kept such a second name apart
 from its owner.
+A `let` of any other borrowed owner names one place, a name or a field
+of it, and is immutable; a borrowed owner that an `if`, a `match` or a block
+selects, and a `let mut` one, are `SPX-O118`.
 
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.

@@ -1,3 +1,14 @@
+## A borrowed owner bound by `let` builds natively or is refused at check (2026-12-25)
+
+- `let name = r.name;` and `let items = r.items;` for a borrowed record
+  verified, ran on the interpreter and as Wasm, and the native build stopped
+  as `SPX-B103` "owned Bytes binding has no canonical cleanup plan". The
+  name has no storage of its own; the native emitter reads the field of the
+  owner through it.
+- `let mine = if first { a } else { b };`, the same with a `match` or a
+  block, and `let mut mine = a;` for borrowed owners stopped natively in the
+  same way. They are refused at check as `SPX-O118`, with the form to write.
+
 ## A built variant lends its text payload natively (2026-12-25)
 
 - `let o: Result<i64, string> = Err("abc"); match borrow o { Ok(k) => k,

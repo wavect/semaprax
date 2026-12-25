@@ -349,6 +349,7 @@
 - A function that calls itself, directly or through others, may print on all
   engines when `main` prints. It was refused with `SPX-T269`. The output budget of
   the run bounds it, as it does for a loop.
+- A recursive method may print too when another class has a method of the same name.
 
 ## Many texts in a Web package (#3036, 2026-12-25)
 

@@ -287,7 +287,10 @@ Still refused:
 
 A function that calls itself, directly or through others, repeats its writes, so
 they become appends too. The budget of the run bounds them, and the limit of
-256 nested calls bounds the recursion.
+256 nested calls bounds the recursion. Methods of one name in several classes are
+told apart by the class of the receiver: a parameter, a `let`, a constructor, a
+field or a call result. Where it comes from something else, such as a loop item or
+a `match` binding, a recursion through that call stays `SPX-T269`.
 
 ## Engines
 

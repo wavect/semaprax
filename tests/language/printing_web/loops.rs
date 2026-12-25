@@ -594,3 +594,43 @@ fn a_recursive_function_prints() {
         }
     }
 }
+
+/// Two classes with a method of the same name. The receiver tells them apart: a
+/// method that calls itself repeats its write, and one that calls the method of
+/// another class or of its parent does not.
+#[test]
+fn a_recursive_method_prints_beside_one_of_the_same_name() {
+    let classes = |tail: &str| {
+        format!("@id(\"p.pen\")\nclass Pen {{\n    @id(\"p.pen.mark\")\n    mark: i64,\n\n    @id(\"p.pen.put\")\n    fn put(self: Pen, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        println(string_from_i64(self.mark + n));\n        {tail}\n    }}\n}}\n\n@id(\"p.loud\")\nclass Loud : Pen {{\n    @id(\"p.loud.put\")\n    fn put(self: Loud, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        super.put(n) + 2\n    }}\n}}\n\n@id(\"p.cap\")\nclass Cap {{\n    @id(\"p.cap.pen\")\n    pen: Pen,\n\n    @id(\"p.cap.put\")\n    fn put(self: Cap, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        self.pen.put(n) + 1\n    }}\n}}\n\n")
+    };
+    let again = classes("if n == 0 { self.mark } else { self.put(n - 1) }");
+    let once = classes("self.mark");
+    let cap = "    let cap = Cap { pen: Pen { mark: 10 } };\n    cap.put(2)";
+    let loud = "    let loud = Loud { mark: 10 };\n    loud.put(2)";
+    for (classes, body, stdout, value, write) in [
+        (&again, cap, "12\n11\n10\n", 11, "stdout_append("),
+        (&again, loud, "12\n11\n10\n", 12, "stdout_append("),
+        (&once, cap, "12\n", 11, "stdout_write("),
+        (&once, loud, "12\n", 12, "stdout_write("),
+    ] {
+        let source = super::main_with("process.stdout.write", classes, body);
+        let program = parse(&source, Path::new("methods.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        assert!(canonical.contains(write), "{canonical}");
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(0), format!("{stdout}{value}\n"), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
+}

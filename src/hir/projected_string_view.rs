@@ -7,7 +7,7 @@ use super::{
 /// A declaration of the source: with a written identity, or with the automatic
 /// one that the parser gives it. A view needs no identity that survives a
 /// rename. An origin that contradicts its identity is a forgery.
-fn authored(declaration: &Declaration) -> bool {
+pub(super) fn authored(declaration: &Declaration) -> bool {
     match declaration.identity_origin {
         IdentityOrigin::Explicit => true,
         IdentityOrigin::Automatic => declaration.id.as_str().starts_with("auto:"),

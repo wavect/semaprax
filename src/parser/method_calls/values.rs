@@ -72,7 +72,7 @@ impl Parser {
         Some(call(name, Vec::new(), values, span))
     }
 
-    /// `contains`, `index_of`, `sum`, `reverse` and the methods of
+    /// `contains`, `index_of`, `sum`, `reverse`, `clone` and the methods of
     /// `statistics`, such as `mean`, of a named vector whose
     /// element type the source spells. `v.reverse();` stays refused: only a
     /// compiler-owned function gives a vector back to its name.
@@ -87,7 +87,7 @@ impl Parser {
             || !matches!(
                 (method, args.len()),
                 ("contains" | "index_of" | "quantile", 1)
-                    | ("sum" | "reverse" | "mean" | "median", 0)
+                    | ("sum" | "reverse" | "clone" | "mean" | "median", 0)
                     | ("variance" | "stddev" | "min" | "max", 0)
             )
         {
@@ -98,6 +98,7 @@ impl Parser {
         let name = match method {
             "contains" | "index_of" => lists::index_of(&element)?,
             "sum" => lists::sum(&element)?,
+            "clone" => lists::copied(&element)?,
             _ if method != "reverse" => statistics::named(method, args.len(), &element)?,
             _ if self.is_whole_statement() => return None,
             _ if element == Type::String => lists::REVERSE_STRING,

@@ -21,6 +21,7 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let tokens = super::case_values::plain_lists(tokens);
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
         let tokens = super::case_values::normalize(tokens);

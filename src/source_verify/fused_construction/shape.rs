@@ -149,7 +149,7 @@ fn record<'p>(
             _ => return None,
         }
     }
-    // The owned-leaf Vec slice admits at most two owned fields; a wider row
+    // The construction admits at most two owned fields; a wider row
     // has no existing collection envelope to select from.
     (bytes == 1 && owned <= MAX_ROW_OWNED_FIELDS).then_some(record)
 }

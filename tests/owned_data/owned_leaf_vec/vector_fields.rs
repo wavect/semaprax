@@ -78,7 +78,7 @@ fn rows_with_vectors_agree_and_settle_on_every_engine() {
     rows = vec_pop<Student>(rows);
     total(rows) + 31",
         // A loop and an index read the other fields in place.
-        "    let rows = school();
+        "    let rows: Vec<Student> = school();
     let mut years = 0;
     for borrow row in rows { years += row.year * 10 + str_len_bytes(row.name); }
     years + str_len_bytes(rows[0usize].name) + 16",
@@ -220,7 +220,7 @@ fn rows_with_vectors_format_to_a_fixed_point_with_equal_graphs() {
 
 #[test]
 fn refusals_name_a_form_that_runs() {
-    let base = school("    let mut rows = school();\n    total(rows)");
+    let base = school("    let mut rows: Vec<Student> = school();\n    total(rows)");
     for (text, code, help) in [
         // The record needs an identity for every field.
         (

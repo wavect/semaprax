@@ -278,7 +278,9 @@ impl Evaluator<'_> {
             Value::Float32(v) => Value::Float32(*v),
             Value::Float64(v) => Value::Float64(*v),
             Value::Bool(v) => Value::Bool(*v),
-            Value::Bytes(v) => Value::BorrowedSlice(self.fused.slice(v, place.root.clone())?),
+            Value::Bytes(v) => {
+                Value::BorrowedSlice(Arc::new(self.fused.slice(v, place.root.clone())?))
+            }
             Value::String(_) if in_place && !bytes => Value::BorrowedStr(BorrowedStrValue {
                 invocation_root: place.root.clone().into(),
                 bytes: static_text::Utf8Backing::RowField {
@@ -291,7 +293,10 @@ impl Evaluator<'_> {
                 // backing incurs no language String/Bytes allocation charge.
                 let contents = Arc::from(text.as_bytes());
                 if bytes {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), contents))
+                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                        place.root.clone(),
+                        contents,
+                    )))
                 } else {
                     Value::BorrowedStr(BorrowedStrValue {
                         invocation_root: place.root.clone().into(),

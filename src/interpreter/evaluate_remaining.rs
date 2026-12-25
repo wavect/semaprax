@@ -91,17 +91,19 @@ impl Evaluator<'_> {
                                 "owned byte view has an invalid logical allocation",
                             ));
                         }
-                        Ok(Value::BorrowedSlice(
+                        Ok(Value::BorrowedSlice(Arc::new(
                             self.fused.slice(&value, place.root.clone())?,
-                        ))
+                        )))
                     }
-                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => Ok(
-                        Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
-                    ),
+                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => {
+                        Ok(Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                            place.root.clone(),
+                            bytes,
+                        ))))
+                    }
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
-                            value.invocation_root,
-                            value.bytes,
+                        Ok(Value::BorrowedSlice(Arc::new(
+                            BorrowedSliceValue::from_view(value.invocation_root, value.bytes),
                         )))
                     }
                     _ => Err(Flow::Guard("ill-typed compiler-owned byte view")),
@@ -143,7 +145,7 @@ impl Evaluator<'_> {
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
                 }
-                Ok(Value::BorrowedSlice(source.range(start, end)))
+                Ok(Value::BorrowedSlice(Arc::new(source.range(start, end))))
             }
             ResolvedExprKind::Unary { op, value } => {
                 let inner = self.evaluate(value, environment, depth)?;

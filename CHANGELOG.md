@@ -1,3 +1,9 @@
+## Values take half the room in the interpreter (#3036, 2026-12-25)
+
+- Every value took the 184 bytes of a borrowed byte slice, also each `i64` of a vector
+  and each field of a row. A slice is now shared behind one pointer, and a value takes
+  96 bytes. Values, order, steps and failures are unchanged.
+
 ## A text is read as an `f64` in one operation (#3036, 2026-12-25)
 
 - `string_to_f64(text)` and `f64(text)` ran about 400 steps of provided source for a

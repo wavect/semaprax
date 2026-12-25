@@ -40,3 +40,11 @@ fn a_map_takes_only_the_room_it_is_asked_for() {
     }
     assert_eq!(map.0.capacity(), 3);
 }
+
+/// Each element of a vector and each field of a row takes the room of the
+/// largest value.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn a_value_stays_small() {
+    assert!(std::mem::size_of::<Value>() <= 96);
+}

@@ -3706,7 +3706,9 @@ enum Value {
     String(String),
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
-    BorrowedSlice(BorrowedSliceValue),
+    /// Shared, because it is more than twice as large as any other value: every
+    /// element of a vector and every field of a row would take its room.
+    BorrowedSlice(Arc<BorrowedSliceValue>),
     /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
     /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
@@ -4424,10 +4426,10 @@ impl Evaluator<'_> {
                     Value::String(inner.clone())
                 }
                 (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(
+                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
                         param.id.clone(),
                         Arc::from(inner.as_slice()),
-                    ))
+                    )))
                 }
                 (ty, ArgumentValue::ListI64(inner))
                     if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>

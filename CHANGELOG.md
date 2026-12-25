@@ -9,6 +9,9 @@
   profile keeps its bytes. Compiler side not built and not tested.
 - `--replay` works, and [Wasm Kernel Receipt v1](docs/WASM-KERNEL-RECEIPT-V1.md) states
   the formats, what is proved and the trusted base. The report is now `v3`.
+- `semaprax certificate explain app.wasm` shows the claim of the receipt, and
+  `semaprax certificate verify app.wasm --checker certificate.py …` starts the
+  separate checker. Not built and not tested.
 
 ## Texts in a list of a row (2026-12-25)
 

@@ -5,7 +5,10 @@ beside the module. The receipt is a claim. [certificate.py](../proofs/kernel-sta
 checks it with Lean, without the compiler. This page states the two formats, what a
 successful check proves, and what the reader must trust. The
 [codec README](../proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler)
-has the commands.
+has the commands. `semaprax certificate explain app.wasm` shows the claim beside a
+module without a proof, and `semaprax certificate verify app.wasm --checker
+certificate.py --lean LEAN --scratch DIR` starts that checker. The compiler adds
+nothing to its verdict.
 
 ## Receipt
 

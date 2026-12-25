@@ -1036,6 +1036,7 @@ def summarize(
                 sum(row.get("observed", {}).get("turns_with_usage", 0) for row in selected)
                 if selected else None
             ),
+            **shared.first_pass_summary(selected),
             "per_trial_model_session_wall_seconds": elapsed,
             "aggregate_model_session_wall_seconds": (
                 round(sum(elapsed), 3) if selected and len(elapsed) == len(selected) else None

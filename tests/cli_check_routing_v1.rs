@@ -1263,6 +1263,8 @@ mod lint_input;
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
+#[path = "cli_check_routing_v1/lint_names.rs"]
+mod lint_names;
 #[path = "cli_check_routing_v1/lint_repeats.rs"]
 mod lint_repeats;
 #[path = "cli_check_routing_v1/lint_review.rs"]

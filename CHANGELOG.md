@@ -78,6 +78,21 @@
   on the unchanged text checked the project from the start. It now keeps the
   project before and after the rename.
 
+## A witness as a test, and names that look like constants (#3011, 2026-12-25)
+
+- `semaprax test before.spx --against after.spx --as-test <case-id>` prints a
+  test that states one difference: the result, the output, a file, or the order
+  or number of calls. It ran in both versions first, and only the first passes.
+- `SPX-LINT023` reports a pattern such as `LIMIT => 1` when `LIMIT` is an
+  imported constant: the name matches every value and compares nothing. It also
+  reports a local in capitals with the name of a constant.
+- A guard may end with a constant, `value if value == LIMIT => 1`. It was
+  refused with a help that named this very form.
+- The live agent campaigns report the turn of the first pass of the candidate's
+  own tests and the tokens before and after it, per attempt and in recounts.
+- The reserved Zero comparison lane is stated as historical: its releases since
+  v0.10.0 have no source language.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

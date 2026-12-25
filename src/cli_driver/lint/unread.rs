@@ -53,6 +53,11 @@ impl<'a> Functions<'a> {
         }
     }
 
+    /// The function `id` has no parameters.
+    pub(super) fn takes_nothing(&self, id: &str) -> bool {
+        self.by_id.get(id).is_some_and(|f| f.params.is_empty())
+    }
+
     pub(super) fn called(&self, expr: &ResolvedExpr) -> Option<&'a ResolvedFunction> {
         match &expr.kind {
             E::Call {

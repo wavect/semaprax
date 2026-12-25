@@ -296,7 +296,13 @@ fn constant_use(
     {
         return Ok(None);
     }
-    if next == Some(&TokenKind::FatArrow) {
+    // Before `=>` a guard ends with a value; a pattern follows the start or the
+    // end of an arm, or `|`.
+    let starts_arm = matches!(
+        before,
+        Some(TokenKind::LBrace | TokenKind::RBrace | TokenKind::Comma | TokenKind::Pipe)
+    );
+    if next == Some(&TokenKind::FatArrow) && starts_arm {
         return refuse(
             format!("constant `{name}` is not a pattern"),
             "compare in a guard: `value if value == NAME => …`",

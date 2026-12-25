@@ -19,6 +19,9 @@ is certainly a `string` or a `str`:
   initialized with one of these;
 - the item of `for name in names` over a `Vec<string>`, and `string_as_str(s)`.
 
+A `char` beside a text is the text of that character: `s += c;` is
+`s = string_concat(s, string_from_char(c));`. It was `SPX-T250`.
+
 No previously accepted program changes meaning. A numeric or boolean literal
 beside a string, every other arithmetic operator, and operands whose type the
 source does not spell keep `SPX-T250`. Contracts also keep it, because joining

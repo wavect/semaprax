@@ -292,5 +292,23 @@ records. A callee may take records, vectors and views that it cannot share.
 Lengths of byte views and vectors are followed through `bytes_zeroed`,
 `bytes_copy`, the `as_slice` views, `vec_with_capacity` and `vec_push`;
 `byte_get` and `vec_get` give an unknown element. More than 64 paths, field
-assignment, other vector and byte operations, loops, `?`, recursion and effects
-decide nothing.
+assignment, other vector and byte operations, `for` over values, `?`,
+recursion and effects decide nothing.
+
+A `while`, and a range `for`, which is one, is followed without a written
+invariant. For each value of the `bool`s
+that the loop assigns, the head of the loop is described by upper bounds on the
+difference between an assigned number, or the length of an assigned vector, and
+zero, an unchanged value or another assigned one. The bounds start as the entry
+has them; what an iteration does not keep is weakened at most three times and
+then dropped, until an iteration from the described head stays inside it. What
+remains holds on entry and after every iteration, so it holds where the
+condition turns false. `continue` returns to the head; a state at `break` joins
+those at the end of the loop, and a `return`, in a loop or not, is one more way
+for the body to end. A clause about a sum or product of an unbounded number of
+iterations is not decided.
+
+The work is bounded. It counts terms compared, facts scanned and path entries
+carried: at most 40,000,000 for a function and 200,000,000 for all functions of
+a file, taken callees first. A clause past either stays undecided, the same way
+on every machine.

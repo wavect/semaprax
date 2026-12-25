@@ -199,6 +199,61 @@ fn removed() -> i64
     check
 }
 
+// A map finds its keys by their hash. The multiples of a large Fibonacci number all
+// have nearly the same one, so that no search may rely on it.
+@id("text.hashed")
+fn hashed() -> i64
+{
+    let mut check = 7;
+    for step in [1, 1548008755920, 4294967296] {
+        let mut counts = map_new<i64, i64>(3000usize);
+        let mut seed = 7;
+        for i in 0..4000 {
+            seed = (seed * 1103 + 12345) % 1000003;
+            counts = map_set<i64, i64>(counts, (seed % 900 - 450) * step, i);
+            if i % 3 == 0 { counts = map_remove<i64, i64>(counts, (seed % 700 - 350) * step); }
+            0
+        }
+        check = (check * 31 + i64_from_usize(map_len<i64, i64>(counts))) % 1000003;
+        for i in 0 - 460..460 {
+            check = (check * 31 + map_get_or<i64, i64>(counts, i * step, 5000)) % 1000003;
+            check = check + if map_has<i64, i64>(counts, i * step) { 1 } else { 0 };
+            0
+        }
+        for i in 0usize..map_len<i64, i64>(counts) {
+            check = (check * 31 + map_value_at<i64, i64>(counts, i)) % 1000003;
+            0
+        }
+        0
+    }
+    check
+}
+
+// Text keys of every short length and of some long ones that differ in one byte.
+@id("text.lengths")
+fn lengths() -> i64
+{
+    let mut counts = map_new<string, i64>(3000usize);
+    let mut key = "";
+    for i in 0..40 {
+        for d in 0..10 {
+            let start = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(start, string_from_i64(d)), i * d + 1);
+            let end = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(string_from_i64(d), end), i + d);
+            0
+        }
+        key = string_concat(key, "x");
+        0
+    }
+    let mut check = i64_from_usize(map_len(counts));
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i) + hash(string_as_str(map_key_at(counts, i)))) % 1000003;
+        0
+    }
+    check * 1000 + map_get_or(counts, "xxxxxxxxxxxx7", 0) + map_get_or(counts, "xxxxxxxxxxxy7", 0)
+}
+
 @id("text.full")
 fn full() -> i64
 {
@@ -318,6 +373,8 @@ const CASES: &[Case] = &[
     ("grown", "ok|1203671048576", 20),
     ("counted", "ok|209436", 0),
     ("removed", "ok|670871", 0),
+    ("hashed", "ok|509256", 0),
+    ("lengths", "ok|731800085", 0),
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
@@ -491,8 +548,8 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node(SOURCE, "numbers", script), "266 266 true\n");
-    assert_eq!(node(SOURCE, "grown", script), "266 332 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "10 10 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "10 74 true\n");
 }
 
 /// A program that prints keeps its texts, maps and vectors like any other. Only

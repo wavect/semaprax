@@ -269,6 +269,25 @@ fn assigns(value: &Expr) -> bool {
     found
 }
 
+/// Whether `value` assigns a name that it does not bind itself, as the block of
+/// `string_to_lower(text)` binds its result.
+fn assigns_outside(value: &Expr) -> bool {
+    let mut own = BTreeSet::new();
+    let mut assigned = BTreeSet::new();
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            for statement in statements {
+                match statement {
+                    Statement::Let { name, .. } => own.insert(name.clone()),
+                    Statement::Assign { name, .. } => assigned.insert(name.clone()),
+                    _ => false,
+                };
+            }
+        }
+    });
+    assigned.iter().any(|name| !own.contains(name))
+}
+
 /// The computed owner of `string_as_str(owner)`, also inside `str_as_bytes`.
 fn viewed(value: &mut Expr) -> Option<&mut Expr> {
     let ExprKind::Call { name, args, .. } = &mut value.kind else {
@@ -524,7 +543,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(assigns);
+        let moved = args[..=last].iter().any(assigns_outside);
         if moved {
             return;
         }
@@ -688,6 +707,40 @@ impl Pass<'_> {
         first
     }
 
+    /// `v = vec_push<T>(v, w.pop());` takes `v` first, and a call that holds a
+    /// vector cannot run the assignment to another one inside: every argument
+    /// up to the last such one is computed before the call.
+    fn taken_first(&mut self, statement: &mut Statement, first: &mut Vec<Statement>) {
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return;
+        };
+        let ExprKind::Call { args, .. } = &mut value.kind else {
+            return;
+        };
+        if !matches!(args.first(), Some(Expr { kind: ExprKind::Var(held), .. }) if held == name) {
+            return;
+        }
+        let takes = super::method_calls::taken::takes;
+        let Some(last) = args.iter().rposition(|argument| takes(argument)) else {
+            return;
+        };
+        for argument in &mut args[1..=last] {
+            let fixed = !matches!(argument.kind, ExprKind::Var(_)) && settled(argument);
+            if !fixed {
+                let copy = self.parser.discard_name();
+                let place = variable(&copy, argument.span);
+                let value = std::mem::replace(argument, place);
+                first.push(binding(copy, false, None, value));
+            }
+        }
+    }
+
     /// The type `value` certainly has from the declarations in scope.
     fn certain(&self, value: &Expr) -> Option<Type> {
         Some(match &value.kind {
@@ -725,7 +778,12 @@ impl Pass<'_> {
                 }
                 _ => Type::Bool,
             },
-            ExprKind::Block { tail, .. } => return self.certain(tail),
+            ExprKind::Block { tail, .. } => {
+                return match super::method_calls::taken::taken(value) {
+                    Some((_, element)) => Some(element.clone()),
+                    None => self.certain(tail),
+                }
+            }
             ExprKind::VecConstructor { element, .. } => vector(element.clone()),
             ExprKind::ConstructRecord {
                 type_name,
@@ -829,7 +887,8 @@ impl Pass<'_> {
                 let mut next = 0;
                 while next < statements.len() {
                     self.statement(&mut statements[next]);
-                    let first = self.element_write(&mut statements[next]);
+                    let mut first = self.element_write(&mut statements[next]);
+                    self.taken_first(&mut statements[next], &mut first);
                     let added = first.len();
                     statements.splice(next..next, first);
                     next += added + 1;

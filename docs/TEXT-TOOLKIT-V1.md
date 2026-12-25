@@ -208,6 +208,13 @@ module name adds its length once.
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
   The help for `text.parse()`, `parse_int(text)` and their kin names it.
+- `i64(text)` and `f64(text)`, also `int(text)` and `float(text)`, are the number
+  itself, as `string_to_i64(text).unwrap()` is. They mean the provided functions
+  `i64_from_text` and `f64_from_text`. A text without a number fails with
+  `semaprax.contract.v1` code 1 in `text_is_number`; use
+  `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
+  number whose type the source shows, the same words convert it as `x as i64`
+  does. A function of the file with one of these names is called instead.
 - `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
   with 1 to 54 digits. The digits before the point are an `i64`. The value is
   the nearest `f64`, the even one of two equally near, which is what the same
@@ -522,7 +529,8 @@ This is the rule for `semaprax run <file>` on the interpreter and with
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
   writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines.
+  on both engines. Stderr also says
+  [how much output was not published](PRINTLN-V1.md).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value

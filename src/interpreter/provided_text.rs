@@ -573,13 +573,7 @@ impl Evaluator<'_> {
         values: &[(ValueId, Value)],
         depth: usize,
     ) -> Option<Value> {
-        if depth == 0
-            || !self.runs_unwatched()
-            || !matches!(
-                self.utf8_materialization_budget,
-                Utf8MaterializationBudget::UnlimitedLegacy
-            )
-        {
+        if depth == 0 || self.is_watched() {
             return None;
         }
         if !agrees {
@@ -603,6 +597,23 @@ impl Evaluator<'_> {
         #[cfg(test)]
         tests::TAKEN.with(|taken| taken.set(taken.get() + 1));
         Some(value)
+    }
+
+    /// Whether something counts or records more of the run than its steps, so
+    /// that the source has to run node by node.
+    pub(super) fn is_watched(&self) -> bool {
+        self.trace_limit != 0
+            || self.observer.is_some()
+            || self.checked_allocation.is_some()
+            || self.partition.is_some()
+            || !self.fused.is_idle()
+            || !matches!(self.cancellation, PreparedCancellation::Never)
+            || !matches!(
+                self.utf8_materialization_budget,
+                Utf8MaterializationBudget::UnlimitedLegacy
+            )
+            || !matches!(self.resumption, resumable::Resumption::Refused)
+            || super::contract_trace::is_active()
     }
 
     /// Run the source once beside the operation, outside every count.

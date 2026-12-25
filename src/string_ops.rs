@@ -1190,7 +1190,7 @@ pub(crate) fn same_owner_concat_appends(
                 }
             }
         }
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
     appends
 }

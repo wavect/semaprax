@@ -255,9 +255,20 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 Nothing is published early because the
 [success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
 unchanged: output is staged until `main`, its contracts and its cleanup
-succeed. A failed run exits with 1 and prints one line about the failure to
+succeed. All output of a run therefore appears together at its end, also after a
+long run, and an interrupted run shows none. A failed run exits with 1 and prints one line about the failure to
 stderr. The interpreter adds
 [where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
+
+If a failed run had printed something, one more line on stderr says how much:
+
+```text
+  not published: 2 lines (13 bytes) of output; a failed run publishes no output
+```
+
+`semaprax run`, `run --native`, a built executable and `semaprax test` print
+it, and no line when nothing was printed. Both channels are counted, and text
+after the last line break is a line. `--json` reports do not have it.
 
 The specifications fix one write per path as a capacity rule, so that
 `stdout_write` needs no failure; it is not a publication or security rule. The appends are the
@@ -293,9 +304,10 @@ states the rule for every single file.
 semaprax build app.spx --target web -o web
 ```
 
-The page shows stderr, stdout and the value of `main`. A program that loads the
-package reads the bytes of the last call with `output()`; after a failed call
-they are empty:
+The page shows stderr, stdout and the value of `main`. After a failure it shows
+`Failed:`, the message and the status instead, and no output. A program that
+loads the package reads the bytes of the last call with `output()`; after a
+failed call they are empty:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes);

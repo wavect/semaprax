@@ -212,9 +212,9 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("vec_append(1, 2)", "`v.push(x);`"),
         ("vec_contains(1, 2)", "`v.contains(x)`"),
         ("len(1)", "`v.len()`"),
-        ("str(1)", "string_from_f64(value)"),
-        ("int(\"5\")", "string_to_i64(text)"),
-        ("float(\"5\")", "string_to_f64(text)"),
+        ("str(1.5)", "string_from_f64(value)"),
+        ("int(\"5\", 10)", "string_to_i64(text)"),
+        ("float(\"5\", 1)", "string_to_f64(text)"),
     ] {
         let program = parse(&body(call), Path::new("name.spx")).unwrap();
         let found = verify::verify(&program);

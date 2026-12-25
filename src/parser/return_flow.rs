@@ -159,7 +159,7 @@ impl Parser {
                     let end = self.return_end()?;
                     return Ok(block(start.merge(end), statements, value));
                 }
-                let value = match self.unit_match_statement(value, false)? {
+                let value = match self.unit_match_statement(value, false, false)? {
                     Ok(statement) => {
                         statements.push(statement);
                         continue;

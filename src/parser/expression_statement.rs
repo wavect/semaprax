@@ -100,6 +100,8 @@ struct OpenBlock {
     statements: Vec<Statement>,
     trailing_if: Option<usize>,
     optional_tail: bool,
+    /// A branch of a statement `if`, not a loop body or a match arm.
+    branch: bool,
 }
 
 impl OpenBlock {
@@ -108,6 +110,14 @@ impl OpenBlock {
             statements: Vec::new(),
             trailing_if: None,
             optional_tail,
+            branch: false,
+        }
+    }
+
+    fn branch() -> Self {
+        Self {
+            branch: true,
+            ..Self::new(true)
         }
     }
 }
@@ -145,7 +155,7 @@ impl Parser {
             parent: None,
             chain,
         }];
-        match self.settle_frames(root, OpenBlock::new(true)) {
+        match self.settle_frames(root, OpenBlock::branch()) {
             Settled::If(item) => item,
             Settled::Block(_) => unreachable!("the root chain settles before its branch blocks"),
         }
@@ -165,7 +175,7 @@ impl Parser {
                     let checkpoint = self.cursor;
                     match self.statement_if_open() {
                         Ok(chain) => {
-                            let parent = std::mem::replace(&mut block, OpenBlock::new(true));
+                            let parent = std::mem::replace(&mut block, OpenBlock::branch());
                             pending.push(Pending {
                                 parent: Some((parent, checkpoint)),
                                 chain,
@@ -185,7 +195,7 @@ impl Parser {
                 };
                 let item = match self.statement_if_resume(&mut top.chain, closed) {
                     Ok(None) => {
-                        block = OpenBlock::new(true);
+                        block = OpenBlock::branch();
                         break;
                     }
                     Ok(Some(item)) => Ok(item),
@@ -258,6 +268,7 @@ impl Parser {
             }
             if self.map_assignment(&mut block.statements)?
                 || self.row_assignment(&mut block.statements)?
+                || self.cell_assignment(&mut block.statements)?
             {
                 block.trailing_if = None;
                 continue;
@@ -285,14 +296,15 @@ impl Parser {
                 }
                 self.mark_statement_match();
                 let value = self.expression(0)?;
-                let value = match self.unit_match_statement(value, block.optional_tail)? {
-                    Ok(statement) => {
-                        block.statements.push(statement);
-                        block.trailing_if = None;
-                        continue;
-                    }
-                    Err(value) => value,
-                };
+                let value =
+                    match self.unit_match_statement(value, block.optional_tail, block.branch)? {
+                        Ok(statement) => {
+                            block.statements.push(statement);
+                            block.trailing_if = None;
+                            continue;
+                        }
+                        Err(value) => value,
+                    };
                 match self.scalar_statement(value, block.optional_tail)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {

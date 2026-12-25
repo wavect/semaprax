@@ -702,8 +702,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
   and effect of `stdout_write`; a file may omit both, `fmt` adds them.
-  Repeats, also in loops, to 65,536 bytes a run; a failed run writes
-  nothing. Web too.
+  Repeats, also in loops, to 65,536 bytes a run. Output appears when the
+  run ends; a failed run writes nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
@@ -1006,8 +1006,8 @@ Borrowing needs a named carrier: `let values = make();` then
 immutable binding before traversing it.
 
 A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, and `v.last()`.
-`v.pop()` is a statement or the whole value of a `let`, not part of a larger
-expression. On an empty vector they fail ([Vec Pop](VEC-POP-V1.md)).
+`v.pop()` is the element wherever a value stands and fails on an empty vector;
+`while let Some(x) = v.pop() { … }` ends there ([Vec Pop](VEC-POP-V1.md)).
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
@@ -1239,7 +1239,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | reuse after own|SPX-O101|Callee borrow or fresh value|
 | plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
-| missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
+| missing arm comma|SPX-P106|Arm commas; last arm/field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|

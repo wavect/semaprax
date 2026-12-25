@@ -92,9 +92,12 @@ impl Parser {
         loop {
             items.push(self.expression(0)?);
             if self.at(&TokenKind::Semicolon) {
-                return Err(self
-                    .error_here("SPX-T262", "only `u8` literals repeat as `[value; count]`")
-                    .with_help(hints::ARRAY_LITERAL_HELP));
+                if let (Some(item), true) = (items.pop(), items.is_empty()) {
+                    // The declared element of the list that this literal is.
+                    let expected = self.lists.expected.clone();
+                    return self.repeated_list(start, item, expected);
+                }
+                return Err(self.error_here("SPX-P106", "expected `]` after list literal"));
             }
             if !self.take(&TokenKind::Comma) || self.at(&TokenKind::RBracket) {
                 break;
@@ -148,7 +151,10 @@ impl Parser {
             TokenKind::Semicolon | TokenKind::RBrace
         );
         if let Some(element) = expected.filter(|_| ends && self.in_function_body) {
-            let empty = self.vec_constructor(vec![element], Vec::new(), array.span)?;
+            let empty = match self.roomy_rows(&element, array.span) {
+                Some(rows) => rows,
+                None => self.vec_constructor(vec![element], Vec::new(), array.span)?,
+            };
             self.lists.literals.push(Literal {
                 span: array.span,
                 typed: true,

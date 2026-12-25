@@ -254,12 +254,14 @@ moving work into a helper function keeps fewer alive.
 
 ### Memory of the module
 
-A module that holds texts, maps or vectors in its own memory starts with 6 to 26
-pages of 64 KiB, or with 266 if its vectors hold texts, and grows as values need
+A module that holds texts, maps or vectors in its own memory starts with 6 to 13
+pages of 64 KiB and grows as values need
 room. Its memory declares a maximum of
 8,475 pages (555,417,600 bytes, 530 MiB): 16 MiB for texts and maps, 512 MiB for
-vectors, and the tables. With vectors of texts, the table of texts takes 16 MiB of it:
-it has room for 786,432 texts, and for 1,536 in any other module.
+vectors, and the tables. The table of texts starts with 2,048
+entries. When three quarters of them are in use and a new text finds none at its place,
+the module makes a table with 8 times as many and moves the texts there. The largest
+has 1,048,576 entries in 16 MiB and room for at least 786,432 texts.
 
 The option `maxMemoryBytes` of `instantiateBytes(bytes, options)` lowers where it
 stops, from 1 to 555,417,600 bytes; the default is that maximum. Any other value

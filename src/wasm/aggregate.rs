@@ -2193,7 +2193,7 @@ fn emit_profile(
     test_exports: bool,
     host_output: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None)
+    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], &[], None)
 }
 
 fn emit_profile_with_scalar_exports(
@@ -2202,6 +2202,7 @@ fn emit_profile_with_scalar_exports(
     host_output: bool,
     web_package: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
+    adapters: &[super::owned::OwnedPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
     let _scope = crate::program_scope::enter(program);
@@ -2424,6 +2425,16 @@ fn emit_profile_with_scalar_exports(
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let input_types = web_input.import_types(&mut types, &mut type_indexes);
     let input_count = input_types.len() as u32;
+    let adapter_import_types =
+        (!adapters.is_empty()).then(|| super::owned::import_types(&mut types, &mut type_indexes));
+    let adapter_import_count = adapter_import_types.map_or(0, |types| types.len() as u32);
+    let owned_adapter_types = adapters
+        .iter()
+        .map(|plan| {
+            let (params, results) = plan.signature();
+            intern_type(Signature { params, results }, &mut types, &mut type_indexes)
+        })
+        .collect::<Vec<_>>();
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2462,19 +2473,21 @@ fn emit_profile_with_scalar_exports(
                     + u32::from(web_output)
                     + input_count
                     + u32::from(partition_type.is_some())
+                    + adapter_import_count
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    // The partition import is the last one; the input imports precede it, and the
-    // output import comes before those.
+    // The imports of the adapters are the last ones. The partition import precedes
+    // them, before it are the input imports, and before those the output import.
     let imports_end = function_indexes
         .values()
         .copied()
         .min()
         .expect("checked main function")
-        - text_helper_count;
+        - text_helper_count
+        - adapter_import_count;
     let partition_index = partition_type.map(|_| imports_end - 1);
     str_helpers::insert_indexes(text_helper_count, &mut function_indexes)?;
     if let Some(index) = partition_index {
@@ -2513,7 +2526,8 @@ fn emit_profile_with_scalar_exports(
             + u32::from(partition_type.is_some())
             + owned_leaf_import_count
             + u32::from(web_output)
-            + input_count,
+            + input_count
+            + adapter_import_count,
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2601,6 +2615,11 @@ fn emit_profile_with_scalar_exports(
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
     }
+    if let Some(types) = adapter_import_types {
+        for (name, ty) in super::owned::IMPORT_NAMES.into_iter().zip(types) {
+            function_import(&mut imports, "env", name, ty);
+        }
+    }
     section(&mut module, 2, imports);
 
     let static_utf8 = match checked_static_utf8 {
@@ -2633,6 +2652,7 @@ fn emit_profile_with_scalar_exports(
                 + scalar_export_types.len()
                 + adapter_types.len()
                 + memory_types.len()
+                + owned_adapter_types.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate functions"))?,
@@ -2648,7 +2668,11 @@ fn emit_profile_with_scalar_exports(
     for ty in scalar_export_types {
         write_u32(&mut function_section, ty);
     }
-    for ty in adapter_types.iter().chain(&memory_types) {
+    for ty in adapter_types
+        .iter()
+        .chain(&memory_types)
+        .chain(&owned_adapter_types)
+    {
         write_u32(&mut function_section, *ty);
     }
     section(&mut module, 3, function_section);
@@ -2767,7 +2791,9 @@ fn emit_profile_with_scalar_exports(
         + extra_exports
         + u32::from(uses_byte_data)
         + u32::from(exports_region)
-        + if host_output { 4 } else { 0 };
+        + if host_output { 4 } else { 0 }
+        + adapters.len() as u32
+        + u32::from(!adapters.is_empty());
     write_u32(
         &mut exports,
         if scalar_exports.is_empty() {
@@ -2793,7 +2819,7 @@ fn emit_profile_with_scalar_exports(
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
         .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
-        .and_then(|value| value.checked_add(input_count))
+        .and_then(|value| value.checked_add(input_count + adapter_import_count))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?
@@ -2858,11 +2884,25 @@ fn emit_profile_with_scalar_exports(
             );
         }
     }
-    section(&mut module, 7, exports);
 
     let closure_adapter_base = function_indexes.values().copied().max().unwrap_or(0)
         + 1
         + (1 + scalar_exports.len()) as u32;
+    let memory_base = closure_adapter_base + adapter_types.len() as u32;
+    if !adapters.is_empty() {
+        // The facade of the adapters takes a result at address 0, below every frame.
+        write_name(&mut exports, "memory");
+        exports.push(0x02);
+        write_u32(&mut exports, 0);
+        let first = memory_base + memory_types.len() as u32;
+        for (index, plan) in (first..).zip(adapters) {
+            write_name(&mut exports, &plan.export);
+            exports.push(0x00);
+            write_u32(&mut exports, index);
+        }
+    }
+    section(&mut module, 7, exports);
+
     if !function_value_plan.signatures.is_empty() {
         let mut elements = Vec::new();
         write_u32(&mut elements, 1);
@@ -2883,7 +2923,6 @@ fn emit_profile_with_scalar_exports(
         }
         section(&mut module, 9, elements);
     }
-    let memory_base = closure_adapter_base + adapter_types.len() as u32;
     if let Some(windows) = &windows {
         windows.insert_indexes(&mut function_indexes, memory_base);
     }
@@ -2900,6 +2939,7 @@ fn emit_profile_with_scalar_exports(
                 + scalar_exports.len()
                 + adapter_types.len()
                 + memory_types.len()
+                + adapters.len()
                 + text_helper_count as usize,
         )
         .map_err(|_| error("too many aggregate function bodies"))?,
@@ -2948,6 +2988,12 @@ fn emit_profile_with_scalar_exports(
         windows.append_bodies(&mut code);
     }
     for body in text_bodies {
+        write_u32(&mut code, body.len() as u32);
+        code.extend(body);
+    }
+    for plan in adapters {
+        let mut body = Vec::new();
+        plan.emit_body_into(&mut body, imports_end);
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }

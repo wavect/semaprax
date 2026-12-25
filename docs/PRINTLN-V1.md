@@ -342,7 +342,8 @@ Still refused on Core Wasm:
 
 - every other package and a file with further permits such as `fs.write`, with `SPX-W116` and
   help that names both packages;
-- a file with a function that takes a resource, with `SPX-W116` that names the function;
+- a file with a resource that [the owned-resource ABI](WASM-OWNED-ABI-V1.md#admission) does not
+  admit, with `SPX-W111`;
 - in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
 - in the profile, values outside it, such as `Vec` and a name bound to a static

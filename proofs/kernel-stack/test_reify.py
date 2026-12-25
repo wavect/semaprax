@@ -154,6 +154,19 @@ class Graph(unittest.TestCase):
         renamed[0]["id"] = "app.main"
         self.assertEqual(renamed, reify(self.graph))
 
+    def test_function_without_an_identity(self):
+        source = SOURCE.replace('@id("app.test")\n', "")
+        plain = reify(self.project(source))
+        self.assertEqual(plain[1]["id"], "auto:kernel.test")
+        plain[1]["id"] = "app.test"
+        self.assertEqual(plain, reify(self.graph))
+        for wrong in ("auto:kernel.rec", "auto:other.test"):
+            doc = json.loads(
+                json.dumps(self.project(source)).replace("auto:kernel.test", wrong)
+            )
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                reify(doc)
+
     def test_refusals(self):
         for case in (
             "schema",
@@ -161,6 +174,9 @@ class Graph(unittest.TestCase):
             "extra declaration",
             "duplicate function",
             "unstable",
+            "origin",
+            "unknown origin",
+            "derived identity",
             "effect",
             "entry identity",
             "entry name",
@@ -213,6 +229,12 @@ class Graph(unittest.TestCase):
                     doc["nodes"].append(loop)
                 elif case == "unstable":
                     loop["persistent"] = False
+                elif case == "origin":
+                    loop["identity_origin"] = "automatic"
+                elif case == "unknown origin":
+                    loop["identity_origin"] = "compiler_owned"
+                elif case == "derived identity":
+                    loop.update(identity_origin="automatic", persistent=False)
                 elif case == "effect":
                     main["effects"] = ["io"]
                 elif case == "entry identity":

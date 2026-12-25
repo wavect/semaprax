@@ -216,9 +216,20 @@ impl Parser {
         statements: &mut Vec<Statement>,
         element: &Type,
     ) -> Result<(), Diagnostic> {
-        let text = *element == Type::String;
         let (name, name_span) = self.ident("assignable binding name")?;
         self.refuse_traversed(&name, name_span)?;
+        self.element_change(statements, name, name_span, element)
+    }
+
+    /// The same with the cursor at the `[` behind the vector `name`.
+    pub(super) fn element_change(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        name: String,
+        name_span: Span,
+        element: &Type,
+    ) -> Result<(), Diagnostic> {
+        let text = *element == Type::String;
         let names = Expr {
             kind: ExprKind::Var(name.clone()),
             span: name_span,

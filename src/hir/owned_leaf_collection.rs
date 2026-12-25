@@ -22,11 +22,14 @@ pub(crate) enum OwnedLeafKind {
 /// Whether a record element may own a vector of flat Copy records.
 pub(crate) const RECORD_ROWS: bool = true;
 
+/// Whether a record element may own a vector of texts, or of flat records of
+/// texts and Copy scalars.
+pub(crate) const OWNER_ROWS: bool = false;
+
 /// The record that `ty` is a vector of, where a record element may own such a
 /// vector. Like a vector of scalars its payload is one run of words that owns
 /// nothing, so the glue of a [`OwnedLeafKind::ScalarVec`] moves, copies and
-/// releases it. A vector of texts or of records with texts owns more: no engine
-/// ends the owners inside the vector of a row, so none is a leaf here.
+/// releases it. For one that owns texts see [`owner_rows`].
 pub(crate) fn record_rows<'t>(
     index: &DeclarationIndex,
     ty: &'t ResolvedType,
@@ -49,9 +52,103 @@ fn rows_of(ty: &ResolvedType) -> Option<&ResolvedType> {
     }
 }
 
+/// The element of `ty` where that is a vector whose elements own texts and which
+/// a record element may own. It is one [`OwnedLeafKind::ScalarVec`] too, but its
+/// release and its copy go through its elements. These own nothing but texts, no
+/// bytes and no collection, so the engines go one level down and no further.
+pub(crate) fn owner_rows<'t>(
+    index: &DeclarationIndex,
+    ty: &'t ResolvedType,
+) -> Option<&'t ResolvedType> {
+    rows_of(ty).filter(|element| OWNER_ROWS && text_element(index, element))
+}
+
+fn text_element(index: &DeclarationIndex, element: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = element
+    else {
+        return *element == ResolvedType::String;
+    };
+    arguments.is_empty()
+        && index.declaration(declaration).is_some_and(|declared| {
+            declared.kind == DeclarationKind::Record
+                && declared.identity_origin == IdentityOrigin::Explicit
+        })
+        && index
+            .type_parameters(declaration)
+            .is_some_and(|parameters| parameters.is_empty())
+        && index.record_fields(declaration).is_some_and(|fields| {
+            holds_texts(fields)
+                && fields.iter().all(|field| {
+                    index
+                        .declaration(&field.id)
+                        .is_some_and(|declared| valid_field_identity(declaration, field, declared))
+                })
+        })
+}
+
+/// Whether `fields` are texts and Copy scalars with one text at least. The fields
+/// of a record that holds a vector of itself are not, so nothing recurs.
+fn holds_texts(fields: &[ResolvedFieldDeclaration]) -> bool {
+    (1..=MAX_FIELDS).contains(&fields.len())
+        && fields.iter().any(|field| field.ty == ResolvedType::String)
+        && fields.iter().all(|field| {
+            field.ty == ResolvedType::String
+                || crate::vec_ops::resolved_element_is_admitted(&field.ty)
+        })
+}
+
+/// [`text_element`], paid.
+fn text_element_with_work(
+    index: &dyn super::renewal_probes::Index,
+    element: &ResolvedType,
+    work: &mut super::renewal_probes::Work<'_>,
+) -> Result<bool, ()> {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = element
+    else {
+        return Ok(*element == ResolvedType::String);
+    };
+    let Some(declared) = index.declaration(declaration, work)? else {
+        return Ok(false);
+    };
+    if !arguments.is_empty()
+        || declared.kind != DeclarationKind::Record
+        || declared.identity_origin != IdentityOrigin::Explicit
+        || !index
+            .parameters(declaration, work)?
+            .is_some_and(|parameters| parameters.is_empty())
+    {
+        return Ok(false);
+    }
+    let Some(fields) = index.fields(declaration, work)? else {
+        return Ok(false);
+    };
+    super::renewal_probes::units(work, fields.len())?;
+    if !holds_texts(fields) {
+        return Ok(false);
+    }
+    for field in fields {
+        let Some(declared) = index.declaration(&field.id, work)? else {
+            return Ok(false);
+        };
+        super::renewal_probes::units(work, field.id.as_str().len())?;
+        if !valid_field_identity(declaration, field, declared) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// A vector that a record element owns in a field.
 fn row_vector(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
-    crate::vec_ops::resolved_copy_vec(ty) || record_rows(index, ty).is_some()
+    crate::vec_ops::resolved_copy_vec(ty)
+        || record_rows(index, ty).is_some()
+        || owner_rows(index, ty).is_some()
 }
 
 fn row_vector_with_work(
@@ -63,9 +160,10 @@ fn row_vector_with_work(
         return Ok(true);
     }
     match rows_of(ty) {
-        Some(element) => {
-            Ok(super::copy_record_collection::fields_with_work(index, element, work)?.is_some())
-        }
+        Some(element) => Ok(
+            super::copy_record_collection::fields_with_work(index, element, work)?.is_some()
+                || OWNER_ROWS && text_element_with_work(index, element, work)?,
+        ),
         None => Ok(false),
     }
 }

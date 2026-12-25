@@ -40,6 +40,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
   // 10 is String. A row that is itself a scalar Vec is code 11 in slot 0,
   // followed by the element tag of that row. A scalar Vec in a field of a record
   // is code 11 with its element tag in the low nibble; its slot is its position.
+  // That tag is 11 for a Vec whose elements own texts.
   const shapes = new Map();
   const fields = shape => {
     const known = shapes.get(shape);
@@ -57,7 +58,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
       const code = Number(raw & 255n) >> 4, low = Number(raw & 15n);
       const slot = code === 11 ? list.length : low;
       if (code < 1 || code > 11 || slot > 7 || (seen & (1 << slot)) !== 0) invariant("descriptor");
-      if (code === 11 && (low < 1 || low > 8)) invariant("descriptor");
+      if (code === 11 && (low < 1 || low > 8 && low !== 11)) invariant("descriptor");
       seen |= 1 << slot;
       if (code >= 9) owned++;
       list.push(code === 11 ? { code, slot, cell: low } : { code, slot });
@@ -104,9 +105,14 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     return next;
   };
   const inside = (index, value) => typeof index === "bigint" && index >= 0n && index < BigInt(value.values.length);
+  const endVector = (handle, cell) => {
+    const value = cell === 11 ? vector(handle, cell) : undefined;
+    forget(handle);
+    if (value !== undefined) dropValues(value);
+  };
   const dropRow = (row, shape) => {
-    for (const { code, slot } of fields(shape).list) {
-      if (code === 11) forget(row[slot]);
+    for (const { code, slot, cell } of fields(shape).list) {
+      if (code === 11) endVector(row[slot], cell);
       else if (code >= 9 && row[slot] !== 0n) release(row[slot]);
     }
   };
@@ -157,7 +163,26 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     for (let index = 0; index < bound; index++) if (a[index] !== b[index]) return a[index] - b[index];
     return a.length - b.length;
   };
-  const copyOf = value => keep({ tag: value.tag, capacity: value.capacity, values: [...value.values] });
+  const copyOf = ({ tag, capacity, values, identity, shape }) => {
+    if (shape === undefined) return keep({ tag, capacity, values: [...values] });
+    // The elements own texts and nothing else.
+    const made = [];
+    try {
+      const rows = values.map(row => {
+        const copy = [...row];
+        for (const { code, slot } of fields(shape).list) {
+          if (code < 9 || row[slot] === 0n) continue;
+          copy[slot] = allocate(bytesOf(row[slot]));
+          made.push(copy[slot]);
+        }
+        return copy;
+      });
+      return keep({ tag, identity, shape, capacity, values: rows });
+    } catch (error) {
+      for (const text of made) release(text);
+      throw error;
+    }
+  };
   // A Copy record vector is a tag-1 carrier of consecutive field words. Its
   // descriptor is bound beside the words, never as `shape`: it owns nothing.
   const strideOf = shape => {
@@ -278,12 +303,12 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
           const word = row[field.slot];
           words[position] = field.code < 9 || word === 0n ? word
             : field.code === 11 ? copyOf(vector(word, field.cell)) : allocate(bytesOf(word));
-          if (field.code >= 9 && word !== 0n) made.push([field.code, words[position]]);
+          if (field.code >= 9 && word !== 0n) made.push([field, words[position]]);
         });
       } catch (error) {
         // Without memory for a copy the element has none.
         if (!(error instanceof RangeError) || /call stack/.test(error.message)) throw error;
-        for (const [code, word] of made) if (code === 11) forget(word); else release(word);
+        for (const [{ code, cell }, word] of made) if (code === 11) endVector(word, cell); else release(word);
         return 1;
       }
       const target = output(offset, 64);

@@ -8,8 +8,9 @@ pub(crate) fn is_vector(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1)
 }
 
-/// `record_rows` says whether a type is a flat Copy record, of which a field may
-/// hold a vector (`hir::owned_leaf_collection::record_rows`).
+/// `record_rows` says whether a field may hold a vector of a type that is no Copy
+/// scalar: of a flat Copy record (`hir::owned_leaf_collection::record_rows`), or
+/// of [`text_element`].
 pub(crate) fn declaration_admitted(
     declaration: &crate::ast::TypeDeclaration,
     record_rows: &dyn Fn(&Type) -> bool,
@@ -49,6 +50,34 @@ fn rows_admitted(ty: &Type, record_rows: &dyn Fn(&Type) -> bool) -> bool {
             && matches!(arguments.as_slice(), [element] if record_rows(element)))
 }
 
+/// The source twin of `hir::owned_leaf_collection::owner_rows`, of the element: a
+/// text, or a flat record of texts and Copy scalars, which `declared` gives by
+/// its name.
+pub(in crate::source_verify) fn text_element<'d>(
+    element: &Type,
+    declared: impl FnOnce(&str) -> Option<&'d crate::ast::TypeDeclaration>,
+) -> bool {
+    if !crate::hir::owned_leaf_collection::OWNER_ROWS {
+        return false;
+    }
+    let Type::Named { name, arguments } = element else {
+        return *element == Type::String;
+    };
+    let Some(declaration) = declared(name).filter(|_| arguments.is_empty()) else {
+        return false;
+    };
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return false;
+    };
+    declaration.explicit_id
+        && declaration.type_parameters.is_empty()
+        && (1..=8).contains(&fields.len())
+        && fields.iter().any(|field| field.ty == Type::String)
+        && fields.iter().all(|field| {
+            field.ty == Type::String || crate::vec_ops::ast_element_is_admitted(&field.ty)
+        })
+}
+
 /// [`declaration_admitted`] where the records of a type table are known.
 pub(in crate::source_verify) fn declared_admitted(
     types: &TypeTable<'_>,
@@ -56,6 +85,7 @@ pub(in crate::source_verify) fn declared_admitted(
 ) -> bool {
     declaration_admitted(declaration, &|element| {
         super::copy_record_collection::admitted(types, element)
+            || text_element(element, |name| types.declaration(name))
     })
 }
 
@@ -64,9 +94,16 @@ pub(in crate::source_verify) fn program_admitted(
     program: &dyn ProgramSource,
     declaration: &crate::ast::TypeDeclaration,
 ) -> bool {
-    declaration_admitted(declaration, &|element| {
-        super::copy_record_collection::source_admitted(program, element)
-    })
+    declaration_admitted(declaration, &|element| program_rows(program, element))
+}
+
+/// Whether a field of a stored record may hold a vector of `element`, which is no
+/// Copy scalar.
+pub(in crate::source_verify) fn program_rows(program: &dyn ProgramSource, element: &Type) -> bool {
+    super::copy_record_collection::source_admitted(program, element)
+        || text_element(element, |name| {
+            program.types().iter().find(|item| item.name == *name)
+        })
 }
 
 /// Whether a record element owns a vector in one of its fields.

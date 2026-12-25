@@ -261,76 +261,107 @@ impl Parser {
             if self.at_keyword("if") {
                 return Ok(None);
             }
-            if self.at_tuple_statement() {
-                self.tuple_statement(&mut block.statements)?;
-                block.trailing_if = None;
-                continue;
+            match self.plain_item(block)? {
+                PlainItem::Taken => continue,
+                PlainItem::End => return self.block_end(block).map(Some),
+                PlainItem::Expression => {}
             }
-            if self.collection_change(&mut block.statements)? {
-                block.trailing_if = None;
-                continue;
+            self.mark_statement_match();
+            let value = self.expression(0)?;
+            if let Some(contents) = self.expression_item(block, value)? {
+                return Ok(Some(contents));
             }
-            let mut statement = if self.at_keyword("let") {
-                self.let_statement()?
-            } else if self.at_assign_statement() {
-                let mut assign = self.assign_statement()?;
-                self.bind_own_reads(&mut assign, &mut block.statements);
-                assign
-            } else if self.at_unsafe_statement() {
-                self.unsafe_statement()?
-            } else if self.at_keyword("while") || self.at_loop() {
-                self.while_statement()?
-            } else if self.at_keyword("for") {
-                for_loop::parse(self, &mut block.statements)?;
-                block.trailing_if = None;
-                continue;
-            } else {
-                if self.at(&TokenKind::RBrace) {
-                    break;
-                }
-                if let Some(diagnostic) = self.foreign_statement() {
-                    return Err(diagnostic);
-                }
-                self.mark_statement_match();
-                let value = self.expression(0)?;
-                let value =
-                    match self.unit_match_statement(value, block.optional_tail, block.branch)? {
-                        Ok(statement) => {
-                            block.statements.push(statement);
-                            block.trailing_if = None;
-                            continue;
-                        }
-                        Err(value) => value,
-                    };
-                match self.scalar_statement(value, block.optional_tail)? {
-                    statement_if::IfItem::Statement(statement) => statement,
-                    statement_if::IfItem::Value(value) => {
-                        let statements = std::mem::take(&mut block.statements);
-                        return self.block_tail_end(statements, value).map(Some);
-                    }
-                }
-            };
-            let popped = self.popped(&mut statement);
-            block.statements.push(statement);
-            block.statements.extend(popped);
+        }
+    }
+
+    /// A statement that begins with its own word or writes to a place. The
+    /// blocks of an expression nest through `block_items`, so what a statement
+    /// needs stays out of its frame.
+    #[inline(never)]
+    fn plain_item(&mut self, block: &mut OpenBlock) -> Result<PlainItem, Diagnostic> {
+        if self.at_tuple_statement() {
+            self.tuple_statement(&mut block.statements)?;
             block.trailing_if = None;
+            return Ok(PlainItem::Taken);
         }
-        let statements = std::mem::take(&mut block.statements);
-        if self.at(&TokenKind::RBrace) {
-            if block.optional_tail {
-                let end = self.bump().span;
-                return Ok(Some((statements, None, end)));
+        if self.collection_change(&mut block.statements)? {
+            block.trailing_if = None;
+            return Ok(PlainItem::Taken);
+        }
+        let statement = if self.at_keyword("let") {
+            self.let_statement()?
+        } else if self.at_assign_statement() {
+            let mut assign = self.assign_statement()?;
+            self.bind_own_reads(&mut assign, &mut block.statements);
+            assign
+        } else if self.at_unsafe_statement() {
+            self.unsafe_statement()?
+        } else if self.at_keyword("while") || self.at_loop() {
+            self.while_statement()?
+        } else if self.at_keyword("for") {
+            for_loop::parse(self, &mut block.statements)?;
+            block.trailing_if = None;
+            return Ok(PlainItem::Taken);
+        } else {
+            if self.at(&TokenKind::RBrace) {
+                return Ok(PlainItem::End);
             }
-            if let Some(checkpoint) = block.trailing_if {
-                return Err(self.valueless_tail_if(checkpoint));
+            if let Some(diagnostic) = self.foreign_statement() {
+                return Err(diagnostic);
             }
-            return Err(self.error_here("SPX-P203", "block requires a final value expression"));
+            return Ok(PlainItem::Expression);
+        };
+        self.push_item(block, statement);
+        Ok(PlainItem::Taken)
+    }
+
+    fn push_item(&mut self, block: &mut OpenBlock, mut statement: Statement) {
+        let popped = self.popped(&mut statement);
+        block.statements.push(statement);
+        block.statements.extend(popped);
+        block.trailing_if = None;
+    }
+
+    /// An expression that begins a block item: a statement, or the value that
+    /// closes the block.
+    #[inline(never)]
+    fn expression_item(
+        &mut self,
+        block: &mut OpenBlock,
+        value: Expr,
+    ) -> Result<Option<BlockContents>, Diagnostic> {
+        let value = match self.unit_match_statement(value, block.optional_tail, block.branch)? {
+            Ok(statement) => {
+                block.statements.push(statement);
+                block.trailing_if = None;
+                return Ok(None);
+            }
+            Err(value) => value,
+        };
+        match self.scalar_statement(value, block.optional_tail)? {
+            statement_if::IfItem::Statement(statement) => {
+                self.push_item(block, statement);
+                Ok(None)
+            }
+            statement_if::IfItem::Value(value) => {
+                let statements = std::mem::take(&mut block.statements);
+                self.block_tail_end(statements, value).map(Some)
+            }
         }
-        if let Some(diagnostic) = self.foreign_statement() {
-            return Err(diagnostic);
+    }
+
+    /// The end of a block at its closing brace.
+    #[inline(never)]
+    fn block_end(&mut self, block: &mut OpenBlock) -> Result<BlockContents, Diagnostic> {
+        if block.optional_tail {
+            let statements = std::mem::take(&mut block.statements);
+            let end = self.bump().span;
+            return Ok((statements, None, end));
         }
-        let tail = self.expression(0)?;
-        self.block_tail_end(statements, tail).map(Some)
+        if let Some(checkpoint) = block.trailing_if {
+            return Err(self.valueless_tail_if(checkpoint));
+        }
+        Err(self.error_here("SPX-P203", "block requires a final value expression"))
     }
 
     /// A statement that writes into an entry, a row or a cell of a named
@@ -359,4 +390,11 @@ impl Parser {
         let end = self.expect(&TokenKind::RBrace, "`}` after block")?.span;
         Ok((statements, Some(tail), end))
     }
+}
+
+/// What `plain_item` found at the start of a block item.
+enum PlainItem {
+    Taken,
+    End,
+    Expression,
 }

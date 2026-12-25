@@ -266,11 +266,17 @@ fn fmt_keeps_the_small_forms() {
     );
     let laid = semaprax::formatted(&long, path).unwrap();
     assert!(laid.lines().all(|line| line.len() <= 100), "{laid}");
-    assert!(laid.contains("\n    match own r {\n        Ok(a) => {\n"), "{laid}");
+    assert!(
+        laid.contains("\n    match own r {\n        Ok(a) => {\n"),
+        "{laid}"
+    );
     assert_eq!(semaprax::formatted(&laid, path).unwrap(), laid);
     let plain = printing("    let mut n = 1;\n    n = n + 2 + 3;\n    n = 4 + n;\n    n");
     let kept = semaprax::formatted(&plain, path).unwrap();
-    assert!(kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"), "{kept}");
+    assert!(
+        kept.contains("    n = n + 2 + 3;\n    n = 4 + n;\n"),
+        "{kept}"
+    );
 }
 
 /// `fmt` keeps the fields of `string_format` and `string_from_f64`.
@@ -563,16 +569,22 @@ fn one_text_over_the_budget_is_the_same_failure() {
     assert!(round_trips(&exact).contains("stdout_write("));
     prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
     // A text holds at most the 16 MiB that one run may write, so one text is
-    // over the budget only by the newline of `println` (#3036).
+    // over the budget only after another byte (#3036).
     fails(
-        &printing(&format!("{}    println(text);\n    0", text(16_384))),
+        &printing(&format!(
+            "{}    print(\"y\");\n    print(text);\n    0",
+            text(16_384)
+        )),
         OVER_BUDGET,
         OVER_BUDGET,
     );
     let command = main_with(
         "process.args.read, process.stderr.write",
         "",
-        &format!("{}    eprintln(text);\n    0", text(16_384)),
+        &format!(
+            "{}    eprint(\"y\");\n    eprint(text);\n    0",
+            text(16_384)
+        ),
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&command, native);

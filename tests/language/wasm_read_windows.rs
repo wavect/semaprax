@@ -303,6 +303,22 @@ fn copies() -> i64
     count(bytes_as_slice(first)) * 10000 + count(bytes_as_slice(third)) * 100 + count(bytes_as_slice(fourth))
 }
 
+// Copies of ranges of an array, of `Bytes` and of another range.
+@id("read.ranges")
+fn ranges() -> i64
+{
+    let table = [3u8, 1u8, 4u8, 1u8, 5u8, 9u8, 2u8, 6u8, 5u8, 3u8, 5u8, 8u8];
+    let whole = array_as_slice(table);
+    let first = bytes_copy(byte_range(whole, 1usize, 11usize));
+    let view = bytes_as_slice(first);
+    let outer = byte_range(view, 0usize, 9usize);
+    let second = change(bytes_copy(byte_range(outer, 0usize, 7usize)), 50u8);
+    let third = bytes_copy(byte_range(outer, 1usize, 5usize));
+    let none = bytes_copy(byte_range(view, 10usize, 10usize));
+    count(view) * 1000000 + count(bytes_as_slice(second)) * 1000 + count(bytes_as_slice(third)) * 10
+        + i64_from_usize(byte_len(bytes_as_slice(none)))
+}
+
 "#;
 
 /// Source, function, observation, and the most host reads one call may make. In
@@ -316,6 +332,7 @@ const CASES: &[(&str, &str, &str, u32)] = &[
     (BYTES, "flags", "ok|17692570", 0),
     (BYTES, "random", "ok|3788838", 0),
     (BYTES, "copies", "ok|152721", 0),
+    (BYTES, "ranges", "ok|41166190", 0),
     (VECTORS, "captured", "ok|-5503495", 0),
     (VECTORS, "records", "ok|224250", 0),
 ];
@@ -327,6 +344,7 @@ const HOST_HELD: &[(&str, &str, &str, u32)] = &[
     // 30,000 reads in no order: they pay for two whole windows first.
     (BYTES, "random", "ok|3788838", 17_000),
     (BYTES, "copies", "ok|152721", 0),
+    (BYTES, "ranges", "ok|41166190", 0),
 ];
 
 fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {

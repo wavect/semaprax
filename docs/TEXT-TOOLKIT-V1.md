@@ -485,9 +485,10 @@ bytes of the Project command profiles, which stay as they are.
 - The limits hold on the reference interpreter and in native C11. A native
   program holds its two output channels and its standard input in static
   buffers of that size; the pages it does not write are never touched.
-- The Web package keeps 65,536 bytes of output
-  ([Println](PRINTLN-V1.md#engines)): the same program that prints more
-  publishes with `semaprax run` and fails in the browser.
+- The default Web package has the same output limit and sentence
+  ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
+  `text-toolkit-v1` package keeps 65,536 bytes. No Web package takes arguments
+  or standard input: a single file that permits either is refused.
 - `semaprax test` answers a test from its declared inputs and keeps 65,536
   bytes for both.
 - The standard input of a single file is one `Bytes` value of up to the input

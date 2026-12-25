@@ -25,6 +25,14 @@
   engine, and a copy of a longer view of standard input is refused with
   `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
 
+## A Web package writes 16 MiB (#3036, 2026-12-25)
+
+- A run of the default Web package of a single file writes 16,777,216 bytes to
+  stdout and stderr together, as `semaprax run` does; it was 65,536. Over the
+  limit the error has the same status and the same sentence on every engine.
+  The module and its memory are unchanged. `--profile text-toolkit-v1` keeps
+  65,536 bytes.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 

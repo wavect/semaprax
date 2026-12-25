@@ -232,7 +232,7 @@ write per path keeps `stdout_write` and its graph. The rule covers `println`,
 | Question | Answer |
 | --- | --- |
 | Order | Program order within each channel. Stderr is written before stdout |
-| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11; 65,536 in the Web package |
+| Budget | 16,777,216 bytes per run for stdout and stderr together with `semaprax run`, on the interpreter and in native C11, and in the default Web package; 65,536 in `text-toolkit-v1` |
 | Over budget | The run fails with `semaprax.command-output.v1` code 1 |
 | A later statement fails | Nothing is published, not even earlier lines |
 
@@ -287,7 +287,7 @@ const value = instance.exports.semaprax_main();
 const { stdout, stderr } = output();
 ```
 
-A call that writes over 65,536 bytes ends with `semaprax.command-output.v1`
+A call that writes over 16,777,216 bytes ends with `semaprax.command-output.v1`
 code 1, also for a single text. A text of this package holds up to 16 MiB, and
 all live values together 64 MiB.
 

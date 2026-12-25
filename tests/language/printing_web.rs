@@ -4,6 +4,7 @@
 use super::owned_string_loops_v1::support::Fixture;
 use super::printing_programs::{main_with, printing, HELPERS, RECORDS, REPEATED};
 use crate::backend_tools::command_available;
+use semaprax::source_command::{OUTPUT_BYTES, OUTPUT_MEANING};
 use semaprax::wasm::{self, internal_strings::build_toolkit_web_from_source};
 use serde_json::Value;
 use std::path::Path;
@@ -57,7 +58,7 @@ for(let call=0;call<3;call++){
   }catch(error){
     const status=semanticStatus(error),{stdout,stderr}=output();
     if(status===null)throw error;
-    line={kind:'failure',failure:`${status.domain_id} ${status.code}`,stdout:text(stdout)||null,stderr:text(stderr)||null};
+    line={kind:'failure',failure:`${status.domain_id} ${status.code}`,sentence:error.message,stdout:text(stdout)||null,stderr:text(stderr)||null};
   }
   console.log(JSON.stringify(line));
 }
@@ -229,17 +230,11 @@ fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
 }
 
 fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
-    // `semaprax run` has the single-file profile's own 16 MiB of output on
-    // the interpreter and in native C11 (#3036). The Web package keeps 65,536
-    // bytes, so a program of this file that is over the budget fails there
-    // and publishes on the other two. NOT RUN where it was written.
-    let web_only = texts == [OVER_BUDGET; 2];
+    let over_budget = texts == [OVER_BUDGET; 2];
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
-        if web_only {
-            assert_ne!(code, Some(1), "native={native}: {stderr}");
-            assert!(!stderr.contains(OVER_BUDGET), "native={native}: {stderr}");
-            continue;
+        if over_budget {
+            assert!(stderr.contains(OUTPUT_MEANING), "native={native}: {stderr}");
         }
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
         let text = texts[usize::from(native)];
@@ -255,6 +250,30 @@ fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
             assert_eq!(outcome["failure"], failure, "{outcome}\n{source}");
             assert_eq!(outcome["stdout"], Value::Null, "{source}");
             assert_eq!(outcome["stderr"], Value::Null, "{source}");
+            // The text profile has no message of its own.
+            if over_budget && outcome.get("sentence").is_some() {
+                assert_eq!(outcome["sentence"], OUTPUT_MEANING);
+            }
+        }
+    }
+}
+
+/// `main` writes more than the 65,536 bytes of the text profile of Core Wasm,
+/// whose runtime text is bound by a digest, and at most the 16 MiB of a single
+/// file. Every other engine publishes.
+fn fails_in_the_text_profile_only(source: &str) {
+    for native in engines() {
+        let (code, _, stderr) = run(source, native);
+        assert_eq!(code, Some(0), "native={native}: {stderr}");
+    }
+    if command_available("node") {
+        for outcome in calls(source, &["main"], &["main"; 3]) {
+            assert_eq!(outcome["failure"], "semaprax.command-output.v1 1");
+            assert_eq!(outcome["stdout"], Value::Null);
+            assert_eq!(outcome["stderr"], Value::Null);
+        }
+        for outcome in main_calls(source) {
+            assert_eq!(outcome["kind"], "success", "{}", outcome["failure"]);
         }
     }
 }
@@ -268,6 +287,18 @@ fn lines(count: usize) -> String {
 
 const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
+const OVER_BUDGET_STATUS: &str = "semaprax.command-output.v1 1";
+
+/// The channels' lengths and the last byte of stdout after one call.
+const LENGTHS: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes}=await import('./semaprax.js');
+const {instance,output}=await instantiateBytes(await readFile('./app.wasm'));
+instance.exports.semaprax_main();
+const {stdout,stderr}=output();
+console.log(stdout.length,stderr.length,stdout.at(-1));
+"#;
 
 #[test]
 fn printed_lines_agree_on_every_engine() {
@@ -301,14 +332,28 @@ fn the_output_budget_agrees_on_every_engine() {
     let full = format!("{}\n", "x".repeat(1023)).repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &full);
-    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    fails_in_the_text_profile_only(&lines(65));
+
+    assert_eq!(OUTPUT_BYTES, 16_384 * 1024);
+    let most = lines(16_384);
+    for native in engines() {
+        let (code, stdout, stderr) = run(&most, native);
+        assert_eq!(code, Some(0), "native={native}: {stderr}");
+        // The value of `main` follows the output.
+        assert_eq!(stdout.len(), OUTPUT_BYTES + 2, "native={native}");
+    }
+    if command_available("node") {
+        let lengths = main_package(&most, |web| node(web, LENGTHS, &[]));
+        assert_eq!(lengths, format!("{OUTPUT_BYTES} 0 10\n"));
+    }
+    fails(&lines(16_385), [OVER_BUDGET; 2], OVER_BUDGET_STATUS);
 }
 
 /// The appends run in functions below the loop, so no single call and no single
 /// pass is over the budget; only the sum of the nested ones is (#2957).
 #[test]
 fn nested_appends_share_the_budget_on_every_engine() {
-    let text = "x".repeat(509);
+    let text = "x".repeat(2045);
     let twice = "@id(\"p.twice\")\nfn twice(text: borrow str)\n    uses { process.stdout.write }\n{\n    for i in 0..2 {\n        each(text);\n    }\n}\n\n";
     let lines = |count: usize, more: &str| {
         main_with(
@@ -317,18 +362,22 @@ fn nested_appends_share_the_budget_on_every_engine() {
             &format!("    let line = \"{text}\";\n    for i in 0..{count} {{\n        twice(string_as_str(line));\n    }}\n{more}    0"),
         )
     };
-    let full = format!("<{text}>\n").repeat(128);
+    let full = format!("<{text}>\n").repeat(32);
     assert_eq!(full.len(), 65_536);
-    prints(&lines(64, ""), 0, &full);
+    prints(&lines(16, ""), 0, &full);
     for source in [
-        lines(65, ""),
+        lines(4097, ""),
         // One more byte, written by `main` itself.
-        lines(64, "    println(\"\");\n"),
+        lines(4096, "    println(\"\");\n"),
         // The failing append is the first of its pass.
-        lines(63, "    println(\"\");\n    twice(string_as_str(line));\n"),
+        lines(
+            4095,
+            "    println(\"\");\n    twice(string_as_str(line));\n",
+        ),
     ] {
-        fails(&source, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+        fails(&source, [OVER_BUDGET; 2], OVER_BUDGET_STATUS);
     }
+    fails_in_the_text_profile_only(&lines(17, ""));
 }
 
 #[test]
@@ -345,14 +394,17 @@ fn a_failure_after_output_publishes_nothing_on_every_engine() {
 /// Both channels share the budget, and the failing write may be on stderr.
 #[test]
 fn both_channels_leave_in_one_successful_call() {
-    let both = |text: &str| {
+    let both = |text: &str, count: usize| {
         main_with(
             "process.stderr.write, process.stdout.write",
             "",
-            &format!("    let note = \"{text}\";\n    println(note);\n    println(note);\n    let bytes = str_as_bytes(string_as_str(note));\n    let count = stderr_write(bytes);\n    0"),
+            &format!("    let note = \"{text}\";\n    for i in 0..{count} {{\n        println(note);\n    }}\n    let bytes = str_as_bytes(string_as_str(note));\n    let count = stderr_write(bytes);\n    0"),
         )
     };
-    let (small, large) = (both("e"), both(&"e".repeat(30_000)));
+    let small = both("e", 2);
+    // The lines fit, and the text on stderr is over the budget.
+    let large = both(&"e".repeat(30_000), 559);
+    assert!((559 * 30_001..559 * 30_001 + 30_000).contains(&OUTPUT_BYTES));
     for native in engines() {
         assert_eq!(
             run(&small, native),
@@ -366,7 +418,7 @@ fn both_channels_leave_in_one_successful_call() {
             assert_eq!(outcome["stderr"], "e");
         }
     }
-    fails(&large, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    fails(&large, [OVER_BUDGET; 2], OVER_BUDGET_STATUS);
 }
 
 /// A single write has no failure exit in the cleanup plan, yet it fails like
@@ -385,11 +437,18 @@ fn one_text_over_the_limit_fails_on_every_engine() {
         0,
         &format!("{}{}\n", "x".repeat(63 * 1024), "y".repeat(1023)),
     );
-    let over = long(63).replace("println(text)", "text += \"z\";\n    println(text)");
-    let status = "semaprax.command-output.v1 1";
-    fails(&over, [OVER_BUDGET; 2], status);
-    fails(
-        &long(100).replace("    0\n", "    string_len(text)\n"),
+    fails_in_the_text_profile_only(
+        &long(63).replace("println(text)", "text += \"z\";\n    println(text)"),
+    );
+    fails_in_the_text_profile_only(&long(100));
+    // A text holds at most what one run may write, so it is over the budget
+    // after any other byte. The text profile has no memory for these.
+    let status = OVER_BUDGET_STATUS;
+    let whole = sized(OUTPUT_BYTES);
+    default_fails(
+        &printing(&format!(
+            "{whole}    print(\"y\");\n    print(text);\n    0"
+        )),
         [OVER_BUDGET; 2],
         status,
     );
@@ -401,14 +460,15 @@ fn one_text_over_the_limit_fails_on_every_engine() {
         let source = main_with(
             permit,
             "",
-            &format!("    let kept = \"kept\";\n    let mut text = \"\";\n    for i in 0..70 {{\n        text += \"{}\";\n    }}\n    let count = {call}(str_as_bytes(string_as_str(text)));\n    string_len(kept)", "x".repeat(1024)),
+            &format!("    let kept = \"kept\";\n{whole}    println(kept);\n    let count = {call}(str_as_bytes(string_as_str(text)));\n    string_len(kept)"),
         );
-        fails(&source, [OVER_BUDGET; 2], status);
+        default_fails(&source, [OVER_BUDGET; 2], status);
         // The default package holds few live values: a leak would end these.
         if command_available("node") {
-            let calls = MAIN.replace("call<3", "call<100");
+            // 64 MiB of live texts is room for three of these.
+            let calls = MAIN.replace("call<3", "call<20");
             let output = main_package(&source, |web| node(web, &calls, &[]));
-            assert_eq!(output.matches(status).count(), 100, "{output}");
+            assert_eq!(output.matches(status).count(), 20, "{output}");
         }
     }
     // A long text that is not written is an ordinary value.
@@ -462,11 +522,7 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
             prints(&exact, 0, &written);
         }
         for length in [65_537 - newline, 1 << 20, 1 << 21] {
-            fails(
-                &program(length),
-                [OVER_BUDGET; 2],
-                "semaprax.command-output.v1 1",
-            );
+            fails_in_the_text_profile_only(&program(length));
         }
     }
     // Reading a long text as bytes is not a write.
@@ -939,8 +995,12 @@ class Plain : Gauge {
     }
 }
 
+#[path = "printing_web/angles.rs"]
+mod angles;
 #[path = "printing_web/basics.rs"]
 mod basics;
+#[path = "printing_web/clash.rs"]
+mod clash;
 #[path = "printing_web/classes.rs"]
 mod classes;
 #[path = "printing_web/everyday.rs"]
@@ -957,10 +1017,6 @@ mod joined;
 mod loops;
 #[path = "printing_web/number.rs"]
 mod number;
-#[path = "printing_web/angles.rs"]
-mod angles;
-#[path = "printing_web/clash.rs"]
-mod clash;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

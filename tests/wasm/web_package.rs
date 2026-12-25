@@ -350,3 +350,16 @@ fn a_stdin_reader_parameter_is_refused_like_other_command_input() {
     let error = semaprax::wasm::emit_module(&program).unwrap_err();
     assert_eq!(error.code, "SPX-W114");
 }
+
+#[test]
+fn a_call_beside_a_resource_parameter_says_what_to_write() {
+    let program = semaprax::check(
+        "module test.resource;\n@id(\"test.token\") resource Token { @id(\"test.drop\") drop trivial; }\n@id(\"test.seven\") fn seven() -> i64 { 7 }\n@id(\"test.hold\") fn hold(value: own Token) -> i64 { seven() }\n@id(\"test.main\") fn main() -> i64 { 0 }\n",
+        "resource.spx",
+    )
+    .unwrap();
+    let error = semaprax::wasm::emit_module(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-B104");
+    assert!(error.message.contains("use of a resource"));
+    assert!(error.help.unwrap().contains("can make no calls"));
+}

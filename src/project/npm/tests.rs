@@ -87,6 +87,23 @@ fn useful_text_npm_inventory_and_metadata_are_exact_and_deterministic() {
 }
 
 #[test]
+fn a_streaming_command_names_its_profile_and_the_target_that_builds_it() {
+    let manifest = ProjectManifest::parse(include_str!(
+        "../../../examples/stream-utf8-owned-json-project/semaprax.toml"
+    ))
+    .unwrap();
+    let error = render_useful_text_npm_package(&manifest, b"\0asm", &[export()]).unwrap_err();
+    assert_eq!(error.code, "SPX-W120");
+    assert!(error
+        .message
+        .contains("`language-command-io.owned-data.v1`"));
+    assert_eq!(
+        error.help.as_deref(),
+        Some("build it with `--target native`")
+    );
+}
+
+#[test]
 fn npm_renderer_rejects_v1_unsorted_and_non_text_inputs() {
     let v1 = ProjectManifest::parse(
             "schema = \"semaprax.project.v1\"\nname = \"config-validator\"\nentry = \"config.app\"\nsources = [\"a/app.spx\", \"z/tests.spx\"]\nweb_exports = [\"config.valid\"]\ntests = [\"config.tests\"]\n",

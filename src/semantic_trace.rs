@@ -572,7 +572,13 @@ fn push_unique(
 fn dictionary_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io(
         "SPX-B104",
-        format!("native/Wasm semantic event dictionary: {}", message.into()),
+        format!(
+            "a build cannot compile this use of a resource yet: {}",
+            message.into()
+        ),
+    )
+    .with_help(
+        "in a build, a function with a resource parameter can make no calls, built-in ones included; move the calls to a function without one, or execute the file with `semaprax run`",
     )
 }
 

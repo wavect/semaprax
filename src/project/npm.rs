@@ -398,9 +398,7 @@ pub(crate) fn prepare(
 
 fn require_useful_text_project(manifest: &ProjectManifest) -> Result<&str, Diagnostic> {
     if !manifest.is_v2() || manifest.profile() != Some(PROJECT_PROFILE_USEFUL_TEXT_CONSUMER_V1) {
-        return Err(package_error(
-            "npm facade requires the useful-text-consumer.v1 Project profile",
-        ));
+        return Err(validation::unsupported_profile(manifest));
     }
     manifest
         .package_version()

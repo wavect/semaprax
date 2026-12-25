@@ -110,7 +110,8 @@ pub(super) fn sizes(name: &str, types: &[Type]) -> Vec<Option<Type>> {
             .collect();
     }
     if let (Some(op), Some(element)) = (crate::vec_ops::by_name(name), types.first()) {
-        return crate::vec_ops::ast_params(op, element)
+        let owned = matches!(element, Type::Bytes | Type::String);
+        return crate::vec_ops::ast_params_with_owned_element(op, element, owned)
             .into_iter()
             .map(|param| count(param.ty == Type::Usize))
             .collect();

@@ -57,6 +57,18 @@
   text character by character, `string_to_upper` and `string_to_lower` make no
   host calls. `string_to_upper` of 64 KB took about 120 ms and takes about 2 ms.
 
+## A large map takes keys in any order (2026-12-25)
+
+- Adding 1,048,576 keys in random order to a `Map<string, i64>` took 95 s in
+  native code and 22 s on the web host, because one insertion moved up to half
+  of the map. It takes 1 to 2 s and 7 to 9 s. Maps and sets divide their sorted
+  entries into chunks and a change moves entries of one chunk, in the
+  interpreter, native code and the web hosts
+  ([storage](docs/STRING-COLLECTIONS-V2.md#ordered-construction)).
+- Order, results and statuses are the same. A map that fits one chunk is stored
+  as before. Typed maps and sets keep 65536 entries: more needs a new version of
+  the pinned prelude contract.
+
 ## The contract verdict follows calls through contracts (2026-12-24)
 
 - The body decision now reads a call of a non-recursive `i64`/`bool` function

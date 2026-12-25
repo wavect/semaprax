@@ -576,7 +576,7 @@ fn a_text_field_without_an_identity_is_read_in_place() {
     // The view still guards its owner: the field does not leave under it.
     let moved = bare.replace("println(gone);", "println(gone);\n    println(sale.item);");
     assert!(
-        errors(&moved).iter().any(|item| item.code == "SPX-O101"),
+        errors(&moved).iter().any(|item| item.code == "SPX-O109"),
         "{:?}",
         errors(&moved)
     );

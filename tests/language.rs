@@ -351,6 +351,8 @@ mod owned_text_loop_exits;
 mod generic_bodies;
 #[path = "language/generic_relay_collections.rs"]
 mod generic_relay_collections;
+#[path = "language/generic_borrowed_vectors.rs"]
+mod generic_borrowed_vectors;
 #[path = "language/generic_type_arguments.rs"]
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]

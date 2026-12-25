@@ -86,6 +86,7 @@ mod text_match;
 mod text_operands;
 pub(crate) use text_operands::braced_names;
 mod text_spellings;
+mod tuple_match;
 mod tuples;
 mod types;
 mod vec_constructor;

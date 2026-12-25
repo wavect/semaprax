@@ -139,15 +139,10 @@ impl Parser {
                     return Ok(Ok(self.exit_chain(value, end)));
                 }
                 let span = value.span;
-                let ExprKind::Block {
-                    mut statements,
-                    tail,
-                } = value.kind
-                else {
+                let ExprKind::Block { statements, tail } = value.kind else {
                     unreachable!("a scoped chain is a block");
                 };
-                let binding = statements.pop().expect("a scoped chain binds its value");
-                return Ok(Ok(self.scoped_chain(binding, *tail, span, end)));
+                return Ok(Ok(self.scoped_chain(statements, *tail, span, end)));
             }
         }
         let Some(end) = unit_end else {
@@ -654,19 +649,20 @@ fn leaves(value: &Expr) -> bool {
 }
 
 /// Whether `value` is `{ let _if1 = …; chain }` with a chain that `leaves`:
-/// a `match` over the texts of a value that is not a name.
+/// a `match` over the texts of a value that is not a name, or over a tuple.
 fn scoped(value: &Expr) -> bool {
     let ExprKind::Block { statements, tail } = &value.kind else {
         return false;
     };
-    matches!(statements.as_slice(), [Statement::Let {
-        syntax: LetSyntax::Authored,
-        name,
-        mutable: false,
-        declared: None,
-        ..
-    }] if crate::ast::expression_statement::is_generated_name(name))
-        && leaves(tail)
+    let generated = |statement: &Statement| {
+        matches!(statement, Statement::Let {
+            syntax: LetSyntax::Authored,
+            name,
+            mutable: false,
+            ..
+        } if crate::ast::expression_statement::is_generated_name(name))
+    };
+    !statements.is_empty() && statements.iter().all(generated) && leaves(tail)
 }
 
 fn block(statements: Vec<Statement>, tail: Expr, span: Span) -> Expr {

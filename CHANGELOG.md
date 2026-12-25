@@ -5,6 +5,9 @@
 - `[Shape::Circle { r: 1.0 }]` shows its element type; before: `SPX-T262`.
 - `println(largest([1.5, 0.5]))` prints the `f64` of a generic function.
 - `c.to_uppercase()` and `c.to_lowercase()` on a `char`, for ASCII letters.
+- `match (a, b) { (Some(x), 1) => …, (None, _) => …, _ => … }` over two or more
+  options, results, variants, scalars and texts. A missing combination is named.
+  Before: `SPX-P206`.
 - `let n = string_to_i64(t).ok_or("no number")?;` and `let r = o.ok_or(e);` build
   the `Result` of an `Option` that holds a scalar or a text. Before: `SPX-T203`.
   Other methods of an `Option` or a `Result` have a help line with the arms.

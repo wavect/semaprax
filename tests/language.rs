@@ -289,6 +289,8 @@ mod text_toolkit_v1;
 mod text_views;
 #[path = "language/try_then_owned.rs"]
 mod try_then_owned;
+#[path = "language/tuple_match.rs"]
+mod tuple_match;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]

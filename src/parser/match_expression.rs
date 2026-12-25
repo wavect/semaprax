@@ -20,6 +20,9 @@ impl Parser {
         start: Span,
         mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
+        if self.at_tuple_match() {
+            return self.tuple_match(start, arm_value);
+        }
         let mode = self.contextual_match_mode()?;
         let mut scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;

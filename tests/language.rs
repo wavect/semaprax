@@ -38,6 +38,8 @@ mod native_probe;
 mod node_probe;
 #[path = "language/outcome_field_assignment.rs"]
 mod outcome_field_assignment;
+#[path = "language/parameter_modes.rs"]
+mod parameter_modes;
 #[path = "language/pattern_sugar.rs"]
 mod pattern_sugar;
 #[path = "support/plain_graph.rs"]

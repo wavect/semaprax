@@ -158,10 +158,6 @@ fn owned_string_record_refusals_and_hostile_hir_remain_compile_time_errors() {
     assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
     for (source, diagnostic) in [
         (
-            SOURCE.replace("item: borrow Task", "item: Task"),
-            "SPX-O001",
-        ),
-        (
             SOURCE.replace(
                 "consume(updated) + before + after",
                 "consume(updated) + consume(updated) + before + after",

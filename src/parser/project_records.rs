@@ -6,7 +6,7 @@
 //! which explicit form a spelling such as `rows[i].name` prints; the printed
 //! form needs no other file (`docs/LIST-SYNTAX-V1.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::Type;
 use crate::lexer::{Token, TokenKind};
@@ -29,16 +29,26 @@ enum FieldType {
 
 /// The records of all sources of a Project by their persistent identity.
 #[derive(Clone, Debug, Default)]
-pub struct ProjectRecords(BTreeMap<String, Vec<(String, FieldType)>>);
+pub struct ProjectRecords(
+    BTreeMap<String, Vec<(String, FieldType)>>,
+    /// The declared types that own data.
+    BTreeSet<String>,
+);
 
 /// The records of other files that one file imports, by their name there.
 #[derive(Clone, Default)]
 pub(super) struct Imported {
     words: BTreeMap<String, Vec<(String, String)>>,
     lists: BTreeMap<String, Vec<(String, Type)>>,
+    owning: BTreeSet<String>,
 }
 
 impl Imported {
+    /// Whether a value of the imported type `name` owns data.
+    pub(super) fn owns(&self, name: &str) -> bool {
+        self.owning.contains(name)
+    }
+
     /// The fields of `record` that one word types.
     pub(super) fn words(&self, record: &str) -> impl Iterator<Item = (&str, &str)> {
         let fields = self.words.get(record).into_iter().flatten();
@@ -113,6 +123,7 @@ impl ProjectRecords {
     /// formatting it reports why.
     pub fn of<'a>(sources: impl IntoIterator<Item = &'a str>) -> Self {
         let mut records = BTreeMap::new();
+        let mut mentions = BTreeMap::new();
         for source in sources {
             let Ok(tokens) = crate::lexer::lex(source, "") else {
                 continue;
@@ -120,11 +131,15 @@ impl ProjectRecords {
             let tokens = super::int_alias::normalize(tokens);
             let mut names: BTreeMap<&str, &str> = imports(&tokens).collect();
             names.extend(declared(&tokens).map(|(name, id, _)| (name, id)));
+            names.extend(owners::declared(&tokens).map(|(name, id, _)| (name, id)));
+            for (name, id, open) in owners::declared(&tokens) {
+                mentions.insert(id.to_owned(), owners::mentions(&tokens, open, name, &names));
+            }
             for (_, id, open) in declared(&tokens) {
                 records.insert(id.to_owned(), fields(&tokens, open, &names));
             }
         }
-        Self(records)
+        Self(records, owners::owning(&mentions))
     }
 
     /// Those that the file of `tokens` imports. A field of a record type is
@@ -152,6 +167,9 @@ impl ProjectRecords {
                         (field.clone(), ty)
                     })),
                 }
+            }
+            if self.1.contains(*id) {
+                imported.owning.insert((*name).to_owned());
             }
             imported.words.insert((*name).to_owned(), words);
             imported.lists.insert((*name).to_owned(), lists);
@@ -208,6 +226,8 @@ fn fields(tokens: &[Token], open: usize, names: &BTreeMap<&str, &str>) -> Vec<(S
     }
     fields
 }
+
+mod owners;
 
 #[cfg(test)]
 #[path = "project_records/tests.rs"]

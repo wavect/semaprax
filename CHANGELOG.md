@@ -154,8 +154,8 @@
 - `semaprax fmt` of a single file prints `x += 1`, `a + b`, `Some(x)`, `Ok(x)`,
   `v.len()`, `m.get_or(k, 0)`, `m.insert(k, x)`, `[1, 2]`, `v[i]`, `if let`,
   `string_to_upper(s)` and plain names and literals where it printed the long
-  spelling, and gives a block of statements its own lines. The result depends
-  on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
+  spelling, and breaks a line of more than 100 characters at its blocks. The
+  result depends on the program alone. See [Source Spellings](docs/SOURCE-SPELLINGS-V1.md).
 - The parses that `fmt` spends on one file are bounded: 54 for the earlier
   forms, 40 for the small forms, one for the lines, and two and one for each
   provided function.

@@ -15,6 +15,9 @@
 //! string_as_str(name)   str"lit"                       name   "lit"
 //! ```
 //!
+//! `generated_names` holds the kinds that read a form with a generated name:
+//! a tuple, a write into a map, an `if let` with a value, `env_get_or`.
+//!
 //! Each kind reads the text of a program and names the places where a shorter
 //! spelling may stand. It decides nothing and knows no type: the caller keeps
 //! a place only when a parse of the result prints the text it was made from,
@@ -30,13 +33,13 @@ use super::printed_lines::Cursor;
 pub(super) const PARSES: usize = 40;
 
 /// A place of a text and what may stand there.
-struct Edit {
+pub(super) struct Edit {
     from: usize,
     to: usize,
     text: String,
 }
 
-fn edit(from: usize, to: usize, text: String) -> Edit {
+pub(super) fn edit(from: usize, to: usize, text: String) -> Edit {
     Edit { from, to, text }
 }
 
@@ -54,7 +57,7 @@ fn applied(text: &str, edits: &[Edit], kept: &[bool]) -> String {
 }
 
 /// The edits in order, without one that begins inside the one before it.
-fn apart(mut edits: Vec<Edit>) -> Vec<Edit> {
+pub(super) fn apart(mut edits: Vec<Edit>) -> Vec<Edit> {
     edits.sort_by_key(|place| place.from);
     let mut end = 0;
     edits.retain(|place| {
@@ -67,11 +70,14 @@ fn apart(mut edits: Vec<Edit>) -> Vec<Edit> {
     edits
 }
 
+/// `text` with every one of `edits`.
+pub(super) fn rewritten(text: &str, edits: &[Edit]) -> String {
+    applied(text, edits, &vec![true; edits.len()])
+}
+
 /// `text` with every place of `kind`.
 fn inner(text: &str, kind: fn(&str) -> Vec<Edit>) -> String {
-    let edits = kind(text);
-    let kept = vec![true; edits.len()];
-    applied(text, &edits, &kept)
+    rewritten(text, &kind(text))
 }
 
 fn is_word(byte: u8) -> bool {
@@ -85,7 +91,7 @@ fn is_name(text: &str) -> bool {
 /// Where the value that begins `text` ends: at one of `stops` outside every
 /// bracket and literal, at the closing bracket of an outer level, or at the
 /// end. `None` in a text of several lines or with an open literal.
-fn end_at(text: &str, stops: &[u8]) -> Option<usize> {
+pub(super) fn end_at(text: &str, stops: &[u8]) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut at = 0;
@@ -132,7 +138,7 @@ fn top_words(text: &str) -> Vec<&str> {
 
 /// The places where `key` stands and `read` reads a shorter spelling. With
 /// `whole`, `key` begins a name: no letter, `:` or `.` stands before it.
-fn scan(
+pub(super) fn scan(
     text: &str,
     key: &str,
     whole: bool,
@@ -220,7 +226,11 @@ fn arguments(text: &str, mut at: usize) -> Option<(Vec<&str>, usize)> {
 }
 
 /// The arguments of `name<…>(…)` at `start`, and where the call ends.
-fn generic<'a>(text: &'a str, start: usize, name: &str) -> Option<(Vec<&'a str>, usize)> {
+pub(super) fn generic<'a>(
+    text: &'a str,
+    start: usize,
+    name: &str,
+) -> Option<(Vec<&'a str>, usize)> {
     let open = after_types(text, start + name.len())?;
     if text.as_bytes().get(open) != Some(&b'(') {
         return None;
@@ -264,27 +274,46 @@ fn cases(text: &str) -> Vec<Edit> {
     })
 }
 
-/// `arg_utf8(i)` where a block names the view first: as the owned text
-/// itself, or as the argument of another call.
+/// The block at `start` that names the view of `arg_utf8(index)` and calls
+/// a function with it: the index, the function, its further arguments with
+/// their `,`, and where the block ends.
+fn argument_block(text: &str, start: usize) -> Option<(&str, &str, &str, usize)> {
+    let mut cursor = Cursor { text, at: start };
+    cursor.eat("{ let ")?;
+    let view = cursor.name()?;
+    cursor.eat(" = arg_utf8(")?;
+    let rest = &text[cursor.at..];
+    let index = &rest[..end_at(rest, b"")?];
+    cursor.at += index.len();
+    cursor.eat("); ")?;
+    let function = cursor.name()?;
+    cursor.eat(&format!("({view}"))?;
+    let rest = &text[cursor.at..];
+    let further = if rest.starts_with(',') {
+        &rest[..end_at(rest, b"")?]
+    } else {
+        ""
+    };
+    cursor.at += further.len();
+    cursor.eat(") }")?;
+    Some((index, function, further, cursor.at))
+}
+
+/// `arg_utf8(i)` for the block that copies its view, where the text is
+/// declared a `string`.
+fn arguments_owned(text: &str) -> Vec<Edit> {
+    scan(text, "{ let _if", false, |text, start| {
+        let (index, function, further, end) = argument_block(text, start)?;
+        (function == "string_from_str" && further.is_empty())
+            .then(|| (end, format!("arg_utf8({index})")))
+    })
+}
+
+/// `f(arg_utf8(i), …)` for the block that names the view first.
 fn arguments_read(text: &str) -> Vec<Edit> {
     scan(text, "{ let _if", false, |text, start| {
-        let mut cursor = Cursor { text, at: start };
-        cursor.eat("{ let ")?;
-        let view = cursor.name()?;
-        cursor.eat(" = arg_utf8(")?;
-        let rest = &text[cursor.at..];
-        let index = &rest[..end_at(rest, b"")?];
-        cursor.at += index.len();
-        cursor.eat("); ")?;
-        let function = cursor.name()?;
-        cursor.eat(&format!("({view}) }}"))?;
-        let read = format!("arg_utf8({index})");
-        let written = if function == "string_from_str" {
-            read
-        } else {
-            format!("{function}({read})")
-        };
-        Some((cursor.at, written))
+        let (index, function, further, end) = argument_block(text, start)?;
+        Some((end, format!("{function}(arg_utf8({index}){further})")))
     })
 }
 
@@ -563,8 +592,13 @@ fn literals(text: &str) -> Vec<Edit> {
     found
 }
 
-const KINDS: [fn(&str) -> Vec<Edit>; 15] = [
+const KINDS: [fn(&str) -> Vec<Edit>; 20] = [
+    super::generated_names::environment,
+    super::generated_names::tuples,
+    super::generated_names::map_writes,
+    super::generated_names::valued_if_lets,
     cases,
+    arguments_owned,
     arguments_read,
     if_lets,
     typed,

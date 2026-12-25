@@ -1,3 +1,9 @@
+## Native `string_format` with one allocation (#3036, 2026-12-25)
+
+- A native `string_format` made a text for each piece and joined them one by one. It
+  now writes all pieces into one text and reads views, slices and numbers where they
+  are. `string_format("{} {}", i, name)` takes about 33 ns, down from 170.
+
 ## Faster native maps (#3036, 2026-12-25)
 
 - An insert into a native map searches once and moves entries of a shorter chunk.

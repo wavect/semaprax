@@ -119,7 +119,7 @@ static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t
 "#;
 
 /// Only for programs that append the digits of a number.
-const DIGITS_RUNTIME_C: &str = r#"/* Digits at the end of text. The result is where they start. */
+pub(super) const DIGITS_RUNTIME_C: &str = r#"/* Digits at the end of text. The result is where they start. */
 static __attribute__((unused)) uint64_t spx_append_usize_v1(char text[20], uint64_t value) {
     uint64_t start = UINT64_C(20);
     do {
@@ -158,7 +158,7 @@ pub(super) struct Held {
 
 impl StringRuntimeSelection {
     /// Profiles with their own allocation accounting keep the exact runtime.
-    const fn appends_in_place(self) -> bool {
+    pub(super) const fn appends_in_place(self) -> bool {
         self.length_delimited
             && !self.resource_strings
             && !self.selected_final_utf8
@@ -389,6 +389,11 @@ fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
         });
     }
     used
+}
+
+/// Whether [`emit_owner_runtime`] gives [`DIGITS_RUNTIME_C`].
+pub(super) fn emits_digits(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+    used(program, strings).digits
 }
 
 /// The ordinary owned-text runtime, extended only for programs that append.
@@ -651,6 +656,30 @@ impl<O: COutput> CEmitter<'_, O> {
                 (StringOp::FromStr, [_]) | (StringOp::Slice, [_, _, _]) => Some(true),
                 _ => None,
             },
+        }
+    }
+
+    /// Evaluate the text `piece` of a format without a copy, as the address and the
+    /// number of its bytes, if they stay where they are while `later` is evaluated.
+    pub(super) fn emit_formatted_piece(
+        &mut self,
+        piece: &ResolvedExpr,
+        later: &[ResolvedExpr],
+    ) -> Result<Option<(String, String)>, Diagnostic> {
+        let stays = match self.reads_in_place(piece) {
+            Some(named) => !named || later.iter().all(keeps_owners),
+            None => false,
+        };
+        let scalar = matches!(
+            text_call(piece),
+            Some((crate::string_ops::StringOp::FromChar, _))
+        );
+        if !stays || scalar {
+            return Ok(None);
+        }
+        match self.emit_piece_in_place(piece)? {
+            Some(Piece::Bytes { data, size }) => Ok(Some((data, size))),
+            _ => Err(backend_error("formatted piece needs a text of its own")),
         }
     }
 

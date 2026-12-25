@@ -248,7 +248,9 @@ impl DeclaredInputs {
                         shape.name()
                     ),
                 )
-                .with_help(if is_case(function) {
+                .with_help(if is_case(function) && !function.explicit_id {
+                    format!("write `@id(\"..\") {}` before `fn`", shape.shape())
+                } else if is_case(function) {
                     format!("add `{}` below the test's `@id`", shape.shape())
                 } else {
                     "only a `test_` function can declare inputs; move the check into one".to_owned()
@@ -329,7 +331,6 @@ impl DeclaredInputs {
 /// The shape of a named test case.
 pub(crate) fn is_case(function: &Function) -> bool {
     function.name.starts_with(crate::project::TEST_CASE_PREFIX)
-        && function.explicit_id
         && function.params.is_empty()
         && function.type_parameters.is_empty()
         && function.return_type == Type::I64

@@ -97,6 +97,16 @@ its report and these differences:
 `--affected-by` checks its identities and runs the whole suite, since nothing
 tracks what a change can reach here. `--coverage` is refused with `SPX-F118`.
 
+## What a build leaves out
+
+`build --target native`, `build --target web` and `run --native` of a file or a
+joined Project first take the whole verified program. Where the target refuses
+it, functions with `yields`, imports of Rust code, uses of a `StdinReader` and
+everything that mentions one of them are left out, unless `main` or an exported
+function reaches one: then the refusal stays. The manifest of a Web package
+names the revision of the whole source. A build with `--certify` leaves nothing
+out, because its receipt claims a whole file.
+
 ## Web package
 
 `semaprax build --target web` writes `<name>-web`, or the directory of `-o`,

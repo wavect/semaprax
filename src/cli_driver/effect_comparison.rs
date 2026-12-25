@@ -247,7 +247,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (before, cases) = load(&options.before, options.json)?;
     let (after, others) = load(&options.after, options.json)?;
     if cases.is_empty() {
-        eprintln!("the first version has no `fn test_<name>() -> i64` with an explicit `@id`");
+        eprintln!("the first version has no `fn test_<name>()` without parameters");
         return Err(1);
     }
     let mut used = vec![false; options.exceptions.len()];

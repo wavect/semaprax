@@ -176,9 +176,7 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
     }
     if tests.is_empty() && laws.is_empty() {
         if !declares_laws {
-            eprintln!(
-                "this file has no `fn test_<name>() -> i64` with an explicit `@id` and no `law`"
-            );
+            eprintln!("this file has no `fn test_<name>()` without parameters and no `law`");
         }
         return Err(1);
     }

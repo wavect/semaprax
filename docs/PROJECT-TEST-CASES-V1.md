@@ -28,8 +28,13 @@ In addition, every function of that module that satisfies all of the following
 is a *case* and is executed on its own:
 
 - its display name starts with `test_` (`TEST_CASE_PREFIX`);
-- it takes no parameters and returns `i64`;
-- it carries an explicit `@id`.
+- it takes no parameters and returns `i64`. `fn test_<name>() { … }` returns
+  `0` at its end.
+
+An explicit `@id` is not needed. Without one the case has the automatic
+identity `auto:<module>.<name>`, which `--list`, `--case` and the reports show;
+it changes when the test is renamed. Attributes for
+[declared inputs](#declared-inputs) need the `@id`.
 
 A `test_`-prefixed function of any other shape, such as `fn test_helper(value:
 i64) -> i64`, is an ordinary function and is not a case. Functions in other modules are never cases, regardless of name. Cases use
@@ -716,5 +721,5 @@ keeps working, while one that pins whole test-envelope bytes observes the new
 - A `test_` function of a non-admitted shape is not a case. The human report
   of `semaprax test` prints one stderr line per such function, `` note: `<name>`
   is not a test case: <rule>; … ``, naming the first rule it misses (parameters,
-  a non-`i64` result, or a missing explicit `@id`); the JSON envelope is
+  or a non-`i64` result); the JSON envelope is
   unchanged and no compiler diagnostic is emitted.

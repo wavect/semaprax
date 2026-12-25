@@ -240,7 +240,7 @@ pub(crate) fn no_rust_import(
     )
     .with_help(
         "the Rust interop bundle links it (docs/NATIVE-RUST-INTEROP-V1.md); for this target \
-         take the import and its calls out of the file",
+         `main` and the exported functions must not reach it",
     )
     .placed(span)
 }
@@ -298,9 +298,9 @@ pub(crate) fn no_yield(code: &'static str, target: &str, span: Span) -> Diagnost
         format!("a {target} build cannot compile `yield`: it cannot suspend a function"),
     )
     .with_help(
-        "take the functions with `yields` out of the file; `semaprax run` accepts it as long as \
-         `main` calls none of them, and a host drives one through `interpreter::resumable` \
-         (docs/RESUMABLE-EFFECTS-V1.md)",
+        "`main` or an exported function calls it, and only a host can drive a function with \
+         `yields`, through `interpreter::resumable` (docs/RESUMABLE-EFFECTS-V1.md); a function \
+         that neither reaches is left out",
     )
     .placed(span)
 }

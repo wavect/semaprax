@@ -279,21 +279,17 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             report_source_build_success(options, "native executable", output, None);
         }
         "web" | "wasm" => {
-            if options.exports.is_empty() {
-                let build = if options.certify {
-                    wasm::build_web_through_host
-                } else {
-                    wasm::build_web
-                };
-                build(&program, output).map_err(refused)?;
-            } else {
-                let build = if options.certify {
-                    wasm::build_web_with_scalar_exports_through_host
-                } else {
-                    wasm::build_web_with_scalar_exports
-                };
-                build(&program, output, &options.exports).map_err(refused)?;
+            // A receipt claims a whole file, so there nothing may be left out.
+            match (options.certify, options.exports.is_empty()) {
+                (true, true) => wasm::build_web_through_host(&program, output),
+                (true, false) => wasm::build_web_with_scalar_exports_through_host(
+                    &program,
+                    output,
+                    &options.exports,
+                ),
+                (false, _) => web_package(&program, output, &options.exports),
             }
+            .map_err(refused)?;
             if options.certify {
                 write_receipt(&program, output).map_err(|errors| report(&errors, options.json))?;
             }
@@ -338,6 +334,43 @@ fn in_file(program: &semaprax::ast::Program, mut error: Diagnostic) -> Vec<Diagn
 /// writes files or reads the environment takes `--allow-write`, `--allow-read`
 /// and `--allow-env` itself.
 fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
+    or_what_main_reaches(program, native_source_of)
+}
+
+/// `emit` of `program`, or, where the build refuses it, of `program` without
+/// the functions with `yields`, the Rust imports and the uses of a
+/// `StdinReader` that `main` does not reach.
+fn or_what_main_reaches(
+    program: &semaprax::ast::Program,
+    emit: impl Fn(&semaprax::ast::Program) -> Result<String, Diagnostic>,
+) -> Result<String, Diagnostic> {
+    emit(program).or_else(|error| match project::without_unreached(program, &[]) {
+        Some(part) => emit(&part),
+        None => Err(error),
+    })
+}
+
+/// The Web package of `program`, of all of it or as in [`or_what_main_reaches`].
+/// It keeps what `exports` reach, and names the revision of all of `program`.
+fn web_package(
+    program: &semaprax::ast::Program,
+    output: &Path,
+    exports: &[String],
+) -> Result<(), Diagnostic> {
+    let build = |part: &semaprax::ast::Program| {
+        if exports.is_empty() {
+            wasm::build_web_part(part, program, output)
+        } else {
+            wasm::build_web_part_with_scalar_exports(part, program, output, exports)
+        }
+    };
+    build(program).or_else(|error| match project::without_unreached(program, exports) {
+        Some(part) => build(&part),
+        None => Err(error),
+    })
+}
+
+fn native_source_of(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
     if semaprax::source_grants::selects(&program.permits) {
         codegen::emit_c_with_source_grants(program)
     } else if semaprax::source_command::runs_as_command(&program.permits) {
@@ -551,21 +584,23 @@ fn run_native_program(
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    let c_source = if granted || semaprax::source_command::runs_as_command(&program.permits) {
-        // The status of a command cannot tell a failure from a value of `main`,
-        // so the program itself prints the help when it fails.
-        if granted {
-            codegen::emit_c_with_source_grants(program)
+    let c_source = or_what_main_reaches(program, |program| {
+        if granted || semaprax::source_command::runs_as_command(&program.permits) {
+            // The status of a command cannot tell a failure from a value of `main`,
+            // so the program itself prints the help when it fails.
+            if granted {
+                codegen::emit_c_with_source_grants(program)
+            } else {
+                codegen::emit_c_with_source_command(program)
+            }
+            .map(|c_source| {
+                let help = run.help(native_fault::RUN_AGAIN);
+                format!("#define SPX_FAILURE_HELP \"{help}\\n\"\n{c_source}")
+            })
         } else {
-            codegen::emit_c_with_source_command(program)
+            codegen::emit_c(program)
         }
-        .map(|c_source| {
-            let help = run.help(native_fault::RUN_AGAIN);
-            format!("#define SPX_FAILURE_HELP \"{help}\\n\"\n{c_source}")
-        })
-    } else {
-        codegen::emit_c(program)
-    }
+    })
     .map(run.emitted)
     .map_err(|error| run.report(in_file(program, error), false))?;
     let scratch = compile_native(&c_source)?;

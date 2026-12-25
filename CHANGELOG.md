@@ -53,6 +53,31 @@
   `fmt` prints the literal again. Before: `SPX-T262`. Not built and not
   tested.
 
+## Tuples between the modules of a Project (#3057, 2026-12-25)
+
+- `fn pair(n: i64) -> (i64, string)` in one module and `let (a, t) = pair(3);` in
+  another: `semaprax fmt` on the Project lets one module declare the record and
+  the others import it. It reads the result of an imported function, so the type
+  may be left out. Before: `SPX-T232`, and `SPX-P106` without the type.
+  Not built and not tested.
+
+## A test needs no identity (#3057, 2026-12-25)
+
+- `fn test_twice() { assert_eq(twice(3), 6); }` without `@id` is a test of a file
+  and of a Project. `--list`, `--case` and the reports show its automatic
+  identity, `auto:<module>.test_twice`. Before, `semaprax test` skipped it.
+  Not built and not tested.
+
+## Programs that one target refused (#3051, 2026-12-25)
+
+- A Web build takes a `for own` loop whose body has a `continue` and no path to
+  its end: `if a { continue; } ..; break;`. Before: `SPX-W110`.
+- A file with a `yields` function, a Rust import or a `StdinReader` function that
+  neither `main` nor an exported function reaches builds for native and Web, and
+  a Project with such a `yields` function too. Before: `SPX-B116`, `SPX-W126`,
+  `SPX-B103`, `SPX-W114`. The whole file is still verified.
+  Not built and not tested.
+
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 
 - `record Store { items: Vec<Item>, index: Map<string, i64>, name: string }`: a

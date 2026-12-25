@@ -205,7 +205,14 @@ pub fn canonical_with_comments(program: &Program, comments: &Comments) -> String
 
 fn root_sequence(program: &Program) -> Sequence {
     let mut items = Vec::new();
-    items.extend(program.module_uses.iter().map(|use_| leaf(use_.span)));
+    // An import that `fmt` added has no source text to comment.
+    items.extend(
+        program
+            .module_uses
+            .iter()
+            .filter(|use_| use_.span.start != use_.span.end)
+            .map(|use_| leaf(use_.span)),
+    );
     // A tuple record the parser declared has no source text to comment.
     let written =
         |declaration: &&crate::ast::TypeDeclaration| declaration.span.start != declaration.span.end;

@@ -282,3 +282,38 @@ fn a_chained_comparison_names_the_two_comparisons() {
     let (code, _) = refused("    let r = 2;\n    let on = (0 <= r) < 4;");
     assert_eq!(code, "SPX-T208");
 }
+
+#[test]
+fn a_loop_names_a_position_and_the_parts_of_a_step() {
+    let text = prints(
+        r#"    let pairs = [("a", 1), ("b", 2)];
+    for (i, (name, n)) in pairs.enumerate() { println("{} {} {}", i, name, n); }
+    let v: Vec<i64> = [1, 2, 3];
+    let w = "x y".split(" ");
+    for (n, word) in v.zip(w) {
+        if n == 1 { continue; }
+        println("{} {}", n, word);
+    }
+    for (i, (n, word)) in v.iter().zip(w.iter()).enumerate() { println("{} {} {}", i, n, word); }
+    for a, b in zip(v, v) { print("{} ", a * b); }
+    for i, (_, word) in enumerate(zip(v, w)) { print("{}{} ", i, word); }
+    println("");"#,
+        "0 a 1\n1 b 2\n2 y\n0 1 x\n1 2 y\n1 4 9 0x 1y \n",
+    );
+    assert!(text.contains("for borrow "), "{text}");
+}
+
+#[test]
+fn other_sources_of_a_nested_pattern_stay_refused() {
+    let list = "    let mut v: Vec<i64> = [1, 2];\n    let w: Vec<i64> = [3];\n";
+    let row = "for (i, row) in rows.enumerate()";
+    for header in ["(i, (a, b)) in v.enumerate()", "(i, (a, b)) in v.zip(w)"] {
+        let (code, help) = refused(&format!("{list}    for {header} {{ }}"));
+        assert_eq!(code, "SPX-P106", "{header}");
+        assert!(help.contains(row), "{header}: {help}");
+    }
+    let (code, _) = refused(&format!(
+        "{list}    for (a, b) in v.zip(w) {{ v.push(a); }}"
+    ));
+    assert_eq!(code, "SPX-T284");
+}

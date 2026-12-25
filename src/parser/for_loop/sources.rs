@@ -322,40 +322,7 @@ impl Parser {
             return Ok(false);
         };
         let row = self.discard_name();
-        let shown: Vec<Type> = parts
-            .iter()
-            .map(|(_, ty)| match ty {
-                Type::String => Type::Str,
-                ty => ty.clone(),
-            })
-            .collect();
-        let named = items.iter().zip(&shown);
-        self.declare_parameters(named.map(|(item, ty)| (item.0.as_str(), ty)));
-        let mut body = self.loop_body("`for` body")?;
-        let named = items.iter().zip(&parts).filter(|(item, _)| item.0 != "_");
-        let bound = named.map(|(item, (field, _))| Statement::Let {
-            syntax: LetSyntax::Authored,
-            name: item.0.clone(),
-            name_span: item.1,
-            mutable: false,
-            declared: None,
-            value: Expr {
-                kind: ExprKind::Project {
-                    base: Box::new(Expr {
-                        kind: ExprKind::Var(row.clone()),
-                        span: item.1,
-                    }),
-                    field: (*field).to_owned(),
-                    field_span: item.1,
-                },
-                span: item.1,
-            },
-            span: item.1,
-        });
-        let bound: Vec<Statement> = bound.collect();
-        if let ExprKind::Block { statements, .. } = &mut body.kind {
-            statements.splice(0..0, bound);
-        }
+        let body = self.tuple_row_body(&row, items, &parts)?;
         let span = start.merge(body.span);
         statements.push(Statement::ForBorrow {
             item: row,

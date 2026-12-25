@@ -11,8 +11,9 @@
 ;; a row is 11, the second byte of the shape is the tag of its scalars, and its
 ;; word is the handle, of a vector here or at the host.
 ;;
-;; The host has the older vectors of records with two `Bytes` and a scalar, whose
-;; tag is 10, and every row of a vector of vectors that it has.
+;; The host has every row of a vector of vectors that it has. Records with two
+;; `Bytes` and a scalar have the tag 10 and are never here; Web packages refuse
+;; the vectors of them.
 ;;
 ;; An iterator that takes such a vector is the same entry with the tag 12. Its
 ;; block has the place of the next element where a vector has its descriptor.

@@ -256,11 +256,14 @@ What remains shows in other programs, here with their counts:
 | Still at the host | Host calls | In |
 | --- | --- | --- |
 | Vectors beyond the first 4,096 alive, rows of a vector of vectors among them | One for each operation | 967 for 4,200 rows |
-| Record with exactly two `Bytes` and a scalar in a vector | One for each operation | Not measured |
 | `Bytes` copied from a range of others, and writes to them | One for each operation | Not measured |
+| `Vec<Bytes>`, but not the `Bytes` in it | One for each operation | 7 for two elements, a reserve and a change |
 | Noting the fields of records of scalars that are sorted by a field | `vec_sort_by` 1 for each new vector | 210 for 210 vectors |
 | Printing | `output_write` 1 for each call | 12 for 12 lines |
 | A failed contract or operation | `contract_fail` 1, and the program ends | Every program that fails |
+
+A vector of records with exactly two `Bytes` and one scalar has no calls to count:
+Web packages refuse it with `SPX-W131`.
 
 #### The whole set from a compiled package
 

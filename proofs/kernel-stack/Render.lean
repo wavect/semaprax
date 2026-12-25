@@ -52,7 +52,10 @@ private def cmpText : CmpOp → String × Nat
   | .gt => (">", 4)
   | .ge => (">=", 4)
 
-private abbrev Spelling := String × Ty
+-- The kernel appends lists of characters in linear time. It encodes a `String`
+-- again at each append.
+private abbrev Text := List Char
+private abbrev Spelling := Text × Ty
 private abbrev Declarations := List (Names × Fun)
 
 -- Binary syntax is left associative. The right operand needs parentheses
@@ -62,8 +65,8 @@ private def infixText (child : Nat → Expr → Option Spelling) (parent : Nat)
   let (x, tx) ← child op.2 a
   let (y, ty) ← child (op.2 + 1) b
   guard (tx == ty && types.contains tx)
-  let text := x ++ " " ++ op.1 ++ " " ++ y
-  return (if op.2 < parent then "(" ++ text ++ ")" else text, result)
+  let text := x ++ ' ' :: op.1.toList ++ ' ' :: y
+  return (if op.2 < parent then '(' :: text ++ [')'] else text, result)
 
 private def expressionText (decls : Declarations) (env : List Spelling) :
     Nat → Nat → Expr → Option Spelling
@@ -74,8 +77,8 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
     | .intLit n =>
       -- All other negative spellings represent unary negations.
       guard (n = i64Min ∨ (0 ≤ n ∧ n ≤ i64Max))
-      return (toString n, .int)
-    | .boolLit b => return (toString b, .bool)
+      return ((toString n).toList, .int)
+    | .boolLit b => return ((toString b).toList, .bool)
     | .var j => env[j]?
     | .arith op a b => infixText child parent (arithText op) a b [.int] .int
     | .cmp op a b =>
@@ -87,11 +90,11 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
       if let .intLit n := a then guard (n ≠ i64Min)
       let (x, t) ← child 7 a
       guard (t == .int)
-      return ("-" ++ x, .int)
+      return ('-' :: x, .int)
     | .not a =>
       let (x, t) ← child 7 a
       guard (t == .bool)
-      return ("!" ++ x, .bool)
+      return ('!' :: x, .bool)
     | .and a b => infixText child parent ("&&", 2) a b [.bool] .bool
     | .or a b => infixText child parent ("||", 1) a b [.bool] .bool
     | .ite c a b =>
@@ -99,49 +102,49 @@ private def expressionText (decls : Declarations) (env : List Spelling) :
       let (yes, ta) ← child 0 a
       let (no, tb) ← child 0 b
       guard (tc == .bool && ta == tb)
-      return ("if " ++ test ++ " { " ++ yes ++ " } else { " ++ no ++ " }", ta)
+      return ("if ".toList ++ test ++ " { ".toList ++ yes ++ " } else { ".toList ++ no ++ " }".toList, ta)
     | .letIn .. => none
     | .call f args =>
       let (target, sig) ← decls[f]?
       let actual ← args.mapM (child 0)
       guard (actual.map Prod.snd == sig.params)
-      return (target.name ++ "(" ++ String.intercalate ", " (actual.map Prod.fst) ++ ")", sig.ret)
+      return (target.name.toList ++ '(' :: ", ".toList.intercalate (actual.map Prod.fst) ++ [')'], sig.ret)
 
 private def bodyText (decls : Declarations) (ret : Ty) :
-    Nat → List Spelling → List String → Expr → Option String
+    Nat → List Spelling → List String → Expr → Option Text
   | 0, _, _, _ => none
   | fuel + 1, env, localName :: rest, .letIn value body => do
     let (rhs, ty) ← expressionText decls env fuel 0 value
-    let tail ← bodyText decls ret fuel ((localName, ty) :: env) rest body
-    return "    let " ++ localName ++ " = " ++ rhs ++ ";\n" ++ tail
+    let tail ← bodyText decls ret fuel ((localName.toList, ty) :: env) rest body
+    return "    let ".toList ++ (localName.toList ++ (" = ".toList ++ (rhs ++ (";\n".toList ++ tail))))
   | fuel + 1, env, [], e => do
     let (text, ty) ← expressionText decls env (fuel + 1) 0 e
     guard (ty == ret)
-    return "    " ++ text ++ "\n"
+    return "    ".toList ++ (text ++ ['\n'])
   | _, _, _, _ => none
 
 private def clauseText (decls : Declarations) (env : List Spelling) (fuel : Nat)
-    (keyword : String) (e : Expr) : Option String := do
+    (keyword : String) (e : Expr) : Option Text := do
   let (text, ty) ← expressionText decls env fuel 0 e
   guard (ty == .bool)
-  return "    " ++ keyword ++ " " ++ text ++ "\n"
+  return "    ".toList ++ (keyword.toList ++ ' ' :: (text ++ ['\n']))
 
 private def declarationText (decls : Declarations) (fuel : Nat)
-    (item : Names × Fun) : Option String := do
+    (item : Names × Fun) : Option Text := do
   let (info, fn) := item
   guard (dotted info.id && identifier info.name)
   if info.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
   let vars := info.params ++ info.locals
   guard (vars.all identifier && distinctNames vars)
   guard (info.params.length == fn.params.length)
-  let env := info.params.zip fn.params
-  let params := env.map fun p => p.1 ++ ": " ++ tyText p.2
+  let env := (info.params.map String.toList).zip fn.params
+  let params := env.map fun p => p.1 ++ ": ".toList ++ (tyText p.2).toList
   let pre ← fn.requires.mapM (clauseText decls env fuel "requires")
-  let post ← fn.ensures.mapM (clauseText decls (("result", fn.ret) :: env) fuel "ensures")
+  let post ← fn.ensures.mapM (clauseText decls (("result".toList, fn.ret) :: env) fuel "ensures")
   let body ← bodyText decls fn.ret fuel env info.locals fn.body
-  return "@id(\"" ++ info.id ++ "\")\nfn " ++ info.name ++ "(" ++
-    String.intercalate ", " params ++ ") -> " ++ tyText fn.ret ++ "\n" ++
-    String.join pre ++ String.join post ++ "{\n" ++ body ++ "}\n"
+  return "@id(\"".toList ++ (info.id.toList ++ ("\")\nfn ".toList ++ (info.name.toList ++
+    '(' :: (", ".toList.intercalate params ++ (") -> ".toList ++ ((tyText fn.ret).toList ++
+    '\n' :: (pre.flatten ++ (post.flatten ++ ("{\n".toList ++ (body ++ "}\n".toList))))))))))
 
 /-- Fuel bounds syntax depth, including the leading let chain. Recursive
     calls resolve by index without unfolding their targets. -/
@@ -153,8 +156,9 @@ def render (fuel : Nat) (moduleName : String) (names : List Names) (P : Prog) :
   guard (displays.contains "main" && distinctNames ids && distinctNames displays)
   let decls := names.zip P
   let functions ← decls.mapM (declarationText decls fuel)
-  let text := "module " ++ moduleName ++ ";\n\n" ++ String.intercalate "\n" functions
-  return text.toList.map Char.toNat
+  let text := "module ".toList ++ (moduleName.toList ++ (";\n\n".toList ++
+    ['\n'].intercalate functions))
+  return text.map Char.toNat
 
 private def mainNames : Names := ⟨"app.main", "main", [], []⟩
 

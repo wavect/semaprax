@@ -911,8 +911,8 @@ impl Pass<'_> {
             (_, Some(Type::Usize)) if plain(left) => count(left),
             (Some(Type::Usize), Some(Type::I64)) if !literal_only(right) => widen(left),
             (Some(Type::I64), Some(Type::Usize)) if !literal_only(left) => widen(right),
-            (Some(Type::Str), _) if super::text_operands::compares(op) => self.lend_text(right),
-            (_, Some(Type::Str)) if super::text_operands::compares(op) => self.lend_text(left),
+            (Some(Type::Str), _) if super::text_operands::compares(op) => self.lend_compared(right),
+            (_, Some(Type::Str)) if super::text_operands::compares(op) => self.lend_compared(left),
             _ => {}
         }
     }

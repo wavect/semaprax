@@ -137,7 +137,7 @@ impl Pass<'_> {
     }
 
     /// `value`, a text beside a `str` in a comparison, as a view of itself.
-    pub(super) fn lend_text(&mut self, value: &mut Expr) {
+    pub(super) fn lend_compared(&mut self, value: &mut Expr) {
         if !self.scope.body || !self.builtin(LEND) {
             return;
         }

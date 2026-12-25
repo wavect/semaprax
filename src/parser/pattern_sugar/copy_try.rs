@@ -258,7 +258,7 @@ impl<'a> Source<'a> {
 }
 
 /// A name that no token of the file spells.
-pub(super) fn fresh(tokens: &[Token], name: &str) -> TokenKind {
+pub(in crate::parser) fn fresh(tokens: &[Token], name: &str) -> TokenKind {
     let taken = |name: &str| (0..tokens.len()).any(|index| word(tokens, index) == Some(name));
     let mut fresh = name.to_owned();
     let mut number = 0usize;

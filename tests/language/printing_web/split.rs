@@ -37,6 +37,17 @@ fn split_and_lines_print_the_same_bytes_on_every_engine() {
     prints(&source, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
 }
 
+/// The byte before a line break may end a character of several bytes.
+#[test]
+fn a_line_may_end_in_a_character_of_several_bytes() {
+    let source = printing(
+        "    let text = \"café\\n€\\r\\n\\r\\n😀\\r\";\n    let rows = text.lines();\n    \
+         let mut out = \"\";\n    for row in rows {\n        out = out + \"<\" + row + \">\";\n    }\n    \
+         println(out);\n    0",
+    );
+    prints(&source, 0, "<café><€><><😀\r>\n");
+}
+
 /// `fmt` keeps the calls and leaves out each function that the shorter text
 /// brings in again; a function that the author changed stays.
 #[test]

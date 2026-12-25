@@ -65,6 +65,7 @@ fn string_split(text: borrow str, separator: borrow str) -> Vec<string>
 
 /// Every line without its `\n` or `\r\n`. A final line needs no terminator,
 /// and a terminator at the end opens no further line: `"a\nb\n"` has two.
+/// The byte before a `\n` is read as a byte: it may end a longer character.
 const LINES_SOURCE: &str = r#"
 @id("MODULE.string_lines")
 fn string_lines(text: borrow str) -> Vec<string>
@@ -83,7 +84,7 @@ fn string_lines(text: borrow str) -> Vec<string>
     while start < length {
         let found = string_find(whole, "\n", start);
         let end = if found < 0 { length } else { found };
-        let stop = if end > start && string_slice(whole, end - 1, end) == "\r" { end - 1 } else { end };
+        let stop = if end > start && string_byte_at(whole, end - 1) == 13 { end - 1 } else { end };
         lines = vec_push<string>(lines, string_slice(whole, start, stop));
         start = end + 1;
     }

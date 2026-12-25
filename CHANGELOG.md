@@ -147,6 +147,19 @@
   now take the room of the fields that the record has: a vector of 100,000 rows with
   three fields took about 300 MB. Values, order, steps and failures are unchanged.
 
+
+## A vector in a field reads like a vector (#3043, 2026-12-25)
+
+- `Team { scores: [] }` takes the element type from the field, and `t.scores.len()`,
+  `t.scores.is_empty()`, `t.names.join(", ")` and `for x in t.scores` read the vector
+  in a field. A loop over the texts of a field copies each text.
+- The refusals of `t.scores.sort()`, `t.scores = …`, `t with { scores: … }` and a loop
+  over a field of records name the form to write. A missing `@id` on a record that
+  holds a vector is named with the declaration to write.
+- `f(t.scores)` in a loop, where `f` borrows a vector of scalars, was accepted by the
+  verifier and then refused as `SPX-H006`. It is now `SPX-T252` with help.
+
+## Out of room for records on the Web is a call-depth failure (2026-12-25)
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`

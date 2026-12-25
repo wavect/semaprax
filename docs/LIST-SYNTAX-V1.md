@@ -114,9 +114,31 @@ or an imported one. A view of a text lends a vector that a name holds, so
 function `vec_string_at(day.names, i)`
 ([provided functions](TEXT-TOOLKIT-V1.md#more-provided-functions)).
 
-`day.hours[i] = x` is refused: a record that owns a vector is assigned neither
-whole nor in that field (`SPX-U105`, `SPX-U109`). Keep the vector in a `let mut`
-name while it changes and build the record afterwards.
+A field also stands where a name of a vector could:
+
+| Written | Read as |
+| --- | --- |
+| `Day { hours: [] }`, `Day { hours: [1, 2] }` | the list with the element type of the field |
+| `day.hours.len()`, `day.hours.is_empty()` | `vec_len<i64>(day.hours)`, the same `== 0usize` |
+| `day.names.join(", ")` | `string_join(day.names, ", ")` |
+| `for x in day.hours { … }` over scalars, also `.rev()` and `for (i, x) in day.hours.enumerate()` | the loop over the positions with `vec_get<i64>(day.hours, i)` |
+| `for n in day.names { … }` | the same with a copy of each text; `n` is a `str` that views the copy |
+
+`day.hours[i] = x`, `day.hours.sort()` and `day with { hours: … }` are refused: a
+record that owns a vector is assigned neither whole nor in that field (`SPX-U105`,
+`SPX-U109`, `SPX-T203`, `SPX-T268`). The vector changes under its own name, and the
+record is built again:
+
+```
+let mut items: Vec<i64> = day.hours;
+items.sort();
+let next = Day { hours: items, names: day.names };
+```
+
+A vector of records in a field is read by index, `day.sales[i].name`, or lent to a
+function that loops over it. A function that borrows a vector of scalars is not
+called with a field in a loop (`SPX-T252`): call it before the loop, or give the
+vector a name. A record that holds a vector has an `@id`, and so has each field.
 
 ## Changing a row or an element
 

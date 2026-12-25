@@ -98,7 +98,9 @@ The parser uses only what the source declares, by the rules of
 [List Syntax v1](LIST-SYNTAX-V1.md#when-an-element-type-is-known): a parameter
 or local with that type in scope, and for text also a literal or a call that
 returns it. Contracts and record `requires` clauses know their parameters,
-fields and `result`. A vector must be a name, because its functions borrow one.
+fields and `result`. A vector must be a name, because its functions borrow one;
+`len`, `is_empty` and `join` also read [a vector in a
+field](LIST-SYNTAX-V1.md#a-vector-in-a-field).
 
 Any other receiver keeps `SPX-T203`, including a field such as `user.name` and
 the result of an imported function; bind it with a declared type first. A class

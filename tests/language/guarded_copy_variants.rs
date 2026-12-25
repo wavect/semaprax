@@ -608,7 +608,7 @@ fn copy_variant_wasm_profile_is_explicit_and_closed() {
 fn loop_copy_construction_preserves_closed_source_and_wasm_boundaries() {
     let prefix = "module t; permit { unsafe } @id(\"t.main\") fn main()->i64 { while false { ";
     for (body, code) in [
-        ("let x=Option<string>::None {}; 0", "SPX-T252"),
+        ("let x=Option<Bytes>::None {}; 0", "SPX-T252"),
         ("let x=Option<i64>::Some { value: { @audit(\"loop\") unsafe { 0 } 0 } }; 0", "SPX-T252"),
         ("let x=Option<i64>::Some { value: 1 }; match x { Option::Some { wrong: n } => n, Option::None {} => 0, }", "SPX-M104"),
         ("match (Option<i64>::Some { value: 1 }) { Option::Some { value: n } if n>0 => n, Option::None {} => 0, }", "SPX-M101"),

@@ -319,7 +319,7 @@ publish all output at the end or none:
 - `semaprax run --json`: the envelope holds both channels, empty after a failure.
 - `semaprax test`: its report of a failed case has the line
   `not published: 2 lines (13 bytes) of output; a failed run publishes no output`.
-- Both [Web packages](#engines): the call returns the bytes.
+- Every Web package, also the [ones above](#engines): the call returns the bytes.
 - Every command profile of a Project, because each specification promises output
   only after success: `useful-data-command.v1` and `.v2`, all
   `language-command-io` profiles, `line-command-io.v1`,
@@ -352,7 +352,8 @@ semaprax build app.spx --target web -o web
 The page shows stderr, stdout and the value of `main`. After a failure it shows
 `Failed:`, the message and the status instead, and no output. A program that
 loads the package reads the bytes of the last call with `output()`; after a
-failed call they are empty:
+failed call they are empty, and so they are for a program that permits output
+and writes none:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes);

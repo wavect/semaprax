@@ -461,11 +461,13 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             };
-            if !crate::source_verify::variant_guards::copy_variant(types, &ty) {
+            if !crate::source_verify::variant_guards::copy_variant(types, &ty)
+                && !crate::loop_calls::ast_text_variant(program, &ty)
+            {
                 diagnostics.push(error(
                     program,
                     "SPX-T252",
-                    "variant construction in a loop requires only Copy scalar payloads",
+                    "variant construction in a loop requires only Copy scalar and `string` payloads",
                     expression.span,
                 ));
                 return Err(());

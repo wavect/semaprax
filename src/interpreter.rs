@@ -2887,6 +2887,9 @@ fn scan_closure(
                 // builds its own, exactly as for a scalar result.
                 let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
                     || expression.ty == ResolvedType::String
+                    // Any other single owner handle, through a by-value match.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && hir::collection_outcome::arm_owner_leaf(declarations, &expression.ty))
                     // Every arm exits, so no value joins.
                     || (*mode == hir::ResolvedMatchMode::Value
                         && expression.ty == ResolvedType::Never)
@@ -4050,7 +4053,7 @@ impl<'a> FunctionLookup<'a> {
 
 struct Evaluator<'a> {
     admitted: FunctionLookup<'a>,
-    closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+    closure_functions: closures::CheckedFunctions,
     declarations: &'a hir::DeclarationIndex,
     steps: usize,
     budget: usize,
@@ -4076,7 +4079,7 @@ struct Evaluator<'a> {
     /// Whether a contract clause, not a function body, is being evaluated.
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
-    string_appends: HashMap<usize, bool>,
+    string_appends: HashMap<usize, u32>,
     map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
@@ -4120,7 +4123,7 @@ impl Evaluator<'_> {
     /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
-        closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+        closure_functions: closures::CheckedFunctions,
         declarations: &'a hir::DeclarationIndex,
         budget: usize,
         trace_limit: usize,

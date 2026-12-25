@@ -103,6 +103,18 @@ fn inventory<'a>(
             existing.remove(&(location(f.name_span), Rule::Effect));
             add("SPX-LINT019", advice.subject.clone(), f.name_span)?;
         }
+        // A name in the head: a parameter, or a pattern in a clause.
+        let head: Vec<_> = existing
+            .range(((f.name_span.start, 0), Rule::Discard)..)
+            .take_while(|((loc, _), _)| loc.0 < f.body.span.start)
+            .filter(|((_, rule), _)| *rule == Rule::Name)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in head {
+            let (_, span) = existing.remove(&key).ok_or("missing_finding")?;
+            let advice = advice.get(&key).ok_or("missing_finding")?;
+            add("SPX-LINT023", advice.subject.clone(), span)?;
+        }
         let skipped = match usage::analyze(f, by_id.get(id).copied()) {
             Ok(items) => {
                 for (code, subject, span) in items {
@@ -262,6 +274,7 @@ pub(super) fn render(
                             "condition" => "repeated condition".into(),
                             _ => "replaced value".into(),
                         },
+                        "SPX-LINT023" => format!("new name {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

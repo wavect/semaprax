@@ -7,6 +7,7 @@
 
 mod forms;
 mod sort_form;
+mod vector_fields;
 mod literal_push {
     //! A push that is certain to fail: `vec_push` onto a vector that a list
     //! literal built and that nothing gave room (#3020).
@@ -702,6 +703,7 @@ pub(in crate::source_verify) fn settle(
     drop_transcript_cascade(program, diagnostics);
     forms::settle(program, diagnostics);
     sort_form::settle(program, diagnostics);
+    vector_fields::settle(program, diagnostics);
     // A vector parameter without a mode is refused once, as `SPX-O001` with
     // its form; the reads of that parameter are not refused again.
     if diagnostics.iter().any(|row| row.code == "SPX-O001") {
@@ -823,6 +825,18 @@ fn generic_operator_help(
             .find(|parameter| Some(parameter.name.as_str()) == ty.as_deref())?;
         Some((name, &parameter.name))
     })?;
+    let whole = |name: &String| {
+        bindings
+            .iter()
+            .any(|(bound, ty, _)| bound == name && ty.as_deref() == Some(parameter.as_str()))
+    };
+    if read.len() < 2 || !read.iter().all(whole) {
+        return Some(format!(
+            "`{name}` has the generic type `{parameter}`, and `{operator}` needs a `{parameter}` on \
+             both sides: a literal or an `i64` is not one, so take the other value as a parameter, \
+             as in `fn above<{parameter}>(value: {parameter}, limit: {parameter})`"
+        ));
+    }
     let example = if lacking == "`bool` has" {
         format!("fn larger(a: i64, b: i64) -> i64 {{ if a {operator} b {{ a }} else {{ b }} }}")
     } else {
@@ -931,9 +945,9 @@ fn ownership_help(message: &str) -> Option<String> {
     }
     if message.starts_with("a match in a loop body needs a Copy scalar") {
         return Some(
-            "move the call and its `match` into a function, `fn show(text: borrow str) -> i64 { \
-             match load(text) { Ok(n) => n, Err(m) => { println(\"{}\", m); 0 } } }`, and call \
-             that in the loop, as in `total += show(text);`"
+            "make the value in the loop and consume it with `match own`; for any other payload \
+             move the call and its `match` into a function that returns a number or a text, and \
+             call that in the loop, as in `total += show(text);`"
                 .to_owned(),
         );
     }
@@ -1213,7 +1227,17 @@ fn row_help(
              the copy `{record} {{ {copied} }}`"
         )
     } else {
-        let read = fields
+        let (vectors, read): (Vec<_>, Vec<_>) = fields
+            .iter()
+            .partition(|field| crate::vec_ops::ast_copy_vec(&field.ty));
+        if let Some(vector) = vectors.first().map(|field| &field.name) {
+            return Some(format!(
+                "a loop lends the scalars and texts of a row, not a vector in it: write \
+                 `for i in 0usize..vec_len<{record}>({source}) {{ let {item} = \
+                 vec_clone_at<{record}>({source}, i); … {item}.{vector} … }}`"
+            ));
+        }
+        let read = read
             .iter()
             .map(|field| format!("`{item}.{}`", field.name))
             .collect::<Vec<_>>()

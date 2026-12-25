@@ -490,6 +490,13 @@ impl ProjectRevision {
     }
 }
 
+/// What a verdict speaks about.
+const VERDICT_SCOPE: &str = "the clauses of this source, as `run` evaluates them; a \
+     sampled clause holds only for the inputs that were tried";
+/// What a verdict assumes and does not show.
+const VERDICT_PREMISES: &str = "the checker itself, and arithmetic that stops instead of \
+     wrapping; nothing about the host, foreign functions, other compiled targets or their ABI";
+
 /// The report over judged clauses. A single source has no lock.
 fn render(
     clauses: &[Clause],
@@ -530,6 +537,8 @@ fn render(
     let mut text = format!(
             "contract verdict: {verdict}\n\
              checked statically: types, effects and ownership; {statically}\n\
+             scope: {VERDICT_SCOPE}\n\
+             premises: {VERDICT_PREMISES}\n\
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\
@@ -586,6 +595,8 @@ fn render(
         "schema": PROJECT_CONTRACT_VERDICT_SCHEMA,
         (subject.0): subject.1,
         "verdict": verdict,
+        "scope": VERDICT_SCOPE,
+        "premises": VERDICT_PREMISES,
         "statically_checked": ["types", "effects", "ownership"],
         "lock": match lock {
             Some(ProjectLockStatus::Verified) => "verified",

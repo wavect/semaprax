@@ -142,6 +142,11 @@ pub(super) fn parse(
         }
     };
     if !consuming && !borrowing {
+        if let Some(element) = parser.read_field_element(&values) {
+            let every = ("_".to_owned(), start);
+            let item = (item, item_span);
+            return parser.indexed(statements, start, Some(&every), &item, &values, element);
+        }
         if let Some(map) = parser.traversed_map(&values) {
             return parser.map_for(statements, start, &[(item, item_span)], map, &values);
         }

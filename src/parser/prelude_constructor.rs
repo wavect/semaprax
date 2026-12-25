@@ -3,8 +3,9 @@
 //! `Some(x)`, `None`, `Ok(v)`, `Err(e)` and a constructor without its type
 //! arguments normalize to the explicit form `Option<i64>::Some { value: x }`.
 //! Only a type the source declares supplies the arguments: a function result,
-//! in its tail positions and `return` operands, or a `let name: T`. Nothing is
-//! inferred from values, so every later stage sees explicit constructors and
+//! in its tail positions and `return` operands, or a `let name: T`, and once the
+//! whole file is read also a parameter, a record field or an assigned name
+//! (`inferred/outcomes.rs`). Nothing is inferred from values, so every later stage sees explicit constructors and
 //! canonical text prints them. A file that itself declares one of the short
 //! names keeps its own meaning for that name.
 
@@ -156,7 +157,7 @@ impl Parser {
         Ok(())
     }
 
-    fn expand_short_constructor(&self, value: &mut Expr, expected: &str) {
+    pub(super) fn expand_short_constructor(&self, value: &mut Expr, expected: &str) {
         let name = match &value.kind {
             ExprKind::Call {
                 name,

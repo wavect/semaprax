@@ -82,6 +82,8 @@ mod graph_projection;
 #[cfg(test)]
 mod lean_fixture;
 #[cfg(test)]
+mod rendered_tokens;
+#[cfg(test)]
 mod rung_two_renderer;
 
 mod rung_two_bootstrap;

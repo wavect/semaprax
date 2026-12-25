@@ -8,7 +8,9 @@ scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Class methods qualify alike when the class has
 only Copy scalar fields. Each iteration releases what it owns.
 Matches over Copy scalars or Copy-scalar-payload variants may yield strings
-or flat Copy variants, which may be constructed there.
+or flat Copy variants, which may be constructed there. A new `Result`, `Option`
+or variant with a `string` payload may be made, returned by a call and consumed
+by `match` there; one from before the loop may not.
 [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record
 construction, projection and private by-value helpers.
 [Any record of Copy scalars](WHILE-LOOPS-V1.md#copy-records-and-generic-calls)

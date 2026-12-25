@@ -615,7 +615,7 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 60] = [
+const KINDS: [Kind; 62] = [
     super::first_forms::popped,
     super::first_forms::pushes,
     super::first_forms::list_names,
@@ -676,6 +676,8 @@ const KINDS: [Kind; 60] = [
     super::first_forms::element_fields,
     super::first_forms::place_sums,
     super::first_forms::plain_values,
+    super::first_forms::tuple_values,
+    super::first_forms::tuple_types,
 ];
 
 /// The byte check: the text with everything of a candidate, and the text it

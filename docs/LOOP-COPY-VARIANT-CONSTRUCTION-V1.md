@@ -38,8 +38,10 @@ has its own [condition profile](STRING-LENGTH-CONDITIONS-V1.md).
 The field expressions undergo the ordinary loop scan and ordinary constructor
 checks. Source and HIR still authenticate the declaration, concrete arguments,
 case identity, field inventory, value types and Value ownership. A variant
-with any non-Copy payload remains `SPX-T252`, including an active payload-free
-case of `Option<string>`. Records, nested aggregate payloads, general
+with a `string` payload is owned by its iteration instead
+([Owned String Loops v2](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string)). Any
+other non-Copy payload remains `SPX-T252`, including an active payload-free
+case of `Option<Bytes>`. Records, nested aggregate payloads, general
 aggregate-returning user calls, unsafe boundaries and postfix `?` retain their
 existing loop refusals. General guard calls/blocks and owned payload guards
 remain `SPX-T254`. Missing unguarded variant coverage remains `SPX-M101`.

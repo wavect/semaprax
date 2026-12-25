@@ -297,7 +297,8 @@ it then, and only for functions they called while all of them passed. The
 human report starts every `run_time` row with `sampled, not proved:`.
 Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
-`semaprax.project-contract-verdict.v1` object. The owning gate is
+`semaprax.project-contract-verdict.v1` object, with the same `scope` and
+`premises` as the text. The owning gate is
 `project::developer_loop::verdict`.
 
 ### Path by path (`body_paths`)
@@ -308,6 +309,8 @@ returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
 are decided, and `high - low` is positive where the path has `low < high`.
+Sums, differences and products with a constant are compared as sums of
+terms, so `value + value` is `value * 2` where neither can overflow.
 A remainder is smaller than its divisor, and a product with a constant is
 divisible by it.
 Fields of record parameters, constructed records and record
@@ -344,3 +347,56 @@ The work is bounded. It counts terms compared, facts scanned and path entries
 carried: at most 40,000,000 for a function and 200,000,000 for all functions of
 a file, taken callees first. A clause past either stays undecided, the same way
 on every machine.
+
+## Contract certificates
+
+`semaprax check <file|project> --emit-certificate` writes one
+`semaprax.contract-certificate.v1` object to standard output: a certificate for
+each `ensures` clause that the rule `linear-paths.v1` shows. It writes no file;
+a Project keeps it as `semaprax.proof.json` beside `semaprax.toml`.
+
+The object has `schema`, `rule`, `scope`, `premises` and `certificates`. A
+certificate has:
+
+- `function`, the stable id, and `clause`, the `ensures` counted from 0;
+- `clause_digest`, the SHA-256 of
+  `semaprax.contract-clause.v1\0<function>\0<clause as written>`;
+- `source_digest`, the SHA-256 of the whole source file;
+- `obligations`, one `{"facts":[[index,multiplier],..],"goal":d}` for each
+  thing to show, in order. It holds neither a compiler version nor a solver
+  trace.
+
+A replayer walks the function, taking every branch in source order. On each
+path it lists linear facts `f <= 0` (parameter and result ranges, `requires`,
+the branches taken, `+`, `-` and multiplication by a constant) and, at the end,
+what must be shown, `g <= 0`; `1 <= 0` says that no run takes a path on which
+the clause is false. Arithmetic inside an `ensures` must also be shown to stay
+in range. An obligation is replayed when the sum of `multiplier * fact` minus
+`d * g` is a constant `k` with `k + d >= 1`. That is one addition: a replayer
+does not search.
+
+The rule reads pure functions over integers and `bool` with `let`, `if`,
+comparisons, `&&`, `||`, `!` and the arithmetic above. A called function, and
+a product or quotient of two variables, is any value of its type. A clause of
+anything else, including a loop, `match` or a record, gets no certificate,
+whatever `--contract-verdict` says of it. The run-time guard stays.
+
+`semaprax check <file|project> --replay-only [--json]` accepts stored
+certificates only: `semaprax.proof.json` for a Project, `<file>.proof.json`
+beside a file. It runs no prover, names every replayed `ensures` and every one
+without a certificate, and exits 1 when any is without one, or a certificate is
+stale or fails.
+
+### In a package
+
+A `semaprax.proof.json` beside `semaprax.toml` is optional. When it exists,
+`semaprax lock` replays every certificate in it and records
+`evidence: {path, digest}` in `semaprax.lock`; a certificate that is stale or
+fails stops the command. A lock without the file is unchanged. When the lock
+names the file, `semaprax check <project>` requires the whole lock to verify:
+a missing, changed, stale or failing certificate is `SPX-J123`, and so is any
+other drift of that lock. The file is made from the checked sources, the
+dependencies' included, and travels with the consumer's project; dependency
+subject envelopes do not carry it.
+
+The source of the format is `src/proof_export/contract.rs`.

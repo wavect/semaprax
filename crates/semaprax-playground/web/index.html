@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'">
+<title>Semaprax playground</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Semaprax playground</h1>
+  <label>Example <select id="examples"><option value="">Choose one</option></select></label>
+  <span class="actions">
+    <button id="run" class="primary" disabled>Run</button>
+    <button id="check" disabled>Check</button>
+    <button id="format" disabled>Format</button>
+    <button id="stop" hidden>Stop</button>
+    <button id="share">Copy link</button>
+  </span>
+</header>
+<main>
+  <section aria-label="Program">
+    <label for="source">main.spx</label>
+    <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+    <details id="input">
+      <summary>Arguments and standard input</summary>
+      <label for="arguments">Arguments, one on each line</label>
+      <textarea id="arguments" rows="2" spellcheck="false"></textarea>
+      <label for="stdin">Standard input</label>
+      <textarea id="stdin" rows="4" spellcheck="false"></textarea>
+    </details>
+  </section>
+  <section aria-label="Result">
+    <p id="status" role="status">Loading the compiler.</p>
+    <ol id="diagnostics"></ol>
+    <pre id="output"></pre>
+  </section>
+</main>
+<footer>The checker and the interpreter run in this tab. Your program is sent nowhere; a link holds it in the part after <code>#</code>, which browsers do not send. Files, network and processes do not exist here.</footer>
+<script type="module" src="page.js"></script>
+</body>
+</html>

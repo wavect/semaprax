@@ -53,6 +53,13 @@ impl Imported {
             .find(|(name, _)| name == field)
             .map(|(_, ty)| ty)
     }
+
+    /// Whether a field of `record` is a `Vec`.
+    pub(super) fn holds_list(&self, record: &str) -> bool {
+        self.lists
+            .get(record)
+            .is_some_and(|lists| !lists.is_empty())
+    }
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {

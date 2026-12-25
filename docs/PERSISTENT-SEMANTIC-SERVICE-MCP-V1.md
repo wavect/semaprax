@@ -86,10 +86,13 @@ annotation `readOnlyHint: true`.
 | --- | --- | --- |
 | `language_help` | `topic?`, `max_bytes?` | `semaprax help language [topic]`; `codes` or an `SPX-` code selects `help diagnostic` |
 | `library_help` | `query?`, `max_bytes?` | `semaprax help library [query]` |
-| `check_source` | `source` | `verified` and any warnings, or the rows of `semaprax check` with position `source.spx:line:column` |
+| `check_source` | `source`, `type_detail?` | `verified` and any warnings, or the rows of `semaprax check` with position `source.spx:line:column` |
 | `run_source` | `source`, `max_steps?`, `max_bytes?` | `returned <value>` of `main` |
-| `check_project` | none | `verified project <name>`, or the rows of `semaprax check` |
+| `check_project` | `type_detail?` | `verified project <name>`, or the rows of `semaprax check` |
 | `test_project` | `max_steps?` | The report of `semaprax test` |
+
+`type_detail: true` adds the steps that set an expected type to each type
+mismatch, as [`check --type-detail`](TYPE-DETAIL-V1.md#the-detailed-mode) does.
 
 | Limit | Value |
 | --- | --- |

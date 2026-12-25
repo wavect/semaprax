@@ -28,10 +28,23 @@ pub(super) fn reject_native_unit_value(
 /// `if let` is a `match`, so the help names the plain `if` that builds the value.
 pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
 
+/// Source twin of `hir::collection_outcome::arm_owner_leaf`: `string`,
+/// `Bytes`, a map or set, a `Vec`, a `Box` or an `Iter`. Whether the element
+/// of the last three is admitted is the rule of the type itself. Beyond
+/// `string` they pass only through a by-value `match` or `if let`, whose
+/// scrutinee owns nothing.
+fn arm_owner_leaf(ty: &Type) -> bool {
+    matches!(ty, Type::String | Type::Bytes)
+        || crate::map_ops::ast_collection(ty)
+        || matches!(ty, Type::Named { name, arguments }
+            if matches!(name.as_str(), "Vec" | "Box" | "Iter") && arguments.len() == 1)
+}
+
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
     expression: &Expr,
     value: &CheckedValue,
+    by_value: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if value.mode == ParamMode::Value && crate::loop_calls::ast_copy_variant(program, &value.ty) {
@@ -48,13 +61,13 @@ pub(super) fn reject_aggregate_match_result(
             | Type::F32
             | Type::F64
             | Type::Bool
-            | Type::String
-    ) {
+    ) && !(value.ty == Type::String || (by_value && arm_owner_leaf(&value.ty)))
+    {
         diagnostics.push(
             error(
                 program,
                 "SPX-T258",
-                "a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data",
+                "a `match` or `if let` arm yields a scalar, a `string`, `Bytes`, a map, a set, a `Vec`, a `Box`, an `Iter`, or a Copy record or variant, not a record or variant that owns other data",
                 expression.span,
             )
             .with_help(AGGREGATE_MATCH_RESULT_HELP),
@@ -127,6 +140,10 @@ pub(super) fn reject_loop_record_update(
     None
 }
 
+/// A loop body may match a variant that owns a `string`
+/// ([`crate::loop_calls::ast_text_variant`]): `match own` consumes it and a
+/// borrowing match reads it. `SPX-O111` refuses a plain match of an owned
+/// value with its rewrite.
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -134,7 +151,10 @@ pub(super) fn reject_loop_match_scrutinee(
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if value.native_unit || is_scalar_source_type(&value.ty) {
+    if value.native_unit
+        || is_scalar_source_type(&value.ty)
+        || crate::loop_calls::ast_text_variant(program, &value.ty)
+    {
         return;
     }
     if let (Type::Named { name, arguments }, Some(cases)) =
@@ -246,6 +266,12 @@ pub(super) fn reject_aggregate_equality(
             | Type::ArrayU8(_)
             | Type::Bytes
     ) {
+        let list = matches!(&value.ty, Type::Named { name, .. } if name == "Vec");
+        let help = if list {
+            "in a function body `a == b` compares two lists of i64, usize, u8, f64, bool, char or string whose types the source spells; compare any other lists by `len()` and element by element in a loop"
+        } else {
+            "compare the relevant scalar fields or match the aggregate case explicitly"
+        };
         diagnostics.push(
             error(
                 program,
@@ -253,7 +279,7 @@ pub(super) fn reject_aggregate_equality(
                 "aggregate equality is outside the executable comparison profile",
                 expression.span,
             )
-            .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
+            .with_help(help),
         );
     }
 }

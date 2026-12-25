@@ -10,8 +10,9 @@
 //! ```
 //!
 //! A field is `{:` with an optional width, an optional `.` and precision, and
-//! `}`. The width follows `>` for the right side, `<` for the left side or `0`
-//! for zeros after the sign, and counts characters. A longer text stays whole.
+//! `}`. The width follows `>` for the right side, `<` for the left side, `^` for
+//! the middle or `0` for zeros after the sign, and counts characters. A character
+//! in front of `>`, `<` or `^` fills instead of a space. A longer text stays whole.
 //! The precision belongs to an `f64`. The checked template keeps `{}` fields
 //! only, so any other field reaches the refusal of the verifier.
 
@@ -30,12 +31,14 @@ const MAX_DIGITS: u32 = 17;
 enum Side {
     Right,
     Left,
+    Middle,
     Zeros,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Field {
-    width: Option<(Side, usize)>,
+    /// The side, the width and the character that fills.
+    width: Option<(Side, usize, char)>,
     digits: Option<u32>,
 }
 
@@ -48,12 +51,34 @@ fn number(text: &str) -> Option<usize> {
     plain.then(|| text.parse().ok()).flatten()
 }
 
+fn side(mark: u8) -> Option<Side> {
+    Some(match mark {
+        b'>' => Side::Right,
+        b'<' => Side::Left,
+        b'^' => Side::Middle,
+        _ => return None,
+    })
+}
+
+/// A character that a field may fill with. One that opens, closes or separates
+/// something could not stand in `{name:…}`.
+fn fills(mark: u8) -> bool {
+    (mark == b' ' || mark.is_ascii_graphic()) && !b"\"'\\(){}[],".contains(&mark)
+}
+
 /// The field between its braces: empty, or `:` and a width or a precision.
 fn field(text: &str) -> Option<Field> {
     if text.is_empty() {
         return Some(Field::default());
     }
     let text = text.strip_prefix(':')?;
+    // The filling character may be the `.` that a precision starts with.
+    let (fill, text) = match text.as_bytes() {
+        [fill, mark, ..] if fills(*fill) && side(*mark).is_some() => {
+            (Some(char::from(*fill)), &text[1..])
+        }
+        _ => (None, text),
+    };
     let (width, digits) = match text.split_once('.') {
         Some((width, digits)) => {
             let digits = u32::try_from(number(digits)?).ok()?;
@@ -68,14 +93,12 @@ fn field(text: &str) -> Option<Field> {
         digits?;
         None
     } else {
-        let side = match width.as_bytes()[0] {
-            b'>' => Side::Right,
-            b'<' => Side::Left,
-            b'0' => Side::Zeros,
-            _ => return None,
+        let (side, blank) = match width.as_bytes()[0] {
+            b'0' => (Side::Zeros, '0'),
+            mark => (side(mark)?, ' '),
         };
         let size = number(&width[1..]).filter(|size| (1..=MAX_WIDTH).contains(size))?;
-        Some((side, size))
+        Some((side, size, fill.unwrap_or(blank)))
     };
     Some(Field { width, digits })
 }
@@ -150,7 +173,7 @@ impl Parser {
                 ),
             },
         };
-        let Some((side, width)) = field.width else {
+        let Some((side, width, fill)) = field.width else {
             return Some(value);
         };
         let numeric = field.digits.is_some()
@@ -158,10 +181,11 @@ impl Parser {
         if side == Side::Zeros && !numeric {
             return None;
         }
-        Some(self.padded(value, side, width, span))
+        Some(self.padded(value, (side, width, fill), span))
     }
 
-    fn padded(&mut self, value: Expr, side: Side, width: usize, span: Span) -> Expr {
+    fn padded(&mut self, value: Expr, field: (Side, usize, char), span: Span) -> Expr {
+        let (side, width, filled) = field;
         let at = At(span);
         let zero = || at.int(0);
         let concat = |left, right| at.call(CONCAT, vec![left, right]);
@@ -178,11 +202,22 @@ impl Parser {
             at.binary(BinaryOp::Sub, width_value(), size),
             zero(),
         );
-        let blank = if side == Side::Zeros { "0" } else { " " };
-        let fill = slice(at.text(&blank.repeat(width)), zero(), missing);
+        let blank = filled.to_string().repeat(width);
+        if side == Side::Middle {
+            // An odd number of characters has the longer part behind the text.
+            let missing = self.bind(missing, &mut statements);
+            let half = at.binary(BinaryOp::Div, missing.clone(), at.int(2));
+            let half = self.bind(half, &mut statements);
+            let before = slice(at.text(&blank), zero(), half.clone());
+            let behind = at.binary(BinaryOp::Sub, missing, half);
+            let behind = slice(at.text(&blank), zero(), behind);
+            let whole = concat(concat(before, text), behind);
+            return at.block(statements, whole);
+        }
+        let fill = slice(at.text(&blank), zero(), missing);
         let whole = match side {
             Side::Right => concat(fill, text),
-            Side::Left => concat(text, fill),
+            Side::Left | Side::Middle => concat(text, fill),
             Side::Zeros => {
                 let negative = at.call("string_starts_with", vec![text.clone(), at.text("-")]);
                 let sign = self.bind(at.choose(negative, at.int(1), zero()), &mut statements);
@@ -208,10 +243,20 @@ mod tests {
             ("", read(None, None)),
             (":.2", read(None, Some(2))),
             (":.0", read(None, Some(0))),
-            (":>8", read(Some((Side::Right, 8)), None)),
-            (":<12.3", read(Some((Side::Left, 12)), Some(3))),
-            (":08", read(Some((Side::Zeros, 8)), None)),
-            (":08.2", read(Some((Side::Zeros, 8)), Some(2))),
+            (":>8", read(Some((Side::Right, 8, ' ')), None)),
+            (":<12.3", read(Some((Side::Left, 12, ' ')), Some(3))),
+            (":08", read(Some((Side::Zeros, 8, '0')), None)),
+            (":08.2", read(Some((Side::Zeros, 8, '0')), Some(2))),
+            (":^8", read(Some((Side::Middle, 8, ' ')), None)),
+            (":-^30", read(Some((Side::Middle, 30, '-')), None)),
+            (":0>5", read(Some((Side::Right, 5, '0')), None)),
+            (":.<9.1", read(Some((Side::Left, 9, '.')), Some(1))),
+            (":>>4", read(Some((Side::Right, 4, '>')), None)),
+            (":,>8", None),
+            (":^", None),
+            (":*^", None),
+            (":*8", None),
+            (":é>8", None),
             (":", None),
             (":8", None),
             (":.", None),
@@ -220,7 +265,7 @@ mod tests {
             (":.2f", None),
             (":>0", None),
             (":>65", None),
-            (":^8", None),
+            (":^08", None),
             (":>é", None),
             (":?", None),
             ("0", None),

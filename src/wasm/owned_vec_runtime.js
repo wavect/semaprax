@@ -38,7 +38,8 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
   // A leaf descriptor packs one byte per field, type code in the high nibble
   // and storage slot in the low nibble. Codes 1..8 are scalars, 9 is Bytes and
   // 10 is String. A row that is itself a scalar Vec is code 11 in slot 0,
-  // followed by the element tag of that row.
+  // followed by the element tag of that row. A scalar Vec in a field of a record
+  // is code 11 with its element tag in the low nibble; its slot is its position.
   const shapes = new Map();
   const fields = shape => {
     const known = shapes.get(shape);
@@ -47,24 +48,26 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     if ((nested & 255n) === 0xb0n) {
       const cell = Number(nested >> 8n);
       if (cell < 1 || cell > 8) invariant("descriptor");
-      const row = { list: [{ code: 11, slot: 0, cell }], tag: 11, limit: MAX_CAPACITY };
+      const row = { list: [{ code: 11, slot: 0, cell, table: true }], tag: 11, limit: MAX_CAPACITY };
       shapes.set(shape, row);
       return row;
     }
     let seen = 0, owned = 0;
     for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) {
-      const code = Number(raw & 255n) >> 4, slot = Number(raw & 15n);
-      if (code < 1 || code > 10 || slot > 7 || (seen & (1 << slot)) !== 0) invariant("descriptor");
+      const code = Number(raw & 255n) >> 4, low = Number(raw & 15n);
+      const slot = code === 11 ? list.length : low;
+      if (code < 1 || code > 11 || slot > 7 || (seen & (1 << slot)) !== 0) invariant("descriptor");
+      if (code === 11 && (low < 1 || low > 8)) invariant("descriptor");
       seen |= 1 << slot;
       if (code >= 9) owned++;
-      list.push({ code, slot });
+      list.push(code === 11 ? { code, slot, cell: low } : { code, slot });
     }
-    if (owned < 1 || owned > 2 || seen !== (1 << list.length) - 1) invariant("descriptor");
+    if (owned < 1 || seen !== (1 << list.length) - 1) invariant("descriptor");
     const scalars = list.length - owned;
     // The two-Bytes-and-one-scalar record keeps its older element tag.
     const tag = owned === 2 && scalars === 1
       && list.every(field => field.code === 9 ? field.slot < 2 : field.code < 9 && field.slot === 2) ? 10 : 11;
-    const texts = list.every(field => field.code !== 9);
+    const texts = list.every(field => field.code !== 9 && field.code !== 11);
     const words = texts ? SCALAR_LIMIT : MAX_CAPACITY;
     const byScalars = scalars === 0 ? words : words / BigInt(scalars);
     const byOwned = (texts ? TEXT_LIMIT : MAX_CAPACITY) / BigInt(owned);
@@ -82,7 +85,8 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     if (value === undefined || value.shape !== shape || value.identity !== identity) invariant("element identity");
     return value;
   };
-  // The host reads the rows of a table, so it owns those of its tables.
+  // The host reads the rows of a table, so it owns those of its tables. A vector
+  // in a field of a record is only copied and ended, wherever it is.
   const adopt = word => {
     if (vectors.has(word)) return;
     const cells = seen(word);
@@ -94,7 +98,7 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     const moves = !vectors.has(handle);
     forget(handle);
     const next = keep(value);
-    if (moves && value.shape !== undefined && fields(value.shape).list[0].code === 11 && vectors.has(next)) {
+    if (moves && value.shape !== undefined && fields(value.shape).list[0].table && vectors.has(next)) {
       for (const [word] of value.values) adopt(word);
     }
     return next;
@@ -119,11 +123,11 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
         if (word !== 0n) invariant("spare word");
         continue;
       }
-      const { code, slot, cell } = list[position];
+      const { code, slot, cell, table } = list[position];
       if (code >= 9 && word !== 0n) {
         if (code === 11) {
           vector(word, cell);
-          adopt(word);
+          if (table) adopt(word);
         }
         else bytesOf(word);
         if (seen.has(word)) invariant("distinct owner");

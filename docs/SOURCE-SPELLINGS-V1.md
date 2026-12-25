@@ -66,6 +66,10 @@ takes the last element off, `v.len() as i64`, `match f(x)` for `match own f(x)`,
 `|x| e` for `fn(x: T) -> U { e }`, and a character among the values of a format
 without `string_from_char`.
 
+It writes `(a, b)` for `TupleI64I64 { first: a, second: b }`, and `(i64, i64)`
+for `TupleI64I64` without the declaration of that record, where every value
+of it is written as a tuple.
+
 It keeps four more forms by the same rule. A method stands for its function
 behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
 `ends_with`, `contains`, `chars`, `parts.join("-")`, `reverse`, `index_of`,
@@ -112,6 +116,7 @@ Names that start with `_` are generated.
 | Written | `fmt` prints | Newer than | Page |
 | --- | --- | --- | --- |
 | `let r: Option<i64> = Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `let mut r: Option<i64> = None; r = Some(n);` | `let mut r: Option<i64> = Option<i64>::None {}; r = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Result<i64, string> = Ok(n);` | `let r: Result<i64, string> = Result<i64, string>::Ok { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |

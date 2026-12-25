@@ -29,6 +29,8 @@ mod endless;
 mod flow;
 #[path = "lint/measure.rs"]
 mod measure;
+#[path = "lint/names.rs"]
+mod names;
 #[path = "lint/project.rs"]
 mod project;
 #[path = "lint/repair.rs"]
@@ -244,6 +246,7 @@ enum Rule {
     Effect,
     Argument,
     Repeat,
+    Name,
 }
 
 impl Rule {
@@ -294,6 +297,9 @@ impl Rule {
                 Diagnostic::warning("SPX-LINT020", "a contract refuses an argument", span)
             }
             Self::Repeat => Diagnostic::warning("SPX-LINT021", "code is lost or repeated", span),
+            Self::Name => {
+                Diagnostic::warning("SPX-LINT023", "a new name looks like a constant", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -469,6 +475,7 @@ fn advise(
     effects::collect(program, checked, functions, source, required, &mut found);
     arguments::collect(program, checked, functions, &mut found);
     repeats::collect(program, checked, functions, &mut found);
+    names::collect(program, functions, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

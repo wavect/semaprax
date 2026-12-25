@@ -121,6 +121,7 @@ pub struct ProjectManifest {
     dependency_sources: Vec<PackageDependencySource>,
     rust_dependencies: Vec<RustDependency>,
     target_matrix: Option<Vec<String>>,
+    interfaces: Vec<(String, String)>,
 }
 
 impl ProjectManifest {
@@ -148,6 +149,7 @@ impl ProjectManifest {
             .and_then(|line| parse_string_assignment(line, "schema"))?;
         let mut layout = ManifestLayout::Frozen;
         let mut dependencies = Vec::new();
+        let mut interfaces = Vec::new();
         let mut dependency_policy = None;
         let mut dependency_sources = Vec::new();
         let mut rust_dependencies = Vec::new();
@@ -178,6 +180,7 @@ impl ProjectManifest {
             rust_async_exports = parts.rust_async_exports;
             dependencies = parts.dependencies;
             dependency_policy = parts.dependency_policy;
+            interfaces = parts.interfaces;
             dependency_sources = parts.dependency_sources;
             rust_dependencies = parts.rust_dependencies;
             target_matrix = parts.target_matrix;
@@ -926,6 +929,7 @@ impl ProjectManifest {
             test_module: tests.into_iter().next().expect("one test module"),
             dependencies,
             dependency_policy,
+            interfaces,
             dependency_sources,
             rust_dependencies,
             target_matrix,

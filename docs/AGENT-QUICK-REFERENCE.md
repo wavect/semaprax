@@ -45,7 +45,8 @@ The installed compiler prints this page verbatim with
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
    module, name or stable ID, or search with `semaprax help language
-   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Neither
+   find:<word>:0`, which also names the compiler-owned functions;
+   `author:find:<word>:0` searches authoring routes. Neither
    searches syntax: that is `help language <topic>`. Request
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
@@ -189,7 +190,7 @@ ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)
 `?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,
 and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
-`check <file> --type-detail` adds, under a type mismatch, the steps that set the
+`check <file|project> --type-detail` adds, under a type mismatch, the steps that set the
 expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## Control flow, mutation, contracts, effects
@@ -399,8 +400,8 @@ fn main() -> i64
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
   pair with `string`. `match` and `if let` consume them (`match borrow` reads a
   named value); parameters need `own` or `borrow`; `?` propagates the same error
-  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project
-  signatures, nor while an owned `string` made earlier or passed in is live
+  type, also inside `return Ok(f(n)?);`, but not in a loop. Not in fields or Project
+  signatures, nor `?` while an owned `string` made earlier or passed in is live
   (`SPX-T218`): apply `?` first, or take `borrow str`
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - Generic functions take every scalar for `T`, and `string` and plain records
@@ -419,7 +420,8 @@ fn main() -> i64
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
   dispatches to the parent. A class of Copy scalars
   is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
-  `Result` carry no record or class (`SPX-T223`): declare a variant.
+  `Result` carry a record or class of scalars and texts; one with a text is
+  matched before a loop, and its arms yield `i64`, `bool` or nothing.
 
 ```semaprax
 module app.rules;
@@ -461,7 +463,8 @@ fn main() -> i64
 ```
 
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
+  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+  also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
@@ -722,7 +725,7 @@ fn main() -> i64
 | `string_len`, `string_len_chars` | `(s: string) -> i64` bytes / scalars |
 | `string_is_empty` | `(s: string) -> bool` |
 | `string_concat` | `(a: string, b: string) -> string` consumes both |
-| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:08}` |
+| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:-^8}`, `{:08}` |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
 | `string_from_i64` | `(value: i64) -> string` canonical decimal |
@@ -953,7 +956,8 @@ fn main() -> i64
   `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
   parameter or local declared as a map: `m = map_set(m,1,"one");`,
   `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
-  `map_add` needs `i64` values and checks overflow.
+  `map_add` needs `i64` values and checks overflow. A `char` key or value is its
+  text in a map of `string`: `counts[c] = counts.get_or(c, 0) + 1;`.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
@@ -1598,7 +1602,7 @@ Project profile controls runtime. Qualification pending.
 
 - Monomorphic acyclic records may own String/Bytes, Copy scalars and nested
   records. Pass with `own` or `borrow`; results own their leaves. Generic,
-  resource/view/class and invariant-bearing String records are `SPX-T309`;
+  resource/view/class and most invariant-bearing String records are `SPX-T309`;
   see [String records](OWNED-STRING-RECORDS-V1.md).
 - Whole-subtree binding (source implementation; qualification pending):
   `match own packet { Envelope { left, right, sequence } => sequence, }`
@@ -1617,8 +1621,9 @@ Project profile controls runtime. Qualification pending.
   still obey the existing 32-event/2 MiB limits. See
   [the exact admitted shape](FINITE-OWNED-RECORD-DISCARD-LOOPS-V1.md).
 - Copy-record Vec admits identified flat records with 1–8 Copy fields. Project
-  v30 adds `Vec<string>` and flat records with up to two direct owned
-  String/Bytes fields. User records need `@id`; ask
+  v30 adds `Vec<string>` and flat records with one or more direct owned
+  String/Bytes fields, or `Vec` of a Copy scalar with `@id` on every field; copy
+  such a row with `vec_clone_at` to read its vector. User records need `@id`; ask
   `help language author:copy-record-vec` or `help language author:owned-data`.
   See [Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md).
 
@@ -1632,7 +1637,9 @@ scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Class methods qualify alike when the class has
 only Copy scalar fields. Each iteration releases what it owns.
 Matches over Copy scalars or Copy-scalar-payload variants may yield strings
-or flat Copy variants, which may be constructed there.
+or flat Copy variants, which may be constructed there. A new `Result`, `Option`
+or variant with a `string` payload may be made, returned by a call and consumed
+by `match` there; one from before the loop may not.
 [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record
 construction, projection and private by-value helpers.
 [Any record of Copy scalars](WHILE-LOOPS-V1.md#copy-records-and-generic-calls)
@@ -1680,7 +1687,8 @@ is pending; see `help language author:record-traversal`,
 `for item in items` means the same for a parameter or local with a spelled type;
 `fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
 needs its own `@id`, its fields only for use by another module. One to eight
-fields are admitted, at most two of them `string` or `Bytes`.
+fields are admitted, each a Copy scalar, `string` or `Bytes`, or a `Vec` of a Copy
+scalar, which the loop does not read: copy that row with `vec_clone_at`.
 
 ### Earlier-row field queries
 

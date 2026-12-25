@@ -175,6 +175,8 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_prelude_loops.rs"]
+mod owned_prelude_loops;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
@@ -355,6 +357,8 @@ mod generic_relay_collections;
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
+#[path = "language/owned_vec_replacement.rs"]
+mod owned_vec_replacement;
 
 #[path = "language/cleanup_capacity.rs"]
 mod cleanup_capacity;

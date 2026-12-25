@@ -36,8 +36,11 @@ impl Emitter<'_> {
                             &self.program.declarations,
                             &expression.ty,
                         )))
-                    || (expression.ty == ResolvedType::String
-                        && expression.ownership == hir::OwnershipMode::Own)))
+                    || (expression.ownership == hir::OwnershipMode::Own
+                        && hir::collection_outcome::arm_owner_leaf(
+                            &self.program.declarations,
+                            &expression.ty,
+                        ))))
     }
 
     pub(super) fn emit_expr_inner(&mut self, expr: &ResolvedExpr) -> Result<Value, Diagnostic> {
@@ -88,6 +91,7 @@ impl Emitter<'_> {
                         &scrutinee.ty,
                         &expr.ty,
                     )
+                    && !crate::iterator_ops::is_iter(&expr.ty)
                 {
                     return Err(error("copy match result must be i64 or bool"));
                 }
@@ -367,6 +371,7 @@ impl Emitter<'_> {
             ));
         }
         let views = self.open_vec_views(condition)?;
+        let bytes = self.open_byte_views(condition);
         self.output.extend([0x02, 0x40]); // block (empty) $exit
         self.output.extend([0x03, 0x40]); // loop (empty) $top
         self.control_depth += 2;
@@ -403,6 +408,7 @@ impl Emitter<'_> {
         self.output.push(0x0b); // end loop
         self.output.push(0x0b); // end block
         self.close_vec_views(views);
+        self.close_byte_views(bytes);
         Ok(())
     }
 }

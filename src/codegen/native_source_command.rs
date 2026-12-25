@@ -34,6 +34,12 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     super::native_clock::attach(&resolved, source)
 }
 
+/// What the shared failure table prints for `semaprax.command-output.v1/1`. A
+/// profile with an output limit of its own replaces the first occurrence, which
+/// is the table's: the table comes before every definition of the program.
+pub(super) const SHARED_MEANING: &str =
+    "\"one run may write at most 65536 bytes to stdout and stderr together\"";
+
 /// Give one emitted single-file program the profile's own input and output
 /// limits (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`). The runtime and
 /// the adapter are those of the Project source command, which keeps the shared
@@ -49,8 +55,6 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
 fn single_file_limits(source: String) -> Result<String, Diagnostic> {
     const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
-    const SHARED_MEANING: &str =
-        "\"one run may write at most 65536 bytes to stdout and stderr together\"";
     const SHARED_ARGUMENTS: &str =
         "\"SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\\n\"";
     let missing =

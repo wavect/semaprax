@@ -298,3 +298,80 @@ fn effect_comparison_refuses_options_it_cannot_follow() {
         assert!(text.contains("--against <after.spx|project>"), "{text}");
     }
 }
+
+/// The printed case passes in the first version and fails in the second.
+#[test]
+fn effect_comparison_prints_a_difference_as_a_test() {
+    let several = |body: &str| {
+        source(body, &[("ann", "Ann")])
+            .replace("@given_stdin(\"Ann\")", "@given_stdin(\"\", \"Ann\")")
+    };
+    let before = several(&format!("{HELLO}{ECHO}"));
+    let after = several(&format!("{ECHO}{HELLO}"));
+    let (code, text) = against(&before, &after, &[]);
+    assert_eq!(code, Some(1), "{text}");
+    let hint = "keep a difference as a test: add --as-test 'app.test_ann#2'\n";
+    assert!(text.ends_with(hint), "{text}");
+
+    let (code, case) = against(&before, &after, &["--as-test", "app.test_ann#2"]);
+    assert_eq!(code, Some(0), "{case}");
+    assert_eq!(
+        case,
+        "@id(\"app.test_ann_witness\")\n@given_stdin(\"Ann\")\n@expect_stdout(\"hello Ann\")\n\
+         fn test_ann_witness() -> i64\n    uses { process.stdin.read, process.stdout.write }\n\
+         {\n    test_ann()\n}\n"
+    );
+    let test = |source: &str| {
+        let fixture = temp_dir::TempDir::new_canonical("effect-witness");
+        std::fs::write(fixture.join("kept.spx"), format!("{source}\n{case}")).unwrap();
+        cli(&fixture, &["test", "kept.spx"]).status.code()
+    };
+    assert_eq!((test(&before), test(&after)), (Some(0), Some(1)));
+
+    // The first run agrees, so there is nothing to keep, and names are checked.
+    let (code, text) = against(&before, &after, &["--as-test", "app.test_ann#1"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the versions agree"), "{text}");
+    for (more, status, message) in [
+        (&["--as-test", "app.test_bob"][..], 1, "no run 1 of a test"),
+        (
+            &["--as-test", "app.test_ann#2", "--name", "test_ann"][..],
+            1,
+            "already has a function `test_ann`",
+        ),
+        (
+            &["--as-test", "app.test_ann#2", "--json"][..],
+            2,
+            "does not go with",
+        ),
+        (&["--as-test"][..], 2, "requires a value"),
+    ] {
+        let (code, text) = against(&before, &after, more);
+        assert_eq!(code, Some(status), "{text}");
+        assert!(text.contains(message), "{text}");
+    }
+}
+
+/// Two reads in another order give the same output; the order is stated.
+#[test]
+fn effect_comparison_keeps_another_order_of_reads_as_a_test() {
+    let source = |first: &str, second: &str| {
+        format!(
+            "module app.main;\n\npermit {{ fs.read }}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n\n\
+             @id(\"app.test_both\")\n@given_file(\"a\", \"1\")\n@given_file(\"b\", \"2\")\nfn test_both() -> i64\n    \
+             uses {{ fs.read }}\n{{\n    let one = \"{first}\";\n    let first = file_read_text(string_as_str(one));\n    \
+             let two = \"{second}\";\n    let second = file_read_text(string_as_str(two));\n    7\n}}\n"
+        )
+    };
+    let (before, after) = (source("a", "b"), source("b", "a"));
+    let more = ["--as-test", "app.test_both", "--name", "test_a_first"];
+    let (code, case) = against(&before, &after, &more);
+    assert_eq!(code, Some(0), "{case}");
+    for expected in [
+        "@id(\"app.test_a_first\")\n",
+        "@expect_followed_by(\"file_read_text a\", \"file_read_text b\")\n",
+        "    if test_both() == 7 { 0 } else { 1 }\n",
+    ] {
+        assert!(case.contains(expected), "{case}");
+    }
+}

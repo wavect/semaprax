@@ -487,8 +487,8 @@ zero induction, in either order, followed by `while i < N`. The loop body is
 exactly an immutable row constructor, `vec_push` into the same destination, a
 unit latch and a unit tail. The row record is explicit and nongeneric, with
 between two and eight uniquely identified `i64`/String/Bytes fields, exactly
-one Bytes field and at most two owned fields, matching the existing owned-leaf
-Vec slice. Integer fields take the induction or a literal, and
+one Bytes field and at most two owned fields. A wider row, which a
+[vector stores](OWNED-LEAF-COLLECTIONS-V1.md), has no construction plan. Integer fields take the induction or a literal, and
 String fields take literals; the proof reports their UTF-8 total, which is
 still charged in full. The only selected producer is direct `bytes_zeroed`
 with a positive literal width. Bounded, copying, stdin-reading or

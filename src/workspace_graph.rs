@@ -466,6 +466,8 @@ pub(crate) struct WorkspaceGraphProjectionModule {
     interfaces: Vec<hir::ResolvedInterface>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
+    /// The checked clauses of each record with invariants, as `requires`.
+    invariants: Vec<hir::ResolvedFunction>,
     /// Canonical facts of this module's own declared session protocols
     /// (issue #297) and endpoint typestate `follows` bindings (issue #297
     /// follow-on, R21), in that order. A declaration fact starts
@@ -712,6 +714,16 @@ impl WorkspaceGraphProjectionModule {
     }
     pub(crate) fn function_instances(&self) -> &[hir::ResolvedFunctionInstance] {
         &self.function_instances
+    }
+    /// The identity of each record with invariants and the function that holds
+    /// its checked clauses.
+    pub(crate) fn record_invariants(
+        &self,
+    ) -> impl Iterator<Item = (&str, &hir::ResolvedFunction)> {
+        self.invariants.iter().filter_map(|function| {
+            let record = function.id.as_str().strip_suffix("#invariant")?;
+            Some((record, function))
+        })
     }
 }
 impl WorkspaceGraphProjectionDeclaration {
@@ -2110,6 +2122,7 @@ impl WorkspaceGraphBuild {
                 interfaces: module.interfaces,
                 function_instances: module.function_instances,
                 signature_types: module.signature_types,
+                invariants: invariant_functions::clauses(module.link_facts),
                 session_protocol_facts: module.session_protocol_facts,
             });
         }
@@ -2847,6 +2860,7 @@ impl WorkspaceGraphChangeView {
                 interfaces: Vec::new(),
                 function_instances: Vec::new(),
                 signature_types: BTreeMap::new(),
+                invariants: Vec::new(),
                 session_protocol_facts: Vec::new(),
             });
         }
@@ -3377,6 +3391,7 @@ impl AuthenticatedWorkspaceGraphBuild {
                 interfaces: module.interfaces,
                 function_instances: module.function_instances,
                 signature_types: module.signature_types,
+                invariants: invariant_functions::clauses(module.link_facts),
                 session_protocol_facts: module.session_protocol_facts,
             });
         }

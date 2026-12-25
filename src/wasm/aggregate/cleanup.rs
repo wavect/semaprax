@@ -28,12 +28,14 @@ impl Emitter<'_> {
             let vec_leaf = action.lifecycle_id.as_str() == crate::cleanup::VEC_DROP_LIFECYCLE_ID;
             let box_leaf = action.lifecycle_id.as_str() == crate::cleanup::BOX_DROP_LIFECYCLE_ID;
             let iter_leaf = action.lifecycle_id.as_str() == crate::cleanup::ITER_DROP_LIFECYCLE_ID;
+            let reader_leaf = action.lifecycle_id.as_str() == crate::stdin_stream_ops::DROP_ID;
             if action.lifecycle_id.as_str() != crate::cleanup::BYTES_DROP_LIFECYCLE_ID
                 && !map_leaf
                 && !string_leaf
                 && !vec_leaf
                 && !box_leaf
                 && !iter_leaf
+                && !reader_leaf
             {
                 return Err(error(
                     "WebAssembly cleanup has an unsupported compiler-owned leaf",
@@ -68,7 +70,7 @@ impl Emitter<'_> {
                         "Box CleanupPlan finalizer type disagrees with lifecycle",
                     ));
                 }
-            } else {
+            } else if !reader_leaf {
                 require_type(
                     value_type(&value),
                     &ResolvedType::Bytes,
@@ -84,7 +86,9 @@ impl Emitter<'_> {
             self.output.push(0x20);
             write_u32(self.output, flag);
             self.output.extend([0x04, 0x40]);
-            if string_leaf {
+            if reader_leaf {
+                self.emit_stdin_reader_drop(&value)?;
+            } else if string_leaf {
                 let carrier = self
                     .plan
                     .string_cleanup_carrier
@@ -198,13 +202,17 @@ impl Emitter<'_> {
         self.emit_guard_region_cleanup(guard, owners)
     }
 
-    /// The condition of a loop has a region of its own only for a `string`
-    /// temporary, so only such a temporary may anchor its exit.
+    /// The condition of a loop has a region of its own only when it makes a
+    /// text or a map. Without one there is no exit to replay here.
     pub(super) fn emit_loop_condition_cleanup(
         &mut self,
         condition: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(condition, "guard")?;
+        if !crate::string_ops::conditions::needs_cleanup(condition) {
+            return Ok(());
+        }
+        let mut owners = self.string_temporary_owner_regions(condition, "guard")?;
+        owners.extend(self.temporary_owner_regions(condition, "guard")?);
         self.emit_guard_region_cleanup(condition, owners)
     }
 

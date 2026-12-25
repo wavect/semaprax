@@ -25,9 +25,11 @@ mod answers;
 pub mod boundary;
 mod calls;
 mod recorded;
+mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
 pub use recorded::{case_from_recording, RecordedRun};
+pub use witness::{case_from_difference, WitnessCase};
 pub mod effects;
 
 /// The most files one test declares.

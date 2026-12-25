@@ -516,7 +516,7 @@ pub fn execute_source_command_into(
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
-    output: Option<&mut dyn crate::source_command::ProgramOutput>,
+    output: Option<crate::source_command::ProgramSink<'_>>,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
         program, entry_id, arguments, stdin, files, clock_ms, steps, output,

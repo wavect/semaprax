@@ -50,6 +50,10 @@ The only currently owner-pinned external identity is Zero:
 or moving revision, or any mainstream baseline is unavailable until its owner
 records an equivalent immutable pin; this gate does not invent one.
 
+That revision is the last one of Zero as a programming language. Releases since
+v0.10.0 (December 2026) have no source language, so none of them can be the
+baseline here ([review](../../../docs/AGENT-TASK-COMPARISON-V1.md#the-zero-subject-is-historical)).
+
 Even a descriptor that passes every check returns `status: "unavailable"`.
 The gate neither reads those inputs from disk nor provisions or invokes a
 toolchain, agent, model, or oracle; it intentionally rejects an `executed`

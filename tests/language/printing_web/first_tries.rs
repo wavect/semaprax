@@ -338,6 +338,35 @@ fn a_cell_of_a_grid_is_written() {
 }
 
 #[test]
+fn a_whole_vector_is_replaced() {
+    let step = "@id(\"m.step\")\nfn step(grid: borrow Vec<i64>) -> Vec<i64>\n{\n    let mut out: Vec<i64> = [];\n    \
+                for x in grid { out.push(x * 2); }\n    out\n}\n";
+    let body = r#"    let mut grid = [1, 2, 3];
+    for _ in 0..3 { grid = step(grid); }
+    let mut names = ["a"];
+    names = "b c".split(" ");
+    let mut row: Vec<i64> = [];
+    for i in 0..5 {
+        row.push(i);
+        if row.len() == 2 { println("{} {}", row[0], row[1]); row = []; }
+    }
+    let mut rows: Vec<Vec<i64>> = [];
+    rows.push([7]);
+    rows = [];
+    rows.push([8, 9]);
+    println("{} {} {} {}", grid[2], names[1], row.len(), rows[0][1]);"#;
+    let source = program(body) + "\n" + step;
+    let text = canonical(&source);
+    default_prints(&source, 0, "0 1\n2 3\n24 c 1 9\n");
+    default_prints(&text, 0, "0 1\n2 3\n24 c 1 9\n");
+    // The call only borrows the vector, so its result is bound first.
+    assert!(
+        text.contains(" = step(grid);") && !text.contains("grid = step(grid);"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_cell_outside_the_grid_fails() {
     let source = program("    let mut g = [[0; 2]; 2];\n    g[1][2] = 1;");
     canonical(&source);
@@ -692,4 +721,107 @@ fn fmt_writes_back_fields_of_elements_and_pops() {
     }
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+}
+
+#[test]
+fn two_lists_are_equal_by_their_elements() {
+    let text = prints(
+        r#"    let a = [1, 2, 3];
+    let mut b = vec![1, 2, 3];
+    println("{} {}", a == b, a != b);
+    b.push(4);
+    println("{} {} {}", a == b, a == [1, 2, 3], [1, 2, 4] == a);
+    let sizes: Vec<usize> = [1usize, 2usize];
+    let halves: Vec<f64> = [0.5, 1.5];
+    println("{} {}", sizes == [1usize, 2usize], halves != [0.5, 1.5]);
+    let line = "x,y";
+    let names = ["x", "y"];
+    let mut hits = 0;
+    for i in 0..3 {
+        if names == line.split(",") && a == [i, 2, 3] { hits += 1; }
+    }
+    let empty: Vec<i64> = [];
+    println("{} {} {} {}", hits, empty == [], a != [], names.len());"#,
+        "true false\nfalse true false\ntrue false\n1 true true 2\n",
+    );
+    assert!(text.contains("vec_equal_i64(a, b)"), "{text}");
+    assert!(text.contains("!vec_equal_i64(a, b)"), "{text}");
+}
+
+#[test]
+fn a_test_compares_two_lists() {
+    let source = "module m;\n\n@id(\"m.twice\")\nfn twice(n: i64) -> Vec<i64> { [n, n] }\n\n\
+                  @id(\"m.test_twice\")\nfn test_twice() -> i64 { assert_eq(twice(2), [2, 2]); \
+                  assert(twice(1) != twice(2)); 0 }\n\n@id(\"m.main\")\nfn main() -> i64 { test_twice() }\n";
+    let text = canonical(source);
+    assert!(text.contains("vec_equal_i64("), "{text}");
+    default_prints(source, 0, "");
+}
+
+#[test]
+fn lists_of_other_elements_stay_refused() {
+    let lists = "in a function body `a == b` compares two lists of";
+    refusals(&[
+        (
+            "    let a: Vec<Vec<i64>> = [[1]];\n    let b: Vec<Vec<i64>> = [[1]];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+        (
+            "    let a = [(1, 2)];\n    let b = [(1, 2)];\n    if a == b { println(\"x\"); }",
+            "SPX-T207",
+            lists,
+        ),
+    ]);
+}
+
+#[test]
+fn a_field_stands_in_the_middle_or_is_filled() {
+    let body = r#"    let name = "é";
+    let n = -42;
+    let x = 2.5;
+    println("[{:^4}] [{:^5}] [{:^2}] [{:^9.2}]", name, n, 12345, x);
+    println("[{name:*^4}] [{:-^30}]", " Report ");
+    println("[{:.<8}] [{:0>5}] [{:=>6.1}]", "Total", 7, x);"#;
+    let text = prints(
+        body,
+        "[ é  ] [ -42 ] [12345] [  2.50   ]\n[*é**] [----------- Report -----------]\n\
+         [Total...] [00007] [===2.5]\n",
+    );
+    assert!(!text.contains("{:"), "{text}");
+    let path = Path::new("first.spx");
+    let short = semaprax::formatted(&program(body), path).unwrap();
+    for kept in ["{:^4}", ":*^4}", "{:-^30}", "{:.<8}", "{:0>5}", "{:=>6.1}"] {
+        let named = kept.replace("{:", ":");
+        assert!(
+            short.contains(kept) || short.contains(&named),
+            "{kept}\n{short}"
+        );
+    }
+    assert_eq!(semaprax::formatted(&text, path).unwrap(), short);
+    refusals(&[
+        ("    println(\"{:8}\", 1);", "SPX-T204", "`{:^8}`"),
+        ("    println(\"{:é^8}\", 1);", "SPX-T204", "`{:-^8}`"),
+    ]);
+}
+
+/// Tuples: `fmt` writes back the values and the types, and no declaration of
+/// the record that stands for them.
+#[test]
+fn fmt_writes_back_tuples() {
+    let path = Path::new("first.spx");
+    let source = "module m;\n\npermit { process.stdout.write }\n\n\
+        fn low_high(a: i64, b: i64) -> (i64, i64)\n{\n    \
+        if a < b { (a, b) } else { (b, a) }\n}\n\n\
+        @id(\"m.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let scores = [(2, 1), (0, 3)];\n    let (a, b) = scores[1];\n    \
+        let (low, high) = low_high(a, b);\n    println(\"{low} {high}\");\n    0\n}\n";
+    let explicit = canonical(source);
+    assert!(explicit.contains("record TupleI64I64 {"), "{explicit}");
+    assert!(
+        explicit.contains("TupleI64I64 { first: 2, second: 1 }"),
+        "{explicit}"
+    );
+    assert_eq!(semaprax::formatted(source, path).unwrap(), source);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
 }

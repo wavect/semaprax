@@ -11,6 +11,11 @@ pub(crate) mod contract_detail;
 #[path = "source_execution/native_fault.rs"]
 mod native_fault;
 
+#[path = "source_execution/status_meaning.rs"]
+mod status_meaning;
+use status_meaning::single_file_meaning;
+pub(super) use status_meaning::{failure_sentence, status_meaning};
+
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
 pub(super) use command_policy::{print_case, run_with_policy};
@@ -621,7 +626,7 @@ pub(super) fn run_interpreted_source(
 fn run_streaming(
     json: bool,
     execute: impl FnOnce(
-        Option<&mut dyn semaprax::source_command::ProgramOutput>,
+        Option<semaprax::source_command::ProgramSink<'_>>,
     ) -> Result<hosted_interpreter::HostedSourceCommand, Vec<Diagnostic>>,
 ) -> Result<hosted_interpreter::HostedSourceCommand, u8> {
     if json {
@@ -750,7 +755,8 @@ fn run_source_command(
 
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
-    let execute = |steps, output: Option<&mut dyn semaprax::source_command::ProgramOutput>| {
+    let execute = |steps: CommandSteps,
+                   output: Option<semaprax::source_command::ProgramSink<'_>>| {
         #[cfg(unix)]
         let mut files = program
             .permits
@@ -1264,89 +1270,6 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
         .map_err(|errors| report(&errors, false))?;
     print!("{envelope}");
     Ok(())
-}
-
-/// One plain sentence ahead of the status of a failed run: what failed and,
-/// where the detail has it, the place. The status and the detail follow it
-/// unchanged. The generated C `main` prints the same sentence without a
-/// place (`native_scalar_runtime/public_failure.c`, `spx_failure_meaning`).
-pub(super) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String {
-    let meaning = status_meaning(domain, code);
-    let Some(what) = (meaning.strip_prefix(" (")).and_then(|rest| rest.strip_suffix(')')) else {
-        return String::new();
-    };
-    let place = (detail.lines())
-        .find_map(|line| line.strip_prefix("  source: "))
-        .map_or_else(String::new, |source| format!(" at {source}"));
-    format!("error: {what}{place}\n")
-}
-
-/// The sentence and the reading of a failed single-file run. Its output limit
-/// is the profile's own (`source_command::OUTPUT_BYTES`), which the shared
-/// table below does not state.
-fn single_file_meaning(domain: &str, code: u64, detail: &str) -> (String, String) {
-    let sentence = failure_sentence(domain, code, detail);
-    let meaning = status_meaning(domain, code);
-    if (domain, code) != ("semaprax.command-output.v1", 1) {
-        return (sentence, meaning.to_owned());
-    }
-    let own = semaprax::source_command::OUTPUT_MEANING;
-    (format!("error: {own}\n"), format!(" ({own})"))
-}
-
-/// A plain-language reading of a compiler-owned failure status, so a reader
-/// does not need the status registry to learn that `arithmetic.v1/4` is a
-/// division by zero.
-pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
-    match (domain, code) {
-        ("semaprax.arithmetic.v1", 1) => " (addition overflow)",
-        ("semaprax.arithmetic.v1", 2) => " (subtraction overflow)",
-        ("semaprax.arithmetic.v1", 3) => " (multiplication overflow)",
-        ("semaprax.arithmetic.v1", 4) => " (division by zero)",
-        ("semaprax.arithmetic.v1", 5) => " (division overflow)",
-        ("semaprax.arithmetic.v1", 6) => " (remainder by zero)",
-        ("semaprax.arithmetic.v1", 7) => " (remainder overflow)",
-        ("semaprax.arithmetic.v1", 8) => " (negation overflow)",
-        ("semaprax.contract.v1", 1) => " (a `requires` precondition was false)",
-        ("semaprax.contract.v1", 2) => " (an `ensures` postcondition was false)",
-        // The generated C says the same (`public_failure.c`).
-        ("semaprax.vec.v1", 1) => {
-            " (vec_push beyond capacity: the vector is full; `vec_reserve_exact` or a larger `vec_with_capacity` makes room, and `v.push(x)` on a `let mut v` makes it itself up to 16777216 scalars or 1048576 texts)"
-        }
-        ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
-        ("semaprax.vec.v1", 3) => {
-            " (vector allocation failure: no memory, or a capacity over the limit of 16777216 scalars, 1048576 texts or 8192 byte strings or rows)"
-        }
-        ("semaprax.map.v1" | "semaprax.map.v2", 1) => {
-            " (a new key in a map or set that is full; create it with a larger capacity)"
-        }
-        ("semaprax.map.v1", 3) => " (a `Map<string, i64>` holds at most 1048576 entries)",
-        ("semaprax.map.v2", 3) => {
-            " (a set, or a map other than `Map<string, i64>`, holds at most 65536 entries)"
-        }
-        ("semaprax.box.v1", 1) => " (box allocation failure)",
-        ("semaprax.allocation.v1", 1) => " (the host has no memory for a value)",
-        ("semaprax.runtime.v1", 2) => " (a List holds at most 8192 items)",
-        ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
-        ("semaprax.text.v1", 1) => " (text offset or index out of range)",
-        ("semaprax.text.v1", 2) => " (text slice bound splits a UTF-8 character)",
-        ("semaprax.text.v1", 3) => " (file text is not valid UTF-8)",
-        ("semaprax.convert.v1", 1) => " (conversion out of range)",
-        ("semaprax.convert.v1", 2) => " (conversion of NaN)",
-        ("semaprax.command-output.v1", 1) => {
-            " (one run may write at most 65536 bytes to stdout and stderr together)"
-        }
-        ("semaprax.string-format.v1", 1) => " (checked literal formatting failed)",
-        ("semaprax.filesystem.v1", 1) => " (invalid relative file path)",
-        ("semaprax.filesystem.v1", 2) => " (file not found)",
-        ("semaprax.filesystem.v1", 4) => {
-            " (file too large or too many file operations; file_read_text takes 1048576 bytes a file, one run 64 operations)"
-        }
-        ("semaprax.filesystem.v1", 5) => " (file I/O failure)",
-        ("semaprax.filesystem.v1", 6) => " (file access denied)",
-        ("semaprax.filesystem.v1", 7) => " (not a regular file)",
-        _ => "",
-    }
 }
 
 /// `webapp <file> [-o|--output dir] [--title text]`: project a verified module into a

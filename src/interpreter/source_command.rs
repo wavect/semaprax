@@ -1,7 +1,7 @@
 //! Single-file command-line programs on the reference interpreter
 //! (`docs/TEXT-TOOLKIT-V1.md`): an ordinary `fn main() -> i64` with argv, two
 //! output channels, and an optional injected read-only file provider that
-//! settles once, on every outcome. With a [`ProgramOutput`] each completed write
+//! settles once, on every outcome. With a [`ProgramSink`] each completed write
 //! is published at once; without one the caller gets both channels, empty after
 //! a failure.
 
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::filesystem_provider::FileProvider;
-use crate::source_command::ProgramOutput;
+use crate::source_command::ProgramSink;
 
 /// The settled result of one command-line invocation. Both transcripts are
 /// empty unless `main` returned.
@@ -74,7 +74,7 @@ pub(crate) fn evaluate_resolved_source_command(
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
-    output: Option<&mut dyn ProgramOutput>,
+    output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     if !steps.is_admitted() {
@@ -191,7 +191,7 @@ fn evaluate_admitted<'a>(
     max_steps: usize,
     grows_steps: bool,
     single_file: bool,
-    output: Option<&mut dyn ProgramOutput>,
+    output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
@@ -234,7 +234,7 @@ fn evaluate_admitted<'a>(
         clock_ms,
         hosted_budget: None,
         single_file,
-        output: output.map(|sink| sink as &mut dyn ProgramOutput),
+        output,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

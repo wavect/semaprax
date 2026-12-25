@@ -186,6 +186,18 @@ impl VecOp {
             _ => true,
         }
     }
+
+    /// Whether an owned-leaf operation applies to a record of which a field is
+    /// a vector (`rows == true`). Vectors have no order to sort such records by
+    /// yet, and the operations on one selected field stay with records of texts.
+    pub(crate) const fn admits_row_fields(self, rows: bool) -> bool {
+        !rows
+            || !matches!(
+                self,
+                Self::SortOwned | Self::SortBy | Self::UniqueBy | Self::UpdateField
+            )
+    }
+
     pub(crate) const fn admits_owned_leaf(self) -> bool {
         matches!(
             self,

@@ -133,7 +133,7 @@ class CheckedFile(unittest.TestCase):
             cases / "diverge.spx",
             "--finite",
             "--emit-wasm",
-            failure=b"outside arithmetic model",
+            failure=b"outside the fault model",
         )
         artifact = self.work / "other.wasm"
         artifact.write_bytes(b"\x00asm\x01\x00\x00\x00")

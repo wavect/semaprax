@@ -135,6 +135,7 @@ impl Evaluator<'_> {
         .or_else(|| {
             self.closure_functions
                 .values()
+                .map(|function| &**function)
                 .find(|function| *function as *const ResolvedFunction as usize == address)
         })
         .ok_or(Flow::Guard("String-slot execution identity is not held"))?;

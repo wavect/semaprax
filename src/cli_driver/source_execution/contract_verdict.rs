@@ -3,6 +3,12 @@
 use super::{checked_with_text, cli, lint, project, report, report_workspace};
 use semaprax::hir;
 use semaprax::project::{source_contract_verdict, ProjectContractVerdict};
+use semaprax::proof_export::contract::{
+    certified_sources, certify_contracts, replay_contract_certificates, CertificateClause,
+    CertifiedSource, CONTRACT_CERTIFICATE_FILE, CONTRACT_CERTIFICATE_PREMISES,
+    CONTRACT_CERTIFICATE_SCOPE, MAX_CONTRACT_CERTIFICATE_BYTES,
+};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -10,7 +16,9 @@ const USAGE: &str =
     "check requires <file|project> --contract-verdict [--include-dependencies] [--json]";
 
 pub(crate) fn selected(args: &[String]) -> bool {
-    args.get(2).is_some_and(|s| s == "--contract-verdict")
+    args.get(2).is_some_and(|s| {
+        s == "--contract-verdict" || s == "--emit-certificate" || s == "--replay-only"
+    })
 }
 
 struct Request {
@@ -47,6 +55,12 @@ fn request(args: &[String]) -> Option<Request> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
+    if args.get(2).is_some_and(|s| s == "--emit-certificate") {
+        return emit(args);
+    }
+    if args.get(2).is_some_and(|s| s == "--replay-only") {
+        return replay_only(args);
+    }
     let request = request(args).ok_or_else(|| {
         eprintln!("{USAGE}");
         2u8
@@ -69,6 +83,159 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     } else {
         Err(1)
     }
+}
+
+/// The certificates of every clause of the input that the rule shows, on
+/// standard output; the caller decides where they are kept.
+fn emit(args: &[String]) -> Result<(), u8> {
+    let request = request(args)
+        .filter(|request| !request.json && !request.dependencies)
+        .ok_or_else(|| {
+            eprintln!("check requires <file|project> --emit-certificate");
+            2u8
+        })?;
+    let file = with_checked(&request.path, |functions, _| certify_contracts(functions))?;
+    let mut out = std::io::stdout().lock();
+    write!(out, "{file}")
+        .and_then(|()| out.flush())
+        .map_err(|_| 1u8)
+}
+
+/// The stored certificates and nothing else: every `ensures` without one that
+/// replays is named, and then the exit status is 1.
+fn replay_only(args: &[String]) -> Result<(), u8> {
+    let request = request(args)
+        .filter(|request| !request.dependencies)
+        .ok_or_else(|| {
+            eprintln!("check requires <file|project> --replay-only [--json]");
+            2u8
+        })?;
+    let project = cli::project::is_project_manifest(&request.path);
+    let path = if project {
+        request.path.with_file_name(CONTRACT_CERTIFICATE_FILE)
+    } else {
+        let mut beside = request.path.clone().into_os_string();
+        beside.push(".proof.json");
+        PathBuf::from(beside)
+    };
+    let file = stored(&path).map_err(|message| {
+        eprintln!("{message}");
+        1u8
+    })?;
+    let outcome = with_checked(&request.path, |functions, unlisted| {
+        replay_contract_certificates(&file, functions).map(|mut replayed| {
+            let listed = |clause: &CertificateClause| !unlisted.contains(clause.function.as_str());
+            replayed.without.retain(listed);
+            replayed
+        })
+    })?;
+    let replayed = outcome.map_err(|message| {
+        eprintln!("{message}");
+        1u8
+    })?;
+    let rows = |clauses: &[CertificateClause]| -> Vec<serde_json::Value> {
+        let rows = clauses.iter();
+        rows.map(|clause| {
+            serde_json::json!({
+                "function": clause.function,
+                "clause": clause.clause,
+                "text": clause.text,
+            })
+        })
+        .collect()
+    };
+    let mut out = std::io::stdout().lock();
+    let written = if request.json {
+        let report = serde_json::json!({
+            "schema": "semaprax.contract-replay.v1",
+            "replayed": rows(&replayed.replayed),
+            "without": rows(&replayed.without),
+            "scope": CONTRACT_CERTIFICATE_SCOPE,
+            "premises": CONTRACT_CERTIFICATE_PREMISES,
+        });
+        writeln!(out, "{report}")
+    } else {
+        let named = [
+            ("replayed", &replayed.replayed),
+            ("no certificate", &replayed.without),
+        ];
+        named
+            .into_iter()
+            .flat_map(|(state, clauses)| clauses.iter().map(move |clause| (state, clause)))
+            .try_for_each(|(state, clause)| {
+                writeln!(
+                    out,
+                    "{state}: {} ensures[{}] {}",
+                    clause.function,
+                    clause.clause,
+                    semaprax::diagnostic::terminal_field(&clause.text)
+                )
+            })
+            .and_then(|()| {
+                writeln!(out, "scope: {CONTRACT_CERTIFICATE_SCOPE}")?;
+                writeln!(out, "premises: {CONTRACT_CERTIFICATE_PREMISES}")
+            })
+    };
+    written.and_then(|()| out.flush()).map_err(|_| 1u8)?;
+    if replayed.without.is_empty() {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+
+/// The stored certificate file; an absent one holds no certificates.
+fn stored(path: &Path) -> Result<String, String> {
+    let shown = semaprax::diagnostic::terminal_field(&path.to_string_lossy()).to_string();
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(certify_contracts(&[]));
+        }
+        Ok(found) if found.is_file() && found.len() <= MAX_CONTRACT_CERTIFICATE_BYTES as u64 => {}
+        _ => return Err(format!("{shown} must be a plain file of at most 1 MiB")),
+    }
+    std::fs::read_to_string(path).map_err(|error| format!("{shown} is not readable: {error}"))
+}
+
+/// Every checked function of the input with its source text, and the ids of
+/// those in sources that the Project's manifest does not list.
+fn with_checked<T>(
+    path: &Path,
+    work: impl FnOnce(&[CertifiedSource<'_>], &BTreeSet<&str>) -> T,
+) -> Result<T, u8> {
+    if !cli::project::is_project_manifest(path) {
+        let (program, text) = checked_with_text(path, false)?;
+        let resolved = hir::resolve(&program).map_err(|errors| report(&errors, false))?;
+        let functions: Vec<_> = resolved
+            .functions
+            .iter()
+            .map(|function| CertifiedSource {
+                text: &text,
+                function,
+            })
+            .collect();
+        return Ok(work(&functions, &BTreeSet::new()));
+    }
+    project::with_authenticated_project_reporting(
+        path,
+        |snapshot| {
+            snapshot.check()?;
+            let revision = snapshot.retain_revision();
+            let dependencies = lint::dependencies(&revision);
+            let checked = revision.whole_checked_modules()?;
+            let modules = checked.modules();
+            let unlisted: BTreeSet<&str> = modules
+                .iter()
+                .filter(|module| dependencies.contains(module.path))
+                .flat_map(|module| &module.functions)
+                .map(|function| function.id.as_str())
+                .collect();
+            let functions = certified_sources(revision.sources(), &modules);
+            Ok(work(&functions, &unlisted))
+        },
+        |errors| cli::manifest_hint::hint_missing_manifest(errors, path),
+    )
+    .map_err(|failure| report_workspace(&failure, false))
 }
 
 fn of_project(request: &Request) -> Result<ProjectContractVerdict, u8> {

@@ -595,13 +595,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         name: type_name.clone(),
                         arguments: type_arguments.clone(),
                     };
-                    if crate::source_verify::variant_guards::copy_variant(self.types, &ty) {
+                    if crate::source_verify::variant_guards::copy_variant(self.types, &ty)
+                        || crate::loop_calls::ast_text_variant(self.program, &ty)
+                    {
                         frames.push(Frame::FieldsNext { fields, next: 0 });
                     } else {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                         results.push(Err(()));

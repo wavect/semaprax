@@ -1,7 +1,7 @@
 //! Invocation-owned injected host state; absent authority remains absent.
 use super::{environment, filesystem, network, process};
 use super::{Evaluator, Flow};
-use crate::source_command::ProgramOutput;
+use crate::source_command::ProgramSink;
 use std::sync::Arc;
 
 pub(super) struct CommandInputState<'a> {
@@ -20,7 +20,7 @@ pub(super) struct CommandInputState<'a> {
     pub(super) single_file: bool,
     /// Where each completed write goes at once. Without it the caller gets the
     /// output when the run has ended.
-    pub(super) output: Option<&'a mut dyn ProgramOutput>,
+    pub(super) output: Option<ProgramSink<'a>>,
 }
 
 impl Evaluator<'_> {

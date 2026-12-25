@@ -530,14 +530,17 @@ fn relation(
             let index = args.iter().position(&is).unwrap_or(0);
             match declared_function(program, name).and_then(|callee| {
                 let parameter = callee.params.get(index)?;
+                // An imported function has no position in this source.
+                let declared = match parameter.span.line {
+                    0 => format!("of `@id(\"{}\")`", callee.stable_id),
+                    line => format!("declared at {line}:{}", parameter.span.column),
+                };
                 Some(format!(
-                    "argument {} of `{name}` at {at}, parameter `{}: {}{}` declared at {}:{}",
+                    "argument {} of `{name}` at {at}, parameter `{}: {}{}` {declared}",
                     index + 1,
                     parameter.name,
                     parameter.mode.source_prefix(),
                     parameter.ty,
-                    parameter.span.line,
-                    parameter.span.column
                 ))
             }) {
                 Some(text) => text,

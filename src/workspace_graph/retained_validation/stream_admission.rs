@@ -51,9 +51,53 @@ pub(in crate::workspace_graph) fn owned_stream_entry(
         }
         _ => unreachable!("non-stream profile returned above"),
     }
-    .map_err(|error| vec![error])?;
+    .map_err(|error| vec![signature_refusal(build, profile, &linked).unwrap_or(error)])?;
     build.attach_agents_to_checked(&mut linked)?;
     Ok(Some(linked))
+}
+
+/// The function whose signature the refused program may not have in `profile`,
+/// at its place in the source.
+fn signature_refusal(
+    build: &super::super::WorkspaceGraphBuild,
+    profile: crate::project::ProjectProfile,
+    linked: &hir::ResolvedProgram,
+) -> Option<crate::diagnostic::Diagnostic> {
+    use crate::project::ProjectProfile as P;
+    let admitted = match profile {
+        P::StdinStreamOwnedDataCommandIoV1 => hir::stream_owned_signature_admitted,
+        P::StdinStreamCollectionRecordCommandIoV1 => {
+            hir::stream_collection_record_signature_admitted
+        }
+        P::StdinStreamNestedOutcomeCommandIoV1 => hir::stream_nested_outcome_signature_admitted,
+        _ => return None,
+    };
+    let refused = linked
+        .functions
+        .iter()
+        .find(|function| function.id != linked.entrypoint && !admitted(linked, function))?;
+    let module = build.hir.modules.iter().find(|module| {
+        module
+            .functions
+            .iter()
+            .any(|function| function.id == refused.id)
+    })?;
+    Some(
+        crate::diagnostic::Diagnostic::error(
+            "SPX-G174",
+            format!(
+                "project function `{}` has a signature outside the selected profile",
+                refused.id
+            ),
+            refused.span,
+        )
+        .at_path(&module.path)
+        .with_help(
+            "a function of this command takes and returns scalars, `string`, `Bytes` and vectors \
+             and records of them. `Option`, `Result` and most declared variants stay inside a \
+             function: return a scalar such as -1 for no value, or match where the value is made",
+        ),
+    )
 }
 
 pub(in crate::workspace_graph) fn owned_stream_command(

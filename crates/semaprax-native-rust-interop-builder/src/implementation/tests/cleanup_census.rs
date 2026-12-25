@@ -525,7 +525,7 @@ fn main() -> i64 {{ 0 }}
         diagnostic.code == "SPX-T258"
             && diagnostic
                 .message
-                .contains("a `match` or `if let` arm yields a scalar, a `string`, or a Copy record or variant, not a value that owns other data")
+                .contains("a `match` or `if let` arm yields a scalar, a `string`, `Bytes`, a map, a set, a `Vec`, a `Box`, an `Iter`, or a Copy record or variant, not a record or variant that owns other data")
     }));
 }
 

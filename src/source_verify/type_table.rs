@@ -84,7 +84,7 @@ impl<'a> TypeTable<'a> {
             || matches!(ty, Type::Named { name, arguments }
             if matches!(name.as_str(), "Iter" | "IterStep")
             && matches!(arguments.as_slice(), [element]
-                if super::declared_type::owned_leaf_collection::runtime_element(self, element)))
+                if super::declared_type::owned_leaf_collection::iterator_element(self, element)))
     }
     pub(super) fn new(program: &'a dyn ProgramSource) -> Self {
         let declarations: HashMap<&'a str, &'a TypeDeclaration> = program
@@ -1156,7 +1156,7 @@ pub(super) fn owned_byte_prelude_instance_is_admitted(name: &str, arguments: &[T
 
 /// Owned Prelude Strings v1, before resolution. The HIR twin is
 /// `hir::collection_outcome::prelude_string_instance`.
-pub(super) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
+pub(crate) fn owned_string_prelude_instance_is_admitted(name: &str, arguments: &[Type]) -> bool {
     match arguments {
         [Type::String] => name == "Option",
         [Type::String, other] | [other, Type::String] => {

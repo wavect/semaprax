@@ -127,6 +127,11 @@ it moved is refused for that call, at the place in the body, and the help names
 the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
 is refused with `SPX-T225`.
 
+A function over values of `T`, or over a `Vec<T>` that it owns, may use `+`, `-`,
+`*`, `/`, `%`, the orderings and negation on `T`. The body is then checked for the
+types that calls use: `largest<bool>` with `a > b` is refused with `SPX-T208` at
+the operator. Both operands are a `T`; `a > 0` is refused for every call.
+
 Its locals may have any Copy scalar type. Validation checks the generic body,
 and then the complete function for each admitted type argument. A guard
 `if … { return …; }` before the rest of the body is
@@ -148,7 +153,7 @@ example the type of the value; move it into a function without type parameters.
 | `SPX-U102` | Assigned value type does not exactly match the binding type. |
 | `SPX-U103` | `mut` appears outside a local `let` (parameters are immutable). |
 | `SPX-U104` | Duplicate `mut` modifier (`let mut mut x`). |
-| `SPX-U105` | Target or value is outside the v1 slice (neither a Copy scalar nor an admitted Copy aggregate, or not value-owned), other than the admitted same-owner reopens (`vec_push`, `bytes_set`, the [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) append `text = string_concat(text, more)`, additive [whole String replacement](STRING-REPLACEMENT-V1.md), and the [String Collections v1](STRING-COLLECTIONS-V1.md) map updates `counts = map_add(counts, key, n)` / `map_set`). |
+| `SPX-U105` | Target or value is outside the v1 slice (neither a Copy scalar nor an admitted Copy aggregate, or not value-owned), other than the admitted same-owner reopens (`vec_push`, `bytes_set`, the [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) append `text = string_concat(text, more)`, additive [whole String and vector replacement](STRING-REPLACEMENT-V1.md), and the [String Collections v1](STRING-COLLECTIONS-V1.md) map updates `counts = map_add(counts, key, n)` / `map_set`). |
 | `SPX-U106` | Assignment statement inside a contract expression (`requires`/`ensures`). |
 
 Unknown assignment names reuse the established unknown-value diagnostic

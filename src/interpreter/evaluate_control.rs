@@ -421,7 +421,9 @@ impl Evaluator<'_> {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
                                 Ok(bound) => {
-                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                    if let Err(flow) =
+                                        measures::check(&binding.id, value.span, &bound)
+                                    {
                                         interrupted = Some(flow);
                                         break;
                                     }

@@ -30,6 +30,7 @@ mod depth;
 mod entry;
 mod env_text;
 mod expression_statement;
+mod field_vectors;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
@@ -1138,7 +1139,7 @@ impl Parser {
                 while !self.at(&TokenKind::RBrace) {
                     let (name, name_span) = self.ident("record initializer field name")?;
                     let value = if self.take(&TokenKind::Colon) {
-                        self.expression(0)?
+                        self.field_value(&type_name, &type_arguments, &name)?
                     } else {
                         Expr {
                             kind: ExprKind::Var(name.clone()),
@@ -1425,7 +1426,8 @@ impl Parser {
         } else {
             self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        let mut value = self.expression(0)?;
+        let list = field.is_none() && compound.is_none();
+        let mut value = self.assigned_value(list.then_some(name.as_str()))?;
         if let Some(op) = compound {
             let target = Expr {
                 kind: ExprKind::Var(name.clone()),

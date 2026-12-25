@@ -60,6 +60,10 @@ pub trait ProgramOutput {
     fn publish(&mut self, to_stderr: bool, bytes: &[u8]) -> bool;
 }
 
+/// The sink of one run. It borrows nothing itself, so only the reference has a
+/// lifetime, which shortens wherever the run is handed on.
+pub type ProgramSink<'a> = &'a mut (dyn ProgramOutput + 'static);
+
 /// Why the staged output of a failed `test` or `--json` run is not shown.
 pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
 

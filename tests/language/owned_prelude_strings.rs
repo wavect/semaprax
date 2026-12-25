@@ -161,6 +161,31 @@ fn nested_guarded_arms() -> i64
     string_len(guarded(8)) * 100 + string_len(guarded(10)) * 10 + string_len(guarded(2))
 }
 
+@id("text.size")
+fn size(text: string) -> i64
+{
+    string_len(text)
+}
+
+@id("text.bound")
+fn bound(value: i64) -> string
+{
+    let text = match parse_positive(value) { Ok(number) => "fine", Err(message) => message, };
+    text
+}
+
+@id("text.passed")
+fn passed(value: i64) -> i64
+{
+    size(match parse_positive(value) { Ok(number) => string_from_i64(number * 100), Err(message) => message, })
+}
+
+@id("case.match-consumers")
+fn match_consumers() -> i64
+{
+    string_len(bound(3)) + string_len(bound(-3)) * 10 + passed(7) * 100 + passed(-12) * 1000
+}
+
 @id("case.nested-fail")
 fn fail_in_nested_arm() -> i64
 {
@@ -298,6 +323,8 @@ const CASES: &[(&str, &str)] = &[
     ("case.nested", "ok|41514340"),
     ("case.nested-guard", "ok|431"),
     ("case.nested-fail", "semaprax.arithmetic.v1|4"),
+    // An owning `match` hands its `string` to a binding and to a call argument.
+    ("case.match-consumers", "ok|7364"),
     ("app.main", "ok|226660"),
 ];
 
@@ -517,6 +544,7 @@ fn default_web_package_settles_every_prelude_string() {
         ("fail_in_postcondition()", "semaprax.contract.v1|2"),
         ("fail_in_nested_arm()", "semaprax.arithmetic.v1|4"),
         ("nested_arms() + nested_guarded_arms()", "ok|41514771"),
+        ("match_consumers()", "ok|7364"),
         ("bind() + borrow_then_move() + drop_unused() + move_out() + convert() + propagate() + propagate_changed()", "ok|226660"),
     ] {
         let (head, _) = SOURCE.split_once("@id(\"app.main\")").unwrap();
@@ -677,4 +705,32 @@ fn refused_text_payloads_name_an_alternative() {
     let help = refusal.help.as_deref().unwrap();
     assert!(help.contains("`Option<string>`"), "{help}");
     assert!(help.contains("declare a variant"), "{help}");
+}
+
+/// `?` on a `Result` of Copy scalars inside a function whose result carries a
+/// `string` has no lowering; the refusal names the arms to write.
+#[test]
+fn a_try_into_an_owned_result_names_the_arms() {
+    let source = |body: &str| {
+        format!(
+            "module test.try_shape;\n\n@id(\"t.parse\")\nfn parse(n: i64) -> Result<i64, i64>\n{{\n    if n > 3 {{ Ok(n - 3) }} else {{ Err(n) }}\n}}\n\n@id(\"t.subject\")\nfn subject(n: i64) -> Result<string, i64>\n{{\n{body}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    match subject(8) {{ Ok(v) => string_len(v), Err(e) => 0 - e, }}\n}}\n"
+        )
+    };
+    let refused = program(&source("    let q = parse(n)?;\n    Ok(string_from_i64(q))"));
+    let errors = hir::resolve(&refused).unwrap_err();
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-H006")
+        .unwrap_or_else(|| panic!("{errors:?}"));
+    let help = refusal.help.as_deref().unwrap();
+    assert!(
+        help.contains("`match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`"),
+        "{help}"
+    );
+    let written = program(&source(
+        "    match parse(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }",
+    ));
+    let errors = verify::verify(&written);
+    assert!(errors.is_empty(), "{errors:?}");
+    hir::validate(&hir::resolve(&written).unwrap()).unwrap();
 }

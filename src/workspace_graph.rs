@@ -2539,6 +2539,7 @@ impl WorkspaceGraphBuild {
             .map_err(ViewRefusal::into_legacy)
     }
 
+    #[cfg(test)]
     pub(crate) fn into_operation_view(
         self,
     ) -> Result<WorkspaceGraphOperationView, Vec<Diagnostic>> {

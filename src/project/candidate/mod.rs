@@ -679,8 +679,9 @@ impl ProjectCandidate {
         if type_addition.is_some() {
             type_declaration::validate(&self.revision, &candidate, &change.intent)?;
         }
+        let rebuilt_programs = parse_revision(&candidate)?;
         if let Some(rename) = &nominal_rename {
-            type_rename::validate(&candidate, rename)?;
+            type_rename::validate(&candidate, &rebuilt_programs, rename)?;
         }
         if let Some(rename) = &generic_rename {
             generic_rename::validate(&candidate, rename)?;
@@ -696,7 +697,6 @@ impl ProjectCandidate {
                 candidate.semantic.image_modules(),
             )?;
         }
-        let rebuilt_programs = parse_revision(&candidate)?;
         interface::identities(&rebuilt_programs)?;
         if interface::inventory(&rebuilt_programs)? != before_implementations {
             return Err(interface::mismatch());

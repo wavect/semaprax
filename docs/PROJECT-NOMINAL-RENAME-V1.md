@@ -58,12 +58,13 @@ the generated canonical source diff, not a second graph source of truth.
 `candidate/type_rename.rs` delegates to a crate-private owned-source entry point
 in `semantic_workspace_operations`. The entry point reuses the existing
 Operations AST/HIR occurrence collector, namespace checks, source-token planner,
-canonical rendering with comments and independent candidate replay. It infers one nominal
+canonical rendering with comments and normalized comparison. It infers one nominal
 declaration operation from the retained source and returns canonical sources.
 It does not call managed-workspace publication or open paths and locks.
-The declarations, modules and edges of the base are those that the checked
-Project retains (`workspace_graph/retained_operation_facts.rs`); no second base
-graph is built.
+The declarations, modules and edges of the base and of the candidate are those
+that the two checked Projects retain
+(`workspace_graph/retained_operation_facts.rs`); no graph is built for the plan
+or for the comparison.
 
 The collector joins checked type and expression facts instead of guessing by
 spelling. Additional pairings cover built-in scalar/byte/borrow types and
@@ -85,6 +86,8 @@ Candidate application then parses the planned sources into fresh ASTs, performs
 its existing complete Project rebuild and independent source replay, checks
 identity/effect/contract/export/profile invariants and previously admitted core
 targets, and compares the final sources against the exact private rename plan.
+The normalized comparison of base and candidate then reads the facts of that
+build, which the source replay has confirmed.
 The plan is invocation-local compiler data, not an imported proof or authority.
 
 ## Discovery, conflicts and tests

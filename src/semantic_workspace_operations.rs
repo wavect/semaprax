@@ -38,7 +38,9 @@ use instrumentation::{
 };
 
 use nominal_rename::ReplayFacts;
-pub(crate) use nominal_rename::{derive_nominal_rename, NominalRenameSide, MAX_RENAME_BYTES};
+pub(crate) use nominal_rename::{
+    derive_nominal_rename, NominalRenamePlan, NominalRenameSide, MAX_RENAME_BYTES,
+};
 
 pub use evidence_artifact::SemanticWorkspaceOperationsEvidenceArtifacts;
 

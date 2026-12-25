@@ -10,7 +10,7 @@ Aver is a statically typed language "for AI to write and humans to review".
 Its strongest idea is that a compiled WebAssembly file can ship with a Lean
 proof of what its exports compute, checked against the delivered bytes by a
 separate verifier. SEMAPRAX has a comparable theorem, but only for a scalar
-profile and only through a repository driver. Aver is also ahead on source
+profile and only through a repository script. Aver is also ahead on source
 laws, termination measures and effect-list maintenance. SEMAPRAX is ahead on
 persistent identities, semantic change tooling, ownership, loops, the MCP
 server and the breadth of machine-readable evidence.
@@ -24,6 +24,15 @@ run.** Every statement about its behavior is its documentation's claim. The
 SEMAPRAX observations come from a local debug build that reports
 `semaprax 0.13.0`, on four small files kept outside the repository. No model
 was called and no timing was measured.
+
+**Correction, 25 December 2026.** The first version of the table compared the
+certificate under "Is the delivered binary what the source means?" and set it
+against our replay, which starts from the source and runs the compiler. A reader
+pointed out that the certificate answers another question: what these exact bytes
+compute. That is right. The table now separates the two questions and compares the
+certificate with our receipt, which `--certify` writes since #3012. For these rows
+the current [certification document](https://github.com/jasisz/aver/blob/main/docs/certification.md) was read again. Calling one of the two
+"more general" was wrong. Follow-ups: #3065, #3066, #3067.
 
 ## What Aver is
 
@@ -53,7 +62,9 @@ verify safeDivide
 
 | Question | Aver 0.40.0 (as documented) | SEMAPRAX (as observed or documented) | Verdict |
 | --- | --- | --- | --- |
-| Is the delivered binary what the source means? | [`aver compile --target wasm-gc --certify`](https://github.com/jasisz/aver/blob/fd090ae015c24b61814fe98d2a33ea5558f1e2ce/docs/certification.md) writes a certificate bound to the file's hash. `aver-cert verify` rebuilds the proof with pinned Lean 4.35 and replays it. Pure functions over Int, Bool, String, records, variants and lists are admitted; effectful functions and Float arithmetic are declined and listed as uncertified. | The [Kernel-0 theorem](../proofs/kernel-stack/README.md) covers every finite evaluation of checked `i64` and `bool` programs, and the [resource theorem](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md) matched 18 complete production Wasm files byte for byte. It runs through a Python driver in `proofs/`. `help all` lists no certificate command. | Aver ahead on product and on data types. SEMAPRAX's theorem is general over its profile and includes fault codes. |
+| What do these exact bytes compute? | [`aver compile --target wasm-gc --certify`](https://github.com/jasisz/aver/blob/main/docs/certification.md) writes a certificate with a plan, the meaning of each certified function. `aver-cert verify` lowers the plan to Wasm itself, requires the result to equal the code in the file, and Lean checks that this code computes what the plan means. It needs the file, the certificate and the checker; not the source, and not the compiler. Pure functions over Int, Bool, String, records, variants, Option, Result and lists are admitted. A module may also hold uncertified functions, which are listed with a reason. The basic statement is about calls that return; a second level also proves that they return. | `build --target wasm --certify` writes a receipt, and [certificate.py](../proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler) checks the module with the receipt and Lean, without the compiler. The profile is `i64` and `bool` functions without recursion or loops, in a file with one export; anything else leaves the file uncertified. The statement includes termination and the arithmetic failure codes. | Aver ahead on data types and on partial modules (#3065, #3067). SEMAPRAX states more about failures, for a far smaller profile. |
+| Is that the function I wrote? | A separate proof, called a source bridge, that the plan computes the source function. Not every certified function has one, and it is relative to the source model that the compiler emits. Without a bridge the compiler is trusted for this link. | The receipt carries the canonical source text itself, and Lean checks that the certified functions render to that text. The reader compares it with their own copy; the report does not yet do or say so (#3066). That the compiler reads the text as the model does remains an assumption. | Different designs. SEMAPRAX has no gap here inside its profile; Aver covers far more functions. |
+| Can the build be repeated and compared? | Not what the certificate claims; its documentation says that it is no attestation of a reproducible build. | The [Kernel-0 theorem](../proofs/kernel-stack/README.md) and the [resource theorem](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md) are replayed by a driver that starts from the source, runs the compiler and compared 18 complete Wasm files byte for byte. | Not comparable: the replay is about the compiler's output for given sources, a certificate is about a given file. |
 | What must a certificate reader trust? | The verifier, one Wasm validator check, Lean, SHA-256 and named runtime helper contracts, which are pinned but not proved. A `--paranoid` mode uses every kernel the Lean release ships. | The local receipt binds tool executables by hash; at most `propext`, `Classical.choice` and `Quot.sound`; arithmetic imports are a modeled host ABI. | Comparable honesty. Both name what is not proved. |
 | Examples beside the code | `verify fn` cases are required by `aver check` for every pure non-trivial function. | [`test_` cases](PROJECT-TEST-CASES-V1.md) in the same file ran with `semaprax test calc.spx`: 2 passed. They are optional. | Aver ahead on enforcement. |
 | Universal properties | `verify f law name` with `given` domains, `when` guards, `because` steps, `induction x`; `aver proof` exports to Lean and auto-proves some shapes, emitting `sorry` otherwise. | `requires`/`ensures` are runtime guards. [`properties`](PROPERTY-TESTS-V1.md) samples them; [verify_contracts.py](../scripts/graph_review/VERIFY-CONTRACTS.md) discharges a module with Z3; [list induction](LIST-INDUCTION-V1.md) covers five fixed laws. | Aver ahead in the source language. SEMAPRAX ahead on solver-backed counterexamples and replayable receipts. |

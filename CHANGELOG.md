@@ -5,8 +5,9 @@
   `match` into a `bool` no longer leaves a later `ensures` open.
 - The same second walk reads a callee without `ensures` in place of its call,
   so `if valid(state) { state } else { 2usize }` and a bound written as
-  `max_depth()` are followed. So is a callee that is one conversion, and then
-  `byte_value(byte) - 48` keeps what is known of `byte`.
+  `max_depth()` are followed. So is a callee with no loop that calls only
+  conversions and vector and byte operations, and then `byte_value(byte) - 48`
+  keeps what is known of `byte`, and `get_or(view, at, 0)` is never `-1`.
 - `--include-dependencies` judges the dependency functions that the Project
   never calls too. Before, their clauses were listed as not checked.
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,

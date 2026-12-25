@@ -17,7 +17,7 @@
 //! that this leaves open is walked once more: the paths that bind the same
 //! values are taken together after each statement, keeping only what all of
 //! them say, and a callee that states no `ensures`, such as a predicate or a
-//! named constant, or that only converts, is walked in place of its call.
+//! named constant, or that is a leaf, is walked in place of its call.
 use super::{apply, conversion, literal, Callees, Range};
 use semaprax::ast::{BinaryOp as B, LexicalExitKind, UnaryOp};
 use semaprax::hir::{
@@ -611,8 +611,30 @@ fn only_converts(body: &ResolvedExpr) -> bool {
     }
 }
 
-/// The paths through the body of a callee that states no `ensures`, or only
-/// converts, in place of its call. A clause may call only one without `requires` too, so that no
+/// Whether the body of `function` has no loop and calls only operations that
+/// a path follows and conversions, so that walking it says at least as much as
+/// its `ensures` does.
+fn leaf(callees: &Callees, function: &ResolvedFunction) -> bool {
+    let mut leaf = true;
+    semaprax::hir::function_value::walk(function, |expr| match &expr.kind {
+        E::Call { callee, .. } => {
+            let callee = callee.as_str();
+            leaf &= conversion(callee)
+                || ops::known(callee)
+                || callees
+                    .get(callee)
+                    .is_some_and(|called| only_converts(&called.function.body));
+        }
+        E::Block { statements, .. } => {
+            leaf &= statements.iter().all(|s| matches!(s, S::Let { .. }));
+        }
+        _ => {}
+    });
+    leaf
+}
+
+/// The paths through the body of a callee that states no `ensures`, or is a
+/// [`leaf`], in place of its call. A clause may call only one without `requires` too, so that no
 /// contract can fail inside it.
 fn inlined(
     walk: &mut Walk,
@@ -625,7 +647,7 @@ fn inlined(
     let function = callees.get(callee)?.function;
     let shared = |param: &ResolvedParam| param.ownership == OwnershipMode::Shared;
     if walk.depth >= 2
-        || (!function.ensures.is_empty() && (clause || !only_converts(&function.body)))
+        || (!function.ensures.is_empty() && (clause || !leaf(callees, function)))
         || (clause && !function.requires.is_empty())
         || !function.effects.is_empty()
         || function.yields.is_some()

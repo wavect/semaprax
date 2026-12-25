@@ -366,3 +366,46 @@ fn main() -> i64
     assert!(text.contains("2 proved statically"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+/// `get_or` promises `-1..255`, and with the fallback `0` it gives `0..255`.
+#[test]
+fn a_leaf_callee_says_what_it_does_with_these_arguments() {
+    let root = fixture();
+    let source = r#"module p.bytes;
+
+@id("p.bytes.get_or")
+fn get_or(view: borrow Slice<u8>, index: usize, fallback: i64) -> i64
+    requires fallback >= -1 && fallback <= 255
+    ensures result >= -1 && result <= 255
+{
+    match byte_get(view, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => fallback, }
+}
+
+@id("p.bytes.read_u16")
+fn read_u16(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset + 2usize <= byte_len(view)
+    ensures result >= 0 && result <= 65535
+{
+    get_or(view, offset, 0) + get_or(view, offset + 1usize, 0) * 256
+}
+
+@id("p.bytes.read_u32")
+fn read_u32(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset + 4usize <= byte_len(view)
+    ensures result >= 0 && result <= 4294967295
+{
+    read_u16(view, offset) + read_u16(view, offset + 2usize) * 65536
+}
+
+@id("p.bytes.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("bytes.spx"), source).unwrap();
+    let result = cli(&root, &["bytes.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("3 proved statically"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

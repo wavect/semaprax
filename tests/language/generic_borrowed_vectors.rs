@@ -448,3 +448,43 @@ fn forged_modes_of_a_borrowed_generic_vector_are_refused() {
         "an instance for text",
     );
 }
+
+/// Each concrete instance must target its own loop and return contour (#3050).
+#[test]
+fn a_generic_vector_loop_can_skip_stop_and_return() {
+    let source = r#"module test.generic_exits;
+
+@id("loop.search")
+fn search<T>(items: borrow Vec<T>, skip: T, stop: T, wanted: T) -> i64
+    ensures result >= 0
+{
+    let mut seen = 0;
+    for item in items {
+        if item == skip { continue; }
+        if item == stop { break; }
+        seen += 1;
+        if item == wanted { return seen; }
+    }
+    seen + 10
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let numbers: Vec<i64> = [0, 1, 2, 3];
+    let letters: Vec<char> = ['a', 'b', 'c'];
+    let a = search<i64>(numbers, 0, 3, 2);
+    let b = search<char>(letters, 'a', 'c', 'd');
+    a * 100 + b
+}
+"#;
+    assert_roundtrip(source);
+    let cases = &[("app.main", "ok|211", false)];
+    assert_interpreter(source, cases);
+    assert_native_settlement(source, cases);
+    if crate::backend_tools::command_available("node") {
+        super::owned_match_handoffs::web_repeats(source, 211);
+    }
+    let outside = source.replace("seen + 10", "if seen > 1 { return 7; } else { seen }");
+    let rows = semaprax::check(&outside, "outside.spx").unwrap_err();
+    assert!(rows.iter().any(|row| row.code == "SPX-T226"), "{rows:?}");
+}

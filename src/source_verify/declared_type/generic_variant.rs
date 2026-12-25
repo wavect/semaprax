@@ -222,6 +222,7 @@ pub(in crate::source_verify) fn match_result(
 struct Admits {
     composition: bool,
     closures: bool,
+    collection_loops: bool,
 }
 
 /// Contract clauses use this set.
@@ -256,6 +257,7 @@ pub(in crate::source_verify) fn generic_function_expression_is_admitted(
     let admits = Admits {
         composition,
         closures,
+        collection_loops: false,
     };
     refused(expression, admits).is_none()
 }
@@ -266,25 +268,46 @@ pub(in crate::source_verify) fn generic_function_refused_expression<'a>(
     function: &'a Function,
     types: &TypeTable<'_>,
 ) -> Option<&'a Expr> {
+    let collection = super::generic_collection::profile(function);
     refused(
         &function.body,
         Admits {
             composition: super::generic_function_has_owned_record_composition(function, types),
-            closures: super::generic_collection::profile(function),
+            closures: collection,
+            collection_loops: collection,
         },
     )
 }
 
 fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
-    let mut pending = vec![expression];
-    while let Some(expression) = pending.pop() {
+    // Source contour validation separately checks that the exit is a statement
+    // tail and belongs to the nearest loop or this function. Do not extend
+    // that permission to a closure, contract or operand of a return.
+    #[derive(Clone, Copy)]
+    enum Scope {
+        Closed,
+        Function,
+        Loop,
+    }
+    let initial = if admits.collection_loops {
+        Scope::Function
+    } else {
+        Scope::Closed
+    };
+    let mut pending = vec![(expression, initial)];
+    while let Some((expression, scope)) = pending.pop() {
         match &expression.kind {
+            ExprKind::LexicalExit { value, .. } if matches!(scope, Scope::Loop) => {
+                if let Some(operand) = value {
+                    pending.push((operand.as_ref(), Scope::Closed));
+                }
+            }
             ExprKind::LexicalExit { .. } => return Some(expression),
             ExprKind::Closure { body, .. } => {
                 if !admits.closures {
                     return Some(expression);
                 }
-                pending.push(body);
+                pending.push((body.as_ref(), Scope::Closed));
             }
             ExprKind::Int(_)
             | ExprKind::Int32(_)
@@ -298,20 +321,27 @@ fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
             | ExprKind::BorrowedUtf8Literal(_)
             | ExprKind::Var(_) => {}
             ExprKind::ArrayU8(_) | ExprKind::RepeatArrayU8 { .. } => return Some(expression),
-            ExprKind::Call { args, .. } => pending.extend(args.iter().rev()),
+            ExprKind::Call { args, .. } => {
+                pending.extend(args.iter().rev().map(|arg| (arg, scope)))
+            }
             ExprKind::VecConstructor { value, .. } | ExprKind::Unary { value, .. } => {
-                pending.push(value)
+                pending.push((value, scope))
             }
             ExprKind::Binary { left, right, .. } => {
-                pending.push(right);
-                pending.push(left);
+                pending.push((right, scope));
+                pending.push((left, scope));
             }
             ExprKind::Block { statements, tail } => {
-                pending.push(tail);
+                pending.push((tail, scope));
                 for statement in statements.iter().rev() {
                     for index in (0..statement.child_count()).rev() {
                         if let Some(child) = statement.child(index) {
-                            pending.push(child);
+                            // Only loops have a second child, their body.
+                            let next = match (scope, index) {
+                                (Scope::Function, 1) => Scope::Loop,
+                                _ => scope,
+                            };
+                            pending.push((child, next));
                         }
                     }
                 }
@@ -321,24 +351,24 @@ fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
                 then_branch,
                 else_branch,
             } => {
-                pending.push(else_branch);
-                pending.push(then_branch);
-                pending.push(condition);
+                pending.push((else_branch, scope));
+                pending.push((then_branch, scope));
+                pending.push((condition, scope));
             }
             ExprKind::ConstructRecord { fields, .. } => {
                 if !admits.composition {
                     return Some(expression);
                 }
-                pending.extend(fields.iter().rev().map(|field| &field.value));
+                pending.extend(fields.iter().rev().map(|field| (&field.value, scope)));
             }
             ExprKind::UpdateRecord { base, fields } => {
                 if !admits.composition {
                     return Some(expression);
                 }
-                pending.extend(fields.iter().rev().map(|field| &field.value));
-                pending.push(base);
+                pending.extend(fields.iter().rev().map(|field| (&field.value, scope)));
+                pending.push((base, scope));
             }
-            ExprKind::Project { base, .. } if admits.composition => pending.push(base),
+            ExprKind::Project { base, .. } if admits.composition => pending.push((base, scope)),
             ExprKind::Match {
                 scrutinee, arms, ..
             } => {
@@ -346,12 +376,12 @@ fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
                     return Some(expression);
                 }
                 for arm in arms.iter().rev() {
-                    pending.push(&arm.value);
+                    pending.push((&arm.value, scope));
                     if let Some(guard) = &arm.guard {
-                        pending.push(guard);
+                        pending.push((guard, scope));
                     }
                 }
-                pending.push(scrutinee);
+                pending.push((scrutinee, scope));
             }
             ExprKind::ConstructVariant { .. }
             | ExprKind::Project { .. }

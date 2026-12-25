@@ -203,7 +203,7 @@ fn a_refused_view_or_value_names_the_fix() {
 
     for (value, message, fix) in [
         (
-            "string_format(\"{}\", if true { c } else { c })",
+            "string_format(\"{}\", { let d = c; d })",
             "this one is char",
             "string_from_char(c)",
         ),
@@ -213,7 +213,7 @@ fn a_refused_view_or_value_names_the_fix() {
             "i64_from_i32(n)",
         ),
         (
-            "string_format(\"{}\", if true { 1.5 } else { 2.5 })",
+            "string_format(\"{}\", { let d = 1.5; d })",
             "this one is f64",
             "let x: f64",
         ),

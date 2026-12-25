@@ -3,6 +3,13 @@
 - `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the
   changed field. Before: a silent wrong value, the field of before the change.
 
+## Older tests of the run on e0b6e4363 (#3054, 2026-12-25)
+
+- `c[key] = value;` and `c = map_set(c, key, value);` change an
+  `own Map<string, i64>` parameter, as every other map. Before: `SPX-U101`.
+- The names that no text shows (that of an `if` statement) are numbered without
+  gaps, so a file and its canonical text have one graph.
+
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
 - A local named `result` in a function without `ensures` is read as `outcome`.

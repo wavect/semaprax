@@ -211,8 +211,10 @@ pub fn certify_contracts(
             continue;
         }
         let function = source.function.id.as_str();
-        let rows = replay::obligations(source.function, &program.callees);
+        let heads = produce::heads(source.function, &program.callees);
+        let rows = replay::obligations(source.function, &program.callees, &heads);
         let assumes = program.assumes(&rows.assumed);
+        let kept: Vec<_> = rows.kept.iter().map(|kept| &kept.obligation).collect();
         for (index, obligations) in rows.clauses.into_iter().enumerate() {
             let obligations = match obligations {
                 Ok(obligations) => obligations,
@@ -221,8 +223,10 @@ pub fn certify_contracts(
                     continue;
                 }
             };
-            let combinations: Option<Vec<Value>> = obligations
+            let combinations: Option<Vec<Value>> = kept
                 .iter()
+                .copied()
+                .chain(&obligations)
                 .map(|obligation| {
                     let (facts, goal) = produce::combination(obligation)?;
                     Some(json!({"facts": facts, "goal": goal}))
@@ -237,14 +241,18 @@ pub fn certify_contracts(
             };
             let (_, clause_digest) = clause(source, &source.function.ensures[index]);
             certified.insert((function, index));
-            certificates.push(json!({
+            let mut certificate = json!({
                 "function": function,
                 "clause": index,
                 "clause_digest": clause_digest,
                 "source_digest": digest(&[source.text]),
                 "assumes": assumes,
                 "obligations": combinations,
-            }));
+            });
+            if !heads.is_empty() {
+                certificate["loops"] = listed(&heads);
+            }
+            certificates.push(certificate);
         }
     }
     let left_out: Vec<LeftOutClause> = proved
@@ -286,13 +294,66 @@ pub fn certify_contracts(
     (format!("{file}\n"), left_out)
 }
 
+/// The `loops` rows of a certificate.
+fn listed(heads: &replay::Heads) -> Value {
+    heads
+        .iter()
+        .map(|(site, head)| {
+            let facts: Vec<Value> = head
+                .facts
+                .iter()
+                .map(|fact| json!({"terms": fact.terms, "constant": fact.constant}))
+                .collect();
+            json!({"loop": site, "changed": head.changed, "facts": facts})
+        })
+        .collect()
+}
+
+/// The loop heads a certificate lists; without `loops` it lists none.
+fn stated(entry: &Value) -> Option<replay::Heads> {
+    let mut heads = replay::Heads::new();
+    let Some(rows) = entry.get("loops") else {
+        return Some(heads);
+    };
+    for row in rows.as_array()? {
+        let changed = row.get("changed")?.as_array()?;
+        let changed = changed
+            .iter()
+            .map(|name| name.as_str().map(str::to_owned))
+            .collect::<Option<_>>()?;
+        let mut facts = Vec::new();
+        for fact in row.get("facts")?.as_array()? {
+            let terms = fact
+                .get("terms")?
+                .as_array()?
+                .iter()
+                .map(|term| match term.as_array()?.as_slice() {
+                    [name, coefficient] => Some((name.as_str()?.to_owned(), coefficient.as_i64()?)),
+                    _ => None,
+                })
+                .collect::<Option<_>>()?;
+            let constant = fact.get("constant")?.as_i64()?;
+            facts.push(replay::Fact { terms, constant });
+        }
+        let site = row.get("loop")?.as_str()?.to_owned();
+        let head = replay::Head { changed, facts };
+        if heads.insert(site, head).is_some() {
+            return None;
+        }
+    }
+    Some(heads)
+}
+
 /// Whether `combinations` shows every obligation, in order.
-fn replays(obligations: &[replay::Obligation], combinations: &Value) -> Option<bool> {
+fn replays<'a>(
+    obligations: impl ExactSizeIterator<Item = &'a replay::Obligation>,
+    combinations: &Value,
+) -> Option<bool> {
     let combinations = combinations.as_array()?;
     if combinations.len() != obligations.len() {
         return Some(false);
     }
-    for (obligation, combination) in obligations.iter().zip(combinations) {
+    for (obligation, combination) in obligations.zip(combinations) {
         let facts: Option<Vec<(usize, u64)>> = combination
             .get("facts")?
             .as_array()?
@@ -354,10 +415,8 @@ pub fn replay_contract_certificates(
         if source.function.ensures.is_empty() {
             continue;
         }
-        let rows = replay::obligations(source.function, &program.callees);
-        let assumes = program.assumes(&rows.assumed);
-        for (index, obligations) in rows.clauses.into_iter().enumerate() {
-            let (text, clause_digest) = clause(source, &source.function.ensures[index]);
+        for (index, ensured) in source.function.ensures.iter().enumerate() {
+            let (text, clause_digest) = clause(source, ensured);
             let mut clause = CertificateClause {
                 function: function.to_owned(),
                 clause: index,
@@ -368,24 +427,30 @@ pub fn replay_contract_certificates(
                 result.without.push(clause);
                 continue;
             };
+            let failing = || format!("certificate fails to replay: ensures {index} of {function}");
+            let heads = stated(entry).ok_or_else(malformed)?;
+            let rows = replay::obligations(source.function, &program.callees, &heads);
             let field = |name: &str| entry.get(name).and_then(Value::as_str);
             if field("clause_digest") != Some(&clause_digest)
                 || field("source_digest") != Some(&digest(&[source.text]))
-                || entry.get("assumes") != Some(&assumes)
+                || entry.get("assumes") != Some(&program.assumes(&rows.assumed))
             {
                 return Err(format!(
                     "stale certificate: ensures {index} of {function}, its source or a \
                      clause it assumes changed"
                 ));
             }
+            let obligations = rows.clauses.get(index).and_then(|rows| rows.as_ref().ok());
             let holds = obligations
-                .ok()
+                .filter(|_| !rows.refused)
                 .zip(entry.get("obligations"))
-                .and_then(|(obligations, combinations)| replays(&obligations, combinations));
+                .and_then(|(obligations, combinations)| {
+                    let kept = rows.kept.iter().map(|kept| &kept.obligation);
+                    let all: Vec<_> = kept.chain(obligations).collect();
+                    replays(all.into_iter(), combinations)
+                });
             if holds != Some(true) {
-                return Err(format!(
-                    "certificate fails to replay: ensures {index} of {function}"
-                ));
+                return Err(failing());
             }
             clause.assumes = rows
                 .assumed

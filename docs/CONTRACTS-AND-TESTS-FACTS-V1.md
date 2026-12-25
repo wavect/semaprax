@@ -366,6 +366,9 @@ certificate has:
   thing to show, in order. It holds neither a compiler version nor a solver
   trace.
 
+- `loops`, only when the body has a loop: one row for each, described under
+  [Loop heads](#loop-heads).
+
 A replayer walks the function, taking every branch in source order. On each
 path it lists linear facts `f <= 0` (parameter and result ranges, `requires`,
 the branches taken, `+`, `-` and multiplication by a constant) and, at the end,
@@ -388,6 +391,30 @@ with its function, phase, index and digest. A replayer takes exactly those as
 premises and never as shown: the callee's own `ensures` needs its own
 certificate. A changed premise makes the certificate stale.
 
+#### Loop heads
+
+A row of `loops` is
+`{"loop":id,"changed":[variable,..],"facts":[{"terms":[[variable,k],..],"constant":c},..]}`.
+`loop` and each variable are the checked identities of the condition and the
+binding. A fact reads `c + sum of k * variable <= 0`.
+
+A replayer takes the row as a claim. For each way into the loop it shows every
+fact there, gives each variable under `changed` a new unknown value of its type,
+assumes the facts, runs the condition and one pass of the body, and shows every
+fact again at the end of the pass. Every other variable must hold at that point
+what it held at the head. After the loop it goes on from the head with the
+condition false. These obligations come first in `obligations`, in walk order.
+
+Each time a loop is walked its variables are new, so two walks of one loop never
+share a value. A callee is read by its contract, so no callee loop is walked.
+
+A certificate is refused when a fact is not shown, when an unlisted variable
+changes, when a row names a loop or variable that is not there, or when the body
+cannot be read with its rows. `--emit-certificate` looks for facts among bounds
+against entry values, zero and the condition's constants, orders between two
+variables and `v == k * w + c` for `k` in 1, 2, 3 and -1. A loop that needs
+another fact has no certificate.
+
 When the rule does not read a body, it tries the clause over every result, so
 a clause that holds by itself still gets a certificate.
 
@@ -397,8 +424,8 @@ and why this rule has none, and listed under `left_out` in the file. The
 run-time guard stays. Without certificates today are:
 
 - `requires` rows;
-- clauses that need a loop head (`while`, range `for`), or `break`,
-  `continue` or `return`;
+- clauses that need a loop fact outside the search above, a loop over a
+  collection, or `break`, `continue` or `return`;
 - records, variants, fields and `match` over them;
 - vector, byte and string operations and their lengths;
 - equal values of equal calls or equal products, which are two values here;

@@ -1,6 +1,8 @@
 //! Runtime-only support for the verifier-authenticated acyclic nested record profile.
 
 mod copy_record_match;
+#[cfg(test)]
+mod sealed_outcome_tests;
 pub(super) use copy_record_match::{
     admitted as copy_record_scalar_match, bind as bind_copy_record_pattern,
 };
@@ -10,6 +12,11 @@ use std::sync::Arc;
 
 use super::{Environment, Evaluator, Flow, OwnedRecordValue, OwnedVariantValue, Value};
 use crate::hir::{self, ResolvedType, ValueId};
+
+/// An owning `Option` or `Result` in a record field, moved and dropped as one value.
+fn is_sealed(ty: &ResolvedType) -> bool {
+    crate::cleanup::sealed_outcome_lifecycle(ty).is_some()
+}
 
 pub(super) fn is_admitted_owned_byte_record(
     declarations: &hir::DeclarationIndex,
@@ -259,7 +266,8 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { arguments, .. }, Value::Variant(carrier))
-            if hir::generic_result::copy_carrier(declarations, expected)
+            if (hir::generic_result::copy_carrier(declarations, expected)
+                || is_sealed(expected))
                 && &carrier.ty == expected
                 && expected.nominal_id() == Some(&carrier.variant) =>
         {
@@ -627,6 +635,7 @@ fn classify_record(
         match frame {
             Frame::Enter(ty, _)
                 if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
+                    || is_sealed(&ty)
                     || crate::map_ops::is_collection(&ty) =>
             {
                 profile.has_bytes = true;
@@ -792,9 +801,11 @@ fn pattern_is_exact(
             let Ok(declared_ty) = hir::substitute_type(&declared.ty, declaration, arguments) else {
                 return false;
             };
-            let owns = (matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
-                || crate::map_ops::is_collection(&declared_ty)
-                || hir::owned_collection_record::vector(declarations, &declared_ty))
+            let sealed = is_sealed(&declared_ty);
+            let owns = sealed
+                || (matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
+                    || crate::map_ops::is_collection(&declared_ty)
+                    || hir::owned_collection_record::vector(declarations, &declared_ty))
                 || classify_record(declarations, &declared_ty)
                     .is_some_and(|profile| profile.has_bytes);
             match &field.pattern {
@@ -805,7 +816,12 @@ fn pattern_is_exact(
                             expected_root,
                             &declared_ty,
                         );
+                    // An outcome leaves its field by a move only.
+                    if sealed && mode != hir::ResolvedMatchMode::Own {
+                        return false;
+                    }
                     if owns
+                        && !sealed
                         && !subtree
                         && !(matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
                             || crate::map_ops::is_collection(&declared_ty)
@@ -881,6 +897,7 @@ fn value_needs_drop(value: &Value) -> bool {
             | Value::Collection(_)
             | Value::Vec(_) => return true,
             Value::Record(record) => pending.extend(record.fields.values()),
+            Value::Variant(variant) => pending.extend(variant.fields.values()),
             _ => {}
         }
     }

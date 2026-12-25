@@ -269,7 +269,7 @@ impl ProjectionInvocation {
         Self {
             packet: None,
             ordinary_packet_loader: true,
-            acquire: packet,
+            acquire: super::overlay_v2::packet_reacquire::owned_packet,
             stage: None,
             acquire_stage: clippy_stage::rows,
             guard: super::overlay_v2::InvocationGuard::Current,
@@ -1362,6 +1362,8 @@ mod current_reader_tests {
 struct InvocationCall {
     metadata: bool,
     stage: bool,
+    // Checked packet data lives exactly as long as the outermost call.
+    _checked: super::overlay_v2::packet_reacquire::CallScope,
 }
 #[cfg(test)]
 pub(super) fn test_stage_metadata<F: FnMut() -> Value, S: FnMut() -> Value>(

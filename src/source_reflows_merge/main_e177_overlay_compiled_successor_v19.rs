@@ -702,8 +702,10 @@ fn authenticate20_with<'a>(
     compiled: &impl Fn(&str) -> Option<&'a str>,
     acquire: &impl Fn(&Value) -> Result<String, &'static str>,
 ) -> Result<(), &'static str> {
-    let (page, transport_cap) = decoded20(page)?;
-    let successor = header20_with_bound(&page, transport_cap)?;
+    let successor = super::packet_reacquire::checked_page(page, || {
+        let (page, transport_cap) = decoded20(page)?;
+        Ok(header20_with_bound(&page, transport_cap)?.into_owned())
+    })?;
     let registration = &successor["registration"];
     // Rebind both fixed sources to the trusted compiled registry before the
     // first physical or archive read; an entry cannot authorize a new channel.

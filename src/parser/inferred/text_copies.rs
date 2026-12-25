@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{Expr, ExprKind, FieldDeclaration, Program, Statement, Type, TypeDeclarationKind};
 
+use super::super::casts::is_scalar;
 use super::super::println::STR_CALLS;
 use super::{call, fresh, take, Pass};
 
@@ -48,6 +49,27 @@ pub(super) fn text_fields(program: &Program) -> TextFields {
                 texts.push((case.map(str::to_owned), field.name.clone()));
             }
         }
+    }
+    known
+}
+
+/// The scalar and the plain nominal fields of each record and class, by name.
+pub(super) type StoredFields = BTreeMap<String, Vec<(String, Type)>>;
+
+pub(super) fn stored_fields(program: &Program) -> StoredFields {
+    let mut known = StoredFields::new();
+    for declaration in &program.types {
+        let (TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. }) =
+            &declaration.kind
+        else {
+            continue;
+        };
+        let stored = fields.iter().filter(|field| {
+            is_scalar(&field.ty)
+                || matches!(&field.ty, Type::Named { arguments, .. } if arguments.is_empty())
+        });
+        let stored = stored.map(|field| (field.name.clone(), field.ty.clone()));
+        known.insert(declaration.name.clone(), stored.collect());
     }
     known
 }
@@ -241,6 +263,18 @@ impl Pass<'_> {
         let mut names = self.scope.names.iter().rev();
         let (found, ty) = names.find(|(name, _)| name == row || *name == view)?;
         (*found == view).then(|| ty.clone()).flatten()
+    }
+
+    /// The type of `base.field`, a scalar or another record, when this file
+    /// declares the record that `base` is.
+    pub(super) fn stored_scalar(&self, base: &Expr, field: &str) -> Option<Type> {
+        let Some(Type::Named { name, .. }) = self.certain(base) else {
+            return None;
+        };
+        let mut fields = self.stored.get(&name)?.iter();
+        fields
+            .find(|(known, _)| known == field)
+            .map(|(_, ty)| ty.clone())
     }
 
     /// Whether the compiler function `name` returns a view.

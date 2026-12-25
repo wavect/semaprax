@@ -1,3 +1,18 @@
+## Types of record fields, and more loop sources (#3036, 2026-12-25)
+
+- The parser knows the scalar fields of the records of a file: `sale.count as f64`,
+  `counts[sale.day]` with an `i64` field, and `println(row.price)` in a loop. The
+  result of `vec_sort_by` and `vec_update_field` keeps its row type without a
+  written one. These were `SPX-P106`, `SPX-T203` and `SPX-T205`. See
+  [without `as`](docs/CASTS-V1.md#without-as-and-without-usize).
+- `string_as_str(x)` of a value that is a `str` already is that `str`; it was
+  `SPX-T263`.
+- `for (i, w) in text.split(",").enumerate()`, `.rev()` and `.iter()` on a call, and
+  a loop over a block or an `if` whose ends are calls. See
+  [a call as the source](docs/RANGE-FOR-V1.md#a-call-as-the-source).
+- The refusal of `v.pop()` and `v.remove(i)` shows a stack with a length and a
+  queue with an index.
+
 ## Decimals round an exact half to the even digit (#3036, 2026-12-25)
 
 - **Changed output:** `{:.2}`, `{:>8.2}`, `string_from_f64` and `f64_round_to` give an exact

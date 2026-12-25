@@ -523,3 +523,28 @@ fn a_loop_reads_the_result_of_a_call() {
         assert_eq!((code, stdout.as_str()), (Some(0), "143\n"), "{stderr}");
     }
 }
+
+/// A call takes the methods of a named vector, and a block or an `if` that ends
+/// in calls is a source (#3036).
+#[test]
+fn a_loop_reads_a_call_with_a_method_a_block_and_an_if() {
+    everywhere(
+        "    let text = \"a,b\";\n    \
+         for (i, w) in text.split(\",\").enumerate() { println(string_format(\"{} {}\", i, w)); }\n    \
+         for w in text.split(\",\").rev() { println(w); }\n    \
+         for w in text.split(\",\").iter() { println(w); }\n    \
+         for (i, x) in [4, 5].enumerate() { println(string_format(\"{} {}\", i, x)); }\n    \
+         for (i, w) in enumerate(string_lines(text)) { println(string_format(\"{} {}\", i, w)); }\n    \
+         for k in 0..2 {\n        \
+         for w in if k == 0 { \"x y\".split(\" \") } else { text.split(\",\") } { println(w); }\n    }\n    \
+         for w in { let sep = \",\"; text.split(sep) } { println(w); }\n    0",
+        "0 a\n1 b\nb\na\na\nb\n0 4\n1 5\n0 a,b\nx\ny\na\nb\na\nb\n",
+    );
+    // A block that ends in a name would take the vector from its owner.
+    for line in [
+        "for x in { v } { println(string_from_i64(x)); }",
+        "for x in if n > 0 { v } else { [1] } { println(string_from_i64(x)); }",
+    ] {
+        assert_eq!(refused(line).0, "SPX-T284", "{line}");
+    }
+}

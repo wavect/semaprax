@@ -88,8 +88,13 @@ for line in string_lines(text) { … }     let _if1: Vec<string> = string_lines(
 A loop reads its source in place, so a call, or a list literal such as `[1, 2]`,
 gets a name in front of the loop, which `fmt` prints. The file has to declare the
 type: a function of the same file or a provided one such as `string_lines` and
-`text.split(",")` that returns a `Vec` or a `Map`. The call runs once. An
-imported function, an `if` and a block still need `let items: Vec<T> = …;`.
+`text.split(",")` that returns a `Vec` or a `Map`. The call runs once.
+
+A call takes the methods of the table above: `for (i, w) in
+text.split(",").enumerate()`, `for w in text.split(",").rev()`. A block that ends
+in such a call is a source too, and so is an `if` whose branches all end in one of
+the same type. An imported function, and a block that ends in a name, still need
+`let items: Vec<T> = …;`.
 
 ## What a loop yields
 

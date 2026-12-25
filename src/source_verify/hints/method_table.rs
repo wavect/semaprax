@@ -361,6 +361,13 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
     ),
     (
         Receiver::Vector,
+        &["pop", "pop_back", "remove", "delete", "shift", "pop_front"],
+        "no operation takes one element out: for a stack keep the length in `let mut top = \
+         0usize;`, take `top -= 1usize;` then `v[top]`, and put `if top < v.len() { v[top] = x; } \
+         else { v.push(x); }` then `top += 1usize;`; for a queue move a `usize` index forward",
+    ),
+    (
+        Receiver::Vector,
         &["insert", "unshift", "push_front"],
         "a vector grows only at its end: `v = vec_push<{T}>(v, x);` on a `let mut` name",
     ),

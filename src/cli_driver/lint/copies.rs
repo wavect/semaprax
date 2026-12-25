@@ -206,15 +206,20 @@ impl Kept {
 }
 
 /// The name in `string_from_str(string_as_str(name))` that stands where the
-/// source has only the name.
-fn kept_name(expression: &Expr) -> Option<&str> {
+/// source has only the name, or the field `owner.field` in that place.
+fn kept_name(expression: &Expr) -> Option<String> {
     let owner = argument(argument(expression, "string_from_str")?, "string_as_str")?;
-    let ExprKind::Var(name) = &owner.kind else {
-        return None;
+    let name = match &owner.kind {
+        ExprKind::Var(name) => name.clone(),
+        ExprKind::Project { base, field, .. } => match &base.kind {
+            ExprKind::Var(owner) => format!("{owner}.{field}"),
+            _ => return None,
+        },
+        _ => return None,
     };
     (expression.span.end - expression.span.start == name.len()
-        && !semaprax::ast::expression_statement::is_generated_name(name))
-    .then_some(name.as_str())
+        && !semaprax::ast::expression_statement::is_generated_name(&name))
+    .then_some(name)
 }
 
 pub(super) fn kept(program: &Program) -> BTreeMap<Location, Kept> {
@@ -225,7 +230,7 @@ pub(super) fn kept(program: &Program) -> BTreeMap<Location, Kept> {
                 location(value.span),
                 Kept {
                     span: value.span,
-                    name: name.to_owned(),
+                    name,
                     callee,
                 },
             );
@@ -247,21 +252,22 @@ pub(super) fn kept(program: &Program) -> BTreeMap<Location, Kept> {
                 if !semaprax::ast::expression_statement::is_generated_name(name) {
                     continue;
                 }
-                let mut line = value;
-                while let ExprKind::Block { tail, .. } = &line.kind {
-                    line = &**tail;
-                }
-                let values = match &line.kind {
-                    ExprKind::Call { name, args, .. }
-                        if matches!(name.as_str(), "string_concat" | "string_format") =>
-                    {
-                        args.as_slice()
-                    }
-                    _ => std::slice::from_ref(line),
-                };
-                for value in values {
-                    if kept_name(value).is_some() {
-                        printed.insert(location(value.span));
+                // The line itself, the sum that ends it with a line feed and
+                // the template in that sum: `string_concat(string_format("{}!",
+                // copy), "\n")` for `println("{name}!")`.
+                let mut pending = vec![value];
+                while let Some(line) = pending.pop() {
+                    match &line.kind {
+                        ExprKind::Block { tail, .. } => pending.push(tail),
+                        ExprKind::Call { name, args, .. }
+                            if matches!(name.as_str(), "string_concat" | "string_format") =>
+                        {
+                            pending.extend(args);
+                        }
+                        _ if kept_name(line).is_some() => {
+                            printed.insert(location(line.span));
+                        }
+                        _ => {}
                     }
                 }
             }

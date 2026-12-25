@@ -27,6 +27,16 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## A text field that is given away and read again is copied (#3022, 2026-12-25)
+
+- The rule for a text that is given away and read again now takes the text
+  field of a record that a name owns: `take(p.name) + take(p.name)` and, in a
+  loop, `println(c.name + ":" + t);` pass `string_from_str(string_as_str(p.name))`
+  at the earlier use. They were `SPX-O109` and `SPX-T252`. A later use of the
+  whole record counts as a later read; a sibling field does not.
+- `check --lint` no longer reports `SPX-LINT022` for `println("{name}!")`,
+  which copies its value itself, and names a copied field as `p.name`.
+
 ## `vec_sort` on texts, and a help for a list of variants (#3022, 2026-12-25)
 
 - `vec_sort<string>(names)` and `vec_sort(names)` for a list of texts are the

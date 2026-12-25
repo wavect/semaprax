@@ -71,11 +71,17 @@ The rule is narrow on purpose:
   `println(name)` and `println("{name}")` are such reads: a line that prints
   copies its values itself. The last use gives the text itself. `text = text + "x";` gives and replaces in
   one statement and is left as written.
+- The text field of a record counts as such a name, `p.name`, where `p` is
+  bound once and the source spells its record: an `own` parameter, a `let`
+  with that type or with a record literal. A later use of `p.name` or of `p`
+  as a whole is the later read; a sibling field such as `p.n` is not.
+  `take(p.name) + take(p.name)` and, in a loop, `println(c.name + ":" + t);`
+  verify with the copy; they were `SPX-O109` and `SPX-T252`.
 - In a loop, `while` and every `for` form alike, a use of a name bound
   outside the loop is followed by itself: each pass passes a copy.
   `return`, `break` and `continue` end what follows.
 - Never for another type, in a closure, for a method or an imported function,
-  or for a view such as `items[0]` or a field: those keep `SPX-O101`,
+  or for a view such as `items[0]` or a field of a field: those keep `SPX-O101`,
   `SPX-T252` and their help.
 
 `fmt` writes the copy as `greet(string_from_str(name))`, the short spelling

@@ -218,7 +218,7 @@ record Sale {
 @id("main")
 fn main() -> i64
 {
-    let sale: Sale = Sale { item: "tea", count: 3 };
+    let sale = Sale { item: "tea", count: 3 };
     let name = "ab";
     let x = 1.5;
     let parts = ["u", "v"];
@@ -227,6 +227,9 @@ fn main() -> i64
     print("{} {} ", parts[0], name);
     println("{}", if sale.count > 2 { "many" } else { "few" });
     println("{} is text");
+    for c in "é" {
+        println("{}|{:>3}|", c, c);
+    }
     eprint("{}: ", name);
     eprintln("{} of {}", sale.count, 7);
     println(name);
@@ -256,6 +259,10 @@ fn a_line_takes_a_template_and_values() {
             "println(string_format(\"{}\", if sale.count > 2 { \"many\" } else { \"few\" }))",
         )
         .replace(
+            "println(\"{}|{:>3}|\", c, c)",
+            "println(string_format(\"{}|{:>3}|\", string_from_char(c), string_from_char(c)))",
+        )
+        .replace(
             "eprint(\"{}: \", name)",
             &format!("eprint(string_format(\"{{}}: \", {copy}))"),
         )
@@ -263,7 +270,7 @@ fn a_line_takes_a_template_and_values() {
             "eprintln(\"{} of {}\", sale.count, 7)",
             "eprintln(string_format(\"{} of {}\", sale.count, 7))",
         );
-    assert_eq!(written.matches("string_format(").count(), 6, "{written}");
+    assert_eq!(written.matches("string_format(").count(), 7, "{written}");
     let text = format::canonical(&program(TEMPLATE));
     assert_eq!(format::canonical(&program(&text)), text);
     for native in [false, true] {
@@ -275,7 +282,7 @@ fn a_line_takes_a_template_and_values() {
             assert_eq!(output.status.code(), Some(0), "{output:?}");
             assert_eq!(
                 String::from_utf8_lossy(&output.stdout),
-                "ab    3 1.50 {}\ntea|2\nu ab many\n{} is text\nab\n"
+                "ab    3 1.50 {}\ntea|2\nu ab many\n{} is text\né|  é|\nab\n"
             );
             assert_eq!(String::from_utf8_lossy(&output.stderr), "ab: 3 of 7\n");
         }

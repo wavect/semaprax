@@ -201,7 +201,7 @@ fn a_refused_view_or_value_names_the_fix() {
 
     for (value, message, fix) in [
         (
-            "string_format(\"{}\", c)",
+            "string_format(\"{}\", if true { c } else { c })",
             "this one is char",
             "string_from_char(c)",
         ),

@@ -216,6 +216,8 @@ function.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
+- A `char` value of `string_format` whose type the source spells is
+  `string_from_char(c)`.
 - A field of a `string_format` template in a function body may have a precision
   and a width. The parser replaces the field with `{}` and the value with the
   call or the block that prints it, so every engine prints the same bytes and

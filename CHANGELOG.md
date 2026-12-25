@@ -33,6 +33,13 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `string_words(text)`, also `text.words()` and `text.split_whitespace()`, gives
+  the parts between runs of whitespace, and `string_count(text, part)`, also
+  `text.count(part)`, how often a part stands in a text
+  ([rule](docs/TEXT-TOOLKIT-V1.md#words-and-occurrences)).
+- `let sale = Sale { … };` declares its record type for the parser, so
+  `println(sale.item)` needs no `let sale: Sale`.
+- A `char` is a value of `string_format` and of a `println` template.
 - `limit = match … { Some(n) => n, None => { return 2; }, };` is read as the `let`
   of the same form is, also with `+=` and for a field
   ([rule](docs/ACYCLIC-GUARD-RETURNS-V1.md)).

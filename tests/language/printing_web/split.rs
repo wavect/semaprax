@@ -189,3 +189,30 @@ fn a_provided_function_stands_at_the_call_that_brought_it_in() {
     assert_eq!(provided.name_span.line, line, "{source}");
     prints(&source, 0, "2\n");
 }
+
+/// Words and occurrences (#3036): `string_words` splits at runs of ASCII
+/// whitespace, `string_count` counts a text without overlap.
+#[test]
+fn words_and_occurrences_agree_on_every_engine() {
+    let source = printing(
+        "    let text = \" é one\\ttwo\\r\\n x \";\n    let words = text.split_whitespace();\n    \
+         let mut out = string_from_usize(string_words(\"\").len() + string_words(\" \\t\\n\").len());\n    \
+         for word in words {\n        out = out + \"[\" + word + \"]\";\n    }\n    println(out);\n    \
+         let joined = \"a, b,,\";\n    \
+         println(\"{} {} {} {}\", joined.words().len(), joined.count(\",\"), string_count(\"aaaa\", \"aa\"), string_count(\"\", \"a\"));\n    \
+         println(text);\n    0",
+    );
+    prints(
+        &source,
+        0,
+        "0[é][one][two][x]\n2 3 2 0\n é one\ttwo\r\n x \n",
+    );
+    let full = canonical(&source);
+    for name in ["string_words", "string_count"] {
+        assert_eq!(full.matches(&format!("fn {name}(")).count(), 1, "{full}");
+    }
+    let path = Path::new("split.spx");
+    let short = formatted(&source, path).unwrap();
+    assert!(!short.contains("fn string_"), "{short}");
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}

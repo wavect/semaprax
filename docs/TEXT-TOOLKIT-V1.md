@@ -267,6 +267,23 @@ the source of the ones it calls and does not declare.
   ([method spellings](METHOD-CALLS-V1.md)). The item of `for c in text` over a
   spelled text is such a name.
 
+### Words and occurrences
+
+Provided by the same rule as [split and lines](#split-and-lines).
+
+| Function | Result |
+| --- | --- |
+| `string_words(text)` | a `Vec<string>` of the parts between runs of whitespace, none of them empty: `" a\tb\n"` has two and `" "` has none |
+| `string_count(text, part)` | how often `part` stands in `text`, as an `i64`, left to right without overlap: `"aaaa"` holds `"aa"` twice |
+
+- Whitespace is what `char_is_whitespace` names: a space, or tab to carriage
+  return. A no-break space separates nothing.
+- Both take `borrow str` values and consume nothing. An empty `part` fails with
+  `semaprax.contract.v1` code 1.
+- `text.words()` and `text.split_whitespace()` are the first call and
+  `text.count(part)` is the second, on a text the source spells.
+  `text.count("\n")` counts the line ends, as `wc -l` does.
+
 ### Longest text
 
 `string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)
@@ -483,6 +500,7 @@ One pass that looks at every character costs this much:
 | `string_chars` | 22 for each character |
 | `string_split`, `string_lines` | 47 for each field, 66 for each line |
 | `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
+| `string_words`, `string_count` | 60 for each byte, 16 for each occurrence |
 | `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
 | `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
 | `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |

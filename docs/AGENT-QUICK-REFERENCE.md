@@ -728,7 +728,8 @@ fn main() -> i64
 | `string_from_usize` | `(value: usize) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
-| `string_split(s, sep)`, `string_lines(s)` | `Vec<string>`; `s.split(x)`, `s.lines()` |
+| `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
+| `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |

@@ -1317,8 +1317,8 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
     for (declarations, body, expected) in [
         (
             "",
-            "    let text = \"a b\";\n    let parts = text.split_whitespace();\n    0",
-            "let fields = string_split(text, \" \");",
+            "    let text = \"a b\";\n    let parts = text.splitWhitespace();\n    0",
+            "write `string_words(text)`",
         ),
         (
             "",

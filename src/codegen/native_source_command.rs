@@ -68,6 +68,19 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
             &format!("\"{}\"", crate::source_command::OUTPUT_MEANING),
             1,
         );
+    // The bytes of standard input are held as owned bytes and read through a
+    // slice, so both bounds follow the input limit of a single file.
+    for name in ["SPX_SLICE_U8_MAX_BYTES", "SPX_OWNED_BYTES_MAX_BYTES"] {
+        for shared in ["65536", "131072"] {
+            source = source.replace(
+                &format!("#define {name} UINT64_C({shared})\n"),
+                &format!(
+                    "#define {name} UINT64_C({})\n",
+                    crate::source_command::INPUT_BYTES
+                ),
+            );
+        }
+    }
     // A program that only prints has no argument loop and no such refusal.
     if let Some(at) = source.rfind(SHARED_ARGUMENTS) {
         let own = format!("\"{}\\n\"", crate::source_command::ARGUMENTS_REFUSAL);

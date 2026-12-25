@@ -862,7 +862,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !self.output_profile.supports_stdout_transcript() {
                             return Err(backend_error(
                                 "host stdout write requires the native stdout-transcript profile",
-                            ));
+                            )
+                            .with_help(crate::source_command::PROFILE_HELP));
                         }
                         if args.len() != 1 {
                             return Err(backend_error(

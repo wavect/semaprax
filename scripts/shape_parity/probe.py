@@ -20,7 +20,7 @@ host ledger of owned values must be empty after each run.
 
 The run is resumable: a program whose id is in `results.jsonl` is skipped.
 `--ids file` reruns the listed ids of the same plan, for a later binary.
-Programs run one at a time.
+Programs run one at a time, and none while the compiler is being built.
 """
 import argparse
 import hashlib
@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 PREAMBLE = '''module app.probe;
 
@@ -543,6 +544,12 @@ def run(arguments, cwd, limit=120):
         return -999, "", "timeout"
 
 
+def yield_to_compile():
+    """Wait while the compiler itself is being built: memory goes to one of the two."""
+    while subprocess.run(["pgrep", "-f", "[r]ustc --crate-name semaprax"], capture_output=True).returncode == 0:
+        time.sleep(10)
+
+
 def normal(text, name):
     return text.replace(name, "F")
 
@@ -613,6 +620,7 @@ def main():
             label = f"{kind}:{position}:{','.join(shapes)}" + (":fault" if fault else "")
             if label in done or (only is not None and label not in only):
                 continue
+            yield_to_compile()
             source = Builder(kind, position, shapes, fault).source()
             name = "p" + hashlib.sha256(label.encode()).hexdigest()[:10] + ".spx"
             path = os.path.join(work, name)

@@ -112,7 +112,7 @@ impl<O: COutput> CEmitter<'_, O> {
             }
             MapOp::Len | MapOp::SetLen => self.line(&format!("{temporary} = {}->len;", owner())),
             MapOp::Has | MapOp::SetHas => self.line(&format!(
-                "{temporary} = spx_collection_find_v2({}, {}, NULL);",
+                "{temporary} = spx_collection_find_v2({}, {});",
                 owner(),
                 atom(1)?
             )),

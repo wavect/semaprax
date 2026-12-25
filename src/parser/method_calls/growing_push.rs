@@ -92,6 +92,14 @@ impl Parser {
             }),
             row if ast_copy_vec(row) => Some(vector_room(0, 1)),
             Type::Named { name, arguments } if arguments.is_empty() => self.record_reserve(name),
+            // `Option<S>` of a scalar: the case and the value (#3055).
+            Type::Named { name, arguments }
+                if name == "Option"
+                    && crate::hir::copy_record_collection::VARIANT_ROWS
+                    && matches!(arguments.as_slice(), [scalar] if casts::is_scalar(scalar)) =>
+            {
+                Some(record_room(2, 0))
+            }
             scalar => casts::is_scalar(scalar).then_some(Reserve {
                 name: RESERVE_EXACT_NAME,
                 limit: element_limit(1, 0),
@@ -256,7 +264,10 @@ impl Parser {
                         Some(TokenKind::Comma | TokenKind::RBrace)
                     );
                     match word(index + 1) {
-                        Some(ty) if ends && casts::scalar_word(ty).is_some() => scalars += 1,
+                        // A scalar, or a node of the variant itself.
+                        Some(ty) if ends && (casts::scalar_word(ty).is_some() || ty == name) => {
+                            scalars += 1
+                        }
                         _ => return None,
                     }
                 }

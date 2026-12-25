@@ -76,6 +76,15 @@ pub(in crate::parser) fn of(element: &Type) -> Option<(&'static str, Option<&'st
         Type::Char => ("vec_filled_char", Some("vec_filled_rows_char")),
         Type::Usize => ("vec_filled_usize", None),
         Type::String | Type::Str => ("vec_filled_string", None),
+        // `[None; n]` of a declared `Vec<Option<S>>` (#3055).
+        Type::Named { name, arguments } if name == "Option" => match arguments.as_slice() {
+            [Type::I64] => ("vec_filled_option_i64", None),
+            [Type::F64] => ("vec_filled_option_f64", None),
+            [Type::Bool] => ("vec_filled_option_bool", None),
+            [Type::Char] => ("vec_filled_option_char", None),
+            [Type::Usize] => ("vec_filled_option_usize", None),
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -89,7 +98,7 @@ pub(in crate::parser) fn rows(name: &str) -> Option<&'static str> {
         .1
 }
 
-pub(super) const FUNCTIONS: [Function; 11] = [
+pub(super) const FUNCTIONS: [Function; 16] = [
     (FITS, "", FITS_SOURCE),
     (
         "vec_filled_i64",
@@ -145,5 +154,55 @@ pub(super) const FUNCTIONS: [Function; 11] = [
         "vec_filled_rows_char",
         "",
         filled_rows!("vec_filled_rows_char", "char"),
+    ),
+    (
+        "vec_filled_option_i64",
+        "",
+        filled!(
+            "vec_filled_option_i64",
+            "Option<i64>",
+            "Option<i64>",
+            "value"
+        ),
+    ),
+    (
+        "vec_filled_option_f64",
+        "",
+        filled!(
+            "vec_filled_option_f64",
+            "Option<f64>",
+            "Option<f64>",
+            "value"
+        ),
+    ),
+    (
+        "vec_filled_option_bool",
+        "",
+        filled!(
+            "vec_filled_option_bool",
+            "Option<bool>",
+            "Option<bool>",
+            "value"
+        ),
+    ),
+    (
+        "vec_filled_option_char",
+        "",
+        filled!(
+            "vec_filled_option_char",
+            "Option<char>",
+            "Option<char>",
+            "value"
+        ),
+    ),
+    (
+        "vec_filled_option_usize",
+        "",
+        filled!(
+            "vec_filled_option_usize",
+            "Option<usize>",
+            "Option<usize>",
+            "value"
+        ),
     ),
 ];

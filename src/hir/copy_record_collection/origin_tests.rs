@@ -79,3 +79,45 @@ fn a_field_without_a_written_identity_is_stored() {
         assert_eq!(stored(&checked(&source).declarations), [true, true], "{id}");
     }
 }
+
+/// A variant that a vector stores (#3055) is the program's: with the origin
+/// of the compiler it has no row, under either rule, and the program that
+/// stores it is refused. An automatic identity is the program's too.
+#[test]
+fn a_variant_with_the_origin_of_the_compiler_has_no_row() {
+    let source = "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n@id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = vec_with_capacity<Step>(2usize);\n    steps = vec_push<Step>(steps, Step::Add { n: 41 });\n    match vec_get<Step>(steps, 0usize) {\n        Step::Add { n } => n + 1,\n        Step::Stop {} => 0,\n    }\n}\n";
+    let program = checked(source);
+    let step = nominal("t.step");
+    let rows = |index: &DeclarationIndex| {
+        let work: &mut Work<'_> = &mut |_| true;
+        let row = element(index, &step);
+        assert_eq!(variant_with_work(index, &step, work).unwrap(), row);
+        assert_eq!(width(index, &step), row.then_some(2));
+        assert!(!admitted(index, &step));
+        row
+    };
+    assert!(rows(&program.declarations));
+    let mut forged = program.clone();
+    forged
+        .declarations
+        .declarations
+        .get_mut(&DeclarationId::new("t.step"))
+        .unwrap()
+        .identity_origin = IdentityOrigin::CompilerOwned;
+    assert!(!rows(&forged.declarations));
+    assert!(hir::validate(&forged).is_err());
+    let automatic = checked(&source.replace("@id(\"t.step\")\n", ""));
+    let step = automatic
+        .declarations
+        .types_by_name
+        .get("Step")
+        .unwrap()
+        .clone();
+    assert!(element(
+        &automatic.declarations,
+        &ResolvedType::Nominal {
+            declaration: step,
+            arguments: Vec::new(),
+        }
+    ));
+}

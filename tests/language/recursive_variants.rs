@@ -493,10 +493,12 @@ fn refused_uses_say_what_to_write() {
             "SPX-T207",
             "a function of your own",
         ),
+        // A vector stores `Tree`, of scalars and its own nodes (#3055); a
+        // text keeps a recursive variant out of one.
         (
-            tree("    let trees: Vec<Tree> = [];\n    0"),
+            refusal(TABLE, "    let tables: Vec<Table> = [];\n    0"),
             "SPX-T281",
-            "variant TreeList { End, Item { first: Tree, rest: TreeList } }",
+            "variant TableList { End, Item { first: Table, rest: TableList } }",
         ),
         (
             refusal(
@@ -584,9 +586,9 @@ fn a_field_and_a_vector_of_itself_say_what_to_write() {
             vec!["variant RowList { End, Item { first: Row, rest: RowList } }"],
         ),
         (
-            TREE,
-            "    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf);\n    0",
-            vec!["variant TreeList {"],
+            TABLE,
+            "    let mut tables: Vec<Table> = [];\n    tables.push(Table::End);\n    0",
+            vec!["variant TableList {"],
         ),
     ] {
         let source = format!("{HEAD}{declarations}\nfn main() -> i64 {{\n{body}\n}}\n");

@@ -27,6 +27,30 @@
   in one field, and the help of `SPX-T281` says so. A variant that owns a
   text or holds a record, a `Map` value, `Option<i64>` elements and a
   recursive variant are still refused. Not built and not tested.
+- `Result<Vec<T>, E>` is still refused, for a list of cases as for every
+  list; its help now shows the outcome that holds a list, a variant with an
+  identity that is read with `match own`. Before, it called `Vec` a record and
+  showed a variant that is refused. Tests of the round trip through `fmt` and
+  the graph, of forged elements, of a record field and of such an outcome
+  were added. Not built and not tested.
+- A `Vec` stores `Option` of a Copy scalar, in a row of two words: `let mut
+  memo: Vec<Option<i64>> = [None; 50];`, `memo[i] = Some(v);`, `match memo[i]`,
+  `push`, and as a parameter. `[None; n]` and `[Some(x); n]` fill a declared
+  `Vec<Option<S>>` for `i64`, `f64`, `bool`, `char` and `usize`. A case of a
+  declared variant is still not repeated: `[Dir::Up; n]` is refused with
+  `SPX-T262`, and its help now shows the loop to write. Not built and not
+  tested.
+- A `Map` still holds one scalar or one text for a key: a variant or an
+  `Option` as its value and a variant as its key are refused with `SPX-T274`.
+  The help now shows the form for each: a `Vec` of the cases with a
+  `Map<K, i64>` of places, `Map<K, S>` read with `m.get(key)`, and a function
+  that numbers the cases of a key. Not built and not tested.
+- A `Vec` stores a recursive variant whose payloads are Copy scalars and
+  nodes of the variant itself: `let mut trees: Vec<Tree> = [];`,
+  `trees.push(t)`, `trees[i]`, `trees[i] = Tree::Node { left: a, right: b }`.
+  A row holds the address of each node. A recursive variant with a text or
+  with a node of another variant is still refused with `SPX-T281`. Not built
+  and not tested.
 
 ## A record that owns a list changes where it stands (2026-12-25)
 

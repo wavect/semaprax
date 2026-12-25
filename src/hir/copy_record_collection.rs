@@ -3,6 +3,7 @@ use super::projected_string_view::authored;
 use super::{
     DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration, ResolvedType,
 };
+use std::borrow::Cow;
 
 #[cfg(test)]
 mod origin_tests;
@@ -92,15 +93,20 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 /// every payload is a Copy scalar. A row is the number of the case and then
 /// one word for each payload of each case, in the order of the declaration,
 /// so its width is [`variant_width`] and at most [`MAX_FIELDS`]. A word of a
-/// case that the value is not holds zero. `Option`, `Result` and a variant
-/// with a node, a text or another aggregate have no such row.
+/// case that the value is not holds zero. `Option<S>` of a Copy scalar `S`
+/// has the row of its two cases, the case and the value, two words
+/// ([`option_row`]). A payload that names the variant itself is a node of
+/// `recursive_variants`: its word is the address of the node, which lives until
+/// the call of the host returns and so longer than any vector. `Result`,
+/// another variant with type parameters, and a variant with a text, a node of
+/// another variant or another aggregate have no such row.
 ///
 /// [`admitted`] answers for a record, which is also a value that other rules
 /// ask about; [`element`] answers for what a vector stores.
 pub(crate) fn variant_cases<'a>(
     index: &'a DeclarationIndex,
     ty: &ResolvedType,
-) -> Option<&'a [super::ResolvedVariantCaseDeclaration]> {
+) -> Option<Cow<'a, [super::ResolvedVariantCaseDeclaration]>> {
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -108,6 +114,9 @@ pub(crate) fn variant_cases<'a>(
     else {
         return None;
     };
+    if let Some(argument) = option_argument(declaration, arguments) {
+        return option_row(index.variant_cases(declaration)?, argument).map(Cow::Owned);
+    }
     let item = index.declaration(declaration)?;
     if !VARIANT_ROWS
         || !arguments.is_empty()
@@ -121,11 +130,45 @@ pub(crate) fn variant_cases<'a>(
     let mut payloads = cases.iter().flat_map(|case| &case.fields);
     if cases.is_empty()
         || variant_width(cases) > MAX_FIELDS
-        || payloads.any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
+        || payloads.any(|field| !payload_word(ty, &field.ty))
     {
         return None;
     }
-    Some(cases)
+    Some(Cow::Borrowed(cases))
+}
+
+/// The argument of `Option<S>` for a Copy scalar `S`, the one instance of a
+/// variant with a type parameter that a vector stores.
+fn option_argument<'a>(
+    declaration: &super::DeclarationId,
+    arguments: &'a [ResolvedType],
+) -> Option<&'a ResolvedType> {
+    match arguments {
+        [argument]
+            if VARIANT_ROWS
+                && declaration.as_str() == crate::prelude::OPTION_ID
+                && crate::vec_ops::resolved_element_is_admitted(argument) =>
+        {
+            Some(argument)
+        }
+        _ => None,
+    }
+}
+
+/// The cases of `Option` with `argument` for its type parameter. A payload
+/// that is anything but that parameter gives no row.
+fn option_row(
+    cases: &[super::ResolvedVariantCaseDeclaration],
+    argument: &ResolvedType,
+) -> Option<Vec<super::ResolvedVariantCaseDeclaration>> {
+    let mut cases = cases.to_vec();
+    for field in cases.iter_mut().flat_map(|case| &mut case.fields) {
+        if !matches!(field.ty, ResolvedType::TypeParameter { index: 0, .. }) {
+            return None;
+        }
+        field.ty = argument.clone();
+    }
+    (!cases.is_empty() && variant_width(&cases) <= MAX_FIELDS).then_some(cases)
 }
 
 /// Whether a vector stores a variant (#3055). With `false` every query about
@@ -142,7 +185,7 @@ pub(crate) fn element(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
 pub(crate) fn width(index: &DeclarationIndex, ty: &ResolvedType) -> Option<usize> {
     fields(index, ty)
         .map(<[_]>::len)
-        .or_else(|| variant_cases(index, ty).map(variant_width))
+        .or_else(|| variant_cases(index, ty).map(|cases| variant_width(&cases)))
 }
 
 /// [`element`] under a work account.
@@ -167,6 +210,12 @@ pub(crate) fn variant_with_work(
     else {
         return Ok(false);
     };
+    if let Some(argument) = option_argument(declaration, arguments) {
+        super::renewal_probes::units(work, 1)?;
+        return Ok(index
+            .cases(declaration, work)?
+            .is_some_and(|cases| option_row(cases, argument).is_some()));
+    }
     if !VARIANT_ROWS || !arguments.is_empty() {
         return Ok(false);
     }
@@ -189,11 +238,25 @@ pub(crate) fn variant_with_work(
     }
     for field in cases.iter().flat_map(|case| &case.fields) {
         super::renewal_probes::units(work, 1)?;
-        if !crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+        if !payload_word(ty, &field.ty) {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Whether a payload of the variant `element` is one word of its row: a Copy
+/// scalar, or a node of `element` itself ([`node_word`]).
+fn payload_word(element: &ResolvedType, payload: &ResolvedType) -> bool {
+    crate::vec_ops::resolved_element_is_admitted(payload) || node_word(element, payload)
+}
+
+/// Whether a payload of the variant `element` refers to a node of that
+/// variant, so that its word in a row is the address of the node. A variant
+/// that names itself in a case is a recursive variant by that case alone.
+pub(crate) fn node_word(element: &ResolvedType, payload: &ResolvedType) -> bool {
+    payload == element
+        && matches!(payload, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
 }
 
 /// The words of one row of a variant: the case, then every payload.

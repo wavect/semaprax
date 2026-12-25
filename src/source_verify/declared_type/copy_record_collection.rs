@@ -58,6 +58,16 @@ pub(in crate::source_verify) fn outcome_payload_help(
     if !matches!(name, "Option" | "Result") {
         return None;
     }
+    // A list is no record to put in a case of Copy scalars: the outcome that
+    // holds one has an identity and is read with `match own`.
+    if let Some(list) = arguments
+        .iter()
+        .find(|argument| matches!(argument, Type::Named { name, .. } if name == "Vec"))
+    {
+        return Some(format!(
+            "`{name}` carries Copy scalars, not the list `{list}`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made {{ Built {{ value: {list} }}, Refused {{ code: i64 }} }}`, return `Made::Built {{ value: … }}`, and read it with `match own made {{ Made::Built {{ value: list }} => …, Made::Refused {{ code: code }} => … }}`"
+        ));
+    }
     let payload = arguments.iter().find_map(|argument| match argument {
         Type::Named { name, .. } => match types.declaration(name)?.kind {
             TypeDeclarationKind::Record { .. } => Some((name, "record")),
@@ -143,8 +153,9 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
 }
 
 /// The source twin of `hir::copy_record_collection::variant_cases`: a variant
-/// without type parameters whose every payload is a Copy scalar and whose row,
-/// the case and every payload, has at most `MAX_FIELDS` words (#3055).
+/// without type parameters whose every payload is a Copy scalar or a node of
+/// the variant itself and whose row, the case and every payload, has at most
+/// `MAX_FIELDS` words (#3055).
 pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
     crate::hir::copy_record_collection::VARIANT_ROWS
         && declaration.type_parameters.is_empty()
@@ -153,7 +164,9 @@ pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclara
             && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
                 <= crate::hir::copy_record_collection::MAX_FIELDS
             && cases.iter().flat_map(|case| &case.fields)
-                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
+                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)
+                    || matches!(&field.ty, Type::Named { name, arguments }
+                        if arguments.is_empty() && *name == declaration.name)))
 }
 
 /// The source twin of `hir::copy_record_collection::element`: what a vector
@@ -164,13 +177,31 @@ pub(in crate::source_verify) fn element(types: &TypeTable<'_>, ty: &Type) -> boo
 
 /// A variant that a vector stores.
 pub(in crate::source_verify) fn variant_element(types: &TypeTable<'_>, ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && types.declaration(name).is_some_and(variant_declaration_admitted))
+}
+
+/// `Option<S>` of a Copy scalar `S`, the source twin of the `Option` row of
+/// `hir::copy_record_collection::variant_cases`.
+pub(crate) fn option_element(ty: &Type) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, Type::Named { name, arguments } if name == "Option"
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::ast_element_is_admitted(scalar)))
+}
+
+/// [`option_element`] for a resolved type.
+fn resolved_option_element(ty: &crate::hir::ResolvedType) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments }
+            if declaration.as_str() == crate::prelude::OPTION_ID
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::resolved_element_is_admitted(scalar)))
 }
 
 /// [`element`] for a pass that holds the program and no type table.
 pub(crate) fn source_element(program: &dyn ProgramSource, ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && program.types().iter().any(|declaration| declaration.name == *name
             && (declaration_admitted(declaration) || variant_declaration_admitted(declaration))))
 }
@@ -180,7 +211,8 @@ pub(crate) fn resolved_source_element(
     program: &dyn ProgramSource,
     ty: &crate::hir::ResolvedType,
 ) -> bool {
-    matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
+    resolved_option_element(ty)
+        || matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
         && program.types().iter().any(|item| item.stable_id == declaration.as_str()
             && (declaration_admitted(item) || variant_declaration_admitted(item))))
 }

@@ -51,7 +51,15 @@ impl<O: COutput> CEmitter<'_, O> {
             ));
             for (index, field) in case.fields.iter().enumerate() {
                 let word = &words[copy_record_collection::variant_word(cases, number, index)];
-                let scalar = super::vec_bits_to_scalar(word, &field.ty)?;
+                // A node of the variant itself: its address.
+                let scalar = if copy_record_collection::node_word(element, &field.ty) {
+                    format!(
+                        "(({})(uintptr_t)({word}))",
+                        super::super::super::native_nodes::field_c_type(&field.ty)
+                    )
+                } else {
+                    super::vec_bits_to_scalar(word, &field.ty)?
+                };
                 self.line(&format!(
                     "{temporary}.spx_payload.{}.{} = {scalar};",
                     c_case_symbol(&case.id),
@@ -86,14 +94,19 @@ impl<O: COutput> CEmitter<'_, O> {
             self.indent += 1;
             self.line(&format!("{row}[0] = UINT64_C({number});"));
             for (index, field) in case.fields.iter().enumerate() {
-                let bits = super::vec_scalar_to_bits(&CValue {
-                    code: format!(
-                        "({item}).spx_payload.{}.{}",
-                        c_case_symbol(&case.id),
-                        c_field_symbol(&field.id)
-                    ),
-                    ty: field.ty.clone(),
-                });
+                let member = format!(
+                    "({item}).spx_payload.{}.{}",
+                    c_case_symbol(&case.id),
+                    c_field_symbol(&field.id)
+                );
+                let bits = if copy_record_collection::node_word(element, &field.ty) {
+                    format!("((uint64_t)(uintptr_t)({member}))")
+                } else {
+                    super::vec_scalar_to_bits(&CValue {
+                        code: member,
+                        ty: field.ty.clone(),
+                    })
+                };
                 self.line(&format!(
                     "{row}[{}] = {bits};",
                     copy_record_collection::variant_word(cases, number, index)

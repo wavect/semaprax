@@ -123,7 +123,7 @@ pub(in crate::source_verify) fn equality(name: &str) -> String {
 /// The help for a vector of a recursive variant.
 pub(in crate::source_verify) fn element(name: &str) -> String {
     format!(
-        "a vector stores no recursive variant: chain the values with `variant {name}List {{ End, Item {{ first: {name}, rest: {name}List }} }}`, or keep the scalars of one node in a record and store the index of the next one"
+        "a recursive variant holds no vector, and a vector stores one only where its cases carry Copy scalars and nodes of the variant itself, at most 7 values over all cases: chain the values with `variant {name}List {{ End, Item {{ first: {name}, rest: {name}List }} }}`, or keep the scalars of one node in a record and store the index of the next one"
     )
 }
 

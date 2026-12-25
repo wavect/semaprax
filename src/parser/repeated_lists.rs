@@ -17,9 +17,11 @@ use super::text_spellings::filled;
 use super::Parser;
 
 const HELP: &str = "a list repeats a scalar that is an `i64`, `f64`, `bool`, `char` or `usize`, a \
-                    text, or a list of such scalars other than `usize`: `[0; n]`, `[\"\"; n]`, \
-                    `[[0; width]; height]`; fill any other list in a loop: `let mut rows: \
-                    Vec<Row> = [];` and `for _ in 0..n { rows.push(Row { … }); }`";
+                    text, a list of such scalars other than `usize`, or an `Option` of such a \
+                    scalar where the list is declared: `[0; n]`, `[\"\"; n]`, `[[0; width]; \
+                    height]`, `let mut memo: Vec<Option<i64>> = [None; n];`; fill any other list \
+                    in a loop: `let mut rows: Vec<Row> = [];` and `for _ in 0..n { rows.push(Row \
+                    { … }); }`";
 
 impl Parser {
     /// The value of `let mut rows: Vec<Vec<S>> = [];`, whose `]` was consumed,
@@ -125,15 +127,31 @@ impl Parser {
                 if ends && expected == Some(Type::Usize) {
                     super::inferred::count(&mut item);
                 }
-                let element = self.shown_value(&item);
+                // `[None; n]` shows no element: the declared `Option<S>` is it.
+                let declared = expected.filter(|ty| {
+                    ends && matches!(ty, Type::Named { name, .. } if name == "Option")
+                });
+                let element = match declared {
+                    Some(declared) => Some(declared),
+                    None => self.shown_value(&item),
+                };
                 let Some((name, _)) = element.as_ref().and_then(filled::of) else {
-                    return Err(Diagnostic::error(
+                    let refusal = Diagnostic::error(
                         "SPX-T262",
                         "the source shows no element type that `[value; count]` repeats",
                         item.span,
                     )
-                    .at_path(&self.path)
-                    .with_help(HELP));
+                    .at_path(&self.path);
+                    // A case of a variant: the loop that fills the list.
+                    return Err(match &item.kind {
+                        ExprKind::ConstructVariant { type_name, .. } => refusal.with_help(format!(
+                            "a list repeats no case of a variant: fill it in a loop, `let \
+                                 mut list: Vec<{type_name}> = [];` and `for _ in 0..n {{ \
+                                 list.push(…); }}`; `[None; n]` fills a declared \
+                                 `Vec<Option<i64>>`"
+                        )),
+                        _ => refusal.with_help(HELP),
+                    });
                 };
                 (name, vec![item])
             }

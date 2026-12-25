@@ -22,13 +22,18 @@ pub(in crate::source_verify) fn help(
     if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
         return None;
     }
-    if crate::recursive_variants::ast_program_is_recursive(program, element?) {
+    // A recursive variant that a vector stores is refused for the operation.
+    let stored =
+        crate::source_verify::declared_type::copy_record_collection::variant_declaration_admitted(
+            declaration,
+        );
+    if !stored && crate::recursive_variants::ast_program_is_recursive(program, element?) {
         return Some(super::recursive::element(name));
     }
     if let TypeDeclarationKind::Variant { cases } = &declaration.kind {
         // `Vec<Bush>` in a case of `Bush` is a tree with many children.
         let mut fields = cases.iter().flat_map(|case| &case.fields);
-        if fields.any(|field| super::recursive::names(&field.ty, name)) {
+        if !stored && fields.any(|field| super::recursive::names(&field.ty, name)) {
             return Some(super::recursive::element(name));
         }
         if !crate::hir::copy_record_collection::VARIANT_ROWS {

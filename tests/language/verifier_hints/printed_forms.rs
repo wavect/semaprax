@@ -371,3 +371,75 @@ fn a_text_method_with_another_meaning_names_the_function() {
         }
     }
 }
+
+/// `Result` of a list names the outcome that holds a list (#3055).
+#[test]
+fn a_result_of_a_list_names_the_outcome_that_holds_one() {
+    let refused = diagnostics(
+        "variant Step { Add { n: i64 }, Stop }\n\nfn build(count: i64) -> Result<Vec<Step>, i64> {\n    if count < 0 {\n        return Err(7);\n    }\n    Ok([Step::Stop])\n}\n\nfn main() -> i64 {\n    0\n}\n",
+    );
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T223")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "`Result` carries Copy scalars, not the list `Vec<Step>`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made { Built { value: Vec<Step> }, Refused { code: i64 } }`, return `Made::Built { value: … }`, and read it with `match own made { Made::Built { value: list } => …, Made::Refused { code: code } => … }`"
+    );
+}
+
+/// A `Map` holds one scalar or one text for a key. A variant or an `Option`
+/// as its value, and a variant as its key, are refused with the form to
+/// write, which runs as written (#3055).
+#[test]
+fn a_map_of_cases_names_the_form_to_write() {
+    let declarations = "variant Shape { Circle { r: i64 }, Dot }\nvariant Dir { Up, Down }\n\n";
+    let refused = |declared: &str| {
+        let source = format!(
+            "{declarations}fn main() -> i64 {{\n    let mut m: {declared} = Map::new();\n    0\n}}\n"
+        );
+        let refusal =
+            semaprax::parse(&source, std::path::Path::new("habit.spx")).unwrap_err();
+        assert_eq!(refusal.code, "SPX-T274", "{refusal}");
+        refusal.help.unwrap_or_default()
+    };
+    assert_eq!(
+        refused("Map<string, Shape>"),
+        "a `Map` holds no variant as its value: keep the values in a `Vec<Shape>` and the place of each in a `Map<string, i64>`: `m[key] = v.len() as i64; v.push(value);`, then `match v[m[key]] { … }`"
+    );
+    assert_eq!(
+        refused("Map<i64, Option<i64>>"),
+        "a `Map` holds no `Option`: a key that is absent is the `None`; write `Map<i64, i64>` and read it with `match m.get(key) { Some(v) => …, None => … }`"
+    );
+    assert_eq!(
+        refused("Map<Dir, i64>"),
+        "a `Map` has no variant as its key: give each case of `Dir` a number in a function, `fn number(value: Dir) -> i64 { match value { … } }`, and write `Map<i64, V>` with `m[number(value)]`"
+    );
+}
+
+/// A vector stores a recursive variant of Copy scalars and nodes of itself.
+/// One with a text is refused with what a vector stores and the chain to
+/// write instead (#3055).
+#[test]
+fn a_list_of_trees_with_a_text_names_what_a_list_stores() {
+    let tree = "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n";
+    let stored = diagnostics(&format!(
+        "{tree}fn main() -> i64 {{\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf {{ value: 1 }});\n    0\n}}\n"
+    ));
+    assert!(
+        stored.iter().all(|diagnostic| diagnostic.code != "SPX-T281"),
+        "{stored:?}"
+    );
+    let named = "variant Expr { Name { text: string }, Sum { left: Expr, right: Expr } }\n\n";
+    let refused = diagnostics(&format!(
+        "{named}fn main() -> i64 {{\n    let mut terms: Vec<Expr> = [];\n    terms.push(Expr::Name {{ text: \"x\" }});\n    0\n}}\n"
+    ));
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "a recursive variant holds no vector, and a vector stores one only where its cases carry Copy scalars and nodes of the variant itself, at most 7 values over all cases: chain the values with `variant ExprList { End, Item { first: Expr, rest: ExprList } }`, or keep the scalars of one node in a record and store the index of the next one"
+    );
+}

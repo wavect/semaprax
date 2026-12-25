@@ -56,3 +56,82 @@ fn a_list_of_cases_is_a_result_and_keeps_every_scalar_on_every_engine() {
         "flag true\ncount -7 3\nratio 0.25\nempty 200\n",
     );
 }
+
+/// A record holds a vector of cases in a field and a function reads it.
+#[test]
+fn a_record_holds_a_list_of_cases_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         record Plan { name: string, steps: Vec<Step> }\n\n\
+         fn run(plan: Plan) -> i64 {\n    let mut value = 1;\n    for i in 0usize..plan.steps.len() {\n        value = match plan.steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n\n\
+         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    let plan = Plan { name: \"first\", steps: steps };\n    println(\"{} {}\", plan.name, run(plan));\n    0\n}\n",
+        0,
+        "first 16\n",
+    );
+}
+
+/// `Result` carries no list. The outcome that holds a vector of cases is a
+/// variant with an identity, read with `match own`.
+#[test]
+fn an_outcome_holds_a_list_of_cases_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         @id(\"made\")\nvariant Made { Built { value: Vec<Step> }, Refused { code: i64 } }\n\n\
+         fn build(count: i64) -> Made {\n    if count < 0 {\n        return Made::Refused { code: 7 };\n    }\n    let mut steps = [Step::Stop];\n    for i in 0..count {\n        steps.push(Step::Add { n: i });\n    }\n    Made::Built { value: steps }\n}\n\n\
+         fn show(count: i64) -> i64 {\n    match own build(count) {\n        Made::Built { value: steps } => {\n            let mut total = 0;\n            for i in 0usize..vec_len<Step>(steps) {\n                total += match vec_get<Step>(steps, i) {\n                    Step::Add { n } => n,\n                    Step::Scale { by, then } => by + then,\n                    Step::Stop => 100,\n                };\n            }\n            total\n        }\n        Made::Refused { code: code } => code,\n    }\n}\n\n\
+         fn main() -> i64 {\n    println(\"{} {}\", show(3), show(0 - 1));\n    0\n}\n",
+        0,
+        "103 7\n",
+    );
+}
+
+/// A memo table: `[None; n]` of a declared `Vec<Option<i64>>`, written and
+/// matched by index.
+#[test]
+fn a_memo_table_of_options_is_filled_and_read_on_every_engine() {
+    default_prints(
+        "fn main() -> i64 {\n    let mut memo: Vec<Option<i64>> = [None; 50];\n    memo[0] = Some(0);\n    memo[1] = Some(1);\n    for i in 2usize..45usize {\n        let a = match memo[i - 1usize] {\n            Some(v) => v,\n            None => 0,\n        };\n        let b = match memo[i - 2usize] {\n            Some(v) => v,\n            None => 0,\n        };\n        memo[i] = Some(a + b);\n    }\n    let mut known = 0;\n    for i in 0usize..memo.len() {\n        known += match memo[i] {\n            Some(v) => v - v + 1,\n            None => 0,\n        };\n    }\n    match memo[40] {\n        Some(v) => println(\"{} {} {}\", memo.len(), known, v),\n        None => println(\"none\"),\n    }\n    0\n}\n",
+        0,
+        "50 45 102334155\n",
+    );
+}
+
+/// A vector of `Option<f64>` grows by `push` past its first room and is a
+/// parameter; `Option<bool>` and `Option<char>` keep their values.
+#[test]
+fn a_list_of_options_grows_and_keeps_every_scalar_on_every_engine() {
+    default_prints(
+        "fn total(seen: Vec<Option<f64>>) -> f64 {\n    let mut sum = 0.0;\n    for i in 0usize..seen.len() {\n        sum += match seen[i] {\n            Some(x) => x,\n            None => 0.0,\n        };\n    }\n    sum\n}\n\n\
+         fn main() -> i64 {\n    let mut seen: Vec<Option<f64>> = [];\n    for i in 0..3000 {\n        if i % 3 == 0 {\n            seen.push(None);\n        } else if i % 3 == 1 {\n            seen.push(Some(1.5));\n        } else {\n            seen.push(Some(0.25));\n        }\n    }\n    seen.push(Some(0.5));\n    let count = seen.len();\n    println(\"{} {}\", count, total(seen));\n    let mut flags: Vec<Option<bool>> = [None; 3];\n    flags[1] = Some(true);\n    let mut letters: Vec<Option<char>> = [None; 2];\n    letters[0] = Some('x');\n    for i in 0usize..flags.len() {\n        match flags[i] {\n            Some(on) => println(\"flag {}\", on),\n            None => println(\"no flag\"),\n        }\n    }\n    for i in 0usize..letters.len() {\n        match letters[i] {\n            Some(letter) => println(\"letter {}\", letter),\n            None => println(\"no letter\"),\n        }\n    }\n    0\n}\n",
+        0,
+        "3001 1750.5\nno flag\nflag true\nno flag\nletter x\nno letter\n",
+    );
+}
+
+/// A vector of a recursive variant: a row holds the address of each node of
+/// the variant itself. The trees are pushed past the first room, read, put in
+/// a new node and written back.
+#[test]
+fn a_list_of_trees_is_grown_read_and_written_on_every_engine() {
+    default_prints(
+        "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n\
+         fn sum(t: Tree) -> i64 {\n    match t {\n        Tree::Leaf { value } => value,\n        Tree::Node { left, right } => sum(left) + sum(right),\n    }\n}\n\n\
+         fn main() -> i64 {\n    let pair = Tree::Node { left: Tree::Leaf { value: 1 }, right: Tree::Leaf { value: 2 } };\n    let mut trees: Vec<Tree> = [];\n    trees.push(pair);\n    trees.push(Tree::Leaf { value: 5 });\n    trees.push(Tree::Node { left: pair, right: Tree::Leaf { value: 4 } });\n    for i in 0..3000 {\n        trees.push(Tree::Leaf { value: i });\n    }\n    let first = trees[0];\n    let third = trees[2];\n    trees[1] = Tree::Node { left: first, right: third };\n    let mut total = 0;\n    for i in 0usize..trees.len() {\n        let tree = trees[i];\n        total += sum(tree);\n    }\n    println(\"{} {}\", trees.len(), total);\n    0\n}\n",
+        0,
+        "3003 4498520\n",
+    );
+}
+
+/// A vector of chains, each a list of its own: a function takes the vector
+/// and a chain grows by a node that refers to the one in the row.
+#[test]
+fn a_list_of_chains_is_a_parameter_on_every_engine() {
+    default_prints(
+        "variant Chain { End, Link { head: i64, rest: Chain } }\n\n\
+         fn length(chain: Chain) -> i64 {\n    match chain {\n        Chain::End => 0,\n        Chain::Link { head, rest } => head - head + 1 + length(rest),\n    }\n}\n\n\
+         fn longest(buckets: Vec<Chain>) -> i64 {\n    let mut best = 0;\n    for i in 0usize..buckets.len() {\n        let chain = buckets[i];\n        let found = length(chain);\n        if found > best {\n            best = found;\n        }\n    }\n    best\n}\n\n\
+         fn main() -> i64 {\n    let mut buckets: Vec<Chain> = [];\n    for _ in 0..4 {\n        buckets.push(Chain::End);\n    }\n    for key in 0..10 {\n        let at = if key % 3 == 0 { 0usize } else { 2usize };\n        let rest = buckets[at];\n        buckets[at] = Chain::Link { head: key, rest: rest };\n    }\n    println(\"{} {}\", buckets.len(), longest(buckets));\n    0\n}\n",
+        0,
+        "4 6\n",
+    );
+}

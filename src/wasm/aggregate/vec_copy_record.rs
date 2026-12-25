@@ -75,7 +75,7 @@ impl Emitter<'_> {
             pointer: *pointer,
             ty: ResolvedType::I32,
         }];
-        for case in cases {
+        for case in cases.iter() {
             let case_layout = layout
                 .case(&case.id)
                 .ok_or_else(|| error("variant Vec element has no layout for a case"))?;
@@ -88,11 +88,23 @@ impl Emitter<'_> {
                     .checked_add(layout.payload_offset)
                     .and_then(|offset| offset.checked_add(found.offset))
                     .ok_or_else(|| error("variant field pointer overflows u32"))?;
+                let place = Pointer {
+                    local: pointer.local,
+                    offset,
+                };
+                // A node of the variant itself: its address, four bytes.
+                if crate::hir::copy_record_collection::node_word(element, &field.ty) {
+                    if found.size != 4 {
+                        return Err(error("variant Vec element has no 32-bit node address"));
+                    }
+                    slots.push(Value::ScalarMemory {
+                        pointer: place,
+                        ty: ResolvedType::I32,
+                    });
+                    continue;
+                }
                 slots.push(super::function_value::value_at(
-                    Pointer {
-                        local: pointer.local,
-                        offset,
-                    },
+                    place,
                     field.ty.clone(),
                     self.program,
                 )?);

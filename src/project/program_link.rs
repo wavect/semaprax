@@ -444,10 +444,10 @@ fn imported<'a>(
         let program = crate::parse(&source.source, &source.path).map_err(|_| Refusal::new())?;
         let imports: Vec<String> = program
             .module_uses
-            .into_iter()
-            .map(|import| import.target_module)
+            .iter()
+            .map(|import| import.target_module.clone())
             .collect();
-        Ok::<_, Refusal>((program.module, imports))
+        Ok::<_, Refusal>((program.module.clone(), imports))
     };
     let offered = dependencies
         .iter()
@@ -475,10 +475,10 @@ fn imported<'a>(
 
 /// The own modules of the Project, the entry module first, so that its spans
 /// are those of its file, then those of the dependencies.
-fn parse(
+fn parse<'a>(
     manifest: &ProjectManifest,
-    sources: Vec<&SemanticWorkspaceSource>,
-    dependencies: Vec<&SemanticWorkspaceSource>,
+    sources: Vec<&'a SemanticWorkspaceSource>,
+    dependencies: Vec<&'a SemanticWorkspaceSource>,
 ) -> Result<(Vec<Module>, Layout), Refusal> {
     let header = format!("module {};", manifest.entry());
     let (mut ordered, others): (Vec<_>, Vec<_>) = sources

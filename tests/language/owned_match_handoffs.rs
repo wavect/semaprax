@@ -704,3 +704,40 @@ fn main() -> i64
         "{errors:?}"
     );
 }
+
+/// Replay the original #3030 programs, including inferred matches and the
+/// initializer that gave the right value while leaking an owner on the web.
+#[test]
+fn shape_parity_reproducers_settle_on_every_engine() {
+    use super::owned_prelude_strings::settled_web_main;
+    use super::owned_text_loop_exits::{
+        assert_interpreter, assert_native_settlement, assert_roundtrip, program,
+    };
+
+    for (source, expected) in [
+        (
+            include_str!("../../scripts/shape_parity/reproducers/web_argument.spx"),
+            "ok|503",
+        ),
+        (
+            include_str!("../../scripts/shape_parity/reproducers/web_let.spx"),
+            "ok|503",
+        ),
+        (
+            include_str!("../../scripts/shape_parity/reproducers/native_scalar_return.spx"),
+            "ok|314",
+        ),
+        (
+            include_str!("../../scripts/shape_parity/reproducers/try_owned.spx"),
+            "ok|1",
+        ),
+    ] {
+        let cases = &[("app.main", expected, false)];
+        assert_roundtrip(source);
+        assert_interpreter(source, cases);
+        assert_native_settlement(source, cases);
+        if crate::backend_tools::command_available("node") {
+            assert_eq!(settled_web_main(&program(source)), expected, "{source}");
+        }
+    }
+}

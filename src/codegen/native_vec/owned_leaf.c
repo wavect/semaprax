@@ -42,7 +42,8 @@ static __attribute__((unused)) void spx_leaf_layout_check(const spx_leaf_layout_
 static __attribute__((unused)) struct spx_vec_authority_entry *spx_leaf_check(
     struct spx_context *c, const spx_vec_v1 *s, const spx_leaf_layout_v1 *d
 ) {
-    spx_leaf_layout_check(d);
+    /* Storage of tag 12 names the descriptor that was checked to create it. */
+    if (!d || d->tag != 12) spx_leaf_layout_check(d);
     struct spx_vec_authority_entry *e = spx_vec_require_valid(c, s, d->tag);
     if (s->capacity > d->capacity || (d->tag == 12 && spx_leaf_storage((unsigned char *)(void *)s->ptr)->layout != d))
         spx_runtime_invariant_failure("owned leaf Vec descriptor mismatch");

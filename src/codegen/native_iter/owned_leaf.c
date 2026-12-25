@@ -11,7 +11,8 @@ static __attribute__((unused)) struct spx_vec_authority_entry *spx_leaf_iter_che
         || e->len != s->cursor || e->iterator_end != s->vec.len)
         spx_runtime_invariant_failure("stale owned leaf iterator");
     const spx_leaf_layout_v1 *d = spx_leaf_storage((unsigned char *)(void *)s->vec.ptr)->layout;
-    spx_leaf_layout_check(d);
+    /* The descriptor was checked to create the storage, and again for a release. */
+    if (!expected) spx_leaf_layout_check(d);
     if (d->tag != 12 || s->vec.capacity > d->capacity || (expected && d != expected))
         spx_runtime_invariant_failure("owned leaf iterator descriptor mismatch");
     return e;

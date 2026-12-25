@@ -1,3 +1,11 @@
+## Native lists of texts and rows check their layout once (#3036, 2026-12-25)
+
+- A native `Vec` of texts or of records with text checked the whole description of
+  its rows at each read, write and iterator step. It is now checked when the vector
+  is created and when it is released. Every access still compares the description
+  with the one the vector was created with. A loop over a `Vec<string>` takes about
+  30 % less time.
+
 ## Native moves of a vector without a second check (#3036, 2026-12-25)
 
 - A native `vec_push` checked its vector twice for every move of it. A move now only

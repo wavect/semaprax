@@ -68,7 +68,10 @@ impl Pass<'_> {
                 .collect(),
             _ => Vec::new(),
         };
-        let counts = |ty: &Type| is_scalar(ty) || *ty == Type::String && mode == MatchMode::Value;
+        // The parser reads a `match` on a value that owns data as `match own`,
+        // and its arm owns the payload as that of a by-value `match` does.
+        let owned = matches!(mode, MatchMode::Value | MatchMode::Own);
+        let counts = |ty: &Type| is_scalar(ty) || *ty == Type::String && owned;
         bound
             .into_iter()
             .filter(|(name, _)| *name != "_")

@@ -12,6 +12,9 @@
   `string_to_f64` was `SPX-T203`.
 - `fmt` writes `println("{row.item}")` back as written; it had printed
   `println("{}", { let _if7 = string_as_str(row.item); _if7 });`.
+- The text an arm takes out of an `Option<string>` is lent as a view:
+  `match name(true) { Some(text) => width(text), None => 0, }` and a `let`
+  from such a `match` were `SPX-T205` for a `width(text: borrow str)`.
 - `fmt` writes the copy of a text that is given away and read again,
   `take(string_from_str(name))`; it had printed `take(name)`.
 

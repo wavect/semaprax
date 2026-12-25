@@ -134,7 +134,12 @@ impl HirValidator<'_> {
                             place,
                             &expression.ty,
                         );
+                    // A name that holds a function over Copy scalars is neither
+                    // an owner nor a scalar: reading it copies a reference.
+                    let function_value = place.projections.is_empty()
+                        && crate::loop_calls::resolved_scalar_function(&expression.ty);
                     if !whole_string
+                        && !function_value
                         && !projected_text
                         && !crate::hir::owned_collection_record::projected_field(
                             &self.program.declarations,

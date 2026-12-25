@@ -1,3 +1,10 @@
+## Native moves of a vector without a second check (#3036, 2026-12-25)
+
+- A native `vec_push` checked its vector twice for every move of it. A move now only
+  hands the value over: every read, write and release still checks it, so a stale or
+  altered vector stops the program at its next use. A push of an `i64` takes about a
+  quarter of the time.
+
 ## Native `string_format` with one allocation (#3036, 2026-12-25)
 
 - A native `string_format` made a text for each piece and joined them one by one. It

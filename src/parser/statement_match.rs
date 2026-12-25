@@ -466,10 +466,27 @@ impl Parser {
         } else {
             self.mark_statement_match();
             let value = self.expression(0)?;
-            match self.unit_match_statement(value, true, true)? {
+            let mut statement = match self.unit_match_statement(value, true, true)? {
                 Ok(statement) => statement,
                 Err(value) => self.discard(start, value, None, LetSyntax::ExpressionStatement),
+            };
+            // A `match` over texts with an arm that leaves: in the block of
+            // this arm it is the statement `if` that its text is read as,
+            // under the name it has (`unit_match_statement`).
+            if let Statement::Let {
+                syntax,
+                value,
+                name_span,
+                span,
+                ..
+            } = &mut statement
+            {
+                if *syntax == LetSyntax::ExpressionStatement && leaves(value) {
+                    *syntax = super::statement_if::exit_chain_syntax();
+                    (*name_span, *span) = (value.span, value.span);
+                }
             }
+            statement
         };
         let span = start.merge(self.previous_span());
         Ok(block(vec![statement], zero(span), span))

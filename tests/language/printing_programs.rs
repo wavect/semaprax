@@ -488,6 +488,31 @@ fn fmt_settles_a_text_match_that_leaves() {
     }
 }
 
+/// A `match` over texts that leaves, as an arm of another `match`: the
+/// source is the program that its text with everything is read as.
+#[test]
+fn fmt_settles_a_text_match_that_is_an_arm() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let words: Vec<string> = [\"go\", \"stop\", \"after\"];\n    \
+         let mut count = 0;\n    for word in words {\n        match count {\n            \
+         0 => match word { \"stop\" => { break; } \"go\" => { count += 1; } \
+         _ => { count += 10; } },\n            _ => { count += 100; }\n        }\n    }\n    \
+         println(\"{count}\");\n    count",
+    );
+    assert!(errors(&source).is_empty(), "{source}");
+    let explicit = round_trips(&source);
+    assert!(
+        explicit.contains("{ if word == str\"stop\" { break; } else {"),
+        "{explicit}"
+    );
+    assert!(!explicit.contains("} };"), "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
 /// `fmt` keeps the loop over a value that is not a name.
 #[test]
 fn fmt_keeps_a_loop_over_a_value() {

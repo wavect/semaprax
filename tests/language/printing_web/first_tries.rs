@@ -434,3 +434,33 @@ fn fmt_gives_back_what_a_first_try_wrote() {
     assert_eq!(semaprax::formatted(&source, path).unwrap(), source);
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
 }
+
+/// A constant and an `else if`: `fmt` writes both back, the constant with
+/// every use of it.
+#[test]
+fn fmt_writes_back_a_constant_and_an_else_if() {
+    let path = Path::new("first.spx");
+    let source = "module m;\n\npermit { process.stdout.write }\n\nconst LIMIT: i64 = 5;\n\n\
+        fn grade(n: i64) -> i64\n{\n    \
+        if n > LIMIT { 2 } else if n == LIMIT { 1 } else { 0 }\n}\n\n\
+        @id(\"m.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        println(\"{}\", grade(7) + LIMIT);\n    0\n}\n";
+    let explicit = canonical(source);
+    assert!(
+        explicit.contains("fn LIMIT() -> i64\n{\n    5\n}"),
+        "{explicit}"
+    );
+    assert!(
+        explicit.contains("} else { if n == LIMIT() {"),
+        "{explicit}"
+    );
+    let short = semaprax::formatted(source, path).unwrap();
+    assert!(short.contains("const LIMIT: i64 = 5;"), "{short}");
+    assert!(
+        short.contains("if n > LIMIT { 2 } else if n == LIMIT { 1 } else { 0 }"),
+        "{short}"
+    );
+    assert!(short.contains("grade(7) + LIMIT)"), "{short}");
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+}

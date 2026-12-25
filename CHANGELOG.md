@@ -1,5 +1,10 @@
 ## `fmt` keeps the forms of a first try (2026-12-25)
 
+- Also `else if` for an `if` that is all an `else` holds, and `const NAME: T = v;` with
+  `NAME` for the function and its calls, all of them together or none.
+- A `match` over texts with an arm that leaves, standing as the arm of another `match`,
+  is the statement that its text with everything is read as. It was refused with
+  `SPX-T312`, and `fmt` needed two runs to settle.
 - Also `v[i] = x`, `v[i] += x`, `c as i64`, `(n) as char`, `"#".repeat(3)`, `let mut v = [];`,
   `for item in items` and `2` for `2usize`. 30 of 32 size literals, 13 of 14 empty lists and
   every other such place in 18 fresh programs read back as the same program.

@@ -22,7 +22,8 @@
 //! text it was made from. Each reads the text with everything and the text
 //! that `short_forms` made of it (`v.len()`, `v[i]`, `n += 1usize`).
 
-use super::small_forms::{apart, arguments, edit, is_name, is_word, scan, Edit};
+use super::laid_out::close_of;
+use super::small_forms::{apart, arguments, edit, is_name, is_word, rewritten, scan, Edit};
 
 /// One line: where it begins, its blanks, and the rest without them.
 struct Line<'a> {
@@ -577,4 +578,109 @@ pub(super) fn sizes(text: &str) -> Vec<Edit> {
         }
     }
     found
+}
+
+/// `} else if c { … }` for `} else { if c { … } }`, where the `if` is all that
+/// the block holds; the chains inside it go the same way.
+pub(super) fn else_ifs(text: &str) -> Vec<Edit> {
+    const KEY: &str = "} else { if ";
+    scan(text, KEY, false, |text, start| {
+        let open = start + "} else ".len();
+        let close = close_of(text, open)?;
+        let inner = text[open + 1..close].trim();
+        if inner.contains('\n') {
+            return None;
+        }
+        // `if c { … }`, then `else if c { … }` any number of times, then
+        // `else { … }` or nothing.
+        let mut at = 0;
+        loop {
+            let block = at + inner[at..].find('{')?;
+            let end = close_of(inner, block)? + 1;
+            let rest = &inner[end..];
+            if rest.is_empty() {
+                break;
+            }
+            if rest.starts_with(" else if ") {
+                at = end;
+                continue;
+            }
+            let last = end + rest.strip_prefix(" else ").map(|_| " else ".len())?;
+            if !inner[last..].starts_with('{') || close_of(inner, last)? + 1 != inner.len() {
+                return None;
+            }
+            break;
+        }
+        let inner = rewritten(inner, &else_ifs(inner));
+        Some((close + 1, format!("}} else {inner}")))
+    })
+}
+
+/// `const SIZE: i64 = 5;` and `SIZE` for `fn SIZE() -> i64 { 5 }` and
+/// `SIZE()`. The declarations and every use change together or not at all, so
+/// this kind has one place.
+pub(super) fn constants(text: &str) -> Vec<Edit> {
+    let lines = lines(text);
+    let mut whole = String::new();
+    let mut copied = 0;
+    let mut names = Vec::new();
+    for (index, head) in lines.iter().enumerate() {
+        let read = (|| {
+            let (name, ty) = head.code.strip_prefix("fn ")?.split_once("() -> ")?;
+            let capital = name.starts_with(|first: char| first.is_ascii_uppercase())
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_');
+            let [open, value, close] = lines.get(index + 1..index + 4)? else {
+                return None;
+            };
+            let shaped = head.indent == 0
+                && (open.indent, open.code) == (0, "{")
+                && value.indent == 4
+                && (close.indent, close.code) == (0, "}");
+            (capital && shaped && !value.code.ends_with(';')).then(|| {
+                let written = format!("const {name}: {ty} = {};", value.code);
+                (name, written, close.end())
+            })
+        })();
+        if let Some((name, written, end)) = read {
+            whole.push_str(&text[copied..head.at]);
+            whole.push_str(&written);
+            copied = end;
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return Vec::new();
+    }
+    whole.push_str(&text[copied..]);
+    for name in names {
+        let call = format!("{name}()");
+        let mut plain = String::with_capacity(whole.len());
+        let mut from = 0;
+        while let Some(offset) = whole[from..].find(&call) {
+            let at = from + offset;
+            let before = at.checked_sub(1).map(|before| whole.as_bytes()[before]);
+            let used = !before.is_some_and(|byte| is_word(byte) || byte == b'.');
+            plain.push_str(&whole[from..at]);
+            plain.push_str(if used { name } else { &call });
+            from = at + call.len();
+        }
+        plain.push_str(&whole[from..]);
+        whole = plain;
+    }
+    // From the first byte that changes to the last one.
+    let same = |a: &[u8], b: &[u8]| a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let front = same(text.as_bytes(), whole.as_bytes());
+    let back = text.as_bytes()[front..]
+        .iter()
+        .rev()
+        .zip(whole.as_bytes()[front..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    vec![edit(
+        front,
+        text.len() - back,
+        whole[front..whole.len() - back].to_owned(),
+    )]
 }

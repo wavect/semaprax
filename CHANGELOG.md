@@ -1,3 +1,9 @@
+## Parsing keeps one copy of each token (2026-12-25)
+
+- The tuple pass of the parser copied the text of every name and literal of every
+  file. It now moves each token, so a long text literal is held once less while a
+  file is parsed.
+
 ## A single-file `run` reads its program once (2026-12-25)
 
 - `run FILE` parsed and verified the file for its diagnostics and again to evaluate

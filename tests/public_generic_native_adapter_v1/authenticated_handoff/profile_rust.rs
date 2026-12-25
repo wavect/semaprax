@@ -419,7 +419,7 @@ fn generated_rust_moves_allocating_and_nested_moves_callers_admit_before_physica
         library: "spx_pg_private_authenticated_moves_rust_v1",
         // The selected branch swaps the distinct, non-palindromic leaves.
         expected: ["[2, 11, 17, 23]", "[1, 7, 13]"],
-        pin: "962d976d9b662b13e43f64b5360ccba448cba0327136d17fe3d0bedf14f676eb",
+        pin: "72de01841caf95d9d432b487f839d935a34d2f9bf066642b6413a7a619e0de9b",
     };
     let mut processes = run_profile(
         &root,
@@ -461,7 +461,7 @@ fn generated_rust_moves_allocating_and_nested_moves_callers_admit_before_physica
         library: "spx_pg_private_authenticated_allocating_rust_v1",
         // Left is a fresh copy; right is remade by the allocating callee.
         expected: ["[1, 7, 13]", "[9, 0, 0]"],
-        pin: "10d21857704d82ed5ab292954f7aded185a8b294555448590d5bc58bb779f461",
+        pin: "4e727568f74940817c744e2b80bedc94c34d4cc22d30fd0ffc7c092c1b8e0aa9",
     };
     processes += run_profile(
         &root,
@@ -516,7 +516,7 @@ fn generated_rust_moves_allocating_and_nested_moves_callers_admit_before_physica
         library: "spx_pg_private_authenticated_moves_nested_rust_v1",
         // `Leaf { a, b }` is swapped exactly like `Pair { left, right }` above.
         expected: ["[2, 11, 17, 23]", "[1, 7, 13]"],
-        pin: "cdaeebe1b16403585d409017dcad0a435dd1636b058517674ca7d85c3d280896",
+        pin: "329900bf5c7712d27d3a3473883aa8470d88514850fd5b716b755d39ea4c93ab",
     };
     processes += run_profile(
         &root,

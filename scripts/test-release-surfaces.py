@@ -52,6 +52,19 @@ def render(**kwargs):
     return notes.render_release_body(VERSION, "- a change", **kwargs)
 
 
+class PrepareManifest(unittest.TestCase):
+    def test_release_keeps_unrelated_matching_versions(self):
+        prepare = load("t_prepare_release", "prepare-release.py")
+        source = 'semaprax = { path = "../..", version = "0.13.0" }\nhmac = "=0.13.0"\n'
+        path = "crates/semaprax-native-host/Cargo.toml"
+        self.assertEqual(
+            prepare.update_manifest(source, path, "0.13.0", "0.14.0"),
+            source.replace("0.13.0", "0.14.0", 1),
+        )
+        with self.assertRaises(ValueError):
+            prepare.update_manifest('hmac = "=0.13.0"', path, "0.13.0", "0.14.0")
+
+
 class ReleaseNotes(unittest.TestCase):
     def test_labels_cover_exactly_the_admitted_targets(self):
         self.assertEqual(set(notes.TARGET_LABELS), set(TARGETS))

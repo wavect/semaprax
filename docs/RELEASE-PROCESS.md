@@ -2,7 +2,7 @@
 
 Status: tag-release procedure and historical evidence; [v0.10.1 is published](https://github.com/wavect/semaprax/releases/tag/v0.10.1).
 
-The development workspace is at 0.13.0. Create
+The development workspace is at 0.14.0. Create
 the annotated tag only after the exact candidate commit passes required CI.
 
 Audience: maintainers and release reviewers.

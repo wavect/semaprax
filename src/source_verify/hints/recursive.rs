@@ -62,6 +62,11 @@ pub(in crate::source_verify) fn case_field(
         return None;
     };
     let owned = &owner.name;
+    if name == "Self" && arguments.is_empty() && types.declaration(name).is_none() {
+        return Some(format!(
+            "write `{owned}`: a case field that names its variant refers to an immutable node"
+        ));
+    }
     let itself = Type::Named {
         name: owned.clone(),
         arguments: Vec::new(),
@@ -119,6 +124,13 @@ pub(in crate::source_verify) fn equality(name: &str) -> String {
 pub(in crate::source_verify) fn element(name: &str) -> String {
     format!(
         "a vector stores no recursive variant: chain the values with `variant {name}List {{ End, Item {{ first: {name}, rest: {name}List }} }}`, or keep the scalars of one node in a record and store the index of the next one"
+    )
+}
+
+/// The help for a vector of the record `name` in a field of that record.
+pub(super) fn record_element(name: &str) -> String {
+    format!(
+        "a record holds no vector of itself: declare two variants, `variant {name} {{ End, Item {{ value: i64, kids: {name}List }} }}` and `variant {name}List {{ End, Item {{ first: {name}, rest: {name}List }} }}`, or keep all rows in one vector and in each row the index of its parent, `parent: i64`"
     )
 }
 

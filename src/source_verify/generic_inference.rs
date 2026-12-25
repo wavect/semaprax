@@ -213,6 +213,7 @@ fn ordered(ty: &Type) -> bool {
             | Type::F32
             | Type::F64
             | Type::String
+            | Type::Str
     )
 }
 

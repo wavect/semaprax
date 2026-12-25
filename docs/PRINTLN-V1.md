@@ -65,7 +65,9 @@ and `string_format`. A value in a field is
 - a name with what follows it: `{n}`, `{sale.item}`, `{pair.0}`, `{v[i + 1]}`,
   `{v.len()}`;
 - a call or an arithmetic expression whose names the file has: `{len_of(v)}`,
-  `{a + b}`. It has no blank at either end and no brace.
+  `{a + b}`. It has no blank at either end and no brace;
+- either of them with a `?` behind it or a part of it, `{half(n)?}`, which leaves the
+  function as it does behind the template.
 
 `{{` and `}}` print one brace beside a value, and `println("{{n}}")` prints
 `{n}`. A line without values prints every other text as it is: `{}`, `{n: 1}`,

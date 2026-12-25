@@ -56,7 +56,7 @@ pub(super) fn program_uses_ordering(program: &ResolvedProgram) -> bool {
     }
     while let Some(expression) = pending.pop() {
         if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if callee.as_str() == crate::string_ops::COMPARE_ID)
-            || matches!(&expression.kind, ResolvedExprKind::Binary { op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, left, .. } if left.ty == ResolvedType::String)
+            || matches!(&expression.kind, ResolvedExprKind::Binary { op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, left, .. } if matches!(left.ty, ResolvedType::String | ResolvedType::Str))
         {
             return true;
         }
@@ -141,6 +141,35 @@ pub(super) fn program_uses_runtime(program: &ResolvedProgram) -> bool {
             })
 }
 
+/// Whether `left op …` orders two views. A module has the comparison of owned
+/// texts for it, which reads the carrier of a view as well.
+fn orders_views(op: BinaryOp, left: &ResolvedExpr) -> bool {
+    left.ty == ResolvedType::Str
+        && matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        )
+}
+
+/// Whether a function of `program` orders two views, which only the aggregate
+/// lowering has.
+pub(in crate::wasm) fn program_orders_views(program: &ResolvedProgram) -> bool {
+    let mut pending = Vec::new();
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    for function in program.functions.iter().chain(instances) {
+        pending.push(&function.body);
+        pending.extend(function.requires.iter().chain(&function.ensures));
+    }
+    while let Some(expression) = pending.pop() {
+        if matches!(&expression.kind, ResolvedExprKind::Binary { op, left, .. } if orders_views(*op, left))
+        {
+            return true;
+        }
+        crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
+}
+
 fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
@@ -155,7 +184,7 @@ fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
             }
         }
         if let ResolvedExprKind::Binary { op, left, .. } = &expression.kind {
-            if matches!(
+            let compares = matches!(
                 op,
                 BinaryOp::Eq
                     | BinaryOp::Ne
@@ -163,8 +192,8 @@ fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
                     | BinaryOp::Le
                     | BinaryOp::Gt
                     | BinaryOp::Ge
-            ) && left.ty == ResolvedType::String
-            {
+            );
+            if compares && left.ty == ResolvedType::String || orders_views(*op, left) {
                 return true;
             }
         }
@@ -358,8 +387,11 @@ impl Emitter<'_> {
         right: &Value,
         destination: u32,
     ) -> Result<(), Diagnostic> {
-        require_type(value_type(left), &ResolvedType::String, "String ordering")?;
-        require_type(value_type(right), &ResolvedType::String, "String ordering")?;
+        // The comparison reads the carrier of a view and of an owned text alike.
+        if value_type(left) != &ResolvedType::Str {
+            require_type(value_type(left), &ResolvedType::String, "String ordering")?;
+        }
+        require_type(value_type(right), value_type(left), "String ordering")?;
         let runtime = self
             .function_indexes
             .get(&FunctionExecutionId::Monomorphic(

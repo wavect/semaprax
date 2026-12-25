@@ -605,7 +605,7 @@ author:static-utf8` and the
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
 `string_as_str(text)` to `text: borrow str` before consuming `text`. Reads
-(`string_len(text)`, `text == n`) may stand beside a live view; moves and
+(`string_len(text)`, `text < n`) may stand beside a live view; moves and
 changes may not.
 
 ```semaprax
@@ -1183,9 +1183,9 @@ clone or move; literal, temporary, call and constructor roots are refused
 (qualification pending,
 [Projected String Views v1](PROJECTED-STRING-VIEWS-V1.md)).
 
-Two borrowed `str` views compare with `==`/`!=` by exact UTF-8 bytes, without
-cloning or normalizing; mixed Str/String and Str ordering are refused
-(qualification pending,
+Two borrowed `str` views compare with `==`, `!=`, `<`, `<=`, `>`, `>=` by UTF-8
+bytes, without cloning or normalizing. A literal, a named `string` or a field
+`p.name` beside a `str` is lent (qualification pending,
 [Borrowed Str Equality v1](BORROWED-STR-EQUALITY-V1.md)).
 
 Convert bytes with `u8_from_i64` then `char_from_u8`, code points with

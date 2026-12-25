@@ -14,7 +14,9 @@
 //! read such a field, unless the file has a name of its own spelled so.
 //!
 //! A field is a name with what follows it (`x`, `x.f`, `x[i]`, `x.len()`), a
-//! call or a sum of such values, and a specification without blanks. One whose
+//! call or a sum of such values, and a specification without blanks. A `?` may
+//! follow a value, `{half(n)?}`, and leaves the function as it does behind the
+//! template. One whose
 //! names stand nowhere else in the file cannot be a value: in a call without
 //! values, which would print it, a name with what follows it is refused, so a
 //! misspelled name does not print itself. Every other text in braces stays what
@@ -144,6 +146,7 @@ fn names(tokens: &[Token]) -> Option<Names> {
                 open.pop()?;
             }
             TokenKind::Comma if !operand && open.last() == Some(&true) => operand = true,
+            TokenKind::Question if !operand => {}
             TokenKind::Plus
             | TokenKind::Minus
             | TokenKind::Star
@@ -616,6 +619,7 @@ mod tests {
                 TokenKind::RBracket => "]".into(),
                 TokenKind::Comma => ",".into(),
                 TokenKind::Dot => ".".into(),
+                TokenKind::Question => "?".into(),
                 TokenKind::Plus => "+".into(),
                 TokenKind::Lt => "<".into(),
                 TokenKind::Gt => ">".into(),
@@ -662,6 +666,10 @@ mod tests {
                 r#"string_format("{}",len(v))"#,
             ),
             (r#"println("{{x}}")"#, r#"println("{}","{x}")"#),
+            (
+                r#"println("{len(v)?} {x?.i + 1:.2}")"#,
+                r#"println("{} {:.2}",len(v)?,x?.i+1)"#,
+            ),
         ] {
             let source = format!("x v i; {line}");
             assert_eq!(read(&source), Ok(format!("xvi;{expected}")), "{line}");
@@ -673,7 +681,7 @@ mod tests {
         for line in [
             r#"println("{}")"#,
             r#"println("{x: 1} {\"a\":{\"b\":1}} {{}}")"#,
-            r#"println("a{color:red} {1} {a b} {a,b} { x } {A::B}")"#,
+            r#"println("a{color:red} {1} {a b} {a,b} { x } {A::B} {?} {?x} {1?}")"#,
             r#"println("{}","{x}")"#,
             r#"p.println("{x}")"#,
             r#"string_format("{{x}}")"#,

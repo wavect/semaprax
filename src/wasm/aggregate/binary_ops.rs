@@ -43,7 +43,7 @@ impl Emitter<'_> {
         }
 
         let right = self.emit_expr(right)?;
-        if value_type(&left) == &ResolvedType::String
+        if matches!(value_type(&left), ResolvedType::String | ResolvedType::Str)
             && matches!(
                 op,
                 BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge

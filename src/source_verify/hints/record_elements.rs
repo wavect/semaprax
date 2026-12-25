@@ -38,6 +38,13 @@ pub(in crate::source_verify) fn help(
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };
+    // `kids: Vec<Node>` in `record Node`: no identity or field count helps.
+    if fields
+        .iter()
+        .any(|field| super::recursive::names(&field.ty, name))
+    {
+        return Some(super::recursive::record_element(name));
+    }
     Some(if !declaration.explicit_id {
         format!(
             "a vector stores only records with their own identity: add \

@@ -4758,12 +4758,10 @@ fn combine_operands(
             }
         }
         // Borrowed views compare exact bytes without cloning their owners.
-        // Ordering remains ill-typed for Str on verified programs.
-        (Value::BorrowedStr(a), Value::BorrowedStr(b)) => match op {
-            BinaryOp::Eq => Some(Ok(Value::Bool(a.bytes.as_ref() == b.bytes.as_ref()))),
-            BinaryOp::Ne => Some(Ok(Value::Bool(a.bytes.as_ref() != b.bytes.as_ref()))),
-            _ => None,
-        },
+        (Value::BorrowedStr(a), Value::BorrowedStr(b)) => {
+            let (a, b): (&[u8], &[u8]) = (a.bytes.as_ref(), b.bytes.as_ref());
+            ordered(a < b, a == b)
+        }
         (Value::CheckedString(a), Value::CheckedString(b)) => match op {
             BinaryOp::Eq => Some(Ok(Value::Bool(a.as_str() == b.as_str()))),
             BinaryOp::Ne => Some(Ok(Value::Bool(a.as_str() != b.as_str()))),

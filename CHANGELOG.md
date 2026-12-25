@@ -1,3 +1,15 @@
+## Order of texts and `?` in a template (#3053, 2026-12-25)
+
+- `<`, `<=`, `>` and `>=` compare a `string` and a `str` in any mix, in place and by
+  bytes: a name of a pattern, an item of a loop, a parameter, a literal. Two `str`
+  were refused with `SPX-T208`.
+- `==`, `!=` and the four take the `string` field of a record beside a `str`:
+  `person.name < name`. Before, `SPX-T207`.
+- `f"{half(n)?}"` and `println("{parse(t)? + 1}")` leave the function like `?` behind
+  the template. Before, the braces were text.
+- `left: Self` and `record Node { kids: Vec<Node> }` say which variant to write, and
+  a vector of a variant is no longer told to reserve room.
+
 ## `f"…"` (#3002, 2026-12-25)
 
 - `f"p{n}"` is another spelling of `string_format("p{n}")` wherever a text is

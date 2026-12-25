@@ -101,9 +101,11 @@ impl Evaluator<'_> {
                 let operation = call_operation::of(callee.as_str());
                 let complete = instance.is_none()
                     && match operation {
-                        Some(CallOperation::Vec(_) | CallOperation::Box(_)) => {
-                            type_arguments.len() == 1
-                        }
+                        Some(
+                            CallOperation::Vec(_)
+                            | CallOperation::Box(_)
+                            | CallOperation::List(crate::list_ops::ListOp::Node),
+                        ) => type_arguments.len() == 1,
                         Some(CallOperation::Iterator(_) | CallOperation::Map(_)) => true,
                         _ => false,
                     };

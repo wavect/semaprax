@@ -153,11 +153,20 @@ impl Parser {
 
     /// The type of the map in `name.field` or a longer path of record fields.
     pub(super) fn path_map(&mut self, value: &Expr) -> Option<Type> {
+        self.path_held(value, &["Map", "StringMap"])
+    }
+
+    /// The type of the set at such a place.
+    pub(super) fn path_set(&mut self, value: &Expr) -> Option<Type> {
+        self.path_held(value, &["Set"])
+    }
+
+    fn path_held(&mut self, value: &Expr, words: &[&str]) -> Option<Type> {
         let ExprKind::Project { base, field, .. } = &value.kind else {
             return None;
         };
         let record = self.path_record(base)?;
-        self.held_field(&record, field, &["Map", "StringMap"])
+        self.held_field(&record, field, words)
     }
 
     /// The fields that the record `name` declares as `string`.

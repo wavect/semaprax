@@ -1,3 +1,15 @@
+## Methods of a set, and repairs of a test run (2026-12-25)
+
+- `seen.add(k)`, `insert`, `remove`, `contains`, `has`, `len` and `is_empty` on a
+  `Set<K>` of a declared type, also the reads in a field. Before, `SPX-T203`.
+- A loop body makes and moves a list of records of scalars: `teams.push(Team { members: [] })`.
+  Before, `SPX-T252`.
+- `match mark(n) { Ok(x) => println("{}", x), … }` prints a `char` or an `f64` of a
+  `Result` of two scalars. Before, `SPX-T205`.
+- `fmt` keeps `let names = names();` beside a local `names` in that function, and
+  the names it gives after `let last = list.pop().unwrap();`.
+  Not built and not tested.
+
 ## Maps of records and of lists (#3043, #3058, 2026-12-25)
 
 - `Map<string, Team>` and `Map<string, Vec<i64>>`, also of texts and of records in

@@ -952,7 +952,9 @@ fn main() -> i64
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
-  reads borrow it. Missing removal and repeated set insertion succeed.
+  reads borrow it. Missing removal and repeated set insertion succeed. On a
+  set of a declared type, `s.add(key);`, `s.remove(key);`, `s.contains(key)`,
+  `s.len()` and `s.is_empty()` are these calls.
 - Key order is unsigned UTF-8 bytes, signed `i64`, or `false` before `true`.
   String keys/values are copied on insertion; String read results are fresh
   owners. Other typed maps/sets use `semaprax.map.v2` with the same codes.

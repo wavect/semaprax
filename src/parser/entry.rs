@@ -60,6 +60,7 @@ impl Parser {
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let mut methods = self.strings.text_methods.clone();
         let mut provided = std::mem::take(&mut self.strings.provided);
+        let imported = self.strings.imported.clone();
         let path = self.path.clone();
         let mut parsed = self.parse_once();
         // A function brought in may type a name whose method brings in the
@@ -68,7 +69,8 @@ impl Parser {
         // for. The compiler provides a fixed list of them, so there is at most
         // one round for each.
         while let Some(tokens) = provided.again(&methods, &path) {
-            let next = Self::from_tokens(tokens, path.clone())?;
+            let mut next = Self::from_tokens(tokens, path.clone())?;
+            next.strings.imported = imported.clone();
             methods = next.strings.text_methods.clone();
             parsed = next.parse_once();
         }
@@ -85,10 +87,22 @@ impl Parser {
         source: &str,
         path: &Path,
     ) -> Result<(Program, Comments), Diagnostic> {
+        Self::parse_among(source, path, &Default::default())
+    }
+
+    /// [`Self::parse_with_comments`] with the fields of the records that this
+    /// file imports from `records`.
+    pub(crate) fn parse_among(
+        source: &str,
+        path: &Path,
+        records: &super::project_records::ProjectRecords,
+    ) -> Result<(Program, Comments), Diagnostic> {
         let path = path.display().to_string();
         let (tokens, comments) = lexer::lex_with_comments(source, &path)?;
-        let program = Self::from_tokens(tokens, path)?.parse()?;
-        Ok((program, comments))
+        let imported = records.imported(&tokens);
+        let mut parser = Self::from_tokens(tokens, path)?;
+        parser.strings.imported = imported;
+        Ok((parser.parse()?, comments))
     }
 }
 

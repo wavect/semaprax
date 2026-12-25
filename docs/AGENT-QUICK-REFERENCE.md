@@ -791,8 +791,8 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
 A single file is a command when it has an effect: `semaprax run lines.spx -- data.txt
 < input.txt`, `--native` for C11. `println` and `eprintln` need no lines; every
-other effect is written once, as `permit { … }` below `module`; `fmt` prints the
-`uses { … }` under the signature of each function that reaches it:
+other effect is written once, as `permit { … }` below `module`; a function
+needs no `uses { … }`, and `fmt` leaves out the one it can derive:
 
 | Effect | Gives |
 | --- | --- |

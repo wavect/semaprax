@@ -10,7 +10,6 @@
   (`SPX-W130`); the help now names what the module has that the `List` profile
   lacks, and the `Vec<i64>` that builds beside it.
 
-## An `if` that yields a `Box` or an `Iter` runs natively (2026-12-25)
 ## The contract verdict follows calls through contracts (2026-12-24)
 
 - The body decision now reads a call of a non-recursive `i64`/`bool` function
@@ -102,12 +101,6 @@
 - The parses that `fmt` spends on one file are bounded: 54 for the earlier
   forms, 40 for the small forms, one for the lines, and two and one for each
   provided function.
-
-- `if c { box_new<i64>(n) } else { box_new<i64>(7) }`, and the same with
-  `vec_into_iter`, aborted the native executable with `owned plan transfer
-  liveness`, or failed to build with `SPX-B104` as a call argument; the
-  interpreter ran it. The native `if` now hands the selected branch to its
-  own slot for these two owners as it does for a `Vec` (#3019).
 
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 

@@ -41,7 +41,8 @@ impl RowShape {
     }
 
     /// Whether `row` is exactly one of the record: the rule of
-    /// `owned_vec::record_matches_fields`, in one walk.
+    /// `owned_vec::record_matches_fields`, in one walk. Of a vector in a field
+    /// it reads the element type, not every element.
     pub(super) fn holds(&self, row: &OwnedRecordValue) -> bool {
         row.record == self.record
             && row.fields.len() == self.fields.len()
@@ -50,7 +51,14 @@ impl RowShape {
                 .iter()
                 .zip(&self.fields)
                 .all(|((held, value), (declared, ty))| {
-                    held == declared && owned_vec::scalar_value_matches_type(value, ty)
+                    held == declared
+                        && match value {
+                            Value::Vec(vector) => {
+                                crate::vec_ops::resolved_copy_vec(ty)
+                                    && crate::vec_ops::resolved_vec_matches(ty, &vector.element)
+                            }
+                            _ => owned_vec::scalar_value_matches_type(value, ty),
+                        }
                 })
     }
 }

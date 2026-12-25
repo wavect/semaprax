@@ -289,7 +289,8 @@ impl Parser {
     /// and replacing `text` in the same statement would release the lent
     /// text. The value is bound first: `let fresh = …; text = fresh;`. A call
     /// that takes the `string` itself is left alone: there the one statement
-    /// is the form that verifies.
+    /// is the form that verifies. A vector that its function takes as `borrow
+    /// Vec<T>` is replaced the same way: `grid = step(grid);`.
     fn bind_lent(&mut self, statement: &mut Statement, statements: &mut Vec<Statement>) {
         let Statement::Assign {
             name,
@@ -300,9 +301,22 @@ impl Parser {
         else {
             return;
         };
-        if self.strings.declared(name, self.cursor) != Some(&Type::String) {
-            return;
-        }
+        let lent_type = match self.strings.declared(name, self.cursor) {
+            Some(Type::String) => "str",
+            // An update takes the vector itself, as `v = vec_push(v, x);` does.
+            Some(ty) if super::list_syntax::vec_element(ty).is_some() => match &value.kind {
+                ExprKind::Call {
+                    name: callee, args, ..
+                } if crate::vec_ops::by_name(callee).is_some()
+                    && matches!(args.first(), Some(Expr { kind: ExprKind::Var(word), .. })
+                        if word == name) =>
+                {
+                    return
+                }
+                _ => "Vec",
+            },
+            _ => return,
+        };
         let mut lent = false;
         value.visit_all_nodes(&mut |node| {
             if let ExprKind::Call {
@@ -311,7 +325,7 @@ impl Parser {
             {
                 for (position, arg) in args.iter().enumerate() {
                     lent |= matches!(&arg.kind, ExprKind::Var(word) if word == name)
-                        && self.lends(callee, position);
+                        && self.lends(callee, position, lent_type);
                 }
             }
         });
@@ -329,8 +343,8 @@ impl Parser {
     }
 
     /// Whether the one function `callee` of this file declares its parameter
-    /// at `position` as `borrow str`.
-    fn lends(&self, callee: &str, position: usize) -> bool {
+    /// at `position` as `borrow` of a type that starts with `lent`.
+    fn lends(&self, callee: &str, position: usize, lent: &str) -> bool {
         let Some(open) = self.strings.declaration(callee) else {
             return false;
         };
@@ -348,7 +362,7 @@ impl Parser {
                 TokenKind::Gt => angles = angles.saturating_sub(1),
                 TokenKind::Comma if depth == 1 && angles == 0 => at += 1,
                 TokenKind::Colon if depth == 1 && angles == 0 && at == position => {
-                    return word(index + 1, "borrow") && word(index + 2, "str");
+                    return word(index + 1, "borrow") && word(index + 2, lent);
                 }
                 TokenKind::LBrace | TokenKind::Eof => return false,
                 _ => {}

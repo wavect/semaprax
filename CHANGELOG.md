@@ -162,8 +162,6 @@
 - The refusals of `t.scores.sort()`, `t.scores = …`, `t with { scores: … }` and a loop
   over a field of records name the form to write. A missing `@id` on a record that
   holds a vector is named with the declaration to write.
-- `f(t.scores)` in a loop, where `f` borrows a vector of scalars, was accepted by the
-  verifier and then refused as `SPX-H006`. It is now `SPX-T252` with help.
 
 ## Out of room for records on the Web is a call-depth failure (2026-12-25)
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
@@ -173,6 +171,19 @@
   loop run as one operation in the interpreter, as they already did for names and
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
+
+## Records that own a vector are stored in a vector (#3043, 2026-12-25)
+
+- `Vec<Student>` is admitted for `record Student { name: string, scores: Vec<i64> }`
+  with an `@id` on the record and on every field. It was refused with `SPX-T281`.
+  Creating, pushing, replacing, reserving, clearing, popping and `vec_clone_at` work on
+  every engine; `for i in 0usize..vec_len<Student>(items)` with a copy of each row
+  reads them. A `Vec` of texts in a field stays refused, and so do sorting, a
+  uniqueness query, a field update and iterators over such rows. See
+  [owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector).
+- A copy that fails half-way releases what it had copied.
+- `average(student.scores)` in a loop, with a helper that borrows a vector of scalars,
+  is admitted. The checker accepted it and lowering failed with `SPX-H006`.
 
 ## Remainders of the first-hour probes (#3018, #3019, #3029, #3032, 2026-12-25)
 
@@ -401,6 +412,13 @@
   refused. See
   [Owned String Loops](docs/OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string).
 
+## A vector stores records with more than two texts (#3036, 2026-12-25)
+
+- A record element of a `Vec` may own a `string` or `Bytes` in every one of its one to
+  eight fields. A third was `SPX-T281`. The room follows the number of owned fields:
+  349525 rows of three texts, 1024 rows of eight `Bytes`. See
+  [Owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#element-and-storage-boundary).
+
 ## A field stands in the middle or is filled (#3036, 2026-12-25)
 
 - `{:^20}` centres a text or a number, and `{:-^30}`, `{:.<20}` and `{:0>5}` fill with
@@ -435,6 +453,13 @@
   other. They were `SPX-P106` and `SPX-T203`.
 - `let line = raw.trim();` stays refused, now as `SPX-T203` at `trim` with `string_trim(raw)`
   in the help; a later `parts[0]` was `SPX-P106` before it.
+
+## A `let mut` vector is replaced whole (#3036, 2026-12-25)
+
+- `grid = step(grid);`, `row = [];`, `row = [1, 2];` and `row = next;` are accepted, in
+  loops and branches too. They were `SPX-U105`. The old vector is released once, when
+  the new one exists, by the plan that already replaces a `string`. See
+  [replacement](docs/STRING-REPLACEMENT-V1.md#an-owned-vector).
 
 ## Two lists that both grow, and rows copied by index (2026-12-25)
 

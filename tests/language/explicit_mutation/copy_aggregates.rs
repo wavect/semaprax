@@ -510,8 +510,8 @@ fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
             "SPX-U105",
         ),
         (
-            "vector",
-            "let mut v = vec_with_capacity<i64>(1usize); v = vec_with_capacity<i64>(2usize); 0",
+            "update of another vector",
+            "let mut v = vec_with_capacity<i64>(1usize); let w = vec_with_capacity<i64>(2usize); v = vec_push<i64>(w, 1); 0",
             "SPX-U105",
         ),
         (

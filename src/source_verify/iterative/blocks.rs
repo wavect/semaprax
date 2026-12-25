@@ -25,10 +25,29 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             name,
             name_span,
             field: None,
+            value,
             ..
         } = statement
         {
             if let Some(binding) = self.scopes[scope].bindings.get(name) {
+                let vector = crate::string_ops::replacement::vectors::admitted_source(
+                    value,
+                    name,
+                    &binding.ty,
+                );
+                if vector && binding.mutable && binding.availability != Availability::Available {
+                    self.diagnostics.push(
+                        error(
+                            self.program,
+                            "SPX-O101",
+                            "a vector is replaced only while its name still owns one",
+                            *name_span,
+                        )
+                        .with_help(format!(
+                            "`{name}` was given away before this assignment; bind the new value to a fresh name: `let next = …;`"
+                        )),
+                    );
+                }
                 if binding.ty == Type::String && binding.availability != Availability::Available {
                     self.diagnostics.push(
                         error(
@@ -506,6 +525,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             // retain the ordinary exact-type diagnostic here.
                             let direct_yield =
                                 matches!(&value.kind, crate::ast::ExprKind::Yield { .. });
+                            // A vector is replaced whole as a text is; the
+                            // update forms below keep their own plan.
+                            let replaces_vector = self.current.payload().type_parameters.is_empty()
+                                && actual.as_ref().is_some_and(|v| {
+                                    v.ty == binding_ty && v.mode == ParamMode::Own
+                                })
+                                && crate::string_ops::replacement::vectors::admitted_source(
+                                    value,
+                                    name,
+                                    &binding_ty,
+                                );
                             // Same-owner replacement: a `Vec<T>` reopen such as
                             // `values = vec_push(values, v)` and the byte-buffer
                             // `buffer = bytes_set(buffer, index, value)` and the
@@ -520,6 +550,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                     && actual.as_ref().is_some_and(|v| {
                                         v.ty == crate::ast::Type::String && v.mode == ParamMode::Own
                                     }))
+                                || replaces_vector
                                 || crate::vec_ops::is_same_owner_reassignment_source(
                                     self.program,
                                     value,
@@ -604,12 +635,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 }
                             }
                             if mutable && owned_reopen {
-                                if binding_ty == Type::String
-                                    && !crate::string_ops::is_same_owner_concat_source(
-                                        value,
-                                        name,
-                                        &binding_ty,
-                                    )
+                                if replaces_vector
+                                    || (binding_ty == Type::String
+                                        && !crate::string_ops::is_same_owner_concat_source(
+                                            value,
+                                            name,
+                                            &binding_ty,
+                                        ))
                                 {
                                     mark_value_sources_moved(
                                         self.program,
@@ -850,7 +882,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && matches!(arguments.as_slice(), [ty] if crate::vec_ops::ast_element_is_admitted(ty) && !borrowing
                         || (borrowing && crate::source_verify::record_traversal::admitted(self.types, ty))
                         || (consuming && (*ty == Type::Bytes
-                            || crate::source_verify::declared_type::owned_leaf_collection::runtime_element(self.types, ty)
+                            || crate::source_verify::declared_type::owned_leaf_collection::iterator_element(self.types, ty)
                             || crate::source_verify::declared_type::generic_collection::slot(self.current.payload(), &actual.ty))))
                     && (!consuming || actual.mode == ParamMode::Own) => Some(arguments[0].clone()),
             _ => None,

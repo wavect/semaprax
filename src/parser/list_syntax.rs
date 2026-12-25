@@ -171,6 +171,24 @@ impl Parser {
         Ok(array)
     }
 
+    /// The value of `name = value;`, which is a list of the type that `name`
+    /// was declared with, as after `let`: `row = [];`.
+    pub(super) fn assigned_value(&mut self, name: Option<&str>) -> Result<Expr, Diagnostic> {
+        let declared = name
+            .and_then(|name| self.strings.declared(name, self.cursor))
+            .filter(|ty| vec_element(ty).is_some())
+            .cloned();
+        let Some(declared) = declared else {
+            return self.expression(0);
+        };
+        let outer = self.expect_list_type(Some(&declared));
+        let value = self.expression(0);
+        self.restore_list_type(outer);
+        let mut value = value?;
+        self.expect_constructors(&mut value, &declared)?;
+        Ok(value)
+    }
+
     /// `value` stands where the source declares a `Vec` of `element`.
     pub(super) fn expect_list(
         &mut self,

@@ -44,8 +44,9 @@ while round < 3 {
 A vector made in the iteration may also move into an `own Vec<string>`
 parameter, by name or directly from the helper that made it, as in
 `std.text.ops.join(split(line, comma), dash)`. The callee then releases it.
-Consuming a vector that was bound before the loop keeps `SPX-T252`, and
-assigning a new vector to an outer binding keeps `SPX-U105`.
+Consuming a vector that was bound before the loop keeps `SPX-T252`. A new
+vector may [replace](STRING-REPLACEMENT-V1.md#an-owned-vector) an outer
+`let mut` binding.
 
 A text element or literal is a direct operand of the borrowed readers and of
 `string_from_str`: `str_len_bytes(vec_str_at(parts, i))` needs no `let`.

@@ -355,6 +355,8 @@ mod generic_relay_collections;
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
+#[path = "language/owned_vec_replacement.rs"]
+mod owned_vec_replacement;
 
 #[path = "language/cleanup_capacity.rs"]
 mod cleanup_capacity;

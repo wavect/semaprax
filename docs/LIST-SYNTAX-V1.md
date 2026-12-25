@@ -136,9 +136,8 @@ let next = Day { hours: items, names: day.names };
 ```
 
 A vector of records in a field is read by index, `day.sales[i].name`, or lent to a
-function that loops over it. A function that borrows a vector of scalars is not
-called with a field in a loop (`SPX-T252`): call it before the loop, or give the
-vector a name. A record that holds a vector has an `@id`, and so has each field.
+function that loops over it. A function that borrows a vector is called with a field
+in a loop too. A record that holds a vector has an `@id`, and so has each field.
 
 ## Changing a row or an element
 

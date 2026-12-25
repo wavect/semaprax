@@ -460,10 +460,32 @@ pub(super) fn renew(
     // and the renewal transfer refused. Use the held, already funded renewal
     // lease instead: its String-typed non-helper, non-append sites are exactly
     // the replacement sites (iterator, Vec and byte renewals are never String).
-    let replacement = crate::cleanup_plan::replay::renewal::selected_string_replacement(
-        selected_renewals!(budget, function, program).expect("held selected renewal lease"),
-        at,
-    );
+    // A replaced vector shares its type with the same-owner updates, so the
+    // funded lookup finds the value at the site, which tells them apart.
+    let vector = selected_renewals!(budget, function, program)
+        .expect("held selected renewal lease")
+        .get(at)
+        .is_some_and(|binding| crate::string_ops::replacement::vectors::is_concrete(&binding.ty));
+    let value = if vector {
+        receive!(
+            budget,
+            function,
+            (
+                &ResolvedFunction,
+                &ExpressionId,
+                &mut ReplayBudget,
+                Result<Option<&crate::hir::ResolvedExpr>, Error>
+            ),
+            4,
+            "selected renewal expression lookup caller receiving",
+            lookup::find(function, at, budget)
+        )?
+    } else {
+        None
+    };
+    let sites = selected_renewals!(budget, function, program).expect("held selected renewal lease");
+    let replacement = crate::cleanup_plan::replay::renewal::selected_string_replacement(sites, at)
+        || crate::cleanup_plan::replay::renewal::selected_vector_replacement(sites, at, value);
     if replacement {
         let source_flags = path_child!(
             budget,

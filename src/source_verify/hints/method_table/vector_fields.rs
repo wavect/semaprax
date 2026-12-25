@@ -5,16 +5,11 @@
 //! the vector gets a name, changes there, and the record is built again. The
 //! rows named an update that is refused as well, or a missing `@id` in the
 //! words of the storage it stands for.
-//!
-//! One refusal is added. A function that borrows a vector of Copy scalars is
-//! called in a loop with a vector that a name holds; the replay of the loop
-//! refused a field there as a fault of the compiler (`SPX-H006`), with no form
-//! to write.
 
 use std::collections::BTreeSet;
 
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Expr, ExprKind, ParamMode, Span, Statement, Type, TypeDeclarationKind};
+use crate::ast::{Expr, ExprKind, Span, Statement, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 
 use super::forms::at;
@@ -276,83 +271,11 @@ fn traversal_help(program: &dyn ProgramSource, all: &[Record], span: Span) -> Op
     ))
 }
 
-/// `f(t.scores)` in a loop, where `f` borrows a vector of Copy scalars.
-fn refuse_lent_fields(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
-    let mut seen = BTreeSet::new();
-    let mut lent: Vec<(String, String, Type, Span)> = Vec::new();
-    let mut calls = |node: &Expr| {
-        let ExprKind::Call { name, args, .. } = &node.kind else {
-            return;
-        };
-        for (index, argument) in args.iter().enumerate() {
-            if !matches!(argument.kind, ExprKind::Project { .. }) {
-                continue;
-            }
-            let functions = program.functions();
-            let declared = functions.iter().find(|function| function.name == *name);
-            let Some(param) = declared.and_then(|function| function.params.get(index)) else {
-                continue;
-            };
-            let Some(path) = path(argument) else { continue };
-            if param.mode == ParamMode::Borrow
-                && crate::vec_ops::ast_copy_vec(&param.ty)
-                && seen.insert(argument.span.start)
-            {
-                lent.push((name.clone(), path, param.ty.clone(), argument.span));
-            }
-        }
-    };
-    for function in program.functions().iter() {
-        function.body.visit_all_nodes(&mut |node| {
-            let ExprKind::Block { statements, .. } = &node.kind else {
-                return;
-            };
-            for statement in statements {
-                match statement {
-                    Statement::While {
-                        condition, body, ..
-                    } => {
-                        condition.visit_all_nodes(&mut calls);
-                        body.visit_all_nodes(&mut calls);
-                    }
-                    Statement::For { body, .. }
-                    | Statement::ForBorrow { body, .. }
-                    | Statement::ForOwn { body, .. } => body.visit_all_nodes(&mut calls),
-                    _ => {}
-                }
-            }
-        });
-    }
-    for (name, path, ty, span) in lent {
-        let refused = (diagnostics.iter()).any(|row| {
-            row.severity.is_error()
-                && (row.span).is_some_and(|at| at.start <= span.start && span.end <= at.end)
-        });
-        if refused {
-            continue;
-        }
-        diagnostics.push(
-            Diagnostic::error(
-                "SPX-T252",
-                format!("call `{name}` in a loop does not borrow the vector in the field `{path}`"),
-                span,
-            )
-            .at_path(program.path())
-            .with_help(format!(
-                "call it once before the loop, `let value = {name}(…);`, if the vector stays the \
-                 same; or give the vector a name before the loop, `let items: {ty} = {path};`, and \
-                 pass `items`; or read it in the loop with `{path}[i]` and `{path}.len()`"
-            )),
-        );
-    }
-}
-
 pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
-    refuse_lent_fields(program, diagnostics);
     let about = |row: &Diagnostic| match row.code {
         "SPX-U109" => row
             .message
-            .ends_with("a record that owns a value is updated as a whole"),
+            .contains("a record that owns a value is updated as a whole"),
         "SPX-T203" => row.message.contains("` on generic class `Vec`"),
         "SPX-T223" => row
             .message

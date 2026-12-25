@@ -41,11 +41,7 @@ fn record_payload_admitted(root: &Type, types: &TypeTable<'_>) -> bool {
     let mut owned = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if super::super::collection_record::vector(types, &ty) => {
-                owned = true;
-                leaves += 1;
-            }
-            Frame::Enter(Type::String | Type::Bytes, _) => {
+            Frame::Enter(ty, _) if super::super::collection_record::payload_field(types, &ty) => {
                 owned = true;
                 leaves += 1;
             }

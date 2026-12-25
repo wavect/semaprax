@@ -85,13 +85,19 @@ impl Evaluator<'_> {
             }));
         }
         if let Value::Vec(row) = value {
-            // A row copy keeps its length and capacity; its scalars are Copy.
+            // A row copy keeps its length and capacity; its scalars, or its
+            // records of scalars, are Copy.
             let mut values = Vec::new();
             values.try_reserve_exact(row.capacity).map_err(|_| {
                 Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE))
             })?;
             for value in &row.values {
-                values.push(super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?);
+                values.push(match value {
+                    Value::Record(_) => self.clone_value(value)?,
+                    value => {
+                        super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?
+                    }
+                });
             }
             return Ok(Value::Vec(Arc::new(OwnedVecValue {
                 element: row.element.clone(),

@@ -1310,9 +1310,9 @@ fn row_help(
              the copy `{record} {{ {copied} }}`"
         )
     } else {
-        let (vectors, read): (Vec<_>, Vec<_>) = fields
-            .iter()
-            .partition(|field| crate::vec_ops::ast_copy_vec(&field.ty));
+        let (vectors, read): (Vec<_>, Vec<_>) = fields.iter().partition(|field| {
+            crate::source_verify::declared_type::owned_leaf_collection::is_vector(&field.ty)
+        });
         if let Some(vector) = vectors.first().map(|field| &field.name) {
             return Some(format!(
                 "a loop lends the scalars and texts of a row, not a vector in it: write \

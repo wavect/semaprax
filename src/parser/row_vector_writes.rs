@@ -60,6 +60,16 @@ impl Parser {
             .collect()
     }
 
+    /// Whether a record that a vector stores may own `list`: a vector of Copy
+    /// scalars, or of a record of this file with such fields only.
+    pub(super) fn copied_list(&self, list: &Type) -> bool {
+        ast_copy_vec(list)
+            || crate::hir::owned_leaf_collection::RECORD_ROWS
+                && vec_element(list).is_some_and(|row| {
+                    self.record_element(row) && self.element_owns(row) == Some(false)
+                })
+    }
+
     fn row_vector_target(&mut self) -> Option<Target> {
         let TokenKind::Ident(rows) = &self.current().kind else {
             return None;
@@ -122,7 +132,7 @@ impl Parser {
         // The new row names every field, so this file declares the record.
         self.record_opens(&record)?;
         let list = self.plain_list_field(&record, &field)?;
-        ast_copy_vec(&list).then_some(Target {
+        self.copied_list(&list).then_some(Target {
             element,
             record: Some(record),
             list,

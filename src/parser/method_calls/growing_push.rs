@@ -192,12 +192,23 @@ impl Parser {
                     let scalar = |index: usize| {
                         word(index).is_some_and(|ty| casts::scalar_word(ty).is_some())
                     };
+                    // A vector of a record of this file with scalar fields only.
+                    let copied = |index: usize| {
+                        crate::hir::owned_leaf_collection::RECORD_ROWS
+                            && word(index).is_some_and(|row| {
+                                row != name
+                                    && self.element_owns(&Type::Named {
+                                        name: row.to_owned(),
+                                        arguments: Vec::new(),
+                                    }) == Some(false)
+                            })
+                    };
                     match word(index + 1) {
                         Some("string") if ends(index + 2) => texts += 1,
                         Some(_) if ends(index + 2) && scalar(index + 1) => scalars += 1,
                         Some("Vec")
                             if kind(index + 2) == Some(&TokenKind::Lt)
-                                && scalar(index + 3)
+                                && (scalar(index + 3) || copied(index + 3))
                                 && kind(index + 4) == Some(&TokenKind::Gt)
                                 && ends(index + 5) =>
                         {

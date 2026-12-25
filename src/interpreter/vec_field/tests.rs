@@ -181,7 +181,7 @@ fn a_forged_row_is_refused_by_both_checks() {
         (mistyped, false),
     ] {
         assert_eq!(
-            owned_vec::record_matches_fields(&row, &item, fields),
+            owned_vec::record_matches_fields(&program.declarations, &row, &item, fields),
             admitted
         );
         assert_eq!(read.value(&row) == Some(&Value::Int(2)), admitted);

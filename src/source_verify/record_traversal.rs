@@ -78,7 +78,7 @@ pub(super) fn vector_refusal(
         return None;
     };
     let declared = types.declared_field(name, field)?;
-    crate::vec_ops::ast_copy_vec(&declared.ty).then(|| {
+    super::declared_type::owned_leaf_collection::is_vector(&declared.ty).then(|| {
         super::diagnostics::error(
             program,
             "SPX-T284",

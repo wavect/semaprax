@@ -72,13 +72,6 @@ impl Record {
             })
     }
 
-    /// A field that is a vector and one that is a map or a set.
-    fn mixed(&self) -> Option<(&Field, &Field)> {
-        let vector = self.fields.iter().find(|field| is_vector(&field.ty))?;
-        let map = (self.fields.iter()).find(|field| crate::map_ops::ast_collection(&field.ty))?;
-        Some((vector, map))
-    }
-
     /// `let next = Team { name: t.name, scores: … };`
     fn rebuilt(&self, owner: &str, changed: &[(&str, &str)]) -> String {
         let fields: Vec<String> = (self.fields.iter())
@@ -305,24 +298,6 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
         record.holds_vector(&all, &mut BTreeSet::new()) && record.identities().is_some()
     };
     let mut without: BTreeSet<&str> = BTreeSet::new();
-    let both = (all.iter()).find_map(|record| record.mixed().map(|held| (record, held)));
-    let mixed = both.map(|(record, (vector, map))| {
-        without.insert(record.name.as_str());
-        format!(
-            "a record holds vectors or maps, not both: `{0}` has `{1}: {2}` and `{3}: {4}`. Keep \
-             the map under a name of its own beside the record, `let mut {3}: {4} = map_new();`, \
-             and pass both, `f(value: borrow {0}, {3}: borrow {4})`",
-            record.name, vector.name, vector.ty, map.name, map.ty
-        )
-    });
-    // A refused declaration names its record.
-    let about_both = |row: &Diagnostic| {
-        row.code == "SPX-T281"
-            || both.is_some_and(|(record, _)| {
-                row.message
-                    .starts_with(&format!("record field `{}.", record.name))
-            })
-    };
     for row in diagnostics.iter_mut().filter(|row| about(&**row)) {
         let Some(span) = row.span else { continue };
         let help = match row.code {
@@ -332,7 +307,6 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
                 .and_then(|(method, _)| changing_help(program, &all, span, method)),
             "SPX-T268" => update_help(program, &all, span),
             "SPX-T284" => traversal_help(program, &all, span),
-            "SPX-T223" | "SPX-T281" if mixed.is_some() && about_both(row) => mixed.clone(),
             _ => {
                 let record = if row.code == "SPX-T223" {
                     (row.message.strip_prefix("record field `"))

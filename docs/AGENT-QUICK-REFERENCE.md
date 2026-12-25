@@ -1623,7 +1623,7 @@ Project profile controls runtime. Qualification pending.
   [the exact admitted shape](FINITE-OWNED-RECORD-DISCARD-LOOPS-V1.md).
 - Copy-record Vec admits identified flat records with 1–8 Copy fields. Project
   v30 adds `Vec<string>` and flat records with one or more direct owned
-  String/Bytes fields, or `Vec` of a Copy scalar with `@id` on every field; copy
+  String/Bytes fields, or `Vec` of a Copy scalar or Copy record, `@id` on all; copy
   such a row with `vec_clone_at` to read its vector. User records need `@id`; ask
   `help language author:copy-record-vec` or `help language author:owned-data`.
   See [Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md).
@@ -1689,7 +1689,7 @@ is pending; see `help language author:record-traversal`,
 `fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
 needs its own `@id`, its fields only for use by another module. One to eight
 fields are admitted, each a Copy scalar, `string` or `Bytes`, or a `Vec` of a Copy
-scalar: a body that names `row.scores`, such a `Vec`, reads one copy of the row,
+scalar or record: a body that names `row.scores`, such a `Vec`, reads one copy of the row,
 `let copy: Row = vec_clone_at<Row>(rows, index);`, which `fmt` prints.
 
 ### Earlier-row field queries

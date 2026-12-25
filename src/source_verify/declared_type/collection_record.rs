@@ -11,6 +11,20 @@ pub(in crate::source_verify) fn vector(types: &TypeTable<'_>, ty: &Type) -> bool
                 || super::owned_leaf_collection::runtime_element(types, element)))
 }
 
+/// A field that a record with a vector owns as one leaf, for [`admitted`]. The
+/// source twin of `hir::owned_collection_record::owned_field`.
+pub(in crate::source_verify) fn owned_field(types: &TypeTable<'_>, ty: &Type) -> bool {
+    payload_field(types, ty)
+        || super::sealed_outcome::sealed(ty)
+        || (crate::hir::owned_collection_record::MAPS_BESIDE_VECTORS
+            && crate::map_ops::ast_collection(ty))
+}
+
+/// The leaves of a record in a case of a nested outcome.
+pub(in crate::source_verify) fn payload_field(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::String | Type::Bytes) || vector(types, ty)
+}
+
 pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> bool {
     if !matches!(root, Type::Named { name, arguments }
         if arguments.is_empty() && types.declaration(name).is_some_and(|d| matches!(d.kind, TypeDeclarationKind::Record { .. })))
@@ -28,12 +42,10 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
     let mut has_vector = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if vector(types, &ty) => {
-                has_vector = true;
+            Frame::Enter(ty, _) if owned_field(types, &ty) => {
+                has_vector |= vector(types, &ty);
                 leaves += 1;
             }
-            Frame::Enter(Type::String | Type::Bytes, _) => leaves += 1,
-            Frame::Enter(ty, _) if super::sealed_outcome::sealed(&ty) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::ast_element_is_admitted(&ty) => {}
             Frame::Enter(ty, _) if crate::source_verify::variant_guards::copy_field(types, &ty) => {
             }

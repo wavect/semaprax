@@ -65,12 +65,8 @@ fn admitted(
     let mut has_vector = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if crate::hir::owned_collection_record::vector(index, ty) => {
-                has_vector = true;
-                leaves += 1;
-            }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
-            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(ty).is_some() => {
+            Frame::Enter(ty, _) if crate::hir::owned_collection_record::owned_field(index, ty) => {
+                has_vector |= crate::hir::owned_collection_record::vector(index, ty);
                 leaves += 1;
             }
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(ty) => {}

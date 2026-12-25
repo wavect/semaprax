@@ -478,7 +478,7 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
         return None;
     }
     let copy = crate::source_verify::copy_record_declaration_admitted(declaration);
-    if !copy && !crate::source_verify::owned_leaf_declaration_admitted(declaration) {
+    if !copy && !crate::source_verify::owned_leaf_declaration_admitted(declaration, &|_| false) {
         return None;
     }
     if declaration.stable_id.len() > MAX_DESCRIPTOR_BYTES

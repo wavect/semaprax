@@ -194,11 +194,10 @@ What stays refused:
 - A record that is borrowed or declared with a plain `let` (`SPX-T203`, `SPX-U109`).
 - A record with an invariant (`requires`), which is checked where it is built, and
   one that holds `Bytes`, which has a [renewal](STRING-REPLACEMENT-V1.md) of its own.
-- A record that holds both a vector and a map or set, in every use (`SPX-T281`): keep
-  the map under a name beside the record.
-- `Vec<Team>` where `Team` holds a vector of texts, records or vectors
-  ([Vector fields](OWNED-LEAF-COLLECTIONS-V1.md)): keep the rows of every team in one
-  vector, each with the position of its team.
+- `Vec<Team>` where `Team` holds a vector of texts, of vectors, of variants or of
+  records that own a value ([Vector fields](OWNED-LEAF-COLLECTIONS-V1.md)): keep the
+  rows of every team in one vector, each with the position of its team. A vector of
+  records of Copy scalars is admitted: `org.teams[i].members.push(m)`.
 
 ## A vector in a row
 

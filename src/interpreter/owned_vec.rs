@@ -90,6 +90,20 @@ fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
             .all(|value| scalar_value_matches_type(value, &row.element))
 }
 
+/// The same for a vector of flat Copy records in a field of a stored record.
+fn record_rows_match_type(
+    declarations: &crate::hir::DeclarationIndex,
+    value: &Value,
+    ty: &ResolvedType,
+) -> bool {
+    let Value::Vec(rows) = value else {
+        return false;
+    };
+    crate::hir::owned_leaf_collection::record_rows(declarations, ty) == Some(&rows.element)
+        && rows.values.len() <= rows.capacity
+        && elements_match_type(declarations, &rows.values, &rows.element)
+}
+
 /// `true` when one element value is a faithful carrier for `ty` under the
 /// element profiles this interpreter stores per element.
 ///
@@ -157,7 +171,7 @@ pub(super) fn element_value_matches_type(
     }) {
         return false;
     }
-    record_matches_fields(record, declaration, fields)
+    record_matches_fields(declarations, record, declaration, fields)
 }
 
 /// [`element_value_matches_type`] for many values of one element type. The
@@ -212,6 +226,7 @@ pub(super) fn elements_match_type(
 /// The part of [`element_value_matches_type`] that a record decides, once its
 /// declaration is known to be admitted with exactly `fields`.
 pub(super) fn record_matches_fields(
+    declarations: &crate::hir::DeclarationIndex,
     record: &OwnedRecordValue,
     declaration: &crate::hir::DeclarationId,
     fields: &[crate::hir::ResolvedFieldDeclaration],
@@ -220,7 +235,9 @@ pub(super) fn record_matches_fields(
         && fields.len() == record.fields.len()
         && fields.iter().all(|field| {
             record.fields.get(&field.id).is_some_and(|value| {
-                scalar_value_matches_type(value, &field.ty) || row_matches_type(value, &field.ty)
+                scalar_value_matches_type(value, &field.ty)
+                    || row_matches_type(value, &field.ty)
+                    || record_rows_match_type(declarations, value, &field.ty)
             })
         })
 }

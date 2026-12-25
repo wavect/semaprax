@@ -298,6 +298,17 @@ impl Parser {
         }
     }
 
+    /// `vec_sort<string>(names)` is the sort of owned texts that
+    /// `names.sort();` is: one spelling for every element that sorts.
+    pub(super) fn sorted_texts(&mut self, name: &mut String, type_arguments: &[Type]) {
+        if name.as_str() == crate::vec_ops::SORT_NAME
+            && type_arguments == [Type::String]
+            && !self.introduces(name)
+        {
+            *name = crate::vec_ops::SORT_OWNED_NAME.to_owned();
+        }
+    }
+
     /// The declared result of a function of this file when it starts with `ty`.
     pub(super) fn declared_result(&mut self, name: &str, ty: &str) -> Option<Type> {
         let at = self.strings.returns(&self.tokens, name, ty)?;

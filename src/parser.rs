@@ -1200,6 +1200,7 @@ impl Parser {
                 }
                 self.open_call(&name, &type_arguments, &args, span);
                 self.vec_call(&name, &mut type_arguments, &args);
+                self.sorted_texts(&mut name, &type_arguments);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);

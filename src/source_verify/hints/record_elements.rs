@@ -3,8 +3,8 @@ use super::super::declared_type::owned_leaf_collection::declaration_admitted;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Type, TypeDeclarationKind};
 
-/// The help for a refused `Vec` of `element`, when it names a record of this
-/// program: the missing record identity, the field limits, or the operations
+/// The help for a refused `Vec` of `element`, when it names a variant of this
+/// program, which no vector stores, or a record of it: the missing record identity, the field limits, or the operations
 /// that read an admitted record without copying it out.
 pub(in crate::source_verify) fn help(
     program: &dyn ProgramSource,
@@ -19,6 +19,13 @@ pub(in crate::source_verify) fn help(
         .find(|declaration| declaration.name == *name)?;
     if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
         return None;
+    }
+    if let TypeDeclarationKind::Variant { .. } = &declaration.kind {
+        return Some(format!(
+            "a vector does not store the variant `{name}`: store a record with a number for \
+             the case and the values of the cases, `record {name}Row {{ kind: i64, size: i64 }}`, \
+             and choose with `match row.kind {{ 0 => …, _ => … }}`"
+        ));
     }
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;

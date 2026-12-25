@@ -27,6 +27,14 @@
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 
+## `vec_sort` on texts, and a help for a list of variants (#3022, 2026-12-25)
+
+- `vec_sort<string>(names)` and `vec_sort(names)` for a list of texts are the
+  sort that `names.sort();` is (`vec_sort_owned<string>`). They were
+  `SPX-T281` without a help.
+- A list of variants stays `SPX-T281`, now with a help that names the record
+  a list stores: a number for the case and the values of the cases.
+
 ## A text that is given away and read again is copied (2026-12-25)
 
 - Where a name the source spells as `string` gives its text away (a `string`

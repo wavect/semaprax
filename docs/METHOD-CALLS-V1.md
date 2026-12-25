@@ -33,6 +33,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.clear();` | `v = vec_clear<T>(v);` |
 | `v.sort_by("n:desc");` for a flat record | `v = vec_sort_by<T>(v, "n:desc");` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
+| `vec_sort<string>(v)`, `vec_sort(v)` for a list of texts | `vec_sort_owned<string>(v)` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
 | `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |

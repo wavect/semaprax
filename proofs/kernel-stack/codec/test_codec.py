@@ -85,9 +85,12 @@ class Validator(unittest.TestCase):
         self.assertIn(
             "sectionOf (file.set 185 2) ≠ CoreBytes.Codec.sectionOf file", lean
         )
-        self.assertIn("Bridge.admit [⟨[], .int, .boolLit true⟩] 0 = false", lean)
         self.assertIn(
-            "Bridge.Build.buildImage [⟨[], .int, .boolLit true⟩] 0).isNone = true", lean
+            "Bridge.admit [⟨[], .int, .boolLit true, [], []⟩] 0 = false", lean
+        )
+        self.assertIn(
+            "Bridge.Build.buildImage [⟨[], .int, .boolLit true, [], []⟩] 0).isNone = true",
+            lean,
         )
 
         for change in ("209 6", "185 2"):
@@ -96,7 +99,8 @@ class Validator(unittest.TestCase):
                 lean,
             )
         self.assertIn(
-            "CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true⟩] 0 = none", lean
+            "CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true, [], []⟩] 0 = none",
+            lean,
         )
 
     def test_rebuilt_skip_must_change_exactly_one_literal(self):

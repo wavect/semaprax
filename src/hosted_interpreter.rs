@@ -487,7 +487,7 @@ pub fn execute_source_command_at(
 
 /// [`execute_source_command_at`] with the snapshot of standard input that a
 /// program permitting `process.stdin.read` reads once with `stdin_read`.
-/// Arguments and snapshot share one budget of 65,536 bytes.
+/// Arguments and snapshot share one budget, `source_command::INPUT_BYTES`.
 pub fn execute_source_command_with_stdin(
     program: &ResolvedProgram,
     entry_id: &str,

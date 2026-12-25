@@ -34,9 +34,7 @@ _Static_assert(
 
 "#,
     );
-    if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
-        output.push_str(super::native_source_command::FILE_TEXT_RUNTIME_C);
-    }
+    super::native_source_command::emit_file_runtime(output, program);
 }
 
 pub(super) const OUTPUT_RUNTIME_C: &str = r##"#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(1048576)
@@ -198,7 +196,8 @@ pub(super) fn emit_process_adapter(
     program: &crate::hir::ResolvedProgram,
 ) {
     let uses_file_text =
-        crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText);
+        crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText)
+            || crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileStatus);
     let file_root_setup = if uses_file_text {
         r#"#if defined(_WIN32)
     state.file_root = -1;

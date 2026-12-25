@@ -164,6 +164,7 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("args()", "arg_utf8(0usize)"),
         ("read_line()", "stdin_text()"),
         ("stdin_read_text()", "stdin_text()"),
+        ("file_exists(\"a\")", "file_status(path) == 0"),
         ("arg_int(0)", "arg_i64(0usize)"),
         ("time_now()", "clock_read()"),
         ("to_fixed(1.5, 2)", "{:.2}"),

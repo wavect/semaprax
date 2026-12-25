@@ -1094,6 +1094,8 @@ mod angles;
 mod basics;
 #[path = "printing_web/clash.rs"]
 mod clash;
+#[path = "printing_web/class_members.rs"]
+mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
 #[path = "printing_web/everyday.rs"]

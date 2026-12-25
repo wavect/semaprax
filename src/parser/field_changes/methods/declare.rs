@@ -38,12 +38,21 @@ fn implementation(tokens: &[Token], at: usize) -> Option<Class> {
     members(tokens, word(tokens, at + 1)?.to_owned(), at + 2)
 }
 
-/// Whether every function of `class` was read, so that none is lost.
+/// Whether every function of `class` was read and has only an identity and `pub`
+/// in front of it, so that nothing is lost.
 fn complete(tokens: &[Token], class: &Class) -> bool {
-    !(class.open..class.close).any(|at| {
-        word(tokens, at) == Some("fn")
-            && !(class.functions.iter()).any(|known| (known.keyword..known.end).contains(&at))
-    })
+    let plain = class.functions.iter().all(|known| {
+        let mut at = known.start;
+        if is(tokens, at, &TokenKind::At) {
+            at = closing(tokens, at + 2).map_or(at, |close| close + 1);
+        }
+        at + usize::from(word(tokens, at) == Some("pub")) == known.keyword
+    });
+    plain
+        && !(class.open..class.close).any(|at| {
+            word(tokens, at) == Some("fn")
+                && !(class.functions.iter()).any(|known| (known.keyword..known.end).contains(&at))
+        })
 }
 
 /// The declared types that own data, themselves or in another one.
@@ -91,10 +100,19 @@ fn fields(class: &Class) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-/// Whether a method of `class` assigns to a field, or says that it does.
+/// Whether a method of `class` assigns to a field, or says that it does. The
+/// explicit `self: Class` stays a parameter that nothing assigns (`SPX-U107`).
 fn assigns(tokens: &[Token], class: &Class) -> bool {
-    let methods = class.functions.iter().filter(|known| known.receiver);
-    methods.into_iter().any(|method| {
+    let explicit = |method: &Function| {
+        (method.keyword + 3..method.end)
+            .find(|at| word(tokens, *at) == Some("self"))
+            .is_some_and(|at| is(tokens, at + 1, &TokenKind::Colon))
+    };
+    let mut methods = class.functions.iter().filter(|known| known.receiver);
+    methods.any(|method| {
+        if explicit(method) {
+            return false;
+        }
         (method.keyword..method.end).any(|at| {
             if word(tokens, at) != Some("self") {
                 return false;

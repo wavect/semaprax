@@ -1,3 +1,12 @@
+## Objects that own data and change (#3068, 2026-12-25)
+
+- A class may own `string`, `Vec`, `Map` and `Set` members, and its methods may
+  change them: `self.items.push(x);`, `self.values[k] = v;`, `self.n += 1;`, with
+  `self`, `mut self`, `&self` or `&mut self`. The change is one of the name that the
+  method is called on; a call whose change would be lost is refused.
+- `impl Name { … }` of a `struct` or `record`.
+- `SPX-T234` stays for a class with a parent, or one that is a parent.
+
 ## No use reads the value of before a change (#3068, 2026-12-25)
 
 - A record that owns data and changes keeps no name that could still show its old

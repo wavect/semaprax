@@ -233,6 +233,50 @@ Counter_from(3)
 
 The gate is `language::class_functions`.
 
+## Objects that change
+
+An object is a value that one name owns: a method that changes `self` changes the
+object under the name it is called on, the same on every engine, and a call whose
+change would be lost is refused.
+
+```text
+class Cache {
+    n: i64, items: Vec<i64>,
+    fn put(self, x: i64) { self.items.push(x); self.n += 1; }
+    fn size(self) -> i64 { self.n }
+}
+let mut cache = Cache { n: 0, items: [] };
+cache.put(4);
+cache.size()
+```
+
+`self`, `mut self`, `&self` and `&mut self` mean the same; the body decides. `fmt`
+prints what runs: a record and functions, with the body of `put` at its call.
+
+```text
+record Cache { n: i64, items: Vec<i64>, }
+fn Cache_size(n: i64) -> i64 { n }
+let mut cache = Cache { n: 0, items: [] };
+cache.items.push(4);
+cache.n += 1;
+Cache_size(cache.n)
+```
+
+- This holds for a class that owns a `string`, `Vec`, `Map` or `Set`, itself or in
+  a member, for one with a method that assigns to `self`, and for `impl Name { … }`
+  of a `struct` or `record`. Every other class stays as it was.
+- `let b = a;` of an object that owns nothing copies it. One that owns data moves.
+- A method that changes `self` and returns it chains: `b.add(x).add(y);` changes
+  `b`, and so does `b = b.add(x);`. `let c = b.add(x);` gives `b` away.
+- A method that changes `self` may give a value: `let x = stack.take();`.
+
+Refused with `SPX-P106` and the form to write: a change of a value without a name,
+of a name without `mut`, of a row that a loop lends and of a parameter that is a
+copy; `c = b.add(x)` where `b` is used again; and, in a method that changes `self`,
+a call of itself, `?`, `requires`, `ensures` and a `return` inside a loop. A class
+with a parent, one that is a parent, one with type parameters and an explicit
+`self: Class` in a class that owns nothing keep an immutable `self` (`SPX-U107`).
+
 ## Names that stay refused
 
 A method that other languages define differently would be accepted with a

@@ -1,3 +1,11 @@
+## Counting by a row's text in one operation (#3036, 2026-12-25)
+
+- `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
+  and `totals[row.name] = totals.get_or(row.name, 0) + row.amount;` in a `for borrow`
+  loop run as one operation in the interpreter, as they already did for names and
+  literals. The text is copied only for a key that enters the map. Values, steps and
+  failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
+
 ## A row's text is read where it lies (#3036, 2026-12-25)
 
 - The interpreter copied the text of `row.name` at every read. It no longer does

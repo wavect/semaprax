@@ -869,7 +869,11 @@ fn lacks_operator(
                     BinaryOp::Rem => whole,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => number,
                     BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                        number || matches!(left.ty, ResolvedType::Char | ResolvedType::String)
+                        number
+                            || matches!(
+                                left.ty,
+                                ResolvedType::Char | ResolvedType::String | ResolvedType::Str
+                            )
                     }
                 };
                 !matches!(op, BinaryOp::Eq | BinaryOp::Ne)

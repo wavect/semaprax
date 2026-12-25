@@ -835,6 +835,11 @@ pub(super) fn unknown_named_type_help(name: &str, arguments: &[Type]) -> Option<
             "JSON has no built-in document type. Use `std.data.json.scan` on bytes or \
              `semaprax json-codec` with a project record. For an authored type, check its declaration or `use type` import",
         ),
+        "Self" => Some(
+            "write the name of the type itself; the case fields of a variant may name it again, \
+             as in `variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }`, and a \
+             record cannot hold itself",
+        ),
         _ => unknown_type_help(name),
     }
 }
@@ -1165,11 +1170,8 @@ pub(super) fn equality_types_help(
                 .to_owned(),
         );
     }
-    if matches!(
-        (left_type, right_type),
-        (Type::String, Type::Str) | (Type::Str, Type::String)
-    ) {
-        return Some(method_table::TEXT_EQUALITY.to_owned());
+    if let Some(help) = mixed_text_help(left_type, right_type) {
+        return Some(help);
     }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
@@ -1178,6 +1180,15 @@ pub(super) fn equality_types_help(
              compare two values of one type"
         ),
     })
+}
+
+/// A comparison of a `string` with a `str` that nothing lends for it.
+pub(super) fn mixed_text_help(left: &Type, right: &Type) -> Option<String> {
+    matches!(
+        (left, right),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    )
+    .then(|| method_table::TEXT_EQUALITY.to_owned())
 }
 
 /// A moved or conditionally moved resource read again. Strings and byte

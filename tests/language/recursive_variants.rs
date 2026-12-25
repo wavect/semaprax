@@ -321,14 +321,14 @@ fn a_hundred_thousand_texts_are_released() {
     Word {{ text: string, next: Words }},
 }}
 
-fn bytes(words: Words) -> usize {{
+fn bytes(words: Words) -> i64 {{
     let mut at = words;
-    let mut total = 0usize;
+    let mut total = 0;
     let mut open = true;
     while open {{
         match at {{
             Words::End => {{ open = false; }},
-            Words::Word {{ text, next }} => {{ total += byte_len(str_as_bytes(text)); at = next; }},
+            Words::Word {{ text, next }} => {{ total += str_len_bytes(text); at = next; }},
         }}
     }}
     total
@@ -566,6 +566,46 @@ fn refused_uses_say_what_to_write() {
     ] {
         assert_eq!(code, expected, "{help}");
         assert!(help.contains(text), "{expected}: {help}");
+    }
+}
+
+/// The errors that say what to write do not come with one that says something else.
+#[test]
+fn a_field_and_a_vector_of_itself_say_what_to_write() {
+    for (declarations, body, texts) in [
+        (
+            "variant Bush { Bare, Fork { left: Self, right: Bush } }\n",
+            "    0",
+            vec!["write the name of the type itself", "write `Bush`"],
+        ),
+        (
+            "record Row { value: i64, kids: Vec<Row> }\n",
+            "    0",
+            vec!["variant RowList { End, Item { first: Row, rest: RowList } }"],
+        ),
+        (
+            TREE,
+            "    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf);\n    0",
+            vec!["variant TreeList {"],
+        ),
+    ] {
+        let source = format!("{HEAD}{declarations}\nfn main() -> i64 {{\n{body}\n}}\n");
+        let program = semaprax::parse(&source, Path::new("recursive.spx")).unwrap();
+        let found: Vec<_> = semaprax::verify::verify(&program)
+            .into_iter()
+            .filter(|diagnostic| diagnostic.severity.is_error())
+            .collect();
+        for text in texts {
+            let named = found
+                .iter()
+                .any(|error| error.help.as_deref().unwrap_or_default().contains(text));
+            assert!(named, "{text}: {found:?}");
+        }
+        for error in &found {
+            assert!(!error.message.contains("room for its elements"), "{error}");
+            let help = error.help.as_deref().unwrap_or_default();
+            assert!(!help.contains("outside that shape"), "{error}");
+        }
     }
 }
 

@@ -335,6 +335,13 @@ mod literal_push {
             else {
                 continue;
             };
+            // No vector stores a variant, and the literal is refused for that.
+            let variant = matches!(&element, Type::Named { name, .. }
+                if program.types().iter().any(|item| item.name == *name
+                    && matches!(item.kind, crate::ast::TypeDeclarationKind::Variant { .. })));
+            if variant {
+                continue;
+            }
             let (push, callee) = push;
             let help = if callee != PUSH_NAME {
                 format!(

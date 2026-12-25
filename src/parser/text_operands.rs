@@ -6,6 +6,7 @@
 //! string_slice(name, 0, 1)   string_slice(string_from_str(name), 0, 1)
 //! string_len(name)           str_len_bytes(name)
 //! name == "ann"              name == str"ann"
+//! name < other               name < string_as_str(other)
 //! ```
 //!
 //! The view is copied only where the operation needs an owned value and no
@@ -170,10 +171,10 @@ impl Parser {
                 .any(|side| self.certainly_string(side) || self.is_str_text(side))
     }
 
-    /// `view == text` over two views: a literal or a named `string` beside a
-    /// view is read as a view. Nothing is copied.
+    /// `view == text` or `view < text` over two views: a literal or a named
+    /// `string` beside a view is read as a view. Nothing is copied.
     pub(super) fn compared(&self, left: Expr, op: BinaryOp, right: Expr) -> (Expr, Expr) {
-        if !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+        if !compares(op) {
             return (left, right);
         }
         match (self.is_str_text(&left), self.is_str_text(&right)) {
@@ -382,6 +383,14 @@ impl Parser {
             span: value.span,
         });
     }
+}
+
+/// Whether `op` compares two values of one type.
+pub(super) fn compares(op: BinaryOp) -> bool {
+    matches!(
+        op,
+        BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+    )
 }
 
 /// Whether `value` reads `name` without being it, which would move the text.

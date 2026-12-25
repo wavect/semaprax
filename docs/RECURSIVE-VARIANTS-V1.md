@@ -121,7 +121,7 @@ fn main() -> i64 {
   `semaprax.runtime.v1` code 4, on every engine.
 
 Where the variant is imported from another module, an arm's name is a `str` as
-well, but the copies and the `==` with a `string` are written out:
+well, but the copies and a comparison with a `string` are written out:
 `string_from_str(key)`, `key == string_as_str(name)`. A variant that is not
 recursive itself owns its `string` fields, as before, and has no node field
 beside them.

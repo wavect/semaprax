@@ -124,7 +124,8 @@ keeps its loan rules.
 | `string_slice(t, a, b)`, `string_find(t, x, from)`, `string_trim(t)`, `string_to_i64(t)`, `string_compare(t, x)`, `string_len_chars(t)` | the same call over `string_from_str(t)` | the view |
 | `string_len(t)`, `string_is_empty(t)` | `str_len_bytes(t)`, `str_is_empty(t)` | nothing |
 | `string_contains(t, x)`, `string_starts_with(t, x)` | the `str_*` function, as for [methods](METHOD-CALLS-V1.md#ownership) | nothing |
-| `t == "a"`, `t != s` | `t == str"a"`, `t != string_as_str(s)` for a named `string` | nothing |
+| `t == "a"`, `t != s`, `t < s` | `t == str"a"`, `t != string_as_str(s)`, `t < string_as_str(s)` for a named `string` | nothing |
+| `t == p.name`, `p.name >= t` | `t == string_as_str(p.name)`, … for the `string` field of a named record, in a body | nothing |
 
 ```semaprax
 module app.initials;

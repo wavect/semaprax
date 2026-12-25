@@ -380,6 +380,7 @@ fn ordered(ty: &ResolvedType) -> bool {
             | ResolvedType::F32
             | ResolvedType::F64
             | ResolvedType::String
+            | ResolvedType::Str
     )
 }
 

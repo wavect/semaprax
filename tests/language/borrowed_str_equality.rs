@@ -68,7 +68,7 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
             panic!("binary")
         };
         match mutation {
-            0 => *op = semaprax::ast::BinaryOp::Lt,
+            0 => *op = semaprax::ast::BinaryOp::Add,
             1 => right.ty = hir::ResolvedType::String,
             2 => left.ownership = hir::OwnershipMode::Own,
             _ => {
@@ -84,7 +84,7 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
             "mutation {mutation}"
         );
     }
-    for (body, code) in [("a<b", "SPX-T208"), ("a==string_from_i64(1)", "SPX-T207")] {
+    for (body, code) in [("a<1", "SPX-T208"), ("a==string_from_i64(1)", "SPX-T207")] {
         let source=format!("module bad; @id(\"bad.same\") fn same(a:borrow str,b:borrow str)->bool {{{body}}} @id(\"app.main\") fn main()->i64 {{0}}");
         let ast = parse(&source, Path::new("invalid.spx")).unwrap();
         assert!(verify::verify(&ast).iter().any(|d| d.code == code));
@@ -240,6 +240,14 @@ fn borrowed_str_equality_aggregate_wasm_authenticates_tagged_owners() {
 
 #[test]
 fn borrowed_str_equality_public_text_validates_both_roots_before_entry() {
+    let ordered = parse(
+        "module public.order; @id(\"text.less\") fn less(a:borrow str,b:borrow str)->bool {a<b} @id(\"app.main\") fn main()->i64 {0}",
+        Path::new("order.spx"),
+    )
+    .unwrap();
+    let refusal =
+        wasm::emit_module_with_text_exports(&ordered, &["text.less".to_owned()]).unwrap_err();
+    assert_eq!(refusal.code, "SPX-W119", "{refusal}");
     const PUBLIC:&str="module public.text; @id(\"text.same\") fn same(a:borrow str,b:borrow str)->bool {a==b} @id(\"text.different\") fn different(a:borrow str,b:borrow str)->bool {a!=b} @id(\"app.main\") fn main()->i64 {0}";
     let ast = parse(PUBLIC, Path::new("public.spx")).unwrap();
     let ids = ["text.same".to_owned(), "text.different".to_owned()];

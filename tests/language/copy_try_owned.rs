@@ -219,3 +219,44 @@ fn comments_are_kept() {
         assert_eq!(text.matches(comment).count(), 1, "{text}");
     }
 }
+
+/// A `?` at a value in the braces of a template is the `?` behind it.
+const TEMPLATES: &str = r##"module cli.probe;
+
+permit { process.stdout.write }
+
+fn half(n: i64) -> Option<i64> { if n % 2 == 0 { Some(n / 2) } else { None } }
+
+fn big(n: i64) -> Option<string> { Some(f"big {half(n)?}") }
+
+fn digit(text: borrow str) -> Result<i64, i64> {
+    match string_to_i64(text) { Some(n) => Ok(n), None => Err(7), }
+}
+
+fn line(at: i64, text: borrow str) -> Result<string, i64> {
+    let shown = f"{at}: {digit(text)?}!";
+    Ok(shown)
+}
+
+fn told(n: i64) -> Option<i64> uses { process.stdout.write } {
+    println("{half(n)? + 1} of {n}");
+    Some(n)
+}
+
+fn main() -> i64 uses { process.stdout.write } {
+    for n in [6, 7] {
+        match big(n) { Some(text) => println(text), None => println("odd"), }
+        match told(n) { Some(k) => println("{k}"), None => println("none"), }
+    }
+    for text in ["42", "x"] {
+        match line(3, text) { Ok(shown) => println(shown), Err(code) => println("{code}"), }
+    }
+    0
+}
+"##;
+
+#[test]
+fn a_value_in_a_template_may_leave_the_function() {
+    let expected = "big 3\n4 of 6\n6\nodd\nnone\n3: 42!\n7\n";
+    super::web_command_input::Program::new(TEMPLATES).gives(&[], b"", (0, "", expected));
+}

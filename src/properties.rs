@@ -5,7 +5,7 @@ mod data;
 mod laws;
 pub use carrier::strict_failures;
 pub(crate) use laws::sample_selected_laws;
-pub use laws::{sample_laws, LawSample};
+pub use laws::{sample_laws, with_law_proofs, LawSample};
 mod sampler;
 mod scalar_types;
 mod witness;

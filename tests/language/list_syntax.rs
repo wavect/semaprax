@@ -574,3 +574,77 @@ fn a_field_of_an_indexed_row_lends_the_rows() {
         assert!(found.help.unwrap_or_default().contains(fix), "{statements}");
     }
 }
+
+const LOOP_LISTS: &str = r#"module test.loop_lists;
+
+@id("l.pairs")
+fn pairs(limit: i64) -> i64
+{
+    let mut total = 0;
+    for i in 0..5 {
+        let v: Vec<i64> = [i, i + 1];
+        if i == 1 { continue; }
+        if i == limit { break; }
+        total += v[0] + v[1] + i64_from_usize(vec_len<i64>(v));
+    }
+    total
+}
+
+@id("l.early")
+fn early(limit: i64) -> i64
+{
+    let mut i = 0;
+    while i < 5 {
+        let names: Vec<string> = ["a", string_from_i64(i)];
+        if i == limit { return i64_from_usize(vec_len<string>(names)) + i; }
+        i += 1;
+    }
+    0 - 1
+}
+
+@id("l.filled")
+fn filled() -> i64
+{
+    let mut total = 0;
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        row.push(i * 2);
+        total += row[1] + i64_from_usize(vec_len<i64>(row));
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pairs(3) * 10000 + early(2) * 100 + filled() + early(9)
+}
+"#;
+
+/// A loop body may build a list. Each iteration owns its list and settles it at
+/// the end of the iteration and at `continue`, `break` and `return`, exactly as
+/// it settles a list that a called function returned there. Until now the
+/// literal was `SPX-T283` and a program had to move it into a helper.
+#[test]
+fn a_loop_body_builds_a_list_on_every_engine() {
+    // pairs 3 + 7, early 2 + 2, filled 2 + 4 + 6, early without a hit -1.
+    assert_eq!(
+        run(LOOP_LISTS, "loop-lists", false),
+        (true, "100411".to_owned())
+    );
+    if command_available("clang") {
+        assert_eq!(
+            run(LOOP_LISTS, "loop-lists", true),
+            (true, "100411".to_owned())
+        );
+    }
+    if command_available("node") {
+        let web = crate::probes::verify_web(&program(LOOP_LISTS), &["100411"]);
+        assert!(
+            web.status.success(),
+            "{}",
+            String::from_utf8_lossy(&web.stderr)
+        );
+    }
+}

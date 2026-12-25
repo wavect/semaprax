@@ -905,11 +905,11 @@ fn refused_packages_name_the_profile_that_prints() {
     fixture.cleanup();
 
     // Each stays refused before any module exists.
-    for (permits, body, help) in [
+    for (permits, body, named) in [
         (
             "process.args.read, process.stdout.write",
             "    let count = args_len();\n    println(\"hi\");\n    0",
-            Some("`process.args.read`"),
+            Some(("uses `process.args.read`", "`fs.read`")),
         ),
         (
             "process.stdout.write",
@@ -931,8 +931,9 @@ fn refused_packages_name_the_profile_that_prints() {
         )
         .unwrap_err();
         assert_eq!(error.code, "SPX-W111", "{error:?}");
-        if let Some(part) = help {
-            assert!(error.help.unwrap().contains(part), "{source}");
+        if let Some((effect, admitted)) = named {
+            assert!(error.message.contains(effect), "{error:?}");
+            assert!(error.help.unwrap().contains(admitted), "{source}");
         }
     }
 }
@@ -1103,6 +1104,8 @@ mod exponential;
 mod field_changes;
 #[path = "printing_web/field_vectors.rs"]
 mod field_vectors;
+#[path = "printing_web/first_four.rs"]
+mod first_four;
 #[path = "printing_web/first_tries.rs"]
 mod first_tries;
 #[path = "printing_web/float_texts.rs"]

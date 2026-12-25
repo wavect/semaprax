@@ -861,11 +861,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -887,11 +882,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -914,11 +904,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -942,11 +927,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -969,11 +949,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -997,11 +972,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -1025,11 +995,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();
@@ -1054,11 +1019,6 @@ impl super::WorkspaceGraphBuild {
                 function.name.starts_with(crate::project::TEST_CASE_PREFIX)
                     && function.params.is_empty()
                     && function.return_type == hir::ResolvedType::I64
-                    && self
-                        .hir
-                        .declarations
-                        .get(function.id.as_str())
-                        .is_some_and(|fact| fact.origin == hir::IdentityOrigin::Explicit)
             })
             .map(|function| function.id.as_str().to_owned())
             .collect::<Vec<_>>();

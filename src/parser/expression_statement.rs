@@ -266,11 +266,7 @@ impl Parser {
                 block.trailing_if = None;
                 continue;
             }
-            if self.map_assignment(&mut block.statements)?
-                || self.row_vector_change(&mut block.statements)?
-                || self.row_assignment(&mut block.statements)?
-                || self.cell_assignment(&mut block.statements)?
-            {
+            if self.collection_change(&mut block.statements)? {
                 block.trailing_if = None;
                 continue;
             }
@@ -335,6 +331,18 @@ impl Parser {
         }
         let tail = self.expression(0)?;
         self.block_tail_end(statements, tail).map(Some)
+    }
+
+    /// A statement that writes into an entry, a row or a cell of a named
+    /// collection. Every kind of block asks here before a plain assignment.
+    pub(super) fn collection_change(
+        &mut self,
+        statements: &mut Vec<Statement>,
+    ) -> Result<bool, Diagnostic> {
+        Ok(self.map_assignment(statements)?
+            || self.row_vector_change(statements)?
+            || self.row_assignment(statements)?
+            || self.cell_assignment(statements)?)
     }
 
     pub(super) fn block_tail_end(

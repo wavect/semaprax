@@ -1433,7 +1433,7 @@ native and web builds take effects, every type and generics between modules,
 also of `std.*`; `permit` in the entry module covers all
 ([rules](PROJECT-PROGRAM-V1.md)).
 
-Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
+Test `main`: 0 succeeds; each fn test_<name>() -> i64 runs separately.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
 false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
 Failures: ID/outcome, clause, both values. Projects interpret; v26/v28

@@ -12,6 +12,9 @@
 //! `grid[i].push(x);` on a `Vec<Vec<T>>` is the same without a record: a copy of
 //! the row, its change, and `vec_replace<Vec<T>>(grid, _i, _list)`.
 //!
+//! `teams[i].members[j].rank = x;`, one field of a record of Copy scalars there,
+//! changes `_list` as `points[j].rank = x;` does (`row_writes.rs`).
+//!
 //! No operation writes into a row in place, so the row is copied once, as for
 //! `grid[row][column] = x;`. `push` (which makes room), `pop`, `clear`, `sort`
 //! and an element take this form.
@@ -61,13 +64,33 @@ impl Parser {
     }
 
     /// Whether a record that a vector stores may own `list`: a vector of Copy
-    /// scalars, or of a record of this file with such fields only.
+    /// scalars, of a record of this file with such fields only, or of
+    /// [`Self::text_row`].
     pub(super) fn copied_list(&self, list: &Type) -> bool {
         ast_copy_vec(list)
+            || vec_element(list).is_some_and(|row| self.text_row(row))
             || crate::hir::owned_leaf_collection::RECORD_ROWS
                 && vec_element(list).is_some_and(|row| {
                     self.record_element(row) && self.element_owns(row) == Some(false)
                 })
+    }
+
+    /// Whether `row` is a text, or a record of this file with texts and Copy
+    /// scalars only and one text at least.
+    pub(super) fn text_row(&self, row: &Type) -> bool {
+        if !crate::hir::owned_leaf_collection::OWNER_ROWS {
+            return false;
+        }
+        let Type::Named { name, arguments } = row else {
+            return *row == Type::String;
+        };
+        let fields = self.record_fields(name);
+        arguments.is_empty()
+            && self.record_opens(name).is_some()
+            && fields.iter().any(|(_, ty)| *ty == "string")
+            && fields
+                .iter()
+                .all(|(_, ty)| *ty == "string" || super::casts::scalar_word(ty).is_some())
     }
 
     fn row_vector_target(&mut self) -> Option<Target> {
@@ -211,12 +234,22 @@ impl Parser {
         let until = self.strings.closing(self.cursor);
         self.strings
             .learn(&vector, self.cursor, until, list.clone());
-        let change = if self.at(&TokenKind::LBracket) {
-            self.index_assignment(vector.clone(), span)?
-        } else {
-            self.row_vector_method(&vector, &scalar, span)?
-        };
-        statements.push(change);
+        if !self.at(&TokenKind::LBracket) {
+            let change = self.row_vector_method(&vector, &scalar, span)?;
+            statements.push(change);
+        } else if !self.row_field_change(statements, &vector, span, &scalar)? {
+            // One text of a record has no update; `index_assignment` says so.
+            let field = self
+                .assigned_index(self.cursor)
+                .and_then(|behind| self.tokens.get(behind))
+                .is_some_and(|token| token.kind == TokenKind::Dot);
+            if !field && self.text_row(&scalar) {
+                self.element_change(statements, vector.clone(), span, &scalar)?;
+            } else {
+                let change = self.index_assignment(vector.clone(), span)?;
+                statements.push(change);
+            }
+        }
         let next = match record {
             None => var(&vector),
             Some(record) => {

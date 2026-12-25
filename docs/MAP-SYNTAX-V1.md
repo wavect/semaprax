@@ -24,6 +24,7 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `map_len(m)` and every other `map_*` call without type arguments | the same call |
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
 | `let m: Map<K, V> = {};`, `Map::new()`, `HashMap::new()` | `map_new()` |
+| `Store { index: {} }`, `f({})`, `return {};`, `{}` as the value of a body | `map_new<K, V>()` with the types of the field, the parameter or the result, declared in this file |
 | `{"a": 1, "b": 2}` | a block that builds the map with one `map_set` for each entry; the first entry shows the types, and a later entry replaces one with the same key |
 | `m.get(key).unwrap_or(fallback)` | `map_get_or(m, key, fallback)` |
 | `map_new()` | `map_new(65536usize)`; storage grows with the entries, so the room costs nothing |

@@ -290,8 +290,12 @@ mod static_text_returns;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/tuple_modules.rs"]
+mod tuple_modules;
 #[path = "project/type_imports.rs"]
 mod type_imports;
+#[path = "project/unnamed_tests.rs"]
+mod unnamed_tests;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

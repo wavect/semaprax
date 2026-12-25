@@ -2149,6 +2149,12 @@ fn needs_aggregate_lowering(program: &ResolvedProgram) -> Result<bool, Diagnosti
 }
 
 pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
+    build_web_part(program, program, output)
+}
+
+/// [`build_web`] for `program`, the part of `whole` that its `main` needs. The
+/// manifest names the revision of `whole`, which is the source of the package.
+pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Result<(), Diagnostic> {
     reject_native_rust_imports(program)?;
     let resolved = hir::resolve(program).map_err(|diagnostics| {
         diagnostics
@@ -2166,7 +2172,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         let limit = aggregate::text_output::limit(false);
         let runtime = print_calls::splice(&printing_web::splice(&runtime, limit));
         let page = printing_web::page(browser_html());
-        return publish_web(program, output, &calls.module, runtime, &page, "", "");
+        return publish_web(whole, output, &calls.module, runtime, &page, "", "");
     }
     let owned_plans = owned::plan(&resolved)?;
     let hosted = aggregate::text_output::web_admits(&resolved);
@@ -2232,7 +2238,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         .collect::<Vec<_>>()
         .join(",");
     publish_web(
-        program,
+        whole,
         output,
         &wasm_bytes,
         runtime,
@@ -2366,6 +2372,17 @@ pub fn build_web_with_scalar_exports(
     output: &Path,
     export_ids: &[String],
 ) -> Result<(), Diagnostic> {
+    build_web_part_with_scalar_exports(program, program, output, export_ids)
+}
+
+/// [`build_web_with_scalar_exports`] for a part of `whole`, as in
+/// [`build_web_part`].
+pub fn build_web_part_with_scalar_exports(
+    program: &Program,
+    whole: &Program,
+    output: &Path,
+    export_ids: &[String],
+) -> Result<(), Diagnostic> {
     reject_native_rust_imports(program)?;
     let resolved = hir::resolve(program).map_err(|diagnostics| {
         diagnostics
@@ -2395,7 +2412,7 @@ pub fn build_web_with_scalar_exports(
         ("semaprax.bindings.js", bindings.as_bytes()),
         ("semaprax.js", runtime.as_bytes()),
     ];
-    let manifest = scalar_manifest(program, &plans, &wasm_sha256, &manifest_artifacts);
+    let manifest = scalar_manifest(whole, &plans, &wasm_sha256, &manifest_artifacts);
 
     let artifacts: [(&str, &[u8]); 7] = [
         ("app.wasm", &wasm_bytes),

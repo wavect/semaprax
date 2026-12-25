@@ -325,7 +325,7 @@ fn an_unspelled_argument_keeps_its_refusal_with_help() {
             "string_from_f64",
             "shortest text",
         ),
-        ("    eprintln(4);\n    0", "eprintln", "standard error"),
+        ("    eprintln(4, 5);\n    0", "eprintln", "standard error"),
     ] {
         let source = printing(body);
         let program = parse(&source, Path::new("everyday.spx")).unwrap();
@@ -608,8 +608,61 @@ fn a_payload_of_a_declared_case_has_its_type() {
          @id(\"p.S.B\") B { @id(\"p.S.B.n\") n: usize } }\n\
          @id(\"p.f\")\nfn f(s: S) -> i64\n{\n    match s {\n        \
          S::A { r, c } => r as i64 + c as i64,\n        S::B { n: size } => size as i64,\n    }\n}\n",
-        "    println(f(S::A { r: 2.5, c: 'a' }));\n    println(f(S::B { n: 7 }));\n    0",
+        "    println(f(S::A { r: 2.5, c: 'a' }));\n    println(f(S::B { n: 7usize }));\n    0",
     );
     canonical(&source);
     default_prints(&source, 0, "99\n7\n");
+}
+
+/// Behind `if … { return …; }` an entry, a cell, a field of a row and a `pop`
+/// are written as before it.
+#[test]
+fn a_collection_changes_behind_a_guard_that_returns() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.i\")\nrecord Item { @id(\"p.i.n\") name: string, @id(\"p.i.q\") qty: i64 }\n\
+         @id(\"p.changed\")\nfn changed(x: i64) -> i64\n{\n    if x > 5 { return x; }\n    \
+         let mut seen = {\"a\": 1};\n    let mut grid = [[1, 2], [3]];\n    \
+         let mut rows = [Item { name: \"k\", qty: 1 }];\n    let mut list = [4, 5];\n    \
+         seen[\"b\"] = x;\n    grid[0][1] = x;\n    rows[0].qty = x;\n    \
+         let last = list.pop().unwrap();\n    \
+         seen[\"b\"] * 1000 + grid[0][1] * 100 + rows[0].qty * 10 + last - list[0]\n}\n",
+        "    println(changed(9));\n    println(changed(3));\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "9\n3331\n");
+}
+
+/// A function may build its result in a local of its own name, and another may
+/// keep the result under that name.
+#[test]
+fn a_call_keeps_its_result_beside_a_local_of_its_name() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.names\")\nfn names() -> Vec<string>\n{\n    let mut names = [\"a\"];\n    \
+         names.push(\"b\");\n    names\n}\n",
+        "    let names = names();\n    for name in names { println(name); }\n    println(names[1]);\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "a\nb\nb\n");
+}
+
+/// The payload of an `Option` or a `Result` prints where the source shows its
+/// type, and the next arm that binds the same name does not take that type.
+#[test]
+fn a_payload_of_an_option_prints() {
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.half\")\nfn half(n: i64) -> Option<f64>\n{\n    \
+         if n > 0 { Some(n as f64 / 2.0) } else { None }\n}\n\
+         @id(\"p.mark\")\nfn mark(n: i64) -> Result<char, i64>\n{\n    \
+         if n > 0 { Ok('y') } else { Err(n) }\n}\n",
+        "    let mut marks: Vec<Option<char>> = [None; 2];\n    marks[0] = Some('x');\n    \
+         match half(5) { Some(x) => println(\"half {}\", x), None => println(\"none\"), }\n    \
+         match marks[0] { Some(x) => println(\"mark {}\", x), None => println(\"none\"), }\n    \
+         for n in 0..2 {\n        match mark(n) {\n            Ok(x) => println(\"ok {}\", x),\n            \
+         Err(x) => println(\"err {}\", x),\n        }\n    }\n    0",
+    );
+    canonical(&source);
+    default_prints(&source, 0, "half 2.5\nmark x\nerr 0\nok y\n");
 }

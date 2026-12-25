@@ -9,7 +9,7 @@ use crate::digest_hex::payload_digest as hash;
 use serde_json::{json, Value};
 
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, IdentityOrigin, ResolvedProgram, ResolvedType};
+use crate::hir::{self, ResolvedProgram, ResolvedType};
 
 use super::{ProjectRevision, SemanticWorkspaceSnapshot, MAX_STABLE_ID_BYTES};
 
@@ -394,10 +394,6 @@ impl SemanticServiceIndexes {
             SemanticServiceIndexItemKind::TestMain,
         );
         for function in &program.functions {
-            let explicit = program
-                .declarations
-                .declaration(&function.id)
-                .is_some_and(|declaration| declaration.identity_origin == IdentityOrigin::Explicit);
             let declared_here = revision
                 .semantic
                 .rename_function(function.id.as_str())
@@ -405,7 +401,6 @@ impl SemanticServiceIndexes {
             if function.name.starts_with(super::TEST_CASE_PREFIX)
                 && function.params.is_empty()
                 && function.return_type == ResolvedType::I64
-                && explicit
                 && declared_here
             {
                 test_roots.insert(

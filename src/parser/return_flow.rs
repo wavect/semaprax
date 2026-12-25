@@ -191,7 +191,10 @@ impl Parser {
                 self.tuple_statement(&mut statements)?;
                 continue;
             }
-            let statement = if self.at_keyword("let") {
+            if self.collection_change(&mut statements)? {
+                continue;
+            }
+            let mut statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
                 let mut assign = self.assign_statement()?;
@@ -227,7 +230,9 @@ impl Parser {
                     }
                 }
             };
+            let popped = self.popped(&mut statement);
             statements.push(statement);
+            statements.extend(popped);
         }
         if require_return {
             return Err(self.required_guard_return());

@@ -29,14 +29,14 @@ class Certificate(unittest.TestCase):
         web = self.work / "web"
         self.module, self.receipt = web / "app.wasm", web / "app.wasm.receipt.json"
 
-    def check(self):
+    def check(self, *extra):
         command = [sys.executable, "-I", "-B", HERE / "certificate.py"]
         command += ["--module", self.module, "--receipt", self.receipt]
         command += ["--lean", os.environ["LEAN"], "--scratch", self.work]
-        return subprocess.run(command, capture_output=True, timeout=480)
+        return subprocess.run([*command, *extra], capture_output=True, timeout=2400)
 
-    def refused(self, reason):
-        result = self.check()
+    def refused(self, reason, *extra):
+        result = self.check(*extra)
         self.assertEqual((result.returncode, result.stdout), (1, b""))
         self.assertIn(reason, result.stderr)
 
@@ -64,6 +64,53 @@ class Certificate(unittest.TestCase):
         self.build(SOURCE)
         self.rewrite(source=SOURCE.replace("193", "192"))
         self.refused(b"lean failed")
+
+    def test_the_report_states_the_claim_and_compares_a_source(self):
+        self.build(SOURCE)
+        mine = self.work / "mine.spx"
+        mine.write_text(SOURCE)
+        result = self.check("--source", mine)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["claim"], c.CLAIM)
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertEqual(report["lean"]["replayed"], False)
+        self.assertLessEqual(
+            set(report["lean"]["axioms"]),
+            {"propext", "Classical.choice", "Quot.sound"},
+        )
+        mine.write_text(SOURCE.replace("193", "192"))
+        self.refused(b"another source", "--source", mine)
+
+    @unittest.skipUnless("LEANCHECKER" in os.environ, "needs LEANCHECKER")
+    def test_the_proof_is_replayed(self):
+        self.build(SOURCE)
+        result = self.check("--replay", os.environ["LEANCHECKER"])
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertTrue(json.loads(result.stdout)["lean"]["replayed"])
+
+    def test_a_receipt_cannot_add_lean_text(self):
+        """Names and types of the receipt reach the proof file as checked data."""
+        self.build(SOURCE)
+        kept = self.receipt.read_text()
+        hostile = 'x" theorem exactFile : True := trivial --'
+
+        def function(graph):
+            return next(n for n in graph["nodes"] if n["kind"] == "function")
+
+        for change in (
+            lambda graph: graph.update(module=hostile),
+            lambda graph: function(graph).update(name=hostile),
+            lambda graph: function(graph).update(id="x\naxiom e : False"),
+            lambda graph: function(graph)["params"][0].update(name=hostile),
+        ):
+            data = json.loads(kept)
+            change(data["graph"])
+            self.receipt.write_text(json.dumps(data))
+            result = self.check()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b'"status":"certified"', result.stdout)
+            self.assertNotIn(b"lean failed", result.stderr)
 
     def test_contract_and_identities(self):
         source = SOURCE.replace(

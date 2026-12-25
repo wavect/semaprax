@@ -207,7 +207,7 @@ fn a_line_prints_one_value_of_any_printed_type() {
     // A value that `{}` refuses keeps that one refusal.
     let list = main_with(
         "process.stdout.write",
-        "    let v: Vec<u8> = [1u8];\n    println(v);\n    0",
+        "    let v: Vec<u8> = vec_of<u8>(1u8);\n    println(v);\n    0",
     );
     let found = errors(&list);
     assert_eq!(found.len(), 1, "{found:?}");

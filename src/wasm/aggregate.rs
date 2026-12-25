@@ -813,11 +813,6 @@ fn error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-W110", message)
 }
 
-/// The one source form known to reach the refusal of a missing call carrier.
-const LOOP_WITHOUT_END: &str = "a `for own` loop does this when its body has a `continue` and no \
-     path reaches the end of the body: write `if !a { ..; break; }` for `if a { continue; } ..; \
-     break;`; `semaprax run` and `--target native` take both";
-
 fn flatten_byte_leaves(
     storage: &crate::cleanup_plan::StorageId,
     shape: &crate::cleanup::FieldLivenessShape,
@@ -3295,6 +3290,7 @@ fn emit_function_profile(
         cleanup_plan: &function.cleanup_plan,
         bindings,
         call_argument_values: HashMap::new(),
+        latch_argument_values: HashMap::new(),
         control_depth: 0,
         lexical_loops: Vec::new(),
         vec_views: Vec::new(),
@@ -3533,6 +3529,9 @@ struct Emitter<'a> {
     bindings: HashMap<ValueId, Value>,
     /// Exact physical carriers for authenticated call-argument epochs.
     call_argument_values: HashMap<crate::cleanup_plan::StorageId, Value>,
+    /// The carriers that only the latch of a `continue` emitted: the end of
+    /// the loop body, which emits the same call, may be unreachable.
+    latch_argument_values: HashMap<crate::cleanup_plan::StorageId, Value>,
     control_depth: u32,
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
     /// The vectors that the loops around this place have looked up.
@@ -3848,10 +3847,10 @@ impl Emitter<'_> {
                         let carrier = self
                             .call_argument_values
                             .get(&place.storage)
+                            .or_else(|| self.latch_argument_values.get(&place.storage))
                             .cloned()
                             .ok_or_else(|| {
                                 error("an owned value has no place at the end of this loop or call")
-                                    .with_help(LOOP_WITHOUT_END)
                             })?;
                         require_type(value_type(&carrier), &ty, "aggregate call epoch carrier")?;
                         if !matches!(carrier, Value::Aggregate { .. }) {

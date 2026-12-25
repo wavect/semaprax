@@ -89,6 +89,21 @@ pub(crate) fn resolved_uses_fields(program: &crate::hir::ResolvedProgram) -> boo
     })
 }
 
+/// Whether one of these vectors owns texts (`owned_leaf_collection::owner_rows`).
+pub(crate) fn resolved_uses_owners(program: &crate::hir::ResolvedProgram) -> bool {
+    use crate::hir::owned_leaf_collection::{layout, owner_rows};
+    let index = &program.declarations;
+    resolved_uses_element(program, &|element| {
+        layout(index, element)
+            .and_then(|layout| layout.fields)
+            .is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|field| owner_rows(index, &field.ty).is_some())
+            })
+    })
+}
+
 fn resolved_uses_element(
     program: &crate::hir::ResolvedProgram,
     stored: &dyn Fn(&ResolvedType) -> bool,

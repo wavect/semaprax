@@ -33,7 +33,8 @@ fn fields(count: usize) -> Option<&'static [&'static str]> {
 /// `vec![…]` is the list `[…]`. No name `vec` stands before `![`. An empty
 /// collection of other languages is the one of this language: `Vec::new()` is
 /// `[]`, `Map::new()` and the whole value `{}` are `map_new()`, and
-/// `String::new()` is `""`.
+/// `String::new()` is `""`. `{}` is a value behind `=`, in a field, as an
+/// argument and behind `return`, where no block stands.
 pub(super) fn plain_lists(tokens: Vec<Token>) -> Vec<Token> {
     let declared: BTreeSet<&str> = (1..tokens.len())
         .filter(|at| {
@@ -48,13 +49,21 @@ pub(super) fn plain_lists(tokens: Vec<Token>) -> Vec<Token> {
     let mut changed: Vec<(usize, TokenKind)> = Vec::new();
     for at in 0..tokens.len() {
         let is = |offset: usize, kind: &TokenKind| is(&tokens, at + offset, kind);
-        if is(0, &TokenKind::Eq)
-            && is(1, &TokenKind::LBrace)
+        let ends = |kinds: &[TokenKind]| kinds.iter().any(|kind| is(3, kind));
+        if is(1, &TokenKind::LBrace)
             && is(2, &TokenKind::RBrace)
-            && is(3, &TokenKind::Semicolon)
+            && match &tokens[at].kind {
+                TokenKind::Eq => ends(&[TokenKind::Semicolon]),
+                TokenKind::Colon => ends(&[TokenKind::Comma, TokenKind::RBrace]),
+                TokenKind::LParen | TokenKind::Comma => {
+                    ends(&[TokenKind::Comma, TokenKind::RParen])
+                }
+                TokenKind::Ident(word) => word == "return" && ends(&[TokenKind::Semicolon]),
+                _ => false,
+            }
         {
-            // Three tokens stand for two, so the `=` stays and the braces hold
-            // the call: the name shares the place of the `{`.
+            // Three tokens stand for two, so the first stays and the braces
+            // hold the call: the name shares the place of the `{`.
             changed.push((at + 1, TokenKind::Ident("map_new".to_owned())));
             changed.push((at + 2, TokenKind::RParen));
             continue;

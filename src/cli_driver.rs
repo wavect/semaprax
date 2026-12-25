@@ -712,9 +712,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         Ok(output) => output,
                         Err(failure)
                             if joins
-                                && failure
-                                    .reported()
-                                    .is_some_and(project::ProjectProgram::may_follow) =>
+                                && failure.reported().is_some_and(project_program::may_join) =>
                         {
                             let build = if options.target == "native" {
                                 project_program::build_native_after_refusal

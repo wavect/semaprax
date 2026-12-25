@@ -99,15 +99,71 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
     }
 }
 
+/// The functions among `written` that some call reaches under a local of the
+/// same name. A local of one function hides nothing from a call in another:
+/// `fn cells()` may build its result in a `cells` of its own.
+fn hidden_calls(
+    tokens: &[Token],
+    closes: &[usize],
+    written: &BTreeMap<String, Vec<usize>>,
+) -> BTreeSet<String> {
+    let mut hidden = BTreeSet::new();
+    if written.is_empty() {
+        return hidden;
+    }
+    let before = |index: usize| index.checked_sub(1).and_then(|before| word(tokens, before));
+    let functions: Vec<usize> = (0..tokens.len())
+        .filter(|index| word(tokens, *index) == Some("fn") && closes[*index] == tokens.len())
+        .collect();
+    let sees = |binding: usize, call: usize| {
+        // The name of an import holds in the whole file.
+        if before(binding) == Some("as") {
+            return true;
+        }
+        let mut until = closes[binding];
+        if until == tokens.len() {
+            // A parameter ends with its function, so before the next one.
+            let next = functions.partition_point(|function| *function <= binding);
+            until = functions.get(next).copied().unwrap_or(until);
+        }
+        binding < call && call <= until
+    };
+    let kind = |at: usize| tokens.get(at).map(|token| &token.kind);
+    for index in 1..tokens.len() {
+        // `name(…)`, `name<…>(…)`, and `name` as an argument, which a method
+        // such as `map` calls.
+        let used = match kind(index + 1) {
+            Some(TokenKind::LParen | TokenKind::Lt) => true,
+            Some(TokenKind::RParen | TokenKind::Comma) => {
+                matches!(kind(index - 1), Some(TokenKind::LParen | TokenKind::Comma))
+            }
+            _ => false,
+        };
+        let Some(name) = word(tokens, index).filter(|_| used) else {
+            continue;
+        };
+        let Some(bindings) = written.get(name) else {
+            continue;
+        };
+        if before(index) != Some("fn")
+            && !hidden.contains(name)
+            && bindings.iter().any(|binding| sees(*binding, index))
+        {
+            hidden.insert(name.to_owned());
+        }
+    }
+    hidden
+}
+
 impl Strings {
     pub(super) fn inventory(tokens: &[Token], brought: impl Fn(crate::ast::Span) -> bool) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
-        // The names that the source itself binds. A local of a provided
-        // function, such as `first` in `string_to_f64`, hides no function of
-        // the file: `first("ab").unwrap_or(-1)` keeps its result.
-        let mut written = BTreeSet::new();
+        // The names that the source itself binds, and where. A local of a
+        // provided function, such as `first` in `string_to_f64`, hides no
+        // function of the file: `first("ab").unwrap_or(-1)` keeps its result.
+        let mut written: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut declares_println = false;
         let mut records = BTreeMap::new();
         for index in 0..tokens.len() {
@@ -153,14 +209,13 @@ impl Strings {
                     && word(tokens, index + 2) == Some(name)
                     && kind(index + 3) == Some(&TokenKind::LParen);
                 if !brought(tokens[index].span) && !from_itself {
-                    written.insert(name.to_owned());
+                    written.entry(name.to_owned()).or_default().push(index);
                 }
             }
         }
         let mut introduced = bound.clone();
         introduced.extend(results.keys().cloned());
         declares_println |= bound.contains(super::println::NAME);
-        results.retain(|name, _| !written.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
         for (index, token) in tokens.iter().enumerate().rev() {
@@ -171,6 +226,10 @@ impl Strings {
             if token.kind == TokenKind::LBrace && open.len() > 1 {
                 open.pop();
             }
+        }
+        written.retain(|name, _| results.contains_key(name));
+        for name in hidden_calls(tokens, &closes, &written) {
+            results.remove(&name);
         }
         Self {
             results,
@@ -273,6 +332,15 @@ impl Strings {
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
         self.scope(name, cursor).map(|scope| &scope.ty)
+    }
+
+    /// The type noted for `name` (`casts::noted`), unless a later declaration
+    /// hides the name that it was noted for.
+    pub(super) fn noted(&self, name: &str, cursor: usize) -> Option<&Type> {
+        let noted = self.scope(&super::casts::noted(name), cursor)?;
+        self.scope(name, cursor)
+            .is_none_or(|own| own.from <= noted.from)
+            .then_some(&noted.ty)
     }
 
     /// Whether `row.field` is a view that the loop over `row` lends. A closure
@@ -512,10 +580,17 @@ impl Parser {
                 .or_else(|| self.scalar_type(value))
                 .or_else(|| self.certain_type(value).as_deref().map(word_type))
                 .or_else(|| super::method_calls::ok_or::built(value).cloned())
+                .or_else(|| super::method_calls::in_place::optional(value))
+                // `let w = row.scores;`: the list of a field.
+                .or_else(|| {
+                    self.field_type(value)
+                        .filter(|ty| super::list_syntax::vec_element(ty).is_some())
+                })
                 .or_else(|| self.outcome_result(value))
         });
         if ty.is_none() {
             let noted = self.noted_scalar(value);
+            let noted = noted.or_else(|| self.hidden_note(name));
             self.declare_type(&super::casts::noted(name), noted);
         }
         self.declare_type(name, ty);
@@ -556,7 +631,10 @@ impl Parser {
             return Some("string".to_owned());
         }
         let Some(Some(at)) = self.strings.results.get(name) else {
-            return self.scalar_result(name, &[]).map(|ty| ty.to_string());
+            return match self.strings.imported.tuple(name) {
+                Some(tuple) => Some(tuple.to_owned()),
+                None => self.scalar_result(name, &[]).map(|ty| ty.to_string()),
+            };
         };
         let longer = matches!(
             self.tokens.get(at + 1).map(|token| &token.kind),

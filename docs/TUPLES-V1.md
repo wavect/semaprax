@@ -56,7 +56,12 @@ depend on order or position. If the module already declares this record or
 imports a type under this name, the tuple means that type and nothing is added.
 A different type with that name is refused with `SPX-P106`.
 
-The record belongs to its module, so equal shapes in two modules are two types.
+The record belongs to its module. Where a module of a Project imports a function
+whose signature shows a tuple, `semaprax fmt` on the Project lets the first of
+the modules, in the order of their imports, declare the record, and the others
+import it. It also replaces a record that `fmt` declared there before. A tuple in
+the field of a shared record, one with a variant, and a record that has another
+name or identity than the generated one are not joined: import them by hand.
 A module that imports the record under its own name,
 `use type @id("app.main.tuple_i64_bool") from app.main as TupleI64Bool;`,
 means the imported type by `(i64, bool)`. Signatures follow the rules for
@@ -73,7 +78,8 @@ refused with `SPX-P106`; write `let t: (i64, i64) = (…);`.
 
 Destructuring names every element, and `_` skips one. It also needs a visible
 type, because a wrong count must not drop a value silently:
-`let (a, b): (i64, i64) = value;` supplies it.
+`let (a, b): (i64, i64) = value;` supplies it. `fmt` on a Project also reads the
+result of an imported function: `let (a, b) = pair();`.
 
 A loop over a vector of tuples names two to four elements. Each row is lent, so a
 `string` element is a `str`. `let (a, b) = pairs[i];` reads one row of Copy scalars.

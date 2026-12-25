@@ -194,10 +194,11 @@ What stays refused:
 - A record that is borrowed or declared with a plain `let` (`SPX-T203`, `SPX-U109`).
 - A record with an invariant (`requires`), which is checked where it is built, and
   one that holds `Bytes`, which has a [renewal](STRING-REPLACEMENT-V1.md) of its own.
-- `Vec<Team>` where `Team` holds a vector of texts, of vectors, of variants or of
-  records that own a value ([Vector fields](OWNED-LEAF-COLLECTIONS-V1.md)): keep the
-  rows of every team in one vector, each with the position of its team. A vector of
-  records of Copy scalars is admitted: `org.teams[i].members.push(m)`.
+- `Vec<Team>` where `Team` holds a vector of vectors, of `Bytes`, of variants or of
+  records that own more than texts ([Vector fields](OWNED-LEAF-COLLECTIONS-V1.md)):
+  keep the rows of every team in one vector, each with the position of its team. A
+  vector of texts, and one of records of texts and Copy scalars, is admitted:
+  `org.teams[i].members.push(m)`.
 
 ## A vector in a row
 
@@ -231,7 +232,12 @@ source does not show the type of the rows, the loop is `SPX-T284` and its help i
 A vector of scalars also changes in its row, where this file declares the record:
 `teams[i].scores.push(x);`, `.pop();`, `.clear();`, `.sort();`, `teams[i].scores[j] = x;`
 and `teams[i].scores[j] += x;`. No operation writes into a row in place, so each of them
-copies the row once, as a [cell](NESTED-VEC-V1.md) does:
+copies the row once, as a [cell](NESTED-VEC-V1.md) does. A vector of records of Copy
+scalars changes in the same way, also in one field: `teams[i].members[j].rank -= 1;`.
+So does a vector of texts or of records of texts and Copy scalars: `teams[i].tags[j] = x;`,
+`teams[i].tags[j] += "!";`, `teams[i].members[j] = m;`. A field that is a text is not
+assigned there. The copy of the row then copies every text in it. A read outside a loop
+over the rows, `teams[i].members[j].name` or `teams[i].tags.join(", ")`, does too.
 
 ```
 let row: Team = vec_clone_at<Team>(teams, i);

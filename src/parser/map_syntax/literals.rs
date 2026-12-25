@@ -47,6 +47,39 @@ impl Parser {
             && kind(key + 1) == Some(&TokenKind::Colon)
     }
 
+    /// Whether the token at the cursor, behind a `{`, is the `}` of an empty map
+    /// that a body gives as its value: `fn empty() -> Map<string, i64> { {} }`.
+    /// No other block without a value ends the body of such a function.
+    pub(in crate::parser) fn at_empty_map(&self) -> bool {
+        let closes = |at: usize| {
+            self.tokens
+                .get(at)
+                .is_some_and(|token| token.kind == TokenKind::RBrace)
+        };
+        self.in_function_body
+            && closes(self.cursor)
+            && closes(self.cursor + 1)
+            && self.return_type.as_ref().and_then(super::entry).is_some()
+    }
+
+    /// `{}` whose `{` was consumed, as `map_new()`. The result of the function
+    /// gives it its types.
+    pub(in crate::parser) fn empty_map(&mut self, start: Span) -> Expr {
+        let span = start.merge(self.bump().span);
+        let room = Expr {
+            kind: ExprKind::Usize(ROOM),
+            span,
+        };
+        Expr {
+            kind: ExprKind::Call {
+                name: MapOp::New.name().to_owned(),
+                type_arguments: Vec::new(),
+                args: vec![room],
+            },
+            span,
+        }
+    }
+
     /// A map literal whose `{` was consumed.
     #[inline(never)]
     pub(in crate::parser) fn map_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {

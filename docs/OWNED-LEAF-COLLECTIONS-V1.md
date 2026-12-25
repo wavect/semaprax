@@ -49,9 +49,10 @@ for i in 0usize..vec_len<Student>(students) {
 }
 ```
 
-- The field is `Vec<T>` for one Copy scalar `T` or one flat record of Copy scalars. A
-  vector of texts, of vectors, of variants or of records that own a value stays refused
-  (`SPX-T281`): the release and the copy of a row end at the block of its vector.
+- The field is `Vec<T>` for one Copy scalar, for `string`, or for one flat record of 1 to
+  8 Copy scalars and texts. A vector of vectors, of `Bytes`, of variants or of records
+  that own anything but texts stays refused (`SPX-T281`): the release and the copy of a
+  row go down to the texts in its vector, and no further.
 - Every field of such a record declares its own `@id`, as in every
   [record that owns a vector](NESTED-OWNED-COLLECTION-RECORDS-V1.md).
 - A vector in a field is one owned leaf, whatever its length: it charges one carrier
@@ -74,7 +75,10 @@ for i in 0usize..vec_len<Student>(students) {
 Native C11 stores the bare address, length and capacity of the vector in the row, 24
 bytes, and gives it an authority entry when it leaves the row. Core Wasm stores the
 handle of the vector; its byte in the shape of the row is 11 and the tag of the scalar,
-or of `i64` for a vector of records.
+or of `i64` for a vector of records of scalars. Where the elements hold texts, the
+address in native C11 is that of an owned-leaf vector, whose header names their layout,
+and the four bits in Core Wasm are 11. Its texts are copied in order with the row; when
+one copy fails, all before it are released.
 
 ## Authoring forms and current limits
 

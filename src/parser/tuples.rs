@@ -223,6 +223,28 @@ pub(super) fn is_name(name: &str) -> bool {
     elements(name).is_some()
 }
 
+/// Whether the tuple record `name` means the same in every file: none of its
+/// elements is a variant of one.
+pub(super) fn shared_name(name: &str) -> bool {
+    elements(name).is_some_and(|shape| {
+        shape
+            .iter()
+            .all(|(_, element)| !matches!(element, Type::Named { .. }))
+    })
+}
+
+/// The identity of the tuple record `name` that `module` declares.
+pub(super) fn record_id(module: &str, name: &str) -> String {
+    let mut stable_id = format!("{module}.tuple");
+    for (word, _) in elements(name).unwrap_or_default() {
+        stable_id.push('_');
+        // `Vec<Option<i64>>` is `Vec_Option_i64` in an identity.
+        let plain = word.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+        stable_id.push_str(plain.trim_end_matches('_'));
+    }
+    stable_id
+}
+
 /// The fields of the tuple record `name` and their types.
 pub(super) fn parts(name: &str) -> Option<Vec<(&'static str, Type)>> {
     let shape = elements(name)?;
@@ -514,13 +536,20 @@ impl Parser {
             _ => None,
         };
         let Some(count) = shape.as_ref().map(Vec::len).or(written) else {
+            let imported = matches!(&value.kind, ExprKind::Call { name, .. }
+                if self.imports_function(name));
             return Err(Diagnostic::error(
                 "SPX-P106",
                 "the source does not show the tuple type of this value",
                 value.span,
             )
             .at_path(&self.path)
-            .with_help("write the type: `let (a, b): (i64, i64) = value;`"));
+            .with_help(if imported {
+                "write the type: `let (a, b): (i64, i64) = value;`, or run `semaprax fmt` on the \
+                 Project, which knows the result of a function that another file declares"
+            } else {
+                "write the type: `let (a, b): (i64, i64) = value;`"
+            }));
         };
         if count != targets.len() || written.is_some_and(|written| written != count) {
             return Err(Diagnostic::error(
@@ -602,6 +631,15 @@ impl Parser {
             });
         }
         Ok(())
+    }
+
+    /// Whether the file has a `use function` with the name `name`.
+    fn imports_function(&self, name: &str) -> bool {
+        self.tokens.windows(3).any(|window| {
+            matches!([&window[0].kind, &window[1].kind, &window[2].kind],
+                [TokenKind::Ident(word), TokenKind::Ident(alias), TokenKind::Semicolon]
+                    if word == "as" && alias == name)
+        })
     }
 
     /// Read a `string` that this assignment replaces through a view, so the
@@ -896,13 +934,7 @@ fn declaration(
         start: header.end,
         ..header
     };
-    let mut stable_id = format!("{module}.tuple");
-    for (word, ..) in shape {
-        stable_id.push('_');
-        // `Vec<Option<i64>>` is `Vec_Option_i64` in an identity.
-        let plain = word.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
-        stable_id.push_str(plain.trim_end_matches('_'));
-    }
+    let stable_id = record_id(module, &name);
     TypeDeclaration {
         explicit_id: true,
         name,

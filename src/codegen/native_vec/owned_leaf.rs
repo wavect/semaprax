@@ -14,6 +14,9 @@ pub(in crate::codegen) struct Layout {
 /// Kinds above this one are nested-vector rows of scalar `kind - ROW_KIND`.
 pub(in crate::codegen) const ROW_KIND: u32 = 16;
 
+/// The kind of a vector in a field whose elements own texts.
+const OWNER_KIND: u32 = ROW_KIND + 9;
+
 /// The scalar tag of a nested vector's row type.
 pub(in crate::codegen) fn row_tag(row: &ResolvedType) -> Option<u32> {
     if !crate::vec_ops::resolved_copy_vec(row) {
@@ -91,6 +94,53 @@ fn with_row_fields(mut runtime: String) -> String {
     runtime
 }
 
+/// What a vector of texts in a row adds to the runtime of [`with_row_fields`]: its
+/// payload is the storage of a leaf Vec, released and copied text by text.
+fn with_owner_rows(mut runtime: String) -> String {
+    let drop_row = "static __attribute__((unused)) void spx_leaf_drop_row(";
+    let clone = "/* Replaces a bare payload by a copy of the same length and capacity. */\n";
+    let (ends, copies) = include_str!("owner_rows.c")
+        .split_once("/* Replaces such a payload")
+        .expect("release and copy of the owners in a row");
+    for (before, after, count) in [
+        (
+            "(kind < 17 || kind > 24)",
+            "(kind < 17 || kind > 25)".to_owned(),
+            1,
+        ),
+        (
+            "free(value.ptr); }",
+            "spx_leaf_payload_drop(d->kinds[k], value); }".to_owned(),
+            2,
+        ),
+        (drop_row, format!("{ends}{drop_row}"), 1),
+        (
+            clone,
+            format!("/* Replaces such a payload{copies}{clone}"),
+            1,
+        ),
+        (
+            "if (!spx_leaf_payload_copy(&value)) goto",
+            "if (!(kind == 25 ? spx_leaf_rows_copy(&value) : spx_leaf_payload_copy(&value))) goto"
+                .to_owned(),
+            1,
+        ),
+        (
+            "d->kinds[k] - 16",
+            "(d->kinds[k] == 25 ? 12 : d->kinds[k] - 16)".to_owned(),
+            2,
+        ),
+    ] {
+        assert_eq!(
+            runtime.matches(before).count(),
+            count,
+            "owner row runtime anchor changed"
+        );
+        runtime = runtime.replace(before, &after);
+    }
+    runtime
+}
+
 pub(in crate::codegen) fn program_uses_field_reads(program: &ResolvedProgram) -> bool {
     if crate::vec_ops::field_update::uses(program)
         || crate::vec_ops::sort_keys::uses(program)
@@ -154,9 +204,14 @@ pub(in crate::codegen) fn layout(
             // A row stores its bare payload; the kind also names its scalar.
             // The words of a vector of Copy records have the tag of `i64`.
             _ => {
-                let records = crate::hir::owned_leaf_collection::record_rows;
-                let tag = records(&program.declarations, &ty).map(|_| 1);
-                ROW_KIND + tag.or_else(|| row_tag(&ty))?
+                use crate::hir::owned_leaf_collection::{owner_rows, record_rows};
+                let index = &program.declarations;
+                if owner_rows(index, &ty).is_some() {
+                    OWNER_KIND
+                } else {
+                    let tag = record_rows(index, &ty).map(|_| 1);
+                    ROW_KIND + tag.or_else(|| row_tag(&ty))?
+                }
             }
         };
         kinds.push(kind);
@@ -202,7 +257,12 @@ pub(super) fn emit_runtime(output: &mut impl super::super::COutput, program: &Re
     output.push_str(super::ROW_SORT);
     let row_fields = crate::vec_ops::nested::resolved_uses_fields(program);
     let runtime = if row_fields {
-        with_row_fields(with_rows(include_str!("owned_leaf.c")))
+        let runtime = with_row_fields(with_rows(include_str!("owned_leaf.c")));
+        if crate::vec_ops::nested::resolved_uses_owners(program) {
+            with_owner_rows(runtime)
+        } else {
+            runtime
+        }
     } else if crate::vec_ops::nested::resolved_uses(program) {
         with_rows(include_str!("owned_leaf.c"))
     } else {

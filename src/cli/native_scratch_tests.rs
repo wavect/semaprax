@@ -7,13 +7,13 @@ use std::io::Write as _;
 use std::path::Path;
 
 // Same admitted native-import syntax as tests/native_rust_interop_v1.rs.
-// Ordinary emit_c rejects the import even though this main does not call it.
+// A native build leaves out an import that main does not reach, so main calls it.
 const UNSUPPORTED_NATIVE: &str = r#"module scratch.native_import;
 @id("scratch.host") interface Host permits {} {
     @id("scratch.host.invert")
     import rust fn invert(value: bool) -> bool effects {} failure infallible;
 }
-@id("scratch.main") fn main() -> i64 { 0 }
+@id("scratch.main") fn main() -> i64 { if invert(true) { 1 } else { 0 } }
 "#;
 
 fn plain(path: &Path, directory: bool) {

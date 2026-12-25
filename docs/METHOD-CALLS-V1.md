@@ -25,6 +25,10 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
+| `[3, 1].contains(3)`, `[4, 5].len()`: `len`, `is_empty`, `contains`, `index_of`, `sum`, `min`, `max` of a list written in place | `{ let _if1 = [3, 1]; vec_index_of_i64(_if1, 3) >= 0 }`: the list is made once under a name |
+| `row.scores.contains(x)`, `.index_of(x)`, `.sum()`, `.min()`, `.max()` of a list in a field of a record of the file | `vec_sum_i64(row.scores)`: the function borrows the field |
+| `v.iter().sum()`, `.contains(x)`, `.index_of(x)`; `v.iter().count()`; also after `into_iter()`, `copied()`, `cloned()` | as without `iter()`; `vec_len<T>(v)` |
+| `v.iter().max()`, `v.iter().min()` | `if vec_len<i64>(v) == 0usize { Option<i64>::None {} } else { Option<i64>::Some { value: vec_max_i64(v) } }`: an `Option`, so `.unwrap_or(0)` and `.is_none()` read it; `v.max()` requires an element and gives it |
 | `v.clone()` of scalars or texts | `vec_copied_i64(v)`, by element type, likewise; `v` keeps its elements |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `s.repeat(n)` on a `string` or `str` | `string_repeat(s, n)`, likewise; `n` is an `i64` or a `usize` |

@@ -14,13 +14,31 @@ import codec_replay as codec  # noqa: E402
 
 r, need = codec.r, codec.need
 SCHEMA = "semaprax.wasm-kernel-receipt.v1"
-REPORT = "semaprax.wasm-kernel-verification.v1"
+REPORT = "semaprax.wasm-kernel-verification.v2"
 ENTRY = "semaprax_main"
 KINDS = ("function", "table", "memory", "global", "tag")
 PARTS = [*r.PARTS, *codec.PARTS]
 CASE = ["codec", "exactFile", "automatic", "printed"]
 # The receipt is right, but at least one export has no proof.
 UNCERTIFIED = 3
+# What `certified` says, beside the theorem names that carry each part.
+CLAIM = dict(
+    question="what these exact bytes compute",
+    meaning="the source text of this receipt: the certified functions render to it "
+    "(printed) and compile to the bytes of the file (exactFile)",
+    scope="the entry, which takes no arguments, at every incoming call depth (automatic)",
+    ends="the run ends, with a value or with a failure code (automatic)",
+    failures=[
+        "arithmetic: overflow, division by zero, remainder by zero",
+        "contract: requires, ensures",
+    ],
+    assumes=[
+        "the host functions for arithmetic and contracts do what the Lean model says",
+        "the engine runs the file as the Lean machine model says, with enough memory and stack",
+        "the Lean kernel, SHA-256 and this script are right",
+    ],
+    excluded="that the source in the receipt is the one you mean: compare it with --source",
+)
 
 
 def exports(raw):
@@ -117,7 +135,20 @@ def prove(args, chunk):
         need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
         proof = work / "Certificate.lean"
         proof.write_bytes(library + b"\n" + chunk)
-        output = r.run(work, args.lean, "-j1", proof.name, timeout=420)
+        compiled = ["-o", "Certificate.olean"] if args.replay else []
+        output = r.run(work, args.lean, "-j1", *compiled, proof.name, timeout=420)
+        if args.replay:
+            # The kernel checks every declaration again, without the elaborator.
+            r.run(
+                work,
+                "/usr/bin/env",
+                f"LEAN_PATH={work}",
+                f"PATH={args.lean.parent}:/usr/bin:/bin",
+                args.replay,
+                "--fresh",
+                "Certificate",
+                timeout=1800,
+            )
         need(r.read(proof, 8 * r.LIMIT) == library + b"\n" + chunk, "proof drift")
     found = codec.declarations(output)
     need(
@@ -126,7 +157,13 @@ def prove(args, chunk):
         and set(codec.GENERAL) <= found.keys(),
         "proof inventory",
     )
-    return dict(version=version, library=hashlib.sha256(library).hexdigest())
+    axioms = sorted({axiom for name in found for axiom in found[name]})
+    return dict(
+        version=version,
+        library=hashlib.sha256(library).hexdigest(),
+        axioms=axioms,
+        replayed=args.replay is not None,
+    )
 
 
 def verify(args):
@@ -137,8 +174,18 @@ def verify(args):
         and args.scratch.is_dir(),
         "absolute Lean executable and scratch directory required",
     )
+    need(
+        args.replay is None or args.replay.is_absolute() and args.replay.is_file(),
+        "absolute leanchecker executable required",
+    )
     raw = r.read(args.module)
     data, reasons = receipt(r.read(args.receipt, 8 * r.LIMIT), raw)
+    if args.source:
+        need(
+            r.read(args.source) == data["source"].encode(),
+            "the receipt has another source than --source; "
+            "compare the canonical text that `semaprax fmt` writes",
+        )
     try:
         chunk = claim(data, raw)
     except ValueError as exc:
@@ -155,7 +202,11 @@ def verify(args):
     report = dict(
         schema=REPORT,
         module=data["module"],
-        source=r.sha(data["source"].encode()),
+        source=dict(
+            sha256=r.sha(data["source"].encode()),
+            compared="matches" if args.source else "not compared",
+        ),
+        claim=CLAIM if lean else None,
         lean=lean,
         exports=rows,
     )
@@ -167,6 +218,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("module", "receipt", "lean", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--source", type=Path, help="the source that you mean")
+    parser.add_argument("--replay", type=Path, help="leanchecker of the same Lean")
     try:
         wire, status = verify(parser.parse_args())
         sys.stdout.write(wire)

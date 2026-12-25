@@ -259,21 +259,14 @@ pub(super) fn test_decision(
 }
 
 /// The `test_` cases of `module` in the linked program, in the program's
-/// stable-identity order: zero-parameter `i64` functions with explicit
-/// identities. A `test_` function
-/// of another shape is not a case.
+/// stable-identity order: zero-parameter `i64` functions, also those
+/// with an automatic identity. A `test_` function of another shape is no case.
 pub(in crate::project) fn case_selection<'a>(
     snapshot: &'a ProjectRevision,
     program: &'a hir::ResolvedProgram,
     module: &'a str,
 ) -> impl Iterator<Item = &'a hir::ResolvedFunction> + 'a {
     program.functions.iter().filter(move |function| {
-        let explicit = program
-            .declarations
-            .declaration(&function.id)
-            .is_some_and(|declaration| {
-                declaration.identity_origin == hir::IdentityOrigin::Explicit
-            });
         let declared_here = snapshot
             .semantic
             .rename_function(function.id.as_str())
@@ -281,7 +274,6 @@ pub(in crate::project) fn case_selection<'a>(
         function.name.starts_with(TEST_CASE_PREFIX)
             && function.params.is_empty()
             && function.return_type == hir::ResolvedType::I64
-            && explicit
             && declared_here
     })
 }
@@ -304,19 +296,10 @@ pub(super) fn skipped_selection(
                 .is_some_and(|declared| declared.module == module)
         })
         .filter_map(|function| {
-            let explicit =
-                program
-                    .declarations
-                    .declaration(&function.id)
-                    .is_some_and(|declaration| {
-                        declaration.identity_origin == hir::IdentityOrigin::Explicit
-                    });
             let reason = if !function.params.is_empty() {
                 "it takes parameters"
             } else if function.return_type != hir::ResolvedType::I64 {
                 "it does not return `i64`"
-            } else if !explicit {
-                "it has no explicit `@id`"
             } else {
                 return None;
             };

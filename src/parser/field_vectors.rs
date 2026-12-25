@@ -34,7 +34,8 @@ pub(super) fn root(value: &Expr) -> Option<&str> {
 
 impl Parser {
     /// The value of `field` in a literal of `record`, with the cursor behind
-    /// its `:`. A list in a `Vec` field takes the element type of the field.
+    /// its `:`. A list in a `Vec` field takes the element type of the field, and
+    /// an empty map the types of its `Map` field.
     pub(super) fn field_value(
         &mut self,
         record: &str,
@@ -42,7 +43,10 @@ impl Parser {
         field: &str,
     ) -> Result<Expr, Diagnostic> {
         let declared = if types.is_empty() && self.in_function_body {
-            self.plain_list_field(record, field)
+            match self.plain_list_field(record, field) {
+                None => self.plain_map_field(record, field),
+                list => list,
+            }
         } else {
             None
         };

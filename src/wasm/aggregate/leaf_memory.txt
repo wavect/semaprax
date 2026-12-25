@@ -12,6 +12,7 @@
 ;; scalars, and its word is the handle, of a vector here or at the host. A vector in
 ;; a field of a record has the type code 11 too, but the low four bits are the tag of
 ;; its scalars, never 0: its place with the host is that of the byte in the shape.
+;; There they are LEAF_TAG for a vector whose elements hold texts and scalars.
 ;;
 ;; The host has every row of a vector of vectors that it has. Records with two
 ;; `Bytes` and a scalar have the tag 10 and are never here; Web packages refuse
@@ -125,7 +126,7 @@ fn leaf_free at:i32 count:i32 shape:i64 = - | rest:i64 word:i64
         local.get at i64.load 0 local.tee word i64.eqz i32.eqz
         if -
           local.get rest i64.const 240 i64.and i64.const ROW_CODE i64.eq
-          if - local.get word call vec_drop else local.get word call drop end
+          if - local.get word call leaf_drop else local.get word call drop end
         end
       end
       local.get at i32.const 8 i32.add local.set at
@@ -228,6 +229,49 @@ fn vec_copy handle:i64 tag:i32 = i64 | slot:i32 place:i32 length:i64 at:i64 made
   end
   local.get made
 
+;; A copy of a vector whose elements hold texts and scalars, or 0. The host has such
+;; a vector only when the module had no room for it, which then has none for a copy.
+;; An element counts before its texts are copied, with 0 for each: `leaf_drop` ends
+;; what there is.
+fn leaf_copy handle:i64 = i64 | slot:i32 place:i32 made:i64 to:i32 from:i32 left:i32 shape:i64 rest:i64 word:i64 stride:i32
+  local.get handle call vec_slot local.tee slot i64.load 0
+  local.get handle i32.const LEAF_TAG call vec_key i64.ne
+  if - i64.const 0 return end
+  local.get slot i32.load 8 local.tee place i64.load 24 local.tee shape call leaf_stride local.set stride
+  local.get slot i32.load 12 local.set left
+  i32.const LEAF_TAG local.get place i32.load 8
+  local.get place i32.load 8 local.get stride i32.mul i32.const 16 i32.add
+  call vec_make local.tee made i64.eqz
+  if - i64.const 0 return end
+  local.get made call vec_slot local.tee slot i32.load 8 local.tee to
+  local.get place i64.load 16 i64.store 16
+  local.get to local.get shape i64.store 24
+  local.get to i32.const 32 i32.add local.set to
+  local.get place i32.const 32 i32.add local.set from
+  loop -
+    local.get left i32.eqz
+    if - local.get made return end
+    local.get left i32.const 1 i32.sub local.set left
+    local.get to i32.const 0 local.get stride memory.fill
+    local.get slot local.get slot i32.load 12 i32.const 1 i32.add i32.store 12
+    local.get shape local.set rest
+    loop -
+      local.get from i64.load 0 local.set word
+      local.get rest i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
+      local.get word i64.eqz i32.eqz i32.and
+      if -
+        local.get word call copy local.tee word i64.eqz
+        if - local.get made call leaf_drop i64.const 0 return end
+      end
+      local.get to local.get word i64.store 0
+      local.get to i32.const 8 i32.add local.set to
+      local.get from i32.const 8 i32.add local.set from
+      local.get rest i64.const 8 i64.shr_u local.tee rest i64.eqz i32.eqz br_if 0
+    end
+    br 0
+  end
+  local.get made
+
 ;; The length of a row, whose index the caller checked. The host answers a wrong
 ;; one.
 fn leaf_row_len handle:i64 identity:i64 shape:i64 index:i64 = i64 | slot:i32 at:i32
@@ -279,7 +323,10 @@ fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i
     local.get at i64.load 0 local.set word
     local.get shape i64.const 240 i64.and i64.const ROW_CODE i64.eq
     if -
-      local.get word local.get shape i32.wrap_i64 i32.const 15 i32.and call vec_copy local.tee word i64.eqz
+      local.get shape i64.const 15 i64.and i64.const LEAF_TAG i64.eq
+      if i64 local.get word call leaf_copy
+      else local.get word local.get shape i32.wrap_i64 i32.const 15 i32.and call vec_copy end
+      local.tee word i64.eqz
       if - local.get start i32.const 1 local.get whole call leaf_free i32.const 1 return end
     else
       local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u

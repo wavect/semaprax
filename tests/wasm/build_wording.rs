@@ -10,8 +10,7 @@ struct Refusal {
     source: &'static str,
     build: &'static [&'static str],
     code: &'static str,
-    /// The line of the part that the message names; 0 where the emitter chooses
-    /// it among the steps of a loop.
+    /// The line of the part that the message names.
     line: usize,
     message: &'static str,
     help: &'static str,
@@ -32,7 +31,7 @@ const WEB: &[&str] = &["--target", "web"];
 const YIELDS: &str = r#"@id("app.ask") fn ask(value: i64) -> i64 yields i64 -> i64 {
     yield value
 }
-@id("app.main") fn main() -> i64 { 0 }
+@id("app.main") fn main() -> i64 { ask(1) }
 "#;
 const RESOURCE: &str = r#"@id("app.token") resource Token { @id("app.token.drop") drop trivial; }
 @id("app.pass") fn pass(token: own Token) -> Token {
@@ -45,28 +44,10 @@ const RUST_IMPORT: &str = r#"@id("app.host") interface Host permits {} {
     @id("app.host.invert")
     import rust fn invert(value: bool) -> bool effects {} failure infallible;
 }
-@id("app.main") fn main() -> i64 { 0 }
+@id("app.main") fn main() -> i64 { if invert(true) { 1 } else { 0 } }
 "#;
 
 const REFUSALS: &[Refusal] = &[
-    Refusal {
-        source: r#"@id("app.main") fn main() -> i64 {
-    let words = vec_push<string>(vec_with_capacity<string>(1usize), "a");
-    let mut seen = 0;
-    for own word in vec_into_iter<string>(words) {
-        if string_len(word) == 0 { continue; }
-        seen = seen + 1;
-        break;
-    }
-    seen
-}
-"#,
-        build: WEB,
-        code: "SPX-W110",
-        line: 0,
-        message: "in function `main` yet: an owned value has no place",
-        help: "no path reaches the end of the body",
-    },
     Refusal {
         source: r#"@id("app.size") fn size(values: Vec<i64>) -> i64 { i64_from_usize(vec_len<i64>(values)) }
 @id("app.out") fn out() -> i64 { size([1, 2]) }
@@ -108,7 +89,7 @@ const REFUSALS: &[Refusal] = &[
         code: "SPX-B116",
         line: 3,
         message: "a native build cannot compile `yield`",
-        help: "take the functions with `yields` out of the file",
+        help: "`main` or an exported function calls it",
     },
     Refusal {
         source: YIELDS,
@@ -116,7 +97,7 @@ const REFUSALS: &[Refusal] = &[
         code: "SPX-W126",
         line: 3,
         message: "a Web build cannot compile `yield`",
-        help: "take the functions with `yields` out of the file",
+        help: "`main` or an exported function calls it",
     },
     Refusal {
         source: RESOURCE,
@@ -177,10 +158,7 @@ fn a_refused_build_names_the_part_its_place_and_a_way_out() {
         for part in [case.code, case.message, case.help] {
             assert!(report.contains(part), "case {index}, `{part}`:\n{report}");
         }
-        let place = match case.line {
-            0 => "input.spx:".to_owned(),
-            line => format!("input.spx:{line}:"),
-        };
+        let place = format!("input.spx:{}:", case.line);
         assert!(
             report.contains(&place),
             "case {index}, `{place}`:\n{report}"

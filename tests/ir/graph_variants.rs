@@ -125,16 +125,17 @@ fn graph_v9_version_confusion_is_rejected_by_the_exact_v10_contract() {
 }
 
 /// A vector of a variant of Copy scalars (#3055): the canonical text of the
-/// program checks again and prints itself, and both have one graph.
+/// program checks again and prints itself, and both have one graph. Each source
+/// names its identities, since a printed text makes automatic ones explicit.
 #[test]
 fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
     for (name, source) in [
-        ("Step", "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
-         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    steps[0] = Step::Add { n: 5 };\n    let mut value = 1;\n    for i in 0usize..steps.len() {\n        value = match steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n"),
+        ("Step", "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.scale\") Scale { @id(\"t.step.scale.by\") by: i64, @id(\"t.step.scale.then\") then: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n\
+         @id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    steps[0] = Step::Add { n: 5 };\n    let mut value = 1;\n    for i in 0usize..steps.len() {\n        value = match steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n"),
         // A recursive variant: a row holds the address of a node.
-        ("Tree", "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n\
-         fn sum(t: Tree) -> i64 {\n    match t {\n        Tree::Leaf { value } => value,\n        Tree::Node { left, right } => sum(left) + sum(right),\n    }\n}\n\n\
-         fn main() -> i64 {\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf { value: 5 });\n    let first = trees[0];\n    trees[0] = Tree::Node { left: first, right: Tree::Leaf { value: 4 } };\n    let tree = trees[0];\n    sum(tree)\n}\n"),
+        ("Tree", "module t;\n@id(\"t.tree\")\nvariant Tree {\n    @id(\"t.tree.leaf\") Leaf { @id(\"t.tree.leaf.value\") value: i64 },\n    @id(\"t.tree.node\") Node { @id(\"t.tree.node.left\") left: Tree, @id(\"t.tree.node.right\") right: Tree },\n}\n\
+         @id(\"t.sum\")\nfn sum(t: Tree) -> i64 {\n    match t {\n        Tree::Leaf { value } => value,\n        Tree::Node { left, right } => sum(left) + sum(right),\n    }\n}\n\
+         @id(\"t.main\")\nfn main() -> i64 {\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf { value: 5 });\n    let first = trees[0];\n    trees[0] = Tree::Node { left: first, right: Tree::Leaf { value: 4 } };\n    let tree = trees[0];\n    sum(tree)\n}\n"),
         ("Step", "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n\
          @id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = vec_with_capacity<Step>(2usize);\n    steps = vec_push<Step>(steps, Step::Add { n: 41 });\n    steps = vec_push<Step>(steps, Step::Stop {});\n    match vec_get<Step>(steps, 0usize) {\n        Step::Add { n } => n + 1,\n        Step::Stop {} => 0,\n    }\n}\n"),
     ] {
@@ -164,7 +165,7 @@ fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
 /// the text that `fmt` prints, which has the graph of the source.
 #[test]
 fn a_memo_table_of_options_round_trips_through_the_canonical_text_and_the_graph() {
-    let source = "fn main() -> i64 {\n    let mut memo: Vec<Option<i64>> = [None; 50];\n    memo[3] = Some(7);\n    match memo[3] {\n        Some(v) => v,\n        None => 0,\n    }\n}\n";
+    let source = "module t;\n@id(\"t.main\")\nfn main() -> i64 {\n    let mut memo: Vec<Option<i64>> = [None; 50];\n    memo[3] = Some(7);\n    match memo[3] {\n        Some(v) => v,\n        None => 0,\n    }\n}\n";
     let path = "memo.spx";
     let checked = semaprax::check(source, path).unwrap();
     let printed = semaprax::formatted(source, path).unwrap();
@@ -182,7 +183,7 @@ fn a_memo_table_of_options_round_trips_through_the_canonical_text_and_the_graph(
 /// literal again, and the text it prints has the graph of the source.
 #[test]
 fn a_repeated_case_round_trips_through_the_text_that_fmt_prints() {
-    let source = "variant Dir { Up, Down }\n\nfn main() -> i64 {\n    let n = 3;\n    let mut ds = [Dir::Up; 4];\n    ds[2] = Dir::Down;\n    let more = [Dir::Down; n];\n    let mut downs = 0;\n    for i in 0usize..ds.len() {\n        downs += match ds[i] {\n            Dir::Up => 0,\n            Dir::Down => 1,\n        };\n    }\n    for i in 0usize..more.len() {\n        downs += 1;\n    }\n    downs\n}\n";
+    let source = "module t;\n@id(\"t.dir\")\nvariant Dir {\n    @id(\"t.dir.up\") Up,\n    @id(\"t.dir.down\") Down,\n}\n@id(\"t.main\")\nfn main() -> i64 {\n    let n = 3;\n    let mut ds = [Dir::Up; 4];\n    ds[2] = Dir::Down;\n    let more = [Dir::Down; n];\n    let mut downs = 0;\n    for i in 0usize..ds.len() {\n        downs += match ds[i] {\n            Dir::Up => 0,\n            Dir::Down => 1,\n        };\n    }\n    for i in 0usize..more.len() {\n        downs += 1;\n    }\n    downs\n}\n";
     let path = "repeated.spx";
     let checked = semaprax::check(source, path).unwrap();
     let printed = semaprax::formatted(source, path).unwrap();

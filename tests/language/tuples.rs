@@ -294,6 +294,81 @@ fn an_imported_tuple_record_is_not_declared_again() {
     );
 }
 
+/// The files of a Project as `fmt` prints them.
+fn printed(sources: &[&str]) -> Vec<String> {
+    let records = semaprax::ProjectRecords::of(sources.iter().copied());
+    sources
+        .iter()
+        .map(|source| semaprax::formatted_among(source, "file.spx", &records).unwrap())
+        .collect()
+}
+
+const SHARED_CORE: &str =
+    "module t.core;\n@id(\"t.pair\")\nfn pair(n: i64) -> (i64, string)\n{\n    (n, \"abc\")\n}\n";
+const SHARED_MORE: &str = "module t.more;\n@id(\"t.other\")\nfn other(n: i64) -> (i64, string)\n{\n    (n + 1, \"de\")\n}\n";
+const SHARED_APP: &str = "module t.app;\nuse function @id(\"t.pair\") from t.core as pair;\nuse function @id(\"t.other\") from t.more as other;\n// starts here\n@id(\"t.main\")\nfn main() -> i64\n{\n    let (a, t) = pair(3);\n    let (b, u): (i64, string) = other(a);\n    b + string_len(t) + string_len(u)\n}\n";
+
+/// Functions of two files that return the same tuple share one record with
+/// their caller: the first file declares it and the others import it (#3057).
+#[test]
+fn a_tuple_between_files_of_a_project_is_one_record() {
+    let import = "use type @id(\"t.core.tuple_i64_string\") from t.core as TupleI64String;\n";
+    let texts = printed(&[SHARED_APP, SHARED_CORE, SHARED_MORE]);
+    let [app, core, more] = texts.as_slice() else {
+        panic!("three files");
+    };
+    assert!(core.contains("record TupleI64String {"), "{core}");
+    for text in [app, more] {
+        assert_eq!(text.matches(import).count(), 1, "{text}");
+        assert!(!text.contains("record "), "{text}");
+    }
+    assert!(app.contains("let _if1 = pair(3);"), "{app}");
+    assert_eq!(app.matches("// starts here").count(), 1, "{app}");
+    // What it prints stays, and is the canonical text of each file alone.
+    assert_eq!(printed(&[app, core, more]), texts);
+    for text in &texts {
+        assert_eq!(
+            &format::canonical(&program(text)),
+            &text.replace("// starts here\n", "")
+        );
+    }
+
+    // Files that were formatted alone each declare the record.
+    let alone = |source: &str| semaprax::formatted_in_project(source, "file.spx").unwrap();
+    let typed = SHARED_APP.replace("(a, t) =", "(a, t): (i64, string) =");
+    let apart = [alone(&typed), alone(SHARED_CORE), alone(SHARED_MORE)];
+    assert!(apart
+        .iter()
+        .all(|text| text.contains("record TupleI64String {")));
+    let joined = printed(&[&apart[0], &apart[1], &apart[2]]);
+    assert_eq!(joined[1..], texts[1..]);
+    assert_eq!(
+        joined[0],
+        app.replace("let _if1 =", "let _if1: TupleI64String =")
+    );
+}
+
+/// Without the other file the type has to stand there, and a record that a
+/// person wrote stays theirs.
+#[test]
+fn a_tuple_between_files_changes_no_authored_record() {
+    let refused = parse(SHARED_APP, Path::new("file.spx")).unwrap_err();
+    assert_eq!(refused.code, "SPX-P106");
+    let help = refused.help.as_deref().unwrap_or_default();
+    assert!(help.contains("semaprax fmt"), "{help}");
+
+    let own = "module t.core;\n@id(\"t.entry\")\nrecord TupleI64String {\n    @id(\"t.entry.first\")\n    first: i64,\n    @id(\"t.entry.second\")\n    second: string,\n}\n@id(\"t.pair\")\nfn pair(n: i64) -> (i64, string)\n{\n    (n, \"abc\")\n}\n";
+    let texts = printed(&[SHARED_APP, own, SHARED_MORE]);
+    assert!(texts[1].contains("@id(\"t.entry\")\nrecord TupleI64String {"));
+    assert!(texts.iter().all(|text| !text.contains("use type")));
+
+    // Two files that share no function keep their own records.
+    let apart = printed(&[SHARED_CORE, SHARED_MORE]);
+    assert!(apart
+        .iter()
+        .all(|text| text.contains("record TupleI64String {")));
+}
+
 /// `return (…)` returns, unless the file has its own function of that name.
 #[test]
 fn a_function_named_return_keeps_its_calls() {

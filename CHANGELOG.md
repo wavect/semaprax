@@ -9,6 +9,71 @@
   index is converted: a negative value stops the program. Before: `SPX-U102`,
   `SPX-T215`. An argument and a declared `usize` keep their refusal.
 
+## Texts in a list of a row (2026-12-25)
+
+- `Vec<Team>` where `Team` owns `Vec<string>`, or `Vec<Member>` and `Member` holds
+  texts beside Copy scalars. Before, `SPX-T281`. Each engine copies and releases
+  those texts with the row.
+- `org.teams[i].members.push(m)`, `org.teams[i].members[j] = m`, `.rank -= 1`,
+  `org.teams[i].tags[j] += "!"`, and the reads `org.teams[i].members[j].name` and
+  `org.teams[i].tags.join(", ")`. Each copies the row once.
+- A vector of vectors, of `Bytes` or of records with a vector in such a row is
+  still refused, with the form to write. Not built and not tested.
+
+## Writes behind a guard, and payloads that print (2026-12-25)
+
+- Behind `if … { return …; }` a function writes `m["b"] = x`, `grid[0][1] = x`,
+  `rows[0].qty = x` and `let last = list.pop();` as it does elsewhere. Before,
+  `SPX-P106`, `SPX-T203` or `SPX-T281`.
+- `Some(c) => println("{}", c)` prints the `char` or `f64` of an `Option` or a
+  `Result` whose type the source shows, also of `letters[i]` in a
+  `Vec<Option<char>>`. Before, `SPX-T205`.
+- `let cells = cells();` knows the list although `fn cells()` has a local `cells`.
+  Before, `SPX-T284` in a loop over it.
+- `fixed.push(2)` on a list without `let mut` is refused once, as `SPX-U101`,
+  and no longer as `SPX-T281` too. Not built and not tested.
+
+## An empty map where its type stands (2026-12-25)
+
+- `Store { items: [], index: {} }`, `size({})`, `return {};` and `{ {} }` as the
+  body of a function that returns a map are `map_new()` with the types of the
+  field, the parameter or the result. Before, `SPX-P203`.
+- `size({"a": 1})` and `size({})` lend the map to a `borrow` parameter.
+- `org.teams[i].members[j].rank -= 1;` and `= x;` run. Before, `SPX-P106`. Not
+  built and not tested.
+
+## First attempts, fourth round (#3058, 2026-12-25)
+
+- A variant value takes the field shorthand of a record: `Tree::Node { left:
+  insert(left, k), key, right }`. Before: `SPX-P106`. `fmt` prints `key: key`.
+  Not built and not tested.
+- A list without a name has the methods of a named one: `[3, 1].contains(3)`
+  on a list written in place, `row.scores.sum()` on a list in a field, and
+  `v.iter().sum()`, `v.iter().count()` behind `iter()`. `v.iter().max()` and
+  `.min()` are an `Option`, `None` for an empty list, so
+  `[3, 1].iter().max().unwrap_or(0)` reads it; `v.max()` still requires an
+  element. Before: `SPX-T203`. Not built and not tested.
+- `v.iter().sum() as f64` converts: the result of a method of a list is known
+  to `as` behind `iter()` and for a list in place too. Before: `SPX-P106`.
+  `println(row.scores)` prints a list that is a field (before: `SPX-T205`),
+  and `let w = row.scores;` gives `w` the type of the field. Not built and not
+  tested.
+- `while let Chain::Cons { head, tail } = at { …; at = tail; }` over a chain of
+  nodes ran before; the program of the issue stopped at the field shorthand
+  in the same body, and then at the name `List`, which the prelude owns
+  (`SPX-S113`, whose help says to rename). A test pins both.
+- The arms of a `match` build a `Result<f64, string>` or an `Option` with an
+  `f64` beside a text: the selection of #2990 had no zero for `f64`. An arm
+  that is `if c { Ok(a) } else { Err(b) }` is selected as two arms with `c`
+  as the guard of the first, so `Expr::Var { name } => if name == "x" { Ok(x)
+  } else { Err("unknown " + name) }` on a tree with a text runs. Before:
+  `SPX-T258`. `Ok(v) => println(v)` prints an `f64` that the result of a
+  function of the file holds (before: `SPX-T205`). Not built and not tested.
+- `Map<string, Vec<i64>>` stays refused (`SPX-T274`); its help now shows the
+  rows form, `rows[m[key]].push(2);`. A test runs the forms that this help,
+  the help of a map of records and the help of `items: Vec<Json>` in the
+  variant `Json` show. Not built and not tested.
+
 ## `?` with an error of the program, and `_` more than once (#3054, 2026-12-25)
 
 - `let left = withdraw(have)?;` where the error or the value is a record or a
@@ -55,6 +120,31 @@
   block with a loop, since no provided function can name the variant, and
   `fmt` prints the literal again. Before: `SPX-T262`. Not built and not
   tested.
+
+## Tuples between the modules of a Project (#3057, 2026-12-25)
+
+- `fn pair(n: i64) -> (i64, string)` in one module and `let (a, t) = pair(3);` in
+  another: `semaprax fmt` on the Project lets one module declare the record and
+  the others import it. It reads the result of an imported function, so the type
+  may be left out. Before: `SPX-T232`, and `SPX-P106` without the type.
+  Not built and not tested.
+
+## A test needs no identity (#3057, 2026-12-25)
+
+- `fn test_twice() { assert_eq(twice(3), 6); }` without `@id` is a test of a file
+  and of a Project. `--list`, `--case` and the reports show its automatic
+  identity, `auto:<module>.test_twice`. Before, `semaprax test` skipped it.
+  Not built and not tested.
+
+## Programs that one target refused (#3051, 2026-12-25)
+
+- A Web build takes a `for own` loop whose body has a `continue` and no path to
+  its end: `if a { continue; } ..; break;`. Before: `SPX-W110`.
+- A file with a `yields` function, a Rust import or a `StdinReader` function that
+  neither `main` nor an exported function reaches builds for native and Web, and
+  a Project with such a `yields` function too. Before: `SPX-B116`, `SPX-W126`,
+  `SPX-B103`, `SPX-W114`. The whole file is still verified.
+  Not built and not tested.
 
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 

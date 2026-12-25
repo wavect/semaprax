@@ -96,7 +96,8 @@ fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
             .all(|value| scalar_value_matches_type(value, &row.element))
 }
 
-/// The same for a vector of flat Copy records in a field of a stored record.
+/// The same for a vector of flat Copy records, of texts or of records with texts
+/// in a field of a stored record.
 fn record_rows_match_type(
     declarations: &crate::hir::DeclarationIndex,
     value: &Value,
@@ -105,7 +106,8 @@ fn record_rows_match_type(
     let Value::Vec(rows) = value else {
         return false;
     };
-    crate::hir::owned_leaf_collection::record_rows(declarations, ty) == Some(&rows.element)
+    use crate::hir::owned_leaf_collection::{owner_rows, record_rows};
+    record_rows(declarations, ty).or_else(|| owner_rows(declarations, ty)) == Some(&rows.element)
         && rows.values.len() <= rows.capacity
         && elements_match_type(declarations, &rows.values, &rows.element)
 }

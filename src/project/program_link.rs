@@ -43,7 +43,9 @@ use crate::semantic_workspace::SemanticWorkspaceSource;
 mod exports;
 mod names;
 mod testing;
+mod unreached;
 use names::Names;
+pub use unreached::without_unreached;
 
 /// The refusals of the scalar profile. Another code is an error in the Project
 /// that no other way to link it would lift.

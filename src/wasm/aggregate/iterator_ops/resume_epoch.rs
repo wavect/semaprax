@@ -103,8 +103,13 @@ impl Emitter<'_> {
             .call_argument_values
             .remove(&epoch)
             .ok_or_else(|| error("owned latch emitted no exact epoch carrier"))?;
-        if let Some(previous) = previous {
-            let agrees = match (&previous, &current) {
+        // The slot of the argument is one per call. Later cleanup reads it, also
+        // where no path reaches the end of the body and emits the call there.
+        let known = previous
+            .as_ref()
+            .or_else(|| self.latch_argument_values.get(&epoch));
+        if let Some(known) = known {
+            let agrees = match (known, &current) {
                 (
                     Value::Aggregate { pointer: a, ty: at },
                     Value::Aggregate { pointer: b, ty: bt },
@@ -116,7 +121,14 @@ impl Emitter<'_> {
                     "owned latch carrier differs across certified emissions",
                 ));
             }
-            self.call_argument_values.insert(epoch, previous);
+        }
+        match previous {
+            Some(previous) => {
+                self.call_argument_values.insert(epoch, previous);
+            }
+            None => {
+                self.latch_argument_values.insert(epoch, current);
+            }
         }
         Ok(())
     }

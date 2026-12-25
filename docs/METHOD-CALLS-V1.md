@@ -154,10 +154,24 @@ from it.
 
 ### A push that is certain to fail
 
-`check` refuses with `SPX-T281` a function in which a name is bound once, by
-`let mut` to a list literal, and assigned only by `name = vec_push<T>(name, x);`.
+`check` refuses with `SPX-T281` a `vec_push` onto a list literal, as in
+`vec_push<i64>([1], 2)`, and onto a name that is bound once, by `let` to a list
+literal, and assigned only by `name = vec_push<T>(name, x);`.
 Nothing gives that vector room, so the first push that runs fails. This is the
 function form on any element, and `v.push(x);` on an element without a reserve.
+A function of the module that hands an `own` parameter to `vec_push` on every path
+is such a push where it is called:
+
+```text
+fn add(v: own Vec<i64>, x: i64) -> Vec<i64> { vec_push<i64>(v, x) }
+
+let none: Vec<i64> = [];
+let one = add(none, 1);      // SPX-T281
+```
+
+A push on one path only is left to the run, where it fails with
+`semaprax.vec.v1` code 1, because the call may be right.
+
 The help names `v.push(x);` for a Copy scalar or `string` element and
 otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
 which is right for a record of this file and of another one. A name that is also

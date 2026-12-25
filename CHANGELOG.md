@@ -7,6 +7,13 @@
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
 
+## A push that always fails is refused (#3020, 2026-12-25)
+
+- `check` refuses `vec_push` onto a list literal, onto an immutable name that holds
+  one, and the call of a function that always pushes onto the vector it is given,
+  when that vector is a list literal. A literal has room for its elements only, so
+  these compiled and then failed with `semaprax.vec.v1` code 1.
+
 ## A recursive function that prints (#3036, 2026-12-25)
 
 - A function that calls itself, directly or through others, may print on all

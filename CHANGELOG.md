@@ -37,6 +37,10 @@
   the parts between runs of whitespace, and `string_count(text, part)`, also
   `text.count(part)`, how often a part stands in a text
   ([rule](docs/TEXT-TOOLKIT-V1.md#words-and-occurrences)).
+- `println(sale.item)` and `string_as_str(sale.item)` read the text field of a
+  record without an `@id` on the record or the field. A record that holds a
+  `Vec` still needs them
+  ([rule](docs/PROJECTED-STRING-VIEWS-V1.md)).
 - `let sale = Sale { … };` declares its record type for the parser, so
   `println(sale.item)` needs no `let sale: Sale`.
 - A `char` is a value of `string_format` and of a `println` template.

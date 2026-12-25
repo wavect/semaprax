@@ -33,7 +33,7 @@ fn main()
 }
 ```
 
-A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec` and a text field read in place need an `@id`; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `fn main()` exits 0; `return 2;` needs `-> i64` and a final value, the exit status. Only in a file whose one effect is `println`, `run` prints that value (`0`) as a last line and exits 0.
+A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec`, and one that holds a list, needs its `@id`s; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `fn main()` exits 0; `return 2;` needs `-> i64` and a final value, the exit status. Only in a file whose one effect is `println`, `run` prints that value (`0`) as a last line and exits 0.
 
 ## First hour
 

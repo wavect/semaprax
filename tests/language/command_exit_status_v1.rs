@@ -311,12 +311,12 @@ fn not_started(found: &(i32, String, String), part: &str, what: &str) {
         stderr.starts_with("SEMAPRAX single-file command: ") && stderr.contains(part),
         "{what}: {stderr}"
     );
-    // The message, then the hint that every usage error ends with.
-    assert_eq!(
-        stderr.lines().skip(1).collect::<Vec<_>>(),
-        ["hint: run `semaprax run --help` for usage"],
-        "{what}: {stderr}"
-    );
+    // The command line adds the hint that every usage error ends with. A built
+    // program that refuses its own flags knows no `semaprax run`.
+    let rest = stderr.lines().skip(1).collect::<Vec<_>>();
+    let hinted = rest == ["hint: run `semaprax run --help` for usage"];
+    let built = what.starts_with("native=true") || what == "built";
+    assert!(hinted || built && rest.is_empty(), "{what}: {stderr}");
 }
 
 /// `--allow-write <dir>`: a single file writes below that directory and

@@ -109,7 +109,10 @@ fn yielded(value: &Expr) -> &Expr {
 }
 
 /// The type of the variable that [`Pass::owner_value`] made for `tail`.
-pub(super) fn made_type<'a>(statements: &'a [Statement], tail: &Expr) -> Option<&'a Type> {
+pub(in crate::parser) fn made_type<'a>(
+    statements: &'a [Statement],
+    tail: &Expr,
+) -> Option<&'a Type> {
     let ExprKind::Var(read) = &tail.kind else {
         return None;
     };

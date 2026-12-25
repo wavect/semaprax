@@ -88,6 +88,11 @@ impl Parser {
         if let ExprKind::Var(name) = &scrutinee.kind {
             return owned_prelude(self.strings.owned(name, self.cursor)?);
         }
+        // `match account.withdraw(n) { … }`: a method that changes its receiver
+        // is written out as a block, which names its value with a type.
+        if let ExprKind::Block { statements, tail } = &scrutinee.kind {
+            return owned_prelude(super::inferred::owner_arms::made_type(statements, tail)?);
+        }
         // `match text.ok_or("…") { … }`.
         if let Some(ty) = super::method_calls::ok_or::built(scrutinee) {
             return owned_prelude(ty);

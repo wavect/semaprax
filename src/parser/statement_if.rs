@@ -45,9 +45,16 @@ pub(super) struct DiscardNames {
     /// Only provisional names from a selective legacy-first parse attempt.
     provisional: Vec<usize>,
     recording: bool,
+    /// A rewrite put an `if` that leaves before a statement (`leaving`).
+    leaving: bool,
 }
 
 impl DiscardNames {
+    /// Whether a rewrite built a statement after the file was read, so that
+    /// the names of the statements are those of the printed text no longer.
+    pub(super) fn built_later(&self) -> bool {
+        self.leaving
+    }
     pub(super) fn needs_inventory(&self) -> bool {
         self.taken.is_none()
     }
@@ -547,6 +554,7 @@ impl Parser {
             ends_with_value: false,
             span,
         };
+        self.discards.leaving = true;
         let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
         self.discard(span, expression, None, syntax)
     }

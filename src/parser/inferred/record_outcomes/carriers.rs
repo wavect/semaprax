@@ -24,16 +24,80 @@
 //! leaves is an `if` before the statement, and so is `?`. The same holds for
 //! `Some(v) => v, None => { return Err(…); }` on an `Option` of a scalar in a
 //! function that returns such a record.
+//!
+//! A statement has a name that no text spells (`_if3`), given in the order in
+//! which the file is read. An `if` that this rewrite builds comes after that,
+//! so `settle_statements` gives every statement the name that it has in the
+//! printed text: the graph of the source is the graph of what `fmt` prints.
 
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    Expr, ExprKind, FieldDeclaration, LexicalExitKind, MatchArm, MatchMode, MatchPattern,
-    PatternLiteral, Program, Span, Statement, Type, TypeDeclaration, TypeDeclarationKind, UnaryOp,
+    Expr, ExprKind, FieldDeclaration, LetSyntax, LexicalExitKind, MatchArm, MatchMode,
+    MatchPattern, PatternLiteral, Program, Span, Statement, Type, TypeDeclaration,
+    TypeDeclarationKind, UnaryOp,
 };
+use crate::diagnostic::Diagnostic;
 use crate::parser::casts::is_scalar;
 
-use super::{binding, capital, field, pattern_field, take, variable, Lowering, MOST_FIELDS};
+use super::{
+    binding, capital, each_child, field, pattern_field, take, variable, Lowering, MOST_FIELDS,
+};
+use crate::parser::Parser;
+
+/// The names of the statements that no text spells, in the order of one walk.
+fn unspelled(program: &mut Program, visit: &mut dyn FnMut(&mut String)) {
+    fn walk(value: &mut Expr, visit: &mut dyn FnMut(&mut String)) {
+        if let ExprKind::Block { statements, .. } = &mut value.kind {
+            for statement in statements.iter_mut() {
+                if let Statement::Let { syntax, name, .. } = statement {
+                    if *syntax != LetSyntax::Authored {
+                        visit(name);
+                    }
+                }
+            }
+        }
+        each_child(value, &mut |child| walk(child, &mut *visit));
+    }
+    for function in &mut program.functions {
+        walk(&mut function.body, visit);
+    }
+    for declaration in &mut program.types {
+        if let TypeDeclarationKind::Class { methods, .. } = &mut declaration.kind {
+            for method in methods {
+                walk(&mut method.body, visit);
+            }
+        }
+    }
+}
+
+impl Parser {
+    /// Give each statement the name that it has in the printed text, where a
+    /// rewrite built a statement after the file was read. A text that does
+    /// not parse again, or has other statements, changes nothing.
+    pub(in crate::parser) fn settle_statements(&mut self, program: &mut Program) {
+        if !self.discards.built_later() {
+            return;
+        }
+        let text = crate::format::canonical(program);
+        let Ok(mut printed) = crate::parse(&text, &program.path) else {
+            return;
+        };
+        let mut names = Vec::new();
+        unspelled(&mut printed, &mut |name| names.push(std::mem::take(name)));
+        let mut count = 0usize;
+        unspelled(program, &mut |_| count += 1);
+        if count != names.len() {
+            return;
+        }
+        let mut names = names.into_iter();
+        unspelled(program, &mut |name| {
+            if let Some(next) = names.next() {
+                *name = next;
+            }
+        });
+    }
+}
 
 /// One case of a variant of the file: its scalars, and its one text.
 #[derive(Clone)]
@@ -41,6 +105,8 @@ pub(super) struct Case {
     name: String,
     scalars: Vec<(String, Type)>,
     text: Option<String>,
+    /// Its fields as the case declares them.
+    order: Vec<String>,
 }
 
 /// What one side of an outcome holds.
@@ -69,6 +135,13 @@ pub(super) struct Tables {
     records: BTreeMap<String, Vec<(String, Type)>>,
     cases: BTreeMap<String, Vec<Case>>,
     pub(super) used: BTreeMap<String, Carrier>,
+    /// Where this rewrite reads a field of a carrier. Every other read of
+    /// one is the program's, and is refused.
+    made: Vec<Span>,
+    /// The first read of a field of a carrier that the program wrote.
+    pub(super) refused: Option<Diagnostic>,
+    /// The file, for that refusal.
+    path: String,
 }
 
 /// A list or a map.
@@ -106,7 +179,7 @@ fn empty(ty: &Type, span: Span) -> Option<Expr> {
             ("Vec", [element]) => {
                 let plain = is_scalar(element)
                     || *element == Type::String
-                    || matches!(element, Type::Named { .. });
+                    || matches!(element, Type::Named { arguments, .. } if arguments.is_empty());
                 if !plain {
                     return None;
                 }
@@ -253,20 +326,18 @@ impl Part {
             Self::Cases(name, cases) => {
                 let built = |case: &Case| {
                     let lower = case.name.to_lowercase();
-                    let mut fields: Vec<_> = case
-                        .scalars
+                    let fields: Vec<_> = case
+                        .order
                         .iter()
-                        .map(|(scalar, _)| {
-                            let part = format!("{prefix}_{lower}_{scalar}");
-                            field(scalar, project(subject, &part, span))
+                        .map(|name| {
+                            let part = if case.text.as_ref() == Some(name) {
+                                format!("{prefix}_text")
+                            } else {
+                                format!("{prefix}_{lower}_{name}")
+                            };
+                            field(name, project(subject, &part, span))
                         })
                         .collect();
-                    if let Some(text) = &case.text {
-                        fields.push(field(
-                            text,
-                            project(subject, &format!("{prefix}_text"), span),
-                        ));
-                    }
                     Expr {
                         kind: ExprKind::ConstructVariant {
                             type_name: name.clone(),
@@ -400,7 +471,10 @@ impl Carrier {
 
 impl Tables {
     pub(super) fn of(program: &Program) -> Self {
-        let mut tables = Self::default();
+        let mut tables = Self {
+            path: program.path.clone(),
+            ..Self::default()
+        };
         let held = |ty: &Type| {
             (is_scalar(ty) || *ty == Type::String || collection(ty))
                 && empty(ty, Span::default()).is_some()
@@ -440,6 +514,7 @@ impl Tables {
                             name: case.name.clone(),
                             scalars,
                             text,
+                            order: case.fields.iter().map(|field| field.name.clone()).collect(),
                         })
                     };
                     let read: Option<Vec<Case>> = cases.iter().map(read).collect();
@@ -489,13 +564,6 @@ impl Lowering<'_> {
                     owns = true;
                     Part::Plain(ty.clone())
                 }
-                Type::Named { name, arguments } if arguments.is_empty() => {
-                    owns = true;
-                    match self.carriers.records.get(name) {
-                        Some(fields) => Part::Record(name.clone(), fields.clone()),
-                        None => Part::Cases(name.clone(), self.carriers.cases.get(name)?.clone()),
-                    }
-                }
                 _ => return None,
             });
         }
@@ -518,6 +586,44 @@ impl Lowering<'_> {
         (!self.declared.contains(&carrier.name)).then_some(carrier)
     }
 
+    /// A field of a carrier that the program reads or writes, before the
+    /// rewrite of `value`: `r.value`, `r with { ok: true }`. The side that is
+    /// absent holds an empty value, and only a `match` may tell which side
+    /// is there, so this is refused.
+    pub(super) fn carrier_read(&mut self, value: &Expr) {
+        let base = match &value.kind {
+            ExprKind::Project { base, .. } | ExprKind::UpdateRecord { base, .. } => base,
+            _ => return,
+        };
+        if self.carriers.refused.is_some() || self.carriers.made.contains(&value.span) {
+            return;
+        }
+        let ExprKind::Var(name) = &base.kind else {
+            return;
+        };
+        let Some(ty) = self.names.get(name).filter(|ty| self.carrier(ty).is_some()) else {
+            return;
+        };
+        self.carriers.refused = Some(self.absent(name, ty, value.span));
+    }
+
+    /// The refusal of a field of `name`, an outcome of the type `ty`.
+    pub(super) fn absent(&self, name: &str, ty: &Type, span: Span) -> Diagnostic {
+        let arms = match ty {
+            Type::Named { name, .. } if name == "Option" => "Some(v) => …, None => …",
+            _ => "Ok(v) => …, Err(e) => …",
+        };
+        Diagnostic::error(
+            "SPX-P106",
+            format!("`{name}` is a `{ty}`, which has no field to read or write"),
+            span,
+        )
+        .at_path(&self.carriers.path)
+        .with_help(format!(
+            "write `match {name} {{ {arms} }}`, `if let` or `{name}.unwrap_or(…)`; only one side of `{name}` holds a value"
+        ))
+    }
+
     fn carrier_of(&self, value: &Expr) -> Option<(Type, Carrier)> {
         let ty = self.certain(value)?;
         let carrier = self.carrier(&ty)?;
@@ -536,7 +642,15 @@ impl Lowering<'_> {
 
     /// The two arms of a `match` on a carrier, as what each binds and gives:
     /// the arm of the case that sets the flag first.
-    fn sides(carrier: &Carrier, arms: &mut Vec<MatchArm>) -> Option<[(Option<String>, Expr); 2]> {
+    ///
+    /// A name that its arm does not read binds nothing, so `r.is_some()`
+    /// takes nothing out of `r`. `match borrow` is taken where no arm reads a
+    /// payload.
+    fn sides(
+        carrier: &Carrier,
+        mode: MatchMode,
+        arms: &mut Vec<MatchArm>,
+    ) -> Option<[(Option<String>, Expr); 2]> {
         if arms.len() != 2 || arms.iter().any(|arm| arm.guard.is_some()) {
             return None;
         }
@@ -558,10 +672,17 @@ impl Lowering<'_> {
             MatchPattern::Wildcard { .. } => Some((None, None)),
             _ => None,
         };
-        let (first, second) = (place(&arms[0])?, place(&arms[1])?);
+        let read = |arm: &MatchArm| {
+            let (at, binding) = place(arm)?;
+            Some((at, binding.filter(|name| super::uses(&arm.value, name) > 0)))
+        };
+        let (first, second) = (read(&arms[0])?, read(&arms[1])?);
         // The first arm names a case; the last names the other or is `_`.
         let at = first.0?;
         if second.0 == Some(at) {
+            return None;
+        }
+        if mode == MatchMode::Borrow && (first.1.is_some() || second.1.is_some()) {
             return None;
         }
         let mut taken = arms.drain(..);
@@ -573,14 +694,24 @@ impl Lowering<'_> {
 
     /// One side of a `match` on the record `subject`: the binding, then the
     /// arm.
-    fn side(carrier: &Carrier, at: usize, subject: &str, side: (Option<String>, Expr)) -> Expr {
+    fn side(
+        carrier: &Carrier,
+        at: usize,
+        subject: &str,
+        side: (Option<String>, Expr),
+        span: Span,
+    ) -> Expr {
         let (binding, value) = side;
-        let span = value.span;
         let part = match at {
             0 => Some((&carrier.value, "value")),
             _ => carrier.error.as_ref().map(|error| (error, "error")),
         };
         let first = match (binding, part) {
+            // `Ok(v) => v` is the field itself.
+            (Some(binding), Some((part, prefix))) if matches!(&value.kind, ExprKind::Var(read) if *read == binding) =>
+            {
+                return part.read(subject, prefix, span);
+            }
             (Some(binding), Some((part, prefix))) => {
                 vec![Self::bound(part, prefix, subject, &binding, span)]
             }
@@ -609,7 +740,7 @@ impl Lowering<'_> {
     /// record gets a name in a block around the `match` on its flag.
     pub(super) fn carrier_choice(&mut self, value: &mut Expr) -> bool {
         let ExprKind::Match {
-            mode: MatchMode::Value,
+            mode,
             scrutinee,
             arms,
         } = &mut value.kind
@@ -619,10 +750,11 @@ impl Lowering<'_> {
         let Some((_, carrier)) = self.carrier_of(scrutinee) else {
             return false;
         };
-        let Some([first, second]) = Self::sides(&carrier, arms) else {
+        let Some([first, second]) = Self::sides(&carrier, *mode, arms) else {
             return false;
         };
         let span = value.span;
+        self.carriers.made.push(span);
         let scrutinee = take(scrutinee);
         let (subject, named) = match &scrutinee.kind {
             ExprKind::Var(name) => (name.clone(), Vec::new()),
@@ -632,8 +764,8 @@ impl Lowering<'_> {
                 (name, vec![first])
             }
         };
-        let first = Self::side(&carrier, 0, &subject, first);
-        let second = Self::side(&carrier, 1, &subject, second);
+        let first = Self::side(&carrier, 0, &subject, first, span);
+        let second = Self::side(&carrier, 1, &subject, second, span);
         *value = block(
             named,
             Self::flagged(&carrier, &subject, first, second, span),
@@ -662,6 +794,7 @@ impl Lowering<'_> {
             return;
         }
         let span = value.span;
+        self.carriers.made.push(span);
         let fallback = take(&mut args[0]);
         let receiver = take(receiver);
         let (subject, named) = match &receiver.kind {
@@ -685,7 +818,7 @@ impl Lowering<'_> {
     pub(super) fn hoisted(&mut self, value: &mut Expr) -> Vec<Statement> {
         self.asked(value);
         let ExprKind::Match {
-            mode: MatchMode::Value,
+            mode,
             scrutinee,
             arms,
         } = &mut value.kind
@@ -693,10 +826,11 @@ impl Lowering<'_> {
             return Vec::new();
         };
         if let Some((_, carrier)) = self.carrier_of(scrutinee) {
-            let Some([first, second]) = Self::sides(&carrier, arms) else {
+            let Some([first, second]) = Self::sides(&carrier, *mode, arms) else {
                 return Vec::new();
             };
             let span = value.span;
+            self.carriers.made.push(span);
             let scrutinee = take(scrutinee);
             let mut before = Vec::new();
             let subject = match &scrutinee.kind {
@@ -708,8 +842,8 @@ impl Lowering<'_> {
                 }
             };
             let leaves = [&first.1, &second.1].map(crate::ast::has_no_normal_completion);
-            let first = Self::side(&carrier, 0, &subject, first);
-            let second = Self::side(&carrier, 1, &subject, second);
+            let first = Self::side(&carrier, 0, &subject, first, span);
+            let second = Self::side(&carrier, 1, &subject, second, span);
             let flag = project(&subject, carrier.flag(), span);
             *value = match leaves {
                 // The arm that leaves is an `if` of its own.
@@ -824,7 +958,7 @@ impl Lowering<'_> {
     fn prelude_left(&mut self, value: &mut Expr) -> Vec<Statement> {
         let returns = self.result.as_ref().and_then(|ty| self.carrier(ty));
         let ExprKind::Match {
-            mode: MatchMode::Value,
+            mode: MatchMode::Value | MatchMode::Own,
             scrutinee,
             arms,
         } = &mut value.kind
@@ -834,7 +968,22 @@ impl Lowering<'_> {
         if returns.is_none() || arms.len() != 2 || arms.iter().any(|arm| arm.guard.is_some()) {
             return Vec::new();
         }
-        let Some(Type::Named { name, arguments }) = self.certain(scrutinee) else {
+        // `string_to_i64(text)` is the `Option` that most programs leave on.
+        let known = self.certain(scrutinee).or_else(|| match &scrutinee.kind {
+            ExprKind::Call { name, .. } if !self.functions.contains_key(name) => {
+                let payload = match name.as_str() {
+                    "string_to_i64" => Type::I64,
+                    "string_to_f64" => Type::F64,
+                    _ => return None,
+                };
+                Some(Type::Named {
+                    name: "Option".to_owned(),
+                    arguments: vec![payload],
+                })
+            }
+            _ => None,
+        });
+        let Some(Type::Named { name, arguments }) = known else {
             return Vec::new();
         };
         let (owner, cases, texts) = match (name.as_str(), arguments.as_slice()) {
@@ -970,6 +1119,7 @@ impl Lowering<'_> {
         let mut given = BTreeMap::new();
         if let (Some((part, prefix)), Some(payload)) = (part, fields.first_mut()) {
             let payload = take(&mut payload.value);
+            self.carriers.made.push(payload.span);
             self.given(part, prefix, payload, &mut before, &mut given);
         }
         *value = block(before, carrier.built(at == 0, given, span));
@@ -995,7 +1145,12 @@ impl Lowering<'_> {
                 match payload.kind {
                     ExprKind::ConstructRecord {
                         type_name, fields, ..
-                    } if type_name == *record && fields.len() == parts.len() => {
+                    } if type_name == *record
+                        && fields.len() == parts.len()
+                        && parts.iter().all(|(part, _)| {
+                            fields.iter().filter(|field| field.name == *part).count() == 1
+                        }) =>
+                    {
                         for field in fields {
                             given.insert(place(&field.name), field.value);
                         }
@@ -1035,11 +1190,22 @@ impl Lowering<'_> {
                         case_name,
                         fields,
                         ..
-                    } if type_name == *variant => {
-                        let Some(index) = cases.iter().position(|case| case.name == case_name)
-                        else {
-                            return;
-                        };
+                    } if type_name == *variant
+                        && cases.iter().any(|case| {
+                            // Each field of the case once, and no other.
+                            let parts = case.scalars.iter().map(|(scalar, _)| scalar);
+                            let mut parts = parts.chain(&case.text);
+                            case.name == case_name
+                                && fields.len() == case.scalars.len() + case.text.iter().count()
+                                && parts.all(|part| {
+                                    fields.iter().filter(|field| field.name == *part).count() == 1
+                                })
+                        }) =>
+                    {
+                        let index = cases
+                            .iter()
+                            .position(|case| case.name == case_name)
+                            .unwrap_or_default();
                         given.insert(format!("{prefix}_case"), number(index));
                         for field in fields {
                             let text = cases[index].text.as_deref() == Some(field.name.as_str());

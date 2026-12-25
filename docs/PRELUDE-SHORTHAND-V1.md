@@ -103,6 +103,62 @@ the number of its case and the fields of all cases, zero where another case has
 them. A pattern `Err(e)` builds `e` again. A variant with a text or a vector keeps
 `SPX-T223`.
 
+## A list or a map in an `Option` or a `Result`
+
+`Option<T>` and `Result<T, E>` where one side is a `Vec` of scalars, of
+`string` or of a record or variant of the file, or a `Map`, and the other side
+is such a type, an `i64`, `f64`, `bool`, `usize` or `string`, is a record of
+the file (#3068):
+
+```text
+fn evens(n: i64) -> Result<Vec<i64>, string>
+    record ResultOfVecI64OrString { ok: bool, value: Vec<i64>, error: string, }
+Ok(out)                  ResultOfVecI64OrString { ok: true, value: out, error: "" }
+Err("negative")          ResultOfVecI64OrString { ok: false, value: vec_with_capacity<i64>(0), error: "negative" }
+match r { Ok(v) => a, Err(e) => b }
+                         match r.ok { true => { let v: Vec<i64> = r.value; a }, _ => { let e: string = r.error; b }, }
+let v = evens(n)?;       let _if1 = evens(n);
+                         if !_if1.ok { let _if3: string = _if1.error; return …Err { error: _if3 }; }
+                         let v = _if1.value;
+r.unwrap_or(spare)       match r.ok { true => r.value, _ => spare, }
+r.is_ok()                match r.ok { true => true, _ => false, }
+```
+
+- An `Option` has the flag `some` and no `error`: `OptionOfMapStringI64 { some:
+  bool, value: Map<string, i64>, }`.
+- A variant of the file holds no list (`SPX-T215`), and an arm of `match own`
+  yields a number only (`SPX-T216`). A record of owners is built, returned,
+  taken apart field by field and released by every engine, so the graph, the
+  cleanup plans and the three engines see nothing new.
+- The side that is absent holds an empty value: an empty list, an empty map,
+  `""`, `0`, `0.0` or `false`. No program reads it. The source has no spelling
+  for a field of an `Option` or a `Result`, so `r.value`, `r.error`, `r.ok`,
+  `r with { … }` and `r.ok = …;` are `SPX-P106` with the `match` to write, and
+  so is the name of the record in a file that does not declare it. Every read
+  that the rewrite builds is behind the flag: the arm of `true` reads `value`,
+  the other arm reads `error`. Printed text is explicit, and there the record
+  is an ordinary declaration that a program reads as any other.
+- A name that its arm does not read binds nothing: `r.is_ok()` and
+  `Ok(_) => …` take nothing out of `r`, which a later `match` still reads.
+- An arm may not leave with a record that owns (`SPX-T258`). An arm that
+  leaves, and `?`, is therefore an `if` before its statement, where the
+  `match` or the `?` is the whole value of a `let`, of an assignment, of a
+  statement or of the last expression of a block. The same holds for
+  `Some(n) => n, None => { return Err(…); }` on an `Option` of a scalar, on
+  `string_to_i64(text)` and on a `Result` of a scalar and a `string`, in a
+  function that returns such a record. Anywhere else, as in an argument, such
+  an arm keeps `SPX-T258`.
+- A statement has a name that no text spells. After an `if` that the rewrite
+  builds, every statement takes the name that it has in the printed text, so
+  the graph of the source is the graph of what `fmt` prints.
+- `match borrow r` that reads a payload, a guard on an arm and a third arm
+  keep their refusals. A `Vec` of lists, a `Set` and a type that the section
+  above takes
+  as a variant are not in this form. Every such type was `SPX-T223`, so no
+  accepted program changes.
+
+The owning gate is `language::printing_web::owning_outcomes`.
+
 ## Names keep their owners
 
 If a file declares `Some`, `None`, `Ok` or `Err` as a function, type, local,

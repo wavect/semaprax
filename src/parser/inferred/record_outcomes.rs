@@ -25,6 +25,7 @@ use crate::ast::{
     TypeDeclaration, TypeDeclarationKind, VariantCaseDeclaration,
 };
 
+use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 use crate::parser::{prelude_constructor, Parser};
 
@@ -198,7 +199,7 @@ struct Lowering<'a> {
 }
 
 impl Parser {
-    pub(super) fn record_outcomes(&mut self, program: &mut Program) {
+    pub(super) fn record_outcomes(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
         let records = flat_records(program);
         let variants = flat_variants(program);
         // A file without either name is done.
@@ -214,7 +215,7 @@ impl Parser {
             .map(|token| token.span);
         // A list or a map in an outcome needs no record of the file.
         let Some(header) = header.filter(|_| mentioned) else {
-            return;
+            return Ok(());
         };
         let mut functions = BTreeMap::new();
         for function in &program.functions {
@@ -275,10 +276,27 @@ impl Parser {
         program
             .types
             .extend(used.values().map(|shape| shape.declaration(span)));
+        let refused = lowering.carriers.refused.take();
         let carriers = lowering.carriers.used;
+        // The record of an outcome has no name that a program may write.
+        let written = self.tokens.iter().find(
+            |token| matches!(&token.kind, TokenKind::Ident(word) if carriers.contains_key(word)),
+        );
+        if let Some(token) = written {
+            return Err(Diagnostic::error(
+                "SPX-P106",
+                "this name is the record that the compiler keeps for an `Option` or a `Result`",
+                token.span,
+            )
+            .at_path(&program.path)
+            .with_help(
+                "write the type as it is, as in `Result<Vec<i64>, string>`, or declare a record of this name",
+            ));
+        }
         program
             .types
             .extend(carriers.values().map(|carrier| carrier.declaration(span)));
+        refused.map_or(Ok(()), Err)
     }
 }
 
@@ -415,6 +433,7 @@ impl Lowering<'_> {
     }
 
     fn value(&mut self, value: &mut Expr) {
+        self.carrier_read(value);
         self.question(value);
         match &mut value.kind {
             ExprKind::Block { statements, tail } => {
@@ -499,6 +518,20 @@ impl Lowering<'_> {
                 if let Some(ty) = declared {
                     self.lower(ty);
                 }
+            }
+            Statement::Assign {
+                name,
+                field: Some(_),
+                span,
+                ..
+            } if self.carriers.refused.is_none()
+                && self
+                    .names
+                    .get(name.as_str())
+                    .is_some_and(|ty| self.carrier(ty).is_some()) =>
+            {
+                let ty = self.names[name.as_str()].clone();
+                self.carriers.refused = Some(self.absent(name, &ty, *span));
             }
             Statement::Assign {
                 name,

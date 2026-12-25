@@ -26,6 +26,7 @@ use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, LetSyntax, LexicalExitKind, Param, ParamMode, Program,
     Span, Statement, Type, TypeDeclarationKind, UnaryOp,
 };
+use crate::diagnostic::Diagnostic;
 
 use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 
@@ -127,8 +128,8 @@ struct Pass<'a> {
 }
 
 impl Parser {
-    pub(super) fn inferred_spellings(&mut self, program: &mut Program) {
-        self.record_outcomes(program);
+    pub(super) fn inferred_spellings(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
+        self.record_outcomes(program)?;
         let mut functions: BTreeMap<String, Option<Signature>> = BTreeMap::new();
         for function in &program.functions {
             let signature = Signature {
@@ -175,6 +176,7 @@ impl Parser {
         }
         drop(pass);
         self.ignored_names(program);
+        Ok(())
     }
 }
 

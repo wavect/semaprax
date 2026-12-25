@@ -3,6 +3,18 @@
 - The help of `one with { scores: … }` on a record that holds a vector names
   the record as the source does. Before it printed `one_2.name` after a field
   of `one` had changed. Not built and not tested.
+- `Option<Vec<T>>`, `Result<Vec<i64>, string>` and the same with `Vec<string>`,
+  a `Vec` of records or a `Map` are a result, a local and a parameter, with
+  `match`, `if let`, `?`, `unwrap_or`, `is_some` and `is_ok`. Before:
+  `SPX-T223`. The type is a record of the file with a flag, the value and the
+  error, `ResultOfVecI64OrString { ok, value, error }`, which `fmt` prints as an
+  ordinary declaration; the side that is absent holds an empty value that no
+  program reads (`r.value` on such a value is `SPX-P106`). An arm that leaves
+  and `?` are an `if` before their statement, also for `Some(n) => n, None =>
+  { return Err(…); }` on `string_to_i64` in a function that returns such a
+  type (before: `SPX-T258`). A variant with a list payload was judged and not
+  taken: a declared variant holds no list (`SPX-T215`). Not built and not
+  tested; the explicit forms ran by hand on the interpreter and native C11.
 
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 

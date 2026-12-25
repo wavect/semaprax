@@ -232,8 +232,9 @@ impl Parser {
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
         node_texts::declare(&mut program);
-        self.inferred_spellings(&mut program);
+        self.inferred_spellings(&mut program)?;
         record_identities::write(&mut program);
+        self.settle_statements(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
         if self.reordered {

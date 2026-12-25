@@ -645,6 +645,13 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
+## An `if` that yields a `Box` or an `Iter` runs natively (2026-12-25)
+
+- `if c { box_new<i64>(n) } else { box_new<i64>(7) }`, and the same with
+  `vec_into_iter`, aborted the native executable with `owned plan transfer
+  liveness`, or failed to build with `SPX-B104` as a call argument; the
+  interpreter ran it. The native `if` now hands the selected branch to its
+  own slot for these two owners as it does for a `Vec` (#3019).
 
 ## Exponential, logarithm and power for `f64` (2026-12-24)
 

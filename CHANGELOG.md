@@ -1,3 +1,8 @@
+## The end of a range that is a changed field (#3068, 2026-12-25)
+
+- `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the
+  changed field. Before: a silent wrong value, the field of before the change.
+
 ## Forms of other languages in a first try (#3054, 2026-12-25)
 
 - A local named `result` in a function without `ensures` is read as `outcome`.

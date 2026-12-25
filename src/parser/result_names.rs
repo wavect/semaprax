@@ -134,7 +134,7 @@ pub(super) fn normalize(mut tokens: Vec<Token>) -> Vec<Token> {
                 }
                 _ => {}
             }
-            if !named(&tokens, at) || is(&tokens, at - 1, &TokenKind::Dot) {
+            if !named(&tokens, at) || super::list_chains::field(&tokens, at) {
                 continue;
             }
             let first = matches!(tokens[at - 1].kind, TokenKind::LBrace | TokenKind::Comma);

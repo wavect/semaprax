@@ -6,7 +6,7 @@ use super::{argument, collection, map, Binding, File};
 use crate::lexer::{Token, TokenKind};
 
 /// The methods that change a vector, a map or a set under a name.
-const CHANGING: [&str; 23] = [
+pub(super) const CHANGING: [&str; 23] = [
     "push",
     "append",
     "add",
@@ -60,9 +60,8 @@ pub(super) fn find(file: &File<'_>, binding: &Binding<'_>) -> Option<BTreeMap<us
     let (mut changes, mut visits) = (false, false);
     for at in binding.from..binding.until {
         if file.word(at) != Some(binding.name)
-            || [TokenKind::Dot, TokenKind::ColonColon]
-                .iter()
-                .any(|kind| file.is(at - 1, kind))
+            || crate::parser::list_chains::field(file.tokens, at)
+            || file.is(at - 1, &TokenKind::ColonColon)
         {
             continue;
         }
@@ -118,7 +117,7 @@ fn visited(file: &File<'_>, at: usize) -> bool {
 
 /// The token behind the place that starts at `at`, where the statement
 /// changes it: `name.items[i].count += 1;` or `name.items.push(x);`.
-fn change(file: &File<'_>, at: usize, ty: &[Token]) -> Option<usize> {
+pub(super) fn change(file: &File<'_>, at: usize, ty: &[Token]) -> Option<usize> {
     let mut ty = Some(ty);
     let mut after = at + 3;
     loop {

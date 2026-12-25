@@ -41,6 +41,16 @@
   `n` of the arm in front of a `{` (`if`, `while`, `for`, `match`). Before: a
   silent wrong value, the outer `n`.
 
+## The engines leave out the same functions (2026-12-25)
+
+- `run` and `test` leave out functions with `yields`, Rust imports and uses of a
+  `StdinReader` that `main` or the test does not reach, as `run --native` and the
+  Web build do. Before: `SPX-T273`, and `SPX-F118`, `SPX-B116`, `SPX-W126`,
+  `SPX-B103` or `SPX-W110` in `test`.
+- `run` refuses a `main` that calls a function with `yields` before the program
+  starts: `SPX-F102`. Before, its output came first and then `SPX-F105`.
+  Not built and not tested.
+
 ## The end of a range that is a changed field (#3068, 2026-12-25)
 
 - `for i in 0..shop.n` after `shop.n += 4;`, where `shop` owns data, runs to the

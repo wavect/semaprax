@@ -45,7 +45,7 @@ mod names;
 mod testing;
 mod unreached;
 use names::Names;
-pub use unreached::without_unreached;
+pub use unreached::{reached_yield, without_unreached, without_untested};
 
 /// The refusals of the scalar profile. Another code is an error in the Project
 /// that no other way to link it would lift.
@@ -200,6 +200,11 @@ impl ProjectProgram {
     /// All modules of the Project, checked as one program.
     pub fn whole(&self) -> &ResolvedProgram {
         &self.whole
+    }
+
+    /// The program of which [`Self::whole`] is the checked form.
+    pub fn joined(&self) -> &Program {
+        &self.joined
     }
 
     /// The functions that a Web package offers, with the part of the program that

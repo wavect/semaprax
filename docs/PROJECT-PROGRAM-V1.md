@@ -107,6 +107,11 @@ function reaches one: then the refusal stays. The manifest of a Web package
 names the revision of the whole source. A build with `--certify` leaves nothing
 out, because its receipt claims a whole file.
 
+`run` in the interpreter leaves out the same functions of a program that permits
+effects, and refuses a `main` that calls a function with `yields` before anything
+runs (`SPX-F102`). `test` of a file or a joined Project leaves out what the test
+does not reach, on every target, also where `main` reaches it.
+
 ## Web package
 
 `semaprax build --target web` writes `<name>-web`, or the directory of `-o`,

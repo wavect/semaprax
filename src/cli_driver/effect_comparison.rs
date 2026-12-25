@@ -190,7 +190,10 @@ fn load(path: &Path, json: bool) -> Result<(ResolvedProgram, Vec<DeclaredTest>),
     }
     let (program, _) = source_execution::checked_with_text(path, json)?;
     let tests = declared_inputs::tests(&program, false).map_err(|errors| report(&errors, json))?;
-    let resolved = hir::resolve(&program).map_err(|errors| report(&errors, json))?;
+    let resolved = match declared_tests::tested_part(&program, &tests) {
+        Some(part) => part,
+        None => hir::resolve(&program).map_err(|errors| report(&errors, json))?,
+    };
     Ok((resolved, tests))
 }
 

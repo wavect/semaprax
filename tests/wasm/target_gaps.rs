@@ -211,3 +211,114 @@ fn an_exported_function_is_never_left_out() {
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// One function of each form that no engine runs in a single file.
+const FORMS: [&str; 3] = [
+    "@id(\"app.form\") fn form(value: i64) -> i64 yields i64 -> i64 { yield value }",
+    "@id(\"app.host\") interface Host permits {} {
+    @id(\"app.host.invert\")
+    import rust fn invert(value: bool) -> bool effects {} failure infallible;
+}
+@id(\"app.form\") fn form(value: i64) -> i64 { if invert(value > 0) { 1 } else { 0 } }",
+    "@id(\"app.form\") fn form(value: i64) -> i64 uses { process.stdin.read } {
+    let mut reader = stdin_stream_open();
+    while !stdin_stream_eof(reader) { reader = stdin_stream_next(reader); 0 }
+    value
+}",
+];
+
+const SAYS: &str = r#"
+@id("app.say") fn say() -> i64 uses { process.stdout.write } { println("hi"); 0 }
+@id("app.test") fn test_say() -> i64 uses { process.stdout.write } { say() }
+@id("app.main") fn main() -> i64 uses { process.stdin.read, process.stdout.write } { say() }
+"#;
+
+fn says(form: &str) -> String {
+    format!(
+        "module app.says;\npermit {{ process.stdin.read, process.stdout.write }}\n{form}\n{SAYS}"
+    )
+}
+
+/// `semaprax test --json` of `path` on each engine that is here.
+fn tested(path: &str) -> Vec<Output> {
+    let mut found = vec![
+        cli(&["test", path, "--json"]),
+        cli(&["test", path, "--json", "--target", "native"]),
+    ];
+    if crate::backend_tools::command_available("node") {
+        found.push(cli(&["test", path, "--json", "--target", "wasm"]));
+    }
+    found
+}
+
+/// The interpreter leaves out what a build leaves out.
+#[test]
+fn every_engine_leaves_out_the_same_functions() {
+    let root = temporary();
+    let input = root.join("input.spx");
+    let path = input.to_str().unwrap();
+    for (index, form) in FORMS.iter().enumerate() {
+        fs::write(&input, says(form)).unwrap();
+        for arguments in [&["run", path][..], &["run", "--native", path][..]] {
+            let ran = cli(arguments);
+            accepted(&ran, form);
+            assert_eq!(String::from_utf8(ran.stdout).unwrap(), "hi\n", "{form}");
+        }
+        let web = root.join(format!("web{index}"));
+        accepted(&build(&input, &web, &["--target", "web"]), form);
+
+        // A test needs only what it reaches, also where `main` reaches more.
+        let alone = says(form);
+        let main_reaches = alone.replace(
+            "process.stdin.read, process.stdout.write } { say() }",
+            "process.stdin.read, process.stdout.write } { form(0) }",
+        );
+        assert_ne!(alone, main_reaches);
+        for source in [&alone, &main_reaches] {
+            fs::write(&input, source).unwrap();
+            for ran in tested(path) {
+                accepted(&ran, source);
+                let report: serde_json::Value = serde_json::from_slice(&ran.stdout).unwrap();
+                assert_eq!(report["passed"], true, "{report}");
+                assert_eq!(report["tests"][0]["stdout"], "hi\n", "{report}");
+            }
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// What `main` or a test reaches stays refused, and nothing runs before.
+#[test]
+fn what_main_or_a_test_reaches_is_refused_on_every_engine() {
+    let root = temporary();
+    let input = root.join("input.spx");
+    let path = input.to_str().unwrap();
+    for form in FORMS {
+        let calls = says(form)
+            .replace(
+                "process.stdout.write } { say() }",
+                "process.stdout.write } { say() + form(0) }",
+            )
+            .replace("\"app.test\")", "\"app.test\") @given_stdin(\"\")")
+            .replace(
+                "test_say() -> i64 uses {",
+                "test_say() -> i64 uses { process.stdin.read,",
+            );
+        semaprax::check(&calls, path).unwrap();
+        fs::write(&input, &calls).unwrap();
+        for arguments in [&["run", path][..], &["run", "--native", path][..]] {
+            let ran = cli(arguments);
+            assert_eq!(ran.status.code(), Some(1), "{form}: {ran:?}");
+            assert!(ran.stdout.is_empty(), "{form}: {ran:?}");
+        }
+        for ran in tested(path) {
+            assert_eq!(ran.status.code(), Some(1), "{form}: {ran:?}");
+        }
+    }
+    // The last one, a reader, has one code in the interpreter and natively.
+    for arguments in [&["run", path][..], &["run", "--native", path][..]] {
+        let error = String::from_utf8(cli(arguments).stderr).unwrap();
+        assert!(error.contains("SPX-T273"), "{error}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}

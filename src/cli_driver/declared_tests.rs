@@ -2,6 +2,7 @@
 //! single file, on the interpreter or as native or WebAssembly programs.
 use super::*;
 use cli::execution::{ExecutionOptions, NativeTestLimits};
+use semaprax::ast::Program;
 use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
 use semaprax::hir::ResolvedProgram;
 use semaprax::properties::{sample_laws, LawSample};
@@ -38,9 +39,19 @@ pub(crate) struct Finished {
     detail: String,
 }
 
-/// Run every test on the selected engine. Native programs start in `directory`.
+/// `source` without the functions in forms that no engine runs and that none of
+/// `tests` reaches, or `None` where all of it is needed.
+pub(crate) fn tested_part(source: &Program, tests: &[DeclaredTest]) -> Option<ResolvedProgram> {
+    let tests: Vec<&str> = tests.iter().map(DeclaredTest::stable_id).collect();
+    let part = project::without_untested(source, &tests)?;
+    hir::resolve(&part).ok()
+}
+
+/// Run every test on the selected engine, without what the test does not reach
+/// of `source`, the text of `program`. Native programs start in `directory`.
 pub(crate) fn run(
     program: &ResolvedProgram,
+    source: Option<&Program>,
     tests: Vec<DeclaredTest>,
     max_steps: Option<usize>,
     native: Option<NativeTestLimits>,
@@ -49,7 +60,17 @@ pub(crate) fn run(
 ) -> Result<Vec<Finished>, Vec<Diagnostic>> {
     let steps = declared_inputs::CommandSteps::named(max_steps);
     let mut finished = Vec::with_capacity(tests.len());
+    // The runs of one test stand together and need the same part.
+    let mut part: Option<(String, Option<ResolvedProgram>)> = None;
     for test in tests {
+        if part.as_ref().is_none_or(|(id, _)| id != test.stable_id()) {
+            let found = source.and_then(|source| tested_part(source, std::slice::from_ref(&test)));
+            part = Some((test.stable_id().to_owned(), found));
+        }
+        let program = part
+            .as_ref()
+            .and_then(|(_, part)| part.as_ref())
+            .unwrap_or(program);
         let run = match native {
             Some(limits) => run_compiled(program, &test, limits, directory)?,
             None => declared_inputs::interpret(program, &test, steps)?,
@@ -187,6 +208,7 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
     };
     let finished = run(
         &resolved,
+        Some(&program),
         tests,
         options.max_steps,
         options.native_test,

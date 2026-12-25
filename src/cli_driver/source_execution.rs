@@ -705,8 +705,27 @@ fn run_interpreted_program(
         .iter()
         .find(|function| function.name == "main")
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
+    // A build refuses it too, so the program does not start and stop there.
+    if let Some(function) = project::reached_yield(program) {
+        let error = Diagnostic::error(
+            "SPX-F102",
+            format!(
+                "`main` calls `{}`, and `semaprax run` cannot suspend a function at a `yield`",
+                function.name
+            ),
+            function.name_span,
+        )
+        .with_help(
+            "only a host can drive a function with `yields`, through `interpreter::resumable` \
+             (docs/RESUMABLE-EFFECTS-V1.md)",
+        );
+        return Err(run.report(in_file(program, error), options.json));
+    }
     if granted || semaprax::source_command::selects_single_file(&program.permits) {
-        let resolved = hir::resolve(program).map_err(|errors| run.report(errors, options.json))?;
+        // The same functions are left out as in a build, before anything runs.
+        let part = project::without_unreached(program, &[]);
+        let resolved = hir::resolve(part.as_ref().unwrap_or(program))
+            .map_err(|errors| run.report(errors, options.json))?;
         return run_source_command(run, &resolved, &entry, options, interpreter_options);
     }
     if !options.arguments.is_empty() {

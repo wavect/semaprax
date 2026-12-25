@@ -25,8 +25,8 @@ struct Form {
 }
 
 /// Whether the fields between two brackets only read.
-fn plain_fields(&self, from: usize, until: usize) -> bool {
-    self.tokens[from..until].iter().all(|token| {
+fn plain_fields(source: &Source<'_>, from: usize, until: usize) -> bool {
+    source.tokens[from..until].iter().all(|token| {
         matches!(
             token.kind,
             TokenKind::Ident(_)
@@ -91,14 +91,14 @@ impl Source<'_> {
             return until == from + 3
                 || (self.is(from + 3, &TokenKind::LBrace)
                     && self.partner.get(from + 3).copied().flatten() == Some(until - 1)
-                    && self.plain_fields(from + 4, until - 1));
+                    && plain_fields(self, from + 4, until - 1));
         }
         // A record of the file: `Bad { code: 4 }` or `Bad(4)`.
         let record = (1..self.tokens.len()).any(|index| {
             self.word(index - 1) == Some("record") && self.word(index) == self.word(from)
         });
         if record && self.partner.get(from + 1).copied().flatten() == Some(until - 1) {
-            return self.plain_fields(from + 2, until - 1);
+            return plain_fields(self, from + 2, until - 1);
         }
         // The call that `f"…"` is.
         if self.word(from) != Some("string_format")

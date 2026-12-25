@@ -72,7 +72,7 @@ fn push_at(text: &str, start: usize) -> Option<(usize, String)> {
     cursor.eat(&format!("<{element}>({list}, if {length} < "))?;
     let half = cursor.count()?;
     cursor.eat(&format!("usize {{ {length} + 1usize }} else {{ "))?;
-    let limit = cursor
+    let _limit = cursor
         .count()
         .filter(|limit| limit / 2 == half && is_limit(*limit))?;
     cursor.eat(&format!(

@@ -1132,6 +1132,8 @@ mod list_parts;
 mod list_values;
 #[path = "printing_web/loop_invariants.rs"]
 mod loop_invariants;
+#[path = "printing_web/refinements.rs"]
+mod refinements;
 #[path = "printing_web/loops.rs"]
 mod loops;
 #[path = "printing_web/map_rows.rs"]

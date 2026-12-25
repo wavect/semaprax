@@ -1,3 +1,10 @@
+## Named scalar refinements (#3076)
+
+- A [named predicate](docs/NAMED-REFINEMENTS-V1.md) such as
+  `type Percent = i64 where self >= 0 && self <= 100;` supplies preconditions
+  and postconditions for ordinary file functions. Canonical source keeps the
+  type name and failures identify the refinement.
+
 ## Bounded `forall` and `exists` (#3076, 2026-12-25)
 
 - `forall i in a..b: p`, `exists i in a..b: p` and `forall x in items: p` in

@@ -264,7 +264,7 @@ impl Parser {
             "trait" => {
                 "`class Child : Parent` inherits methods and `protocol` declares method requirements"
             }
-            "type" | "typedef" => "type aliases are not admitted; write the type at each use",
+            "type" | "typedef" => "type aliases are not admitted; write the type at each use or define a refinement with `type Percent = i64 where self >= 0 && self <= 100;`",
             _ => return None,
         };
         Some(self.error_here("SPX-P104", "expected `fn`").with_help(help))

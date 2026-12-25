@@ -1,3 +1,10 @@
+## A generic function visits a vector with `for` (#3000, 2026-12-25)
+
+- `for item in items` over a `Vec<T>` in the body of a function with the type
+  parameter `T` was `SPX-T284`, and `items.enumerate()` and `items.rev()` were
+  refused too. Each `item` is now a `T`, for a borrowed and an owned vector, as in
+  the function written for `Vec<i64>`.
+
 ## A loop calls a generic function without written type arguments (#3000, 2026-12-25)
 
 - `for i in 0..3 { n += count(a); }` was `SPX-T252` while `count<i64>(a)` ran. A loop

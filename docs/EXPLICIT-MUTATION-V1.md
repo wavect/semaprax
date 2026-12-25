@@ -141,6 +141,9 @@ The function has the rules of one written for `borrow Vec<i64>`: it may pass the
 vector on as a borrow, and it cannot return, store or change it. Boxes and
 iterators of `T` stay `own`.
 
+`for item in items` visits a `Vec<T>` that a name holds, and `items.enumerate()` and
+`items.rev()` add the position or run backwards. Each `item` is a `T`.
+
 A function over values of `T`, or over a `Vec<T>`, may use `+`, `-`,
 `*`, `/`, `%`, the orderings and negation on `T`. The body is then checked for the
 types that calls use: `largest<bool>` with `a > b` is refused with `SPX-T208` at

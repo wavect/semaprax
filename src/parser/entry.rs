@@ -55,6 +55,7 @@ impl Parser {
             own_short_names,
             strings,
             class_self: None,
+            type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
             reordered,

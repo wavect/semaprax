@@ -125,6 +125,7 @@ mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+mod map_update;
 pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
@@ -3606,6 +3607,7 @@ fn execute_prepared_hosted_command(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
@@ -4069,6 +4071,7 @@ struct Evaluator<'a> {
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
     string_appends: HashMap<usize, bool>,
+    map_updates: map_update::Sites,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
@@ -4145,6 +4148,7 @@ impl Evaluator<'_> {
             in_contract: false,
             self_tail: Default::default(),
             string_appends: Default::default(),
+            map_updates: Default::default(),
             frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
@@ -5638,6 +5642,7 @@ fn main() -> i64 { 0 }
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5734,6 +5739,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,

@@ -1,3 +1,11 @@
+## Counting in a map in the interpreter (#3036, 2026-12-25)
+
+- `m[key] = m.get_or(key, 0) + 1;`, `m = map_add(m, key, n);` and `m = map_set(m, key, n);`
+  run as one operation in the interpreter and copy the key only when it is new.
+  `map_get_or` and `map_has` read a `str` key without a copy. Step counts, statuses
+  and `--max-bytes` are unchanged. See
+  [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
+
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 ## Many texts in a Web package (#3036, 2026-12-25)
 

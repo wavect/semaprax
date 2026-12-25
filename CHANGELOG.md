@@ -1,3 +1,10 @@
+## A Project build parses each source once (2026-12-25)
+
+- `check` and the other commands of a Project parsed every source and dependency two
+  more times, only to choose the prelude that its revision names. They now use the
+  program that the build parsed from the same bytes, as a build with the frontend
+  cache did. Revisions are the same.
+
 ## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 ## Many texts in a Web package (#3036, 2026-12-25)
 

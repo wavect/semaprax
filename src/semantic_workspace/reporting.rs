@@ -180,6 +180,7 @@ fn preflight_typed_with_report_controls(
             &source.source,
             schema,
             frontend.as_deref(),
+            &graph,
         )?;
         files.push(SemanticWorkspaceFileFact {
             path: source.path.clone(),
@@ -229,6 +230,7 @@ fn replay_typed(
                 &file.source,
                 &file.source_graph_schema,
                 frontend,
+                &preflight.graph,
             )? != file.source_revision
             || review::source_digest(file.source.as_bytes()) != file.source_digest
         {

@@ -1128,6 +1128,16 @@ impl WorkspaceGraphBuild {
     pub(crate) fn take_current_sources(&mut self) -> Option<current_source::ParsedSources> {
         self.current_sources.take()
     }
+    /// The program this build parsed from exactly `source` at `path`, with the
+    /// functions that dependency pruning withheld back in place. `None` once
+    /// `take_current_sources` moved the programs away.
+    pub(crate) fn current_program(&self, path: &str, source: &str) -> Option<&crate::ast::Program> {
+        let owners = self.current_sources.as_ref()?;
+        owners
+            .iter()
+            .find(|owner| owner.input().path == path && owner.input().source == source)
+            .map(|owner| owner.program())
+    }
     pub(crate) fn contains_module(&self, module: &str) -> bool {
         self.hir.module_paths.contains_key(module)
     }

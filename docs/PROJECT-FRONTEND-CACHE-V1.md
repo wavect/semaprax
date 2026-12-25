@@ -36,6 +36,11 @@ remain unchanged. A parser-call regression covers unchanged calculator builds
 in both cache modes; this is local work-elimination evidence, not a measured
 speedup or a claim that every Project profile performs zero parser calls.
 
+A build without this cache takes the prelude of each source revision from its
+own parse in the same way. The program must match the path and the bytes, and
+the functions that dependency pruning withheld are back in place. Any other
+source is parsed.
+
 ## Host API
 
 ```rust

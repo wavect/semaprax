@@ -78,6 +78,38 @@ fn retained_ast_revision_matches_source_replay_across_preludes() {
     }
 }
 
+/// `std.num` has functions that this Project does not reach, so the build
+/// withholds them from resolution. The revision must see them again.
+#[test]
+fn ordinary_build_takes_source_revisions_from_its_own_parse() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/std-num-ratio-consumer");
+    let manifest =
+        ProjectManifest::parse(&std::fs::read_to_string(root.join("semaprax.toml")).unwrap())
+            .unwrap();
+    let sources = manifest
+        .sources()
+        .iter()
+        .map(|path| crate::semantic_workspace::SemanticWorkspaceSource {
+            path: path.clone(),
+            source: std::fs::read_to_string(root.join(path)).unwrap(),
+        })
+        .collect();
+    crate::TEST_PUBLIC_PARSE_SITES.with(|sites| *sites.borrow_mut() = Some(Vec::new()));
+    let built = super::build_owned(&manifest, sources).unwrap();
+    let sites = crate::TEST_PUBLIC_PARSE_SITES.with(|sites| sites.borrow_mut().take().unwrap());
+    assert!(sites.is_empty(), "sources were parsed again: {sites:?}");
+    assert!(built.sources.len() > manifest.sources().len());
+    for source in &built.sources {
+        assert_eq!(
+            source.source_revision(),
+            crate::graph::revision_from_canonical_source(source.source()),
+            "{}",
+            source.path()
+        );
+    }
+}
+
 #[test]
 fn native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes() {
     const LAW: &str = "module calculator.laws;\n\n@id(\"calculator.divide.nonzero\")\nlaw contract \"calculator.divide\" requires (right: i64)\n    right != 0\n    evidence theorem_proved;\n";

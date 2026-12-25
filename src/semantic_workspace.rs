@@ -374,6 +374,7 @@ fn preflight_owned_inner_mode<const ALIGN_TYPED_CANDIDATE_REPORT: bool>(
             &source.source,
             schema,
             frontend.as_deref(),
+            &graph,
         )?;
         files.push(SemanticWorkspaceFileFact {
             path: source.path.clone(),
@@ -872,6 +873,7 @@ fn source_revision_with_frontend(
     source: &str,
     schema: &str,
     frontend: Option<&crate::project::incremental::FrontendPass>,
+    build: &workspace_graph::WorkspaceGraphBuild,
 ) -> Result<String, Vec<Diagnostic>> {
     if schema == "semaprax.native-law.v1" {
         let law = crate::native_law_source::parse(source, path).map_err(|error| vec![error])?;
@@ -890,7 +892,12 @@ fn source_revision_with_frontend(
             source,
             frontend.retained_source_program(path, source)?,
         )),
-        None => Ok(graph::revision_from_canonical_source(source)),
+        // Only the choice of the prelude needs the program. The build still
+        // holds the one it parsed from these bytes; other bytes are parsed.
+        None => Ok(match build.current_program(path, source) {
+            Some(program) => graph::revision_from_canonical_program(source, program),
+            None => graph::revision_from_canonical_source(source),
+        }),
     }
 }
 
@@ -915,6 +922,7 @@ fn validate_preflight_replay_with_frontend(
                 &file.source,
                 &file.source_graph_schema,
                 frontend,
+                &preflight.graph,
             )? != file.source_revision
             || review::source_digest(file.source.as_bytes()) != file.source_digest
         {

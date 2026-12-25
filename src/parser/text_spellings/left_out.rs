@@ -229,26 +229,47 @@ fn without_json(
     {
         return None;
     }
-    let mut parser =
-        crate::parser::Parser::new(source, std::path::Path::new(&program.path)).ok()?;
-    let mut early = parser.before_inference().ok()?;
-    crate::write_main_identity(&mut early);
-    let out: Vec<_> = early
+    let mut shorter = program.clone();
+    shorter
+        .types
+        .retain(|ty| !matches!(ty.name.as_str(), "ResultOfJsonOrString" | "OptionOfJson"));
+    let out: Vec<_> = shorter
         .functions
         .iter()
         .map(|f| super::split::provides(&f.name))
         .collect();
-    without(&early, comments, &out, full, written).or_else(|| {
-        // A literal or a builder may have no lowered match in its own code.
-        let mut shorter = program.clone();
-        shorter
-            .types
-            .retain(|ty| !matches!(ty.name.as_str(), "ResultOfJsonOrString" | "OptionOfJson"));
-        let out: Vec<_> = shorter
+    if let Some(text) = without(&shorter, comments, &out, full, written) {
+        return Some(text);
+    }
+
+    // The parser rewrites a JSON loop, match or question mark even before
+    // type inference. Keep its source spelling when the expanded fields
+    // cannot stand alone. Supply the same defaults as the ordinary printer
+    // and still run the layout and small-form passes on this candidate.
+    let (authored, tokens) =
+        crate::parse_with_tokens(source, std::path::Path::new(&program.path)).ok()?;
+    let mut text = source.trim_end().to_owned();
+    if let Some(main) = authored
+        .functions
+        .iter()
+        .find(|f| f.name == "main" && !f.explicit_id)
+    {
+        let id = format!("{}.main", authored.module);
+        if program
             .functions
             .iter()
-            .map(|f| super::split::provides(&f.name))
-            .collect();
-        without(&shorter, comments, &out, full, written)
-    })
+            .any(|f| f.name == "main" && f.stable_id == id)
+        {
+            let at = main.span.start;
+            if !text.get(at..)?.starts_with("fn") {
+                return None;
+            }
+            text.insert_str(at, &format!("@id(\"{id}\")\n"));
+        }
+    }
+    if !matches!(&tokens.first()?.kind, crate::lexer::TokenKind::Ident(word) if word == "module") {
+        text.insert_str(0, &format!("module {};\n\n", authored.module));
+    }
+    text.push('\n');
+    (written(&text).as_deref() == Some(full)).then_some(text)
 }

@@ -152,23 +152,6 @@ impl Parser {
     }
 
     pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
-        let mut program = self.before_inference()?;
-        self.inferred_spellings(&mut program)?;
-        record_identities::write(&mut program);
-        self.settle_statements(&mut program);
-        // The rewrites nest, so the depth limit is applied to their result.
-        let mut program = depth::validate_program(program)?;
-        scoped_pair::lower(&mut program, &self.tokens)?;
-        if self.reordered {
-            // Editor tools search these tokens by source offset.
-            self.tokens.sort_by_key(|token| token.span.start);
-        }
-        Ok((program, self.tokens))
-    }
-
-    /// The formatter can propose a spelling before owning outcomes become
-    /// records. Only a complete reparse can accept that spelling.
-    fn before_inference(&mut self) -> Result<Program, Diagnostic> {
         let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -260,7 +243,17 @@ impl Parser {
         self.discards.file_is_read();
         self.repeated_writes(&mut program);
         node_texts::declare(&mut program);
-        Ok(program)
+        self.inferred_spellings(&mut program)?;
+        record_identities::write(&mut program);
+        self.settle_statements(&mut program);
+        // The rewrites nest, so the depth limit is applied to their result.
+        let mut program = depth::validate_program(program)?;
+        scoped_pair::lower(&mut program, &self.tokens)?;
+        if self.reordered {
+            // Editor tools search these tokens by source offset.
+            self.tokens.sort_by_key(|token| token.span.start);
+        }
+        Ok((program, self.tokens))
     }
 
     /// Protocol Projection v1 requires unique module-wide protocol names and unique

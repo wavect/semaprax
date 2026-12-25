@@ -293,9 +293,10 @@ states the rule for every single file.
 semaprax build app.spx --target web -o web
 ```
 
-The page shows stderr, stdout and the value of `main`. A program that loads the
-package reads the bytes of the last call with `output()`; after a failed call
-they are empty:
+The page shows stderr, stdout and the value of `main`. After a failure it shows
+`Failed:`, the message and the status instead, and no output. A program that
+loads the package reads the bytes of the last call with `output()`; after a
+failed call they are empty:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes);

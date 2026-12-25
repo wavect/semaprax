@@ -818,6 +818,31 @@ fn a_printing_program_checks_record_invariants_on_every_engine() {
     }
 }
 
+/// The page of a failed program says so, with the status when there is one.
+#[test]
+fn the_page_shows_a_failure_and_no_output() {
+    if !command_available("node") {
+        return;
+    }
+    let page = |body: &str| {
+        let source = printing(body).replace(
+            "    uses { process.stdout.write }\n",
+            "    uses { process.stdout.write }\n    ensures result != 7\n",
+        );
+        main_package(&source, |web| node(web, DEFAULT_PAGE, &[]))
+    };
+    for printed in ["", "    println(\"first\");\n"] {
+        assert_eq!(
+            page(&format!("{printed}    let zero = 0;\n    1 / zero")),
+            "Failed: SEMAPRAX checked arithmetic failure: invalid division (semaprax.arithmetic.v1 code 4)"
+        );
+        assert_eq!(
+            page(&format!("{printed}    7")),
+            "Failed: SEMAPRAX contract failure (semaprax.contract.v1 code 2)"
+        );
+    }
+}
+
 /// A program that prints nothing keeps the loader without output.
 #[test]
 fn a_silent_program_gets_no_output_entry() {

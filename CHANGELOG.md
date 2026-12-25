@@ -1,3 +1,9 @@
+## The generated web page shows a failure (#3036, 2026-12-25)
+
+- The page of a `--target web` package shows `Failed:` with the message and the
+  status when the program fails or cannot start. It stayed on `Loading…` before.
+- The module, the loader and what the page shows after a success are unchanged.
+
 ## A failed run says how much it did not print (#3036, 2026-12-25)
 
 - After a failure report, stderr has one line such as `not published: 2 lines

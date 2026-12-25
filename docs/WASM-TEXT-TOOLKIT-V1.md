@@ -42,7 +42,7 @@ before constructing controls, and the runtime authenticates the exact module
 bytes and closed import/export inventory before instantiation.
 
 The default Web package also takes the
-[files themselves](TEXT-TOOLKIT-V1.md#arguments-standard-input-and-files-in-a-web-package).
+[files themselves](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package).
 
 `instantiate(bytes, {fileReadText: {read(pathBytes, maximum)}})` supplies optional
 read-only authority. The callback receives a copied relative path and the

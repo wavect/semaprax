@@ -290,8 +290,8 @@ A call that writes over 16,777,216 bytes ends with `semaprax.command-output.v1`
 code 1, also for a single text. A text of this package holds up to 16 MiB, and
 all live values together 64 MiB.
 
-A file that also permits `process.args.read` or `process.stdin.read` takes its
-[arguments, standard input and files](TEXT-TOOLKIT-V1.md#arguments-standard-input-and-files-in-a-web-package)
+A file that also permits `process.args.read`, `process.stdin.read`, `fs.read` or
+`process.environment.read` takes its [input, files and environment](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package)
 as options of `instantiateBytes`.
 
 To call functions other than `main`, use the

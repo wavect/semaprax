@@ -1,18 +1,21 @@
 //! What the embedder of the default Web package gives to the program.
 //!
-//! A module that reads arguments, standard input or files gets the imports of what
-//! it uses, and `instantiate` and `instantiateBytes` take the options `args` and
-//! `stdin`, or `files`. The host checks and holds the bytes, with the limits and
+//! A module that reads arguments, standard input, files or the environment gets the
+//! imports of what it uses, and `instantiate` and `instantiateBytes` take the options
+//! `args` and `stdin`, `files`, and `env`. The host checks and holds the bytes, with the limits and
 //! sentences of `semaprax run`, as only a single file has this package. Packages
 //! that read nothing keep their bytes.
 
 use super::aggregate::web_input::{
-    Needs, FILE_STATUS_IMPORT_NAME, INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, SECOND_READ_STATUS,
+    Needs, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME, INPUT_IMPORT_NAMES,
+    NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
 };
 use crate::command_io_ops::{ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, STDIN_READ_FAILED};
+use crate::environment_ops;
 use crate::source_command::{ARGUMENTS_REFUSAL, INPUT_BYTES, STDIN_REFUSAL};
 
 const INPUT_RUNTIME: &str = include_str!("input_runtime.js");
+const ENVIRONMENT_RUNTIME: &str = include_str!("environment_runtime.js");
 const FILES_RUNTIME: &str = include_str!("files_runtime.js");
 /// Every call of `semaprax_main` starts with all of its input unread.
 const READING_RUNTIME: &str = r#"
@@ -32,6 +35,8 @@ const SILENT: &str = "    return Object.freeze(result);\n";
 const PRINTING: &str = "    return printingInstance(result, ";
 
 const FAILURES: &str = "    spx_contract_fail: code => {\n";
+/// What the loader does first with a carrier that is no address.
+const RESOLVE: &str = "    if (!decoded.tagged || decoded.token === 0) throw new Error(\"SEMAPRAX owned Bytes token invariant\");\n";
 const IMPORTS: &str = "    spx_format_step_v1: formatStep,\n";
 const RUNTIME_PARTS: &str = "    imports: byteImports,\n";
 const STATE: &str = "  const byteImports = Object.freeze({\n";
@@ -48,6 +53,9 @@ pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     if needs.files {
         files(&mut result, needs.file_status);
         instance = format!("readingInstance({instance}, byteRuntime.fileOperations)");
+    }
+    if needs.environment {
+        environment(&mut result);
     }
     if instance != "result" {
         let marker = if prints { PRINTING } else { SILENT };
@@ -79,7 +87,7 @@ fn input(runtime: &mut String) {
     after(runtime, FAILURES, &failures);
     after(
         runtime,
-        "    if (!decoded.tagged || decoded.token === 0) throw new Error(\"SEMAPRAX owned Bytes token invariant\");\n",
+        RESOLVE,
         "    const given = programInput.argument(decoded);\n    if (given !== undefined) return given;\n",
     );
     after(
@@ -99,6 +107,47 @@ fn input(runtime: &mut String) {
             .replace("__SEMAPRAX_INPUT_LIMIT__", &INPUT_BYTES.to_string())
             .replace("__SEMAPRAX_ARGUMENTS_REFUSAL__", ARGUMENTS_REFUSAL)
             .replace("__SEMAPRAX_STDIN_REFUSAL__", STDIN_REFUSAL),
+    );
+}
+
+/// The option `env`.
+fn environment(runtime: &mut String) {
+    let [len, name, value] = ENVIRONMENT_IMPORT_NAMES;
+    after(
+        runtime,
+        FAILURES,
+        &failure(
+            NO_VARIABLE_STATUS,
+            environment_ops::STATUS_DOMAIN,
+            environment_ops::INDEX_OUT_OF_BOUNDS,
+        ),
+    );
+    after(
+        runtime,
+        RESOLVE,
+        "    const variable = programEnvironment.text(decoded);\n    if (variable !== undefined) return variable;\n",
+    );
+    after(
+        runtime,
+        IMPORTS,
+        &format!("    {len}: programEnvironment.length,\n    {name}: programEnvironment.name,\n    {value}: programEnvironment.value,\n"),
+    );
+    before(
+        runtime,
+        STATE,
+        "  const programEnvironment = createProgramEnvironment(options, encoder, () => nextToken++);\n",
+    );
+    runtime.push('\n');
+    runtime.push_str(
+        &ENVIRONMENT_RUNTIME
+            .replace(
+                "__SEMAPRAX_ENVIRONMENT_ENTRIES__",
+                &environment_ops::MAX_ENTRIES.to_string(),
+            )
+            .replace(
+                "__SEMAPRAX_ENVIRONMENT_BYTES__",
+                &environment_ops::MAX_INPUT_BYTES.to_string(),
+            ),
     );
 }
 

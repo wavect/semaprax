@@ -1,6 +1,7 @@
 //! Command-line programs in the default Web package: `instantiateBytes` takes the
 //! arguments, standard input and files that `semaprax run` takes from the process, and the
 //! interpreter, native C11 and the package give the same status, bytes and failures.
+//! Its environment is compared with the declared inputs of `semaprax test`.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -77,6 +78,78 @@ for(const options of [undefined,{files:{}},{files:{'a/b':'h\u00e9'}},{files:{'a/
   }
   if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
   console.log(outcomes[0]);
+}
+"#;
+
+/// Prints the outcome of each environment.
+const ENVIRONMENTS: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate,instantiateBytes,semanticStatus}=await import('./semaprax.js');
+const bytes=await readFile('./app.wasm');
+globalThis.fetch=async()=>new Response(bytes);
+const many=count=>Object.fromEntries(Array.from({length:count},(_,index)=>[`k${index}`,'']));
+for(const options of [undefined,{env:{}},{env:{B:'x',A:'h\u00e9'}},{env:{A:'x'.repeat(65535)}},{env:many(256)},
+  {env:{A:'x'.repeat(65536)}},{env:many(257)},{env:null},{env:['A=b']},{env:{A:1}},{env:{'A=':''}},{env:{A:'\0'}},
+  {env:{A:'\ud800'}}]){
+  const outcomes=[];
+  for(const load of [()=>instantiateBytes(bytes,options),()=>instantiate(undefined,options)]){
+    try{outcomes.push(String((await load()).instance.exports.semaprax_main()))}
+    catch(error){
+      const status=semanticStatus(error);
+      outcomes.push(status===null?error.message:`${status.domain_id}/${status.code}`);
+    }
+  }
+  if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
+  console.log(outcomes[0]);
+}
+"#;
+
+/// Lists the environment it is given.
+const ENVIRONMENT_SCRIPT: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiateBytes}=await import('./semaprax.js');
+const env={z:'','\u00e9':'two',NAME:'ann'};
+for(const options of [{env},{}]){
+  const {instance,output}=await instantiateBytes(await readFile('./app.wasm'),options);
+  env.NAME='bob';
+  instance.exports.semaprax_main();
+  process.stdout.write(output().stdout);
+}
+"#;
+
+const ENVIRONMENT_PROGRAM: &str = r#"module cli.probe;
+
+permit { process.environment.read, process.stdout.write }
+
+@id("app.listing")
+fn listing() -> string
+    uses { process.environment.read }
+{
+    let mut text = "";
+    for i in 0usize..env_len() {
+        text = string_format("{}{}={};", text, env_name_utf8(i), env_value_utf8(i));
+    }
+    string_format("{}{}", text, env_get_or("NAME", "world"))
+}
+
+@id("app.test")
+@given_env("z", "")
+@given_env("é", "two")
+@given_env("NAME", "ann")
+fn test_listing() -> i64
+    uses { process.environment.read }
+{
+    assert(listing() == "NAME=ann;z=;é=two;ann");
+    0
+}
+
+@id("main")
+fn main() -> i64
+{
+    println(listing());
+    0
 }
 "#;
 
@@ -362,6 +435,55 @@ fn the_package_checks_its_files() {
         "SEMAPRAX options files and fileReadText exclude each other",
     ];
     let found = program.node(FILES, &[]);
+    assert_eq!(found.lines().collect::<Vec<_>>(), expected);
+}
+
+/// `semaprax run` gives no environment, so `semaprax test` stands for the other
+/// engines: the test and the package read the same variables.
+#[test]
+fn the_environment_agrees_with_declared_inputs() {
+    let program = Program::new(ENVIRONMENT_PROGRAM);
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .current_dir(&program.0)
+        .args(["test", "source.spx"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    if command_available("node") {
+        assert_eq!(
+            program.node(ENVIRONMENT_SCRIPT, &[]),
+            "NAME=ann;z=;\u{e9}=two;ann\nworld\n"
+        );
+    }
+}
+
+#[test]
+fn the_package_checks_its_environment() {
+    if !command_available("node") {
+        return;
+    }
+    let program = Program::new(&command(
+        "process.environment.read",
+        "    let first = env_value_utf8(0usize);\n    i64_from_usize(env_len()) * 100000 + string_len(string_from_str(first))",
+    ));
+    let object = "SEMAPRAX option env is not an object of strings by name";
+    let limit = "SEMAPRAX option env has at most 256 variables and 65536 bytes of names and values together";
+    let expected = [
+        "semaprax.environment-input.v1/1",
+        "semaprax.environment-input.v1/1",
+        "200003",
+        "165535",
+        "25600000",
+        limit,
+        limit,
+        object,
+        object,
+        "SEMAPRAX option env has no string for \"A\"",
+        "SEMAPRAX option env has an invalid name or value: \"A=\"",
+        "SEMAPRAX option env has an invalid name or value: \"A\"",
+        "SEMAPRAX program input is not well-formed Unicode",
+    ];
+    let found = program.node(ENVIRONMENTS, &[]);
     assert_eq!(found.lines().collect::<Vec<_>>(), expected);
 }
 

@@ -661,8 +661,9 @@ fn unsupported_permit(permits: &[String], code: &'static str) -> Option<Diagnost
         "process.environment.read" => Some((
             effect,
             "pass the value as an argument, as in `semaprax run <file> -- \"$NAME\"`, read with \
-             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered only by \
-             `semaprax test`, from `@given_env(\"NAME\", \"value\")`",
+             `arg_utf8(0usize)` under `process.args.read`; `env_get_or` is answered by \
+             `semaprax test`, from `@given_env(\"NAME\", \"value\")`, and by a `--target web` \
+             package, from its option `env`",
         )),
         _ => None,
     })?;

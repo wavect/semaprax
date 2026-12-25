@@ -1,5 +1,5 @@
 //! What the default Web package gives to a program: arguments, standard input, the
-//! environment and what `file_status` finds. `file_read_text` is an import of
+//! environment, the time and what `file_status` finds. `file_read_text` is an import of
 //! `text_toolkit`.
 //!
 //! The host holds the bytes that `input_runtime.js`, `environment_runtime.js` and
@@ -8,6 +8,7 @@
 //! status, which the runtime reports in the domain of the operation.
 
 use super::*;
+use crate::clock_ops;
 use crate::command_io_ops::{ARGS_LEN_ID, ARG_UTF8_ID, STDIN_READ_ID};
 use crate::environment_ops;
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Op};
@@ -24,6 +25,7 @@ pub(in crate::wasm) const ENVIRONMENT_IMPORT_NAMES: [&str; 3] = [
     "spx_env_value_utf8_v1",
 ];
 pub(in crate::wasm) const FILE_STATUS_IMPORT_NAME: &str = "spx_file_status_v1";
+pub(in crate::wasm) const CLOCK_IMPORT_NAME: &str = "spx_clock_read_v1";
 const INPUT: [Import; 3] = [
     (INPUT_IMPORT_NAMES[0], ARGS_LEN_ID, &[]),
     (INPUT_IMPORT_NAMES[1], ARG_UTF8_ID, &[I64]),
@@ -47,6 +49,7 @@ const ENVIRONMENT: [Import; 3] = [
     ),
 ];
 const FILE_STATUS: [Import; 1] = [(FILE_STATUS_IMPORT_NAME, FILE_STATUS_ID, &[I64])];
+const CLOCK: [Import; 1] = [(CLOCK_IMPORT_NAME, clock_ops::ID, &[])];
 /// Private wire statuses of `arg_utf8` past the last argument, of a second
 /// `stdin_read` and of an index past the last variable.
 pub(in crate::wasm) const NO_ARGUMENT_STATUS: i32 = 73;
@@ -60,6 +63,8 @@ pub(in crate::wasm) struct Needs {
     pub(in crate::wasm) input: bool,
     /// `env_len`, `env_name_utf8` or `env_value_utf8`.
     pub(in crate::wasm) environment: bool,
+    /// `clock_read`.
+    pub(in crate::wasm) clock: bool,
     /// `file_read_text` or `file_status`.
     pub(in crate::wasm) files: bool,
     pub(in crate::wasm) file_status: bool,
@@ -74,11 +79,14 @@ impl Needs {
             pending.extend(function.requires.iter().chain(&function.ensures));
             while let Some(expression) = pending.pop() {
                 match &expression.kind {
-                    ResolvedExprKind::HostCommandCall(call) => {
-                        let environment = environment_ops::is_environment(call.operation);
-                        needs.environment |= environment;
-                        needs.input |= !environment && declaration(call.operation).is_some();
-                    }
+                    ResolvedExprKind::HostCommandCall(call) => match call.operation {
+                        Op::ArgsLen | Op::ArgUtf8 | Op::StdinRead => needs.input = true,
+                        Op::EnvLen | Op::EnvNameUtf8 | Op::EnvValueUtf8 => {
+                            needs.environment = true;
+                        }
+                        Op::ClockRead => needs.clock = true,
+                        _ => {}
+                    },
                     ResolvedExprKind::Call { callee, .. } => {
                         needs.file_status |= callee.as_str() == FILE_STATUS_ID;
                         needs.files |=
@@ -100,7 +108,8 @@ impl Needs {
         let input: &[Import] = if self.input { &INPUT } else { &[] };
         let status: &[Import] = if self.file_status { &FILE_STATUS } else { &[] };
         let environment: &[Import] = if self.environment { &ENVIRONMENT } else { &[] };
-        input.iter().chain(environment).chain(status)
+        let clock: &[Import] = if self.clock { &CLOCK } else { &[] };
+        input.iter().chain(environment).chain(clock).chain(status)
     }
 
     /// Whether the module has an import that only the default Web package supplies.
@@ -110,17 +119,14 @@ impl Needs {
 
     /// Whether the package supplies the host operation.
     pub(super) fn admits(self, operation: Op) -> bool {
-        if environment_ops::is_environment(operation) {
-            self.environment
-        } else {
-            self.input && declaration(operation).is_some()
-        }
+        declaration(operation)
+            .is_some_and(|supplied| self.imports().any(|(_, declared, _)| *declared == supplied))
     }
 
     /// Refuses a program whose package does not supply its imports.
     pub(in crate::wasm) fn refusal(self) -> Diagnostic {
-        if self.input || self.environment {
-            refusal()
+        if self.input || self.environment || self.clock {
+            target_gates::host_command_refusal()
         } else {
             crate::string_ops::text_toolkit_wasm_refusal(StringOp::FileStatus)
         }
@@ -160,6 +166,7 @@ fn declaration(operation: Op) -> Option<&'static str> {
         Op::ArgsLen => Some(ARGS_LEN_ID),
         Op::ArgUtf8 => Some(ARG_UTF8_ID),
         Op::StdinRead => Some(STDIN_READ_ID),
+        Op::ClockRead => Some(clock_ops::ID),
         operation if environment_ops::is_environment(operation) => {
             Some(environment_ops::id(operation))
         }
@@ -171,6 +178,7 @@ pub(in crate::wasm) fn is_import(name: &str) -> bool {
     INPUT
         .iter()
         .chain(&ENVIRONMENT)
+        .chain(&CLOCK)
         .chain(&FILE_STATUS)
         .any(|(import, _, _)| *import == name)
 }
@@ -181,19 +189,9 @@ pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::string_ops::FILE_READ_TEXT_EFFECT,
         environment_ops::EFFECT,
+        clock_ops::EFFECT,
     ]
     .contains(&effect)
-}
-
-/// Refuses host operations of a module that nobody supplies them to.
-pub(in crate::wasm) fn refusal() -> Diagnostic {
-    Diagnostic::io(
-        "SPX-W114",
-        "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-    )
-    .with_help(
-        "a single file builds for `--target web` without `--export` if it permits only `fs.read`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `process.stdout.write` and `process.stderr.write`; run any other with `semaprax run`",
-    )
 }
 
 fn import_id(declaration: &str) -> FunctionExecutionId {
@@ -264,6 +262,7 @@ impl Emitter<'_> {
             return Err(error("Web input operation arity mismatch"));
         }
         let (ty, failure) = match call.operation {
+            Op::ClockRead => (ResolvedType::I64, None),
             Op::ArgsLen | Op::EnvLen => (ResolvedType::Usize, None),
             Op::EnvNameUtf8 | Op::EnvValueUtf8 => (ResolvedType::Str, Some(NO_VARIABLE_STATUS)),
             Op::ArgUtf8 => (ResolvedType::Str, Some(NO_ARGUMENT_STATUS)),

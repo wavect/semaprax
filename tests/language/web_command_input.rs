@@ -119,6 +119,27 @@ for(const options of [{env},{}]){
 }
 "#;
 
+/// Prints the outcome of each time.
+const TIMES: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate,instantiateBytes}=await import('./semaprax.js');
+const bytes=await readFile('./app.wasm');
+globalThis.fetch=async()=>new Response(bytes);
+for(const options of [undefined,...[0,253402300799999,-1,253402300800000,1.5,'5'].map(clockMs=>({clockMs}))]){
+  const outcomes=[];
+  for(const load of [()=>instantiateBytes(bytes,options),()=>instantiate(undefined,options)]){
+    try{
+      const {instance,output}=await load();
+      const code=instance.exports.semaprax_main();
+      outcomes.push(`${code} ${Buffer.from(output().stdout)}`.trim());
+    }catch(error){outcomes.push(error.message)}
+  }
+  if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
+  console.log(outcomes[0]);
+}
+"#;
+
 const ENVIRONMENT_PROGRAM: &str = r#"module cli.probe;
 
 permit { process.environment.read, process.stdout.write }
@@ -281,6 +302,17 @@ fn arguments_agree_on_every_engine() {
         (9, "", "0=9\n1=\n2=h\u{e9}llo w\u{f6}rld\n3=--flag\n"),
     );
     program.gives(&["x"], b"", (2, "no number\n", "0=x\n"));
+}
+
+/// The input imports bring the byte runtime, whose imports precede those of vectors.
+#[test]
+fn arguments_beside_a_vector_agree_without_any_text() {
+    let program = Program::new(&command(
+        "process.args.read",
+        "    let mut values: Vec<i64> = [];\n    for i in 0usize..args_len() { values.push(10); }\n    values.push(5);\n    let mut total = 0;\n    for v in values { total += v; }\n    total",
+    ));
+    program.gives(&[], b"", (5, "", ""));
+    program.gives(&["a", "b"], b"", (25, "", ""));
 }
 
 #[test]
@@ -487,18 +519,142 @@ fn the_package_checks_its_environment() {
     assert_eq!(found.lines().collect::<Vec<_>>(), expected);
 }
 
-/// The clock has no place in a Web package, also beside input.
+/// The embedder supplies the one time of an instance, as the host of the other
+/// engines does, and a program without a time does not start.
+#[test]
+fn the_time_agrees_with_the_interpreter() {
+    let source = command(
+        "clock.read, process.stdout.write",
+        "    let now = clock_read();\n    println(string_from_i64(now));\n    if clock_read() == now { 0 } else { 1 }",
+    );
+    let program = Program::new(&source);
+    let resolved =
+        semaprax::hir::resolve(&parse(&source, Path::new("source.spx")).unwrap()).unwrap();
+    let mut expected = Vec::new();
+    for (time, reason) in [
+        (None, "SEMAPRAX option clockMs is absent: "),
+        (Some(0), ""),
+        (Some(253_402_300_799_999), ""),
+        (Some(-1), "SEMAPRAX option clockMs: "),
+        (Some(253_402_300_800_000), "SEMAPRAX option clockMs: "),
+    ] {
+        let run = semaprax::hosted_interpreter::execute_source_command_at(
+            &resolved,
+            "main",
+            &[],
+            None,
+            time,
+            10_000,
+        );
+        expected.push(match run {
+            Ok(run) => format!("0 {}", String::from_utf8(run.stdout).unwrap().trim()),
+            Err(errors) => format!("{reason}{}", errors[0].message),
+        });
+    }
+    for _ in 0..2 {
+        expected.push("SEMAPRAX option clockMs is not an integer".to_owned());
+    }
+    // The page is a host with a clock of its own.
+    let page = std::fs::read_to_string(program.0.join("web/index.html")).unwrap();
+    assert!(page.contains("{ clockMs: Date.now() }"));
+    if command_available("node") {
+        let found = program.node(TIMES, &[]);
+        assert_eq!(found.lines().collect::<Vec<_>>(), expected);
+    }
+}
+
+const LISTS: &str = r#"module cli.probe;
+
+permit { process.args.read, process.stdout.write }
+
+@id("app.row")
+record Row { @id("app.row.name") name: string, @id("app.row.size") size: i64 }
+
+@id("app.build")
+fn build(n: i64, items: List<i64>) -> List<i64>
+{
+    if n == 0 { items } else { build(n - 1, list_cons(n, items)) }
+}
+
+@id("app.sum")
+fn sum(items: List<i64>, so_far: i64) -> i64
+{
+    match list_uncons(items) {
+        ListStep::Nil {} => so_far,
+        ListStep::Cons { head, tail } => sum(tail, so_far + head),
+    }
+}
+
+@id("app.total")
+fn total(size: i64) -> i64
+{
+    let row = Row { name: string_format("<{}>", size), size: size };
+    let items = build(row.size, list_nil());
+    let left = list_cons(1000000, items);
+    let right = list_cons(string_len(row.name), items);
+    sum(left, 0) + sum(right, 0)
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut totals: Vec<i64> = [];
+    for i in 0usize..args_len() {
+        match arg_i64(i) {
+            Some(size) => { totals.push(total(size)); },
+            None => {},
+        }
+        println(string_format("{} of {}", totals.len(), i));
+    }
+    let mut all = 0;
+    for value in totals { all += value; }
+    println(string_from_i64(all));
+    0
+}
+"#;
+
+/// The cells of a list live in the memory of the texts and vectors beside it.
+#[test]
+fn lists_beside_other_values_agree_on_every_engine() {
+    let program = Program::new(LISTS);
+    program.gives(&[], b"", (0, "", "0\n"));
+    program.gives(
+        &["3", "x", "200"],
+        b"",
+        (0, "", "1 of 0\n1 of 1\n2 of 2\n2040220\n"),
+    );
+
+    // More cells than one block holds, up to the longest list and one call past it.
+    let source = |calls: usize| {
+        let chain = (0..calls)
+            .map(|at| format!("    let l{} = grow(204, l{at});\n", at + 1))
+            .collect::<String>();
+        format!("module cli.probe;\n\npermit {{ process.stdout.write }}\n\n@id(\"app.grow\")\nfn grow(n: i64, l: List<i64>) -> List<i64>\n{{\n    if n == 0 {{ l }} else {{ grow(n - 1, list_cons(n, l)) }}\n}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    let l0 = list_nil();\n{chain}    println(\"built\");\n    match list_uncons(l{calls}) {{\n        ListStep::Nil {{}} => 9,\n        ListStep::Cons {{ head, tail }} => head,\n    }}\n}}\n")
+    };
+    Program::new(&source(40)).gives(&[], b"", (1, "", "built\n"));
+    let limit = "\"domain_id\":\"semaprax.runtime.v1\",\"code\":2,";
+    Program::new(&source(41)).gives(&[], b"", (1, limit, ""));
+
+    // A map brings text and byte data, whose frames and literals lie where the
+    // heap of a module with nothing but lists starts.
+    let beside = source(40)
+        .replace("    let l0", "    let mut seen = map_new<string, i64>(256usize);\n    seen.insert(string_from_i64(7), 5);\n    let l0")
+        .replace("=> head,", "=> head + seen.len() as i64,");
+    Program::new(&beside).gives(&[], b"", (2, "", "built\n"));
+}
+
+/// Writing files has no place in a Web package, also beside input.
 #[test]
 fn other_effects_stay_refused() {
     for (permits, body, code) in [
         (
-            "clock.read, fs.read, process.args.read",
-            "    println(file_read_text(arg_utf8(0usize)));\n    clock_read()",
+            "fs.read, fs.write, process.args.read",
+            "    println(file_read_text(arg_utf8(0usize)));\n    0",
             "SPX-W116",
         ),
         (
-            "clock.read, process.args.read",
-            "    if args_len() == 0usize { 0 } else { clock_read() }",
+            "fs.write, process.args.read",
+            "    i64_from_usize(args_len())",
             "SPX-W114",
         ),
     ] {

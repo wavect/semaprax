@@ -65,15 +65,14 @@ pub(in crate::wasm) fn selected<'a>(
 }
 
 /// Whether the default Web package can publish what `program` writes and supply
-/// the arguments, standard input, files and environment it reads: it has no other
-/// effect, no List module and no owned export.
+/// the arguments, standard input, files, environment and time it reads: it has no
+/// other effect and no owned export.
 pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
     !owned_exports
         && program
             .permits
             .iter()
             .all(|effect| is_effect(effect) || web_input::is_effect(effect))
-        && !crate::list_ops::resolved_program_uses_list(program)
 }
 
 /// The default Web module of a program that writes output, reads its input or uses
@@ -93,7 +92,7 @@ pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> 
             "this WebAssembly package has no way to publish program output",
         )
         .with_help(
-            "a file that permits only `process.stdout.write`, `process.stderr.write`, `process.args.read`, `process.stdin.read`, `process.environment.read` and `fs.read` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
+            "a file that permits only `process.stdout.write`, `process.stderr.write`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `clock.read` and `fs.read` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         )
     })
 }

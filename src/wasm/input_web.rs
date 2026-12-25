@@ -1,15 +1,16 @@
 //! What the embedder of the default Web package gives to the program.
 //!
-//! A module that reads arguments, standard input, files or the environment gets the
-//! imports of what it uses, and `instantiate` and `instantiateBytes` take the options
-//! `args` and `stdin`, `files`, and `env`. The host checks and holds the bytes, with the limits and
-//! sentences of `semaprax run`, as only a single file has this package. Packages
-//! that read nothing keep their bytes.
+//! A module that reads arguments, standard input, files, the environment or the
+//! clock gets the imports of what it uses, and `instantiate` and `instantiateBytes`
+//! take the options `args` and `stdin`, `files`, `env`, and `clockMs`. The host
+//! checks and holds them, with the limits and sentences of `semaprax run`, as only a
+//! single file has this package. Packages that read nothing keep their bytes.
 
 use super::aggregate::web_input::{
-    Needs, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME, INPUT_IMPORT_NAMES,
-    NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
+    Needs, CLOCK_IMPORT_NAME, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME,
+    INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
 };
+use crate::clock_ops;
 use crate::command_io_ops::{ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, STDIN_READ_FAILED};
 use crate::environment_ops;
 use crate::source_command::{ARGUMENTS_REFUSAL, INPUT_BYTES, STDIN_REFUSAL};
@@ -56,6 +57,9 @@ pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     }
     if needs.environment {
         environment(&mut result);
+    }
+    if needs.clock {
+        clock(&mut result);
     }
     if instance != "result" {
         let marker = if prints { PRINTING } else { SILENT };
@@ -149,6 +153,36 @@ fn environment(runtime: &mut String) {
                 &environment_ops::MAX_INPUT_BYTES.to_string(),
             ),
     );
+}
+
+/// The option `clockMs`: one time for the instance, which the program reads like an
+/// argument. As in the other engines a program without a time does not start.
+fn clock(runtime: &mut String) {
+    let permits = [clock_ops::EFFECT.to_owned()];
+    let missing = clock_ops::admit(&permits, None).expect_err("no time is supplied");
+    let outside = clock_ops::bounded(-1).expect_err("the time is negative");
+    let latest = clock_ops::MAX_MS;
+    after(
+        runtime,
+        IMPORTS,
+        &format!("    {CLOCK_IMPORT_NAME}: () => programTime,\n"),
+    );
+    before(
+        runtime,
+        STATE,
+        &format!("  if (options.clockMs === undefined) throw new TypeError(\"SEMAPRAX option clockMs is absent: {missing}\");\n  if (!Number.isInteger(options.clockMs)) throw new TypeError(\"SEMAPRAX option clockMs is not an integer\");\n  if (options.clockMs < 0 || options.clockMs > {latest}) throw new RangeError(\"SEMAPRAX option clockMs: {outside}\");\n  const programTime = BigInt(options.clockMs);\n"),
+    );
+}
+
+/// The page is the host of its program, so it samples its own clock.
+pub(super) fn page(html: &str) -> String {
+    let mut text = html.to_owned();
+    replace(
+        &mut text,
+        " = await instantiate();\n",
+        " = await instantiate(undefined, { clockMs: Date.now() });\n",
+    );
+    text
 }
 
 /// The option `files`, in place of the provider that the loader takes otherwise.

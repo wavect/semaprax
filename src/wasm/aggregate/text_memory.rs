@@ -830,6 +830,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.rem_u" => (&[0x70], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
+        "i32.xor" => (&[0x73], NONE),
         "i32.shr_u" => (&[0x76], NONE),
         "i32.shl" => (&[0x74], NONE),
         "i64.add" => (&[0x7c], NONE),

@@ -703,3 +703,17 @@ fn paths_follow_match_arms() {
     }
     assert_ne!(status("arm.open"), "proved_statically", "{value}");
 }
+
+#[test]
+fn a_main_without_effects_evaluates_clauses_of_a_single_file() {
+    let fixture = Fixture::new("verdict-observed-main");
+    let source = "module seen.file;\n\n@id(\"seen.pick\")\nfn pick(value: i64) -> i64\n    requires value != 0\n{\n    value\n}\n\n@id(\"seen.main\")\nfn main() -> i64 {\n    pick(3)\n}\n";
+    fs::write(fixture.root.join("seen.spx"), source).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "seen.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    assert_eq!(value["clauses"][0]["status"], "run_time", "{value}");
+    assert_eq!(value["tests"]["status"], "none", "{value}");
+}

@@ -1,3 +1,8 @@
+## The single-file contract verdict observes `main` (2026-12-25)
+
+- `check <file> --contract-verdict` runs a `main` without effects, so the
+  clauses it reaches are no longer reported as not checked (#3013).
+
 ## Path proofs follow `match` (2026-12-25)
 
 - The contract verdict proves `ensures` clauses through `match` arms, guards

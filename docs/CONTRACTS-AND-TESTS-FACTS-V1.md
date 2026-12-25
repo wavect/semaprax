@@ -171,7 +171,8 @@ invariant clause of the project sources, property sampling, the tests and
 statically, and a clause counts as proved only in the narrow cases below.
 
 A single file needs no manifest: the command accepts what `check <file>`
-accepts, runs the file's `test_` functions, never `main`, samples its functions
+accepts, runs the file's `test_` functions and, only to observe its contracts, a `main`
+without effects, samples its functions
 and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
 `project_revision`). For a Project it accepts what `check <project>` accepts.
 The clauses of a dependency's sources are listed and judged only with

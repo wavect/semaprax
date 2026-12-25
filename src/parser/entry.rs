@@ -10,6 +10,8 @@ use crate::lexer::{self, Comments, Token, TokenKind};
 
 use super::Parser;
 
+mod given_back;
+
 impl Parser {
     pub fn new(source: &str, path: &Path) -> Result<Self, Diagnostic> {
         let path = path.display().to_string();
@@ -33,6 +35,7 @@ impl Parser {
     ) -> Result<Self, Diagnostic> {
         let (tokens, refinements) = super::refinements::normalize(tokens, &path)?;
         let tokens = super::quantifiers::normalize(tokens, &path)?;
+        let (tokens, returned) = given_back::normalize(tokens, &path)?;
         let tokens = super::loop_invariants::normalize(tokens);
         let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
         let file = tokens.clone();
@@ -88,7 +91,7 @@ impl Parser {
             type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
-            reordered: lowered || shortened || read || moved || parted || renewed,
+            reordered: returned || lowered || shortened || read || moved || parted || renewed,
         })
     }
 

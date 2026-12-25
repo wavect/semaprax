@@ -133,6 +133,41 @@ The body cannot assign the map it visits (`SPX-T284`), and it cannot move it
 (`SPX-T252`). Every other value and every other map can change. A failure in
 the body releases the key, the value and all maps.
 
+## Returning a changed map
+
+A parameter `mut m: Map<i64, i64>` or `m: mut Map<i64, i64>` takes ownership.
+A caller that needs the changed map can return it explicitly, or use one
+`&mut` parameter in a function declared in the same file.
+
+```text
+fn put(m: &mut Map<i64, i64>, key: i64) {
+    m[key] = 9;
+}
+fn main() -> i64 {
+    let mut m: Map<i64, i64> = {};
+    put(&mut m, 3);
+    m[3]
+}
+```
+
+The parser writes an `own` parameter and returns the map. The call becomes
+`let mut next = put(m, 3);` and the read becomes `next[3]`. A function with
+a scalar result returns `(value, m)` and the caller binds both parts. Source
+arguments run in order, and the next owner becomes available only on success.
+The canonical signature is also the signature other files see.
+
+This form supports plain maps of scalar or text values. The function has a
+block body and no contract clauses. A scalar result ends with a named value
+or simple expression and may have early `return value;` statements.
+Calls occupy a statement in the outer function body, either `put(&mut m, k);`
+or `let x = read(k, &mut m);`. The caller passes a `let mut` local or
+forwards its own `&mut` parameter. A recursive memoized function can write
+`let a = fib(n - 1, &mut memo);` followed by
+`let b = fib(n - 2, &mut memo);` so the second call sees the first update.
+An alias in another argument, a call inside a branch or loop, or an indirect
+call gives `SPX-P106`. Use the explicit form for these and for more than
+one changed owner. The usual ownership checks still apply.
+
 ## Maps of records and of lists
 
 `Map<K, Row>` takes a `string`, `i64` or `bool` key. A row can be a record

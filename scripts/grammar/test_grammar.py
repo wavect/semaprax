@@ -128,6 +128,12 @@ class Grammar(unittest.TestCase):
                         self.assertRegex(result.stdout + result.stderr, r'"code":\s*"SPX-P\d+"')
                 self.assert_reads(source, name not in INVALID)
 
+    def test_map_writeback(self):
+        for name in ("WRITEBACK", "MEMO"):
+            self.assert_reads(fixture("language/printing_web/given_back.rs", name))
+        self.assert_reads("fn update(mut m: Map<i64, i64>) { m[1] = 3; }")
+        self.assert_reads("fn update(m: mut Map<i64, i64>) { m[1] = 3; }")
+
     def test_documented_spellings(self):
         rows = list(spellings())
         self.assertGreaterEqual(len(rows), 85)

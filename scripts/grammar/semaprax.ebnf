@@ -19,7 +19,7 @@ function: 'fn' IDENT typaramsfn? '(' params? ')' (clause* decreases? body | '->'
 decreases: 'decreases' expr clause*
 law: 'law' IDENT '(' mparams? ')' ('requires' expr)* block
 params: param (',' param)* ','?
-param: IDENT (':' mode? type)?
+param: IDENT (':' mode? type)? | 'mut' IDENT ':' type | IDENT ':' '&'? 'mut' type
 mode: 'own' | 'borrow' | 'shared'
 clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'requires' expr | 'ensures' expr
 body: block | '=' expr ';'
@@ -103,7 +103,8 @@ literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRIN
 closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? (expr | block)
   | ('own' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
 cparam: IDENT (':' mode? type)?
-postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
+argument: expr | '&' 'mut' IDENT
+postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (argument (',' argument)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
 inits: (init (',' init)* ','?)?
 init: IDENT (':' expr)?
 typaramsfn: typarams | '<' IDENT ':' IDENT '>'

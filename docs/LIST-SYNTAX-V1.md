@@ -191,7 +191,11 @@ A changed parameter, a record as much as `v: Vec<i64>` or `m: Map<K, V>`, owns i
 argument: the change is one of the function and not of the caller. A caller that uses
 the argument afterwards is refused (`SPX-O101`) with the form that gives it back:
 `v = put(v, x);` of a function that returns `v`, `let mut next = put(m, k);` for a map,
-and `let (value, next) = f(n, m);` beside another result. `&mut` has the same help.
+and `let (value, next) = f(n, m);` beside another result. A plain map or vector
+parameter can also spell this transfer `mut m: Map<i64, i64>` or
+`v: mut Vec<i64>`. A [map writeback](MAP-SYNTAX-V1.md#returning-a-changed-map)
+uses `&mut` at both declaration and call. Other references keep the refusal
+with the explicit form to write.
 
 What stays refused:
 

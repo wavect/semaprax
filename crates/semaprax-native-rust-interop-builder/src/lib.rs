@@ -159,6 +159,7 @@ pub use public_sdk::{
     PreparedRegexUrlProjectPackages, ProjectNativeRustSdkBundle, RustDemandSelection,
     SerdeRecordProjection, LOCAL_FUTURE_BRIDGE_SCHEMA, NATIVE_RUST_OWNED_DATA_SDK_SCHEMA,
     PROJECT_NATIVE_RUST_SDK_SCHEMA, PROJECT_NATIVE_RUST_SUBJECT_SCHEMA,
+    PROJECT_NATIVE_RUST_SUBJECT_SCHEMA_V2,
 };
 pub use public_sdk::{
     prepare_indexed_native_rust_result_callback, prepare_native_rust_affine_callback,

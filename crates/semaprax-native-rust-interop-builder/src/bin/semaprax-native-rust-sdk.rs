@@ -117,7 +117,12 @@ fn run(command: ProjectCommand) -> Result<String, ExitCode> {
     let bundle = build_project_native_rust_sdk(&command.manifest_path, &command.output).map_err(
         |diagnostics| {
             for diagnostic in diagnostics {
-                eprintln!("{}: Project Native Rust SDK build failed", diagnostic.code);
+                // This refusal names only a profile of the closed catalog.
+                if diagnostic.code == "SPX-J114" {
+                    eprintln!("{}: {}", diagnostic.code, diagnostic.message);
+                } else {
+                    eprintln!("{}: Project Native Rust SDK build failed", diagnostic.code);
+                }
             }
             ExitCode::FAILURE
         },

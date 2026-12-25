@@ -459,8 +459,9 @@ pub use manifest::{
     PROJECT_SCHEMA_V5, PROJECT_SCHEMA_V6, PROJECT_SCHEMA_V7, PROJECT_SCHEMA_V8, PROJECT_SCHEMA_V9,
 };
 pub use native_sdk::{
-    with_native_owned_data_sdk_subject, ProjectNativeRustPackage, ProjectNativeRustPackageMode,
-    ProjectNativeSdkExport, ProjectNativeSdkSubject, ProjectOwnedDataNativeSdkSubject,
+    native_sdk_subject_version, with_native_owned_data_sdk_subject, ProjectNativeRustPackage,
+    ProjectNativeRustPackageMode, ProjectNativeSdkExport, ProjectNativeSdkSubject,
+    ProjectNativeSdkSubjectVersion, ProjectOwnedDataNativeSdkSubject,
 };
 pub use nested_owned_record::{
     derive_nested_owned_record_api_descriptor, render_nested_owned_record_c_header,
@@ -680,7 +681,8 @@ pub(crate) fn validate_owned_utf8_closure_function(
 pub(crate) use rename::{PreparedProjectRename, ProjectRenameDerivation};
 pub use revision::{ForeignCallerCertificate, ProjectRevision};
 pub use semantic::{
-    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_IMPACT_SCHEMA,
+    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMAS,
+    PROJECT_SEMANTIC_IMPACT_SCHEMA,
 };
 
 #[cfg(any(

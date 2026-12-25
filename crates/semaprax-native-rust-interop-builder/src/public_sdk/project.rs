@@ -2,6 +2,7 @@
 
 use super::authority::build_project_native_rust_sdk_inner;
 use super::*;
+use semaprax::project::{native_sdk_subject_version, ProjectNativeSdkSubjectVersion};
 
 const MAX_PROJECT_SUBJECT_BYTES: usize = 1_048_576;
 
@@ -34,6 +35,8 @@ pub(super) struct ProjectSdkSubject {
     pub(super) project_revision: String,
     pub(super) workspace_revision: String,
     pub(super) entry_module: String,
+    pub(super) project_schema: String,
+    pub(super) graph_schema: String,
     pub(super) graph_digest: String,
     pub(super) sources: Vec<ProjectSourceFact>,
     pub(super) exports: Vec<ProjectExportFact>,
@@ -44,12 +47,23 @@ pub(super) struct ProjectSdkSubject {
 /// Builds one fresh Native Rust SDK from the exact authenticated linked entry
 /// program and stable-ID scalar export set of a Project v1 manifest. Its
 /// Project subject is target-neutral; the generated descriptor owns the exact
-/// current-target ABI facts.
+/// current-target ABI facts. A Project with a profile is refused: its packages
+/// are those of `semaprax build --target rust`.
 pub fn build_project_native_rust_sdk(
     manifest_path: &Path,
     output: &Path,
 ) -> Result<ProjectNativeRustSdkBundle, Vec<Diagnostic>> {
     semaprax::project::with_authenticated_project(manifest_path, |snapshot| {
+        let manifest = snapshot.manifest();
+        if manifest.schema() != semaprax::project::PROJECT_SCHEMA {
+            return Err(vec![Diagnostic::io(
+                "SPX-J114",
+                format!(
+                    "a Project with profile `{}` has no standalone Native Rust SDK; use `semaprax build --target rust`",
+                    manifest.profile().unwrap_or(manifest.schema())
+                ),
+            )]);
+        }
         build_authenticated_project_native_rust_sdk(snapshot, output)
     })
 }
@@ -143,6 +157,8 @@ impl ProjectSdkSubject {
             )]);
         }
         let graph_digest = input.project_graph_digest().to_owned();
+        native_sdk_subject_version(input.project_schema(), input.project_graph_schema())
+            .map_err(|message| vec![Diagnostic::io("SPX-B112", message)])?;
         let mut subject = Self {
             canonical: String::new(),
             digest: String::new(),
@@ -153,6 +169,8 @@ impl ProjectSdkSubject {
             project_revision: input.project_revision().to_owned(),
             workspace_revision: input.workspace_revision().to_owned(),
             entry_module: input.entry_module().to_owned(),
+            project_schema: input.project_schema().to_owned(),
+            graph_schema: input.project_graph_schema().to_owned(),
             graph_digest,
             sources,
             exports,
@@ -160,17 +178,36 @@ impl ProjectSdkSubject {
             capabilities,
         };
         subject.canonical = render_project_subject(&subject)?;
-        subject.digest = domain_digest(PROJECT_SUBJECT_DOMAIN, subject.canonical.as_bytes());
+        subject.digest = domain_digest(subject.domain()?, subject.canonical.as_bytes());
         Ok(subject)
+    }
+
+    fn version(&self) -> Result<ProjectNativeSdkSubjectVersion, Vec<Diagnostic>> {
+        native_sdk_subject_version(&self.project_schema, &self.graph_schema)
+            .map_err(|message| vec![Diagnostic::io("SPX-B112", message)])
+    }
+
+    fn schema(&self) -> Result<&'static str, Vec<Diagnostic>> {
+        Ok(match self.version()? {
+            ProjectNativeSdkSubjectVersion::V1 => PROJECT_NATIVE_RUST_SUBJECT_SCHEMA,
+            ProjectNativeSdkSubjectVersion::V2 => PROJECT_NATIVE_RUST_SUBJECT_SCHEMA_V2,
+        })
+    }
+
+    fn domain(&self) -> Result<&'static [u8], Vec<Diagnostic>> {
+        Ok(match self.version()? {
+            ProjectNativeSdkSubjectVersion::V1 => PROJECT_SUBJECT_DOMAIN,
+            ProjectNativeSdkSubjectVersion::V2 => PROJECT_SUBJECT_DOMAIN_V2,
+        })
     }
 }
 
 fn render_project_subject(subject: &ProjectSdkSubject) -> Result<String, Vec<Diagnostic>> {
     let mut output = String::with_capacity(16_384);
     output.push_str("{\"schema\":");
-    json_string(&mut output, PROJECT_NATIVE_RUST_SUBJECT_SCHEMA);
+    json_string(&mut output, subject.schema()?);
     output.push_str(",\"project_schema\":");
-    json_string(&mut output, semaprax::project::PROJECT_SCHEMA);
+    json_string(&mut output, &subject.project_schema);
     output.push_str(",\"name\":");
     json_string(&mut output, &subject.name);
     write!(
@@ -188,10 +225,7 @@ fn render_project_subject(subject: &ProjectSdkSubject) -> Result<String, Vec<Dia
     output.push_str(",\"workspace_revision\":");
     json_string(&mut output, &subject.workspace_revision);
     output.push_str(",\"project_graph\":{\"schema\":");
-    json_string(
-        &mut output,
-        semaprax::project::PROJECT_SEMANTIC_GRAPH_SCHEMA,
-    );
+    json_string(&mut output, &subject.graph_schema);
     output.push_str(",\"digest\":");
     json_string(&mut output, &subject.graph_digest);
     output.push_str("},\"entry_module\":");
@@ -252,9 +286,20 @@ pub(super) fn verify_project_subject(
         .ok_or_else(|| sdk_error("Native Rust Project SDK subject replay failed"))?;
     let manifest = project_object(&value, "manifest")?;
     let graph = project_object(&value, "project_graph")?;
-    if root.get("schema").and_then(Value::as_str) != Some(PROJECT_NATIVE_RUST_SUBJECT_SCHEMA)
+    // A subject that names a schema of its own is refused by that name.
+    if let (Some(project), Some(graph)) = (
+        root.get("project_schema").and_then(Value::as_str),
+        graph.get("schema").and_then(Value::as_str),
+    ) {
+        native_sdk_subject_version(project, graph)
+            .map_err(|message| Diagnostic::io("SPX-B112", message))?;
+    }
+    let replay_failed = |_| sdk_error("Native Rust Project SDK subject replay failed");
+    let schema = expected.schema().map_err(replay_failed)?;
+    let domain = expected.domain().map_err(replay_failed)?;
+    if root.get("schema").and_then(Value::as_str) != Some(schema)
         || root.get("project_schema").and_then(Value::as_str)
-            != Some(semaprax::project::PROJECT_SCHEMA)
+            != Some(expected.project_schema.as_str())
         || root.get("name").and_then(Value::as_str) != Some(expected.name.as_str())
         || manifest.len() != 3
         || manifest.get("digest").and_then(Value::as_str) != Some(expected.manifest_digest.as_str())
@@ -269,8 +314,7 @@ pub(super) fn verify_project_subject(
             != Some(expected.workspace_revision.as_str())
         || root.get("entry_module").and_then(Value::as_str) != Some(expected.entry_module.as_str())
         || graph.len() != 2
-        || graph.get("schema").and_then(Value::as_str)
-            != Some(semaprax::project::PROJECT_SEMANTIC_GRAPH_SCHEMA)
+        || graph.get("schema").and_then(Value::as_str) != Some(expected.graph_schema.as_str())
         || graph.get("digest").and_then(Value::as_str) != Some(expected.graph_digest.as_str())
     {
         return Err(sdk_error("Native Rust Project SDK subject replay failed"));
@@ -321,6 +365,7 @@ pub(super) fn verify_project_subject(
     let manifest = semaprax::project::ProjectManifest::parse(&expected.manifest)
         .map_err(|_| sdk_error("Native Rust Project SDK subject replay failed"))?;
     if manifest.name() != expected.name
+        || manifest.schema() != expected.project_schema
         || manifest.entry() != expected.entry_module
         || manifest.sources().len() > expected.sources.len()
         || manifest
@@ -339,9 +384,7 @@ pub(super) fn verify_project_subject(
     {
         return Err(sdk_error("Native Rust Project SDK subject replay failed"));
     }
-    if bytes != canonical.as_bytes()
-        || domain_digest(PROJECT_SUBJECT_DOMAIN, bytes) != expected.digest
-    {
+    if bytes != canonical.as_bytes() || domain_digest(domain, bytes) != expected.digest {
         return Err(sdk_error("Native Rust Project SDK subject replay failed"));
     }
     Ok(())
@@ -403,6 +446,8 @@ mod tests {
             project_revision: format!("sha256:{}", "2".repeat(64)),
             workspace_revision: format!("sha256:{}", "3".repeat(64)),
             entry_module: "calculator.app".to_owned(),
+            project_schema: semaprax::project::PROJECT_SCHEMA.to_owned(),
+            graph_schema: semaprax::project::PROJECT_SEMANTIC_GRAPH_SCHEMA.to_owned(),
             graph_digest: format!("sha256:{}", "4".repeat(64)),
             sources: vec![
                 ProjectSourceFact {
@@ -428,9 +473,69 @@ mod tests {
             imports: Vec::new(),
             capabilities: Vec::new(),
         };
-        subject.canonical = render_project_subject(&subject).unwrap();
-        subject.digest = domain_digest(PROJECT_SUBJECT_DOMAIN, subject.canonical.as_bytes());
+        settle(&mut subject);
         subject
+    }
+
+    fn settle(subject: &mut ProjectSdkSubject) {
+        subject.canonical = render_project_subject(subject).unwrap();
+        subject.digest = domain_digest(subject.domain().unwrap(), subject.canonical.as_bytes());
+    }
+
+    #[test]
+    fn a_subject_of_graph_v1_keeps_its_bytes_and_another_graph_selects_subject_v2() {
+        let v1 = subject();
+        assert_eq!(
+            v1.digest,
+            "sha256:5c772d0369ff7ba9485be528d8509f4775f7d343dcabc3202784a936ab6d111f"
+        );
+        let mut v2 = subject();
+        v2.graph_schema = "semaprax.project-semantic-graph.v5".to_owned();
+        settle(&mut v2);
+        assert_eq!(
+            v2.canonical,
+            v1.canonical
+                .replacen("native-rust-subject.v1", "native-rust-subject.v2", 1)
+                .replacen("semantic-graph.v1\"", "semantic-graph.v5\"", 1)
+        );
+        assert_eq!(
+            v2.digest,
+            "sha256:b6a2ebe6a9aa72a9cf4d5ab1c9d949ade52d6e92ccbf3cb545067d8217aa0949"
+        );
+        verify_project_subject(v2.canonical.as_bytes(), &v2).unwrap();
+        assert!(verify_project_subject(v1.canonical.as_bytes(), &v2).is_err());
+        assert!(verify_project_subject(v2.canonical.as_bytes(), &v1).is_err());
+    }
+
+    #[test]
+    fn a_subject_version_with_the_other_versions_schemas_is_refused() {
+        let v1 = subject();
+        let mut v2 = subject();
+        v2.graph_schema = "semaprax.project-semantic-graph.v7".to_owned();
+        settle(&mut v2);
+        for (subject, from, to) in [
+            (&v1, "native-rust-subject.v1", "native-rust-subject.v2"),
+            (&v2, "native-rust-subject.v2", "native-rust-subject.v1"),
+        ] {
+            let forged = subject.canonical.replacen(from, to, 1);
+            assert!(verify_project_subject(forged.as_bytes(), subject).is_err());
+        }
+        let unknown = v2
+            .canonical
+            .replacen("semantic-graph.v7", "semantic-graph.v9", 1);
+        let error = verify_project_subject(unknown.as_bytes(), &v2).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("`semaprax.project-semantic-graph.v9`"),
+            "{}",
+            error.message
+        );
+        // The manifest inside a subject has the schema the subject names.
+        let mut other = subject();
+        other.project_schema = semaprax::project::PROJECT_SCHEMA_V22.to_owned();
+        settle(&mut other);
+        assert!(verify_project_subject(other.canonical.as_bytes(), &other).is_err());
     }
 
     #[test]

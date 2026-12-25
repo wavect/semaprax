@@ -11,11 +11,17 @@
 //! without one was refused, and so was a record that holds a `Vec`. `fmt` prints
 //! the identities, and from then on a rename keeps them. A file that writes an
 //! `@id` on any type, field or case says itself what has one: there a missing
-//! identity stays a refusal that names it.
+//! identity stays a refusal that names it, but for one record: with an `@id` of
+//! its own and none on any field, `@id("geo.city") record City { name: string }`,
+//! its fields are `geo.city.name`. Only a call that names a field of its rows
+//! needs those, `vec_sort_by` or `vec_update_field`, and no such program was
+//! accepted; without one the record is left as written, since a list of it was.
 
 use std::collections::BTreeSet;
 
-use crate::ast::{Expr, ExprKind, Function, Program, Statement, Type, TypeDeclarationKind};
+use crate::ast::{
+    Expr, ExprKind, Function, Program, Statement, Type, TypeDeclaration, TypeDeclarationKind,
+};
 
 /// The plain names that a `Vec` in `ty` holds.
 fn rows(ty: &Type, found: &mut BTreeSet<String>) {
@@ -108,7 +114,112 @@ fn writes_part(kind: &TypeDeclarationKind) -> bool {
     }
 }
 
+/// The records whose rows `vec_sort_by` or `vec_update_field` reads by a field.
+fn keyed_rows(program: &Program) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let methods = program.types.iter().flat_map(|ty| match &ty.kind {
+        TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+        _ => &[],
+    });
+    for function in program.functions.iter().chain(methods) {
+        function.body.visit_all_nodes(&mut |node| {
+            if let ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } = &node.kind
+            {
+                if matches!(name.as_str(), "vec_sort_by" | "vec_update_field") {
+                    for argument in type_arguments {
+                        row(argument, &mut found);
+                    }
+                }
+            }
+        });
+    }
+    found
+}
+
+/// Every identity that the source writes on a function, a type or a part of one.
+fn written_identities(program: &Program) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let mut note = |explicit: bool, id: &String| {
+        if explicit {
+            ids.insert(id.clone());
+        }
+    };
+    for function in &program.functions {
+        note(function.explicit_id, &function.stable_id);
+    }
+    for ty in &program.types {
+        note(ty.explicit_id, &ty.stable_id);
+        match &ty.kind {
+            TypeDeclarationKind::Record { fields } => {
+                for field in fields {
+                    note(field.explicit_id, &field.stable_id);
+                }
+            }
+            TypeDeclarationKind::Class {
+                fields, methods, ..
+            } => {
+                for field in fields {
+                    note(field.explicit_id, &field.stable_id);
+                }
+                for method in methods {
+                    note(method.explicit_id, &method.stable_id);
+                }
+            }
+            TypeDeclarationKind::Variant { cases } => {
+                for case in cases {
+                    note(case.explicit_id, &case.stable_id);
+                    for field in &case.fields {
+                        note(field.explicit_id, &field.stable_id);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    ids
+}
+
+/// The fields of a record that has an `@id` while none of them has.
+fn write_fields(program: &mut Program) {
+    let bare = |ty: &TypeDeclaration| {
+        ty.explicit_id
+            && ty.type_parameters.is_empty()
+            && !super::tuples::is_name(&ty.name)
+            && matches!(&ty.kind, TypeDeclarationKind::Record { fields }
+                if !fields.is_empty() && !writes_part(&ty.kind))
+    };
+    if !program.types.iter().any(bare) {
+        return;
+    }
+    let keyed = keyed_rows(program);
+    let taken = written_identities(program);
+    for ty in &mut program.types {
+        if !bare(ty) || !keyed.contains(&ty.name) {
+            continue;
+        }
+        let TypeDeclarationKind::Record { fields } = &mut ty.kind else {
+            continue;
+        };
+        let part = |field: &str| format!("{}.{field}", ty.stable_id);
+        if fields
+            .iter()
+            .any(|field| taken.contains(&part(&field.name)))
+        {
+            continue;
+        }
+        for field in fields {
+            field.stable_id = part(&field.name);
+            field.explicit_id = true;
+        }
+    }
+}
+
 pub(super) fn write(program: &mut Program) {
+    write_fields(program);
     let written = program
         .types
         .iter()

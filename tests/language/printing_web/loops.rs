@@ -431,7 +431,7 @@ fn fmt_keeps_loop_headers_and_map_reads() {
         "for k in m {",
         "for x in m.values() {",
         "= m.get(\"b\");",
-        "= m.get(string_concat(\"b\", \"c\"));",
+        "= m.get(\"b\" + \"c\");",
         "m[\"b\"] * 2",
     ] {
         assert!(short.contains(form), "{form}\n{short}");

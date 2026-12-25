@@ -217,6 +217,24 @@ pub(super) fn reject_aggregate_equality(
         );
         return;
     }
+    if value.ty == Type::StringMap {
+        // `Map<string, i64>` is its own type, not a named one, and no engine
+        // compares two: the interpreter stopped with SPX-F105, the native
+        // program compared addresses and the Wasm module did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on maps is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `map_len` of both maps and then each entry from `map_key_at` and \
+                 `map_get_or`",
+            ),
+        );
+        return;
+    }
     if matches!(
         value.ty,
         Type::OnceFunction
@@ -238,6 +256,111 @@ pub(super) fn reject_aggregate_equality(
             .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
         );
     }
+}
+
+/// `let mine = r;` for a borrowed record or variant that owns a text, bytes
+/// or a collection. No engine but the interpreter kept such a second name: the
+/// native program stopped as `SPX-B103`, and the Wasm module cleared the
+/// owned fields of the caller's value, so later reads gave wrong values.
+pub(super) fn reject_borrowed_aggregate_alias(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: crate::ast::Span,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Type::Named { name: declared, .. } = &value.ty else {
+        return;
+    };
+    let aggregate =
+        types
+            .declaration(declared)
+            .is_some_and(|declaration| match &declaration.kind {
+                crate::ast::TypeDeclarationKind::Variant { .. } => true,
+                crate::ast::TypeDeclarationKind::Record { .. } => {
+                    !declaration.stable_id.starts_with("core.")
+                }
+                _ => false,
+            });
+    if value.mode != crate::ast::ParamMode::Borrow || !aggregate || !types.needs_drop(&value.ty) {
+        return;
+    }
+    diagnostics.push(
+        error(
+            program,
+            "SPX-O118",
+            format!(
+                "`{name}` would be a second name of a borrowed `{}` that owns data",
+                value.ty
+            ),
+            name_span,
+        )
+        .with_help("read the borrowed value through the name it already has"),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+/// A borrowed owner bound by `let` is a second name of a named place, or of
+/// the one that an `if` or a block selects. The native program has no storage
+/// for a borrowed owner that a `match` selects, nor for a mutable one, and
+/// stopped as `SPX-B103`.
+pub(super) fn reject_unnamed_borrowed_owner(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: Span,
+    mutable: bool,
+    source: &Expr,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if value.mode != ParamMode::Borrow
+        || matches!(value.ty, Type::Str | Type::SliceU8)
+        || !types.needs_drop(&value.ty)
+    {
+        return;
+    }
+    // A name, a field of it, or an `if` or a block that ends in one.
+    let mut pending = vec![source];
+    let mut named = true;
+    while let Some(mut place) = pending.pop() {
+        while let ExprKind::Project { base, .. } = &place.kind {
+            place = base;
+        }
+        match &place.kind {
+            ExprKind::Var(_) => {}
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => pending.extend([then_branch.as_ref(), else_branch.as_ref()]),
+            ExprKind::Block { tail, .. } => pending.push(tail.as_ref()),
+            _ => named = false,
+        }
+    }
+    if named && !mutable {
+        return;
+    }
+    let (message, help) = if named {
+        (
+            format!(
+                "`{name}` is a mutable second name of a borrowed `{}`",
+                value.ty
+            ),
+            "bind it with `let`; a borrowed value is read only",
+        )
+    } else {
+        (
+            format!(
+                "`{name}` would name a borrowed `{}` that an expression selects",
+                value.ty
+            ),
+            "read the borrowed value where it is selected, inside each branch, or pass the \
+             choice to a function that borrows one value",
+        )
+    };
+    diagnostics.push(error(program, "SPX-O118", message, name_span).with_help(help));
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -37,6 +37,17 @@ fn split_and_lines_print_the_same_bytes_on_every_engine() {
     prints(&source, 0, "[a][bb][][c]\n4<first><second><><last>\n2\n");
 }
 
+/// The byte before a line break may end a character of several bytes.
+#[test]
+fn a_line_may_end_in_a_character_of_several_bytes() {
+    let source = printing(
+        "    let text = \"café\\n€\\r\\n\\r\\n😀\\r\";\n    let rows = text.lines();\n    \
+         let mut out = \"\";\n    for row in rows {\n        out = out + \"<\" + row + \">\";\n    }\n    \
+         println(out);\n    0",
+    );
+    prints(&source, 0, "<café><€><><😀\r>\n");
+}
+
 /// `fmt` keeps the calls and leaves out each function that the shorter text
 /// brings in again; a function that the author changed stays.
 #[test]
@@ -50,6 +61,9 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
         short.contains("string_split(") && short.contains("string_lines("),
         "{short}"
     );
+    // The file's own lines keep their small forms (`small_forms`).
+    assert!(short.contains("    let line = \"a,bb,,c\" + \"\";\n"), "{short}");
+    assert!(full.contains("let line = string_concat(\"a,bb,,c\", \"\");"), "{full}");
     // File formatting also recovers println; expand it before comparing
     // the authored prefix with the full project representation.
     assert!(short.contains("println(out);"), "{short}");

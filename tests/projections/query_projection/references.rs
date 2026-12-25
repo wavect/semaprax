@@ -347,6 +347,315 @@ fn a_project_with_a_dependency_or_an_agent_has_its_references() {
         .any(|(kind, path, _)| *kind == "agent_id" && *path == "src/agent.spx"));
 }
 
+const SHAPES: &str = r#"module calculator.shapes;
+use function @id("calculator.add") from calculator.core as add;
+
+@id("shapes.base")
+class Base {
+    @id("shapes.base.v")
+    v: i64,
+
+    @id("shapes.base.get")
+    fn get(self: Base) -> i64
+{
+        add(self.v, 1)
+    }
+
+    @id("shapes.base.more")
+    fn more(self: Base, n: i64) -> i64
+        requires n < add(n, 1)
+{
+        self.get() + n
+    }
+}
+
+@id("shapes.derived")
+class Derived : Base {
+    @id("shapes.derived.w")
+    w: i64,
+
+    @id("shapes.derived.get")
+    fn get(self: Derived) -> i64
+{
+        super.get() + self.w
+    }
+}
+
+@id("shapes.seats")
+record Seats {
+    @id("shapes.seats.limit")
+    limit: i64,
+}
+    requires low(limit)
+    requires add(limit, 1) > 1
+
+@id("shapes.low")
+fn low(limit: i64) -> bool
+{
+    limit < 100
+}
+
+@id("shapes.total")
+fn total(n: i64) -> i64
+    requires low(n)
+    requires n > 0
+{
+    let base = Base { v: n };
+    let derived = Derived { v: n, w: 2 };
+    let seats = Seats { limit: n };
+    base.get() + derived.get() + derived.more(base.more(1)) + seats.limit
+}
+"#;
+
+/// Class methods and invariant clauses join the functions of the Project.
+#[test]
+fn methods_and_invariants_have_their_calls() {
+    let root = crate::calculator_project::calculator("symbol-members");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/shapes.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    std::fs::write(root.join("src/shapes.spx"), SHAPES).unwrap();
+    let calls = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "call" && row["path"] == "src/shapes.spx")
+            .map(|row| {
+                let text = |key: &str| row[key].as_str().unwrap().to_owned();
+                (text("text"), text("caller"), text("context"))
+            })
+            .collect::<Vec<_>>()
+    };
+    let row = |text: &str, caller: &str, context: &str| {
+        (text.to_owned(), caller.to_owned(), context.to_owned())
+    };
+    assert_eq!(
+        calls("shapes.base.get"),
+        [
+            row("get", "shapes.base.more", "body"),
+            row("get", "shapes.derived.get", "body"),
+            row("get", "shapes.total", "body"),
+        ]
+    );
+    // The receiver type selects the override, or the inherited method.
+    assert_eq!(
+        calls("shapes.derived.get"),
+        [row("get", "shapes.total", "body")]
+    );
+    assert_eq!(
+        calls("shapes.base.more"),
+        [
+            row("more", "shapes.total", "body"),
+            row("more", "shapes.total", "body"),
+        ]
+    );
+    assert_eq!(
+        calls("shapes.low"),
+        [
+            row("low", "shapes.seats", "requires"),
+            row("low", "shapes.total", "requires"),
+        ]
+    );
+    assert_eq!(
+        calls("calculator.add"),
+        [
+            row("add", "shapes.base.get", "body"),
+            row("add", "shapes.base.more", "requires"),
+            row("add", "shapes.seats", "requires"),
+        ]
+    );
+    // The name in the text selects the method, the receiver does not.
+    let at = |offset: usize| offset.to_string();
+    let call = SHAPES.find("base.get()").unwrap();
+    let method = at(call + "base.".len());
+    let found = page(&root, &["--at", "src/shapes.spx", &method]);
+    assert_eq!(found["target"], "shapes.base.get");
+    refused(&root, &["--at", "src/shapes.spx", &at(call)], 1);
+
+    // The types join the same way: heads, constructions, reads and clauses.
+    let owners = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| row["owner"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        owners("shapes.base"),
+        [
+            "shapes.base.get",
+            "shapes.base.more",
+            "shapes.derived",
+            "shapes.total"
+        ]
+    );
+    assert_eq!(
+        owners("shapes.base.v"),
+        ["shapes.base.get", "shapes.total", "shapes.total"]
+    );
+    assert_eq!(
+        owners("shapes.seats.limit"),
+        [
+            "shapes.seats",
+            "shapes.seats",
+            "shapes.total",
+            "shapes.total"
+        ]
+    );
+
+    // Editor rows are calls between free functions.
+    let index = with_authenticated_project(&manifest, |snapshot| {
+        Ok(semaprax::project::references::editor_index(
+            &snapshot.retain_revision(),
+        ))
+    });
+    assert!(index.unwrap().is_none());
+
+    // A clause that binds names is not read by name.
+    let bound = SHAPES.replace(
+        "    requires low(limit)\n    requires add",
+        "    requires match limit { n => low(n), }\n    requires add",
+    );
+    assert_ne!(bound, SHAPES);
+    std::fs::write(root.join("src/shapes.spx"), bound).unwrap();
+    refused(&root, &["--id", "shapes.low"], 1);
+    refused(&root, &["--id", "shapes.seats.limit"], 1);
+}
+
+const ROWS: &str = r#"module calculator.rows;
+
+@id("rows.item")
+record Item {
+    @id("rows.item.name")
+    name: string,
+    @id("rows.item.count")
+    count: i64,
+}
+
+@id("rows.cell")
+record Cell {
+    @id("rows.cell.name")
+    name: i64,
+}
+
+@id("rows.positive")
+fn positive(item: borrow Item) -> bool
+{
+    let count = item.count;
+    count > 0
+}
+
+@id("rows.total")
+fn total(items: borrow Vec<Item>) -> i64
+{
+    let mut sum = 0;
+    for borrow item at index in items {
+        let bytes = str_as_bytes(item.name);
+        if positive(item) && byte_len(bytes) > 0usize { sum = sum + item.count; }
+        0
+    }
+    sum
+}
+
+@id("rows.cells")
+fn cells(values: borrow Vec<Cell>) -> i64
+{
+    let mut sum = 0;
+    for borrow cell in values {
+        sum = sum + cell.name;
+        0
+    }
+    sum
+}
+
+@id("rows.sorted")
+fn sorted(items: own Vec<Item>) -> Vec<Item>
+{
+    vec_sort_by<Item>(items, "name:asc,count:desc")
+}
+
+@id("rows.run")
+fn run() -> i64
+{
+    let mut items = vec_with_capacity<Item>(2usize);
+    items = vec_push<Item>(items, Item { name: "b", count: 1 });
+    items = vec_push<Item>(items, Item { name: "a", count: 2 });
+    let mut ordered = sorted(items);
+    ordered = vec_update_field<Item>(ordered, 0usize, 5, "count");
+    let unique = vec_unique_by<Item>(ordered, "name");
+    let first = vec_field<Item>(ordered, 0usize, "count");
+    let size = byte_len(str_as_bytes(vec_field<Item>(ordered, 1usize, "name")));
+    if unique && size == 1usize { first + total(ordered) } else { 0 }
+}
+"#;
+
+/// A literal key, a read by name and a row of a loop are uses of the field.
+#[test]
+fn a_field_has_its_literal_keys_and_row_reads() {
+    let root = crate::calculator_project::calculator("symbol-rows");
+    std::fs::write(
+        root.join("semaprax.toml"),
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "rows"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "calculator.app"
+sources = ["src/app.spx", "src/core.spx", "src/rows.spx", "src/tests.spx"]
+tests = ["calculator.tests"]
+
+[exports]
+web = ["calculator.add"]
+"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("src/rows.spx"), ROWS).unwrap();
+    // The text before each use on its line.
+    let uses = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| {
+                let at = |key: &str| row[key].as_u64().unwrap() as usize;
+                assert_eq!(row["text"], ROWS[at("start")..at("end")]);
+                let line = ROWS[..at("start")].rsplit('\n').next().unwrap();
+                assert_eq!(line.chars().count() + 1, at("column"));
+                line.rsplit([' ', '(']).next().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(uses("rows.item.name"), ["item.", "\"", "", "", "\"", "\""]);
+    assert_eq!(
+        uses("rows.item.count"),
+        ["item.", "item.", "\"name:asc,", "", "", "\"", "\""]
+    );
+    // A row of Copy records is read from its vector.
+    assert_eq!(uses("rows.cell.name"), ["cell."]);
+    let key = ROWS.find("count:desc").unwrap().to_string();
+    let found = page(&root, &["--at", "src/rows.spx", &key]);
+    assert_eq!(found["target"], "rows.item.count");
+}
+
+#[test]
+fn a_law_contract_names_its_function() {
+    let laws = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let result = page(&laws, &["--id", "native-law.add", "--max-bytes", "65536"]);
+    let rows = result["sites"].as_array().unwrap();
+    let subjects = rows.iter().filter(|row| row["kind"] == "law_subject");
+    let subjects = subjects.collect::<Vec<_>>();
+    assert_eq!(subjects.len(), 1);
+    assert_eq!(subjects[0]["path"], "src/LAWS.spx");
+    assert_eq!(subjects[0]["text"], "\"native-law.add\"");
+    assert_eq!(subjects[0]["owner"], "native-law.add.right-nonnegative");
+    let declarations = rows.iter().filter(|row| row["kind"] == "declaration");
+    assert_eq!(declarations.count(), 1);
+}
+
 #[test]
 fn source_position_resolves_only_checked_half_open_identifier_ranges() {
     let root = crate::calculator_project::calculator("symbol-point");

@@ -11,13 +11,16 @@ use crate::workspace_graph::{project_operation_sidecar, WorkspaceSource};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_PROOF_BYTES: usize = 64 << 20;
-const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a class, a sort key and a few other forms are outside the occurrence proof";
+const REFUSAL: &str = "project references cannot join every use of the types of this Project with its declaration; a `for own` loop, a function value and a few other forms are outside the occurrence proof";
 
 fn declares(program: &Program, id: &str) -> bool {
     program.types.iter().any(|declaration| {
         declaration.stable_id == id
             || match &declaration.kind {
-                TypeDeclarationKind::Record { fields } => fields.iter().any(|f| f.stable_id == id),
+                TypeDeclarationKind::Record { fields }
+                | TypeDeclarationKind::Class { fields, .. } => {
+                    fields.iter().any(|f| f.stable_id == id)
+                }
                 TypeDeclarationKind::Variant { cases } => cases.iter().any(|case| {
                     case.stable_id == id || case.fields.iter().any(|f| f.stable_id == id)
                 }),
@@ -88,7 +91,13 @@ pub(super) fn sites<'a>(
         if !declaration.explicit
             || !matches!(
                 declaration.kind,
-                "record" | "variant" | "record_field" | "variant_case" | "variant_field"
+                "record"
+                    | "variant"
+                    | "class"
+                    | "record_field"
+                    | "variant_case"
+                    | "variant_field"
+                    | "class_field"
             )
         {
             continue;
@@ -161,8 +170,12 @@ pub(super) fn sites<'a>(
     Ok(sites)
 }
 
+/// The token that holds a site. A key inside a literal is a part of its token.
 fn token_at(tokens: &[Token], start: usize) -> Result<usize> {
+    let at = tokens.partition_point(|token| token.span.end <= start);
     tokens
-        .binary_search_by_key(&start, |token| token.span.start)
-        .map_err(|_| invalid(REFUSAL))
+        .get(at)
+        .filter(|token| token.span.start <= start)
+        .map(|_| at)
+        .ok_or_else(|| invalid(REFUSAL))
 }

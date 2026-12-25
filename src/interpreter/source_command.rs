@@ -90,17 +90,17 @@ pub(crate) fn evaluate_resolved_source_command(
         }
         input_bytes = input_bytes.saturating_add(argument.len());
     }
-    if input_bytes > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+    // The single-file profile's own limit, not the one of the Project commands.
+    let input_limit = crate::source_command::INPUT_BYTES;
+    if input_bytes > input_limit {
         return Err(vec![argument_error(format!(
-            "command-line program arguments exceed {} bytes",
-            crate::command_io_ops::MAX_INPUT_BYTES
+            "command-line program arguments exceed {input_limit} bytes"
         ))]);
     }
     // The snapshot shares the argument budget, as in the native adapter.
-    if input_bytes.saturating_add(stdin.len()) > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+    if input_bytes.saturating_add(stdin.len()) > input_limit {
         return Err(vec![argument_error(format!(
-            "command-line program arguments and stdin exceed {} bytes",
-            crate::command_io_ops::MAX_INPUT_BYTES
+            "command-line program arguments and stdin exceed {input_limit} bytes"
         ))]);
     }
     if !stdin.is_empty() && !crate::source_command::reads_stdin(&program.permits) {
@@ -129,6 +129,7 @@ pub(crate) fn evaluate_resolved_source_command(
         clock_ms,
         steps.at_start(input_bytes + stdin.len()),
         steps == CommandSteps::ForInput,
+        true,
     )
 }
 
@@ -163,6 +164,7 @@ pub(crate) fn evaluate_declared_inputs(
         clock_ms,
         steps.at_start(input_bytes),
         steps == CommandSteps::ForInput,
+        false,
     )
 }
 
@@ -179,6 +181,7 @@ fn evaluate_admitted<'a>(
     clock_ms: Option<i64>,
     max_steps: usize,
     grows_steps: bool,
+    single_file: bool,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
@@ -219,6 +222,7 @@ fn evaluate_admitted<'a>(
         stdin_consumed: false,
         clock_ms,
         hosted_budget: None,
+        single_file,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

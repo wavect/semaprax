@@ -12,4 +12,7 @@ pub(super) struct CommandInputState<'a> {
     /// The host's time for this invocation (`clock_ops`).
     pub(super) clock_ms: Option<i64>,
     pub(super) hosted_budget: Option<super::hosted_budget::Meter>,
+    /// A single-file run, which has its own input and output limits
+    /// (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`).
+    pub(super) single_file: bool,
 }

@@ -44,6 +44,8 @@
 //! - `file_read_text(path: borrow str) -> string` reads one bounded UTF-8 file
 //!   under the explicit `fs.read` effect. It is the only effectful member of
 //!   this family; its identity lives in the `core.host.*` namespace.
+//! - `file_status(path: borrow str) -> i64` answers 0 when that read would
+//!   find its file, and otherwise the code the read would fail with.
 //!
 //! Out-of-range offsets, non-boundary slices, and invalid UTF-8 select the
 //! checked `semaprax.text.v1` status; file failures select the existing
@@ -112,6 +114,7 @@ pub(crate) const TO_I64_NAME: &str = "string_to_i64";
 pub(crate) const TRIM_NAME: &str = "string_trim";
 pub(crate) const BYTE_AT_NAME: &str = "string_byte_at";
 pub(crate) const FILE_READ_TEXT_NAME: &str = "file_read_text";
+pub(crate) const FILE_STATUS_NAME: &str = "file_status";
 pub(crate) const COMPARE_NAME: &str = "string_compare";
 pub(crate) const MAP_NEW_NAME: &str = "map_new";
 pub(crate) const MAP_ADD_NAME: &str = "map_add";
@@ -146,6 +149,7 @@ pub(crate) const TO_I64_ID: &str = "core.string.to_i64";
 pub(crate) const TRIM_ID: &str = "core.string.trim";
 pub(crate) const BYTE_AT_ID: &str = "core.string.byte_at";
 pub(crate) const FILE_READ_TEXT_ID: &str = "core.host.file-read-text";
+pub(crate) const FILE_STATUS_ID: &str = "core.host.file-status";
 pub(crate) const COMPARE_ID: &str = "core.string.compare";
 pub(crate) const MAP_NEW_ID: &str = "core.map.new";
 pub(crate) const MAP_ADD_ID: &str = "core.map.add";
@@ -259,6 +263,8 @@ pub(crate) enum StringOp {
     ByteAt,
     /// Bounded UTF-8 file read under `fs.read`.
     FileReadText,
+    /// Whether that read would find its file, as a `semaprax.filesystem.v1` code.
+    FileStatus,
     /// Bytewise three-way comparison of two borrowed strings.
     Compare,
     /// An empty `Map<string, i64>` with a checked entry capacity.
@@ -357,13 +363,14 @@ impl StringOp {
     ];
 
     /// Text Toolkit v1 operations, outside the frozen [`Self::ALL`] catalog.
-    pub(crate) const TEXT_TOOLKIT: [Self; 6] = [
+    pub(crate) const TEXT_TOOLKIT: [Self; 7] = [
         Self::Slice,
         Self::Find,
         Self::ToI64,
         Self::Trim,
         Self::ByteAt,
         Self::FileReadText,
+        Self::FileStatus,
     ];
 
     /// String Collections v1 operations, outside the frozen [`Self::ALL`]
@@ -408,6 +415,7 @@ impl StringOp {
             StringOp::Trim => TRIM_NAME,
             StringOp::ByteAt => BYTE_AT_NAME,
             StringOp::FileReadText => FILE_READ_TEXT_NAME,
+            StringOp::FileStatus => FILE_STATUS_NAME,
             StringOp::Compare => COMPARE_NAME,
             StringOp::MapNew => MAP_NEW_NAME,
             StringOp::MapAdd => MAP_ADD_NAME,
@@ -467,6 +475,7 @@ impl StringOp {
             StringOp::Trim => TRIM_ID,
             StringOp::ByteAt => BYTE_AT_ID,
             StringOp::FileReadText => FILE_READ_TEXT_ID,
+            StringOp::FileStatus => FILE_STATUS_ID,
             StringOp::Compare => COMPARE_ID,
             StringOp::MapNew => MAP_NEW_ID,
             StringOp::MapAdd => MAP_ADD_ID,
@@ -527,7 +536,7 @@ impl StringOp {
             StringOp::Find => &["s", "needle", "from"],
             StringOp::ToI64 | StringOp::Trim => &["s"],
             StringOp::ByteAt => &["s", "index"],
-            StringOp::FileReadText => &["path"],
+            StringOp::FileReadText | StringOp::FileStatus => &["path"],
             StringOp::Compare => &["a", "b"],
             StringOp::MapNew => &["capacity"],
             StringOp::MapAdd => &["map", "key", "delta"],
@@ -586,7 +595,7 @@ impl StringOp {
             ],
             StringOp::ToI64 | StringOp::Trim => &[ResolvedType::String],
             StringOp::ByteAt => &[ResolvedType::String, ResolvedType::I64],
-            StringOp::FileReadText => &[ResolvedType::Str],
+            StringOp::FileReadText | StringOp::FileStatus => &[ResolvedType::Str],
             StringOp::Compare => &[ResolvedType::String, ResolvedType::String],
             StringOp::MapNew => &[ResolvedType::Usize],
             StringOp::MapAdd | StringOp::MapSet | StringOp::MapGetOr => &[
@@ -738,9 +747,10 @@ impl StringOp {
         Self::TEXT_TOOLKIT.contains(&self)
     }
 
-    /// The host effect a call requires, if any. Only `file_read_text` has one.
+    /// The host effect a call requires, if any: the two file operations have one.
     pub(crate) fn effect(self) -> Option<&'static str> {
-        (self == StringOp::FileReadText).then_some(FILE_READ_TEXT_EFFECT)
+        matches!(self, StringOp::FileReadText | StringOp::FileStatus)
+            .then_some(FILE_READ_TEXT_EFFECT)
     }
 
     pub(crate) fn return_type(self) -> ResolvedType {
@@ -764,7 +774,7 @@ impl StringOp {
             | StringOp::I64Min
             | StringOp::I64Max
             | StringOp::I64Abs => ResolvedType::I64,
-            StringOp::I64FromU8 | StringOp::I64FromChar => ResolvedType::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar | StringOp::FileStatus => ResolvedType::I64,
             StringOp::I64FromI32 => ResolvedType::I64,
             StringOp::UsizeFromU8 => ResolvedType::Usize,
             StringOp::U8FromI64 => ResolvedType::U8,
@@ -818,7 +828,7 @@ impl StringOp {
             | StringOp::I64Min
             | StringOp::I64Max
             | StringOp::I64Abs => Type::I64,
-            StringOp::I64FromU8 | StringOp::I64FromChar => Type::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar | StringOp::FileStatus => Type::I64,
             StringOp::I64FromI32 => Type::I64,
             StringOp::UsizeFromU8 => Type::Usize,
             StringOp::U8FromI64 => Type::U8,
@@ -908,6 +918,7 @@ pub(crate) fn by_name(name: &str) -> Option<StringOp> {
         TRIM_NAME => Some(StringOp::Trim),
         BYTE_AT_NAME => Some(StringOp::ByteAt),
         FILE_READ_TEXT_NAME => Some(StringOp::FileReadText),
+        FILE_STATUS_NAME => Some(StringOp::FileStatus),
         COMPARE_NAME => Some(StringOp::Compare),
         MAP_NEW_NAME => Some(StringOp::MapNew),
         MAP_ADD_NAME => Some(StringOp::MapAdd),
@@ -953,6 +964,7 @@ pub(crate) fn by_id(id: &str) -> Option<StringOp> {
         TRIM_ID => Some(StringOp::Trim),
         BYTE_AT_ID => Some(StringOp::ByteAt),
         FILE_READ_TEXT_ID => Some(StringOp::FileReadText),
+        FILE_STATUS_ID => Some(StringOp::FileStatus),
         COMPARE_ID => Some(StringOp::Compare),
         MAP_NEW_ID => Some(StringOp::MapNew),
         MAP_ADD_ID => Some(StringOp::MapAdd),
@@ -1403,6 +1415,7 @@ pub(crate) fn by_id_with_work<E>(
         (TRIM_ID, StringOp::Trim),
         (BYTE_AT_ID, StringOp::ByteAt),
         (FILE_READ_TEXT_ID, StringOp::FileReadText),
+        (FILE_STATUS_ID, StringOp::FileStatus),
         (COMPARE_ID, StringOp::Compare),
         (MAP_NEW_ID, StringOp::MapNew),
         (MAP_ADD_ID, StringOp::MapAdd),

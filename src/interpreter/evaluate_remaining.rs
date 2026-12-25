@@ -282,7 +282,16 @@ impl Evaluator<'_> {
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         ))
                     })?;
-                    if length > crate::command_io_ops::MAX_INPUT_BYTES {
+                    // A single file has its own input limit, and its snapshot is
+                    // bounded by that limit alone: it is no part of the owned
+                    // byte payload that the program's own copies share.
+                    let single_file = input.single_file;
+                    let input_limit = if single_file {
+                        crate::source_command::INPUT_BYTES as u64
+                    } else {
+                        crate::command_io_ops::MAX_INPUT_BYTES
+                    };
+                    if length > input_limit {
                         return Err(Flow::Failure(normalize_command_input(
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         )));
@@ -292,14 +301,14 @@ impl Evaluator<'_> {
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         ))
                     })?;
-                    let next_payload =
-                        self.allocated_byte_payload
-                            .checked_add(length)
-                            .ok_or_else(|| {
-                                Flow::Failure(normalize_command_input(
-                                    crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
-                                ))
-                            })?;
+                    let next_payload = self
+                        .allocated_byte_payload
+                        .checked_add(if single_file { 0 } else { length })
+                        .ok_or_else(|| {
+                            Flow::Failure(normalize_command_input(
+                                crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
+                            ))
+                        })?;
                     if next_count > crate::byte_data_capacity::MAX_BYTES_COPY_SITES
                         || next_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES
                     {
@@ -350,7 +359,11 @@ impl Evaluator<'_> {
                         .checked_add(stderr_length)
                         .and_then(|length| length.checked_add(bytes.len()))
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
-                    if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
+                    let output_limit = match &self.command_input {
+                        Some(input) if input.single_file => crate::source_command::OUTPUT_BYTES,
+                        _ => crate::command_io_ops::MAX_OUTPUT_BYTES as usize,
+                    };
+                    if combined > output_limit {
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));

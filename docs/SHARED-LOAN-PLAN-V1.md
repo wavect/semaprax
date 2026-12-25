@@ -87,6 +87,12 @@ own copy. A host or command operation holds a view argument the same way:
 `file_stat(bytes_as_slice(path), take(path))` is `SPX-T265`. An annotated
 binding of a borrowed value, `let mine: Vec<i64> = v;` for a `borrow`
 parameter, stays borrowed, so passing it to an owning parameter is `SPX-O102`.
+A borrowed record or variant that owns data keeps one name: `let mine = r;`
+is `SPX-O118`, because only the interpreter kept such a second name apart
+from its owner.
+A `let` of any other borrowed owner names one place, a name or a field
+of it, or the one that an `if` or a block selects, and is immutable; a
+borrowed owner that a `match` selects, and a `let mut` one, are `SPX-O118`.
 
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.

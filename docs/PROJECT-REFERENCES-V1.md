@@ -48,16 +48,19 @@ compiler's one-based `line` and `column`.
 | `declaration` | Provider's name of the function, type or member |
 | `import_id` | Quoted ID literal in a function or type import |
 | `alias` | Local name following `as` |
-| `call` | Callee name at a checked direct call |
+| `call` | Callee name at a checked direct call, or the method name of a method call |
 | `value` | Name of a function used as a value |
 | `agent_id` | Quoted ID literal of an agent operation or its wait helper |
+| `law_subject` | Quoted ID literal of the function that a law contract is about |
 | `use` | Name of a type or member in a signature, expression or pattern |
 
 Call rows also carry the `caller` identity and `context` of `body`,
 `requires` or `ensures`. Repeated calls and the two tokens of a declaration
 or import count separately. The total counts source sites. A `use` row carries
 the identity of the `owner` around it, and `shorthand` when `{ name }` stands
-for both a field and a local value.
+for both a field and a local value. The `owner` of a `law_subject` row is the
+identity of the law. The `caller` of a call in an invariant clause is the record,
+and its `context` is `requires`.
 
 A null `next` marks the final page. Otherwise pass its exact value as
 `--after` with the same Project and selector. The byte budget can change.
@@ -82,12 +85,17 @@ The supported inventory has one retained module for each source and explicitly
 identified free functions. A dependency is read only: its functions, types and
 members have their declaration sites, and uses inside it are not listed. A generic function
 is one target under its own identity, whatever type arguments a call has; its
-instances add no sites. A call of an operation of the language, such as `len`,
-is not a site either; calls in its arguments are. Class methods, type invariants, law sources and unresolved token joins
-refuse the inventory. A type or member uses the occurrence proof of
-[its rename](PROJECT-NOMINAL-RENAME-V1.md), so a class, the key text of
-`vec_sort_by` or `vec_field` and the other forms outside that proof refuse the
-query instead of leaving a site out. The limits are 4096 functions, 65536 indexed sites, 256 bytes per
+instances add no sites. A class method is a target like a function. A method
+call names the method that the checked receiver type selects, so a call of an
+inherited method belongs to the class that declares it, and an override is a
+target of its own. A call of an operation of the language, such as `len`,
+is not a site either; calls in its arguments are. An invariant clause that binds names of its own, or
+calls a field, and unresolved token joins refuse the inventory. The editor
+indexes keep to calls between free functions: a Project with methods,
+invariants or law sources has none. A type or member uses the occurrence proof of
+[its rename](PROJECT-NOMINAL-RENAME-V1.md), so a `for own` loop, a function value and the other forms outside that proof refuse the
+query instead of leaving a site out. A field name inside a literal key, as in
+`"name:asc,count:desc"`, is a `use` of the field: its span covers the name only. The limits are 4096 functions, 65536 indexed sites, 256 bytes per
 identity, 128 bytes per declared name and 1024 bytes per source token.
 These limits apply before selecting a target.
 

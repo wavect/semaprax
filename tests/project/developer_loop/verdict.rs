@@ -374,3 +374,78 @@ fn twice(value: i64) -> i64
     let (value, _) = verdict(&fixture);
     assert_eq!(value["counts"]["proved_statically"], 0, "{value}");
 }
+
+/// `pass_on` proves one clause of its own and leaves one to run time.
+const PASSED_ON: &str = r#"
+@id("aff.pass-on")
+fn pass_on(value: i64) -> i64
+    requires value >= 0 && value <= 10
+    ensures result >= value
+    ensures result <= 10
+{
+    value
+}
+"#;
+
+#[test]
+fn a_call_is_read_through_the_contract_of_the_callee() {
+    let caller = r#"
+@id("aff.caller")
+fn caller(value: i64) -> i64
+    requires value >= 0 && value <= 10
+    ensures result <= 10
+    ensures result >= 0
+{
+    pass_on(value)
+}
+"#;
+    let core = format!("{CORE}{PASSED_ON}{caller}");
+    let fixture = project("verdict-call", &core, TESTS);
+    lock(&fixture);
+    let (value, _) = verdict(&fixture);
+    let rows: Vec<_> = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["function"] == "aff.caller" && row["phase"] == "ensures")
+        .collect();
+    // `result <= 10` needs only the clause of the callee that is proved.
+    assert_eq!(rows[0]["status"], "proved_statically", "{value}");
+    assert_eq!(rows[0]["reasoning"], "body_interval");
+    // `result >= 0` needs `result >= value`, which only the guard checks.
+    assert_ne!(rows[1]["status"], "proved_statically", "{value}");
+    assert_eq!(rows[1]["reasoning"], "body_interval_assuming_callees");
+    assert_eq!(rows[1]["rests_on"], json!(["aff.pass-on ensures[0]"]));
+}
+
+#[test]
+fn a_call_that_the_requires_of_the_callee_refuses_is_a_counterexample() {
+    let caller = r#"
+@id("aff.caller")
+fn caller(value: i64) -> i64
+    requires value >= -1 && value <= 10
+{
+    pass_on(value)
+}
+"#;
+    let core = format!("{CORE}{PASSED_ON}{caller}");
+    let fixture = project("verdict-refused-call", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    let row = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["function"] == "aff.pass-on" && row["phase"] == "requires")
+        .unwrap();
+    assert_eq!(row["status"], "counterexample");
+    assert_eq!(
+        row["evidence"],
+        "refuted from the body: `aff.caller` with value = -1 calls `aff.pass-on` with value = -1"
+    );
+}

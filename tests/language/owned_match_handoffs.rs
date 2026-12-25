@@ -346,3 +346,88 @@ fn map_temporary_beside_an_early_exit() {
         18,
     );
 }
+
+#[test]
+fn branch_values_that_are_boxes() {
+    case(
+        r#"
+@id("h.boxed")
+fn boxed(n: i64) -> Box<i64> { box_new<i64>(n + 4) }
+
+@id("h.pick")
+fn pick(left: own Box<i64>, n: i64) -> Box<i64> { if n > 1 { left } else { boxed(n) } }
+"#,
+        r#"let first = if n > 2 { boxed(7) } else { if n > 1 { boxed(8) } else { boxed(n) } };
+    box_into_inner<i64>(if n > 0 { first } else { boxed(20) }) + box_into_inner<i64>(pick(boxed(1), n))"#,
+        913,
+    );
+}
+
+#[test]
+fn branch_values_that_are_iterators() {
+    case(
+        r#"
+@id("h.items")
+fn items(n: i64) -> Iter<i64> { vec_into_iter<i64>(vec_of<i64>(n, 9)) }
+"#,
+        r#"let picked = if n > 1 { items(3) } else { items(n) };
+    match own iter_next<i64>(if n > 0 { picked } else { items(6) }) {
+        IterStep::Done {} => 0,
+        IterStep::Yield { item, rest } => item,
+    }"#,
+        183,
+    );
+}
+
+#[test]
+fn a_lent_box_or_iterator_needs_a_name() {
+    for (kind, make) in [
+        ("Box<i64>", "box_new<i64>(n)"),
+        ("Iter<i64>", "vec_into_iter<i64>(vec_of<i64>(n))"),
+    ] {
+        for (argument, accepted) in [
+            ("make(1)", true),
+            ("if n > 1 { make(1) } else { make(2) }", false),
+            ("{ let item = make(1); item }", false),
+        ] {
+            let source = format!(
+                "module test.lent;\n@id(\"h.make\")\nfn make(n: i64) -> {kind} {{ {make} }}\n@id(\"h.read\")\nfn read(item: borrow {kind}) -> i64 {{ 2 }}\n@id(\"app.main\")\nfn main() -> i64 {{ let n = 1; read({argument}) }}\n"
+            );
+            let program = semaprax::parse(&source, std::path::Path::new("lent.spx")).unwrap();
+            let diagnostics = semaprax::verify::verify(&program);
+            assert_eq!(
+                diagnostics.is_empty(),
+                accepted,
+                "{argument}: {diagnostics:?}"
+            );
+            assert!(
+                diagnostics.iter().all(|item| item.code == "SPX-O118"),
+                "{argument}: {diagnostics:?}"
+            );
+        }
+    }
+}
+
+/// Without a text operation the Web module has no functions that end the texts
+/// of a vector, so the host keeps such a vector. The probes repeat the call.
+#[test]
+fn text_vector_without_a_text_operation() {
+    let source = r#"module test.literal_texts;
+
+@id("h.case")
+fn case(n: i64) -> i64 {
+    let names = vec_push<string>(vec_push<string>(vec_with_capacity<string>(2usize), "a"), "bc");
+    vec_len<string>(names) as i64 + n
+}
+
+@id("h.failure")
+fn failure() -> i64 {
+    let zero = 0;
+    case(2) / zero
+}
+
+@id("app.main")
+fn main() -> i64 { case(1) * 10 + case(2) }
+"#;
+    agrees(source, "h", 34);
+}

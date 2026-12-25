@@ -198,8 +198,17 @@ fn validate_authority_inner(
                 }
                 let snapshot = stdin && call.operation == ResolvedHostCommandOperation::StdinRead;
                 if !base && !append && !snapshot {
+                    let route = if matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::StdinStreamOpen
+                            | ResolvedHostCommandOperation::StdinStreamNext
+                    ) {
+                        "read standard input whole with `stdin_read`, or select a streaming command profile in a Project"
+                    } else {
+                        "read files with `file_read_text`"
+                    };
                     return Err(authority_error(format!(
-                        "`{}` is outside the command-line profile; read files with `file_read_text`",
+                        "`{}` is outside the command-line profile; {route}",
                         crate::command_io_ops::name(call.operation)
                     )));
                 }

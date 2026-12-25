@@ -639,7 +639,7 @@ fn checkpoint_validator_preserves_full_saved_iterative_success_corpus() {
 // released binary, the tests themselves have not been run.
 const PINS: &str = r#"
 module test.validator_oracle_pins;
-permit { process.stdin.read }
+permit { process.stdin.read, fs.read }
 
 @id("token.type")
 resource Token { @id("token.drop") drop trivial; }
@@ -675,6 +675,18 @@ fn takev(v: own Vec<string>) -> usize { vec_len<string>(v) }
 
 @id("pin.compared_view")
 fn compared_view(names: own Vec<string>, spare: own Vec<string>, others: own Vec<string>) -> bool { names[0] == others[takev(spare)] }
+
+@id("pin.takeim")
+fn takeim(m: own Map<i64, i64>) -> i64 { i64_from_usize(map_len<i64, i64>(m)) }
+
+@id("pin.lent_map")
+fn lent_map(m: own Map<i64, i64>, spare: own Map<i64, i64>) -> i64 { map_get_or<i64, i64>(m, takeim(spare), 7) }
+
+@id("pin.takeb")
+fn takeb(b: own Bytes) -> usize { byte_len(bytes_as_slice(b)) }
+
+@id("pin.host_view")
+fn host_view(path: own Bytes, spare: own Bytes) -> usize uses { fs.read } { file_stat(bytes_as_slice(path), takeb(spare)) }
 
 @id("app.main")
 fn main() -> i64 { 0 }
@@ -834,4 +846,66 @@ fn validator_copies_refuse_a_right_operand_that_moves_a_compared_view_owner() {
     let expression = hostile.functions[index].body.clone();
     let scope = validate_expression_hostile(&hostile, "pin.compared_view", &expression, "body");
     assert_eq!(scope["names"], Availability::Moved);
+}
+
+/// A built-in reads a lent map after its arguments have run, so every copy
+/// refuses a later argument that moves that map. The source verifier refuses
+/// the source form, so the taking call is pointed at `m` here: the argument of
+/// `takeim` becomes the map the lookup reads.
+#[test]
+fn validator_copies_refuse_an_argument_that_moves_a_lent_map() {
+    validate_body_agreeing(&pins(), "pin.lent_map");
+    let mut hostile = pins();
+    let index = function_index(&hostile, "pin.lent_map");
+    let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[index].body.kind else {
+        unreachable!()
+    };
+    let ResolvedExprKind::Call { args, .. } = &mut tail.kind else {
+        unreachable!("fixture tail is a lookup")
+    };
+    let (read, rest) = args.split_at_mut(1);
+    let ResolvedExprKind::Place(lent) = &read[0].kind else {
+        unreachable!("fixture map is a place")
+    };
+    let ResolvedExprKind::Call { args: taken, .. } = &mut rest[0].kind else {
+        unreachable!("fixture key is a call")
+    };
+    let ResolvedExprKind::Place(taken) = &mut taken[0].kind else {
+        unreachable!("fixture argument is a place")
+    };
+    taken.root = lent.root.clone();
+    let expression = hostile.functions[index].body.clone();
+    let scope = validate_expression_hostile(&hostile, "pin.lent_map", &expression, "body");
+    assert_eq!(scope["m"], Availability::Moved);
+}
+
+/// `file_stat(bytes_as_slice(path), takeb(path))`: the host operation reads
+/// the view after the length argument has moved its owner. The source
+/// verifier refuses the source form, so the taker's argument is retargeted
+/// here; every copy refuses it.
+#[test]
+fn validator_copies_refuse_an_argument_that_moves_the_owner_of_a_host_view() {
+    validate_body_agreeing(&pins(), "pin.host_view");
+    let mut hostile = pins();
+    let index = function_index(&hostile, "pin.host_view");
+    let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[index].body.kind else {
+        unreachable!()
+    };
+    let ResolvedExprKind::HostCommandCall(call) = &mut tail.kind else {
+        unreachable!("fixture tail is a host command")
+    };
+    let (read, rest) = call.args.split_at_mut(1);
+    let ResolvedExprKind::BorrowPlace { place: viewed, .. } = &read[0].kind else {
+        unreachable!("fixture path is a view of a place")
+    };
+    let ResolvedExprKind::Call { args: taken, .. } = &mut rest[0].kind else {
+        unreachable!("fixture length is a call")
+    };
+    let ResolvedExprKind::Place(taken) = &mut taken[0].kind else {
+        unreachable!("fixture argument is a place")
+    };
+    taken.root = viewed.root.clone();
+    let expression = hostile.functions[index].body.clone();
+    let scope = validate_expression_hostile(&hostile, "pin.host_view", &expression, "body");
+    assert_eq!(scope["path"], Availability::Moved);
 }

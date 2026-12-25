@@ -53,8 +53,10 @@ import json
 from pathlib import Path
 bundle = json.loads(Path("candidate.json").read_text())
 # Review the complete bundle before writing into this separate installation copy.
+# It also lists the bundled dependency sources, which the compiler supplies.
 for source in bundle["candidate_sources"]:
-    Path(source["path"]).write_text(source["source"])
+    if source["path"].startswith("src/"):
+        Path(source["path"]).write_text(source["source"])
 PYTHON
 cp src/app.command.spx src/app.spx
 semaprax test .

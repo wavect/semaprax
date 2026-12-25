@@ -518,7 +518,14 @@ pub(super) fn verify(
     programs: &[Program],
     resolved: &hir::ResolvedProgram,
 ) -> Result<()> {
-    let classes = Classes::derive(programs);
+    let mut classes = Classes::derive(programs);
+    // Check records and variants at their defining module. The signature
+    // pass compares every explicit and private import's complete kind and
+    // type parameters with that verified provider, after all modules arrive.
+    // Classes still need the entire inherited chain here.
+    classes
+        .data
+        .retain(|_, data| data.program.module == source.module);
     for declaration in &resolved.types {
         classes.shape(
             declaration,

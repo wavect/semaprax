@@ -57,7 +57,7 @@
 //!
 //! - `string_compare(a: string, b: string) -> i64` is -1, 0, or 1.
 //! - `map_new(capacity: usize) -> Map<string, i64>` creates an empty map that
-//!   holds at most `capacity` (at most 65,536) entries.
+//!   holds at most `capacity` (at most 1,048,576) entries.
 //! - `map_add(map: own Map, key: string, delta: i64) -> Map` and
 //!   `map_set(map: own Map, key: string, value: i64) -> Map` are same-owner
 //!   reopens: `counts = map_add(counts, key, 1);`.
@@ -204,8 +204,9 @@ pub(crate) const MAP_VALUE_OVERFLOW_CODE: u32 = 4;
 /// Canonical compiler-owned cleanup lifecycle for one `Map<string, i64>`
 /// carrier; it releases every key and the entry table.
 pub const MAP_DROP_LIFECYCLE_ID: &str = "core.map.drop";
-/// The largest entry count a map may declare.
-pub(crate) const MAX_MAP_CAPACITY: u64 = 65_536;
+/// The largest entry count a `Map<string, i64>` may declare. The other maps and
+/// the sets have [`crate::map_ops::MAX_CAPACITY`].
+pub(crate) const MAX_MAP_CAPACITY: u64 = 1_048_576;
 
 /// The checked status domain of Text Toolkit v1.
 pub(crate) const TEXT_STATUS_DOMAIN: &str = "semaprax.text.v1";

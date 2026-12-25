@@ -639,7 +639,9 @@ pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnos
     let path = path.as_ref();
     let (program, comments, full) = written(source, path)?;
     let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
-    Ok(parser::file_defaults::left_out(&program, &comments, full, again))
+    Ok(parser::file_defaults::left_out(
+        &program, &comments, full, again,
+    ))
 }
 
 /// The text `semaprax fmt` prints for a source of a Project: [`formatted`]

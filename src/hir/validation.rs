@@ -64,12 +64,12 @@ use borrowed_argument::{hir_diagnostic_at_span, hir_error_at_span};
 use call_parameters::CallParameters;
 #[cfg(test)]
 pub(crate) use owner_renewal::validate_core;
-pub(crate) use type_profiles::{resolved_type_contains_owned_bytes, variant_owns_string};
 use type_profiles::{
     generic_instance_arguments_are_admitted, resolved_type_is_direct_owned_variant,
     resolved_type_is_flat_owned_byte_variant, template_contains_nested_owned_record_type,
     template_has_owned_record_slot, template_ownership, validate_nested_update_base_shape,
 };
+pub(crate) use type_profiles::{resolved_type_contains_owned_bytes, variant_owns_string};
 #[cfg(test)]
 use unsafe_scan::contains_unsafe_boundary;
 #[derive(Clone)]
@@ -2980,6 +2980,16 @@ impl<'a> HirValidator<'a> {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            let lent = params.parameter(index).ownership;
+                            if let Some(place) = HirValidator::lent_argument(argument, lent) {
+                                HirValidator::require_lent_argument(
+                                    place,
+                                    scope.get(&place.root),
+                                    argument.span,
+                                )?;
+                            }
+                        }
                         validator.finish_expr(expression, &return_type, return_ownership)?;
                         scopes.push(scope)?;
                     } else {
@@ -6374,6 +6384,15 @@ impl<'a> HirValidator<'a> {
                         self.mark_value_sources_moved(argument, scope)?;
                     }
                 }
+                for (argument, param) in args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(
+                            place,
+                            scope.get(&place.root),
+                            argument.span,
+                        )?;
+                    }
+                }
                 let ownership = if matches!(
                     callee.as_str(),
                     crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
@@ -6424,6 +6443,15 @@ impl<'a> HirValidator<'a> {
                     }
                     if self.argument_transfers(param)? {
                         self.mark_value_sources_moved(argument, scope)?;
+                    }
+                }
+                for (argument, param) in call.args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(
+                            place,
+                            scope.get(&place.root),
+                            argument.span,
+                        )?;
                     }
                 }
                 (

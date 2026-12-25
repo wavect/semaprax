@@ -107,10 +107,15 @@ fn hint_undeclared_output(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnosti
 fn undeclared_output(source: &str, path: &str) -> Option<String> {
     let program = crate::parse(source, Path::new(path)).ok()?;
     let mut written = Vec::new();
-    for effect in [
+    let output = [
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
-    ] {
+    ];
+    // The parser writes every other effect only where the module permits it.
+    let others = program.permits.iter().map(String::as_str);
+    let others = others.filter(|effect| !output.contains(effect));
+    let mut subject = "writes output without declaring the effect";
+    for effect in output.into_iter().chain(others) {
         let declared = |text: &str| text.contains(effect);
         let functions = (program.functions.iter())
             .filter(|function| function.effects.iter().any(|item| item == effect))
@@ -121,6 +126,9 @@ fn undeclared_output(source: &str, path: &str) -> Option<String> {
             .map(|function| format!("`{}`", function.name))
             .take(4)
             .collect::<Vec<_>>();
+        if !functions.is_empty() && !output.contains(&effect) {
+            subject = "leaves out the `uses` line of an effect";
+        }
         let carried = (program.functions.iter())
             .any(|function| function.effects.iter().any(|item| item == effect));
         let permitted =
@@ -139,7 +147,7 @@ fn undeclared_output(source: &str, path: &str) -> Option<String> {
     }
     (!written.is_empty()).then(|| {
         format!(
-            "`{path}` writes output without declaring the effect, and a Project admits only \
+            "`{path}` {subject}, and a Project admits only \
              the written form: run `semaprax fmt <project-directory-or-manifest>`, which adds \
              {}; then retry",
             written.join(", and ")

@@ -26,7 +26,7 @@ impl Pass<'_> {
     /// rule it had: `v[-1]` stays refused.
     pub(super) fn indexes(&self, name: &str, args: &mut [Expr]) {
         let count = match name {
-            "vec_get" | "vec_str_at" | "vec_set" => 1,
+            "vec_get" | "vec_str_at" | "vec_field" | "vec_set" => 1,
             "vec_cell" => 2,
             _ => return,
         };

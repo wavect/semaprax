@@ -3255,9 +3255,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "bde17376965d95e2b5335b20d7c7446334c82c153c97fcac44b236238cc94332",
-      "full_raw_sha256": "ae9a5398c4fb62f6460be11ac75741c96aefc68052d417b94df872b051fadf4b",
-      "full_authenticated_production_sha256": "acaf2635303e36288f42609afd3fda8348e2365dbbd23321b8e558e6e8e948cf"
+      "full_manifest_sha256": "7a7a45b616bbeb796c8291b098a964fb89f1dba98cd9908ce2589347350e250f",
+      "full_raw_sha256": "ac0b37748ac00d41ee0b417666f3049d85e19604abe8a88a57ecc630a8063efc",
+      "full_authenticated_production_sha256": "044107a25532a1e220e62e7a6f6e40c98fcb1f4d0dfe8f15fb4e4e4106aab919"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4163,6 +4163,7 @@
         "src/hir/byte_slice_provenance/inline_range.rs",
         "src/hir/byte_slice_provenance/vec_field.rs",
         "src/hir/cache_codec.rs",
+        "src/hir/call_units.rs",
         "src/hir/canonical_loan_storage.rs",
         "src/hir/canonical_loan_storage/caller.rs",
         "src/hir/canonical_loan_storage/caller/shared.rs",
@@ -4243,6 +4244,7 @@
         "src/hir/generic_collection.rs",
         "src/hir/generic_inference.rs",
         "src/hir/generic_mapping.rs",
+        "src/hir/generic_plain.rs",
         "src/hir/generic_result.rs",
         "src/hir/generic_variant.rs",
         "src/hir/identity_resolution.rs",
@@ -4480,10 +4482,12 @@
         "src/hir/vec_loop_renewal/consuming/funded.rs",
         "src/hir/vec_loop_renewal/funded.rs",
         "src/hir/workspace_link.rs",
+        "src/hir/workspace_link/command_generics.rs",
         "src/hir/workspace_link/compiler_prelude.rs",
         "src/hir/workspace_link/native_owner.rs",
         "src/hir/workspace_link/native_owner/url_view.rs",
         "src/hir/workspace_link/profile_diagnostics.rs",
+        "src/hir/workspace_link/retained_closure.rs",
         "src/hir/workspace_link/stdin_stream.rs",
         "src/hir/workspace_link/stream_collection_record.rs",
         "src/hir/workspace_link/stream_nested_outcome.rs",
@@ -4560,9 +4564,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "143035c0bb920c9a1481fc786969ff16f232ec7d7241bef1e4ab1d600c3d9cd0",
-      "full_raw_sha256": "8987dddf602486c608b06804a0ec957523fd5c4904f602d879ca725156eb55bd",
-      "full_authenticated_production_sha256": "9adae1e39e131a8977b362120fe5ee4fa1a5dd48616ec0589c8f497b24c241cd"
+      "full_manifest_sha256": "c75d87d1b84fa96650a2e7d7c9ffef00342c0283586efc83dfa3fd5112926eed",
+      "full_raw_sha256": "04925fff0a4bf381b69769a55f7d5de5a0096a7258c8a5a22d9bc64f195015b4",
+      "full_authenticated_production_sha256": "6eacd3b7f94102dbac36889811eff826017025b3e1d4267f780f232b9724dd39"
     }
   }
 }

@@ -1,16 +1,26 @@
-//! The `string` fields of a record of this file, where a loop lends its rows
-//! or a line prints one (`docs/STRING-PLUS-V1.md`).
+//! The fields of a record of this file, where a loop lends its rows, a line
+//! prints one (`docs/STRING-PLUS-V1.md`) or an index names a row
+//! (`docs/LIST-SYNTAX-V1.md`).
 //!
 //! ```text
+//! rows[i].count          vec_field<Sale>(rows, i, "count")
+//! rows[i].item           vec_field<Sale>(rows, i, "item")     a `str`
 //! for borrow row in rows { println(row.item); }    row.item is a `str`
 //! println(sale.item);                              println(string_as_str(sale.item));
 //! ```
 //!
 //! While a loop over `rows` is parsed, `row.item` is a name of its own, with a
 //! space that no identifier of the source has and the scope of the loop body.
+//!
+//! `rows[i].item` is the authored `vec_field` in every respect: the verifiers
+//! lend `rows` to it while the index runs and for as long as the view is used.
+//! A record of Copy scalars keeps `vec_get<Sale>(rows, i).count`.
 
-use crate::ast::{Expr, ExprKind, Type};
+use crate::ast::{Expr, ExprKind, Span, Type};
+use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
+use crate::vec_field::NAME as FIELD_NAME;
+use crate::vec_ops::GET_NAME;
 
 use super::Parser;
 
@@ -27,8 +37,9 @@ impl Parser {
         }
     }
 
-    /// The fields that `record name { … }` of this file declares as `string`.
-    fn record_texts(&self, name: &str) -> Vec<&str> {
+    /// The fields that `record name { … }` of this file declares with one word
+    /// as their type, and that word.
+    fn record_fields(&self, name: &str) -> Vec<(&str, &str)> {
         let open = (2..self.tokens.len()).find(|index| {
             self.tokens[*index].kind == TokenKind::LBrace
                 && self.ident_at(index - 1) == Some(name)
@@ -40,14 +51,132 @@ impl Parser {
         let body = open + 1..self.strings.closing(open).min(self.tokens.len());
         body.filter(|index| {
             self.tokens[*index].kind == TokenKind::Colon
-                && self.ident_at(index + 1) == Some("string")
                 && matches!(
                     self.tokens.get(index + 2).map(|token| &token.kind),
                     Some(TokenKind::Comma | TokenKind::RBrace)
                 )
         })
-        .filter_map(|index| self.ident_at(index - 1))
+        .filter_map(|index| Some((self.ident_at(index - 1)?, self.ident_at(index + 1)?)))
         .collect()
+    }
+
+    /// The fields that `record name { … }` of this file declares as `string`.
+    fn record_texts(&self, name: &str) -> Vec<&str> {
+        let fields = self.record_fields(name).into_iter();
+        fields
+            .filter(|(_, ty)| *ty == "string")
+            .map(|(field, _)| field)
+            .collect()
+    }
+
+    /// The type word of `field` in the rows of a `Vec` of `element`, when those
+    /// rows own a text or bytes, so that no read copies a row out.
+    fn owned_row_field(&self, element: &Type, field: &str) -> Option<&str> {
+        let Type::Named { name, arguments } = element else {
+            return None;
+        };
+        if !arguments.is_empty() {
+            return None;
+        }
+        let (mut owns, mut found) = (false, None);
+        for (known, ty) in self.record_fields(name) {
+            owns |= matches!(ty, "string" | "Bytes");
+            if known == field {
+                found = Some(ty);
+            }
+        }
+        found.filter(|_| owns)
+    }
+
+    /// `base.field`, or the read of one field where `base` is `rows[index]`.
+    pub(super) fn field_read(&self, base: Expr, field: String, field_span: Span) -> Expr {
+        let span = base.span.merge(field_span);
+        let row = matches!(&base.kind, ExprKind::Call { name, type_arguments, .. }
+            if name == GET_NAME
+                && !self.introduces(FIELD_NAME)
+                && matches!(type_arguments.as_slice(), [element]
+                    if self.owned_row_field(element, &field).is_some()));
+        match base.kind {
+            ExprKind::Call {
+                type_arguments,
+                mut args,
+                ..
+            } if row => {
+                args.push(Expr {
+                    kind: ExprKind::String(field),
+                    span: field_span,
+                });
+                Expr {
+                    kind: ExprKind::Call {
+                        name: FIELD_NAME.to_owned(),
+                        type_arguments,
+                        args,
+                    },
+                    span,
+                }
+            }
+            kind => Expr {
+                kind: ExprKind::Project {
+                    base: Box::new(Expr {
+                        kind,
+                        span: base.span,
+                    }),
+                    field,
+                    field_span,
+                },
+                span,
+            },
+        }
+    }
+
+    /// What `vec_field<Sale>(rows, i, "item")` gives, when this file declares
+    /// `Sale`: the scalar, or a `str`. A `Bytes` field is a slice, which no
+    /// spelling asks for.
+    pub(super) fn row_field_type(&self, value: &Expr) -> Option<Type> {
+        let ExprKind::Call {
+            name,
+            type_arguments,
+            args,
+        } = &value.kind
+        else {
+            return None;
+        };
+        let ([element], [_, _, selector]) = (type_arguments.as_slice(), args.as_slice()) else {
+            return None;
+        };
+        let ExprKind::String(field) = &selector.kind else {
+            return None;
+        };
+        if name != FIELD_NAME || self.introduces(FIELD_NAME) {
+            return None;
+        }
+        match self.owned_row_field(element, field)? {
+            "string" => Some(Type::Str),
+            word => super::casts::scalar_word(word),
+        }
+    }
+
+    /// `rows[index].field = value;`: a field of a row has no place of its own.
+    /// The cursor is on the `.`.
+    pub(super) fn row_field_assignment(&self, rows: &str, element: &Type) -> Diagnostic {
+        let field = self.ident_at(self.cursor + 1).unwrap_or("field");
+        let help = match self.owned_row_field(element, field) {
+            Some("string" | "Bytes") => format!(
+                "replace the row: `{rows} = vec_replace<{element}>({rows}, index, \
+                 {element} {{ … }});`"
+            ),
+            Some(_) => format!(
+                "write `{rows} = vec_update_field<{element}>({rows}, index, value, \
+                 \"{field}\");`, where `record {element}` and each of its fields have an \
+                 `@id`; read a value from `{rows}` in a `let` before it"
+            ),
+            None => format!(
+                "replace the row: `let row = {rows}[index];` then \
+                 `{rows}[index] = row with {{ {field}: value }};`"
+            ),
+        };
+        self.error_here("SPX-P106", "an assignment does not reach a field of a row")
+            .with_help(help)
     }
 
     /// The views that a loop over `values` lends as `item.field`, by their

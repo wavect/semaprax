@@ -134,8 +134,7 @@ fn f64_cbrt(value: f64) -> f64
 }
 "#;
 
-/// `scaled` and what its rounding lost are compared with the half exactly, and
-/// both sides of the quotient are exact, so it is the nearest `f64` to the
+/// Both sides of the quotient are exact, so it is the nearest `f64` to the
 /// decimal number. From `2^53` on, `value` has no digit behind the last one.
 const ROUND_TO_SOURCE: &str = r#"
 @id("MODULE.f64_round_to")
@@ -153,16 +152,36 @@ fn f64_round_to(value: f64, decimals: i64) -> f64
     if !(scaled < 9007199254740992.0) {
         return value;
     }
-    let below = f64_floor(scaled);
-    let over = (scaled - below) - 0.5;
-    let whole = if over >= -f64_product_error(size, power) { below + 1.0 } else { below };
+    let whole = f64_scaled_round(size, power);
     if value < 0.0 { -(whole / power) } else { whole / power }
 }
 "#;
 
-/// Name, the method that `method_calls` reads for it, and source. The function
-/// that they call is in `transcendental`.
-pub(super) const FUNCTIONS: [Function; 7] = [
+/// The one rounding rule of decimals: the integer nearest to the exact product
+/// of `size` and `power`, both positive and the product below `2^53`, and a tie
+/// up. It has `f64_round_to` and the text of an `f64` (`decimals`). A product
+/// that is not half way between two integers after rounding was on the same
+/// side before, so only the others ask what the rounding lost.
+const SCALED_ROUND_SOURCE: &str = r#"
+@id("MODULE.f64_scaled_round")
+fn f64_scaled_round(size: f64, power: f64) -> f64
+{
+    let scaled = size * power;
+    let below = f64_floor(scaled);
+    let part = scaled - below;
+    if part < 0.5 && scaled < 4503599627370496.0 {
+        below
+    } else if part > 0.5 || part - 0.5 >= -f64_product_error(size, power) {
+        below + 1.0
+    } else {
+        below
+    }
+}
+"#;
+
+/// Name, the method that `method_calls` reads for it, and source. The last one
+/// has no method: others call it. What it calls is in `transcendental`.
+pub(super) const FUNCTIONS: [Function; 8] = [
     ("f64_pi", "", PI_SOURCE),
     ("f64_e", "", E_SOURCE),
     ("f64_degrees", "to_degrees", DEGREES_SOURCE),
@@ -170,4 +189,5 @@ pub(super) const FUNCTIONS: [Function; 7] = [
     ("f64_hypot", "hypot", HYPOT_SOURCE),
     ("f64_cbrt", "cbrt", CBRT_SOURCE),
     ("f64_round_to", "round_to", ROUND_TO_SOURCE),
+    ("f64_scaled_round", "", SCALED_ROUND_SOURCE),
 ];

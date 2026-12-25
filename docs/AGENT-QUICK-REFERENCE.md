@@ -181,7 +181,8 @@ fn main() -> i64
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
 `string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
-`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+`f64` the same way, of any size, NaN as `NaN` and infinities as `inf`, `-inf`.
+`string_to_upper(text)` and `string_to_lower(text)` change
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 `eprintln` is `println` on stderr; `print`/`eprint` add no newline.
 `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
@@ -231,6 +232,7 @@ fn digit_sum(value: i64) -> i64
     while remaining > 0 {
         total = total + remaining % 10;
         remaining = remaining / 10;
+        0
     }
     total
 }
@@ -286,8 +288,9 @@ states a fact over calls; `semaprax test` and `properties` sample it
 ([File Laws](FILE-LAWS-V1.md)).
 
 Effects: the module lists `permit { … }`, and every function that performs
-or calls into an effect declares `uses { … }`. Missing `permit` is
-`SPX-E101`; a missing `uses` is `SPX-E102`.
+or calls into an effect declares `uses { … }`. In a single file a function
+without a `uses` gains the permitted effects it needs. Missing `permit` is
+`SPX-E101`; a `uses` without a needed effect is `SPX-E102`.
 
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
@@ -785,7 +788,7 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
 A single file is a command when it has an effect: `semaprax run lines.spx -- data.txt
 < input.txt`, `--native` for C11. `println` and `eprintln` need no lines; every
-other effect is written, once as `permit { … }` below `module` and as
+other effect is written once, as `permit { … }` below `module`; `fmt` prints the
 `uses { … }` under the signature of each function that reaches it:
 
 | Effect | Gives |
@@ -802,7 +805,6 @@ permit { fs.read, process.args.read, process.stdin.read }
 
 @id("app.lines.text")
 fn text() -> string
-    uses { fs.read, process.args.read, process.stdin.read }
 {
     if args_len() == 1usize {
         return file_read_text(arg_utf8(0usize));
@@ -812,7 +814,6 @@ fn text() -> string
 
 @id("app.lines.main")
 fn main() -> i64
-    uses { fs.read, process.args.read, process.stdin.read }
 {
     if args_len() > 1usize {
         eprintln("usage: lines [file]");
@@ -900,7 +901,7 @@ body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
 
 | Function | Signature |
 | --- | --- |
-| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 65,536 entries |
+| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 1,048,576 entries |
 | `map_add`, `map_set` | `(m: own Map<string, i64>, key: string, n: i64) -> Map<string, i64>` add to / replace |
 | `map_get_or` | `(m: Map<string, i64>, key: string, default: i64) -> i64` |
 | `map_has` | `(m: Map<string, i64>, key: string) -> bool` |
@@ -956,8 +957,8 @@ fn main() -> i64
 - Keys are borrowed; the map copies a key when it inserts it. `while index <
   map_len(counts)` is a valid loop condition.
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
-  above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
-  codes 1-4.
+  above 1,048,576 (65,536 for a set or another map), and an overflowing
+  `map_add` fail with `semaprax.map.v1` or `.v2` codes 1-4.
 - Rank entries by repeated scans; the first of equal values has the smallest
   key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
@@ -992,8 +993,8 @@ fn main() -> i64
 A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
 Borrowing needs a named carrier: `let values = make();` then
 `vec_len<T>(values)`, not `vec_len<T>(make())` (`SPX-O118`). `v.push(x);` on a
-`let mut v` makes room, up to 8192 elements; `vec_push<T>`, `vec_set<T>` and
-`vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
+`let mut v` makes room, up to 16777216 scalars or 1048576 texts; `vec_push<T>`,
+`vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
 
@@ -1272,7 +1273,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|
-| Vec capacity >8192|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
+| Vec capacity >16777216|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | lookalike Vec wrapper|SPX-T283|Exact std.collections.vec.* ID only [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | function: >256 shared loans|SPX-H006|Fewer loans; fixed cap [Loans](SHARED-LOAN-PLAN-V1.md)|
 | function: >4096 loan points|SPX-H006|Simplify; admitted helpers|
@@ -1671,6 +1672,7 @@ fields are admitted, at most two of them `string` or `Bytes`.
 
 ### Earlier-row field queries
 
+`rows[i].field` is that `vec_field` read where `Row` owns a text or bytes.
 An explicit `vec_field<Row>(rows,index-1usize,"field")` may read an earlier row
 inside the loop when guarded by `index > 0usize`; its usual bounds and loan
 rules apply. `row.field` always reads the current row snapshot.

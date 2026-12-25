@@ -8,7 +8,9 @@ use crate::runtime_limits::{interpret, refuse};
 use crate::temp_dir::TempDir;
 use semaprax::{codegen, format, graph, hir, wasm};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
+#[cfg(unix)]
+use std::process::Output;
 
 /// Owners of other kinds beside the failing operation, and a loop that ends an
 /// iteration early, which selects the exact cleanup routes.

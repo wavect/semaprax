@@ -559,6 +559,9 @@ struct WorkspaceResolvedModule {
     native_law: bool,
     static_text: Option<Box<static_text::Inventory>>,
     scalar_helpers: Option<Box<static_text::scalar_helpers::Inventory>>,
+    /// The capture of `scalar_helpers` ran out of work, so its absence says
+    /// nothing about the functions. It grants no authority; it names a refusal.
+    helper_work_exhausted: bool,
     record_closure: Option<Box<static_text::record_closure::Inventory>>,
     record_source_revision: Option<[u8; 32]>,
     // Live-reconstructed on every retention; never serialized or trusted alone.

@@ -29,15 +29,15 @@ const FORMS: [(&str, &str); 7] = [
     ),
     (
         "fn value(n: i64) -> i64 { if let Ok(v) = load(n) { v } else { 8 } }",
-        "match own load(n) { Result::Ok { value: v } => v, Result::Err { error: _if1 } => 8, }",
+        "match own load(n) { Result::Ok { value: v } => { v }, Result::Err { error: _if1 } => { 8 }, }",
     ),
     (
         "fn failure(n: i64) -> i64 { if let Err(e) = load(n) { string_len(e) } else { 6 } }",
-        "match own load(n) { Result::Err { error: e } => string_len(e), Result::Ok { value: _if1 } => 6, }",
+        "match own load(n) { Result::Err { error: e } => { string_len(e) }, Result::Ok { value: _if1 } => { 6 }, }",
     ),
     (
         "fn some(n: i64) -> i64 { if let Some(v) = name(n) { string_len(v) } else { 7 } }",
-        "match own name(n) { Option::Some { value: v } => string_len(v), Option::None {} => 7, }",
+        "match own name(n) { Option::Some { value: v } => { string_len(v) }, Option::None {} => { 7 }, }",
     ),
     (
         "fn text(n: i64) -> string { match name(n) { Some(v) => v, None => \"none\", } }",

@@ -233,6 +233,31 @@ pub(super) fn hold_compared_view(
     }
 }
 
+/// A view argument of a byte operation holds its owner while the arguments
+/// after it run, as a view argument of every other call does. The loan is
+/// returned for `release_borrowed_bytes_call_loans`.
+pub(super) fn hold_argument_view(
+    program: &dyn ProgramSource,
+    argument: &Expr,
+    value: Option<&super::binding::CheckedValue>,
+    variables: &mut HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) -> Option<(String, SourceLoanId)> {
+    if !is_view(value) {
+        return None;
+    }
+    let origin = local_borrow_origin(
+        program,
+        argument,
+        "call view",
+        argument.span,
+        variables,
+        types,
+    )?;
+    activate_local_loan(variables, &origin);
+    Some((origin.root, origin.loan))
+}
+
 /// The end of the loan of [`hold_compared_view`], when the comparison is done.
 pub(super) fn release_compared_view(
     operand: &Expr,

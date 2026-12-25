@@ -124,8 +124,9 @@ fn casts_out_of_range_fail_checked() {
 
 #[test]
 fn casts_need_a_declared_type_and_a_known_conversion() {
+    assert!(semaprax::check(&body("let c = 'a'; c as i64"), "casts.spx").is_ok());
     for (statements, message) in [
-        ("let c = 'a';\n    c as i64", "from `char` to `i64`"),
+        ("let c = 'a';\n    c as f64", "from `char` to `f64`"),
         ("let b = true;\n    b as i64", "from `bool` to `i64`"),
         ("let n = 1;\n    n as i32", "from `i64` to `i32`"),
         ("let n = 1;\n    n as string", "is not a numeric conversion"),

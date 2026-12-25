@@ -250,7 +250,11 @@ fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
         .iter()
         .any(|d| d.code == "SPX-U101"));
 
-    let unsupported = SOURCE.replacen("<i64>", "<Bytes>", 1);
+    let mismatch = SOURCE.replacen("<i64>", "<Bytes>", 1);
+    assert!(verify::verify(&parsed(&mismatch))
+        .iter()
+        .any(|d| d.code == "SPX-T205"));
+    let unsupported = SOURCE.replacen("<i64>", "<Slice<u8>>", 1);
     assert!(verify::verify(&parsed(&unsupported))
         .iter()
         .any(|d| matches!(d.code, "SPX-T281" | "SPX-T284")));

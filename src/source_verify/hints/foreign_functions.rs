@@ -615,7 +615,7 @@ pub(crate) fn path_help(owner: &str, last: &str) -> String {
 
 /// The fields a `string_format` template admits, for its refusal.
 pub(super) const FORMAT_FIELDS: &str =
-    "a field is `{}`, or in a function body `{:.2}` for the decimals of an `f64` (0 to 9), \
+    "a field is `{}`, or in a function body `{:.2}` for the decimals of an `f64` (0 to 17), \
      `{:>8}` or `{:<8}` for a width of 1 to 64 and `{:08}` for zeros before a number whose type \
      the source spells; `{:>8.2}` and `{:08.2}` join both. Write a brace as `{{` or `}}`, and \
      pass every value as an operand: `string_format(\"{:.2} EUR\", total)`";

@@ -150,7 +150,7 @@ fn record<'a>(
     if (layout.scalar_count, layout.owned_count) != (1, 2) {
         return Err(forged("owned record layout disagrees"));
     }
-    Ok((declaration, fields.as_slice(), layout.capacity()))
+    Ok((declaration, fields.as_slice(), layout.contract_capacity()))
 }
 
 pub(super) fn derive(program: &ResolvedProgram) -> Result<Selection<'_>, Refusal> {

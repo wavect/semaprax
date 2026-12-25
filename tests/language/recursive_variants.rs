@@ -612,15 +612,11 @@ fn a_field_and_a_vector_of_itself_say_what_to_write() {
 }
 
 #[test]
-fn boxes_and_nested_patterns_say_what_to_write() {
+fn a_box_says_what_to_write() {
     for (body, text) in [
         (
             "    let root = Tree::Node { left: Box::new(Tree::Leaf), key: 1, right: Tree::Leaf };\n    0",
             "needs no box",
-        ),
-        (
-            "    match insert(Tree::Leaf, 1) { Tree::Node { left: Tree::Leaf, key, right } => key, _ => 0, }",
-            "match it in the arm",
         ),
     ] {
         let source = format!("{HEAD}{TREE}\nfn main() -> i64 {{\n{body}\n}}\n");
@@ -628,6 +624,29 @@ fn boxes_and_nested_patterns_say_what_to_write() {
         let help = found[0].help.as_deref().unwrap_or_default();
         assert!(help.contains(text), "{found:?}");
     }
+}
+
+#[test]
+fn a_pattern_stands_inside_the_pattern_of_a_node() {
+    prints(
+        &format!(
+            "{TREE}
+fn first(tree: Tree) -> i64 {{
+    match tree {{
+        Tree::Node {{ left: Tree::Leaf, key, right: _ }} => key,
+        Tree::Node {{ left, key: _, right: _ }} => first(left),
+        Tree::Leaf => 0,
+    }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    println(\"{{}}\", first(insert(insert(insert(Tree::Leaf, 7), 3), 9)));
+    0
+}}
+"
+        ),
+        "3\n",
+    );
 }
 
 /// Only a Web package has the memory for nodes.

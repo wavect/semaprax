@@ -462,11 +462,17 @@ impl Parser {
     }
 }
 
-/// Whether the value of `body` is an `if` or `match` that also returns.
+/// Whether the value of `body` is an `if` or `match` that also returns. A
+/// `match` over a tuple is a block with its values and the chain.
 fn ends_in_returning_choice(body: &Expr) -> bool {
-    matches!(&body.kind, ExprKind::Block { tail, .. }
-        if matches!(tail.kind, ExprKind::If { .. } | ExprKind::Match { .. })
-            && tail.contains_lexical_exit())
+    let ExprKind::Block { tail, .. } = &body.kind else {
+        return false;
+    };
+    match &tail.kind {
+        ExprKind::If { .. } | ExprKind::Match { .. } => tail.contains_lexical_exit(),
+        ExprKind::Block { .. } => ends_in_returning_choice(tail),
+        _ => false,
+    }
 }
 
 /// Whether every exit of `body` stands in a statement `if` whose other arms

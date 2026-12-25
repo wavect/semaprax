@@ -10,16 +10,16 @@ use semaprax::{format, graph, hir, parse};
 const SOURCE: &str = r#"module test.nested_patterns;
 
 @id("n.bank")
-variant Bank { NoFunds { need: i64 }, NoAccount, Locked { days: i64, hard: bool }, }
+variant Bank { @id("n.bank.no-funds") NoFunds { @id("n.bank.need") need: i64 }, @id("n.bank.no-account") NoAccount, @id("n.bank.locked") Locked { @id("n.bank.days") days: i64, @id("n.bank.hard") hard: bool }, }
 
 @id("n.shape")
-variant Shape { Circle { r: i64 }, Square { side: i64 }, }
+variant Shape { @id("n.shape.circle") Circle { @id("n.shape.r") r: i64 }, @id("n.shape.square") Square { @id("n.shape.side") side: i64 }, }
 
 @id("n.tree-type")
-variant Tree { Leaf { v: i64 }, Add { left: Tree, right: Tree }, }
+variant Tree { @id("n.tree-type.leaf") Leaf { @id("n.tree-type.v") v: i64 }, @id("n.tree-type.add") Add { @id("n.tree-type.left") left: Tree, @id("n.tree-type.right") right: Tree }, }
 
 @id("n.point")
-record Point { x: i64, y: i64, }
+record Point { @id("n.point.x") x: i64, @id("n.point.y") y: i64, }
 
 @id("n.withdraw")
 fn withdraw(have: i64, want: i64) -> Result<i64, Bank>
@@ -119,7 +119,7 @@ fn drain(n: i64) -> i64
 fn kept(n: i64) -> i64
 {
     let r = withdraw(n, 2);
-    let first = match r { Err(Bank::NoAccount) => { return 0 - 1; }, Err(e) => cost(e), Ok(a) => a, };
+    let first = match r { Err(Bank::NoAccount) => { return 0 - 1; }, Err(e) => { return cost(e) + 1; }, Ok(a) => a, };
     first + 1
 }
 

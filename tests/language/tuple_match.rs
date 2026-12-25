@@ -10,7 +10,7 @@ use semaprax::{format, graph, hir, parse};
 const SOURCE: &str = r#"module test.tuple_match;
 
 @id("m.step")
-variant Step { Up, Down { by: i64 }, Stay, }
+variant Step { @id("m.step.up") Up, @id("m.step.down") Down { @id("m.step.down.by") by: i64 }, @id("m.step.stay") Stay, }
 
 @id("m.half")
 fn half(n: i64) -> Option<i64> { if n % 2 == 0 { Some(n / 2) } else { None } }

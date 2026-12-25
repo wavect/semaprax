@@ -1,3 +1,16 @@
+## `?` with an error of the program, and `_` more than once (#3054, 2026-12-25)
+
+- `let left = withdraw(have)?;` where the error or the value is a record or a
+  variant of scalars, also as `v += f(n)?;`, `f(n)?;`, `Ok(f(n)? + 1)` and in
+  loops. Before: `SPX-T312`.
+- `_` may stand in the scope of another `_`: `for _ in` in `for _ in`, a second
+  `let _ = …;`, `Some(_)` in an arm of `Some(_)`. The inner one takes a name of
+  its own. Before: `SPX-T209`, `SPX-M104`.
+- The rows of a `match` over a tuple may follow a block without a comma, and one
+  arm may return. `let r = f(n);` keeps the `Option` or `Result` of the call for
+  nested patterns. `Result<i64, string>::Ok { … }` as an arm value no longer
+  makes the canonical text of a plain `match` read as a chain of `if`.
+
 ## A case gives its owner to its arm (#3054, 2026-12-25)
 
 - `match withdraw(a, 30) { Ok(a) => …, Err(BankError::NoFunds { need }) => …, … }`

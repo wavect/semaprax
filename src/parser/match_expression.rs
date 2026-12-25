@@ -31,8 +31,9 @@ impl Parser {
             return self.text_match(start, mode, scrutinee, arm_value);
         }
         if self.in_function_body
-            && (nested_arms(&self.tokens, self.cursor)
-                || guarded_arms(&self.tokens, self.cursor) && self.owned_text_value(&scrutinee))
+            && (nested_arms(&self.tokens, &self.generic_closes, self.cursor)
+                || guarded_arms(&self.tokens, &self.generic_closes, self.cursor)
+                    && self.owned_text_value(&scrutinee))
         {
             return self.nested_match(start, mode, scrutinee, arm_value);
         }

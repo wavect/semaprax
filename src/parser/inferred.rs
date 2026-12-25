@@ -36,6 +36,8 @@ mod callees;
 mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
+#[path = "inferred/ignored.rs"]
+mod ignored;
 #[path = "inferred/indexes.rs"]
 mod indexes;
 #[path = "inferred/outcomes.rs"]
@@ -171,6 +173,8 @@ impl Parser {
                 }
             }
         }
+        drop(pass);
+        self.ignored_names(program);
     }
 }
 

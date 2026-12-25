@@ -512,7 +512,7 @@ impl Parser {
                 .or_else(|| self.scalar_type(value))
                 .or_else(|| self.certain_type(value).as_deref().map(word_type))
                 .or_else(|| super::method_calls::ok_or::built(value).cloned())
-                .or_else(|| self.prelude_result(value))
+                .or_else(|| self.outcome_result(value))
         });
         if ty.is_none() {
             let noted = self.noted_scalar(value);

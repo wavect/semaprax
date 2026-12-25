@@ -34,8 +34,9 @@ int main(void) {
                 size_t releases = refused == 0 ? attempts : attempts - 1;
                 if (selected == SPX_STATUS_SUCCESS || out != INT64_C(919) || probe.ordinal != attempts || probe.releases != releases) return 4;
                 const struct spx_status_entry *entry = &entries[selected - 1];
-                const char *domain = refused == 0 ? "semaprax.convert.v1" : "semaprax.allocation.v1";
-                if (strcmp(entry->status.domain_id, domain) != 0 || entry->status.code != UINT32_C(1)) return 5;
+                const char *domain = refused == 0 ? CHECKED_SEMANTIC_DOMAIN : "semaprax.allocation.v1";
+                const uint32_t code = refused == 0 ? CHECKED_SEMANTIC_CODE : UINT32_C(1);
+                if (strcmp(entry->status.domain_id, domain) != 0 || entry->status.code != code) return 5;
             }
         }
     }

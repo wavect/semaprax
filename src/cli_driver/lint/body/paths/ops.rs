@@ -74,7 +74,7 @@ pub(super) fn call(
 
 impl Walk<'_, '_> {
     /// The number of elements of a vector or byte value.
-    fn length(&mut self, of: Value) -> Value {
+    pub(super) fn length(&mut self, of: Value) -> Value {
         let made = match of.name.checked_sub(1).map(|at| &self.terms[at]) {
             Some(Term::Made(callee, args)) => Some((callee.clone(), args.clone())),
             _ => None,

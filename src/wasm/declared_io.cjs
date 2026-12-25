@@ -41,10 +41,6 @@ function main(path) {
   const lines = [];
   if (status === 0) {
     lines.push(`returned ${view.getBigInt64(LAYOUT.result, true)}`);
-    for (const channel of ["stdout", "stderr"]) {
-      const start = exports[`__spx_${channel}_base_v1`].value;
-      lines.push(`${channel} ${hex(start, exports[`__spx_${channel}_length_v1`].value)}`);
-    }
     for (let index = 0; index < word(LAYOUT.count); index++) {
       const file = LAYOUT.files + index * LAYOUT.slot;
       if (word(file + 16) === 0) continue;
@@ -56,6 +52,11 @@ function main(path) {
     const markers = ["command_input", "command_output", "environment", "filesystem"]
       .map(name => exports[`__spx_${name}_status_v1`].value);
     lines.push(["status", status, exports.spx_call_depth_exceeded.value, ...markers].join(" "));
+  }
+  // After a failure the reader keeps only the size of these.
+  for (const channel of ["stdout", "stderr"]) {
+    const start = exports[`__spx_${channel}_base_v1`].value;
+    lines.push(`${channel} ${hex(start, exports[`__spx_${channel}_length_v1`].value)}`);
   }
   process.stdout.write(lines.concat("end", "").join("\n"));
 }

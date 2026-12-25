@@ -68,12 +68,18 @@ that declares `range` or `reversed` keeps its own function.
 | `for x in v.iter()` | `for x in v` |
 | `for (i, x) in v.enumerate()`, `v.iter().enumerate()`, `for i, x in enumerate(v)` | each element with its position, a `usize` |
 | `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
+| `for (i, (a, b)) in pairs.enumerate()` with `pairs: Vec<(string, i64)>` | each row, its parts named, with its position |
+| `for (a, b) in v.zip(w)`, `for a, b in zip(v, w)` | the elements of both at one position, up to the end of the shorter one |
+| `for (i, (a, b)) in v.zip(w).enumerate()` | the same with the position |
 
 `v` is a name whose type the source spells. Scalars are copied and texts are
 lent as `str`. The length is read once. The body does not assign `v`:
 `v.push(x);`, `v.sort();` and `v[i] = x;` are `SPX-T284`, as in `for x in v`.
 Collect the changes in a second vector. Rows of a record vector are lent
 (`for borrow row at i in rows`) and have no reverse form.
+
+`v` and `w` of a `zip` are named vectors of scalars or texts, and the body assigns
+neither. A nested pattern over any other source is `SPX-P106`.
 
 The canonical text of these headers is the generated `while`. `fmt` prints the
 header again where a parse of it gives that text byte for byte.

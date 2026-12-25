@@ -144,6 +144,19 @@ impl Evaluator<'_> {
                     continue;
                 }
             }
+            if index == 1 && environment.control.is_none() {
+                if let Some(view) = map_update::viewed_key(op, args) {
+                    self.begin_expression(argument, depth)?;
+                    self.charge()?;
+                    let key = self.evaluate(view, environment, depth)?;
+                    let Value::BorrowedStr(text) = &key else {
+                        return Err(Flow::Guard("ill-typed borrowed string operand"));
+                    };
+                    self.charge_utf8_materialization(text.bytes.as_ref().len())?;
+                    values.push(key);
+                    continue;
+                }
+            }
             values.push(self.evaluate(argument, environment, depth)?);
         }
         if op == crate::string_ops::StringOp::FileReadText {
@@ -250,6 +263,16 @@ impl Evaluator<'_> {
     }
 }
 
+/// The key of a lookup: its own text, or the view that it would copy.
+fn read_key(key: &Value) -> Result<&str, Flow> {
+    match key {
+        Value::String(key) => Ok(key),
+        Value::BorrowedStr(key) => std::str::from_utf8(key.bytes.as_ref())
+            .map_err(|_| Flow::Guard("ill-typed borrowed string operand")),
+        _ => Err(Flow::Guard("ill-typed map key operand")),
+    }
+}
+
 /// String Collections v1 map carrier: entries in ascending bytewise key
 /// order, at most `capacity` of them.
 #[derive(Debug, PartialEq)]
@@ -269,6 +292,35 @@ impl StringMapValue {
             Ok::<_, std::convert::Infallible>(entry.as_bytes().cmp(key.as_bytes()))
         });
         found
+    }
+
+    /// Where an update finds `key`, or where it belongs.
+    pub(super) fn position(&self, key: &str) -> Result<usize, usize> {
+        self.search(self.next_probe, key)
+    }
+
+    pub(super) fn held(&self, index: usize) -> Option<i64> {
+        self.entries.get(index).map(|(_, value)| *value)
+    }
+
+    pub(super) fn replace(&mut self, index: usize, value: i64) -> Option<()> {
+        self.entries.get_mut(index)?.1 = value;
+        Some(())
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn is_full(&self) -> bool {
+        self.entries.len() >= self.capacity
+    }
+
+    /// Insert at a position of [`Self::position`]. `None` leaves the map as it was.
+    pub(super) fn insert(&mut self, index: usize, key: String, value: i64) -> Option<()> {
+        self.entries.insert(index, (key, value))?;
+        self.next_probe = Probe::after_insert(index, self.entries.len());
+        Some(())
     }
 }
 
@@ -307,7 +359,7 @@ impl Evaluator<'_> {
                 };
                 let map =
                     Arc::get_mut(&mut owner).ok_or(Flow::Guard("aliased owned map carrier"))?;
-                match map.search(map.next_probe, key) {
+                match map.position(key) {
                     Ok(index) => {
                         let Some((_, entry)) = map.entries.get_mut(index) else {
                             return Err(Flow::Guard("missing map entry"));
@@ -321,14 +373,11 @@ impl Evaluator<'_> {
                         };
                     }
                     Err(index) => {
-                        if map.entries.len() >= map.capacity {
+                        if map.is_full() {
                             return Err(map_failure(crate::string_ops::MAP_FULL_CODE));
                         }
                         let key = self.materialize_utf8_copy(key)?;
-                        map.entries
-                            .insert(index, (key, value))
-                            .ok_or_else(no_memory)?;
-                        map.next_probe = Probe::after_insert(index, map.entries.len());
+                        map.insert(index, key, value).ok_or_else(no_memory)?;
                     }
                 }
                 Ok(Value::Map(owner))
@@ -347,15 +396,13 @@ impl Evaluator<'_> {
                 }
                 Ok(Value::Map(owner))
             }
-            (StringOp::MapGetOr, [Value::Map(map), Value::String(key), Value::Int(fallback)]) => {
-                Ok(Value::Int(
-                    map.find(key)
-                        .and_then(|index| map.entries.get(index))
-                        .map_or(*fallback, |(_, value)| *value),
-                ))
-            }
-            (StringOp::MapHas, [Value::Map(map), Value::String(key)]) => {
-                Ok(Value::Bool(map.find(key).is_some()))
+            (StringOp::MapGetOr, [Value::Map(map), key, Value::Int(fallback)]) => Ok(Value::Int(
+                map.find(read_key(key)?)
+                    .and_then(|index| map.held(index))
+                    .unwrap_or(*fallback),
+            )),
+            (StringOp::MapHas, [Value::Map(map), key]) => {
+                Ok(Value::Bool(map.find(read_key(key)?).is_some()))
             }
             (StringOp::MapLen, [Value::Map(map)]) => Ok(Value::Usize(map.entries.len() as u64)),
             (StringOp::MapKeyAt, [Value::Map(map), Value::Usize(index)]) => {

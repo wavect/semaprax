@@ -146,7 +146,7 @@ fn distant_names_get_the_declare_or_import_hint_instead_of_a_guess() {
 #[test]
 fn bundled_standard_library_function_names_the_dependency_route() {
     let diagnostic = only(
-        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    abs(-3)\n}\n",
+        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    abs(true)\n}\n",
         "SPX-T203",
     );
     assert_eq!(diagnostic.message, "unknown function `abs`");
@@ -166,7 +166,7 @@ fn bundled_standard_library_function_names_the_dependency_route() {
 
     // An exact standard-library name outranks a near local name (`main`).
     let min = only(
-        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    min(1, 2)\n}\n",
+        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64\n{\n    min(true, false)\n}\n",
         "SPX-T203",
     );
     assert!(help(&min).contains("from std.core as min;"), "{min}");

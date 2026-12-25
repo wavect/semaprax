@@ -12,6 +12,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+pub(super) mod free;
 mod growing_push;
 mod last;
 pub(super) mod taken;
@@ -115,6 +116,11 @@ impl Parser {
         {
             return Some(known);
         }
+        if let ("to_string", []) = (method, args) {
+            if let Some(text) = self.shown_scalar(receiver, span) {
+                return Some(text);
+            }
+        }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
             None if self.is_string_text(receiver) => true,
@@ -151,6 +157,21 @@ impl Parser {
                 let name = super::text_spellings::replace::REPLACE;
                 self.strings.text_methods.read(name, span);
                 let args = vec![receiver.clone(), from.clone(), to.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("repeat", [count]) => {
+                let name = super::text_spellings::joined::REPEAT;
+                self.strings.text_methods.read(name, span);
+                let count = match self.scalar_type(count) {
+                    Some(Type::Usize) => call(
+                        "i64_from_usize",
+                        Vec::new(),
+                        vec![count.clone()],
+                        count.span,
+                    ),
+                    _ => count.clone(),
+                };
+                let args = vec![receiver.clone(), count];
                 Some(call(name, Vec::new(), args, span))
             }
             ("lines", []) => {

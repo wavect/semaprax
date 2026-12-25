@@ -439,6 +439,7 @@ pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
         && !fields.is_empty()
         && fields.iter().all(|field| {
             is_scalar_source_type(&field.ty)
+                || ast_scalar_variant(program, &field.ty)
                 || matches!(&field.ty, Type::Named { name, arguments: nested } if nested.is_empty()
                     && declaration
                         .type_parameters
@@ -447,6 +448,16 @@ pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
                         .and_then(|index| arguments.get(index))
                         .is_some_and(is_scalar_source_type))
         })
+}
+
+/// The source twin of `hir::copy_record_collection::scalar_variant`.
+fn ast_scalar_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && program.types().iter().any(|item| item.name == *name
+            && item.type_parameters.is_empty()
+            && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
+                if cases.iter().flat_map(|case| &case.fields)
+                    .all(|field| is_scalar_source_type(&field.ty)))))
 }
 
 /// Exact source twin of the flat concrete Copy-payload variant classifier.

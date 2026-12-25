@@ -68,11 +68,11 @@ fn a_usize_project_signature_names_the_conversion() {
         format!("module local.record.app;\n\n@id(\"local.record.wide\")\nfn wide(n: {ty}) -> i64 {{ 1 }}\n\n@id(\"local.record.main\")\nfn main() -> i64 {{ wide({value}) }}\n")
     };
     let root = project(&source("usize", "3usize"));
-    // As one program the Project runs; the scalar profile of a Web package
+    // As one program the Project runs; the scalar profile of an npm package
     // keeps its boundary.
     let run = cli(&root, &["run"]);
     assert_eq!(run.stdout, b"1\n", "{run:?}");
-    let checked = cli(&root, &["build", "--target", "web"]);
+    let checked = cli(&root, &["build", "--target", "npm"]);
     assert!(!checked.status.success());
     let report = String::from_utf8(checked.stderr).unwrap();
     assert!(report.contains("SPX-G174"), "{report}");
@@ -98,7 +98,7 @@ fn aggregate_project_signature_has_a_located_actionable_diagnostic() {
     );
     let run = cli(&root, &["run"]);
     assert_eq!(run.stdout, b"0\n", "{run:?}");
-    let checked = cli(&root, &["build", "--target", "web", "--json"]);
+    let checked = cli(&root, &["build", "--target", "npm", "--json"]);
     assert!(!checked.status.success());
     let diagnostic = String::from_utf8(checked.stdout).unwrap();
     assert!(diagnostic.contains("\"code\":\"SPX-G174\""), "{diagnostic}");

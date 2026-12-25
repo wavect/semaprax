@@ -303,7 +303,7 @@ fn other_outcomes_are_refused() {
             "\"shop.main\"",
         );
         // `check` accepts the owned payload: that Project runs as one program.
-        let checked = crate::cli_fixture::cli(fixture.root.path(), &["build", "--target", "web"]);
+        let checked = crate::cli_fixture::cli(fixture.root.path(), &["build", "--target", "npm"]);
         assert!(!checked.status.success(), "{label}");
         let report = stderr(&checked);
         assert!(report.contains(code), "{label}: {report}");

@@ -181,3 +181,26 @@ fn borrowed_parameter_cannot_be_transferred_as_owned() {
     );
     assert!(codes(&source).iter().any(|code| code == "SPX-O102"));
 }
+
+/// The refusal of a use after a move names the use before it (#3036).
+#[test]
+fn a_use_after_a_move_names_the_use_before_it() {
+    let source = format!(
+        "{HEADER}\n@id(\"flow.twice\")\nfn twice(buffer: own Buffer) -> i64\n{{\n    \
+         let first = consume(buffer);\n    let second = consume(buffer);\n    \
+         first + second\n}}\n{MAIN}"
+    );
+    let found = diagnostics(&source);
+    let moved = found
+        .iter()
+        .find(|item| item.code == "SPX-O101")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    let refused = moved.span.unwrap().line;
+    let related: Vec<_> = moved.shown_related().collect();
+    assert_eq!(related.len(), 1, "{moved}");
+    assert_eq!(related[0].span.line + 1, refused, "{moved}");
+    assert!(
+        related[0].label.contains("`buffer` was last used here"),
+        "{moved}"
+    );
+}

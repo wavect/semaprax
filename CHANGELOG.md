@@ -1,3 +1,11 @@
+## A literal path for the file reads; the use before a moved value (2026-12-25)
+
+- `file_read_text("data.txt")` and `file_status("data.txt")` take a literal or a named
+  `string` as their path, as `file_read_text_or` did. Both were refused with `SPX-T205`
+  (#3036).
+- `SPX-O101` shows the use of the name before the refused one as a related location: the
+  statement that took the value (#3036).
+
 ## `fmt` writes no text that is not read back (2026-12-25)
 
 - `fmt` replaced a file with text that does not parse where a `let Some(b) = v.pop() else

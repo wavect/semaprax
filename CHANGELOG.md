@@ -1,3 +1,9 @@
+## Faster native text checks (#3036, 2026-12-25)
+
+- Native programs check borrowed text as UTF-8. The check now takes eight ASCII bytes
+  at a time from the start of the text, so long ASCII text costs about 0.04 ns for each
+  byte, down from 0.28. It accepts and refuses the same texts.
+
 ## Faster native vector loops (#3036, 2026-12-25)
 
 - A push, a write or a move of a native vector stored the vector header in parts and

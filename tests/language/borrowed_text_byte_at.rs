@@ -209,6 +209,28 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
             "UINT64_MAX",
             false,
         ),
+        // The validator takes ASCII eight bytes at a time from the start.
+        (
+            "ascii-run",
+            "97,97,97,97,97,97,97,97,0xc3,0xa9",
+            "10",
+            "10",
+            true,
+        ),
+        (
+            "invalid-last-of-run",
+            "97,97,97,97,97,97,97,0xff",
+            "8",
+            "0",
+            false,
+        ),
+        (
+            "truncated-after-run",
+            "97,97,97,97,97,97,97,97,0xc3",
+            "9",
+            "0",
+            false,
+        ),
         ("null-nonempty", "0", "1", "0", false),
     ] {
         let data = if label == "null-nonempty" {

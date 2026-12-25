@@ -484,7 +484,9 @@ fn main() -> i64
     let raw = rows[1].raw;
     println(rows[1].name);
     println(string_format("{} {} {:.1}", rows[0].name, rows[1].n, rows[1].w));
-    total + first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw))
+    total += first(rows) + string_len(joined) + rows[1].name.len() + i64_from_usize(byte_len(raw));
+    println(string_from_i64(total));
+    0
 }
 "#;
 
@@ -782,7 +784,9 @@ fn main() -> i64
     }
     println(day.sales[0].name);
     let week = Week { first: day };
-    total + week.first.sales[1].n
+    total += week.first.sales[1].n;
+    println(string_from_i64(total));
+    0
 }
 "#;
 
@@ -944,7 +948,7 @@ fn a_text_of_a_vector_is_replaced_by_index() {
             "names = vec_replace<string>(names, 0usize, \"xyz\");",
         ],
     );
-    let printed = "xyz\na!-!\na!-!-\n0";
+    let printed = "xyz\na!-!\na!-!-";
     assert_eq!(run(&source, "texts", false), (true, printed.to_owned()));
     if command_available("clang") {
         assert_eq!(run(&source, "texts", true), (true, printed.to_owned()));

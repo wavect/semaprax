@@ -68,8 +68,7 @@ fn println_is_the_explicit_write() {
     );
 }
 
-/// A program that only prints adds `main`'s value; a command-line program
-/// exits with it.
+/// A file with a permit exits with `main`'s value and does not print it.
 #[test]
 fn println_prints_the_same_bytes_on_the_interpreter_and_native_c() {
     let run = |source: &str, native| {
@@ -87,7 +86,7 @@ fn println_prints_the_same_bytes_on_the_interpreter_and_native_c() {
     for native in [false, true] {
         if !native || command_available("clang") {
             let (code, stdout, stderr) = run(&only_stdout, native);
-            assert_eq!((code, stdout.as_str()), (Some(0), "n=4\n0\n"), "{stderr}");
+            assert_eq!((code, stdout.as_str()), (Some(0), "n=4\n"), "{stderr}");
             let (code, stdout, stderr) = run(PRINT, native);
             assert_eq!((code, stdout.as_str()), (Some(3), "n=4\n"), "{stderr}");
         }

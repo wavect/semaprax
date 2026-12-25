@@ -116,6 +116,7 @@ mod owned_try;
 mod owned_vec;
 mod prepared;
 mod projected_string_view;
+mod provided_text;
 pub(crate) mod property_case;
 mod public_api_argument;
 mod row_loan;

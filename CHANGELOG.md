@@ -1,3 +1,14 @@
+## Provided text functions run as one operation in the interpreter (2026-12-25)
+
+- `run` answers a call of `string_split`, `string_lines`, `string_words`,
+  `string_join`, `string_replace`, the trims and pads and nine more provided
+  functions at once, where it walked their source expression by expression. The
+  steps charged are exactly those of the source.
+- A call that fails, or that the step budget does not cover, runs the source, so
+  statuses, positions and `steps_used` are the same. Each function is compared
+  with its source once in an evaluation and keeps the source when they differ
+  ([Interpreter](docs/INTERPRETER-V1.md#provided-text-functions)).
+
 ## Less work per call and per record row in the interpreter (2026-12-25)
 
 - `run` decides which compiler-owned operation a call names from its identity's

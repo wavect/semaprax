@@ -803,3 +803,79 @@ fn paths_follow_vector_and_byte_lengths() {
     }
     assert_ne!(status("len.open"), "proved_statically", "{value}");
 }
+
+const LOOPS: &str = r#"module loop.file;
+
+@id("loop.scan")
+fn skip(view: borrow Slice<u8>, start: usize) -> usize
+    requires start <= byte_len(view)
+    ensures result >= start && result <= byte_len(view)
+{
+    let length = byte_len(view);
+    let mut index = start;
+    let mut scanning = index < length;
+    while scanning {
+        let space = match byte_get(view, index) { Option::Some { value: byte } => byte == 32u8, Option::None {} => false, };
+        index = if space { index + 1usize } else { index };
+        scanning = space && index < length;
+        scanning
+    }
+    index
+}
+
+@id("loop.fill")
+fn fill(count: usize) -> Vec<i64>
+    requires count <= 8usize
+    ensures vec_len<i64>(result) == count
+{
+    let mut values = vec_with_capacity<i64>(count);
+    let mut index = 0usize;
+    while index < count {
+        values = vec_push<i64>(values, 0);
+        index = index + 1usize;
+        index < count
+    }
+    values
+}
+
+@id("loop.past")
+fn past(limit: usize) -> usize
+    ensures result == limit
+{
+    let mut index = 0usize;
+    while index < limit {
+        index = index + 2usize;
+        index < limit
+    }
+    index
+}
+
+@id("loop.main")
+fn main() -> i64 {
+    0
+}
+"#;
+
+#[test]
+fn paths_find_what_holds_at_a_while_head() {
+    let fixture = Fixture::new("verdict-loops");
+    fs::write(fixture.root.join("loop.spx"), LOOPS).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "loop.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let status = |function: &str| {
+        value["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == function && row["phase"] == "ensures")
+            .unwrap()["status"]
+            .clone()
+    };
+    for function in ["loop.scan", "loop.fill"] {
+        assert_eq!(status(function), "proved_statically", "{function}: {value}");
+    }
+    assert_ne!(status("loop.past"), "proved_statically", "{value}");
+}

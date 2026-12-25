@@ -3,6 +3,16 @@
 - The contract verdict proves clauses over `byte_len` and `vec_len`, and calls
   that pass records, vectors or views use the callee's proved clauses (#3013).
 
+## Path proofs look through `while` (#3036, 2026-12-25)
+
+- `check --contract-verdict` can prove an `ensures` of a function with a `while`.
+  It finds bounds on the differences between the assigned numbers and vector
+  lengths and the unchanged values that hold at every head of the loop, apart for
+  each value of the assigned `bool`s. No invariant is written. A loop with
+  `break`, `continue`, `return` or an assigned field, a `for`, and a clause about
+  a product are still left open. See
+  [contracts and tests](docs/CONTRACTS-AND-TESTS-FACTS-V1.md).
+
 ## No verdict counterexample through a failing callee (2026-12-25)
 
 - The contract verdict no longer reports a counterexample for a clause on a

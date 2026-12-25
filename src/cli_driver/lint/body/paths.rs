@@ -9,7 +9,8 @@
 //! the types, and from `ensures` clauses of callees that are proved. A record
 //! is a value whose fields are values; nothing here assigns a field, and no
 //! callee may take a shared argument. A variant value is its case and its
-//! fields; `match` follows the arms. `ops` follows vector and byte lengths.
+//! fields; `match` follows the arms. `ops` follows vector and byte lengths,
+//! and `loops` finds what holds at the head of a `while`.
 //! More than
 //! `PATHS` paths, or anything outside the class, decides nothing.
 use super::{apply, conversion, literal, Callees, Range};
@@ -21,6 +22,8 @@ use semaprax::hir::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "paths/loops.rs"]
+mod loops;
 #[path = "paths/matching.rs"]
 mod matching;
 #[path = "paths/ops.rs"]
@@ -28,7 +31,7 @@ mod ops;
 
 const PATHS: usize = 64;
 /// Expressions walked for one function, over all paths.
-const STEPS: usize = 4_000;
+const STEPS: usize = 40_000;
 /// Wider than every type, so that exact intervals stay exact.
 const WIDE: Range = Range {
     low: i128::MIN,
@@ -63,6 +66,8 @@ enum Term {
     /// What a vector or byte operation gave for these arguments.
     Made(String, Vec<Value>),
     Length(Value),
+    /// An assigned name at the head of the loop with this condition.
+    Head(usize, ValueId),
 }
 
 #[derive(Clone)]
@@ -83,6 +88,8 @@ struct Walk<'c, 'a> {
     callees: &'c Callees<'a>,
     terms: Vec<Term>,
     steps: usize,
+    /// The types of the assigned names.
+    types: BTreeMap<ValueId, ResolvedType>,
 }
 
 type Paths = Vec<(Path, Value)>;
@@ -356,6 +363,31 @@ fn eval(walk: &mut Walk, expr: &ResolvedExpr, path: Path, clause: bool) -> Optio
         E::Block { statements, tail } => {
             let mut open = vec![path];
             for statement in statements {
+                if let S::While {
+                    condition, body, ..
+                } = statement
+                {
+                    if clause {
+                        return None;
+                    }
+                    let mut next = Vec::new();
+                    for path in open {
+                        next.extend(loops::run(walk, condition, body, path)?);
+                        if next.len() > PATHS {
+                            return None;
+                        }
+                    }
+                    open = next;
+                    continue;
+                }
+                if let S::Assign {
+                    binding,
+                    field: None,
+                    ..
+                } = statement
+                {
+                    walk.types.insert(binding.id.clone(), binding.ty.clone());
+                }
                 let (name, value) = match statement {
                     S::Let { binding, value, .. }
                     | S::Assign {
@@ -642,6 +674,7 @@ fn proved(function: &ResolvedFunction, callees: &Callees) -> Option<Vec<(usize, 
         callees,
         terms: Vec::new(),
         steps: STEPS,
+        types: BTreeMap::new(),
     };
     let mut entry = Path {
         env: BTreeMap::new(),

@@ -2,7 +2,7 @@
 //! interpreter, native C11 and the web package.
 
 use super::{default_fails as fails, default_prints as prints};
-use semaprax::{format, formatted, parse, verify};
+use semaprax::{format, formatted, graph, parse, verify};
 use std::path::Path;
 
 const READS: &str = r#"module app.json;
@@ -180,7 +180,10 @@ fn a_missing_key_and_a_wrong_kind_fail_with_a_contract() {
 #[test]
 fn fmt_leaves_out_the_type_and_the_functions() {
     let path = Path::new("json.spx");
-    for source in [READS, BUILDS] {
+    let literal = r#"module app.json;
+fn main() { let v = json_parse("[1]").unwrap(); println(v); }
+"#;
+    for source in [literal, READS, BUILDS] {
         let program = parse(source, path).unwrap();
         let errors: Vec<_> = verify::verify(&program)
             .into_iter()
@@ -193,7 +196,12 @@ fn fmt_leaves_out_the_type_and_the_functions() {
         assert!(!short.contains("record Json"), "{short}");
         assert!(!short.contains("fn json_"), "{short}");
         assert_eq!(formatted(&short, path).unwrap(), short);
-        assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+        let again = parse(&short, path).unwrap();
+        assert_eq!(format::canonical(&again), full);
+        assert_eq!(
+            graph::to_json(&again).unwrap(),
+            graph::to_json(&program).unwrap()
+        );
     }
 }
 
@@ -211,6 +219,13 @@ fn a_file_with_its_own_type_keeps_it() {
 
 #[test]
 fn a_form_without_a_meaning_names_what_to_write() {
+    // The shared call span of the supplied JSON functions must not relax
+    // adjacency for a borrowed literal in the file itself.
+    let gap = r#"fn main() { println(string_from_str(str "x")); }"#;
+    assert_eq!(
+        parse(gap, Path::new("json.spx")).unwrap_err().code,
+        "SPX-P106"
+    );
     for (line, wanted) in [
         ("v[0] = 1;", "is not replaced by its number"),
         ("v[\"n\"] += 1;", "has no `+=`"),

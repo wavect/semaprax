@@ -340,3 +340,35 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
         }
     }
 }
+
+/// A method of an `Option` or a `Result` that has no spelling here. `ok_or` and
+/// `unwrap_or` arrive where the source does not show the payload, or where the
+/// fallback or the error has another type than they take.
+pub(super) fn outcome_method_help(message: &str) -> Option<String> {
+    let (method, rest) = message.strip_prefix("method `")?.split_once('`')?;
+    let option = rest.starts_with(" on generic class `Option`");
+    if !option && !rest.starts_with(" on generic class `Result`") {
+        return None;
+    }
+    let (held, other, failed) = if option {
+        ("Some(v)", "None", "return Err(\"missing\");")
+    } else {
+        ("Ok(v)", "Err(e)", "return Err(e);")
+    };
+    let arms = format!("`let n = match value {{ {held} => v, {other} => 0, }};`");
+    let leaves = format!(
+        "`let n = match value {{ {held} => v, {other} => {{ {failed} }}, }};` leaves the function"
+    );
+    Some(match (method, option) {
+        ("ok_or" | "ok_or_else", true) => format!(
+            "`option.ok_or(error)` takes an `Option` of a scalar or a `string` whose type the \
+             source shows, such as a call, a parameter or `let o: Option<i64> = …;`, and an error \
+             that is a scalar or a text; {leaves}, and an error with cases is a `variant` of its \
+             own that has one case for the value"
+        ),
+        ("unwrap_or" | "unwrap_or_else" | "unwrap_or_default", _) => {
+            format!("write the arms, {arms}; {leaves}")
+        }
+        _ => format!("take the value out with its arms, {arms}; {leaves}"),
+    })
+}

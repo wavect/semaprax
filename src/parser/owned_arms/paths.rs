@@ -58,7 +58,7 @@ pub(super) fn leaves(value: &Expr) -> bool {
 }
 
 /// What the arm of the empty case yields in place of the scalar.
-pub(super) fn unused(ty: &Type, span: Span) -> Option<Expr> {
+pub(in crate::parser) fn unused(ty: &Type, span: Span) -> Option<Expr> {
     let kind = match ty {
         Type::I32 => ExprKind::Int32(0),
         Type::F64 => ExprKind::Float64(0),
@@ -105,6 +105,11 @@ impl Parser {
                 "string_to_f64" if !self.introduces(name) => Some(Type::F64),
                 _ => self.option_result(name),
             },
+            // `map.get(key)`, also behind the name of its key.
+            ExprKind::If { .. } => crate::parser::method_calls::ok_or::found(scrutinee).cloned(),
+            ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::If { .. }) => {
+                self.optional_scalar(tail)
+            }
             _ => None,
         }
     }
@@ -119,7 +124,10 @@ impl Parser {
         }
         let declared = match &value.kind {
             ExprKind::Var(name) => self.strings.declared(name, self.cursor).cloned(),
-            _ => self.outcome_result(value),
+            _ => match super::super::method_calls::ok_or::built(value) {
+                Some(ty) => Some(ty.clone()),
+                None => self.outcome_result(value),
+            },
         };
         let Some(Type::Named { name, arguments }) = declared else {
             return None;

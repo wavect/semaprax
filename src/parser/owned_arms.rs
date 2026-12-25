@@ -35,6 +35,8 @@ use super::Parser;
 mod copy_try;
 mod paths;
 
+pub(super) use paths::unused;
+
 /// The payload type of a prelude case of `Option` or `Result`.
 fn payload_type<'a>(case_name: &str, arguments: &'a [Type]) -> Option<Option<&'a Type>> {
     match (case_name, arguments) {

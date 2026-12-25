@@ -367,7 +367,7 @@ impl Parser {
 }
 
 /// `vec_len<T>(list) != 0usize`.
-fn holds(list: &Expr, element: &Type, span: Span) -> Expr {
+pub(super) fn holds(list: &Expr, element: &Type, span: Span) -> Expr {
     let length = call(LEN_NAME, vec![element.clone()], vec![list.clone()], span);
     let zero = Expr {
         kind: ExprKind::Usize(0),
@@ -376,7 +376,7 @@ fn holds(list: &Expr, element: &Type, span: Span) -> Expr {
     lazy_run::pair(length, BinaryOp::Ne, zero)
 }
 
-fn branch(value: Expr) -> Expr {
+pub(super) fn branch(value: Expr) -> Expr {
     if matches!(value.kind, ExprKind::Block { .. }) {
         return value;
     }
@@ -389,7 +389,7 @@ fn branch(value: Expr) -> Expr {
     }
 }
 
-fn choose(condition: Expr, then: Expr, otherwise: Expr, span: Span) -> Expr {
+pub(super) fn choose(condition: Expr, then: Expr, otherwise: Expr, span: Span) -> Expr {
     Expr {
         kind: ExprKind::If {
             condition: Box::new(condition),

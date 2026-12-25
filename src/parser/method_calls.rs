@@ -15,6 +15,7 @@ use crate::vec_ops::LEN_NAME;
 pub(super) mod free;
 mod growing_push;
 mod last;
+pub(super) mod ok_or;
 pub(super) mod taken;
 
 use super::{lazy_run, string_plus::Text, Parser};
@@ -66,6 +67,11 @@ impl Parser {
         }
         if let ("unwrap_or", [fallback]) = (method, args) {
             if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
+                return Some(value);
+            }
+        }
+        if let ("ok_or", [error]) = (method, args) {
+            if let Some(value) = self.ok_or(receiver, error, span) {
                 return Some(value);
             }
         }

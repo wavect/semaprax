@@ -167,6 +167,8 @@ mod match_modes_syntax;
 mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
+#[path = "language/option_ok_or.rs"]
+mod option_ok_or;
 #[path = "language/option_try_semantics.rs"]
 mod option_try_semantics;
 #[path = "language/owned_bounded_box_v1.rs"]

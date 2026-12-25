@@ -40,6 +40,26 @@ outside this profile.
 or a name declared with that type. The fallback is a literal or a name, because a
 call would run also where there is a value. Everything else keeps `SPX-T203`.
 
+## An `Option` with an error
+
+`option.ok_or(error)` is the `Result` with the value or `error` (2026-12-25):
+
+| Written | Printed |
+| --- | --- |
+| `let n = string_to_i64(t).ok_or("no number")?;`, also `n = …;` and `n += …;` | the arms `Some(n) => { … }` and `None => { return Err("no number"); }`, so it may stand in a loop and beside a live text |
+| `let r = string_to_i64(t).ok_or("no number");`, `Ok(o.ok_or(3)? + 1)`, a final `o.ok_or("none")` | `{ let _if4: Result<i64, string> = …; _if4 }` with both cases built there |
+
+- The option holds a scalar or a `string`, and the source shows it: a call as
+  above, a name declared with that type, `v.pop()` or `m.get(key)`.
+- The error is a scalar or a text. In the first row it may also be a record of
+  scalars of the file, `ok_or(Bad { code: 4 })`.
+- A literal, a name, a field or an `f"…"` of those is built for `None` only.
+  Any other error, such as a call, runs after the option in both cases.
+- `match o.ok_or(e) { … }` of a result that owns a text needs a name first:
+  `let r = o.ok_or(e);`. In the second row a `?` beside a live text keeps
+  `SPX-T218`, and in a loop `SPX-T252`; the first row has neither.
+- Everything else keeps `SPX-T203`, whose help gives the arms.
+
 ## A record in an `Option` or a `Result`
 
 `Option<R>`, `Result<R, E>` and `Result<T, R>` for a record or a class `R` of the

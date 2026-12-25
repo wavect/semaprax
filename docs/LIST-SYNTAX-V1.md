@@ -139,6 +139,21 @@ replace the row with `vec_replace`. As the only statement of a match arm,
 `Vec<u8>`; write `vec_of<u8>(…)` there. An empty `[]` is a byte array unless
 its place declares a `Vec<T>` or a later use shows one.
 
+## A list of equal elements
+
+| Written | Meaning |
+| --- | --- |
+| `[0; 25]`, `[0.0; n]`, `[true; n]`, `['.'; n]` | `vec_filled_i64(0, 25usize)` and so on by element type |
+| `[""; n]` | `vec_filled_string("", usize_from_i64(n))`, `n` copies of the text |
+| `[[0; width]; height]` | `vec_filled_rows_i64(0, …, …)`, a `Vec<Vec<i64>>` |
+
+These are [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines). The value is
+evaluated once, before the count. The count is a `usize`, or an `i64` that
+`usize_from_i64` converts: a negative one fails with `semaprax.convert.v1` code 1.
+A count beyond the capacity of a `Vec` fails as `vec_with_capacity` does.
+`let v: Vec<usize> = [0; 3];` makes the literal a `usize`. An element of another
+type, such as a record or a tuple, is `SPX-T262`: push it in a loop.
+
 ## An empty list
 
 `let mut out = [];` takes the type of the first later use that shows one, and
@@ -156,6 +171,10 @@ its place declares a `Vec<T>` or a later use shows one.
 second binding of the name is not read. Where a method needs the type and no use
 shows it, the list is refused (`SPX-T262`) with the declaration to write. Every
 such program was refused before.
+
+`let mut rows: Vec<Vec<i64>> = [];` with a later `rows.push(row)` begins with room
+for the 8,192 rows that a vector of vectors may have, because no reserve makes room
+in one: it is `vec_with_capacity<Vec<i64>>(8192usize)`. The push was `SPX-T281`.
 
 ## Rules of the functions
 

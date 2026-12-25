@@ -103,3 +103,62 @@ fn names_of_an_unknown_value_stay_refused() {
     let own = program("    let (a, b) = (1, 2);\n    println(\"{}\", a + b);");
     assert!(!canonical(&own).contains("list_fits_names"));
 }
+
+#[test]
+fn a_value_repeats_in_a_list() {
+    let text = prints(
+        r#"    let n = 3;
+    let mut counts = [0; 5];
+    counts[2] += 7;
+    let names = [""; n];
+    let flags = [true; counts.len()];
+    let sizes: Vec<usize> = [4; 2];
+    let grid = [[0; n]; 2];
+    let marks = [['.'; 2]; 2];
+    println("{} {} {}", counts.len(), counts[2], counts.sum());
+    println("{} {} {}", names.len(), names[2].is_empty(), flags[4]);
+    println("{} {} {}", sizes[1], grid[1][2], marks[1][0]);"#,
+        "5 7 7\n3 true true\n4 0 .\n",
+    );
+    for name in [
+        "vec_filled_i64(0, 5usize)",
+        "vec_filled_string(",
+        "vec_filled_usize(4usize, 2usize)",
+        "vec_filled_rows_i64(0, usize_from_i64(n), 2usize)",
+    ] {
+        assert!(text.contains(name), "{name}\n{text}");
+    }
+    // Bytes stay the fixed array.
+    assert!(!canonical(&program("    let b = [0u8; 4];")).contains("vec_filled"));
+}
+
+#[test]
+fn rows_are_pushed_onto_an_empty_list() {
+    let text = prints(
+        r#"    let mut rows: Vec<Vec<i64>> = [];
+    for i in 0..3 {
+        let mut row: Vec<i64> = [];
+        row.push(i);
+        rows.push(row);
+    }
+    println("{} {}", rows.len(), rows[2][0]);"#,
+        "3 2\n",
+    );
+    assert!(
+        text.contains("vec_with_capacity<Vec<i64>>(8192usize)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_negative_count_fails_and_a_row_is_no_repeated_value() {
+    let source = program("    let n = 0 - 1;\n    let v = [0; n];\n    println(\"{}\", v.len());");
+    canonical(&source);
+    for native in engines() {
+        assert_eq!(run(&source, native).0, Some(1));
+    }
+    refusals(&[
+        ("    let v = [(1, 2); 3];", "SPX-T262", "Vec<Row>"),
+        ("    let v = [1, 2; 3];", "SPX-P106", ""),
+    ]);
+}

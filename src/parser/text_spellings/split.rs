@@ -332,11 +332,12 @@ impl Provided {
             word(&tokens, index).is_some_and(|name| super::read_numbers::WORDS.contains(&name))
                 && opens_call(&tokens, index)
         });
-        // `let (a, b) = parts;` means one where the value is a list.
-        open |= (1..own).any(|index| {
-            word(&tokens, index - 1) == Some("let")
-                && matches!(tokens[index].kind, TokenKind::LParen | TokenKind::LBracket)
-        });
+        // `[0; n]` and `let (a, b) = parts;` mean one where the value is a list.
+        open |= super::super::repeated_lists::stands_in(&tokens[..own])
+            || (1..own).any(|index| {
+                word(&tokens, index - 1) == Some("let")
+                    && matches!(tokens[index].kind, TokenKind::LParen | TokenKind::LBracket)
+            });
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();

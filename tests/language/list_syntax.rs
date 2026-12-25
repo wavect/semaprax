@@ -241,7 +241,7 @@ fn undeclared_element_types_are_refused_with_the_fix() {
             "SPX-T262",
             "a declared element type",
         ),
-        ("    let v = [1; 3];\n    0", "SPX-T262", "`Vec`"),
+        ("    let v = [(1, 2); 3];\n    0", "SPX-T262", "Vec<Row>"),
         (
             "    let n = 1;\n    n[0]",
             "SPX-P106",

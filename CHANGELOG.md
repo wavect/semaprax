@@ -3,6 +3,9 @@
 - `let (a, b) = line.split(",");` and `let [a, b] = values;` name the elements of a
   list. Another number of elements fails at run time with `semaprax.contract.v1` code 1,
   and the message gives both numbers. See [Tuples](docs/TUPLES-V1.md#names-for-a-list).
+- `[0; 25]`, `[""; n]` and `[[0; width]; height]` make a list of equal elements, and
+  `let mut rows: Vec<Vec<i64>> = [];` takes `rows.push(row)`. See
+  [lists](docs/LIST-SYNTAX-V1.md#a-list-of-equal-elements).
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 

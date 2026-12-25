@@ -60,6 +60,7 @@ mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
 mod record_identities;
+mod repeated_lists;
 mod repeated_writes;
 mod return_flow;
 mod row_fields;

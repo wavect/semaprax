@@ -375,6 +375,15 @@ impl Parser {
                 arguments: vec![element],
             });
             let known = list.or_else(|| self.map_type(value));
+            // `let sale = Sale { … };` is what `let sale: Sale = …;` declares.
+            let known = known.or_else(|| match &value.kind {
+                ExprKind::ConstructRecord {
+                    type_name,
+                    type_arguments,
+                    ..
+                } if type_arguments.is_empty() => Some(word_type(type_name)),
+                _ => None,
+            });
             // Text from a tuple counts too, so the `let` a destructuring prints
             // declares what the destructuring declared.
             known

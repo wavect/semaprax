@@ -51,6 +51,8 @@ that allocation:
 - An appended owner is marked by bit 63 of the header's length. Its allocation is
   the smallest power of two that holds header, text and terminator. The capacity
   follows from the length and the header stays at eight bytes.
+- With `more` as `string_from_char(c)`, `spx_string_append_char` writes the bytes
+  of the character, and no owner is made for them.
 - An append that fits writes in place. Otherwise it makes one `malloc` request,
   copies the text and frees the old owner. It never calls `realloc`.
 - An append therefore requests memory at most as often as before, but one owner

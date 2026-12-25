@@ -58,8 +58,8 @@ such name. Parameters are also indexable in contracts.
 
 ## Fields of a row
 
-Where `rows` is a `Vec` of a record with a `string` or `Bytes` field, `rows[i].field` reads that field in place, as
-[`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
+Where `rows` is a `Vec` of a record with a `string` or `Bytes` field,
+`rows[i].field` reads that field in place, as [`vec_field`](SCOPED-VEC-FIELD-READS-V1.md) does:
 
 | Field | `rows[i].field` is |
 | --- | --- |
@@ -84,7 +84,8 @@ A vector that a record holds is indexed by its path: `day.hours[i]`,
 record type, and each field on the way by the record it belongs to, in this file
 or an imported one. `vec_str_at` and `vec_clone_at` read a vector only by its own
 name, so a `Vec<string>` or `Vec<Bytes>` in a field is not indexed; pass it to a
-function with a `borrow Vec<string>` parameter. An element of a field is not assigned by index.
+function with a `borrow Vec<string>` parameter. An element of a field is not
+assigned by index.
 
 ## Byte arrays
 

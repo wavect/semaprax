@@ -4,12 +4,13 @@
 //! clock gets the imports of what it uses, and `instantiate` and `instantiateBytes`
 //! take the options `args` and `stdin`, `files`, `env`, and `clockMs`. The host
 //! checks and holds them, with the limits and sentences of `semaprax run`, as only a
-//! single file has this package. Packages that read nothing keep their bytes.
+//! single file has this package. Packages of files without permits keep their bytes.
 
 use super::aggregate::web_input::{
     Needs, CLOCK_IMPORT_NAME, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME,
     INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
 };
+use super::printing_web::SILENT;
 use crate::clock_ops;
 use crate::command_io_ops::{ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, STDIN_READ_FAILED};
 use crate::environment_ops;
@@ -31,8 +32,7 @@ function readingInstance(result, programInput) {
 }
 "#;
 
-/// Where the loader hands out the instance, without and with program output.
-const SILENT: &str = "    return Object.freeze(result);\n";
+/// Where the loader hands out the instance of a program that prints.
 const PRINTING: &str = "    return printingInstance(result, ";
 
 const FAILURES: &str = "    spx_contract_fail: code => {\n";
@@ -42,7 +42,7 @@ const IMPORTS: &str = "    spx_format_step_v1: formatStep,\n";
 const RUNTIME_PARTS: &str = "    imports: byteImports,\n";
 const STATE: &str = "  const byteImports = Object.freeze({\n";
 
-/// Extends the runtime text after `printing_web`, which `prints` says it did, and
+/// Extends the runtime text after `printing_web`, which `prints` says took output, and
 /// before the module texts.
 pub(super) fn splice(runtime: &str, needs: Needs, prints: bool) -> String {
     let mut result = runtime.to_owned();

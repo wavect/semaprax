@@ -2311,6 +2311,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if writes_output {
         runtime = printing_web::splice(&runtime);
         page = printing_web::page(&page);
+    } else if !resolved.permits.is_empty() {
+        runtime = printing_web::silent(&runtime);
     }
     if reads_input || needs.files {
         runtime = input_web::splice(&runtime, needs, writes_output);

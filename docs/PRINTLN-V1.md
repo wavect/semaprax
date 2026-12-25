@@ -295,7 +295,7 @@ semaprax build app.spx --target web -o web
 
 The page shows stderr, stdout and the value of `main`. A program that loads the
 package reads the bytes of the last call with `output()`; after a failed call
-they are empty:
+they are empty, and so they are for a program that permits output and writes none:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes);

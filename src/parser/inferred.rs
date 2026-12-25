@@ -257,9 +257,21 @@ fn settled(value: &Expr) -> bool {
     }
 }
 
-/// Whether `value` assigns a name that it does not bind itself, as the block of
-/// `string_to_lower(text)` does with its own result.
 fn assigns(value: &Expr) -> bool {
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            found |= statements
+                .iter()
+                .any(|statement| matches!(statement, Statement::Assign { .. }));
+        }
+    });
+    found
+}
+
+/// Whether `value` assigns a name that it does not bind itself, as the block of
+/// `string_to_lower(text)` binds its result.
+fn assigns_outside(value: &Expr) -> bool {
     let mut own = BTreeSet::new();
     let mut assigned = BTreeSet::new();
     value.visit_all_nodes(&mut |node| {
@@ -531,7 +543,7 @@ impl Pass<'_> {
         let Some(last) = owners.iter().rposition(Option::is_some) else {
             return;
         };
-        let moved = args[..=last].iter().any(assigns);
+        let moved = args[..=last].iter().any(assigns_outside);
         if moved {
             return;
         }

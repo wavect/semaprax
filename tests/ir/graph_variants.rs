@@ -177,3 +177,22 @@ fn a_memo_table_of_options_round_trips_through_the_canonical_text_and_the_graph(
         graph::to_json(&again).unwrap()
     );
 }
+
+/// `[Dir::Up; n]` is a block that fills the list (#3055). `fmt` prints the
+/// literal again, and the text it prints has the graph of the source.
+#[test]
+fn a_repeated_case_round_trips_through_the_text_that_fmt_prints() {
+    let source = "variant Dir { Up, Down }\n\nfn main() -> i64 {\n    let n = 3;\n    let mut ds = [Dir::Up; 4];\n    ds[2] = Dir::Down;\n    let more = [Dir::Down; n];\n    let mut downs = 0;\n    for i in 0usize..ds.len() {\n        downs += match ds[i] {\n            Dir::Up => 0,\n            Dir::Down => 1,\n        };\n    }\n    for i in 0usize..more.len() {\n        downs += 1;\n    }\n    downs\n}\n";
+    let path = "repeated.spx";
+    let checked = semaprax::check(source, path).unwrap();
+    let printed = semaprax::formatted(source, path).unwrap();
+    assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    let again = semaprax::check(&printed, path).unwrap();
+    assert_eq!(
+        graph::to_json(&checked).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
+    assert!(printed.contains("; 4]"), "{printed}");
+    assert!(printed.contains("; n]"), "{printed}");
+    assert!(!printed.contains("vec_with_capacity"), "{printed}");
+}

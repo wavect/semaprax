@@ -11,6 +11,14 @@
   `SPX-P105`. The destructuring moves the list out once and gives each name
   its type. `memo[i].unwrap_or(d)` and `memo[i].is_none()` read an element of
   a `Vec<Option<S>>`. Not built and not tested.
+- An arm that binds a list, a map, a set or an `Option`, and in `match own`
+  a text, knows its type from the declaration of the case: `Made::Built {
+  value: steps } => steps[i]` and `steps.len()`. Before, only scalar payloads
+  were known. Not built and not tested.
+- `[Dir::Up; n]` repeats a case of a variant that a vector stores. It is a
+  block with a loop, since no provided function can name the variant, and
+  `fmt` prints the literal again. Before: `SPX-T262`. Not built and not
+  tested.
 
 ## Lists beside maps, and lists of records in rows (2026-12-25)
 

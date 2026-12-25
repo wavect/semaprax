@@ -616,7 +616,9 @@ fn literals(text: &str) -> Vec<Edit> {
 /// A kind: the places of `text` where a shorter spelling may stand.
 type Kind = fn(&str) -> Vec<Edit>;
 
-const KINDS: [Kind; 63] = [
+const KINDS: [Kind; 64] = [
+    // Before every kind that writes a statement of its block another way.
+    super::generated_names::filled_cases,
     super::first_forms::popped,
     super::first_forms::pushes,
     super::first_forms::list_names,

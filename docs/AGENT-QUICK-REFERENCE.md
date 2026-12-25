@@ -1054,6 +1054,7 @@ scalar is stored too: `let mut memo: Vec<Option<i64>> = [None; 50];`,
 `memo[i] = Some(v);`, `match memo[i] { Some(v) => …, None => … }`. So is a
 recursive variant of scalars and nodes of itself: `let mut trees: Vec<Tree> =
 [];` for `variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }`.
+`[Dir::Up; n]` repeats a case.
 
 `for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and

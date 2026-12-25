@@ -176,3 +176,14 @@ fn an_arm_reads_the_list_that_it_binds_on_every_engine() {
         "103 7\n",
     );
 }
+
+/// `[Dir::Up; n]`: a list of one case, with a literal count and a computed one.
+#[test]
+fn a_case_is_repeated_on_every_engine() {
+    default_prints(
+        "variant Dir { Up, Down { by: i64 } }\n\n\
+         fn main() -> i64 {\n    let n = 3;\n    let mut ds = [Dir::Up; 4];\n    ds[2] = Dir::Down { by: 6 };\n    let more = [Dir::Down { by: 2 }; n];\n    let mut total = 0;\n    for i in 0usize..ds.len() {\n        total += match ds[i] {\n            Dir::Up => 1,\n            Dir::Down { by } => by,\n        };\n    }\n    for i in 0usize..more.len() {\n        total += match more[i] {\n            Dir::Up => 1,\n            Dir::Down { by } => by,\n        };\n    }\n    println(\"{} {} {}\", ds.len(), more.len(), total);\n    0\n}\n",
+        0,
+        "4 3 15\n",
+    );
+}

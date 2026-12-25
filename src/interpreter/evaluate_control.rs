@@ -389,7 +389,23 @@ impl Evaluator<'_> {
                 let base = environment.len();
                 let temporary_base = lexical_temporary::checkpoint(environment);
                 let mut interrupted = None;
-                'statements: for statement in statements {
+                let mut resume = 0;
+                let mut untested = None;
+                'statements: for (index, statement) in statements.iter().enumerate() {
+                    if index < resume {
+                        continue;
+                    }
+                    if untested.is_some() {
+                        self.settle_map_update(&mut untested, index, environment);
+                    }
+                    if map_update::starts(statements, index) {
+                        if let Some(next) =
+                            self.update_map(statements, tail, index, &mut untested, environment)
+                        {
+                            resume = next;
+                            continue;
+                        }
+                    }
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
@@ -473,6 +489,9 @@ impl Evaluator<'_> {
                             }
                         }
                     }
+                }
+                if interrupted.is_none() && untested.is_some() {
+                    self.settle_map_update(&mut untested, statements.len(), environment);
                 }
                 let outcome = match interrupted {
                     Some(flow) => Err(flow),

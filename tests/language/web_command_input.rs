@@ -565,7 +565,7 @@ fn the_time_agrees_with_the_interpreter() {
 
 const BYTE_ITEMS: &str = r#"module cli.probe;
 
-permit { process.stdout.write }
+permit { process.args.read, process.stdout.write }
 
 @id("app.filled")
 fn filled() -> Vec<Bytes>
@@ -670,7 +670,7 @@ fn lists_beside_other_values_agree_on_every_engine() {
         let chain = (0..calls)
             .map(|at| format!("    let l{} = grow(204, l{at});\n", at + 1))
             .collect::<String>();
-        format!("module cli.probe;\n\npermit {{ process.stdout.write }}\n\n@id(\"app.grow\")\nfn grow(n: i64, l: List<i64>) -> List<i64>\n{{\n    if n == 0 {{ l }} else {{ grow(n - 1, list_cons(n, l)) }}\n}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    let l0 = list_nil();\n{chain}    println(\"built\");\n    match list_uncons(l{calls}) {{\n        ListStep::Nil {{}} => 9,\n        ListStep::Cons {{ head, tail }} => head,\n    }}\n}}\n")
+        format!("module cli.probe;\n\npermit {{ process.args.read, process.stdout.write }}\n\n@id(\"app.grow\")\nfn grow(n: i64, l: List<i64>) -> List<i64>\n{{\n    if n == 0 {{ l }} else {{ grow(n - 1, list_cons(n, l)) }}\n}}\n\n@id(\"main\")\nfn main() -> i64\n{{\n    let l0 = list_nil();\n{chain}    println(\"built\");\n    match list_uncons(l{calls}) {{\n        ListStep::Nil {{}} => 9,\n        ListStep::Cons {{ head, tail }} => head,\n    }}\n}}\n")
     };
     Program::new(&source(40)).gives(&[], b"", (1, "", "built\n"));
     let limit = "\"domain_id\":\"semaprax.runtime.v1\",\"code\":2,";

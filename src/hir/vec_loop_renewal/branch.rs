@@ -343,6 +343,7 @@ fn later_owner<'a, E>(
                                 |frames, child| {
                                     moves(frames, child, owner)
                                         && !(current.is_some() && in_tail(frames, parent))
+                                        && !waits(site.path, frames)
                                 },
                             )?;
                             if gone.is_none() {
@@ -552,6 +553,19 @@ fn moves(
 fn in_tail(frames: &[Option<ChildCursor<'_>>], block: &ResolvedExpr) -> bool {
     frames.iter().flatten().any(|cursor| {
         std::ptr::eq(cursor.expression(), block) && cursor.last_statement_child().is_none()
+    })
+}
+
+/// Whether the operand at the end of `frames` belongs to a call on `path`, the
+/// way to the update: a call takes its operands after the last one ran, so
+/// behind every branch in them.
+fn waits(path: &[Option<ChildCursor<'_>>], frames: &[Option<ChildCursor<'_>>]) -> bool {
+    above(frames).is_some_and(|call| {
+        matches!(call.kind, ResolvedExprKind::Call { .. })
+            && path
+                .iter()
+                .flatten()
+                .any(|cursor| std::ptr::eq(cursor.expression(), call))
     })
 }
 

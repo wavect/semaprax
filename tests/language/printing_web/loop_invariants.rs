@@ -222,3 +222,98 @@ fn a_property_report_lists_the_functions_of_the_author() {
         "loop_invariant_violated"
     );
 }
+
+const QUANTIFIED: &str = "fn pick(items: Vec<i64>, k: i64) -> i64\n    \
+     requires items.len() > 0 && (exists x in items: x == k) && forall x in items: x >= 0\n\
+     { items[0] }\n\
+     fn sum(n: i64) -> i64 {\n    \
+     let mut total: i64 = 0;\n    \
+     let mut i = 0;\n    \
+     while i < n invariant forall j in 0..i: j <= total + 1 { total += i; i += 1; }\n    \
+     total\n}\n\
+     fn empty(n: i64) -> i64 {\n    \
+     let all = forall i in 0..n: i > 5;\n    \
+     let any = exists i in 0..n: i > 5;\n    \
+     if all && !any { 1 } else { 0 }\n}\n\
+     fn main() {\n    \
+     let v: Vec<i64> = [4, 7];\n    \
+     println(pick(v, 7));\n    \
+     println(sum(4));\n    \
+     println(empty(0));\n    \
+     println(empty(9));\n}\n";
+
+/// #3076: `forall` and `exists` over a range and over a list, in `requires`,
+/// in an `invariant` and as a value; an empty range is true for `forall` and
+/// false for `exists`.
+#[test]
+fn quantifiers_run_on_every_engine() {
+    default_prints(QUANTIFIED, 0, "4\n6\n1\n0\n");
+}
+
+/// #3076: a false `forall` is the false clause of the function for one index,
+/// whose arguments name the index; behind a false `n > 0 &&` it does not run.
+#[test]
+fn a_false_forall_names_the_index() {
+    let source = "fn small(n: i64, k: i64) -> i64 requires forall i in 0..n: i * k < 10 { n }\n\
+                  fn main() { println(small(3, 2)); println(small(9, 2)); }\n";
+    let named =
+        "  contract: requires i * k < 10 in auto:main.forall_1_at\n  arguments: i = 5, k = 2\n";
+    default_fails(source, [named; 2], "semaprax.contract.v1 1");
+    // The division by zero at `i == 3` is not reached.
+    let guarded = "fn small(n: i64, k: i64) -> i64\n    \
+                   requires !(n > 0 && forall i in 0..5: 10 / (i - 3) < k)\n{ n }\n\
+                   fn main() { println(small(-1, 2)); }\n";
+    default_prints(guarded, 0, "-1\n");
+}
+
+/// #3076: `fmt` writes the clause, not the two functions that check it, and
+/// the text that it writes is the same program.
+#[test]
+fn canonical_text_keeps_a_quantifier() {
+    let printed = semaprax::formatted(QUANTIFIED, "main.spx").unwrap();
+    for clause in [
+        "(exists x_index in 0..items.len(): items[x_index] == k)",
+        "forall x_index in 0..items.len(): items[x_index] >= 0",
+        "invariant forall j in 0..i: j <= total + 1",
+        "let all = forall i in 0..n: i > 5;",
+    ] {
+        assert!(printed.contains(clause), "{clause}\n{printed}");
+    }
+    assert!(!printed.contains("fn forall_"), "{printed}");
+    assert!(!printed.contains("fn exists_"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, "main.spx").unwrap(), printed);
+    default_prints(&printed, 0, "4\n6\n1\n0\n");
+    // The report of the sampled functions lists those of the author.
+    let program = parse(QUANTIFIED, Path::new("main.spx")).unwrap();
+    assert_eq!(
+        program
+            .functions
+            .iter()
+            .filter(|f| semaprax::ast::quantifiers::is_check(f))
+            .count(),
+        10
+    );
+}
+
+/// #3076: a local without a type, and a list that is the result, are refused
+/// with what to write.
+#[test]
+fn a_quantifier_that_cannot_be_checked_is_refused() {
+    let path = Path::new("main.spx");
+    let untyped = "fn f(n: i64) -> i64 {\n    let limit = n * 2;\n    \
+                   let mut i = 0;\n    while i < n invariant forall j in 0..i: j < limit { i += 1; }\n    i\n}\n\
+                   fn main() { println(f(2)); }\n";
+    let refusal = parse(untyped, path).unwrap_err();
+    assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
+    assert!(refusal.message.contains("reads `limit`"), "{refusal:?}");
+    let help = refusal.help.clone().unwrap_or_default();
+    assert!(help.contains("let mut limit: i64 = 0;"), "{help}");
+
+    let listed = "fn two(a: i64, b: i64) -> Vec<i64>\n    \
+                  ensures forall i in 0..result.len() - 1: result[i] <= result[i + 1]\n\
+                  { if a <= b { [a, b] } else { [b, a] } }\n\
+                  fn main() { println(two(2, 1)); }\n";
+    let refusal = parse(listed, path).unwrap_err();
+    assert_eq!(refusal.code, "SPX-P106", "{refusal:?}");
+    assert!(refusal.message.contains("reads `result`"), "{refusal:?}");
+}

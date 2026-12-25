@@ -22,6 +22,9 @@ pub mod loop_invariants;
 #[doc(hidden)]
 #[path = "ast/measure.rs"]
 pub mod measure;
+#[doc(hidden)]
+#[path = "ast/quantifiers.rs"]
+pub mod quantifiers;
 #[path = "ast/session_protocol.rs"]
 mod session_protocol;
 #[path = "ast/statement_if.rs"]

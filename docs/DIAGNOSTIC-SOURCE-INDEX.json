@@ -1077,7 +1077,7 @@
 "SPX-P103":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["@id expects a string literal"],"more":0},
 "SPX-P104":{"areas":["src/parser","src/cli"],"more_areas":0,"test_only":false,"messages":["expected `module`","expected `in`","expected `fn`"],"more":1},
 "SPX-P105":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["an inclusive range cannot end at the largest value of its type","the step does not fit the type `{counted}` this range counts in","expected type"],"more":5},
-"SPX-P106":{"areas":["src/hir","src/lib","src/parser"],"more_areas":3,"test_only":false,"messages":["method call generic arguments are not supported in this slice","method generic arguments are not supported in this slice","`fmt` has no text for {place} that is read back as it: {reason}"],"more":63},
+"SPX-P106":{"areas":["src/hir","src/lib","src/parser"],"more_areas":3,"test_only":false,"messages":["method call generic arguments are not supported in this slice","method generic arguments are not supported in this slice","`fmt` has no text for {place} that is read back as it: {reason}"],"more":69},
 "SPX-P120":{"areas":["src/parser","src/protocol_check"],"more_areas":0,"test_only":false,"messages":["duplicate protocol declaration name `{}`"],"more":0},
 "SPX-P121":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["duplicate method name `{}` in protocol `{}`"],"more":0},
 "SPX-P122":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["duplicate protocol identity `{}` in protocol `{}`","duplicate protocol identity `{}`"],"more":0},

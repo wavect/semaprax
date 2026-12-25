@@ -337,7 +337,7 @@ fn build_report<'a>(
     let mut used_cases = 0usize;
     let mut step_stop = false;
 
-    let authored = |function: &Function| !crate::ast::loop_invariants::is_check(function);
+    let authored = |function: &Function| !crate::ast::quantifiers::is_minted(function);
     for (index, function) in program.functions.iter().enumerate() {
         if !authored(function) {
             continue;

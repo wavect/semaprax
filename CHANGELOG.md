@@ -1,3 +1,14 @@
+## Bounded `forall` and `exists` (#3076, 2026-12-25)
+
+- `forall i in a..b: p`, `exists i in a..b: p` and `forall x in items: p` in
+  `requires`, `ensures`, `invariant`, `assert` and as a `bool` value. Before:
+  `SPX-P106`. They run on every engine and under `properties` as a loop with
+  the step limit of a loop, and a false `forall` names the index
+  (`arguments: i = 5, k = 2`). `fmt` keeps the clause.
+  See [quantifiers](docs/WHILE-LOOPS-V1.md#quantifiers).
+- Not yet: a list that is the `result` (refused with what to write instead),
+  and a local without a stated type.
+
 ## Loop invariants (#3073, 2026-12-25)
 
 - `while i < n invariant s >= 0 decreases n - i { … }`: an `invariant` is checked in

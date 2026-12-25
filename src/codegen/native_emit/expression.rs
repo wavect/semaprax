@@ -34,6 +34,7 @@ mod record_iterator_item;
 mod resource_text;
 pub(super) mod row_loan;
 mod scalar_match;
+pub(super) mod scoped_pair;
 mod stdin_stream;
 mod str_equality;
 mod unary;
@@ -1274,6 +1275,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 self.initialize_record_carrier(&temporary, &layout);
                 if self.record_contains_owned_bytes(&expr.ty)? {
                     self.zero_owned_record_bytes(&temporary, &expr.ty)?;
+                }
+                if self.emit_pair(record, fields, &temporary)? {
+                    return Ok(CValue {
+                        code: temporary,
+                        ty: expr.ty.clone(),
+                    });
                 }
                 for initializer in fields {
                     let field = layout.field(&initializer.field).cloned().ok_or_else(|| {

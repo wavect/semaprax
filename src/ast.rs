@@ -36,6 +36,9 @@ mod test_inputs;
 pub mod text_for;
 #[doc(hidden)]
 pub mod vec_constructor;
+
+/// Internal record introduced by the scoped pair syntax.
+pub const SCOPED_PAIR: &str = "SpxScopedPair";
 pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,

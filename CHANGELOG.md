@@ -4,6 +4,12 @@
   The interpreter also reads fields of freshly constructed flat text records,
   including `println((2, "a").1)`.
 
+## Scoped scalar calls (#3078)
+
+- [Scoped pairs](docs/SCOPED-PAIR-V1.md) preserve source order in
+  `parallel(f(x), g(y))` while allowing native overlap for pure scalar
+  calls on POSIX hosts. The focused gate awaits execution.
+
 ## Named scalar refinements (#3076)
 
 - A [named predicate](docs/NAMED-REFINEMENTS-V1.md) such as

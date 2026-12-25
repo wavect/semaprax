@@ -1,0 +1,127 @@
+//! Two scalar calls, one lexical join (#3078).
+use super::{default_fails, default_prints, ARITHMETIC};
+use semaprax::{codegen, format, graph, parse};
+use std::path::Path;
+
+const PAIR: &str = r#"module app.main;
+
+@id("double")
+fn twice(x: i64) -> i64 { x * 2 }
+
+@id("step")
+fn next(x: i64) -> i64
+    requires x > 0
+    ensures result > x
+{ x + 1 }
+
+@id("main")
+fn main() -> i64 {
+    let n = 2;
+    let pair = parallel(twice(n), next(1));
+    pair.left * 10 + pair.right
+}
+"#;
+
+#[test]
+fn ordered_results_and_stable_graph() {
+    default_prints(PAIR, 42, "");
+    let path = Path::new("pair.spx");
+    let program = parse(PAIR, path).unwrap();
+    let text = format::canonical(&program);
+    assert!(text.contains("parallel(twice(n), next(1))"), "{text}");
+    assert!(!text.contains("SpxScopedPair"));
+    let again = parse(&text, path).unwrap();
+    assert_eq!(format::canonical(&again), text);
+    let json = graph::to_json(&program).unwrap();
+    assert_eq!(json, graph::to_json(&again).unwrap());
+    assert!(json.contains("app.main.scoped_pair.left"));
+    assert!(json.contains("app.main.scoped_pair.right"));
+    let c = codegen::emit_c(&program).unwrap();
+    assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+}
+
+#[test]
+fn choose_first_failure_and_keep_the_second_diagnostic_when_alone() {
+    let both = PAIR
+        .replace("x * 2", "1 / x")
+        .replace("n = 2", "n = 0")
+        .replace("next(1)", "next(0)");
+    default_fails(&both, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    default_fails(
+        &PAIR.replace("next(1)", "next(0)"),
+        ["requires x > 0"; 2],
+        "semaprax.contract.v1 1",
+    );
+    default_fails(
+        &PAIR.replace("result > x", "result < x"),
+        ["ensures result < x"; 2],
+        "semaprax.contract.v1 2",
+    );
+}
+
+#[test]
+fn reject_nested_work_effects_and_noncopy_signatures() {
+    for source in [
+        PAIR.replace("next(1)", "next(twice(1))"),
+        PAIR.replace("x * 2", "twice(x)"),
+        PAIR.replace("x * 2", "println(\"side effect\"); x"),
+        PAIR.replace("twice(x: i64)", "twice(x: own string)"),
+        PAIR.replace(", next(1)", ""),
+        PAIR.replace("x * 2", "let mut n = x; n += 1; n"),
+    ] {
+        let diagnostic = parse(&source, Path::new("pair.spx")).unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-P198", "{source}\n{diagnostic:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn generated_children_rendezvous_and_settle_even_on_failure() {
+    use super::{command_available, Fixture};
+    if !command_available("clang") {
+        return;
+    }
+    // A real rendezvous, independent of relative scheduling and CPU speed.
+    // The alarm is only a deadlock guard. Each child must run exactly once.
+    let prefix = r#"#include <stdatomic.h>
+#include <unistd.h>
+#include <stdlib.h>
+static atomic_int arrivals;
+static atomic_int settled;
+static void meet(void) {
+    if (atomic_fetch_add(&arrivals, 1) >= 2) abort();
+    while (atomic_load(&arrivals) != 2) {}
+}
+"#;
+    let signature = "int64_t spx_param_0, int64_t *spx_result_out) {";
+    for fails in [false, true] {
+        let source = if fails {
+            PAIR.replace("x * 2", "1 / x")
+                .replace("n = 2", "n = 0")
+                .replace("next(1)", "next(0)")
+        } else {
+            PAIR.to_owned()
+        };
+        let program = parse(&source, Path::new("pair.spx")).unwrap();
+        let c = codegen::emit_c(&program).unwrap();
+        assert_eq!(c.matches(signature).count(), 2);
+        let c = c.replace(signature, &format!("{signature}\n    meet();"))
+            .replace("int main(void) {", "int main(void) { alarm(15);")
+            .replace("job->input, &job->result);", "job->input, &job->result); atomic_store(&settled, 1);")
+            .replace("if (status != SPX_STATUS_SUCCESS) return spx_public_failure", "if (!atomic_load(&settled)) abort(); if (status != SPX_STATUS_SUCCESS) return spx_public_failure");
+        assert!(c.contains("if (!atomic_load(&settled))"));
+        let fixture = Fixture::new(&source);
+        let exe = fixture.root.join("pair");
+        codegen::compile_native_executable(&format!("{prefix}{c}"), &exe).unwrap();
+        let output = std::process::Command::new(&exe).output().unwrap();
+        std::fs::remove_file(exe).unwrap();
+        fixture.cleanup();
+        if fails {
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stderr).contains(ARITHMETIC[1]));
+        } else {
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, b"42\n");
+        }
+    }
+}

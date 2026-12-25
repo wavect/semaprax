@@ -77,6 +77,7 @@ pub(crate) mod protocol_bounds;
 mod quantifiers;
 mod refinements;
 mod record_identities;
+mod scoped_pair;
 mod repeated_lists;
 mod repeated_writes;
 mod result_names;
@@ -156,7 +157,8 @@ impl Parser {
         record_identities::write(&mut program);
         self.settle_statements(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
-        let program = depth::validate_program(program)?;
+        let mut program = depth::validate_program(program)?;
+        scoped_pair::lower(&mut program, &self.tokens)?;
         if self.reordered {
             // Editor tools search these tokens by source offset.
             self.tokens.sort_by_key(|token| token.span.start);

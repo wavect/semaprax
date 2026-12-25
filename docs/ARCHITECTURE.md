@@ -5364,6 +5364,10 @@ These areas are deliberately outside the public compiler contract:
   Project-v8 held-tool, archive, deterministic rendering, publication, and
   held-stage verification authority; it receives no source, HIR, or provider
   semantic-authentication authority;
+- `src/parser/scoped_pair.rs` lowers [two scalar calls](SCOPED-PAIR-V1.md)
+  to an ordered record. `src/codegen/native_emit/expression/scoped_pair.rs`
+  checks resolved scalar bodies and owns the POSIX worker and join boundary.
+  The interpreter and Web use ordinary ordered construction.
 - `src/native_settlement.rs`, `src/arc_zones.rs`, and `src/scoped_tasks.rs`:
   target-neutral proof models rather than wired runtime features;
 - `src/agent_definition.rs`: the additive canonical AgentDefinition v1 compiler,

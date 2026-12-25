@@ -721,3 +721,18 @@ pub(super) fn write_expr_measured(
         lengths,
     );
 }
+
+pub(super) fn rendered_expr_lengths(
+    value: &Expr,
+    parent_precedence: u8,
+) -> HashMap<(usize, u8), usize> {
+    struct Sink;
+    impl std::fmt::Write for Sink {
+        fn write_str(&mut self, _: &str) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    let mut lengths = HashMap::new();
+    write_expr_measured(&mut Sink, value, parent_precedence, Some(&mut lengths));
+    lengths
+}

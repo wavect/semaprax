@@ -1,6 +1,7 @@
 //! The lint pass over the sources of a Project.
 use super::super::report_workspace;
 use super::*;
+use semaprax::ast::TypeDeclarationKind;
 use semaprax::project::{
     with_authenticated_project_reporting, ProjectDecidedClause, ProjectDecidedClauses,
     ProjectManifest, ProjectRevision, ProjectSource,
@@ -160,15 +161,89 @@ pub(in super::super) fn file_refutations(
     refutation_warnings(vec![module], |_| true)
 }
 
-/// [`refutation_warnings`] of the sources of a checked Project. A Project
-/// without a contract is not checked a second time.
+/// Every function of a source, methods included.
+fn functions_of(program: &Program) -> impl Iterator<Item = &semaprax::ast::Function> {
+    let methods = program
+        .types
+        .iter()
+        .flat_map(|declared| match &declared.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        });
+    program.functions.iter().chain(methods)
+}
+
+/// Whether a run could refute a clause: a listed function states one, or calls
+/// lead from a listed function to a `requires`, through imports. This reads the
+/// parsed sources only, so no other Project is checked a second time.
+fn reaches_contracts(revision: &ProjectRevision) -> Result<bool, Vec<Diagnostic>> {
+    let manifest = revision.manifest();
+    let sources = revision.sources();
+    if !sources
+        .iter()
+        .any(|source| states_contracts(source.source()))
+    {
+        return Ok(false);
+    }
+    let mut programs = Vec::new();
+    for source in sources {
+        if manifest
+            .law_sources()
+            .iter()
+            .any(|law| law == source.path())
+        {
+            continue;
+        }
+        let program = semaprax::parse(source.source(), Path::new(source.path()))
+            .map_err(|error| vec![error])?;
+        programs.push((listed(manifest, source.path()), program));
+    }
+    let by_id: std::collections::BTreeMap<_, _> = programs
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (_, program))| {
+            functions_of(program).map(move |function| (function.stable_id.as_str(), (at, function)))
+        })
+        .collect();
+    let mut pending = Vec::new();
+    for (at, (listed, program)) in programs.iter().enumerate() {
+        if !*listed {
+            continue;
+        }
+        for function in functions_of(program) {
+            if !function.requires.is_empty() || !function.ensures.is_empty() {
+                return Ok(true);
+            }
+            pending.push((at, function));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some((at, function)) = pending.pop() {
+        if !function.requires.is_empty() {
+            return Ok(true);
+        }
+        if !seen.insert(function.stable_id.as_str()) {
+            continue;
+        }
+        let program = &programs[at].1;
+        function.body.visit_calls(&mut |name, _| {
+            let local = program.functions.iter().find(|local| local.name == name);
+            let called = local.map(|local| (at, local)).or_else(|| {
+                let imported = program.module_uses.iter().find(|used| used.alias == name)?;
+                by_id.get(imported.persistent_id.as_str()).copied()
+            });
+            pending.extend(called);
+        });
+    }
+    Ok(false)
+}
+
+/// [`refutation_warnings`] of the sources of a checked Project. A Project in
+/// which no run could refute a clause is not checked a second time.
 pub(in super::super) fn project_refutations(
     revision: &ProjectRevision,
 ) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
-    let stated = revision.sources().iter().any(|source| {
-        listed(revision.manifest(), source.path()) && states_contracts(source.source())
-    });
-    if !stated {
+    if !reaches_contracts(revision)? {
         return Ok(Vec::new());
     }
     let checked = revision.checked_modules()?;

@@ -132,3 +132,39 @@ fn sarif_carries_the_refuted_clause_of_check_and_lint() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A Project that states no contract still hears of one that its calls break.
+#[test]
+fn check_warns_of_a_requires_that_only_a_dependency_states() {
+    let root = fixture();
+    let command = |arguments: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(arguments)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        output
+    };
+    command(&["new", "app"]);
+    command(&["add", "app", "std.core", "^0.1.0"]);
+    let app = r#"module app.app;
+use function @id("app.add") from app.core as add;
+use function @id("std.core.clamp") from std.core as clamp;
+
+@id("app.app.main")
+fn main() -> i64
+{
+    clamp(add(19, 23), 5, 0)
+}
+"#;
+    fs::write(root.join("app/src/app.spx"), app).unwrap();
+    let result = command(&["check", "app", "--json"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.contains("SPX-S114")
+            && text.contains("calls `std.core.clamp` with value = 42, low = 5, high = 0"),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

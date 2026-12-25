@@ -258,8 +258,9 @@ Plain `check`, `check --lint`, their `--sarif` form and the language server
 report the refutations from the body, and only
 those, as `SPX-S114` warnings on the clause beside `verified`; the exit status
 is unchanged without `--fatal-warnings`. No test or sample runs for this and no
-path is walked. Nothing runs for a file, or a Project's listed sources,
-without the word `requires` or `ensures`. The concrete runs of one file or Project stop after 2,000,000
+path is walked. Nothing runs for a file without the word
+`requires` or `ensures`, or for a Project unless a listed function states a
+clause or calls lead from one to a `requires`, in a dependency too. The concrete runs of one file or Project stop after 2,000,000
 evaluated expressions, so a file without the warning may still have a clause
 that `--contract-verdict` refutes. A Project that states a contract is checked a
 second time to find them.

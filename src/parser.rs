@@ -23,6 +23,7 @@ mod byte_array_literal;
 mod captured;
 mod case_values;
 mod casts;
+mod class_functions;
 mod cell_writes;
 mod closures;
 mod declaration_sugar;

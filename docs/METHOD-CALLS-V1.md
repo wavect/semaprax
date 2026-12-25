@@ -206,6 +206,28 @@ otherwise the declaration `let mut v: Vec<T> = vec_with_capacity<T>(64usize);`,
 which is right for a record of this file and of another one. A name that is also
 reserved, cleared, replaced or bound a second time is not refused.
 
+## Functions of a class
+
+```text
+class Counter { n: i64, fn from(n: i64) -> Self { Self { n: n } } }
+Counter::from(3)
+
+class Counter { n: i64, }
+fn Counter_from(n: i64) -> Counter { Counter { n: n } }
+Counter_from(3)
+```
+
+- A function of a class without `self` that the file calls through the name of the
+  class is a function of the file behind the class. It keeps its `@id`. One that is
+  not called so stays in the class.
+- `Self` in a function of a class is the class: a type, `Self { n: 0 }` and
+  `Self::new()`.
+- A class with type parameters, a function that a class inherits, a class of
+  another file and a file that already has the name `Counter_from` keep
+  `SPX-P202`, whose help gives the form. So does a method with `self`.
+
+The gate is `language::class_functions`.
+
 ## Names that stay refused
 
 A method that other languages define differently would be accepted with a

@@ -12,6 +12,8 @@
   `Some(0)`, also in `if let` and `while let`. Before: `SPX-P106`.
 - `Result<i64, Bank>` and `Option<Shape>` hold a variant of the file whose cases
   have scalar fields. Before: `SPX-T223`.
+- `Counter::new()` and `Counter::from(3)` call functions of a class without `self`,
+  and `Self` is the class in its functions. Before: `SPX-P202` and `SPX-T001`.
 - `let n = string_to_i64(t).ok_or("no number")?;` and `let r = o.ok_or(e);` build
   the `Result` of an `Option` that holds a scalar or a text. Before: `SPX-T203`.
   Other methods of an `Option` or a `Result` have a help line with the arms.

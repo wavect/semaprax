@@ -35,6 +35,7 @@ impl Parser {
         let tokens = super::case_values::plain_lists(tokens);
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
+        let tokens = super::class_functions::normalize(tokens);
         let tokens = super::case_values::normalize(tokens);
         let tokens = super::int_alias::normalize(super::law::normalize(tokens));
         let (tokens, tuples) = super::tuples::normalize(tokens);

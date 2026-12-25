@@ -32,9 +32,14 @@ impl Parser {
                 case_name,
                 fields,
                 ..
-            } if fields.is_empty() => refusal.with_help(crate::source_verify::foreign_path_help(
-                type_name, case_name,
-            )),
+            } if fields.is_empty() => {
+                let help = self
+                    .class_call_help(type_name, case_name)
+                    .unwrap_or_else(|| {
+                        crate::source_verify::foreign_path_help(type_name, case_name)
+                    });
+                refusal.with_help(help)
+            }
             _ => refusal,
         }
     }

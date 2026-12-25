@@ -87,6 +87,8 @@ mod byte_widening;
 mod character_scalars;
 #[path = "language/checked_literal_format.rs"]
 mod checked_literal_format;
+#[path = "language/class_functions.rs"]
+mod class_functions;
 #[path = "language/class_declarations.rs"]
 mod class_declarations;
 #[path = "language/class_inheritance.rs"]

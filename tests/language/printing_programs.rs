@@ -353,7 +353,7 @@ fn fmt_keeps_read_texts_and_bound_matches() {
         if let Some(n) = string_to_i64(parts[0]) { total += n; }\n    }\n    \
         let mut names: Vec<string> = [\"b\", \"a\"];\n    names.sort();\n    \
         println(names[0]);\n    \
-        println(string_format(\"{:.1}\", total as f64 / names.len() as f64));\n    \
+        println(\"{:.1}\", total as f64 / names.len() as f64);\n    \
         total + longest\n}\n";
     let source = printing(
         body.strip_prefix("{\n")
@@ -396,7 +396,7 @@ fn fmt_keeps_read_texts_and_bound_matches() {
     let body = "{\n    let n = match string_to_i64(\"21\") { Some(n) => n, \
         None => { println(\"bad\"); return 2; }, };\n    \
         let m = match string_to_i64(\"2\") { Some(m) => m, None => { return 3; }, };\n    \
-        println(string_format(\"{}\", n * m));\n    0\n}\n";
+        println(\"{}\", n * m);\n    0\n}\n";
     assert!(written.ends_with(body), "{written}");
     assert_eq!(semaprax::formatted(&written, path).unwrap(), written);
     assert_eq!(semaprax::formatted(&nested, path).unwrap(), written);

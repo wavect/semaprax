@@ -5,6 +5,29 @@
   the program, and then checks only the row. Values, steps and failures are
   unchanged.
 
+## Forms that a first try uses (#3036, 2026-12-25)
+
+- `let (a, b) = line.split(",");` and `let [a, b] = values;` name the elements of a
+  list. Another number of elements fails at run time with `semaprax.contract.v1` code 1,
+  and the message gives both numbers. See [Tuples](docs/TUPLES-V1.md#names-for-a-list).
+- `[0; 25]`, `[""; n]` and `[[0; width]; height]` make a list of equal elements, and
+  `let mut rows: Vec<Vec<i64>> = [];` takes `rows.push(row)`. See
+  [lists](docs/LIST-SYNTAX-V1.md#a-list-of-equal-elements).
+- `max(a, b)`, `min(a, b)`, `abs(x)`, `sum(v)`, `len(v)` and `str(n)` are the methods of
+  these names; `"#".repeat(3)`, `n.to_string()`, `s.push(c);`, `s += c;`, `v.clear();` and
+  `v.sort_by("n:desc");` work, and so do methods on `string_to_lower(text)`. They were
+  `SPX-T203`, `SPX-T205` or `SPX-T250`. `len(text)` stays refused. See
+  [Method Calls](docs/METHOD-CALLS-V1.md#functions-of-other-languages).
+- `text[1]` stays refused, because it is a character in some languages and a byte in
+  others, and the help now writes both.
+- `0 <= r < 4` stays refused, and the help writes `0 <= r && r < 4`.
+- `for (i, (a, b)) in pairs.enumerate()`, `for (a, b) in v.zip(w)` and `zip(v, w)` are
+  loops. See [Range For](docs/RANGE-FOR-V1.md#positions-and-other-orders-of-a-vector).
+- `grid[r][c] = x;` and `grid[r][c] += x;` write a cell of a `Vec<Vec<T>>` by replacing
+  its row. See [Nested Vec](docs/NESTED-VEC-V1.md).
+- An arm may be a statement `if` or a `match` without a value, without a block around it:
+  `'F' => match facing { North => y += 1, … },`.
+
 ## `file_status` in a program without texts builds natively (2026-12-25)
 
 - `match file_status(path) { 0 => 1, code => code, }` with a lent literal path ran
@@ -23,6 +46,8 @@
 
 ## Popped values and numbers from texts (#3036, 2026-12-25)
 
+- `f64(text)` and `i64(text)` also work in a file with a cast such as `count as f64`.
+  The type after `as` was taken for a name of the file, and the call was `SPX-T203`.
 - `v.pop()` stands where any value does: `v.pop() + v.pop()`, `f(v.pop())`,
   `match v.pop() { Some(x) => …, None => … }`, `if let`, `while let Some(x) = v.pop()`
   and `v.pop().unwrap_or(0)`. It was `SPX-T203`. See [Vec Pop](docs/VEC-POP-V1.md).
@@ -51,7 +76,7 @@
   written in a list: its fields get `geo.city.name`, which `fmt` prints. It was
   `SPX-T311` or `SPX-T320`. A record that gives some of its fields an `@id` keeps that
   message. See [lists](docs/LIST-SYNTAX-V1.md#records-without-id).
-## Faster maps in a Web package (#3036, 2026-12-25)
+
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
 - A map in a Web package finds its keys by a hash index instead of a search in key
@@ -61,7 +86,6 @@
   that makes many of these takes about a third longer.
 - `vec_sort` counts the bytes of 128 numbers or more instead of comparing them. The
   sort benchmark takes 0.7 ms instead of 15.
-
 
 ## The generated web page shows a failure (#3036, 2026-12-25)
 
@@ -91,7 +115,6 @@
   and `--max-bytes` are unchanged. See
   [String Collections](docs/STRING-COLLECTIONS-V1.md#backends).
 
-## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
 ## Many texts in a Web package (#3036, 2026-12-25)
 
 - A Web package keeps up to 786,432 texts of vectors in its own memory, up from
@@ -120,8 +143,6 @@
   109 kB went from 75 ms to 1.5 ms. The limit of 16 MiB stays. See
   [appending in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place).
 
-## Types of empty lists, bare case names and braces in a line (#3036, 2026-12-25)
-
 ## Values in the fields of a line (#3036, 2026-12-25)
 
 - `println("{name} is {score:.1}")` prints the values of `name` and `score`, as
@@ -135,6 +156,9 @@
 
 ## Arms that build a record with a text (#3036, 2026-12-25)
 
+- A variant of the file is an element of a tuple, `fn next(l: Light) -> (Light, i64)`,
+  and a record of scalars and such variants may be built, read, returned and
+  assigned in a loop.
 - `match light { Red => ("red", 3), Green => ("green", 2), }` and arms that build a
   record with a `string` or a variant of scalars were `SPX-T258`. See
   [tuples](docs/TUPLES-V1.md#where-the-type-comes-from).
@@ -167,7 +191,6 @@
 
 - `build --target web` of a program with `vec_sort_by` over a record that owns a
   text or bytes ended in an internal error (`text memory number BOUND`).
-
 ## Functions of scalars run from registers in the interpreter (2026-12-25)
 
 - `run` lowers a function whose values are all scalar once to instructions over

@@ -476,6 +476,6 @@ fn legacy_native_profile_refuses_forwarding_only_reader_signatures() {
     assert_eq!(refusal.code, "SPX-B103");
     assert_eq!(
         refusal.message,
-        "stdin reader requires the explicit native streaming-command profile"
+        "this native build has no runtime for a `StdinReader`"
     );
 }

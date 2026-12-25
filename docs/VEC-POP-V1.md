@@ -26,6 +26,7 @@ fn main() -> i64
 | `v.pop().unwrap()` | `v.pop()` |
 | `match v.pop() { Some(x) => a, None => b }`, `if let`, `while let`, `let … else`, `v.pop().unwrap_or(b)` | `if vec_len<T>(v) != 0usize { let x = …; v = vec_pop<T>(v); a } else { b }` |
 | `v.last()` | `vec_get<T>(v, vec_len<T>(v) - 1usize)`; for a text the view `vec_str_at(v, …)` |
+| `v.first()` | `vec_get<T>(v, 0usize)`, which `fmt` prints as `v[0]`; an empty vector fails |
 
 The read of `let x = v.pop();` is `vec_get<T>` for Copy scalars and Copy
 records. A text, a row that owns one and a row of a table are read with

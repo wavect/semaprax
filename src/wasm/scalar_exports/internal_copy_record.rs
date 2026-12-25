@@ -2,6 +2,7 @@
 //! ABI. Their values stay in the module: every selected export still takes and
 //! returns scalars alone.
 use super::*;
+use crate::ast::Span;
 
 /// Whether every authored type is a Copy record or class. The whole program
 /// then uses this profile, and no generic owned record is present.
@@ -74,22 +75,34 @@ struct Body<'a> {
 }
 
 impl Body<'_> {
-    fn refuse(&self, what: impl std::fmt::Display, rewrite: &'static str) -> Diagnostic {
+    fn refuse(
+        &self,
+        span: Span,
+        what: impl std::fmt::Display,
+        rewrite: &'static str,
+    ) -> Diagnostic {
         admission(format!(
             "Public Scalar Export Profile v1 function `{}` {what}",
             self.function
         ))
         .with_help(rewrite)
+        .placed(span)
     }
 
-    fn value(&self, ty: &ResolvedType, ownership: OwnershipMode) -> Result<(), Diagnostic> {
+    fn value(
+        &self,
+        ty: &ResolvedType,
+        ownership: OwnershipMode,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
         if ownership == OwnershipMode::Value
             && (internal_value_type(ty) || admitted_type(self.program, ty))
         {
             return Ok(());
         }
         Err(self.refuse(
-            format_args!("uses a value of type `{}`", ty.identity_key()),
+            span,
+            format_args!("uses a value of type `{}`", words::type_text(self.program, ty)),
             "a web export may use Copy scalars, `Option` and `Result` of Copy scalars, and records \
              and classes that hold only Copy scalars; \
              keep other values in functions that no export and no `main` reaches",
@@ -107,6 +120,7 @@ impl Body<'_> {
             return Ok(());
         }
         Err(self.refuse(
+            scrutinee.span,
             "matches a value that is neither a scalar nor a Copy record, `Option` or `Result`",
             "match on a scalar, for example on one field of the record",
         ))
@@ -125,7 +139,7 @@ impl Body<'_> {
                         | ResolvedExprKind::Match { .. }
                 );
             if !completes {
-                self.value(&expression.ty, expression.ownership)?;
+                self.value(&expression.ty, expression.ownership, expression.span)?;
             }
             match &expression.kind {
                 ResolvedExprKind::Int(_)
@@ -155,6 +169,7 @@ impl Body<'_> {
                 } => {
                     if !type_arguments.is_empty() || instance.is_some() {
                         return Err(self.refuse(
+                            expression.span,
                             "calls a generic function",
                             "call a function whose parameters have the concrete types",
                         ));
@@ -163,7 +178,7 @@ impl Body<'_> {
                 ResolvedExprKind::Block { statements, .. } => {
                     for statement in statements {
                         if let ResolvedStatement::Let { binding, .. } = statement {
-                            self.value(&binding.ty, binding.ownership)?;
+                            self.value(&binding.ty, binding.ownership, binding.span)?;
                         }
                     }
                 }
@@ -174,7 +189,11 @@ impl Body<'_> {
                 } => self.selection(*mode, scrutinee, arms)?,
                 _ => {
                     return Err(self.refuse(
-                        "contains an expression outside the scalar and Copy record profile",
+                        expression.span,
+                        format_args!(
+                            "contains {}, which a web export does not take",
+                            words::form(self.program, expression)
+                        ),
                         "keep it in a function that no export and no `main` reaches",
                     ));
                 }
@@ -205,6 +224,7 @@ pub(super) fn validate_function(
         let origin = program.declarations.declaration(&function.id);
         if origin.is_none_or(|item| item.identity_origin != IdentityOrigin::Explicit) {
             return Err(body.refuse(
+                function.span,
                 "must have an explicit stable identity",
                 "write `@id(\"..\")` before the function or method",
             ));
@@ -213,19 +233,22 @@ pub(super) fn validate_function(
             return Err(capacity(format!(
                 "Public Scalar Export Profile v1 function `{}` exceeds the {MAX_PARAMETERS}-parameter limit",
                 function.id
-            )));
+            ))
+            .with_help(MANY_PARAMETERS)
+            .placed(function.span));
         }
     }
     if !function.effects.is_empty() {
         return Err(body.refuse(
+            function.span,
             "declares effects",
             "keep effects in functions that no export and no `main` reaches",
         ));
     }
     for parameter in &function.params {
-        body.value(&parameter.ty, parameter.ownership)?;
+        body.value(&parameter.ty, parameter.ownership, parameter.span)?;
     }
-    body.value(&function.return_type, OwnershipMode::Value)?;
+    body.value(&function.return_type, OwnershipMode::Value, function.span)?;
     for root in function
         .requires
         .iter()
@@ -277,8 +300,10 @@ pub(super) fn explain(program: &ResolvedProgram, refusal: Diagnostic) -> Diagnos
     let user = user.map_or_else(String::new, |function| {
         format!(" is reached through function `{}`", function.id)
     });
-    refusal.with_help(format!(
-        "{kind} `{}`{user}; {rewrite}, or select an export that does not reach it",
-        declaration.id
-    ))
+    refusal
+        .with_help(format!(
+            "{kind} `{}`{user}; {rewrite}, or select an export that does not reach it",
+            declaration.id
+        ))
+        .placed(declaration.span)
 }

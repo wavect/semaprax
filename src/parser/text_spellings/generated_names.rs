@@ -272,6 +272,69 @@ pub(super) fn loop_values(text: &str) -> Vec<Edit> {
     found
 }
 
+/// Over one blank, or over the end of a line and the blanks of the next.
+fn gap(cursor: &mut Cursor<'_>) -> Option<()> {
+    let rest = &cursor.text[cursor.at..];
+    let blanks = |text: &str| text.len() - text.trim_start_matches(' ').len();
+    let over = match rest.strip_prefix('\n') {
+        Some(line) => 1 + blanks(line),
+        None => usize::from(rest.starts_with(' ')),
+    };
+    cursor.at += over;
+    (over > 0).then_some(())
+}
+
+/// `[Dir::Up; n]` for the block that fills a list with one case
+/// (`repeated_lists`), on one line or with a statement on each line.
+pub(super) fn filled_cases(text: &str) -> Vec<Edit> {
+    scan(text, "{", false, |text, start| {
+        let mut cursor = Cursor {
+            text,
+            at: start + 1,
+        };
+        gap(&mut cursor)?;
+        cursor.eat("let ")?;
+        let value = cursor.name().filter(|name| name.starts_with("_if"))?;
+        cursor.eat(" = ")?;
+        let item = cursor.value()?;
+        cursor.eat(";")?;
+        gap(&mut cursor)?;
+        cursor.eat("let ")?;
+        let total = cursor.name()?;
+        cursor.eat(" = ")?;
+        let count = cursor.value()?;
+        cursor.eat(";")?;
+        gap(&mut cursor)?;
+        cursor.eat("let mut ")?;
+        let list = cursor.name()?;
+        cursor.eat(" = vec_with_capacity<")?;
+        let element = cursor.name()?;
+        cursor.eat(&format!(">({total});"))?;
+        gap(&mut cursor)?;
+        cursor.eat("let mut ")?;
+        let index = cursor.name()?;
+        cursor.eat(" = 0usize;")?;
+        gap(&mut cursor)?;
+        cursor.eat(&format!("while {index} < {total} {{"))?;
+        gap(&mut cursor)?;
+        cursor.eat(&format!("{list} = vec_push<{element}>({list}, {value});"))?;
+        gap(&mut cursor)?;
+        cursor
+            .eat(&format!("{index} = {index} + 1usize;"))
+            .or_else(|| cursor.eat(&format!("{index} += 1usize;")))?;
+        gap(&mut cursor)?;
+        cursor.eat("0")?;
+        gap(&mut cursor)?;
+        cursor.eat("}")?;
+        gap(&mut cursor)?;
+        cursor.eat(list)?;
+        gap(&mut cursor)?;
+        cursor.eat("}")?;
+        let count = super::first_forms::plain(count);
+        Some((cursor.at, format!("[{item}; {count}]")))
+    })
+}
+
 pub(super) fn environment(text: &str) -> Vec<Edit> {
     scan(text, "{ let mut _if", false, |text, start| {
         let mut cursor = Cursor { text, at: start };

@@ -749,8 +749,7 @@ fn generic_option_nominal_and_vec_provider_bodies_keep_the_route_closed() {
     assert!(
         rejected.iter().any(|e| e.code == "SPX-G172"
             && e.path.as_deref() == Some("caller.spx")
-            && e.message
-                == "function target must be monomorphic with admitted value parameters, or borrowed byte-slice parameters and a scalar return"),
+            && e.message == "function `step` cannot be imported here: it is generic"),
         "generic provider rejection: {rejected:?}"
     );
     for (label, leaf) in [

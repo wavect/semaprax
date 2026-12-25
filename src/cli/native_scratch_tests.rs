@@ -83,7 +83,7 @@ fn rejected_source_preserves_the_former_predictable_run_path() {
     assert_eq!(error.code, "SPX-B103");
     assert_eq!(
         error.message,
-        "native Rust imports are unavailable for the ordinary native target"
+        "`invert` is a Rust import, and a native build cannot link Rust code"
     );
     assert_eq!(
         run_native_source(&unsupported, &[], &Default::default()),

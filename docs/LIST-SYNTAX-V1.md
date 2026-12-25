@@ -281,8 +281,11 @@ its place declares a `Vec<T>` or a later use shows one.
 | `[[0; width]; height]` | `vec_filled_rows_i64(0, …, …)`, a `Vec<Vec<i64>>` |
 | `let memo: Vec<Option<i64>> = [None; n];` | `vec_filled_option_i64(None, …)`; the declared `Option` of an `i64`, `f64`, `bool`, `char` or `usize` is the element |
 
-A case of a declared variant is not repeated: `[Dir::Up; n]` is refused with
-`SPX-T262`, whose help shows the loop that fills the list.
+`[Dir::Up; n]` repeats a case of a variant of the file that a vector stores
+(#3055). No provided function can name the variant, so the list is a block that
+makes the vector and pushes the case `n` times; `fmt` prints the literal again.
+A case of any other variant is refused with `SPX-T262`, whose help shows the
+loop that fills the list.
 
 These are [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines). The value is
 evaluated once, before the count. The count is a `usize`, or an `i64` that

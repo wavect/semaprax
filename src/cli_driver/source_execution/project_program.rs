@@ -321,15 +321,53 @@ fn explain_web(mut error: Diagnostic, exports: bool) -> Diagnostic {
     error.with_help(help)
 }
 
+/// A refusal of the Project linker in the terms of the sources. Its own text
+/// belongs to the linker, whose copies are compared with each other.
+fn in_plain_words(mut error: Diagnostic) -> Diagnostic {
+    let named = error.message.split('`').nth(1).unwrap_or_default();
+    let ends = |text: &str| error.message.ends_with(text);
+    let message = if ends("declares capabilities outside the selected project linker profile") {
+        format!("module `{named}` has a `permit` for an effect that this package does not take")
+    } else if ends("is outside the shared record/variant target profile") {
+        format!(
+            "type `{named}` cannot be in this package, which takes records, classes and variants \
+             but no resource"
+        )
+    } else if ends("nested-outcome.v1 profile") {
+        "a variant that holds a record with texts, bytes or lists cannot be in this package; only \
+         a Project with the profile `language-command-io.nested-outcome.v1` takes it"
+            .to_owned()
+    } else if ends("exceeds its independently bounded nominal profile") {
+        "a type that the modules share holds too many other types, or lists of them, for this \
+         package"
+            .to_owned()
+    } else if ends("has a signature outside the selected profile") {
+        format!("function `{named}` takes or returns a type that this package does not take")
+    } else if ends("does not admit `use type` imports") {
+        "a type that one module imports from another is not one that this package takes".to_owned()
+    } else if error
+        .message
+        .starts_with("type target must be an admitted nongeneric value type")
+    {
+        "a module cannot import this type: it is generic, or holds a borrowed or nested value"
+            .to_owned()
+    } else {
+        return error;
+    };
+    error.message = message.into();
+    error
+}
+
 /// `errors` of a command that takes no such Project. Where the modules do join
 /// into one program, a refusal of the scalar profile says which commands run it.
 pub(in super::super) fn explain_refusal(
     manifest: &Path,
     errors: Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
-    if !ProjectProgram::may_follow(&errors)
-        || ProjectProgram::after_refusal(manifest, errors.clone()).is_err()
-    {
+    let joins = ProjectProgram::may_follow(&errors)
+        && ProjectProgram::after_refusal(manifest, errors.clone()).is_ok();
+    let errors = errors.into_iter().map(in_plain_words).collect::<Vec<_>>();
+    if !joins {
         return errors;
     }
     errors

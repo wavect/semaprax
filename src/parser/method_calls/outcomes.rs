@@ -86,6 +86,12 @@ impl Parser {
                     arguments: vec![Type::I64],
                 })
             }
+            // `memo[i]` of a `Vec<Option<S>>` (#3055).
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if name == crate::vec_ops::GET_NAME => type_arguments.first().cloned(),
             ExprKind::Call { .. } => self.outcome_result(value),
             _ => None,
         };

@@ -41,6 +41,16 @@ returned, bound and assigned in a loop as a tuple of scalars is; no vector holds
 one (`SPX-T281`), and one that also holds a `string` stays outside loops
 (`SPX-T252`).
 
+A `Vec`, `Map`, `Set` or `Option` of these elements is an element too (#3055),
+at most three levels deep. Its part of the name is `In<Name><count>_` and then
+the parts of its type arguments: `(i64, Vec<Option<i64>>)` is
+`TupleI64InVec1_InOption1_I64`, and `(Vec<i64>, Map<string, i64>)` is
+`TupleInVec1_I64InMap2_StringI64`. The record of the tuple holds what a declared
+record of the same fields holds, and the checks of that record apply.
+`let (value, memo) = fib(n, memo);` moves the list out of the tuple once, and
+each name has its type, so `memo[i]` and `memo.len()` read it. A literal shows
+such an element by a name whose declaration spells the type: `(n, memo)`.
+
 The identities consist of the module name and the element types, so they do not
 depend on order or position. If the module already declares this record or
 imports a type under this name, the tuple means that type and nothing is added.
@@ -155,7 +165,8 @@ if _if2 && kind == 1 { let x: i64 = _if4; x } else { if !_if2 { 7 } else { 8 } }
 
 ## Outside this profile
 
-Nested tuples, other element types, a tuple pattern over a named tuple, equality of
+Nested tuples, a tuple inside a `Vec` of a tuple, `Result`, `Bytes` and other element
+types, a tuple pattern over a named tuple, equality of
 whole tuples, and `Option` or `Result` of a tuple stay refused, the last two as
 for every record. Declare a record with named fields for these shapes.
 

@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! v.last()             vec_get<T>(v, vec_len<T>(v) - 1usize)
+//! v.first()            vec_get<T>(v, 0usize)
 //! v.pop();             v = vec_pop<T>(v);
 //! let x = v.pop();     let x = vec_get<T>(v, vec_len<T>(v) - 1usize);
 //!                      v = vec_pop<T>(v);
@@ -63,7 +64,7 @@ impl Parser {
         taken: bool,
         span: Span,
     ) -> Option<Expr> {
-        let owns = self.element_owns(element)?;
+        let owns = !self.case_element(element) && self.element_owns(element)?;
         let types = vec![element.clone()];
         let args = vec![list.clone(), index];
         match (owns, taken) {
@@ -76,10 +77,36 @@ impl Parser {
         }
     }
 
+    /// Whether `element` is a variant of this file that a vector stores in a
+    /// row of words, or an `Option` of a scalar (#3055): a Copy element, which
+    /// is read as a scalar is.
+    pub(in crate::parser) fn case_element(&self, element: &Type) -> bool {
+        match element {
+            Type::Named { name, arguments } if arguments.is_empty() => {
+                self.declares_variant(name) && self.reserve_of(element).is_some()
+            }
+            Type::Named { name, arguments } => {
+                name == "Option" && matches!(arguments.as_slice(), [scalar] if is_scalar(scalar))
+            }
+            _ => false,
+        }
+    }
+
     /// `list.last()` on a named vector.
     pub(super) fn last_method(&mut self, receiver: &Expr, span: Span) -> Option<Expr> {
         let element = self.list_element(receiver)?;
         self.last_element(receiver, &element, false, span)
+    }
+
+    /// `list.first()` on a named vector: the element at zero, as `list[0]` is,
+    /// so an empty vector fails.
+    pub(super) fn first_method(&mut self, receiver: &Expr, span: Span) -> Option<Expr> {
+        let element = self.list_element(receiver)?;
+        let zero = Expr {
+            kind: ExprKind::Usize(0),
+            span,
+        };
+        self.element_at(receiver, &element, zero, false, span)
     }
 
     /// For `let x = v.pop();` and `x = v.pop();`: puts the read of the last

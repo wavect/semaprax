@@ -108,6 +108,11 @@ impl Parser {
                 return Some(last);
             }
         }
+        if named(receiver) && args.is_empty() && method == "first" {
+            if let Some(first) = self.first_method(receiver, span) {
+                return Some(first);
+            }
+        }
         if named(receiver) && args.is_empty() && method == "pop" {
             return self.pop_value(receiver, span);
         }

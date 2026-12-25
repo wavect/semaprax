@@ -293,7 +293,9 @@ impl Parser {
     /// The element type of a value whose vector type the source spells.
     pub(super) fn list_element(&mut self, value: &Expr) -> Option<Type> {
         match &value.kind {
-            ExprKind::Block { .. } => self.row_vector_element(value),
+            ExprKind::Block { .. } => self
+                .row_vector_element(value)
+                .or_else(|| Self::filled_block_element(value)),
             ExprKind::VecConstructor { element, .. } => Some(element.clone()),
             ExprKind::Var(name) => self.strings.element(name, self.cursor).cloned(),
             ExprKind::Call {

@@ -6,6 +6,12 @@ Audience: language, compiler and package tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/finiteloop/truss/tree/281b9611f459b8e43b5934046649de40edeff162) · [Aver review](AVER-REVIEW.md) · [Jacquard review](JACQUARD-REVIEW.md)
 
+**Update, 25 December 2026.** The verdicts below are those of the release they
+name. On branch `claude/competitive-edge` at `281ce0734` the clause
+`ensures result == value * 2` under a bounded `requires` is proved statically.
+Evidence that travels with a package was the subject of
+[#3017](https://github.com/wavect/semaprax/issues/3017), closed since.
+
 In Truss a package is a contract, and an implementation of it ships a
 `package.proof` file beside its source. A consumer's lock pins that file. An
 ordinary build replays it and fails when it is missing or altered, so the

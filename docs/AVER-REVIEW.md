@@ -6,6 +6,15 @@ Audience: language, compiler and agent tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/jasisz/aver/tree/fd090ae015c24b61814fe98d2a33ea5558f1e2ce) · [Release 0.40.0](https://github.com/jasisz/aver/releases/tag/v0.40.0) · [OPT #3005](https://github.com/wavect/semaprax/issues/3005)
 
+**Update, 25 December 2026.** The table and the runs below describe the
+SEMAPRAX release they name. The compiler of branch `claude/competitive-edge`
+at `281ce0734` differs in these points, each run by hand: a loop takes
+`decreases`, and `SPX-LINT018` reports a measure that grows; `SPX-LINT019`
+reports a surplus effect; `capability-manifest` accepts `clock.read`; a single
+file declares a `law`; and a plain `match` on an owned `Result` from a call
+runs. What is said of Aver is unchanged since that snapshot except for a
+version number.
+
 Aver is a statically typed language "for AI to write and humans to review".
 Its strongest idea is that a compiled WebAssembly file can ship with a Lean
 proof of what its exports compute, checked against the delivered bytes by a

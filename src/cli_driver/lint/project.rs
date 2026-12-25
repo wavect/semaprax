@@ -6,6 +6,7 @@ use semaprax::project::{
     observing_checked_modules, sampled_counterexamples, with_authenticated_project_reporting,
     ProjectDecidedClause, ProjectDecidedClauses, ProjectManifest, ProjectRevision,
 };
+use semaprax::properties::LawSample;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -107,6 +108,51 @@ pub(in super::super) fn proved_clauses(
     };
     let chosen = |path: &str| dependencies || listed(revision.manifest(), path);
     Ok(decided_clauses(checked.modules(), chosen))
+}
+
+/// Record on each sampled law the proof that the bodies give (#3072): its
+/// proposition holds on every path through the law and the functions that it
+/// calls. Nothing is refuted here: only an input that the interpreter
+/// evaluated refutes a law, and the samples hold those.
+pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [LawSample]) {
+    if laws.is_empty() {
+        return;
+    }
+    let mut places = std::collections::BTreeMap::new();
+    for module in &modules {
+        for function in &module.functions {
+            // A law has one clause, its proposition.
+            if let [clause] = function.ensures.as_slice() {
+                let place = (module.path.to_owned(), clause.span.start, clause.span.end);
+                places.insert(function.id.as_str().to_owned(), place);
+            }
+        }
+    }
+    let decided = decided_clauses(modules, |_| true);
+    for law in laws {
+        let decision = places
+            .get(law.stable_id())
+            .and_then(|place| decided.get(place));
+        let proof = decision.filter(|decision| {
+            decision.witness.is_none()
+                && decision.rests_on.is_empty()
+                && decision.reasoning.starts_with("body_")
+        });
+        if let Some(proof) = proof {
+            law.prove(proof.reasoning);
+        }
+    }
+}
+
+/// [`prove_laws`] for the laws of a Project. Where its modules cannot be
+/// read again, every law stays undecided.
+pub(in super::super) fn prove_project_laws(revision: &ProjectRevision, laws: &mut [LawSample]) {
+    if laws.is_empty() {
+        return;
+    }
+    if let Ok(checked) = revision.checked_modules() {
+        prove_laws(checked.modules(), laws);
+    }
 }
 
 /// The paths of the sources whose clauses [`proved_clauses`] leaves out.

@@ -4,9 +4,14 @@ use super::*;
 use crate::hir::ResolvedProgram;
 use crate::interpreter::property_case::Cases;
 
-/// What the samples of one law showed. They never prove it.
+/// What the samples of one law showed. They never prove it: [`Self::prove`]
+/// records a proof that the caller holds.
 #[derive(Clone, Debug)]
 pub struct LawSample {
+    /// The reasoning of a static proof, which only the caller can have.
+    proof: Option<&'static str>,
+    /// Whether the law fails while it is undecided.
+    decided_only: bool,
     stable_id: String,
     name: String,
     proposition: String,
@@ -57,6 +62,8 @@ pub(crate) fn sample_selected_laws(
             FunctionOutcome::Exhausted => Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned()),
         };
         samples.push(LawSample {
+            proof: None,
+            decided_only: false,
             stable_id: law.stable_id.clone(),
             name: law.name.clone(),
             proposition: law.ensures_text(0),
@@ -91,6 +98,66 @@ impl LawSample {
         self.count("discharged_cases")
     }
 
+    /// The seeded samples, and those of them that `requires` left out.
+    pub(crate) fn guarded(&self) -> (u64, u64) {
+        (self.count("cases_attempted"), self.count("filtered_cases"))
+    }
+
+    /// The number of inputs at its constants for which it held (#3072).
+    pub fn held_at_constants(&self) -> u64 {
+        self.count("boundary_held")
+    }
+
+    /// Record that the law is proved for every input that meets `requires`
+    /// and for which it returns a value. `reasoning` names the proof.
+    pub fn prove(&mut self, reasoning: &'static str) {
+        self.proof = Some(reasoning);
+    }
+
+    /// `refuted` by an input that the interpreter evaluated, `proved`,
+    /// `undecided` when the inputs that were tried held, or `not_evaluated`.
+    pub fn decision(&self) -> &'static str {
+        match (
+            self.has_counterexample(),
+            self.sampled_failure(),
+            self.proof,
+        ) {
+            (true, _, _) => "refuted",
+            (false, Some(_), _) => "not_evaluated",
+            (false, None, Some(_)) => "proved",
+            (false, None, None) => "undecided",
+        }
+    }
+
+    /// Make the law fail while it is neither proved nor refuted.
+    pub fn require_decision(&mut self) {
+        self.decided_only = true;
+    }
+
+    /// Why the law counts as a failed test: what [`Self::sampled_failure`]
+    /// gives, or that it is undecided where a decision is required.
+    pub fn failure(&self) -> Option<String> {
+        let undecided = || {
+            format!(
+                "`{}` is undecided: it held on {}, which proves nothing. A law over calls of \
+                 integer functions without loops or recursion can be proved; or run without \
+                 --fail-undecided",
+                self.proposition,
+                self.tried()
+            )
+        };
+        self.sampled_failure()
+            .or_else(|| (self.decided_only && self.proof.is_none()).then(undecided))
+    }
+
+    /// `64 samples`, and the inputs at its constants when it has some.
+    fn tried(&self) -> String {
+        match self.held_at_constants() {
+            0 => format!("{} samples", self.held()),
+            more => format!("{} samples and {more} inputs at its constants", self.held()),
+        }
+    }
+
     pub fn has_counterexample(&self) -> bool {
         self.entry
             .as_ref()
@@ -116,9 +183,9 @@ impl LawSample {
             .collect()
     }
 
-    /// Why the law counts as a failed test. A law that was not evaluated is
-    /// one, and so is a law without a single sample that held.
-    pub fn failure(&self) -> Option<String> {
+    /// Why the samples fail the law. A law that was not evaluated fails, and
+    /// so does a law without a single sample that held.
+    fn sampled_failure(&self) -> Option<String> {
         let proposition = &self.proposition;
         let entry = match &self.entry {
             Ok(entry) => entry,
@@ -152,7 +219,7 @@ impl LawSample {
                 "a `decreases` measure below `{proposition}` did not decrease"
             ));
         }
-        if self.held() > 0 {
+        if self.held() + self.held_at_constants() > 0 {
             return None;
         }
         Some(format!(
@@ -166,11 +233,18 @@ impl LawSample {
     /// The line of a law that held.
     pub fn held_text(&self) -> String {
         let failures = self.count("runtime_failures");
-        let mut text = format!(
-            "law {} held on {} samples, not proved",
-            self.stable_id,
-            self.held()
-        );
+        let mut text = match self.proof {
+            Some(reasoning) => format!(
+                "law {} proved ({reasoning}): it holds wherever it returns a value; held on {}",
+                self.stable_id,
+                self.tried()
+            ),
+            None => format!(
+                "law {} held on {}, not proved",
+                self.stable_id,
+                self.tried()
+            ),
+        };
         if failures != 0 {
             text.push_str(&format!(
                 "; {failures} samples failed at run time{}",
@@ -187,8 +261,11 @@ impl LawSample {
             "stable_id": self.stable_id,
             "text": self.proposition,
             "passed": failure.is_none(),
+            "decision": self.decision(),
+            "proof": self.proof,
             "deferred": deferred,
             "held": self.held(),
+            "held_at_constants": self.held_at_constants(),
             "filtered": self.count("filtered_cases"),
             "runtime_failures": self.count("runtime_failures"),
             "runtime_reasons": self.runtime_reasons(),

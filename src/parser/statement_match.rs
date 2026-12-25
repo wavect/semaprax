@@ -260,17 +260,7 @@ impl Parser {
             });
         }
         if self.at_assign_statement() {
-            let start = self.current().span;
-            let mut statements = Vec::new();
-            self.statement_match.arm_assignment = true;
-            let assign = self.assign_statement();
-            self.statement_match.arm_assignment = false;
-            let mut assign = assign?;
-            self.bind_own_reads(&mut assign, &mut statements);
-            statements.push(assign);
-            self.valueless_arm(arms)?;
-            let span = start.merge(self.previous_span());
-            return Ok(block(statements, zero(span), span));
+            return self.assignment_arm(arms);
         }
         if self.statement_item_arm(self.cursor).is_some() {
             let value = self.item_arm()?;
@@ -290,6 +280,23 @@ impl Parser {
             (value, true) => self.value_arm(value, arms),
             (value, false) => Ok(value),
         }
+    }
+
+    /// An arm that is one assignment. Block arms nest, so its statement stays
+    /// out of their frame.
+    #[inline(never)]
+    fn assignment_arm(&mut self, arms: &mut Arms) -> Result<Expr, Diagnostic> {
+        let start = self.current().span;
+        let mut statements = Vec::new();
+        self.statement_match.arm_assignment = true;
+        let assign = self.assign_statement();
+        self.statement_match.arm_assignment = false;
+        let mut assign = assign?;
+        self.bind_own_reads(&mut assign, &mut statements);
+        statements.push(assign);
+        self.valueless_arm(arms)?;
+        let span = start.merge(self.previous_span());
+        Ok(block(statements, zero(span), span))
     }
 
     /// A block arm, and whether it ends with a value; then its continuation

@@ -619,7 +619,7 @@ fn test_runs_the_cases_and_laws_of_every_module() {
     assert!(passed.status.success(), "{}", stderr(&passed));
     assert_eq!(
         stdout(&passed),
-        "tests passed (3 on declared inputs)\nlaw shop.core.law held on 64 samples, not proved\n"
+        "tests passed (3 on declared inputs)\nlaw shop.core.law held on 64 samples and 3 inputs at its constants, not proved\n"
     );
     let native = cli(root, &["test", "--target", "native"]);
     assert!(native.status.success(), "{}", stderr(&native));

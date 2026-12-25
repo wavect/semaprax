@@ -31,6 +31,27 @@
 - A later use of an argument that the function changed (`SPX-O101`), and `&mut`
   (`SPX-P002`), show the form that gives the value back.
 
+## A false law fails (#3072, 2026-12-25)
+
+- A law is also evaluated at every integer literal that it and the functions
+  it calls compare a value with, and at both neighbours: `discount(total) <=
+  total` with a wrong branch for `total >= 5000 && total < 5010` now fails with
+  `is false for total = 5000`. Before, the 64 seeded samples missed the range
+  and `test` exited 0. The seeded samples and their counts are unchanged; the
+  added inputs are counted apart (`boundary_cases`, `boundary_held`,
+  `held_at_constants`).
+- `test` gives each law a decision, `refuted`, `proved` or `undecided` (member
+  `decision` with `--json`). A law is proved where the body reading of
+  `--contract-verdict` proves it on every path, which it does for calls of
+  integer functions without loops or recursion; the line is then `law <id>
+  proved (body_paths): it holds wherever it returns a value; held on …`
+  instead of `…, not proved`. Only an input that the interpreter evaluated
+  refutes a law. `test --fail-undecided` makes an undecided law fail.
+- `--contract-verdict` says of the `requires` of a law how many of the seeded
+  samples it let through. Before: `no test or sample evaluated it`.
+- Not built and not tested. The pinned law lines of three tests are written
+  from the rules, not from a run.
+
 ## Lists, maps and texts in an `Option` or a `Result` (#3068, 2026-12-25)
 
 - The help of `one with { scores: … }` on a record that holds a vector names

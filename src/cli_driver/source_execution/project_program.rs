@@ -155,6 +155,9 @@ pub(in super::super) fn test_after_refusal(
     let mut laws = Vec::new();
     if options.native_test.is_none() {
         laws = linked.sample_laws();
+        let whole = semaprax::project::CheckedModule::from(linked.whole());
+        lint::prove_laws(vec![whole], &mut laws);
+        declared_tests::require_decisions(&mut laws, options);
     } else if linked.declares_laws() {
         eprintln!("note: the laws of this Project are sampled only without --target");
     }

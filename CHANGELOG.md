@@ -1,3 +1,12 @@
+## A loop body may pass a callback (2026-12-25)
+
+- `total += apply(inc, i);` and `apply(|x: i64| x * k, i)` in a `while` or
+  `for` body were `SPX-T252` "call `apply` is not admitted in loop bodies",
+  and the call had to move into a helper function. A by-value parameter of
+  a function type over Copy scalars, such as `fn(i64) -> i64`, is now an
+  admitted loop-call parameter: a named function or a closure owns nothing,
+  so the iteration has nothing to release.
+
 ## A list update behind a leaving `match` arm is planned (2026-12-25)
 
 - `let n = match string_to_i64(w) { Some(n) => n, None => { continue; }, };`

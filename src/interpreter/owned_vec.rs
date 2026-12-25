@@ -150,10 +150,9 @@ pub(super) fn record_matches_fields(
     record.record == *declaration
         && fields.len() == record.fields.len()
         && fields.iter().all(|field| {
-            record
-                .fields
-                .get(&field.id)
-                .is_some_and(|value| scalar_value_matches_type(value, &field.ty))
+            record.fields.get(&field.id).is_some_and(|value| {
+                scalar_value_matches_type(value, &field.ty) || row_matches_type(value, &field.ty)
+            })
         })
 }
 

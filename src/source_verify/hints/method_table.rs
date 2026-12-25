@@ -993,7 +993,17 @@ fn row_help(
              the copy `{record} {{ {copied} }}`"
         )
     } else {
-        let read = fields
+        let (vectors, read): (Vec<_>, Vec<_>) = fields
+            .iter()
+            .partition(|field| crate::vec_ops::ast_copy_vec(&field.ty));
+        if let Some(vector) = vectors.first().map(|field| &field.name) {
+            return Some(format!(
+                "a loop lends the scalars and texts of a row, not a vector in it: write \
+                 `for i in 0usize..vec_len<{record}>({source}) {{ let {item} = \
+                 vec_clone_at<{record}>({source}, i); … {item}.{vector} … }}`"
+            ));
+        }
+        let read = read
             .iter()
             .map(|field| format!("`{item}.{}`", field.name))
             .collect::<Vec<_>>()

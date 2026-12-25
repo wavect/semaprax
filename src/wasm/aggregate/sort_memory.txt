@@ -17,7 +17,7 @@ fn leaf_stride shape:i64 = i32
 fn leaf_fields shape:i64 = i64
   local.get shape i64.const 255 i64.and
   local.get shape
-  local.get shape i64.const 240 i64.and i64.const 176 i64.eq select
+  local.get shape i64.const 255 i64.and i64.const 176 i64.eq select
 
 ;; -1, 0 or 1. Shifted up, 32 bits compare like 64.
 fn sort_words p:i64 q:i64 code:i32 = i32

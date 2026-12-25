@@ -22,6 +22,7 @@
   [the exact admitted shape](FINITE-OWNED-RECORD-DISCARD-LOOPS-V1.md).
 - Copy-record Vec admits identified flat records with 1–8 Copy fields. Project
   v30 adds `Vec<string>` and flat records with one or more direct owned
-  String/Bytes fields. User records need `@id`; ask
+  String/Bytes fields, or `Vec` of a Copy scalar with `@id` on every field; copy
+  such a row with `vec_clone_at` to read its vector. User records need `@id`; ask
   `help language author:copy-record-vec` or `help language author:owned-data`.
   See [Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md).

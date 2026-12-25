@@ -677,13 +677,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         || element.is_none_or(|ty| {
                             !crate::iterator_ops::ast_element_is_admitted(ty)
                                     && !crate::source_verify::declared_type::
-                                        owned_leaf_collection::runtime_element(
+                                        owned_leaf_collection::iterator_element(
                                             self.types,
                                             ty,
                                         )
                         })
                     {
-                        self.diagnostics.push(error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span));
+                        self.diagnostics.push(hints::iterator_element(
+                            self.program,
+                            error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span),
+                            element,
+                        ));
                     }
                     VerifierCallTarget::Ordinary(element.map(|element| {
                         VerifierFunctionSignature::Specialized {

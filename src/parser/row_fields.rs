@@ -78,6 +78,17 @@ impl Parser {
         ty
     }
 
+    /// Whether a field of the record `name` is a `Vec`, which the record owns.
+    pub(super) fn holds_list(&self, name: &str) -> bool {
+        let Some(open) = self.record_opens(name) else {
+            return self.strings.imported.holds_list(name);
+        };
+        let mut body = open + 1..self.strings.closing(open).min(self.tokens.len());
+        body.any(|index| {
+            self.tokens[index].kind == TokenKind::Colon && self.ident_at(index + 1) == Some("Vec")
+        })
+    }
+
     /// The name of the record that a name or a path of record fields holds.
     fn path_record(&self, value: &Expr) -> Option<String> {
         match &value.kind {
@@ -164,7 +175,7 @@ impl Parser {
     }
 
     /// The type word of `field` in the rows of a `Vec` of `element`, when those
-    /// rows own a text or bytes, so that no read copies a row out.
+    /// rows own a text, bytes or a vector, so that no read copies a row out.
     pub(super) fn owned_row_field(&self, element: &Type, field: &str) -> Option<&str> {
         let Type::Named { name, arguments } = element else {
             return None;
@@ -176,7 +187,7 @@ impl Parser {
         if fields.is_empty() {
             fields = super::tuples::words(name);
         }
-        let (mut owns, mut found) = (false, None);
+        let (mut owns, mut found) = (self.holds_list(name), None);
         for (known, ty) in fields {
             owns |= matches!(ty, "string" | "Bytes");
             if known == field {
@@ -258,7 +269,13 @@ impl Parser {
     /// The cursor is on the `.`.
     pub(super) fn row_field_assignment(&self, rows: &str, element: &Type) -> Diagnostic {
         let field = self.ident_at(self.cursor + 1).unwrap_or("field");
+        let lists = matches!(element, Type::Named { name, .. } if self.holds_list(name));
         let help = match self.owned_row_field(element, field) {
+            // No operation writes one field of a row that owns a vector.
+            _ if lists => format!(
+                "replace the row: `let row = vec_clone_at<{element}>({rows}, index);` then \
+                 `{rows} = vec_replace<{element}>({rows}, index, {element} {{ … }});`"
+            ),
             Some("string" | "Bytes") => format!(
                 "replace the row: `{rows} = vec_replace<{element}>({rows}, index, \
                  {element} {{ … }});`"

@@ -367,7 +367,9 @@ pub(crate) fn resolve(
         return None;
     }
     let copy = crate::hir::copy_record_collection::admitted(index, element);
-    let owned = crate::hir::owned_leaf_collection::layout(index, element);
+    // A vector in a field has no key, and none is a key.
+    let owned = crate::hir::owned_leaf_collection::layout(index, element)
+        .filter(|layout| !layout.holds_rows());
     if !copy && owned.is_none() {
         return None;
     }

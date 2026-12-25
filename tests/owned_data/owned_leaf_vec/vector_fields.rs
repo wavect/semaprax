@@ -1,0 +1,268 @@
+//! `Vec<Student>` for a record that owns a vector of scalars beside its texts
+//! (#3043): every engine copies, replaces and releases the vector with its row,
+//! also when a copy fails half-way.
+use super::nested_vec::run_counted;
+use semaprax::{codegen, format, graph, wasm};
+
+const SCHOOL: &str = r#"module app.school;
+
+@id("s.student") record Student {
+    @id("s.student.name") name: string,
+    @id("s.student.scores") scores: Vec<i64>,
+    @id("s.student.year") year: i64,
+    @id("s.student.passed") passed: Vec<bool>,
+}
+@id("s.student.of") fn student(name: string, a: i64, b: i64) -> Student {
+    let scores = vec_of<i64>(a, b);
+    let passed = vec_of<bool>(a < b);
+    Student { name: name, scores: scores, year: 1, passed: passed }
+}
+@id("s.sum") fn sum(scores: borrow Vec<i64>) -> i64 {
+    let mut total = 0;
+    for score in scores { total += score; }
+    total
+}
+@id("s.of-one") fn of_one(one: borrow Student) -> i64 {
+    sum(one.scores) + one.year + i64_from_usize(vec_len<bool>(one.passed))
+}
+@id("s.total") fn total(school: borrow Vec<Student>) -> i64 {
+    let mut total = 0;
+    for i in 0usize..vec_len<Student>(school) {
+        let one = vec_clone_at<Student>(school, i);
+        total += sum(one.scores) + string_len(one.name);
+        total += of_one(one);
+    }
+    total
+}
+@id("s.school") fn school() -> Vec<Student> {
+    let mut rows: Vec<Student> = vec_with_capacity<Student>(2usize);
+    rows = vec_push<Student>(rows, student("ann", 1, 2));
+    rows = vec_push<Student>(rows, student("", 5, 4));
+    rows
+}
+"#;
+
+fn run(source: &str, failure: Option<(u32, &str)>) {
+    run_counted(source, failure, "none", None);
+}
+
+fn school(body: &str) -> String {
+    format!("{SCHOOL}@id(\"app.main\") fn main() -> i64 {{\n{body}\n}}\n")
+}
+
+#[test]
+fn rows_with_vectors_agree_and_settle_on_every_engine() {
+    for body in [
+        // 2 * (3 + 9) + 3 + 2 * 2 for the two rows.
+        "    let rows = school();\n    total(rows) + 11",
+        // A copy is independent of its row, and a replaced row ends.
+        "    let mut rows = school();
+    let copy = vec_clone_at<Student>(rows, 0usize);
+    rows = vec_replace<Student>(rows, 0usize, student(\"zoe\", 100, 200));
+    sum(copy.scores) + total(rows) - 586",
+        // A row moves within its vector.
+        "    let mut rows = school();
+    let copy = vec_clone_at<Student>(rows, 1usize);
+    rows = vec_replace<Student>(rows, 0usize, copy);
+    total(rows) + 2",
+        // More room keeps the rows; clearing ends them.
+        "    let mut rows = school();
+    rows = vec_reserve_owned<Student>(rows, 3usize);
+    rows = vec_push<Student>(rows, student(\"b\", 0, 0));
+    let before = total(rows);
+    rows = vec_clear<Student>(rows);
+    rows = vec_push<Student>(rows, student(\"c\", 1, 0));
+    before + total(rows) + 3",
+        // The last row ends with its vectors.
+        "    let mut rows = school();
+    rows = vec_pop<Student>(rows);
+    total(rows) + 31",
+        // A loop and an index read the other fields in place.
+        "    let rows = school();
+    let mut years = 0;
+    for borrow row in rows { years += row.year * 10 + str_len_bytes(row.name); }
+    years + str_len_bytes(rows[0usize].name) + 16",
+        // The vectors of a copy move out of it.
+        "    let rows = school();
+    let copy = vec_clone_at<Student>(rows, 1usize);
+    let scores = match own copy { Student { name, scores, year, passed } => scores };
+    let more = vec_push<i64>(vec_reserve_exact<i64>(scores, 1usize), 33);
+    sum(more)",
+    ] {
+        run(&school(body), None);
+    }
+}
+
+#[test]
+fn failures_settle_every_vector_of_every_row() {
+    for (body, code, status) in [
+        ("    let rows = school();\n    let copy = vec_clone_at<Student>(rows, 2usize);\n    sum(copy.scores)", 2, "14"),
+        ("    let rows = vec_replace<Student>(school(), 2usize, student(\"x\", 1, 2));\n    total(rows)", 2, "14"),
+        ("    let rows = vec_push<Student>(school(), student(\"x\", 1, 2));\n    total(rows)", 1, "13"),
+        // The index of a vector in a copied row fails while the copy is alive.
+        ("    let rows = school();\n    let copy = vec_clone_at<Student>(rows, 0usize);\n    vec_get<i64>(copy.scores, 2usize)", 2, "14"),
+    ] {
+        run(&school(body), Some((code, status)));
+    }
+}
+
+/// A field before the failing one was copied already, and that copy ends: a text
+/// before the first vector, and a vector before the second.
+#[test]
+fn a_copy_that_fails_half_way_releases_what_it_copied() {
+    let two = r#"module app.two;
+@id("t.two") record Two { @id("t.two.a") a: Vec<i64>, @id("t.two.b") b: Vec<u8> }
+@id("app.main") fn main() -> i64 {
+    let first = vec_of<i64>(1, 2);
+    let second = vec_of<u8>(3u8);
+    let rows = vec_push<Two>(vec_with_capacity<Two>(1usize), Two { a: first, b: second });
+    let copy = vec_clone_at<Two>(rows, 0usize);
+    vec_get<i64>(copy.a, 0usize)
+}
+"#;
+    let text = school(
+        "    let rows = school();\n    let copy = vec_clone_at<Student>(rows, 0usize);\n    sum(copy.scores)",
+    );
+    for (source, mode) in [
+        (text.as_str(), "row-clone-allocation"),
+        (text.as_str(), "second-clone"),
+        (two, "row-clone-allocation"),
+        (two, "second-clone"),
+    ] {
+        let program = semaprax::check(source, "half-way.spx").unwrap();
+        super::run_host(&wasm::emit_module(&program).unwrap(), 15, 0, mode, None);
+    }
+    // Native C11 refuses the payload of a vector behind the copied text.
+    let program = semaprax::check(&text, "half-way.spx").unwrap();
+    crate::settlement::check(
+        &codegen::emit_c(&program).unwrap(),
+        crate::settlement::Carrier::Vec,
+        "semaprax.vec.v1",
+        3,
+        0,
+        "spx_leaf_payload_copy",
+    );
+}
+
+/// The rows, two vectors and the two copies of them: nothing else allocates, and
+/// the harness fails if a call releases fewer or more.
+#[test]
+fn a_row_of_vectors_allocates_only_its_vectors() {
+    let source = r#"module app.pair;
+@id("p.pair") record Pair { @id("p.pair.a") a: Vec<i64>, @id("p.pair.b") b: Vec<i64> }
+@id("app.main") fn main() -> i64 {
+    let first = vec_push<i64>(vec_with_capacity<i64>(1usize), 40);
+    let second = vec_push<i64>(vec_with_capacity<i64>(1usize), 2);
+    let rows = vec_push<Pair>(vec_with_capacity<Pair>(1usize), Pair { a: first, b: second });
+    let copy = vec_clone_at<Pair>(rows, 0usize);
+    vec_get<i64>(copy.a, 0usize) + vec_get<i64>(copy.b, 0usize)
+}
+"#;
+    run_counted(source, None, "none", Some(5));
+}
+
+/// Every scalar, in the first and the last field of a full record.
+#[test]
+fn every_scalar_and_position_of_a_vector_field_is_kept() {
+    for (ty, value) in [
+        ("i64", "-7"),
+        ("i32", "-7i32"),
+        ("u8", "255u8"),
+        ("usize", "9usize"),
+        ("char", "'é'"),
+        ("f32", "1.5f32"),
+        ("f64", "-2.5"),
+        ("bool", "true"),
+    ] {
+        run(
+            &format!(
+                r#"module app.wide;
+@id("w.wide") record Wide {{
+    @id("w.wide.a") a: Vec<{ty}>, @id("w.wide.b") b: i64, @id("w.wide.c") c: string,
+    @id("w.wide.d") d: Bytes, @id("w.wide.e") e: Vec<{ty}>, @id("w.wide.f") f: {ty},
+    @id("w.wide.g") g: string, @id("w.wide.h") h: Vec<{ty}>,
+}}
+@id("app.main") fn main() -> i64 {{
+    let want: {ty} = {value};
+    let first = vec_of<{ty}>(want);
+    let middle = vec_with_capacity<{ty}>(0usize);
+    let last = vec_of<{ty}>(want, want);
+    let wide = Wide {{
+        a: first, b: 3, c: "c", d: bytes_zeroed(2usize), e: middle, f: want, g: "", h: last,
+    }};
+    let rows = vec_push<Wide>(vec_with_capacity<Wide>(2usize), wide);
+    let copy = vec_clone_at<Wide>(rows, 0usize);
+    let more = vec_push<Wide>(rows, copy);
+    let again = vec_clone_at<Wide>(more, 1usize);
+    let kept = vec_get<{ty}>(again.a, 0usize) == want && vec_get<{ty}>(again.h, 1usize) == want;
+    let sizes = vec_len<{ty}>(again.a) + vec_len<{ty}>(again.e) + vec_len<{ty}>(again.h);
+    if kept && again.f == want && sizes == 3usize && again.b == 3 {{ 42 }} else {{ 0 }}
+}}
+"#
+            ),
+            None,
+        );
+    }
+}
+
+#[test]
+fn rows_with_vectors_format_to_a_fixed_point_with_equal_graphs() {
+    let source = school("    let rows = school();\n    total(rows)");
+    let program = semaprax::check(&source, "school.spx").unwrap();
+    let canonical = format::canonical(&program);
+    let again = semaprax::check(&canonical, "school.spx").unwrap();
+    assert_eq!(canonical, format::canonical(&again));
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
+}
+
+#[test]
+fn refusals_name_a_form_that_runs() {
+    let base = school("    let mut rows = school();\n    total(rows)");
+    for (text, code, help) in [
+        // The record needs an identity for every field.
+        (
+            base.replace("@id(\"s.student.name\") name", "name"),
+            "SPX-T281",
+            "needs an `@id` on each of its fields",
+        ),
+        // A vector of texts in a field is not admitted yet.
+        (
+            base.replace("scores: Vec<i64>,\n", "scores: Vec<string>,\n"),
+            "SPX-T281",
+            "or a `Vec` of a Copy scalar",
+        ),
+        (
+            base.replace("    total(rows)\n", "    rows = vec_sort_owned<Student>(rows);\n    total(rows)\n"),
+            "SPX-T281",
+            "such rows are not sorted",
+        ),
+        (
+            base.replace(
+                "    total(rows)\n",
+                "    let mut n = 0;\n    for own row in vec_into_iter<Student>(rows) { n += row.year; }\n    n\n",
+            ),
+            "SPX-T290",
+            "an iterator hands out no record that owns a vector",
+        ),
+        (
+            base.replace("    total(rows)\n", "    rows[0usize].year = 2;\n    total(rows)\n"),
+            "SPX-P106",
+            "vec_replace<Student>",
+        ),
+    ] {
+        assert_ne!(text, base, "{help}");
+        let found = match semaprax::check(&text, "school.spx") {
+            Ok(_) => panic!("admitted: {help}\n{text}"),
+            Err(found) => found,
+        };
+        assert!(
+            found
+                .iter()
+                .any(|item| item.code == code && item.help.as_deref().unwrap_or("").contains(help)),
+            "{code} {help}: {found:?}"
+        );
+    }
+}

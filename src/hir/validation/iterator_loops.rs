@@ -645,6 +645,11 @@ impl HirValidator<'_> {
                                 )));
                             }
                         } else if parameter.ownership == OwnershipMode::Borrow
+                            // A vector in a field of a record is no cursor. The
+                            // branch below admits one of Copy scalars there.
+                            && !(crate::vec_ops::resolved_copy_vec(&parameter.ty)
+                                && matches!(&argument.kind, ResolvedExprKind::Place(place)
+                                    if !place.projections.is_empty()))
                             && (crate::hir::iterator_loop::is_owner_renewal_record(
                                 &self.program.declarations,
                                 &parameter.ty,

@@ -6,6 +6,19 @@
   literals. The text is copied only for a key that enters the map. Values, steps and
   failures are unchanged. See [string collections](docs/STRING-COLLECTIONS-V1.md).
 
+## Records that own a vector are stored in a vector (#3043, 2026-12-25)
+
+- `Vec<Student>` is admitted for `record Student { name: string, scores: Vec<i64> }`
+  with an `@id` on the record and on every field. It was refused with `SPX-T281`.
+  Creating, pushing, replacing, reserving, clearing, popping and `vec_clone_at` work on
+  every engine; `for i in 0usize..vec_len<Student>(items)` with a copy of each row
+  reads them. A `Vec` of texts in a field stays refused, and so do sorting, a
+  uniqueness query, a field update and iterators over such rows. See
+  [owned leaf collections](docs/OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector).
+- A copy that fails half-way releases what it had copied.
+- `average(student.scores)` in a loop, with a helper that borrows a vector of scalars,
+  is admitted. The checker accepted it and lowering failed with `SPX-H006`.
+
 ## A row's text is read where it lies (#3036, 2026-12-25)
 
 - The interpreter copied the text of `row.name` at every read. It no longer does

@@ -58,7 +58,8 @@ impl FieldRead {
     }
 
     /// The value that is read. `None` for a row that is not exactly one of the
-    /// record: the rule of `owned_vec::record_matches_fields`, in one walk.
+    /// record: the rule of `owned_vec::record_matches_fields`, in one walk. Of a
+    /// vector in a field it reads the element type, not every element.
     pub(super) fn value<'v>(&self, row: &'v OwnedRecordValue) -> Option<&'v Value> {
         if row.record != self.record || row.fields.len() != self.fields.len() {
             return None;
@@ -67,7 +68,14 @@ impl FieldRead {
         for (position, ((held, value), (declared, ty))) in
             row.fields.iter().zip(&self.fields).enumerate()
         {
-            if held != declared || !owned_vec::scalar_value_matches_type(value, ty) {
+            let matches = match value {
+                Value::Vec(vector) => {
+                    crate::vec_ops::resolved_copy_vec(ty)
+                        && crate::vec_ops::resolved_vec_matches(ty, &vector.element)
+                }
+                _ => owned_vec::scalar_value_matches_type(value, ty),
+            };
+            if held != declared || !matches {
                 return None;
             }
             if position == self.position {

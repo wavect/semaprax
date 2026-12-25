@@ -16,6 +16,11 @@ The eight scalar types and the existing scalar, Bytes, flat Copy-record and
 flat owned-leaf Vec element sets remain unchanged. In particular, this does
 not admit a Vec of nested records or a Vec of Vecs.
 
+[Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md#records-that-own-a-vector)
+later admitted a flat record whose fields are Copy scalars, `string`, `Bytes` and
+`Vec` of a Copy scalar as an element (#3043). `Vec<T>` of such a record is therefore
+also an admitted field here. It still counts as one owning carrier leaf.
+
 A useful independent application shape is a report containing `Vec<Item>` and
 a nested metrics record. Item can contain an owning String and scalar fields;
 the metrics record can contain only Copy fields. Neither names, wire names,

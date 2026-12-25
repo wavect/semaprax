@@ -202,10 +202,13 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         &manifest_path,
                         |snapshot| {
                             snapshot.check()?;
+                            let mut warnings = cli::project_lock::contract_warnings(snapshot);
+                            let revision = snapshot.retain_revision();
+                            warnings.extend(lint::project_refutations(&revision)?);
                             Ok((
                                 snapshot.manifest().name().to_owned(),
                                 snapshot.project_revision().to_owned(),
-                                cli::project_lock::contract_warnings(snapshot),
+                                warnings,
                             ))
                         },
                         |errors| cli::manifest_hint::hint_missing_manifest(errors, &manifest_path),
@@ -225,14 +228,19 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 }
             };
             let (program, source) = load_checked(&path, json)?;
-            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
-            let failed = diagnostics
+            let analysis = semaprax::verify::analyze(&program);
+            let failed = analysis
+                .diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_fixable(&source, &path, &diagnostics, json);
+            report_fixable(&source, &path, &analysis.diagnostics, json);
             if failed {
                 Err(1)
             } else {
+                // `verified` alone would read as if no clause were known false.
+                if let Some(resolved) = &analysis.resolved {
+                    report_all(&lint::file_refutations(&program.path, resolved), json);
+                }
                 if json {
                     println!(
                         "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",

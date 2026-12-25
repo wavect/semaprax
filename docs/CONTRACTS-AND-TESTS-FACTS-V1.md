@@ -251,6 +251,14 @@ literal (a record, a variant, a view or an infinite float) and for a method, a
 law, a record invariant or a function with a type parameter or a borrowed
 parameter.
 
+Plain `check` and `check --lint` report the refutations from the body, and only
+those, as `SPX-W132` warnings on the clause beside `verified`; the exit status
+is unchanged without `--fatal-warnings`. No test or sample runs for this and no
+path is walked. The concrete runs of one file or Project stop after 2,000,000
+evaluated expressions, so a file without the warning may still have a clause
+that `--contract-verdict` refutes. A Project that states a contract is checked a
+second time to find them.
+
 A call is read through the contract of the callee, not its body. A callee
 checks its `ensures` when it returns, so the value of a call meets them. The
 decision is sound on that condition alone, and the guard of a callee clause is

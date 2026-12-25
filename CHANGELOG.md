@@ -1,3 +1,9 @@
+## `check` warns of a clause known to be false (#3036, 2026-12-25)
+
+- `check` and `check --lint` report `SPX-W132`, with the call that reproduces it,
+  for a clause that a run of the body refutes. The exit status is unchanged
+  without `--fatal-warnings`.
+
 ## A counterexample gives the call to paste (#3036, 2026-12-25)
 
 - The evidence of a `counterexample` in `check --contract-verdict` ends with

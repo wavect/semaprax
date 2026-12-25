@@ -25,3 +25,41 @@ fn lint_reports_only_arguments_that_a_contract_refuses() {
         &["refused argument of div", "refused argument of pos"],
     );
 }
+
+/// `verified` must not stand alone beside a clause that a run refutes.
+#[test]
+fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
+    const REFUTED: &str = r#"module p.w132;
+@id("zero") fn zero(n: i64) -> i64 requires n >= 0 && n <= 10 ensures result > 100 { n + 1 }
+@id("y") fn y() -> i64 { zero(0 - 1) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    fs::write(root.join("lint.spx"), REFUTED).unwrap();
+    for arguments in [
+        &["lint.spx", "--json"][..],
+        &["lint.spx", "--lint", "--json"],
+    ] {
+        let result = cli(&root, arguments);
+        assert!(result.status.success(), "{result:?}");
+        let text = String::from_utf8(result.stdout).unwrap();
+        let found: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|row: &serde_json::Value| row["code"] == "SPX-W132")
+            .collect();
+        assert_eq!(found.len(), 2, "{text}");
+        assert_eq!(found[0]["severity"], "warning");
+        assert_eq!(
+            found[0]["message"],
+            "a run refutes this contract clause: `y` calls `zero` with n = -1; \
+             to reproduce, call `y()`"
+        );
+        assert_eq!(
+            found[1]["message"],
+            "a run refutes this contract clause: n = 0 gives result = 1; \
+             to reproduce, call `zero(0)`"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}

@@ -40,10 +40,11 @@ mod text_copies;
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
-const VIEWS: [&str; 4] = [
+const VIEWS: [&str; 5] = [
     "string_as_str",
     "str_as_bytes",
     "vec_str_at",
+    "vec_field",
     "bytes_as_slice",
 ];
 
@@ -418,7 +419,7 @@ impl Pass<'_> {
         }
         let element = types.first().cloned();
         match name {
-            "vec_get" | "vec_str_at" | "byte_get" => vec![None, Some(Type::Usize)],
+            "vec_get" | "vec_str_at" | "vec_field" | "byte_get" => vec![None, Some(Type::Usize)],
             "vec_set" => vec![None, Some(Type::Usize), element],
             "vec_cell" => vec![None, Some(Type::Usize), Some(Type::Usize)],
             "vec_push" => vec![None, element],
@@ -688,10 +689,13 @@ impl Pass<'_> {
                 type_arguments,
                 ..
             } => {
+                if let Some(ty) = self.parser.row_field_type(value) {
+                    return Some(ty);
+                }
                 return match crate::map_ops::by_name(name).filter(|_| self.builtin(name)) {
                     Some(op) => Self::map_result(op, type_arguments),
                     None => self.result_of(name, type_arguments),
-                }
+                };
             }
             ExprKind::Unary {
                 op: UnaryOp::Neg,

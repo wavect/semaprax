@@ -250,7 +250,7 @@ impl Parser {
             .then(|| self.decimal_text(argument, DIGITS, span))
     }
 
-    /// An `f64` with `digits` decimals, at most nine: a call of the provided
+    /// An `f64` with `digits` decimals, at most 17: a call of the provided
     /// function, which the file is parsed again with.
     pub(super) fn decimal_text(&self, argument: &Expr, digits: u32, span: Span) -> Expr {
         self.strings.text_methods.read(decimals::FIXED, span);

@@ -41,6 +41,36 @@
 - The language skill says what a single file may leave out: the `module` line,
   the `@id` of a function and the type of a `let`, and what `fmt` writes.
 
+## `{:.N}` prints up to 17 decimals (2026-12-24)
+
+- A field of `string_format` takes 0 to 17 decimals; it was 0 to 9. The digits
+  are those of the exact value, so `{:.17}` of `0.1` is `0.10000000000000001`.
+  `{:.18}` keeps the refusal (`SPX-T204`), whose help names the range.
+
+## `rows[i].field` on rows that own a text (2026-12-24)
+
+- `rows[i].n` on a `Vec` of a record with a `string` or `Bytes` field was
+  refused (`SPX-T281`). It is now the existing `vec_field<Sale>(rows, i, "n")`,
+  which `fmt` prints, with the loan of that read. A text field is a `str` that
+  compares, prints and joins, and is copied where a `string` is declared.
+- The same types are known for an authored `vec_field` call, so
+  `println(vec_field<Sale>(rows, 0usize, "name"))` and an `i64` index work too.
+- `rows[i].n = x` was a parse error about a block. It now names
+  `vec_update_field` or `vec_replace`. The help for a whole row that cannot be
+  copied out lists the fields of the record.
+
+## A `Map<string, i64>` holds 1,048,576 entries (2026-12-24)
+
+- `map_new` of a `Map<string, i64>` accepts a capacity up to 1,048,576 on the
+  interpreter, native C11, the web and `internal-strings-v1` modules. It was
+  65,536. Sets and the other maps keep 65,536: the pinned prelude contract v13
+  names that number for them.
+- The two failure reasons of code 3 name the kind of map and its limit, and
+  `every_engine_states_the_same_limits` compares every engine's text with it.
+- On the web, texts in maps and sets share 64 MiB instead of 8 MiB.
+- `docs/STRING-COLLECTIONS-V2.md` owns the limits and says what a large map
+  costs: building one from keys in random order is quadratic.
+
 ## A single file that streams standard input is told of `stdin_read` (2026-12-24)
 
 - `SPX-T273` for `stdin_stream_open` or `stdin_stream_next` in a single file
@@ -48,7 +78,6 @@
 - `examples/catalog-scoped-record-successor/README.md` writes only the
   Project's own sources from the codec bundle; its step stopped at the first
   dependency source.
-
 
 ## Steps for programs that read input (2026-12-24)
 
@@ -173,7 +202,6 @@
   as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
   "Provided functions never call a function of the file" of the same day.
 
-
 ## Queries and renames in a Project of several files (2026-12-24)
 
 - `query --calls` and `--called-by` on a Project left out every call inside one
@@ -199,8 +227,6 @@
 - A file that calls `string_replace`, `text.replace(a, b)` or a character class such
   as `c.is_digit()` was refused with `SPX-S101` "duplicate function" since the change
   "Provided functions never call a function of the file" of the same day.
-
-
 
 ## Constants, roots, rounding and divisors (2026-12-24)
 
@@ -285,11 +311,6 @@
   `SPX-O108` for a borrowed text field names the copy.
 - `x.pow(y)` of two `f64` values is `x.powf(y)`.
 
-
-
-
-
-
 ## Hosted macOS CI capacity (2026-12-24)
 
 - Queue the 26 macOS release checks in seven groups per run. Release-tag CI
@@ -349,12 +370,6 @@
   and the older command profiles still abort.
 - The default Web package reports the same status, but releases nothing; discard
   the instance. The interpreter does not report it.
-
-
-
-
-
-
 
 ## `print`, plainer refusals and a sentence ahead of a failed run (2026-12-24)
 
@@ -608,12 +623,6 @@
   lines, says which effects still need both, and states the rule for the
   value of `main`: printed as a last line with exit 0 only in a file whose
   one effect is `println`, the exit status otherwise (#3029).
-
-
-
-
-
-
 
 ## Help for the map and vector names newcomers guess (2026-12-23)
 

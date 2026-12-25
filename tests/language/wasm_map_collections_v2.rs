@@ -271,6 +271,38 @@ fn wasm_rank_ring_uses_every_u16_slot_without_aliasing() {
     );
 }
 
+/// Module memory numbers 65,536 entries; the host takes the map with the next
+/// one and orders it with wider numbers.
+#[test]
+fn wasm_string_counts_grow_past_the_entries_of_module_memory() {
+    run(
+        r#"module test.counts_limit;
+@id("map.main") fn main()->i64 {
+    let mut m=map_new<string,i64>(1048576usize);
+    let mut i=0;
+    while i<70000 {
+        m=map_add<string,i64>(m,string_from_i64(100000+(i*7919)%70000),i);
+        i=i+1;
+        0
+    }
+    m=map_remove<string,i64>(m,"134567");
+    m=map_add<string,i64>(m,"134567",1);
+    let mut ok=map_len<string,i64>(m)==70000usize && map_get_or<string,i64>(m,"134567",0)==1;
+    let mut rank=0usize;
+    while rank<70000usize {
+        ok=ok && map_key_at<string,i64>(m,rank)==string_from_i64(100000+i64_from_usize(rank));
+        rank=rank+1usize;
+        0
+    }
+    if ok { 70000 } else { -1 }
+}"#,
+        r#"if (i === 0) {
+  const wide = await instantiateBytes(bytes,{maxOwnedByteEntries:8});
+  if (wide.instance.exports.semaprax_main() !== 70000n) throw Error('large counts');
+}"#,
+    );
+}
+
 #[test]
 fn wasm_dense_map_enters_rank_storage_on_first_interior_edit() {
     run(

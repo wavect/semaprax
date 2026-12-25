@@ -1277,8 +1277,9 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.map.v1" | "semaprax.map.v2", 1) => {
             " (a new key in a map or set that is full; create it with a larger capacity)"
         }
-        ("semaprax.map.v1" | "semaprax.map.v2", 3) => {
-            " (a map or set holds at most 65536 entries)"
+        ("semaprax.map.v1", 3) => " (a `Map<string, i64>` holds at most 1048576 entries)",
+        ("semaprax.map.v2", 3) => {
+            " (a set, or a map other than `Map<string, i64>`, holds at most 65536 entries)"
         }
         ("semaprax.box.v1", 1) => " (box allocation failure)",
         ("semaprax.allocation.v1", 1) => " (the host has no memory for a value)",

@@ -22,8 +22,9 @@ use super::text_spellings::At;
 use super::Parser;
 
 const MAX_WIDTH: usize = 64;
-/// `f64_fixed_text` is right for 17 decimals; the fields offer these.
-const MAX_DIGITS: u32 = 9;
+/// Up to 17 decimals the scale of `f64_fixed_text` is exact as an `f64` and the
+/// text is right; 17 digits also tell any two values from 0.1 to 1 apart.
+const MAX_DIGITS: u32 = 17;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Side {
@@ -211,7 +212,8 @@ mod tests {
             (":", None),
             (":8", None),
             (":.", None),
-            (":.10", None),
+            (":.17", read(None, Some(17))),
+            (":.18", None),
             (":.2f", None),
             (":>0", None),
             (":>65", None),

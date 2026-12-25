@@ -900,7 +900,7 @@ body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
 
 | Function | Signature |
 | --- | --- |
-| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 65,536 entries |
+| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 1,048,576 entries |
 | `map_add`, `map_set` | `(m: own Map<string, i64>, key: string, n: i64) -> Map<string, i64>` add to / replace |
 | `map_get_or` | `(m: Map<string, i64>, key: string, default: i64) -> i64` |
 | `map_has` | `(m: Map<string, i64>, key: string) -> bool` |
@@ -956,8 +956,8 @@ fn main() -> i64
 - Keys are borrowed; the map copies a key when it inserts it. `while index <
   map_len(counts)` is a valid loop condition.
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
-  above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
-  codes 1-4.
+  above 1,048,576 (65,536 for a set or another map), and an overflowing
+  `map_add` fail with `semaprax.map.v1` or `.v2` codes 1-4.
 - Rank entries by repeated scans; the first of equal values has the smallest
   key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
@@ -1671,6 +1671,7 @@ fields are admitted, at most two of them `string` or `Bytes`.
 
 ### Earlier-row field queries
 
+`rows[i].field` is that `vec_field` read where `Row` owns a text or bytes.
 An explicit `vec_field<Row>(rows,index-1usize,"field")` may read an earlier row
 inside the loop when guarded by `index > 0usize`; its usual bounds and loan
 rules apply. `row.field` always reads the current row snapshot.

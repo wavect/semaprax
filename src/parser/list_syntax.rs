@@ -310,18 +310,21 @@ impl Parser {
         Ok((index, end))
     }
 
-    /// Whether the statement at the cursor is `name[…] =` or `name[…] op=`.
+    /// Whether the statement at the cursor is `name[…] =` or `name[…] op=`, or
+    /// the same with one field, which `index_assignment` refuses.
     pub(super) fn at_index_assignment(&self) -> bool {
         let mut depth = 0usize;
         for index in self.cursor + 1..self.tokens.len() {
             match self.tokens[index].kind {
                 TokenKind::LBracket => depth += 1,
                 TokenKind::RBracket if depth == 1 => {
-                    return self
-                        .tokens
-                        .get(index + 1)
-                        .is_some_and(|token| token.kind == TokenKind::Eq)
-                        || self.compound_operator(index + 1).is_some();
+                    let after = |at: usize| self.tokens.get(at).map(|token| &token.kind);
+                    let end = match (after(index + 1), after(index + 2)) {
+                        (Some(TokenKind::Dot), Some(TokenKind::Ident(_))) => index + 3,
+                        _ => index + 1,
+                    };
+                    return after(end) == Some(&TokenKind::Eq)
+                        || self.compound_operator(end).is_some();
                 }
                 TokenKind::Semicolon | TokenKind::Eof => return false,
                 _ if depth == 0 => return false,
@@ -362,6 +365,9 @@ impl Parser {
                 )));
         }
         let (index, _) = self.bracket_index()?;
+        if self.at(&TokenKind::Dot) {
+            return Err(self.row_field_assignment(&name, &element));
+        }
         if self.compound_operator(self.cursor).is_some() {
             return Err(self
                 .error_here("SPX-P106", "compound assignment does not take an index")

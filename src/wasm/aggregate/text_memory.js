@@ -155,7 +155,7 @@ function createTextMemory() {
       whole(map, 44);
       const [kind, capacity, size, edge, order, length, head, entries, room, , used] =
         Array.from({ length: 11 }, (_, word) => words().getInt32(map + word * 4, true));
-      expect(capacity >= 0 && capacity <= 65536 && size >= 0 && size <= capacity);
+      expect(capacity >= 0 && capacity <= 1048576 && size >= 0 && size <= capacity);
       expect(size <= used && used <= room && room <= 65536);
       expect(head >= 0 && length >= 0 && length <= 262144 && head + size <= length);
       if (order !== 0 || size !== 0) whole(order, length * 2);

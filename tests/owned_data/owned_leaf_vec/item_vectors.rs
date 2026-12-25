@@ -30,7 +30,11 @@ pub(super) fn run(source: &str, failure: Option<(&str, u32, &str)>) {
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
     let ast = semaprax::check(source, &path).unwrap_or_else(|found| panic!("{found:?}\n{source}"));
-    let result = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
+    // As `semaprax run` does: a call that passes a text needs the second route.
+    let options = Default::default();
+    let result = interpreter::interpret(&path, "app.main", &[], &options)
+        .or_else(|_| interpreter::internal_strings::interpret(&path, "app.main", &[], &options))
+        .unwrap();
     let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &wire["payload"]["outcome"];
     if let Some((domain, code, _)) = failure {

@@ -501,8 +501,9 @@ module strings.joined;
 fn a_join_that_is_appended_needs_no_text_of_its_own() {
     let source = native(JOINED);
     assert_eq!(source.matches(" = spx_string_append_pieces_v1(").count(), 4);
-    assert_eq!(source.matches(" = spx_string_concat(").count(), 1);
-    assert_eq!(source.matches(" = spx_string_append(").count(), 1);
+    // The first of two texts of its own grows by the second.
+    assert_eq!(source.matches(" = spx_string_concat(").count(), 0);
+    assert_eq!(source.matches(" = spx_string_append(").count(), 2);
     compile_and_run("appended-joins", &source, false);
 }
 

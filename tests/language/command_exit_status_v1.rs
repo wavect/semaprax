@@ -801,7 +801,7 @@ fn provided_command_line_functions_run_on_every_engine() {
     }
 }
 
-const FILES: &str = r#"module repro.files;
+const READ_FILES: &str = r#"module repro.files;
 
 permit { fs.read }
 
@@ -828,7 +828,7 @@ fn main() -> i64
 /// NOT RUN where it was written (#3036): the frozen binary has no `file_status`.
 #[test]
 fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
-    let program = Program::new(FILES);
+    let program = Program::new(READ_FILES);
     std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
     std::fs::create_dir(program.0.join("dir")).unwrap();
     std::fs::write(program.0.join("big.txt"), vec![b'x'; 1_048_577]).unwrap();
@@ -845,7 +845,7 @@ fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
     }
     // The answer is a value under the same authority as the read: without
     // the lines the refusal names `fs.read`, and nothing is implied.
-    let bare = FILES
+    let bare = READ_FILES
         .replace("permit { fs.read }\n\n", "")
         .replace("    uses { fs.read }\n", "");
     let errors = verify::verify(&parse(&bare, Path::new("source.spx")).unwrap());

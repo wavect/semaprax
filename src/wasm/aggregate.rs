@@ -1249,7 +1249,16 @@ pub(super) fn lower_selected_function_instances(
 #[cfg(test)]
 pub(super) fn emit_stdout_transcript(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(program, false, true, false, &[], Some(static_utf8))
+    emit_profile_with_scalar_exports(
+        program,
+        false,
+        true,
+        false,
+        &[],
+        &[],
+        Some(static_utf8),
+        None,
+    )
 }
 
 /// Emit Public Useful Data Export v1 without widening the legacy aggregate

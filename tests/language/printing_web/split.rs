@@ -45,7 +45,7 @@ fn a_line_may_end_in_a_character_of_several_bytes() {
          let mut out = \"\";\n    for row in rows {\n        out = out + \"<\" + row + \">\";\n    }\n    \
          println(out);\n    0",
     );
-    prints(&source, 0, "<café><€><><😀\r>\n");
+    prints(&source, 0, "<café><€><><😀>\n");
 }
 
 /// `fmt` keeps the calls and leaves out each function that the shorter text

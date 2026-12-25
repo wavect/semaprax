@@ -533,9 +533,9 @@ fn one_text_over_the_limit_fails_on_every_engine() {
     // A long text that is not written is an ordinary value.
     let unwritten = long(100).replace(
         "println(text);\n    0",
-        "println(\"ok\");\n    string_len(text)",
+        "println(\"ok\");\n    if string_len(text) == 103423 { 0 } else { 1 }",
     );
-    prints(&unwritten, 100 * 1024 + 1023, "ok\n");
+    prints(&unwritten, 0, "ok\n");
 }
 
 /// Statements that build `text` with exactly `length` bytes by doubling it.
@@ -585,10 +585,10 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
         }
     }
     // Reading a long text as bytes is not a write.
-    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    i64_from_usize(byte_len(bytes))";
+    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    if byte_len(bytes) == 2097152usize { 0 } else { 1 }";
     prints(
         &printing(&format!("{}{read}", sized(1 << 21))),
-        1 << 21,
+        0,
         "ok\n",
     );
     if !command_available("node") {

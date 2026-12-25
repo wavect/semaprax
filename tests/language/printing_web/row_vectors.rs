@@ -39,12 +39,13 @@ const SOURCE: &str = r##"module app.grades;
         total += average(one.scores);
         if i < 2usize { println("{} {}", one.name, average(one.scores)); }
     }
-    total
+    if total == 8230 { 0 } else { 1 }
 }
 "##;
 
 #[test]
 fn rows_with_vectors_live_in_the_memory_of_the_module() {
-    // 0 + 10 + … + 390, each plus one, with the last row also in place of the first.
-    default_prints(SOURCE, 7_800 + 40 + 390, "39 391\n1 11\n");
+    // 7,800 + 40 + 390: 0 + 10 + … + 390, each plus one, with the last row also
+    // in place of the first.
+    default_prints(SOURCE, 0, "39 391\n1 11\n");
 }

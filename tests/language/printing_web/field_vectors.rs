@@ -39,7 +39,7 @@ fn everywhere(body: &str, stdout: &str) {
         for native in engines() {
             assert_eq!(
                 run(source, native),
-                (Some(0), format!("{stdout}0\n"), String::new()),
+                (Some(0), stdout.to_owned(), String::new()),
                 "native={native}\n{source}"
             );
         }
@@ -228,7 +228,7 @@ fn a_missing_identity_is_named() {
 #[test]
 fn a_form_brings_its_function_without_other_words() {
     everywhere(
-        &format!("{MADE}    for name in t.names {{ println(name); }}\n"),
+        &format!("{MADE}    for name in t.names {{ println(name); }}\n    0\n"),
         "x\ny\n",
     );
     let equal = "module m;\n\n@id(\"m.main\")\nfn main() -> i64 {\n    let a = [1, 2];\n    \

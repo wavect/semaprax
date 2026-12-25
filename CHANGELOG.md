@@ -1,3 +1,11 @@
+## `explore` reads the graph once for all its pages (#3034, 2026-12-25)
+
+- Every page read the retained graph again, and every row of a page digested the
+  complete inventory and rendered the page so far. The rows and their digest are
+  now read once for the summary and all pages, and a row is measured by its own
+  length. This was 55% of the samples of `explore` on
+  `catalog-normalizer-project`. The snapshot bytes do not change.
+
 ## One command checks its Project once before it asks (#3034, 2026-12-25)
 
 - `change`, the Project form of `query` and the Project form of `review` opened

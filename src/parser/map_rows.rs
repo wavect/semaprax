@@ -224,6 +224,11 @@ impl<'a> Rewrite<'a> {
         at > 0 && self.is(at - 1, kind)
     }
 
+    /// Whether `at` is a member behind a `.`, not the end of a range `0..m[k].n`.
+    fn member(&self, at: usize) -> bool {
+        self.behind(at, &TokenKind::Dot) && !self.behind(at - 1, &TokenKind::Dot)
+    }
+
     fn close(&self, at: usize) -> usize {
         self.layout.partner[at].unwrap_or(at)
     }
@@ -447,7 +452,7 @@ impl<'a> Rewrite<'a> {
 
     /// The map that is written at `at`, a name or a path that ends in a field.
     fn place(&self, at: usize) -> Read<Option<Place>> {
-        let Some(name) = self.word(at).filter(|_| !self.behind(at, &TokenKind::Dot)) else {
+        let Some(name) = self.word(at).filter(|_| !self.member(at)) else {
             return Ok(None);
         };
         let bound = self.scope.iter().rev().find(|bound| bound.name == name);
@@ -513,7 +518,8 @@ impl<'a> Rewrite<'a> {
     }
 
     fn empty_parts(&self) -> [Vec<Token>; 3] {
-        ["{ }", "[ ]", "[ ]"].map(|empty| self.code(empty, &[]))
+        // `{ }` itself is read before this pass (`case_values`).
+        ["map_new ( )", "[ ]", "[ ]"].map(|empty| self.code(empty, &[]))
     }
 
     /// Rewrite the tokens in `from..end`.
@@ -579,8 +585,7 @@ impl<'a> Rewrite<'a> {
         }
         if self.returned(name).is_some() && self.is(at + 1, &TokenKind::LParen) {
             let end = self.close(at + 1) + 1;
-            if !self.behind(at, &TokenKind::Dot)
-                && !(self.returned(name) == self.result && self.result_at(at, end))
+            if !self.member(at) && !(self.returned(name) == self.result && self.result_at(at, end))
             {
                 return self.refuse(
                     at,

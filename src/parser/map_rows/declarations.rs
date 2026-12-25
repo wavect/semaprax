@@ -278,7 +278,7 @@ impl Rewrite<'_> {
         let Some(known) = self.fields.get(name) else {
             return Ok(None);
         };
-        if self.behind(at, &TokenKind::Dot) && !self.is(at + 1, &TokenKind::LParen) {
+        if self.member(at) && !self.is(at + 1, &TokenKind::LParen) {
             return self.refuse(
                 at,
                 &format!("the map of rows `{name}` is read behind a value without a name"),

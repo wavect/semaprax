@@ -165,8 +165,9 @@ fn the_forms_that_two_refusals_show_run() {
          fn main() { println(show(Json::List { items: JsonList::Item { first: Json::Num { n: 1.0 }, rest: JsonList::Item { first: Json::Text { s: \"a\" }, rest: JsonList::Item { first: Json::Null, rest: JsonList::End } } } })); }\n",
         "[1.0,\"a\",null]\n",
     );
+    // Records and lists of scalars are values (#3043); these are not.
     let records = help(
-        "record Team { name: string, points: i64 }\nfn main() -> i64 { let mut m: Map<string, Team> = {}; 0 }\n",
+        "class Team { points: i64, }\nfn main() -> i64 { let mut m: Map<string, Team> = {}; 0 }\n",
         "SPX-T274",
     );
     assert!(
@@ -174,7 +175,7 @@ fn the_forms_that_two_refusals_show_run() {
         "{records}"
     );
     let lists = help(
-        "fn main() -> i64 { let mut g: Map<string, Vec<i64>> = {}; 0 }\n",
+        "fn main() -> i64 { let mut g: Map<string, Vec<Vec<i64>>> = {}; 0 }\n",
         "SPX-T274",
     );
     assert!(

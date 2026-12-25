@@ -440,8 +440,8 @@ pub struct HostedSourceCommand {
     pub evaluation: crate::interpreter::ResolvedEvaluation,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    /// The number of lines and bytes a failed run had staged, as one line.
-    pub unpublished: Option<String>,
+    /// What a failed run had staged. It is not published.
+    pub unpublished: Option<crate::source_command::Unpublished>,
 }
 
 /// The host's own clock for `clock_read`: milliseconds since 1970, or `None`

@@ -1,3 +1,12 @@
+## A failed run quotes the output it did not publish (#3036, 2026-12-25)
+
+- After the failure report, stderr shows the last 20 lines of each channel the
+  failed run had staged, each marked `unpublished stdout:` or `unpublished
+  stderr:`. Stdout stays empty.
+- `--json` reports of `semaprax run` and of tests with declared inputs have the
+  field `unpublished` after such a failure. The fields `stdout` and `stderr`
+  stay empty.
+
 ## The generated web page shows a failure (#3036, 2026-12-25)
 
 - The page of a `--target web` package shows `Failed:` with the message and the

@@ -249,15 +249,21 @@ succeed. A failed run exits with 1 and prints one line about the failure to
 stderr. The interpreter adds
 [where it failed](INTERPRETER-V1.md#locate-a-run-time-fault).
 
-If a failed run had printed something, one more line on stderr says how much:
+If a failed run had printed something, stderr then says how much and shows the
+last 20 lines of each channel, each one marked:
 
 ```text
   not published: 2 lines (13 bytes) of output; a failed run publishes no output
+  unpublished stdout: first
+  unpublished stdout: restno
 ```
 
 `semaprax run`, `run --native`, a built executable and `semaprax test` print
-it, and no line when nothing was printed. Both channels are counted, and text
-after the last line break is a line. `--json` reports do not have it.
+this, and nothing when nothing was printed. Both channels are counted, and text
+after the last line break is a line. Stdout stays empty. A `--json` report of a
+failed run has the whole of it in the field `unpublished`, with `stdout` and
+`stderr`; the fields `stdout` and `stderr` stay empty. `run` leaves the field
+out when the report would exceed `--max-bytes` with it.
 
 The specifications fix one write per path as a capacity rule, so that
 `stdout_write` needs no failure; it is not a publication or security rule. The appends are the

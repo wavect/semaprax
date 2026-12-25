@@ -1,6 +1,7 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
 
 use super::*;
+use semaprax::source_command::Unpublished;
 
 #[path = "source_execution/failure_site.rs"]
 mod failure_site;
@@ -553,9 +554,15 @@ pub(super) fn run_interpreted_source(
             transcript: hosted.stdout,
         };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
-        let result =
-            publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail, needed);
-        report_unpublished(unpublished.as_deref(), options.json);
+        let result = publish_interpreted_stdout(
+            hosted,
+            unpublished.as_ref(),
+            &interpreter_options,
+            options.json,
+            &detail,
+            needed,
+        );
+        report_unpublished(unpublished.as_ref(), options.json);
         return result;
     }
 
@@ -604,10 +611,23 @@ pub(super) fn run_interpreted_source(
     })
 }
 
-/// After the failure report, say how much output the failed run had staged.
-fn report_unpublished(line: Option<&str>, json: bool) {
-    if let (Some(line), false) = (line, json) {
-        eprintln!("{line}");
+/// After the failure report, show what the failed run had staged.
+fn report_unpublished(output: Option<&Unpublished>, json: bool) {
+    if let (Some(output), false) = (output, json) {
+        let _ = std::io::stderr().write_all(&output.report());
+    }
+}
+
+/// Add the staged output of a failed run to its `--json` report, unless the
+/// report would exceed its byte budget with it: the failure comes first.
+fn with_unpublished(envelope: String, output: Option<&Unpublished>, max_bytes: usize) -> String {
+    let Some(output) = output else {
+        return envelope;
+    };
+    let field = output.json_field();
+    match envelope.strip_suffix('}') {
+        Some(open) if envelope.len() + field.len() <= max_bytes => format!("{open}{field}}}"),
+        _ => envelope,
     }
 }
 
@@ -768,9 +788,8 @@ fn run_source_command(
                     None => Diagnostic::io("SPX-F116", message),
                 };
                 let status = report(&[refusal], options.json);
-                let staged =
-                    semaprax::source_command::unpublished_output(&hosted.stdout, &hosted.stderr);
-                report_unpublished(staged.as_deref(), options.json);
+                let staged = Unpublished::new(hosted.stdout.clone(), hosted.stderr.clone());
+                report_unpublished(staged.as_ref(), options.json);
                 return Err(status);
             }
             Some(*value as u8)
@@ -799,6 +818,11 @@ fn run_source_command(
             hosted.evaluation.max_steps,
             serde_json::to_string(&hosted.stdout).expect("bytes serialize"),
             serde_json::to_string(&hosted.stderr).expect("bytes serialize"),
+        );
+        let envelope = with_unpublished(
+            envelope,
+            hosted.unpublished.as_ref(),
+            interpreter_options.max_bytes,
         );
         if envelope.len() > interpreter_options.max_bytes {
             return Err(report(
@@ -871,7 +895,7 @@ fn run_source_command(
             unreachable!("returned values map to an exit status")
         }
     };
-    report_unpublished(hosted.unpublished.as_deref(), options.json);
+    report_unpublished(hosted.unpublished.as_ref(), options.json);
     result
 }
 
@@ -1068,6 +1092,7 @@ pub(crate) fn interpretation_text(
 
 pub(super) fn publish_interpreted_stdout(
     hosted: hosted_interpreter::HostedStdoutTranscript,
+    unpublished: Option<&Unpublished>,
     options: &interpreter::InterpreterOptions,
     json: bool,
     detail: &str,
@@ -1096,6 +1121,7 @@ pub(super) fn publish_interpreted_stdout(
             "{{\"schema\":\"semaprax.single-file-run.v1\",\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{stdout}}}",
             hosted.evaluation.steps_used, hosted.evaluation.max_steps
         );
+        let envelope = with_unpublished(envelope, unpublished, options.max_bytes);
         if envelope.len() > options.max_bytes {
             return Err(report(
                 &[Diagnostic::io(

@@ -471,8 +471,8 @@ pub struct TestRun {
     pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
-    /// What a test that failed before its end had printed, as one line.
-    pub unpublished: Option<String>,
+    /// What a test that failed before its end had printed.
+    pub unpublished: Option<crate::source_command::Unpublished>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -959,9 +959,10 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
     let outcome = outcome?;
     let mut unpublished = None;
     if !matches!(outcome, TestOutcome::Returned(_)) {
-        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
-        stdout.clear();
-        stderr.clear();
+        unpublished = crate::source_command::Unpublished::new(
+            std::mem::take(&mut stdout),
+            std::mem::take(&mut stderr),
+        );
     }
     Some(TestRun {
         outcome,

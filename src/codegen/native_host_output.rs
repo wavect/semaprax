@@ -34,10 +34,17 @@ pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
 
 /// [`emit_source_command_runtime`] for a process that says after a failure
 /// report how much output it had staged: the text of
-/// `source_command::unpublished_output`.
+/// `source_command::Unpublished::report`.
 pub(super) fn emit_reporting_source_command_runtime(output: &mut impl COutput) {
     emit_language_command_runtime(output);
-    output.push_str(&UNPUBLISHED_C.replace("{reason}", crate::source_command::UNPUBLISHED_REASON));
+    output.push_str(
+        &UNPUBLISHED_C
+            .replace("{reason}", crate::source_command::UNPUBLISHED_REASON)
+            .replace(
+                "{limit}",
+                &crate::source_command::UNPUBLISHED_LINES.to_string(),
+            ),
+    );
     output.push_str(&SOURCE_WRITE_RUNTIME_C.replacen(
         "        exit(1);\n",
         "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        exit(1);\n",
@@ -53,14 +60,40 @@ const UNPUBLISHED_C: &str = r#"static __attribute__((unused)) uint64_t spx_sourc
     return lines;
 }
 
+/* The last {limit} lines of one channel, each marked. */
+static __attribute__((unused)) void spx_source_command_unpublished_lines_v1(
+    const char *name, const uint8_t *bytes, uint64_t length, uint64_t lines
+) {
+    uint64_t earlier = lines > UINT64_C({limit}) ? lines - UINT64_C({limit}) : UINT64_C(0);
+    if (earlier != UINT64_C(0))
+        fprintf(stderr, "  unpublished %s: (%llu earlier line%s not shown)\n", name,
+            (unsigned long long)earlier, earlier == UINT64_C(1) ? "" : "s");
+    uint64_t start = UINT64_C(0);
+    for (uint64_t at = UINT64_C(0); at < length; ++at) {
+        if (bytes[at] != (uint8_t)'\n' && at + UINT64_C(1) != length) continue;
+        uint64_t end = bytes[at] == (uint8_t)'\n' ? at : length;
+        if (earlier != UINT64_C(0)) {
+            --earlier;
+        } else {
+            fprintf(stderr, "  unpublished %s: ", name);
+            (void)fwrite(bytes + start, 1u, (size_t)(end - start), stderr);
+            fputs("\n", stderr);
+        }
+        start = at + UINT64_C(1);
+    }
+}
+
 static __attribute__((unused)) void spx_source_command_unpublished_v1(const struct spx_command_output_staging_v1 *staged) {
     uint64_t bytes = staged->stdout_length + staged->stderr_length;
     if (bytes == UINT64_C(0)) return;
-    uint64_t lines = spx_source_command_lines_v1(staged->stdout_bytes, staged->stdout_length) +
-        spx_source_command_lines_v1(staged->stderr_bytes, staged->stderr_length);
+    uint64_t out = spx_source_command_lines_v1(staged->stdout_bytes, staged->stdout_length);
+    uint64_t err = spx_source_command_lines_v1(staged->stderr_bytes, staged->stderr_length);
+    uint64_t lines = out + err;
     fprintf(stderr, "  not published: %llu line%s (%llu byte%s) of output; {reason}\n",
         (unsigned long long)lines, lines == UINT64_C(1) ? "" : "s",
         (unsigned long long)bytes, bytes == UINT64_C(1) ? "" : "s");
+    spx_source_command_unpublished_lines_v1("stdout", staged->stdout_bytes, staged->stdout_length, out);
+    spx_source_command_unpublished_lines_v1("stderr", staged->stderr_bytes, staged->stderr_length, err);
 }
 
 "#;

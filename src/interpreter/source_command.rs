@@ -15,8 +15,8 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) evaluation: ResolvedEvaluation,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
-    /// What a failed run had staged, as one line for a person.
-    pub(crate) unpublished: Option<String>,
+    /// What a failed run had staged.
+    pub(crate) unpublished: Option<crate::source_command::Unpublished>,
 }
 
 /// The step budget of one command-line program.
@@ -292,9 +292,10 @@ fn evaluate_admitted<'a>(
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
     let mut unpublished = None;
     if !matches!(outcome, ResolvedEvaluationOutcome::ReturnedI64(_)) {
-        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
-        stdout.clear();
-        stderr.clear();
+        unpublished = crate::source_command::Unpublished::new(
+            std::mem::take(&mut stdout),
+            std::mem::take(&mut stderr),
+        );
     }
     Ok(SourceCommandEvaluation {
         evaluation: ResolvedEvaluation {

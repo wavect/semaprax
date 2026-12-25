@@ -56,26 +56,79 @@ pub const OUTPUT_MEANING: &str =
 /// (`docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md`, success-only publication).
 pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
 
-/// The line that follows the failure report of a run which had staged output,
-/// or `None` when it had staged nothing. Native C11 prints the same text
-/// (`src/codegen/native_source_command.rs`).
-pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
-    let bytes = stdout.len() + stderr.len();
-    if bytes == 0 {
-        return None;
+/// The most lines of each channel that follow a failure report.
+pub(crate) const UNPUBLISHED_LINES: usize = 20;
+
+/// What a failed run had staged. It is never written to stdout; a person sees
+/// its last lines on stderr, marked, and `--json` has it in its own field.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Unpublished {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+impl Unpublished {
+    /// `None` when the run had staged nothing.
+    pub fn new(stdout: Vec<u8>, stderr: Vec<u8>) -> Option<Self> {
+        (!stdout.is_empty() || !stderr.is_empty()).then_some(Self { stdout, stderr })
     }
-    // Text after the last line break is a line too.
-    let lines = [stdout, stderr].map(|channel| {
-        channel.iter().filter(|byte| **byte == b'\n').count()
-            + usize::from(channel.last().is_some_and(|byte| *byte != b'\n'))
-    });
-    let lines = lines[0] + lines[1];
-    let plural = |count: usize| if count == 1 { "" } else { "s" };
-    Some(format!(
-        "  not published: {lines} line{} ({bytes} byte{}) of output; {UNPUBLISHED_REASON}",
-        plural(lines),
-        plural(bytes)
-    ))
+
+    /// The lines that follow the failure report. Native C11 prints the same
+    /// bytes (`src/codegen/native_host_output.rs`).
+    pub fn report(&self) -> Vec<u8> {
+        let channels = [("stdout", &self.stdout), ("stderr", &self.stderr)];
+        let counts = channels.map(|(_, channel)| line_count(channel));
+        let (lines, bytes) = (counts[0] + counts[1], self.stdout.len() + self.stderr.len());
+        let plural = |count: usize| if count == 1 { "" } else { "s" };
+        let mut text = format!(
+            "  not published: {lines} line{} ({bytes} byte{}) of output; {UNPUBLISHED_REASON}\n",
+            plural(lines),
+            plural(bytes)
+        )
+        .into_bytes();
+        for ((name, channel), count) in channels.into_iter().zip(counts) {
+            if count == 0 {
+                continue;
+            }
+            if count > UNPUBLISHED_LINES {
+                let earlier = count - UNPUBLISHED_LINES;
+                text.extend(
+                    format!(
+                        "  unpublished {name}: ({earlier} earlier line{} not shown)\n",
+                        plural(earlier)
+                    )
+                    .bytes(),
+                );
+            }
+            let ended = channel.strip_suffix(b"\n").unwrap_or(channel);
+            let mut last: Vec<&[u8]> = ended
+                .rsplit(|byte| *byte == b'\n')
+                .take(UNPUBLISHED_LINES)
+                .collect();
+            last.reverse();
+            for line in last {
+                text.extend(format!("  unpublished {name}: ").bytes());
+                text.extend(line);
+                text.push(b'\n');
+            }
+        }
+        text
+    }
+
+    /// The field `unpublished` of a `--json` report, with its leading comma.
+    pub fn json_field(&self) -> String {
+        format!(
+            ",\"unpublished\":{{\"stdout\":{},\"stderr\":{}}}",
+            serde_json::to_string(&self.stdout).expect("bytes serialize"),
+            serde_json::to_string(&self.stderr).expect("bytes serialize")
+        )
+    }
+}
+
+/// Text after the last line break is a line too.
+fn line_count(channel: &[u8]) -> usize {
+    channel.iter().filter(|byte| **byte == b'\n').count()
+        + usize::from(channel.last().is_some_and(|byte| *byte != b'\n'))
 }
 
 /// The route that works, for a single file whose host operations fall outside
@@ -256,4 +309,40 @@ fn authority_error(message: impl Into<String>) -> Diagnostic {
             message.into()
         ),
     )
+}
+
+#[cfg(test)]
+mod unpublished_tests {
+    use super::Unpublished;
+
+    #[test]
+    fn a_report_quotes_the_last_lines_of_each_channel() {
+        assert_eq!(Unpublished::new(Vec::new(), Vec::new()), None);
+        let stdout: String = (0..23).map(|n| format!("{n}\n")).collect();
+        let output = Unpublished::new((stdout + "\n").into_bytes(), b"e".to_vec()).unwrap();
+        let text = String::from_utf8(output.report()).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(
+            lines[..3],
+            [
+                "  not published: 25 lines (61 bytes) of output; a failed run publishes no output",
+                "  unpublished stdout: (4 earlier lines not shown)",
+                "  unpublished stdout: 4",
+            ]
+        );
+        assert_eq!(
+            lines[20..],
+            [
+                "  unpublished stdout: 22",
+                "  unpublished stdout: ",
+                "  unpublished stderr: e"
+            ]
+        );
+        assert_eq!(
+            Unpublished::new(b"a".to_vec(), Vec::new())
+                .unwrap()
+                .json_field(),
+            ",\"unpublished\":{\"stdout\":[97],\"stderr\":[]}"
+        );
+    }
 }

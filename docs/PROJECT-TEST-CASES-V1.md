@@ -360,7 +360,9 @@ read, and so does the test.
 with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `passed`, `outcome` (`returned`, `undeclared_read`, `language_failure`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
-`stdout`, `stderr` and the written `files`.
+`stdout`, `stderr` and the written `files`. A test that failed before its end
+after printing has `unpublished` too, with the `stdout` and `stderr` it had
+printed.
 
 The attributes are part of the test's text wherever the compiler shows it. `fmt`
 keeps them and their order. The semantic graph lists

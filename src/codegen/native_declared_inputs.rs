@@ -376,7 +376,7 @@ const MAIN_C: &str = r#"    if (!spx_environment_input_is_valid_v1(&input, &envi
             fputs("\n", stdout);
         }
     }
-    /* After a failure the reader keeps only the size of these. */
+    /* After a failure the reader reports these as unpublished. */
     const struct spx_command_output_staging_v1 *staged = &state.environment.command.output;
     fputs("stdout", stdout);
     spx_declared_hex_v1(staged->stdout_bytes, staged->stdout_length);

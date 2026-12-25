@@ -53,7 +53,7 @@ function main(path) {
       .map(name => exports[`__spx_${name}_status_v1`].value);
     lines.push(["status", status, exports.spx_call_depth_exceeded.value, ...markers].join(" "));
   }
-  // After a failure the reader keeps only the size of these.
+  // After a failure the reader reports these as unpublished.
   for (const channel of ["stdout", "stderr"]) {
     const start = exports[`__spx_${channel}_base_v1`].value;
     lines.push(`${channel} ${hex(start, exports[`__spx_${channel}_length_v1`].value)}`);

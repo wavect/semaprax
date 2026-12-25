@@ -300,6 +300,12 @@ pub(crate) fn publish(
                 if !item.test.given().is_empty() {
                     row["given"] = serde_json::json!(item.test.given());
                 }
+                if let Some(output) = &item.run.unpublished {
+                    row["unpublished"] = serde_json::json!({
+                        "stdout": String::from_utf8_lossy(&output.stdout),
+                        "stderr": String::from_utf8_lossy(&output.stderr),
+                    });
+                }
                 if !item.run.calls.is_empty() {
                     row["calls"] = serde_json::json!(item.run.calls);
                 }
@@ -347,8 +353,8 @@ pub(crate) fn publish(
                     eprintln!("  given: {}", given.join(" "));
                 }
                 eprint!("{}", item.detail);
-                if let Some(line) = &item.run.unpublished {
-                    eprintln!("{line}");
+                if let Some(output) = &item.run.unpublished {
+                    let _ = std::io::stderr().write_all(&output.report());
                 }
             }
         }

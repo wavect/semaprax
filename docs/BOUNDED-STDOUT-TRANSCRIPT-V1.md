@@ -43,7 +43,12 @@ the root invocation completes successfully, including contracts, cleanup and
 result publication. Semantic failure, capacity failure, an interpreter guard,
 or a target invariant discards it. This success-only seal keeps interpreter,
 native and Wasm behavior equivalent: a later checked failure cannot leave
-externally visible partial language output.
+partial language output on a published channel.
+
+The report of a failed single-file run may quote the staged bytes, marked as
+[unpublished](PRINTLN-V1.md). That is part of the diagnostic: it is never on
+stdout, never in the published fields of a `--json` report, and no program
+reads it.
 
 After a successful invocation, a separate fixed-purpose application adapter
 may physically flush one sealed transcript. A failed flush remains an adapter

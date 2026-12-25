@@ -384,17 +384,20 @@ fn nested_appends_share_the_budget_on_every_engine() {
 fn a_failure_after_output_publishes_nothing_on_every_engine() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
     fails(&printing(division), ARITHMETIC, "semaprax.arithmetic.v1 4");
-    // The report says how much was printed, and shows none of it.
+    // The report says how much was printed, and quotes it as unpublished.
     let staged = printing(
         "    println(\"first\");\n    print(\"rest\");\n    let zero = 0;\n    println(\"no\");\n    1 / zero",
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&staged, native);
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
-        let line =
-            "  not published: 2 lines (13 bytes) of output; a failed run publishes no output";
-        assert_eq!(stderr.matches(line).count(), 1, "native={native}: {stderr}");
-        assert!(!stderr.contains("first"), "native={native}: {stderr}");
+        let quoted = "  not published: 2 lines (13 bytes) of output; a failed run publishes no output\n  unpublished stdout: first\n  unpublished stdout: restno\n";
+        let stderr = stderr.replace("\r\n", "\n");
+        assert_eq!(
+            stderr.matches(quoted).count(),
+            1,
+            "native={native}: {stderr}"
+        );
     }
     let contract = printing("    println(\"first\");\n    1").replace(
         "    uses { process.stdout.write }\n",

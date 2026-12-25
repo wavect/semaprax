@@ -345,6 +345,29 @@ fn refused_uses_say_what_to_write() {
             "variant BushList { End, Item { first: Bush, rest: BushList } }",
         ),
         (
+            tree("    let mut root = insert(Tree::Leaf, 1);\n    root.key = 2;\n    0"),
+            "SPX-U112",
+            "a node never changes",
+        ),
+        (
+            refusal(
+                &format!("{TREE}\nfn size(tree: borrow Tree) -> i64 {{ 0 }}\n"),
+                "    0",
+            ),
+            "SPX-O002",
+            "write `tree: Tree`",
+        ),
+        (
+            tree("    let root = Tree::Node { left: None, key: 1, right: Tree::Leaf };\n    0"),
+            "SPX-T202",
+            "such as `Tree::Leaf`",
+        ),
+        (
+            refusal("record Link { value: i64, next: Option<Link> }\n", "    0"),
+            "SPX-T223",
+            "variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }",
+        ),
+        (
             refusal("record Link { value: i64, next: Link }\n", "    0"),
             "SPX-T217",
             "variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }",
@@ -352,6 +375,25 @@ fn refused_uses_say_what_to_write() {
     ] {
         assert_eq!(code, expected, "{help}");
         assert!(help.contains(text), "{expected}: {help}");
+    }
+}
+
+#[test]
+fn boxes_and_nested_patterns_say_what_to_write() {
+    for (body, text) in [
+        (
+            "    let root = Tree::Node { left: Box::new(Tree::Leaf), key: 1, right: Tree::Leaf };\n    0",
+            "needs no box",
+        ),
+        (
+            "    match insert(Tree::Leaf, 1) { Tree::Node { left: Tree::Leaf, key, right } => key, _ => 0, }",
+            "match it in the arm",
+        ),
+    ] {
+        let source = format!("{HEAD}{TREE}\nfn main() -> i64 {{\n{body}\n}}\n");
+        let found = semaprax::check(&source, "recursive.spx").unwrap_err();
+        let help = found[0].help.as_deref().unwrap_or_default();
+        assert!(help.contains(text), "{found:?}");
     }
 }
 

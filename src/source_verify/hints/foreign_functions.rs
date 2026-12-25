@@ -609,6 +609,12 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
 pub(crate) fn path_help(owner: &str, last: &str) -> String {
     const PATHS: &str = "a function has one plain name and no `::` path; `Type::Case` names a \
                          variant case";
+    if (owner, last) == ("Box", "new") {
+        return format!(
+            "{PATHS}. A recursive variant needs no box: its case fields name the variant, and \
+             `left: Tree::Leaf` is the whole value. `box_new<i64>(x)` puts a scalar in a `Box<i64>`"
+        );
+    }
     match function(&format!("{owner}_{last}")).or_else(|| function(last)) {
         Some(form) => format!("{PATHS}. Here {form}"),
         None => PATHS.to_owned(),

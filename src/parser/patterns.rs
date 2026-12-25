@@ -130,7 +130,20 @@ impl Parser {
                     while !self.at(&TokenKind::RBrace) {
                         let (name, name_span) = self.ident("variant pattern field name")?;
                         let (binding, binding_span) = if self.take(&TokenKind::Colon) {
-                            self.ident("variant pattern binding name")?
+                            let bound = self.ident("variant pattern binding name")?;
+                            if self.at(&TokenKind::ColonColon) {
+                                return Err(self
+                                    .error_here(
+                                        "SPX-P106",
+                                        "a field of a variant pattern is bound to a name",
+                                    )
+                                    .with_help(format!(
+                                        "bind the field and match it in the arm: `{name}: inner` \
+                                         and `=> match inner {{ {}::… => …, _ => …, }}`",
+                                        bound.0
+                                    )));
+                            }
+                            bound
                         } else {
                             (name.clone(), name_span)
                         };

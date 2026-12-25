@@ -1131,16 +1131,28 @@ pub(super) fn check_ownership_mode_ref(
                 param.name, param.name
             )),
         ),
-        (false, mode) if mode != ParamMode::Value => diagnostics.push(error(
-            program,
-            "SPX-O002",
-            format!(
-                "ownership mode `{}` is only valid for resource types; `{}` is a value type",
-                mode.text(),
-                shown()
-            ),
-            param.span,
-        )),
+        (false, mode) if mode != ParamMode::Value => {
+            let diagnostic = error(
+                program,
+                "SPX-O002",
+                format!(
+                    "ownership mode `{}` is only valid for resource types; `{}` is a value type",
+                    mode.text(),
+                    shown()
+                ),
+                param.span,
+            );
+            let named = matches!(param.ty, Type::Named { .. }) && !private();
+            diagnostics.push(if named {
+                diagnostic.with_help(format!(
+                    "write `{}: {}`: the call copies the value, and a recursive variant is a \
+                     reference to its node",
+                    param.name, param.ty
+                ))
+            } else {
+                diagnostic
+            });
+        }
         _ => {}
     }
 }

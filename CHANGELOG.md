@@ -9,6 +9,8 @@
 - `teams[i].scores.push(x);`, `.pop();`, `.clear();`, `.sort();` and
   `teams[i].scores[j] = x;`, also with `+=`, change a vector of scalars in its row. Each
   copies the row once and replaces it; they were `SPX-T281` and `SPX-T203`.
+- `Box::new(Tree::Leaf)`, `left: None`, `tree: borrow Tree`, `root.key = 2`, a nested
+  pattern and `record Node { next: Option<Node> }` name the form that runs (#3040).
 - A row lent to a function that reads more than its scalars is `SPX-T284` with the copy
   as its help.
 

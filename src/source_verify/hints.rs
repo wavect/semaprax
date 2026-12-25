@@ -674,7 +674,8 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
     match name {
         "Some" | "None" => Some(
             "variant constructors spell the type and fields: `Option<i64>::Some { value: 1 }` and \
-             `Option<i64>::None {}`",
+             `Option<i64>::None {}`; where a variant of your own is expected, write its empty \
+             case, such as `Tree::Leaf`",
         ),
         "Ok" | "Err" => Some(
             "variant constructors spell the type and fields: `Result<i64, bool>::Ok { value: 1 }` \

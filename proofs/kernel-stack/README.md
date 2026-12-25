@@ -1,6 +1,25 @@
 # Kernel-0 lowering and complete Wasm files
 
-The general result covers every **finite evaluation derivation** of the
+There are two results of different strength. For pure Kernel-0 programs (`i64` and
+`bool`, no output, no loops) there are general theorems, and each file is checked
+against them. Programs with prints, assignments, loops, early exits or self tail
+calls have only [proofs of one file at a time](#one-file-at-a-time): Lean evaluates that
+file and its module and compares them. For assignments, loops and early exits the
+source evaluator `say` is itself the definition of the meaning; nothing connects it
+with another semantics of the language. Neither result proves the Rust compiler
+correct. Both rest on these assumptions, which are not proved:
+
+1. The arithmetic and contract imports in the JavaScript behave as in the
+   [arithmetic model](../wasm-arithmetic/Host.lean), and the print imports as listed in
+   [Assumptions about printing](#assumptions-about-printing).
+2. The Wasm engine accepts the module and executes it as the [machine
+   model](core/Machine.lean) says, with enough memory and stack.
+3. The compiler reads the source text as the program that the text spells in the
+   Lean model. The per-file proofs compare tokens, the others the whole canonical text.
+4. The Lean kernel is right. The axioms are `propext`, `Classical.choice` and
+   `Quot.sound`.
+
+The general result for Kernel-0 covers every **finite evaluation derivation** of the
 [Kernel-0 syntax](../../docs/SEMANTIC-KERNEL-V1.md). It quantifies over
 the function table, binding environment, expression and initial operand
 stack. A separate validator checks concrete source and module bytes

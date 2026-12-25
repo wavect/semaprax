@@ -195,6 +195,8 @@ mod ownership_control_flow;
 mod ownership_help;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/print_calls.rs"]
+mod print_calls;
 #[path = "language/printing_programs.rs"]
 mod printing_programs;
 #[path = "language/printing_web.rs"]

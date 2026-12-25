@@ -82,6 +82,19 @@ pub(super) fn collect(
     ) {
         return result;
     }
+    if let Some(value) = invariants::authored_value(source, resolved) {
+        return collect_operation_expr_occurrences(
+            program,
+            source,
+            value,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
     if matches!(resolved.kind, hir::ResolvedExprKind::VecFieldRead { .. }) {
         return rows::field_read(
             program,

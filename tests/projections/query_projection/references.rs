@@ -474,6 +474,37 @@ fn methods_and_invariants_have_their_calls() {
     assert_eq!(found["target"], "shapes.base.get");
     refused(&root, &["--at", "src/shapes.spx", &at(call)], 1);
 
+    // The types join the same way: heads, constructions, reads and clauses.
+    let owners = |id: &str| {
+        let result = page(&root, &["--id", id, "--max-bytes", "65536"]);
+        let rows = result["sites"].as_array().unwrap().iter();
+        rows.filter(|row| row["kind"] == "use")
+            .map(|row| row["owner"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        owners("shapes.base"),
+        [
+            "shapes.base.get",
+            "shapes.base.more",
+            "shapes.derived",
+            "shapes.total"
+        ]
+    );
+    assert_eq!(
+        owners("shapes.base.v"),
+        ["shapes.base.get", "shapes.total", "shapes.total"]
+    );
+    assert_eq!(
+        owners("shapes.seats.limit"),
+        [
+            "shapes.seats",
+            "shapes.seats",
+            "shapes.total",
+            "shapes.total"
+        ]
+    );
+
     // Editor rows are calls between free functions.
     let index = with_authenticated_project(&manifest, |snapshot| {
         Ok(semaprax::project::references::editor_index(
@@ -490,6 +521,7 @@ fn methods_and_invariants_have_their_calls() {
     assert_ne!(bound, SHAPES);
     std::fs::write(root.join("src/shapes.spx"), bound).unwrap();
     refused(&root, &["--id", "shapes.low"], 1);
+    refused(&root, &["--id", "shapes.seats.limit"], 1);
 }
 
 const ROWS: &str = r#"module calculator.rows;

@@ -1,3 +1,11 @@
+## Invariant clauses in references and renames (#3034, 2026-12-25)
+
+- `query <project> references` left out the uses of a record field in the
+  invariant clauses of the record when the Project never built the record. They are now listed, and a rename of the field
+  changes them. A Project that builds a record with invariants no longer refuses
+  the references and renames of its types. A clause that binds a name or selects
+  a member of a field refuses.
+
 ## Class renames (#3034, 2026-12-25)
 
 - `rename_declaration` takes a class. The rename follows the class into the

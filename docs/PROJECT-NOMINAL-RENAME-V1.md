@@ -30,6 +30,9 @@ determine which source shapes can be proven. Unsupported AST/HIR pairs are rejec
 reference inventory. Renaming a display name does not widen language, target,
 or generic-import support.
 
+The names in the invariant clauses of a record are uses of its fields and of the
+functions they call. A clause that binds a name or selects a member refuses.
+
 A class rename changes its name in the head of each direct subclass, in the types
 of its methods, and at its constructions and annotations. The collector joins
 method and `super` calls and the implicit conversion to an ancestor.

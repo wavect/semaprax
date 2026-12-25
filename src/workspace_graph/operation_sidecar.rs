@@ -3,6 +3,7 @@
 
 mod classes;
 mod constructor;
+mod invariants;
 mod language;
 mod rows;
 mod tokens;
@@ -494,6 +495,16 @@ fn collect_program_operation_occurrences(
                 if fields.len() != resolved_fields.len() {
                     return Err(operation_sidecar_disagreement());
                 }
+                invariants::collect(
+                    program,
+                    declaration,
+                    fields,
+                    tokens,
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )?;
                 for (field, resolved_field) in fields.iter().zip(resolved_fields) {
                     if field.stable_id != resolved_field.id.as_str()
                         || field.name != resolved_field.name

@@ -124,7 +124,7 @@ impl Evaluator<'_> {
             let [Value::Usize(capacity)] = values.as_slice() else {
                 return Err(Flow::Guard("invalid collection capacity"));
             };
-            if *capacity > 65536 {
+            if *capacity > crate::map_ops::MAX_CAPACITY {
                 return Err(failure(3));
             }
             return Ok(Value::Collection(Arc::new(MapValue {
@@ -173,6 +173,9 @@ impl Evaluator<'_> {
                 }
                 let key = self.collection_atom_copy(&key)?;
                 let value = self.collection_atom_copy(&value)?;
+                map.entries
+                    .try_reserve(1)
+                    .map_err(|_| super::string_operations::no_memory())?;
                 map.entries.insert(i, (key, value));
                 map.next_probe = Probe::after_insert(i, map.entries.len());
             }

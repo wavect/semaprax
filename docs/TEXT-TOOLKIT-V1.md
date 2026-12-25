@@ -105,7 +105,7 @@ operations they use:
 | Case | Outcome |
 | --- | --- |
 | empty separator | `semaprax.contract.v1` code 1, the `requires` of `string_split` |
-| more than 8,192 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
+| more than 1,048,576 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
 | text over the [longest text](#longest-text) | the status of the copy the function makes |
 
 Each call copies the text once and reads it twice, so the work grows with the
@@ -149,6 +149,14 @@ or of a value whose type the parser does not read, is left alone, and the
 verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
+
+The file's meaning holds for the file's own calls only. A provided function that
+is offered to programs is never called by another one, so a file may declare its
+name freely: `vec_variance_f64` does not use a `vec_mean_f64` of the file. What
+provided functions share are helpers such as `f64_exp_sum`. A file that declares a
+helper with another text and also calls a provided function that needs it is
+refused with `SPX-S113` at its declaration, and the help proposes another name.
+Without such a call the name is free.
 
 Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
@@ -211,12 +219,19 @@ module name adds its length once.
   whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
   `text.trim_end(set)` are the same calls.
 - `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
-  `for c in text`, which makes no vector. A vector holds at most 8,192
-  characters; visit a longer text.
+  `for c in text`, which makes no vector. A vector holds at most
+  16,777,216 characters.
 - The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `f64_fixed_text(value, scale)` is what `string_from_f64(x)` and a field such as
+  `{:.2}` mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a
+  file that prints an `f64` gets it with `f64_large_text`, `f64_point_text`,
+  `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
+  A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
+  then call that function; one that declares another of these names with another
+  text is refused with `SPX-S113`.
 
 ### Replace and character classes
 
@@ -363,9 +378,36 @@ signatures. The same closure-wide authority check precedes evaluation; this
 adds no host operation, selected-entry signature or ambient authority.
 Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 
-The interpreter reports a failure as
-`single-file execution failed with language status {…} (meaning)`; native C
-prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+Both engines print one plain sentence first, `error: <meaning>`, for every
+status that has a meaning: `error: file not found`. The interpreter knows the
+place and adds it, `error: file not found at count.spx:20:16`; generated code
+keeps only the kind. The lines that follow are unchanged: the interpreter
+reports `single-file execution failed with language status {…} (meaning)` and
+the failing expression, native C prints
+`SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1. A file
+without effects keeps its short status line, which has no JSON.
+
+### Provided command-line functions
+
+Two functions are provided as source by the rule of
+[more provided functions](#more-provided-functions): a file gets the source of
+the one it calls and `fmt` leaves it out again.
+
+| Function | Result | Effect |
+| --- | --- | --- |
+| `stdin_text()` | all of standard input as a `string`; input that is not UTF-8 fails the run as `string_from_utf8` does | `process.stdin.read` |
+| `arg_i64(index: usize)` | the argument as an `Option<i64>`: `None` where there is no such argument or it is not an optional `-` and digits | `process.args.read` |
+
+They grant nothing. Each declares the effect of the operation it calls, so
+the file writes `permit { … }`, and `fmt` prints the
+[`uses` line](PRINTLN-V1.md#a-permit-once) of every caller; without the `permit`,
+`SPX-E102` names the whole set to write.
+
+There is no file read that reports its failure as a value. `file_read_text`
+is the one file operation of a single file, and a missing, too large or
+non-UTF-8 file ends the run with status 1 and the reason on stderr: the
+program cannot print a message of its own. A provided function cannot change
+that, because no operation of the profile answers whether a path can be read.
 
 ### Exit status and the value of `main`
 
@@ -419,6 +461,40 @@ printf 'hello\n' | semaprax run count.spx --native
   [printing program](PRINTLN-V1.md#repeated-writes).
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
+- `stdin_stream_open` and `stdin_stream_next` need such a Project. A single file
+  that permits `process.stdin.read` is refused with `SPX-T273` if any function
+  calls them, even one that `main` does not reach.
+
+### Steps and input
+
+The interpreter stops a run at its step budget; native C11 and the Web have none.
+Without `--max-steps`, the budget of a single-file command-line program is
+1,000,000 steps, and 200 more for each byte of the arguments, of standard input,
+and of each file that `file_read_text` has read. It never passes 50,000,000,
+which takes about ten seconds. `--max-steps N` is exactly `N`, up to 160,000,000.
+The `max_steps` of `--json` is the budget the run had at its end.
+
+One pass that looks at every character costs this much:
+
+| Work | Steps |
+| --- | --- |
+| `for c in text` | 21 for each byte of ASCII |
+| `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
+| `string_chars` | 22 for each character |
+| `string_split`, `string_lines` | 47 for each field, 66 for each line |
+| `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
+| `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
+| `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
+| `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |
+
+So the default suffices for five passes over any input of up to 245,000 bytes in
+all, and for one `string_to_upper` of a file of the largest size, 1 MiB.
+
+A test with [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) has the
+same budget for the answers it declares, so input that `run` handles does not
+exhaust the steps of `semaprax test`. A run under `--policy` has a
+[fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
+names another.
 
 ### Read the clock
 

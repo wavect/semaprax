@@ -191,7 +191,7 @@ fn owned_bounded_box_allocation_failure_is_exact_and_reentrant() {
             let newline = if cfg!(windows) { "\r\n" } else { "\n" };
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr),
-                format!("SEMAPRAX operation failure: semaprax.box.v1/1{newline}")
+                format!("error: box allocation failure{newline}SEMAPRAX operation failure: semaprax.box.v1/1{newline}")
             );
         }
     }

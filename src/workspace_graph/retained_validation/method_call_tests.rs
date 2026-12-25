@@ -126,6 +126,9 @@ fn method<'a>(
         .unwrap()
 }
 
+type EdgeEdit = (&'static str, fn(&mut Vec<WorkspaceEdge>, usize));
+type FunctionEdit = (&'static str, fn(&mut ResolvedFunction));
+
 #[test]
 fn a_method_call_of_an_import_is_an_edge_of_the_method() {
     let build = build_owned(sources()).unwrap();
@@ -150,7 +153,7 @@ fn a_method_call_of_an_import_is_an_edge_of_the_method() {
 #[test]
 fn both_edge_validators_refuse_a_hostile_method_edge() {
     let build = build_owned(sources()).unwrap();
-    let edits: [(&str, fn(&mut Vec<WorkspaceEdge>, usize)); 6] = [
+    let edits: [EdgeEdit; 6] = [
         ("missing", |edges, at| {
             edges.remove(at);
         }),
@@ -193,7 +196,7 @@ fn both_edge_validators_refuse_a_hostile_method_edge() {
 
 #[test]
 fn both_body_validators_refuse_a_hostile_method_body() {
-    let edits: [(&str, fn(&mut ResolvedFunction)); 5] = [
+    let edits: [FunctionEdit; 5] = [
         ("redirected body call", |method| {
             *callee(tail(&mut method.body)) = hir::DeclarationId::new("till.half");
         }),
@@ -327,7 +330,7 @@ fn an_imported_type_of_a_method_is_an_edge_of_the_method() {
         "{paths:?}"
     );
     for at in types {
-        let edits: [(&str, fn(&mut Vec<WorkspaceEdge>, usize)); 4] = [
+        let edits: [EdgeEdit; 4] = [
             ("missing", |edges, at| {
                 edges.remove(at);
             }),

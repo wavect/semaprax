@@ -527,7 +527,7 @@ fn opaque_references_bind_template_instance_facet_page_shape_and_image() {
 }
 
 #[test]
-fn cross_module_template_import_is_an_existing_admission_error_not_a_navigation_edge() {
+fn cross_module_template_import_requires_a_portable_body() {
     let fixture = Fixture::new();
     fixture.write(
         "src/provider.spx",
@@ -538,6 +538,16 @@ fn cross_module_template_import_is_an_existing_admission_error_not_a_navigation_
     );
     let core=std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap().replace("module instances.core;","module instances.core;\nuse function @id(\"instances.external-template\") from instances.provider as external;");
     fixture.write("src/core.spx", &core);
+    let portable = fixture.bytes();
+    fixture.image();
+    assert_eq!(fixture.bytes(), portable);
+    fixture.write(
+        "src/provider.spx",
+        r#"module instances.provider;
+@id("instances.answer") fn answer()->i64 {42}
+@id("instances.external-template") fn external<T>(value:T)->T {let n=answer();value}
+"#,
+    );
     let disk = fixture.bytes();
     code(
         with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {

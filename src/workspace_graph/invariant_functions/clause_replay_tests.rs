@@ -10,12 +10,14 @@ const SOURCE: &str = r#"module inv.app;
 @id("inv.main") fn main() -> i64 { let line = Line { count: 1, price: 2 }; line.count }
 "#;
 
+type ProgramEdit = (&'static str, fn(&mut ResolvedProgram));
+
 #[test]
 fn a_lost_moved_or_invented_clause_is_refused_without_the_derivation() {
     let program = crate::check(SOURCE, "invariants.spx").unwrap();
     let resolved = hir::resolve(&program).unwrap();
     replay_invariant_clauses(&program, &resolved).unwrap();
-    let edits: [(&str, fn(&mut ResolvedProgram)); 6] = [
+    let edits: [ProgramEdit; 6] = [
         ("function removed", |program| {
             program
                 .functions

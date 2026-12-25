@@ -191,6 +191,17 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     validated.add(bytes);
     return bytes;
   };
+  // The JavaScript engine reports missing memory as a RangeError. The caller gets
+  // the status of the native backend. The call ends where it stood, so the
+  // instance keeps the owners of that call and must not be used again.
+  const fresh = make => {
+    try {
+      return make();
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
+    }
+  };
   // A join onto the newest text of an earlier join extends that buffer, which
   // keeps the bytes of every older view. A repeated append is then linear.
   const joinedLengths = new WeakMap();
@@ -199,7 +210,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const appends = joinedLengths.get(left.buffer) === left.byteLength;
     let buffer = left.buffer;
     if (!appends || buffer.byteLength < length) {
-      buffer = new ArrayBuffer(appends ? Math.min(2 * length, 16777216) : length);
+      buffer = fresh(() => new ArrayBuffer(appends ? Math.min(2 * length, 16777216) : length));
       new Uint8Array(buffer).set(left, 0);
     }
     const joined = new Uint8Array(buffer, 0, length);
@@ -215,7 +226,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (entries.size >= maxLiveEntries) throw new Error("SEMAPRAX owned Bytes live entry limit exceeded");
     if (nextToken > 0x7fffffff) throw new Error("SEMAPRAX owned Bytes token space exhausted");
     const token = nextToken++;
-    const owned = adopted ? bytes : new Uint8Array(bytes);
+    const owned = adopted ? bytes : fresh(() => new Uint8Array(bytes));
     if (validated.has(bytes)) validated.add(owned);
     entries.set(token, owned);
     const root = 0x80000000n | BigInt(token);
@@ -327,7 +338,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
   const collections = new Map();
   let collectionTag = null;
   const maxCollections = boundedLimit(options.maxOwnedCollections, 16, "owned-collection");
-  const maxCollectionBytes = boundedLimit(options.maxOwnedCollectionBytes, 8388608, "owned-collection-byte");
+  const maxCollectionBytes = boundedLimit(options.maxOwnedCollectionBytes, 67108864, "owned-collection-byte");
   let nextCollection = 1n, collectionBytes = 0;
   const collectionAtom = (tag, word) => {
     if (typeof word !== "bigint") throw new TypeError("SEMAPRAX collection atom is not i64");
@@ -349,7 +360,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
   };
   // A rank selects a slot ID. All IDs, including spare ones, form a
-  // permutation of 0..length-1. The 65,536-entry limit fits Uint16 exactly.
+  // permutation of 0..length-1. 65,536 entries fit Uint16 exactly; the longer
+  // order of a larger map takes Uint32.
   // Entry objects stay put while the compact ID ring moves in bulk.
   const collectionPos = (map, rank) => (map.head + rank) % map.order.length;
   const collectionSlot = (map, rank) => map.order === null ? rank : map.order[collectionPos(map, rank)];
@@ -360,7 +372,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     // edit can therefore arrive at any size, even a full map on removal.
     let length = 4;
     while (length <= n) length *= 2;
-    const grown = new Uint16Array(Math.min(map.capacity, length));
+    length = Math.min(map.capacity, length);
+    const grown = length > 65536 ? new Uint32Array(length) : new Uint16Array(length);
     if (map.order !== null) {
       grown.set(map.order.subarray(map.head));
       grown.set(map.order.subarray(0, map.head), n - map.head);
@@ -465,7 +478,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (keyTag < 1 || keyTag > 3 || valueTag < 1 || valueTag > 9 || (legacy && (keyTag !== 1 || valueTag !== 2))) throw new Error("SEMAPRAX collection type invariant");
     const output = collectionOutput(offset), failure = code => (legacy ? 25 : 29) + code;
     if (op === 1) {
-      if (keyWord < 0n || keyWord > 65536n) return failure(3);
+      if (keyWord < 0n || keyWord > (legacy ? 1048576n : 65536n)) return failure(3);
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
@@ -489,8 +502,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     if (!position.found && map.size === map.capacity) return failure(1);
     const old = position.found ? collectionAt(map, position.index) : null;
-    const storedKey = old !== null ? old[0] : keyTag === 1 ? new Uint8Array(key) : key;
-    const entry = [storedKey, valueTag === 1 ? new Uint8Array(value) : value];
+    const storedKey = old !== null ? old[0] : keyTag === 1 ? fresh(() => new Uint8Array(key)) : key;
+    const entry = [storedKey, valueTag === 1 ? fresh(() => new Uint8Array(value)) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
     if (position.found) map.entries[collectionSlot(map, position.index)] = entry;
@@ -506,7 +519,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (typeof count !== "bigint" || count < 0n || count > 131072n) {
         throw new Error("SEMAPRAX owned byte buffer capacity invariant");
       }
-      return allocate(new Uint8Array(Number(count)));
+      return allocate(fresh(() => new Uint8Array(Number(count))));
     },
     spx_bytes_set: (carrier, index, value) => {
       const decoded = decode(carrier);

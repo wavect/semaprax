@@ -2,7 +2,10 @@
 //! Lexical control selects by context; an admitted nonlexical byte plan
 //! selects by its authenticated status-source and root-success links.
 use super::*;
-use crate::cleanup_plan::{ExitContinuation, ExitTarget, StatusLane, StatusSourceId};
+use crate::cleanup_plan::{
+    ExitContinuation, ExitTarget, RefusalOrders, StatusLane, StatusSourceId,
+};
+use std::rc::Rc;
 impl<O: COutput> CEmitter<'_, O> {
     /// Every terminal route performs its exact vector before the epilogue.
     pub(super) fn exact_terminal_routes(&self) -> bool {
@@ -122,21 +125,22 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             return self.emit_operation_failure_check();
         }
         let leave = self.unplanned_leave("spx_unplanned_exit")?;
-        let shared = self.shares_unplanned_exit();
+        let shared = self.refusal_orders()?.shared().is_some();
         self.unplanned_exit_used |= shared;
         self.line(&format!("if (spx_status != SPX_STATUS_SUCCESS) {leave}"));
         Ok(())
     }
-    /// Whether one release order serves the whole function.
-    pub(super) fn shares_unplanned_exit(&mut self) -> bool {
-        let function = self.function;
-        let plan = &function.cleanup_plan;
-        *(self.shared_unplanned_exit)
-            .get_or_insert_with(|| plan.unplanned_release_order().is_some())
+    pub(super) fn refusal_orders(&mut self) -> Result<Rc<RefusalOrders>, Diagnostic> {
+        if self.refusal_orders.is_none() {
+            let orders = RefusalOrders::of(self.program, self.function)?;
+            self.refusal_orders = Some(Rc::new(orders));
+        }
+        (self.refusal_orders.clone())
+            .ok_or_else(|| backend_error("refused operation has no release order"))
     }
     /// The statement that leaves from the active operation, for which the plan
-    /// has no exit: a jump to `label`, or the operation's own releases if the
-    /// vectors of the plan admit no common order.
+    /// has no exit: a jump to `label`, or the operation's own releases if its
+    /// function has no common order.
     pub(super) fn unplanned_leave(&mut self, label: &str) -> Result<String, Diagnostic> {
         let function = self.function;
         let plan = &function.cleanup_plan;
@@ -148,11 +152,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "native terminal route lacks physical cleanup slots",
             ));
         }
-        if self.shares_unplanned_exit() {
+        let orders = self.refusal_orders()?;
+        let site = self.active_expression.as_ref();
+        if site.is_some_and(|site| orders.shares(site)) {
             return Ok(format!("goto {label};"));
         }
-        let order = (self.active_expression.as_ref())
-            .and_then(|site| plan.unplanned_release_order_at(site, self.cleanup_resume))
+        let order = site
+            .and_then(|site| orders.at(plan, site, self.cleanup_resume))
             .ok_or_else(|| backend_error("refused operation has no release order in the plan"))?;
         let release = self.unplanned_release(order)?.replace('\n', " ");
         Ok(format!("{{ {release} }}"))
@@ -178,9 +184,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         if !self.unplanned_exit_used && !self.text_memory_used {
             return Ok(());
         }
-        let order = (self.function.cleanup_plan.unplanned_release_order())
+        let orders = self.refusal_orders()?;
+        let order = (orders.shared())
             .ok_or_else(|| backend_error("shared exit has no release order in the plan"))?;
-        let release = self.unplanned_release(order)?;
+        let release = self.unplanned_release(order.to_vec())?;
         self.line("goto spx_epilogue;");
         self.emit_text_memory_status();
         if self.unplanned_exit_used {

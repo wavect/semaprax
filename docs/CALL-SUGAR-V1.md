@@ -18,6 +18,8 @@ prints the explicit form.
 
 - Every arm but the last is a text literal, optionally joined with `|` and
   followed by `if guard`. The last arm is `_` without a guard.
+- A scrutinee that certainly is a `str`, as the item of `for w in words`, is
+  compared with `str"a"`. Nothing is copied. Before, it was `SPX-T207`.
 - A repeated literal is refused with `SPX-P206`.
 - A scrutinee other than a name is evaluated once into a fresh binding.
 - Up to 32 arms become a plain `if` chain. More arms without guards are split

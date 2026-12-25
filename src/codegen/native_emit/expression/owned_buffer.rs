@@ -40,6 +40,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "{temporary} = {allocator}({context}{});",
                 arguments[0].code
             ));
+            self.emit_planned_byte_allocation_check(temporary)?;
         }
         Ok(())
     }

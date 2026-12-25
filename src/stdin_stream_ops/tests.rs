@@ -390,7 +390,6 @@ permit { process.args.read, process.stderr.write, process.stdin.read, process.st
 #[test]
 fn guard_calls_participate_in_effect_authority() {
     let parsed = ast(r#"module test.guard_authority;
-permit { process.stdin.read }
 @id("stream.run") fn run() -> bool {
     match true {
         true if { let reader = stdin_stream_open(); stdin_stream_eof(reader) } => true,

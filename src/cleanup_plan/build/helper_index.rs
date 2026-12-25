@@ -175,6 +175,7 @@ impl<'a> PlanBuilder<'a> {
             string_appends: crate::stdin_stream_ops::owner_reopens(function),
             string_owner_moves: crate::literal_format::checked_moving_string_operands(function)?,
             string_condition_reads: crate::string_ops::conditions::function_reads(function),
+            refusals: None,
             program,
             function,
             allocation: None,

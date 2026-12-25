@@ -79,9 +79,8 @@ operation, with its original failure and cleanup semantics.
 
 Normalized allocation failures retain ordinary argument staging, group commit,
 sticky failure selection and partial-owner cleanup; they are not converted into
-a JSON refusal or published partial output. Native String allocation is fatal
-outside that status channel; this selector does not establish recovery or
-zero-leak settlement at those fatal sites. The owning
+a JSON refusal or published partial output. A native String without memory ends
+with `semaprax.allocation.v1` code 1; this selector does not exercise it. The owning
 regression keeps an explicit post-preflight Row clone and its injected status15
 failure, while a separate positive witness forbids deep String clones during
 repeated preflight and successful encoding of two-String rows.

@@ -661,12 +661,18 @@ fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
         .unwrap_or_else(|| panic!("{errors:?}"));
     let help = refusal.help.as_deref().unwrap();
     assert!(help.contains("`match` or `if let`"), "{help}");
-    assert!(help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"), "{help}");
+    assert!(
+        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
+        "{help}"
+    );
     // A by-value match whose type carries no `string` is left as written.
     let copy = program("module t; @id(\"t.half\") fn half(n: i64) -> Result<i64, i64> { match n % 2 { 0 => Ok(n / 2), _ => Err(n), } } @id(\"app.main\") fn main() -> i64 { 0 }");
     assert!(verify::verify(&copy).is_empty());
     let canonical = format::canonical(&copy);
-    assert!(canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"), "{canonical}");
+    assert!(
+        canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"),
+        "{canonical}"
+    );
     assert!(!canonical.contains("_if"), "{canonical}");
 }
 

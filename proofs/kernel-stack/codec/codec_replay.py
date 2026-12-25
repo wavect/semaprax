@@ -39,7 +39,7 @@ def reference():
     need(r.sha(raw) == V4, "v4 receipt drift")
     data = json.loads(raw, object_pairs_hook=r.unique)
     need(
-        data["schema"] == "semaprax.kernel-stack.v4"
+        data["schema"] == "semaprax.kernel-stack.v5"
         and len(data["cases"]) == len(r.CASES) == 18,
         "v4 inventory",
     )

@@ -68,6 +68,26 @@ function that borrows its operand, such as `string_len(s)` or
 (`language::reads_beside_views`). Functions that consume the operand, such as
 `string_concat`, are refused as before.
 
+A view that is the left operand of `==` or `!=` is read after the right operand
+has run. The source verifiers therefore hold its owner until the comparison is
+done, as a view argument holds it for its call: a right operand that moves or
+replaces the owner, as in `names[0] == others[take(names)]`, is `SPX-T265`.
+HIR validation repeats the move half for a view of one place, a slot of a text
+vector and a field of a row vector. The recorded loan of such a view still ends
+after the view itself; the plan and its schema are unchanged.
+
+A built-in call reads a map, a set or a view after all its arguments have run.
+The source verifiers lend that owner for the whole argument list, as they
+already lent a vector: `map_get_or(m, key, take(m))`, `set_has<i64>(s,
+take(s))`, `str_contains(names[0], others[take(names)])` and
+`byte_get(bytes_as_slice(b), take(b))` are `SPX-T265`. HIR validation refuses
+a later argument that moves an owner a borrowing parameter reads in place; a
+text is no such owner, because a text that a later argument could take is its
+own copy. A host or command operation holds a view argument the same way:
+`file_stat(bytes_as_slice(path), take(path))` is `SPX-T265`. An annotated
+binding of a borrowed value, `let mine: Vec<i64> = v;` for a `borrow`
+parameter, stays borrowed, so passing it to an owning parameter is `SPX-O102`.
+
 Mutable loans, ownership through a borrowed/shared boundary, and every
 projection outside the exact direct owned-byte field profile remain closed.
 

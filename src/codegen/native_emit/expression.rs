@@ -348,6 +348,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         "{temporary} = {allocator}({context}{});",
                         arguments[0].code
                     ));
+                    self.emit_byte_allocation_check(&temporary)?;
                 }
             }
             crate::byte_ops::ByteOp::Set => {

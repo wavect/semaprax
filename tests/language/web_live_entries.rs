@@ -178,7 +178,10 @@ fn engines(source: &str, expected: i64) -> String {
 }
 
 fn derived(loader: &str) -> bool {
-    loader.contains("const maxLiveBytes = 67108864;")
+    assert!(loader.contains("const maxLiveBytes = 67108864;"));
+    loader.lines().any(|line| {
+        line.contains("options.maxOwnedByteEntries, ") && line.contains("owned-byte-entry")
+    })
 }
 
 #[test]
@@ -221,5 +224,5 @@ fn web_live_collections_keep_the_loader_of_a_small_program() {
 fn web_text_vectors_have_a_payload_bound() {
     let loader = engines(&texts(20), 21);
     assert!(derived(&loader));
-    assert!(loader.contains("options.maxOwnedByteEntries, 65536, "));
+    assert!(loader.contains("options.maxOwnedByteEntries, 1114112, "));
 }

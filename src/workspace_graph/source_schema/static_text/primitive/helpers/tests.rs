@@ -1150,7 +1150,8 @@ use function @id("helper.step") from scalar.helper as step;
     crate::hir::validate(&linked).unwrap();
 
     // The same source cannot supply a partial or unhashed proof to the static
-    // receiver. Its existing full-inventory guard remains the refusal gate.
+    // receiver. Its existing full-inventory guard remains the refusal gate,
+    // and names the work limit: nothing disagrees.
     let selected = build_with_comment(CALLER).unwrap();
     let provider = selected
         .hir
@@ -1164,6 +1165,12 @@ use function @id("helper.step") from scalar.helper as step;
     assert_eq!(errors[0].code, "SPX-G410");
     assert_eq!(
         errors[0].message,
-        "retained static UTF-8 source-site authority disagrees"
+        "static source authority of one module exceeds its work limit of 1048576"
     );
+    // Facts that are absent without that reason keep the disagreement.
+    let mut forged = selected;
+    let mut modules = forged.hir.modules.iter_mut();
+    let provider = modules.find(|module| module.module == "scalar.leaf");
+    provider.unwrap().helper_work_exhausted = false;
+    assert_eq!(schema(&forged).unwrap_err(), REPORT.legacy());
 }

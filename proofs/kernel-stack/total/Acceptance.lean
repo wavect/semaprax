@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 theorem unframe (a : Nat) (ops : List Op) : payload a (framedCode a ops) = some ops := by
   simp [payload, framedCode, enter, leave, List.reverse_append, guard]
 
@@ -8,16 +10,15 @@ def Ready (targets : List Sig) (wrapper : Bool) (f : Func) : Prop :=
   ∀ n, weight f.code ≤ n → staticBody targets wrapper f n = some ()
 
 theorem ordinary {P : Program} (ok : Admitted P) (i : Nat) (fd : FunDef)
-    (index : P[i]? = some fd) : Ready (calls P) false (function P fd) := by
-  let ops := (body P fd).ops
-  let extra := (body P fd).extra
+    (index : P[i]? = some fd) : Ready (calls P) false (function P fd inline) := by
+  let ops := (body P fd inline).ops
+  let extra := (body P fd inline).extra
   let a := fd.params.length
   have layout : Layout P ((fd.params ++ fd.ret :: extra).map tag)
-      (paramCtx fd.params) fd.body fd.ret ops := by
-    apply (selection (ok.1 i fd index) (ok.2 i fd index) (initial fd.params)).2
-    simpa [extra, body] using Span.here (fd.params ++ [fd.ret]) extra
+      (paramCtx fd.params) fd.body fd.ret ops := bodyLayout ok index
   have above : Above a ops :=
-    aboveLower P (paramCtx fd.params) a (a+1) fd.body (by omega)
+    aboveLower (way P inline fd) P (paramCtx fd.params) a (a+1) fd.body (by omega)
+      fun _ => wayAbove
   have typed := payloadTyped layout a (initialAccess _ _) above []
   intro n enough
   change weight (framedCode a ops) ≤ n at enough

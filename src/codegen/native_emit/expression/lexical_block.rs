@@ -68,6 +68,15 @@ impl<O: COutput> CEmitter<'_, O> {
                                 self.mutable_bindings.insert(binding.id.clone());
                             }
                             let value_id = value.id.clone();
+                            // `let mine = v;` for a borrowed owner names the
+                            // owner again; it has no storage of its own.
+                            let names_borrowed_owner = binding.ownership
+                                == hir::OwnershipMode::Borrow
+                                && !*mutable
+                                && matches!(&value.kind,
+                                    ResolvedExprKind::Place(place)
+                                        if place.projections.is_empty()
+                                            && self.lent_parameter(&place.root).is_none());
                             let value = self.emit_expr(value)?;
                             // An abrupt initializer has no local carrier or
                             // continuation, including a certified Yield-only match.
@@ -77,7 +86,18 @@ impl<O: COutput> CEmitter<'_, O> {
                                 return Ok(value);
                             }
                             self.require_type(&value.ty, &binding.ty, "local binding")?;
-                            let local = if is_direct_plan_owned(self.program, &binding.ty) {
+                            let unplanned = names_borrowed_owner
+                                && self.bytes_plan.is_none_or(|plan| {
+                                    plan.value(&crate::cleanup_plan::StorageId::Value(
+                                        binding.id.clone(),
+                                    ))
+                                    .is_err()
+                                });
+                            let local = if unplanned
+                                && is_direct_plan_owned(self.program, &binding.ty)
+                            {
+                                value.code.clone()
+                            } else if is_direct_plan_owned(self.program, &binding.ty) {
                                 let plan = self.bytes_plan.ok_or_else(|| {
                                     backend_error(
                                         "owned Bytes binding has no canonical cleanup plan",

@@ -156,7 +156,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         if exact || upcast {
                             binding_ty = declared_ty.clone();
-                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str) {
+                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str)
+                                // The annotation names the type; a borrowed
+                                // value stays borrowed under it.
+                                || actual.mode == ParamMode::Borrow
+                            {
                                 ParamMode::Borrow
                             } else if self.types.needs_drop(declared_ty)
                                 || declared_ty.is_uniquely_owned()
@@ -190,10 +194,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             };
                             let help = (diagnostic == "SPX-T232")
                                 .then(|| {
-                                    crate::source_verify::hints::declared_binding_help(
+                                    crate::source_verify::hints::text_values::copy_help(
                                         declared_ty,
+                                        &actual.ty,
                                         value,
                                     )
+                                    .or_else(|| {
+                                        crate::source_verify::hints::declared_binding_help(
+                                            declared_ty,
+                                            value,
+                                        )
+                                    })
                                 })
                                 .flatten();
                             if !self.recovery.explains(value, declared_ty) {

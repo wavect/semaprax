@@ -19,7 +19,9 @@ static __attribute__((unused)) spx_map_atom_v2 spx_collection_copy_v2(uint32_t t
     if (tag==1) atom.text=spx_string_from_literal(atom.text,spx_string_length_v10(atom.text));
     return atom;
 }
-static __attribute__((unused)) void spx_collection_atom_drop_v2(uint32_t tag, spx_map_atom_v2 atom) { if (tag==1) spx_string_drop(atom.text); }
+/* Whether a copy got its memory. Only a string can lack it. */
+static __attribute__((unused)) bool spx_collection_copied_v2(uint32_t tag, spx_map_atom_v2 atom) { return tag!=1 || atom.text!=NULL; }
+static __attribute__((unused)) void spx_collection_atom_drop_v2(uint32_t tag, spx_map_atom_v2 atom) { if (tag==1 && atom.text!=NULL) spx_string_drop(atom.text); }
 static __attribute__((unused)) int spx_collection_order_v2(uint32_t tag, spx_map_atom_v2 a, spx_map_atom_v2 b) {
     if (tag==1) {uint64_t x=spx_string_length_v10(a.text),y=spx_string_length_v10(b.text),n=x<y?x:y;int order=n==0?0:memcmp(a.text,b.text,(size_t)n);return order!=0?(order<0?-1:1):(x<y?-1:(x>y?1:0));}
     if (tag==2) return a.i64<b.i64?-1:(a.i64>b.i64?1:0);
@@ -51,7 +53,7 @@ static __attribute__((unused)) bool spx_collection_find_v2(
 }
 static __attribute__((unused)) spx_status_token spx_collection_new_v2(struct spx_context *ctx,uint32_t kt,uint32_t vt,uint64_t capacity,spx_map_v2 **out) {
     if(capacity>UINT64_C(65536))return spx_collection_failure_v2(ctx,3);
-    spx_map_v2 *map=(spx_map_v2*)calloc(1,sizeof(*map));if(!map)spx_runtime_invariant_failure("collection allocation failed");map->capacity=capacity;map->key_tag=kt;map->value_tag=vt;*out=map;return SPX_STATUS_SUCCESS;
+    spx_map_v2 *map=(spx_map_v2*)calloc(1,sizeof(*map));if(!map)return spx_string_memory_failure_v1(ctx);map->capacity=capacity;map->key_tag=kt;map->value_tag=vt;*out=map;return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) spx_status_token spx_collection_put_v2(struct spx_context *ctx,spx_map_v2 *map,spx_map_atom_v2 key,spx_map_atom_v2 value,bool add,spx_map_v2 **out) {
     uint64_t index = 0;
@@ -64,13 +66,20 @@ static __attribute__((unused)) spx_status_token spx_collection_put_v2(struct spx
             value.i64 = old + v;
         }
         spx_map_atom_v2 copy = spx_collection_copy_v2(map->value_tag, value);
+        if (!spx_collection_copied_v2(map->value_tag, copy)) return spx_string_memory_failure_v1(ctx);
         spx_collection_atom_drop_v2(map->value_tag, entry->value);
         entry->value = copy;
     } else {
         if (map->len == map->capacity) return spx_collection_failure_v2(ctx, 1);
         spx_map_atom_v2 key_copy = spx_collection_copy_v2(map->key_tag, key);
         spx_map_atom_v2 value_copy = spx_collection_copy_v2(map->value_tag, value);
-        spx_ring_insert(&map->ring, sizeof(spx_map_entry_v2), map->capacity, map->len, index);
+        if (!spx_collection_copied_v2(map->key_tag, key_copy) ||
+            !spx_collection_copied_v2(map->value_tag, value_copy) ||
+            !spx_ring_insert(&map->ring, sizeof(spx_map_entry_v2), map->capacity, map->len, index)) {
+            spx_collection_atom_drop_v2(map->key_tag, key_copy);
+            spx_collection_atom_drop_v2(map->value_tag, value_copy);
+            return spx_string_memory_failure_v1(ctx);
+        }
         map->edge = index == map->len ? 1 : index == 0 ? -1 : 0;
         *spx_map_rank_v2(map, index) = (spx_map_entry_v2){key_copy, value_copy};
         ++map->len;
@@ -103,7 +112,10 @@ static __attribute__((unused)) spx_status_token spx_collection_at_v2(
 ) {
     if (index >= map->len) return spx_collection_failure_v2(ctx, 2);
     const spx_map_entry_v2 *entry = spx_map_rank_v2(map, index);
-    *out = spx_collection_copy_v2(key ? map->key_tag : map->value_tag, key ? entry->key : entry->value);
+    uint32_t tag = key ? map->key_tag : map->value_tag;
+    spx_map_atom_v2 copy = spx_collection_copy_v2(tag, key ? entry->key : entry->value);
+    if (!spx_collection_copied_v2(tag, copy)) return spx_string_memory_failure_v1(ctx);
+    *out = copy;
     return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) void spx_map_drop_v2(spx_map_v2 *map) {

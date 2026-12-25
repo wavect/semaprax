@@ -61,6 +61,17 @@ theorem Typed.prefixCheck {targets arity slots ops s t}
     cases fuel
     · simp [weight] at enough
     cases ty <;> cases op <;> rfl
+  | tee gt found =>
+    cases fuel
+    · simp [weight] at enough
+    simp [stackTypes, gt, found, guard, popTypes]
+  | @code _ i _ _ known =>
+    cases fuel
+    · simp [weight] at enough
+    have : i ≠ 69 := by
+      rintro rfl
+      cases known
+    simp [stackTypes, known, popPrefix]
   | cond _ _ left right =>
     simp only [weight] at enough
     cases fuel with

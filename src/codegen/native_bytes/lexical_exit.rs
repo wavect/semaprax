@@ -20,9 +20,8 @@ impl NativeBytesPlan {
         self.finalizers_in_order(&exit.finalize_in_order, terminal)
     }
     /// Release the live owners after a refusal without a planned exit. `order`
-    /// comes from `CleanupPlan::unplanned_release_order` or its variant for one
-    /// site. With `epilogue`, the shared epilogue follows; it performs the end
-    /// that both orders have in common.
+    /// comes from `cleanup_plan::RefusalOrders`. With `epilogue`, the shared
+    /// epilogue follows; it performs the end that both orders have in common.
     pub(in crate::codegen) fn unplanned_finalizers(
         &self,
         mut order: Vec<crate::cleanup_plan::FinalizeAction>,

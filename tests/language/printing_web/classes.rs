@@ -2,7 +2,9 @@
 //! compiler provides as source to a file that calls them. They print the same
 //! bytes on the interpreter, native C11 and the web package.
 
-use super::{fails, main_with, printing, prints};
+use super::{
+    default_fails as fails, default_prints as prints, main_with, printing, toolkit_refuses,
+};
 use semaprax::{format, parse, verify};
 use std::path::Path;
 
@@ -26,6 +28,7 @@ fn replace_and_the_classes_print_the_same_bytes_on_every_engine() {
                 println(string_replace(\"abc\", \"c\", \"cc\"));\n    \
                 println(classes(\"Az09 \\t\\n\\r_é@[`{/:\"));\n    0";
     let source = main_with("process.stdout.write", CLASSES, body);
+    toolkit_refuses(&source);
     prints(
         &source,
         0,
@@ -46,8 +49,27 @@ fn the_method_spellings_mean_the_provided_functions() {
 }
 
 #[test]
+fn the_text_toolkit_borrows_named_replace_arguments() {
+    let source = printing(
+        r#"    let text = "abc";
+    let search = "b";
+    let replacement = "x";
+    println(string_replace(text, search, replacement));
+    0"#,
+    );
+    super::prints(&source, 0, "axc\n");
+    let empty = source.replace("search = \"b\"", "search = \"\"");
+    super::fails(
+        &empty,
+        ["semaprax.contract.v1", "contract failure"],
+        "semaprax.contract.v1 1",
+    );
+}
+
+#[test]
 fn an_empty_search_text_is_a_contract_failure() {
     let source = printing("    println(string_replace(\"abc\", \"\", \"x\"));\n    0");
+    toolkit_refuses(&source);
     fails(
         &source,
         ["semaprax.contract.v1", "contract failure"],
@@ -126,5 +148,5 @@ fn the_item_of_a_text_loop_takes_the_class_methods() {
                 if c.is_digit() { digits += 1; }\n        \
                 if c.isalpha() { letters += 1; }\n    }\n    \
                 println(string_from_i64(digits * 10 + letters));\n    0";
-    prints(&printing(body), 0, "22\n");
+    super::prints(&printing(body), 0, "22\n");
 }

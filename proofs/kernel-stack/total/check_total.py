@@ -49,7 +49,37 @@ def pins(args, prior):
     return base | new | {"codec": CODEC}
 
 
-def case(i, program, main, raw):
+def plain_build(compiler, work):
+    """Build the same private source again without `--certify`."""
+    r.run(work, compiler, "build", "case.spx", *r.TARGET[:2], "-o", "plain")
+    return r.read(work / "plain/app.wasm")
+
+
+def plain_case(program, main, raw, ranks):
+    automatic = f"""
+theorem plainExecutes :
+    ∃ bytes r o, Codec.compileFile 256 program {main} true = some bytes ∧
+      decode bytes = some (Bridge.Build.image program {main} true) ∧
+      Eval program [] (.call {main} []) r ∧ Reaches program (.call {main} []) r ∧
+      Bridge.MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, runFile bytes n d = some o :=
+  completeProgram admitted plainRoom ranked
+#print axioms plainExecutes
+"""
+    return f"""
+theorem plainRoom : sufficient 256 (Bridge.Build.image program {main} true) = true :=
+  fits_sound (by decide)
+theorem plainWritten : Codec.compileFile 256 program {main} true = some {r.array(raw)} := by
+  decide
+theorem plainMatches :
+    projected (Bridge.Build.image program {main} true) = {r.array(raw)} :=
+  Option.some.inj ((emits admitted plainRoom).symm.trans plainWritten)
+#print axioms plainRoom
+#print axioms plainWritten
+#print axioms plainMatches
+{automatic if ranks else ""}"""
+
+
+def case(i, program, main, raw, plain):
     ranks = r.ranks.witness(program, main)
     automatic = ""
     if ranks:
@@ -78,6 +108,7 @@ theorem matchesProduction : projected (Bridge.Build.image program {main}) = {r.a
 #print axioms room
 #print axioms matchesProduction
 {automatic}
+{plain_case(program, main, plain, ranks)}
 end ResourceCase{i}
 """.encode()
 
@@ -88,6 +119,12 @@ def audit(output, shared):
         expected.extend([f"ResourceCase{i}.room", f"ResourceCase{i}.matchesProduction"])
         if name != "countdown":
             expected.append(f"ResourceCase{i}.executes")
+        expected.extend(
+            f"ResourceCase{i}.{key}"
+            for key in ("plainRoom", "plainWritten", "plainMatches")
+        )
+        if name != "countdown":
+            expected.append(f"ResourceCase{i}.plainExecutes")
     found = codec.declarations(output)
     need({k: v for k, v in found.items() if k in shared} == shared, "codec axiom drift")
     need([k for k in found if k not in shared] == expected, "resource axiom inventory")
@@ -123,8 +160,18 @@ def replay(args):
                 k: v for k, v in checked["cases"][name].items() if k != "controls"
             }
             need(item == expected, "codec case mismatch")
-            chunks.append(case(i, program, main, raw))
-            cases[name] = dict(**item, size=len(raw), fuel=256)
+            plain = plain_build(args.compiler, work / name)
+            need(
+                r.sha(plain) == prior["cases"][i]["plain"]["module"],
+                "plain module mismatch",
+            )
+            chunks.append(case(i, program, main, raw, plain))
+            cases[name] = dict(
+                **item,
+                size=len(raw),
+                plain=dict(module=r.sha(plain), size=len(plain)),
+                fuel=256,
+            )
         content = b"\n".join(chunks)
         proof = work / "Resources.lean"
         proof.write_bytes(content)

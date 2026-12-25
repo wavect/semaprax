@@ -83,7 +83,7 @@ const ALLOCATION_FAILURE: &str = r#"
 module test.owned_vec_allocation;
 @id("vec.allocation")
 fn main() -> i64 {
-    let capacity = 8193usize;
+    let capacity = 16777217usize;
     let values = vec_with_capacity<i64>(capacity);
     let length = vec_len<i64>(values);
     0
@@ -96,7 +96,7 @@ module test.owned_vec_reserve_failure;
 fn main() -> i64 {
     let mut values = vec_with_capacity<i64>(1usize);
     values = vec_push<i64>(values, 1);
-    let additional = 8192usize;
+    let additional = 16777216usize;
     values = vec_reserve_exact<i64>(values, additional);
     0
 }
@@ -405,13 +405,13 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:code=>{throw Error(`unexpected-status:${code}`)},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),
   spx_vec_get:(source,tag,index)=>{const entry=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=entry.values.length)throw Error('oob');return entry.values[n]},
   spx_vec_drop:source=>{if(!entries.delete(key(source)))throw Error('double-drop')},
-  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
+  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
   spx_vec_set:(source,tag,index,bits)=>{const old=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=old.values.length)return 0n;const values=old.values.slice();values[n]=bits;entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_clear:(source,tag)=>{const old=read(source,tag);entries.delete(key(source));return alloc(tag,old.capacity,[])}
 };
@@ -491,10 +491,18 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
                     let output = Command::new(&binary).output().unwrap();
                     assert_eq!(output.status.code(), Some(73), "{name}/{optimization}");
                     let newline = if cfg!(windows) { "\r\n" } else { "\n" };
-                    assert_eq!(
-                        String::from_utf8_lossy(&output.stderr),
-                        format!("SEMAPRAX operation failure: semaprax.vec.v1/{code}{newline}")
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    let reason = [
+                        "vec_push beyond capacity: ",
+                        "vector index out of bounds",
+                        "vector allocation failure: ",
+                    ][code as usize - 1];
+                    assert!(stderr.starts_with(&format!("error: {reason}")), "{stderr}");
+                    let status = format!(
+                        "{newline}SEMAPRAX operation failure: semaprax.vec.v1/{code}{newline}"
                     );
+                    assert!(stderr.ends_with(&status), "{stderr}");
+                    assert_eq!(stderr.lines().count(), 2, "{stderr}");
                 }
             }
         }
@@ -509,11 +517,11 @@ const read=(v,t)=>{const e=entries.get(key(v));if(!e||e.tag!==t)throw Error('car
 const alloc=(tag,capacity,values=[])=>{const token=next++;entries.set(key(token),{tag,capacity,values});return token};
 const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
 spx_contract_fail:selector=>{const code=selector-12;if(selector<13||selector>15)throw Error('selector');throw Object.assign(Error('vec failure'),{domain_id:'semaprax.vec.v1',code})},
-spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=8192?alloc(tag,n):0n},
+spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=16777216?alloc(tag,n):0n},
 spx_vec_push:(v,t,b)=>{const e=read(v,t);if(e.values.length>=e.capacity)return 0n;entries.delete(key(v));return alloc(t,e.capacity,e.values.concat([b]))},
 spx_vec_len:(v,t)=>BigInt(read(v,t).values.length),spx_vec_capacity:(v,t)=>BigInt(read(v,t).capacity),
 spx_vec_get:(v,t,i)=>read(v,t).values[Number(i)],spx_vec_drop:v=>{if(!entries.delete(key(v)))throw Error('drop')}};
-env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
+env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
 env.spx_vec_set=(v,t,i,b)=>{const e=read(v,t),n=Number(i);if(!Number.isSafeInteger(n)||n<0||n>=e.values.length)return 0n;const values=e.values.slice();values[n]=b;entries.delete(key(v));return alloc(t,e.capacity,values)};
 env.spx_vec_clear=(v,t)=>{const e=read(v,t);entries.delete(key(v));return alloc(t,e.capacity,[])};
 WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){let failed=false;try{instance.exports.semaprax_main()}catch(error){if(error.domain_id!=='semaprax.vec.v1'||error.code!==expected-12)throw error;failed=true}if(!failed||entries.size!==0)throw Error(`failure-or-arena:${failed}:${entries.size}`)}}).catch(error=>{console.error(error);process.exit(2)});
@@ -840,7 +848,7 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:code=>{throw Error(`unexpected-status:${code}`)},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),
@@ -1108,7 +1116,7 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:selector=>{if(selector!==9)throw Error(`selector:${selector}`);throw Object.assign(Error('SEMAPRAX contract failure'),{domain_id:'semaprax.contract.v1',code:1})},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),

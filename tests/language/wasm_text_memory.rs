@@ -265,7 +265,7 @@ const CASES: &[Case] = &[
     ("words", "ok|626734", 0),
 ];
 
-fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
+pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
     let source = format!("{source}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
     let program = parse(&source, Path::new("text-memory.spx")).unwrap();
     let diagnostics = verify::verify(&program);
@@ -276,9 +276,13 @@ fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
 /// Builds the case and returns what `script` prints beside the package.
 pub(super) fn node(source: &str, name: &str, script: &str) -> String {
     let (source, program) = program(source, name);
-    let fixture = Fixture::new(&source);
+    node_beside(&source, &program, name, script)
+}
+
+fn node_beside(source: &str, program: &semaprax::ast::Program, name: &str, script: &str) -> String {
+    let fixture = Fixture::new(source);
     let root = fixture.root.join("web");
-    wasm::build_web(&program, &root).unwrap();
+    wasm::build_web(program, &root).unwrap();
     let bytes = std::fs::read(root.join("app.wasm")).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
     std::fs::write(root.join("probe.mjs"), script).unwrap();
@@ -424,6 +428,71 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node(SOURCE, "numbers", script), "9 9 true\n");
-    assert_eq!(node(SOURCE, "grown", script), "9 73 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "26 26 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "26 90 true\n");
+}
+
+/// A program that prints keeps its texts, maps and vectors like any other. Only
+/// the lines it writes reach the host.
+#[test]
+fn a_printing_package_keeps_its_values_in_its_memory() {
+    let source = r#"module test.printed_words;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 3));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let mut lengths = vec_with_capacity<i64>(2000usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        lengths = vec_push<i64>(lengths, str_len_bytes(word));
+        0
+    }
+    for (k, v) in counts {
+        println(k + ": " + string_from_i64(v));
+        0
+    }
+    println(string_from_i64(i64_from_usize(vec_len<i64>(lengths))));
+    0
+}
+"#;
+    let path = Path::new("printed-words.spx");
+    let program = parse(source, path).unwrap();
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const calls = {};
+const instantiate = WebAssembly.instantiate;
+WebAssembly.instantiate = (source, imports) => {
+  const env = {};
+  for (const [name, call] of Object.entries(imports.env)) {
+    env[name] = (...values) => { calls[name] = (calls[name] ?? 0) + 1; return call(...values); };
+  }
+  return instantiate.call(WebAssembly, source, { env });
+};
+const { instance, output } = await instantiateBytes(await readFile('./app.wasm'));
+instance.exports.semaprax_main();
+process.stdout.write(Buffer.from(output().stdout));
+console.log(JSON.stringify(calls));
+"#;
+    assert_eq!(
+        node_beside(source, &program, "printed", script),
+        ": 1\n0: 100\n1: 100\n2: 100\nand: 300\ncat: 300\ndog: 300\nthe: 600\n1801\n\
+         {\"spx_output_write_v1\":9}\n"
+    );
 }

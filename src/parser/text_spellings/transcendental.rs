@@ -1,5 +1,6 @@
-//! `f64_exp`, `f64_ln` and `f64_pow`, provided functions of `split`
-//! (`docs/NUMERIC-FUNCTIONS-V1.md`, exponential and logarithm).
+//! `f64_exp`, `f64_ln`, `f64_log10`, `f64_log2` and `f64_pow`, provided
+//! functions of `split` (`docs/NUMERIC-FUNCTIONS-V1.md`, exponential and
+//! logarithm).
 //!
 //! The library functions of the platforms differ in the last bits. These use
 //! only `+`, `-`, `*`, `/`, comparisons and functions of `f64` that IEEE-754
@@ -99,6 +100,48 @@ fn f64_ln(value: f64) -> f64
 "#,
     logarithm!(),
     r#"    second + rest
+}
+"#
+);
+
+const LOG10_SOURCE: &str = r#"
+@id("MODULE.f64_log10")
+fn f64_log10(value: f64) -> f64
+{
+    f64_log_scaled(value, 0.4342944819032518, 1.098319650216765e-17)
+}
+"#;
+
+const LOG2_SOURCE: &str = r#"
+@id("MODULE.f64_log2")
+fn f64_log2(value: f64) -> f64
+{
+    f64_log_scaled(value, 1.4426950408889634, 2.0355273740931033e-17)
+}
+"#;
+
+/// The logarithm times a factor in two parts, rounded once, so a power of the
+/// base gives its exact exponent.
+const LOG_SCALED_SOURCE: &str = concat!(
+    r#"
+@id("MODULE.f64_log_scaled")
+fn f64_log_scaled(value: f64, factor: f64, factor_low: f64) -> f64
+{
+    if value < 0.0 {
+        return 0.0 / 0.0;
+    }
+    if value == 0.0 {
+        return -1.0 / 0.0;
+    }
+    if !(value <= 1.7976931348623157e308) {
+        return value;
+    }
+    let mut m = value;
+"#,
+    logarithm!(),
+    r#"    let ln = second + rest;
+    let ln_low = (second - ln) + rest;
+    ln * factor + (f64_product_error(ln, factor) + (ln * factor_low + ln_low * factor))
 }
 "#
 );
@@ -219,9 +262,12 @@ fn f64_sum_error(a: f64, b: f64) -> f64
 
 /// Name, the method that `method_calls` reads for it, and source. A function
 /// stands before those that it calls, which its own text then brings in.
-pub(super) const FUNCTIONS: [Function; 6] = [
-    ("f64_pow", "powf", POW_SOURCE),
+pub(super) const FUNCTIONS: [Function; 9] = [
+    ("f64_pow", "powf|pow", POW_SOURCE),
     ("f64_ln", "ln", LN_SOURCE),
+    ("f64_log10", "log10", LOG10_SOURCE),
+    ("f64_log2", "log2", LOG2_SOURCE),
+    ("f64_log_scaled", "", LOG_SCALED_SOURCE),
     ("f64_exp", "exp", EXP_SOURCE),
     ("f64_exp_sum", "", EXP_SUM_SOURCE),
     ("f64_product_error", "", PRODUCT_ERROR_SOURCE),

@@ -13,7 +13,6 @@ use crate::string_ops::StringOp;
 /// The Text Toolkit carries its own span helpers.
 pub(super) fn program_reads_views(program: &ResolvedProgram, include_instances: bool) -> bool {
     let mut pending = super::string_runtime_functions(program, include_instances)
-        .into_iter()
         .map(|function| &function.body)
         .collect::<Vec<_>>();
     while let Some(expression) = pending.pop() {

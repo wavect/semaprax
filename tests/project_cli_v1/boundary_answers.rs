@@ -49,7 +49,11 @@ fn run(text: &str, more: &[&str]) -> (Option<i32>, String, String) {
     // The declared file is missing in one run, and a real one never answers.
     std::fs::write(fixture.join("in.txt"), "a real file").unwrap();
     let output = cli(&fixture, &[&["test", "case.spx"], more].concat());
-    (output.status.code(), stdout(&output), stderr(&output))
+    (
+        output.status.code(),
+        stdout(&output).to_owned(),
+        stderr(&output).to_owned(),
+    )
 }
 
 fn report(text: &str) -> (Option<i32>, Value) {
@@ -229,4 +233,54 @@ fn boundary_answers_refuse_what_they_cannot_run() {
     let (code, _, shown) = run(bare, &["--boundary-answers"]);
     assert_eq!(code, Some(1), "{shown}");
     assert!(shown.contains("no test here declares an input"), "{shown}");
+}
+
+/// A program does not pass `run` and exhaust its steps in `test`: the default
+/// budget of a test grows with the answers it declares (#3036).
+#[test]
+fn the_steps_of_a_test_grow_with_its_declared_inputs() {
+    let source = format!(
+        r#"module app.main;
+
+permit {{ fs.read, process.stdin.read }}
+
+@id("app.main")
+fn main() -> i64
+{{
+    0
+}}
+
+@id("app.test_stdin")
+@given_stdin("{text}")
+fn test_stdin() -> i64
+    uses {{ process.stdin.read }}
+{{
+    let input = stdin_read();
+    let text: string = string_from_utf8(bytes_as_slice(input));
+    string_len(string_to_upper(text)) - 30000
+}}
+
+@id("app.test_file")
+@given_file("in.txt", "{text}")
+fn test_file() -> i64
+    uses {{ fs.read }}
+{{
+    let path = "in.txt";
+    let text: string = file_read_text(string_as_str(path));
+    string_len(string_to_upper(text)) - 30000
+}}
+"#,
+        text = "aZ-".repeat(10_000)
+    );
+    let (code, shown, errors) = run(&source, &[]);
+    assert_eq!(code, Some(0), "{shown}{errors}");
+    let (code, shown, errors) = run(&source, &["--max-steps", "1000000"]);
+    assert_eq!(code, Some(1), "{shown}{errors}");
+    assert_eq!(
+        format!("{shown}{errors}")
+            .matches("exceeded its step budget")
+            .count(),
+        2,
+        "{shown}{errors}"
+    );
 }

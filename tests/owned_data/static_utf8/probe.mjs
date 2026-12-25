@@ -11,7 +11,7 @@ Object.assign(env,{spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_
   spx_bytes_get:(c,i)=>{const b=read(c);return i<0n||i>=BigInt(b.length)?-1:b[Number(i)]},spx_bytes_as_slice:c=>{read(c);return c}});
 instance=await WebAssembly.instantiate(module,{env});
 const memory=new Uint8Array(instance.exports.__spx_byte_memory.buffer);
-if(memory.length!==589824)throw Error('selected fixed memory');
+if(memory.length!==262144)throw Error('selected fixed memory');
 const pool=memory.slice(196608);
 for(let i=0;i<4;i++){if(instance.exports.semaprax_main()!==42n)throw Error('semantic mismatch');
   if(!pool.every((byte,j)=>byte===memory[196608+j]))throw Error('literal pool mutated');}

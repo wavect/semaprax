@@ -242,7 +242,22 @@ fn invalid(data: borrow Slice<u8>) -> i64 {
 }
 fn main() -> i64 { 0 }
 "#;
-    assert_eq!(error_codes(source), ["SPX-O118"]);
+    // A computed owner gets a local around the call (Declaration Sugar v1).
+    assert!(error_codes(source).is_empty());
+    let canonical = semaprax::formatted(source, "packet.spx").unwrap();
+    assert!(canonical.contains(": Packet = Packet {"));
+    assert!(error_codes(&canonical).is_empty());
+
+    // Parse the same call without the lending rewrite, then restore the
+    // borrow mode so the verifier sees the original unnamed constructor.
+    let mut raw = parse(&source.replace("borrow Packet", "own Packet"), "packet.spx").unwrap();
+    raw.functions[0].params[0].mode = semaprax::ast::ParamMode::Borrow;
+    let errors: Vec<_> = verify::verify(&raw)
+        .into_iter()
+        .filter(|row| row.severity.is_error())
+        .map(|row| row.code)
+        .collect();
+    assert_eq!(errors, ["SPX-O118"]);
 }
 
 #[test]

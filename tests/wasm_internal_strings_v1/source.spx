@@ -43,7 +43,7 @@ fn boolean_result(flag: bool) -> bool {
 @id("quota.literal")
 fn quota_literal() -> i64 { string_len("abcd") }
 @id("quota.clone")
-fn quota_clone() -> i64 { let value = "x"; string_len(value) }
+fn quota_clone() -> i64 { let value = "x"; let cloned = value; string_len(cloned) }
 @id("quota.concat")
 fn quota_concat() -> i64 { string_len(string_concat("ab", "cd")) }
 @id("quota.char")

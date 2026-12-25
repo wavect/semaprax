@@ -126,7 +126,11 @@ fn native_o0_o2_accept_exact_output_capacity_and_discard_overflow() {
         written.unwrap();
         assert_eq!(overflow.status.code(), Some(2));
         assert!(overflow.stdout.is_empty());
-        assert_eq!(overflow.stderr, b"SEMAPRAX language command failed\n");
+        // The sentence, and the status of the output that did not fit.
+        assert_eq!(
+            overflow.stderr,
+            b"SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-output.v1/1\n"
+        );
     }
 }
 
@@ -1004,7 +1008,10 @@ fn native_budgeted_commands_match_hosted_charges_and_publication() {
                     );
                 } else {
                     assert!(out.stdout.is_empty() && hosted.command.stderr.is_empty());
-                    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+                    assert_eq!(
+                        String::from_utf8(out.stderr).unwrap(),
+                        format!("SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-budget.v1/{code}\n")
+                    );
                 }
             }
         }
@@ -1261,7 +1268,10 @@ fn native_policy_transcripts_match_hosted_at_o0_and_o2() {
                 if code == 0 {
                     assert_eq!(out.stderr, hosted.result.command.stderr);
                 } else {
-                    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+                    assert_eq!(
+                        String::from_utf8(out.stderr).unwrap(),
+                        format!("SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-budget.v1/{code}\n")
+                    );
                 }
             }
         }

@@ -224,7 +224,11 @@ fn native_cases(p: &hir::ResolvedProgram, cases: Vec<(HostedCommandBudget, u8)>)
             } else {
                 assert_eq!(out.status.code(), Some(2), "{out:?} {b:?}");
                 assert!(out.stdout.is_empty());
-                assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+                // The sentence, and the budget status that ended the command.
+                assert_eq!(
+                    String::from_utf8(out.stderr).unwrap(),
+                    format!("SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-budget.v1/{code}\n")
+                );
             }
         }
     }

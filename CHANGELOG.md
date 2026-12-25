@@ -1,3 +1,12 @@
+## A list that grows on one path (#3069, 2026-12-25)
+
+- `let w = a["q"]; if w > 1 { x.push(1); y.push(1); }`, with a map `a` and two lists,
+  works; also two pushes onto one list in a branch beside a list or text declared
+  after it. Before: the internal code `SPX-H006`.
+- `keys = keys.filter(|k| k != key); keys.push(key);` works for texts, in a local and
+  in a field, whatever the order of the fields. Before: `SPX-H006`.
+  Not built and not tested.
+
 ## The engines leave out the same functions (2026-12-25)
 
 - `run` and `test` leave out functions with `yields`, Rust imports and uses of a

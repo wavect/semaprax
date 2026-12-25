@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 
 const HELLO: &str = "    let hello = \"hello \";\n    let greeted = stdout_append(str_as_bytes(string_as_str(hello)));\n";
 const ECHO: &str = "    let echoed = stdout_append(bytes_as_slice(input));\n";
+/// The second version prints only an empty input, so only that run agrees.
+const ECHO_NOTHING: &str = "    let echoed = if byte_len(bytes_as_slice(input)) == 0usize { \
+                            stdout_append(bytes_as_slice(input)) } else { 0usize };\n";
 const ANN: &str = "app.test_ann";
 
 /// A program whose tests each run `greet` on the given standard input.
@@ -55,9 +58,7 @@ fn effect_comparison_counts_agreeing_and_differing_cases_with_a_witness() {
     );
 
     // The second version prints only an empty input, so one case differs.
-    let guarded = "    let echoed = if byte_len(bytes_as_slice(input)) == 0usize { \
-                   stdout_append(bytes_as_slice(input)) } else { 0usize };\n";
-    let after = source(&format!("{HELLO}{guarded}"), &tests);
+    let after = source(&format!("{HELLO}{ECHO_NOTHING}"), &tests);
     let (code, text) = against(&before, &after, &[]);
     assert_eq!(code, Some(1), "{text}");
     for expected in [
@@ -307,7 +308,7 @@ fn effect_comparison_prints_a_difference_as_a_test() {
             .replace("@given_stdin(\"Ann\")", "@given_stdin(\"\", \"Ann\")")
     };
     let before = several(&format!("{HELLO}{ECHO}"));
-    let after = several(&format!("{ECHO}{HELLO}"));
+    let after = several(&format!("{HELLO}{ECHO_NOTHING}"));
     let (code, text) = against(&before, &after, &[]);
     assert_eq!(code, Some(1), "{text}");
     let hint = "keep a difference as a test: add --as-test 'app.test_ann#2'\n";

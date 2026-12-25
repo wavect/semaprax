@@ -34,6 +34,8 @@ pub(crate) use inventory_builder::{
 mod iterator;
 #[cfg(test)]
 mod owned_capacity;
+#[cfg(test)]
+pub(crate) use iterator::sealed_outcome_lifecycle;
 pub(crate) use iterator::{
     primitive_leaf_lifecycle, primitive_leaf_lifecycle_identity, variant_leaf_identity,
     variant_leaf_lifecycle, variant_record_field,
@@ -167,6 +169,11 @@ pub const VEC_DROP_LIFECYCLE_ID: &str = "core.vec.drop";
 /// Canonical compiler-owned lifecycle for one uniquely owned bounded `Box<T>`
 /// carrier. The scalar element type is authenticated by the HIR type.
 pub const BOX_DROP_LIFECYCLE_ID: &str = "core.box.drop";
+/// Canonical compiler-owned lifecycle for one `Option` or `Result` that owns
+/// and is stored in a record field. The leaf is live exactly while the whole
+/// value is initialised; its drop reads the tag. A standalone value of the same
+/// type never carries this lifecycle: it keeps one leaf for each owning case.
+pub const VARIANT_DROP_LIFECYCLE_ID: &str = "core.variant.drop";
 
 pub(crate) fn is_owned_bounded_vec_type(ty: &ResolvedType) -> bool {
     matches!(

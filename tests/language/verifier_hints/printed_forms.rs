@@ -112,7 +112,7 @@ fn main_of(body: &str) -> String {
 #[test]
 fn a_for_over_a_value_without_a_name_names_the_form() {
     let call = only(
-        &main_of("    let mut t = 0;\n    for x in mk() { t += x; }\n    t"),
+        &main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t"),
         "SPX-T284",
     );
     assert_eq!(

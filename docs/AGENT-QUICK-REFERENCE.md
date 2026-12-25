@@ -265,7 +265,8 @@ fn main() -> i64
 - `for i in 0..n { total += i; }` counts in `i64`; write
   `0usize..vec_len<T>(v)` for `usize`. Bounds are evaluated once; `a..=b`
   includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign
-  ([Range For](RANGE-FOR-V1.md)).
+  ([Range For](RANGE-FOR-V1.md)). `for line in string_lines(text) { … }` reads
+  a call or a list literal whose type the file declares.
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).

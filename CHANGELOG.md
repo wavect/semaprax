@@ -33,6 +33,10 @@
   and `fmt` prints the lines. A `uses` written by hand is not widened, and
   nothing is permitted that the file does not name
   ([rule](docs/PRINTLN-V1.md#a-permit-once)).
+- `for line in string_lines(text) { … }` and `for word in line.split(" ") { … }`
+  run over the result of a call whose type the file declares, and over a list
+  literal; `fmt` prints the name in front of the loop
+  ([rule](docs/RANGE-FOR-V1.md)).
 - `println("{} of {}", n, name)` prints `string_format` of the same arguments,
   and so do `print`, `eprintln` and `eprint`. A `string` name stays usable. One
   argument alone is printed as it is, as before

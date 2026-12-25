@@ -330,3 +330,39 @@ fn main() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Which of two numbers is larger bounds their difference.
+#[test]
+fn a_known_order_bounds_a_difference() {
+    let root = fixture();
+    let source = r#"module p.order;
+
+@id("p.order.remaining")
+fn remaining(now: i64, deadline: i64) -> i64
+    requires now >= 0 && deadline >= 0
+    ensures result >= 0
+{
+    if now >= deadline { 0 } else { deadline - now }
+}
+
+@id("p.order.gap")
+fn gap(low: i64, high: i64) -> i64
+    requires low >= 0
+    requires low < high
+    ensures result >= 1
+{
+    high - low
+}
+
+@id("p.order.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    fs::write(root.join("order.spx"), source).unwrap();
+    let result = cli(&root, &["order.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("2 proved statically"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}

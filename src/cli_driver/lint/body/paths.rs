@@ -184,6 +184,12 @@ impl Walk<'_, '_> {
         self.distances(path, None).is_some()
     }
 
+    /// The most that `a - b` can be on this path, where the facts say.
+    fn at_most(&self, path: &Path, a: Value, b: Value) -> Option<i128> {
+        let between = self.distances(path, Some(b.name))?[a.name]?;
+        Some(between.saturating_add(a.offset).saturating_sub(b.offset))
+    }
+
     /// The interval of `value` on this path, `None` on a contradiction.
     fn bounds(&self, path: &Path, value: Value) -> Option<Range> {
         if value.name == 0 {
@@ -694,7 +700,17 @@ fn operate(
     let divides = matches!(op, B::Div | B::Rem);
     let may_fail =
         divides && (right.has(0) || (every.low < 0 && left.has(every.low) && right.has(-1)));
-    let exact = apply(op, left, right, WIDE);
+    let mut exact = apply(op, left, right, WIDE);
+    // What is known of the order of two names bounds their difference.
+    if op == B::Sub && a.name != 0 && b.name != 0 {
+        let order = Range {
+            low: walk
+                .at_most(&path, b, a)
+                .map_or(i128::MIN, i128::saturating_neg),
+            high: walk.at_most(&path, a, b).unwrap_or(i128::MAX),
+        };
+        exact = exact.meet(order).unwrap_or(exact);
+    }
     if clause
         && !path.completed.contains(&ran)
         && (may_fail || exact.low < every.low || exact.high > every.high)

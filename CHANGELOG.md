@@ -12,6 +12,8 @@
 - `SPX-S114` also reports an `ensures` that only a property sample breaks,
   such as `result > x` of a function that returns `x`, as
   `--contract-verdict` already did.
+- A path that has compared two numbers bounds their difference, so
+  `if now >= deadline { 0 } else { deadline - now }` is never negative.
 - A Project without a contract is warned (`SPX-S114`) when its calls break a
   `requires` of a dependency.
 

@@ -307,7 +307,8 @@ What the intervals leave open is tried path by path. An `ensures` clause is
 returns can make it false or fail while evaluating it. A path knows what its
 own conditions, completed operations, types and proved callee clauses say, as
 differences between values, so `clamp` bounds and `result == left + right`
-are decided. Fields of record parameters, constructed records and record
+are decided, and `high - low` is positive where the path has `low < high`.
+Fields of record parameters, constructed records and record
 results are values of their own; record invariants are not assumed. `match`
 follows its arms, patterns and guards, over numbers, bools, variants and
 records. A callee may take records, vectors and views that it cannot share.

@@ -56,6 +56,7 @@ mod provider_lowering;
 mod range_activation;
 pub(super) mod read_windows;
 mod static_text_profile;
+pub(super) mod stdin_stream;
 mod string_replacement;
 pub(super) use static_text_profile::{
     emit_partition, emit_scalar_exports_with_static_text, emit_with_static_text,
@@ -518,6 +519,7 @@ impl FunctionPlan {
                         && lifecycle.as_str() != crate::cleanup::VEC_DROP_LIFECYCLE_ID
                         && lifecycle.as_str() != crate::cleanup::BOX_DROP_LIFECYCLE_ID
                         && lifecycle.as_str() != crate::cleanup::ITER_DROP_LIFECYCLE_ID
+                        && lifecycle.as_str() != crate::stdin_stream_ops::DROP_ID
                         && lifecycle.as_str() != crate::hir::closure::once::DROP_ID
                         && lifecycle.as_str() != crate::hir::closure::once::MIXED_DROP_ID
                         && lifecycle.as_str() != crate::hir::closure::once::PAIR_DROP_ID
@@ -849,7 +851,10 @@ fn resource_gate() -> Diagnostic {
 }
 
 fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagnostic> {
-    if crate::map_ops::is_collection(ty) || crate::list_ops::is_list(ty) {
+    if crate::map_ops::is_collection(ty)
+        || crate::list_ops::is_list(ty)
+        || crate::stdin_stream_ops::is_reader(ty)
+    {
         return Ok(false);
     }
     let ResolvedType::Nominal {
@@ -927,7 +932,7 @@ fn is_aggregate(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Di
     }
     if crate::map_ops::is_collection(ty)
         || crate::wasm::vec_ops::is_wasm_owned_vec_type(program, ty)
-        || crate::cleanup::is_owned_bounded_box_type(ty)
+        || stdin_stream::is_handle_owner(ty)
     {
         return Ok(false);
     }
@@ -2193,7 +2198,7 @@ fn emit_profile(
     test_exports: bool,
     host_output: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None)
+    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None, None)
 }
 
 fn emit_profile_with_scalar_exports(
@@ -2203,6 +2208,7 @@ fn emit_profile_with_scalar_exports(
     web_package: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
+    command: Option<&DeclarationId>,
 ) -> Result<Vec<u8>, Diagnostic> {
     let _scope = crate::program_scope::enter(program);
     string_runtime::refuse_unimplemented_collections(program)?;
@@ -2210,11 +2216,13 @@ fn emit_profile_with_scalar_exports(
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;
     let uses_record_iterator = crate::iterator_ops::resolved_program_uses_record_iterator(program);
     let uses_maps = map_collections::uses(program);
-    let web_input = if web_package {
+    let mut web_input = if web_package {
         web_input::Needs::of(program)
     } else {
         Default::default()
     };
+    // Only a streaming Project command has a package with a reader.
+    web_input.stream &= command.is_some();
     // An argument is a `str` of the host, also where the program has no other.
     let uses_byte_data = super::program_uses_byte_data(program)
         || super::aggregate_uses_strings(program)
@@ -2238,10 +2246,11 @@ fn emit_profile_with_scalar_exports(
     let main_index = program
         .functions
         .iter()
-        .position(|function| function.id == program.entrypoint)
+        .position(|function| function.id == *command.unwrap_or(&program.entrypoint))
         .ok_or_else(|| error("web target requires a main function"))?;
     let main = &program.functions[main_index];
-    if !main.params.is_empty() || main.return_type != ResolvedType::I64 {
+    let truth = command.is_some() && main.return_type == ResolvedType::Bool;
+    if !main.params.is_empty() || !(truth || main.return_type == ResolvedType::I64) {
         return Err(error(
             "resolved web entry point must have type `fn main() -> i64`",
         ));
@@ -2931,6 +2940,7 @@ fn emit_profile_with_scalar_exports(
         function_indexes
             .get(&FunctionExecutionId::Monomorphic(list_ops::reset_id()))
             .copied(),
+        truth,
     );
     write_u32(&mut code, wrapper.len() as u32);
     code.extend(wrapper);
@@ -3769,7 +3779,7 @@ impl Emitter<'_> {
             ResolvedType::Bytes | ResolvedType::String
         ) && !crate::map_ops::is_collection(value_type(value))
             && !owned_vec(self.program, value_type(value))
-            && !crate::cleanup::is_owned_bounded_box_type(value_type(value))
+            && !stdin_stream::is_handle_owner(value_type(value))
         {
             return Err(error(
                 "owned scalar poison requires an exact Bytes, String, or bounded Vec carrier",
@@ -6192,6 +6202,9 @@ impl Emitter<'_> {
                     ty: ResolvedType::Usize,
                 });
             }
+            if callee.as_str() == crate::stdin_stream_ops::EOF_ID {
+                return self.emit_stdin_stream_eof(expr, args);
+            }
             if let Some(op) = crate::byte_ops::by_id(callee.as_str()) {
                 return self.emit_byte_op(expr, op, args);
             }
@@ -6217,7 +6230,7 @@ impl Emitter<'_> {
             let borrowed_vec = parameter.ownership == crate::hir::OwnershipMode::Borrow
                 && owned_vec(self.program, &parameter.ty);
             let borrowed_box = parameter.ownership == crate::hir::OwnershipMode::Borrow
-                && crate::cleanup::is_owned_bounded_box_type(&parameter.ty);
+                && stdin_stream::is_handle_owner(&parameter.ty);
             let borrowed_aggregate = parameter.ownership == crate::hir::OwnershipMode::Borrow
                 && is_aggregate(self.program, &parameter.ty)?;
             let value = if matches!(argument.kind, ResolvedExprKind::RowLoan { .. }) {
@@ -7076,6 +7089,9 @@ impl Emitter<'_> {
         operation: &DeclarationId,
         place: &crate::hir::Place,
     ) -> Result<Value, Diagnostic> {
+        if operation.as_str() == crate::stdin_stream_ops::CHUNK_ID {
+            return self.emit_stdin_stream_chunk(expr, operation, place);
+        }
         if !borrow_place_shape_is_admitted(operation, place) {
             return Err(error(
                 "borrowed place is outside the exact admitted direct-root or owned-Bytes field profile",
@@ -8045,7 +8061,7 @@ impl Emitter<'_> {
                 scalar_wasm_type(self.program, ty)?;
                 if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
                     || owned_vec(self.program, ty)
-                    || crate::cleanup::is_owned_bounded_box_type(ty)
+                    || stdin_stream::is_handle_owner(ty)
                 {
                     self.clear_scalar(source)?;
                 }
@@ -8056,7 +8072,7 @@ impl Emitter<'_> {
                 self.store_scalar(ty);
                 if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
                     || owned_vec(self.program, ty)
-                    || crate::cleanup::is_owned_bounded_box_type(ty)
+                    || stdin_stream::is_handle_owner(ty)
                 {
                     self.clear_scalar(source)?;
                 }
@@ -8323,9 +8339,7 @@ impl Emitter<'_> {
             | ResolvedType::Function { .. } => self.output.extend([0x28, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x29, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x28, 0x02, 0x00]),
-            ty if crate::cleanup::is_owned_bounded_box_type(ty) => {
-                self.output.extend([0x29, 0x03, 0x00])
-            }
+            ty if stdin_stream::is_handle_owner(ty) => self.output.extend([0x29, 0x03, 0x00]),
             _ => unreachable!("validated scalar load"),
         }
     }
@@ -8351,9 +8365,7 @@ impl Emitter<'_> {
             | ResolvedType::Function { .. } => self.output.extend([0x36, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x37, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x36, 0x02, 0x00]),
-            ty if crate::cleanup::is_owned_bounded_box_type(ty) => {
-                self.output.extend([0x37, 0x03, 0x00])
-            }
+            ty if stdin_stream::is_handle_owner(ty) => self.output.extend([0x37, 0x03, 0x00]),
             _ => unreachable!("validated scalar store"),
         }
     }
@@ -8553,6 +8565,7 @@ fn emit_wrapper(
     host_output: bool,
     list_heap_global: Option<u32>,
     list_reset: Option<u32>,
+    truth: bool,
 ) -> Vec<u8> {
     let old_stack = 0_u32;
     let frame_base = 1_u32;
@@ -8649,7 +8662,11 @@ fn emit_wrapper(
     body.push(0x0b);
     body.push(0x20);
     write_u32(&mut body, frame_base);
-    body.extend([0x29, 0x03, 0x00, 0x0b]);
+    if truth {
+        body.extend([0x28, 0x02, 0x00, 0xad, 0x0b]); // i64.extend_i32_u
+    } else {
+        body.extend([0x29, 0x03, 0x00, 0x0b]);
+    }
     body
 }
 use expressions::emit_arithmetic_trap_case;

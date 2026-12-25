@@ -1,3 +1,14 @@
+## A copy of long standard input keeps the bound of owned bytes (#3036, 2026-12-25)
+
+- A native single-file program held the bytes of standard input under the
+  131,072-byte bound of an owned `Bytes` value, and the first repair raised
+  that bound for every byte operation of the program, so `bytes_copy` of a
+  524,288-byte text succeeded natively where the interpreter and the web
+  refuse it. Now only holding and viewing a value follow the input limit of
+  16,777,216 bytes. A value the program makes keeps 131,072 bytes on every
+  engine, and a copy of a longer view of standard input is refused with
+  `semaprax.byte-buffer.v1` code 2 natively as on the interpreter.
+
 ## Guide for a repository that candidate publication admits (#3034, 2026-12-25)
 
 - The guide of `project-candidate-git-publish` names the source of the approved

@@ -70,3 +70,15 @@ with its concrete element type. A borrowed vector stays with the caller.
 Passing a vector on as a result requires ownership. A callback, standalone
 element parameter or element result stays under the scalar collection rules.
 The focused case is `generic_borrowed_vectors::vector_helpers_accept_text_and_plain_rows`.
+
+## Delegated command output (#3050)
+
+A whole-vector helper may use `process.stdout.write` to call an ordinary
+function that prints. Its `requires` and `ensures` stay pure. The ordinary
+checks still require the effect on each caller and the module permit.
+Each materialized instance must have exactly the effects of its template.
+Only the command interpreter admits these instances. The pure interpreter
+and the bounded stdout transcript profile keep their existing restrictions.
+Direct formatting inside a template and additional host effects remain
+outside this extension. The focused case is
+`generic_borrowed_vectors::a_vector_helper_can_delegate_output_under_its_contract`.

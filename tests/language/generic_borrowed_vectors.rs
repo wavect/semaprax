@@ -544,3 +544,55 @@ fn main() -> i64 {
     instance.type_arguments[0] = ResolvedType::Bytes;
     assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
 }
+
+#[test]
+fn a_vector_helper_can_delegate_output_under_its_contract() {
+    let source = r#"module test.vector_output;
+
+permit { process.stdout.write }
+
+@id("vector.report")
+fn report(n: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(n);
+    n
+}
+
+@id("vector.size")
+fn size<T>(items: borrow Vec<T>) -> i64
+    uses { process.stdout.write }
+    requires vec_len<T>(items) > 0usize
+    ensures result > 0
+{
+    report(i64_from_usize(vec_len<T>(items)))
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let values: Vec<i64> = [4, 5];
+    size<i64>(values)
+}
+"#;
+    assert_roundtrip(source);
+    super::printing_web::default_prints(source, 2, "2\n");
+
+    let mut missing = program(source);
+    missing
+        .functions
+        .iter_mut()
+        .find(|f| f.name == "main")
+        .unwrap()
+        .effects
+        .clear();
+    let errors = semaprax::verify::verify(&missing);
+    assert!(
+        errors.iter().any(|error| error.code == "SPX-E102"),
+        "{errors:?}"
+    );
+    let mut forged = hir::resolve(&program(source)).unwrap();
+    forged.function_instances[0].function.effects.clear();
+    assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
+}

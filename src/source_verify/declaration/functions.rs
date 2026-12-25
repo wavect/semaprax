@@ -322,12 +322,15 @@ pub(super) fn check_function_declarations<'p>(
                     ));
                 }
             }
-            if !function.payload().effects.is_empty() {
+            let output_helper = function.payload().effects
+                == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+                && crate::source_verify::generic_vector_signature(function.payload());
+            if !function.payload().effects.is_empty() && !output_helper {
                 diagnostics.push(error(
                     program,
                     "SPX-T226",
                     format!(
-                        "generic function `{}` must be effect-free in this slice",
+                        "generic function `{}` must be effect-free unless it handles whole vectors and uses only process.stdout.write",
                         function.name()
                     ),
                     function.payload().span,

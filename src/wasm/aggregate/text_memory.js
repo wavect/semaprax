@@ -172,7 +172,8 @@ function createTextMemory() {
     mapEntries: () => memory === null ? 0 : load(MAP_COUNTS + 8),
     // Ends a module map and gives what it held, in key order. Whoever holds the
     // exported memory can write it, so this follows no address and copies no
-    // text before all of them fit; a map that does not stays as it is.
+    // text before all of them fit; a map that does not stays as it is. So does one
+    // for whose texts the host has no memory.
     takeMap(token, maxBytes) {
       if (memory === null) return null;
       const at = MAP_TABLE + Number(token & 255n) * 16;
@@ -202,13 +203,15 @@ function createTextMemory() {
           expect(bytes <= maxBytes);
         });
       }
+      const blocks = [];
       const part = (start, tag) => {
         if (tag !== 1) return tag < 5 ? words().getBigInt64(start, true) : words().getBigUint64(start, true);
         const text = new Uint8Array(memory.buffer, load(start), load(start + 4)).slice();
-        free(load(start + 8));
+        blocks.push(load(start + 8));
         return text;
       };
       const rows = from.map(start => tags.map((tag, index) => part(start + index * 16, tag)));
+      blocks.forEach(free);
       for (const block of [entries, order, map]) if (block !== 0) free(block - 16);
       words().setBigInt64(at, 0n, true);
       store(at + 8, 0);

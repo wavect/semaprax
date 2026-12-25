@@ -333,6 +333,8 @@ mod string_operand_reads;
 mod string_ordering;
 #[path = "language/vec_pop.rs"]
 mod vec_pop;
+#[path = "language/wasm_host_memory.rs"]
+mod wasm_host_memory;
 #[path = "language/wasm_leaf_memory.rs"]
 mod wasm_leaf_memory;
 #[path = "language/wasm_read_windows.rs"]

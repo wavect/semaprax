@@ -1,3 +1,13 @@
+## A Web instance survives missing memory (#3037, 2026-12-25)
+
+- When the JavaScript engine has no memory for a text, `Bytes`, a map or the program's
+  output, a call of a Web package ends with `semaprax.allocation.v1` code 1, as a native
+  program does. It now releases every value of the call first, so the same instance can
+  be called again. Before, it kept them, and the instance had to be discarded.
+- The loader and the module of a package belong together. A module that an older
+  compiler made does not check for this, so the new loader refuses it and names the
+  missing section `semaprax.host-memory.v1`. Build the package again.
+
 ## Faster Web modules (#2996, 2026-12-25)
 
 - An overflow or division check goes away where the result always fits: for loop

@@ -38,6 +38,7 @@ mod generic_record;
 mod generic_variant;
 mod guarded_variant;
 mod host_command;
+mod host_memory;
 mod http_io;
 mod indexed_reads;
 pub(super) mod internal_strings;
@@ -1699,6 +1700,7 @@ fn emit_byte_exports_profile(
     let text_reader = texts
         .as_ref()
         .and_then(|texts| texts.insert(&mut function_indexes, first_local));
+    host_memory::select(&mut function_indexes, declared.is_some());
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     let mut type_section = Vec::new();
     write_u32(&mut type_section, types.len() as u32);
@@ -2491,6 +2493,10 @@ fn emit_profile_with_scalar_exports(
     }
     let first_input = imports_end - input_count - u32::from(partition_type.is_some());
     web_input.insert_indexes(&mut function_indexes, first_input);
+    host_memory::select(
+        &mut function_indexes,
+        uses_byte_data && !host_output && partition_type.is_none(),
+    );
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     let mut type_section = Vec::new();
@@ -2958,6 +2964,7 @@ fn emit_profile_with_scalar_exports(
     }
     section(&mut module, 10, code);
     owned_strings::emit_literal_data(&mut module, owned_utf8, &utf8_literals)?;
+    host_memory::append_section(&mut module, &function_indexes);
     Ok(module)
 }
 
@@ -4697,12 +4704,16 @@ impl Emitter<'_> {
                 let copy = self.text_copy_function();
                 self.output.push(0x42);
                 write_i64(self.output, carrier as i64);
-                if self.borrowed_literal.as_ref() != Some(&expr.id) {
+                let copied = self.borrowed_literal.as_ref() != Some(&expr.id);
+                if copied {
                     self.output.push(0x10);
                     write_u32(self.output, copy);
                 }
                 self.output.push(0x21);
                 write_u32(self.output, destination);
+                if copied {
+                    self.memory_guard(destination, &expr.id)?;
+                }
                 Ok(Value::Scalar {
                     local: destination,
                     ty: ResolvedType::String,
@@ -4736,6 +4747,7 @@ impl Emitter<'_> {
                     if self.standalone_strings {
                         self.string_capacity_guard(local, &expr.id)?;
                     }
+                    self.memory_guard(local, &expr.id)?;
                     return Ok(Value::Scalar {
                         local,
                         ty: ResolvedType::String,
@@ -6837,7 +6849,9 @@ impl Emitter<'_> {
         if op == crate::byte_ops::ByteOp::Partition {
             return self.emit_byte_partition(expr, &values);
         }
-        self.apply_call_commit(&expr.id)?;
+        if !self.takes_buffer_late(op) {
+            self.apply_call_commit(&expr.id)?;
+        }
         if self.standalone_strings
             && matches!(
                 op,
@@ -6930,6 +6944,7 @@ impl Emitter<'_> {
                 write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, local);
+                self.memory_guard(local, &expr.id)?;
                 Ok(Value::Scalar {
                     local,
                     ty: ResolvedType::Bytes,

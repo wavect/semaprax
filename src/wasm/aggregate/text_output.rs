@@ -174,6 +174,16 @@ impl Emitter<'_> {
         write_i64(self.output, i64::from(flags & !APPEND));
         self.output.push(0x10);
         write_u32(self.output, import);
+        if self.checks_host_memory() {
+            self.output.push(0x22); // local.tee
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(host_memory::STATUS));
+            self.output.push(0x46); // i32.eq
+            self.fail_without_memory_if(&expression.id)?;
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+        }
         if flags & APPEND == 0 {
             self.fail_unplanned_if(OVER_BUDGET_STATUS, &expression.id)?;
         } else {
@@ -251,7 +261,8 @@ impl Emitter<'_> {
     pub(super) fn or_status_over_output_budget(&mut self) {
         let budget = self.stages_output().then_some(OVER_BUDGET_STATUS);
         let copy = (!self.standalone_strings).then_some(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED);
-        for status in budget.into_iter().chain(copy) {
+        let memory = self.checks_host_memory().then_some(host_memory::STATUS);
+        for status in budget.into_iter().chain(copy).chain(memory) {
             self.output.push(0x20);
             write_u32(self.output, self.plan.status);
             self.output.push(0x41);

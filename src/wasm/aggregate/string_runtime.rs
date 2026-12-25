@@ -558,7 +558,17 @@ impl Emitter<'_> {
             };
             owned_strings::emit_clear(self.output, *local);
         }
+        if matches!(
+            operation,
+            StringOp::FromChar | StringOp::FromI64 | StringOp::FromUsize
+        ) {
+            self.memory_guard(destination, &expr.id)?;
+        }
         if operation == StringOp::Concat {
+            let checks = self.checks_host_memory();
+            if checks {
+                self.select_join_failure(destination, &values);
+            }
             for value in &values {
                 match value {
                     // The join ended both operands.
@@ -570,6 +580,13 @@ impl Emitter<'_> {
             }
             // The import returns zero for a text over the bound. The plan has
             // an exit for a refused join.
+            if checks {
+                self.fail_join(destination, &expr.id)?;
+                return Ok(Value::Scalar {
+                    local: destination,
+                    ty: expr.ty.clone(),
+                });
+            }
             self.output.push(0x20);
             write_u32(self.output, destination);
             self.output.push(0x50); // i64.eqz

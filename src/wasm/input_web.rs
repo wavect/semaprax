@@ -97,7 +97,7 @@ fn input(runtime: &mut String) {
     after(
         runtime,
         IMPORTS,
-        &format!("    {len}: programInput.length,\n    {text}: programInput.carrier,\n    {read}: () => programInput.read(allocate),\n"),
+        &format!("    {len}: programInput.length,\n    {text}: programInput.carrier,\n    {read}: orNone(0n, () => programInput.read(allocate)),\n"),
     );
     after(runtime, RUNTIME_PARTS, "    programInput,\n");
     before(
@@ -212,7 +212,7 @@ fn files(runtime: &mut String, status: bool) {
         before(
             runtime,
             STATE,
-            "  const fileStatus = carrier => {\n    const path = read(decode(carrier));\n    if (programFiles.provider === undefined) return 6n;\n    return ++fileOperations >= 64 ? 4n : programFiles.status(path);\n  };\n",
+            "  const fileStatus = carrier => {\n    const path = read(decode(carrier));\n    if (programFiles.provider === undefined) return 6n;\n    return ++fileOperations >= 64 ? 4n : orNone(5n, programFiles.status)(path);\n  };\n",
         );
     }
     runtime.push('\n');

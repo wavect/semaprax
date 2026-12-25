@@ -17,7 +17,7 @@ const MAX_OUTPUT 16777216
 const OVER_BUDGET 72
 
 ;; Flag 1 is stderr. Gives 0, or a refusal that writes nothing.
-fn output_write carrier:i64 flags:i32 = i32 | length:i32 from:i32 at:i32 place:i32
+fn output_write carrier:i64 flags:i32 = i32 | length:i32 from:i32 at:i32 place:i32 refused:i32
   local.get carrier i32.wrap_i64 local.tee length
   i32.const MAX_OUTPUT i32.const OUTPUT_TOTAL i32.load 0 i32.sub i32.gt_u
   if - i32.const OVER_BUDGET return end
@@ -38,7 +38,8 @@ fn output_write carrier:i64 flags:i32 = i32 | length:i32 from:i32 at:i32 place:i
     if -
       ;; The host takes the block before it writes these no bytes.
       i64.const 0 local.get flags call host.output_write
-      if - i32.const OVER_BUDGET return end
+      local.tee refused
+      if - local.get refused return end
     end
     local.get place i32.const 16 i32.add local.get at i32.load 4 i32.add
     local.get from local.get length memory.copy

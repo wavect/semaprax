@@ -219,9 +219,13 @@ aborted. The status is reported like any other, so an executable without
 
 - It is a **host status**. It says nothing about the program.
 - The **default Web package** gives the same status when the JavaScript engine
-  has no memory for the storage of a value. The call then ends where it stood
-  and releases nothing, so discard the instance. Memory that the module cannot
-  grow is no failure: the loader holds the value instead.
+  has no memory for the storage of a value (#3037). The module releases every live
+  owner of the call in the order of its cleanup plan, so the next call on the same
+  instance works as before. Memory that the module cannot grow is no failure: the
+  loader holds the value instead. As in a native program, a failed allocation inside
+  `string_format`, a vector operation or `stdin_read` gives the status of that
+  operation. A module with these checks has the custom section
+  `semaprax.host-memory.v1`; its loader refuses a module without it by that name.
 - The **interpreter** gives the same status when it has no memory for a `string`
   or for one more entry of a map or set. For a `Bytes`, which has at most 128 KiB,
   and for its own small structures, the process still ends.

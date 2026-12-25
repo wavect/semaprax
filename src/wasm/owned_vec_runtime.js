@@ -267,13 +267,23 @@ function createOwnedVecImports({ decode, resolve, allocate, release, output, tex
     spx_vec_leaf_clone_at_v1: (handle, identity, shape, index, offset) => {
       const value = leaves(handle, identity, shape);
       if (!inside(index, value)) return 2;
-      const target = output(offset, 64), row = value.values[Number(index)], { list } = fields(shape);
-      for (let position = 0; position < 8; position++) {
-        const field = list[position], word = field === undefined ? 0n : row[field.slot];
-        const copied = field === undefined || field.code < 9 || word === 0n ? word
-          : field.code === 11 ? copyOf(vector(word, field.cell)) : allocate(bytesOf(word));
-        target.setBigInt64(position * 8, BigInt.asIntN(64, copied), true);
+      const row = value.values[Number(index)], { list } = fields(shape), made = [];
+      const words = new Array(8).fill(0n);
+      try {
+        list.forEach((field, position) => {
+          const word = row[field.slot];
+          words[position] = field.code < 9 || word === 0n ? word
+            : field.code === 11 ? copyOf(vector(word, field.cell)) : allocate(bytesOf(word));
+          if (field.code === 9 || field.code === 10) made.push(words[position]);
+        });
+      } catch (error) {
+        // Without memory for a copy the element has none.
+        if (!(error instanceof RangeError) || /call stack/.test(error.message)) throw error;
+        made.forEach(word => { if (word !== 0n) release(word); });
+        return 1;
       }
+      const target = output(offset, 64);
+      words.forEach((word, position) => target.setBigInt64(position * 8, BigInt.asIntN(64, word), true));
       return 0;
     },
     spx_vec_leaf_replace_v1: (handle, identity, shape, index, ...words) => {

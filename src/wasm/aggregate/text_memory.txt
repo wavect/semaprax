@@ -360,7 +360,7 @@ fn from_char scalar:i32 = i64 | length:i32 lead:i32 at:i32 made:i64
   local.get at local.get scalar local.get lead i32.or i32.store8 0
   local.get made
 
-;; The host owns the rule for a text over the bound: it gives 0.
+;; The host owns the rule for a text over the bound: it gives 0, as without memory.
 fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
   local.get left call entry local.tee place
   if i32 local.get place i32.load 12 else local.get left call literal end
@@ -423,7 +423,14 @@ fn join left:i64 right:i64 = i64 | slot:i32 other:i32 from:i32 length:i32 end:i3
     local.get made return
   end
   local.get other i32.eqz local.get from i32.const 0 i32.ne i32.and
-  if - local.get right call copy local.set right end
+  if -
+    ;; Without memory for the copy there is no text to join.
+    local.get right call copy local.tee right i64.eqz
+    if -
+      local.get left i64.eqz i32.eqz if - local.get left call drop end
+      i64.const 0 return
+    end
+  end
   local.get left local.get right call concat local.set made
   local.get left i64.eqz i32.eqz if - local.get left call drop end
   local.get right i64.eqz i32.eqz if - local.get right call drop end

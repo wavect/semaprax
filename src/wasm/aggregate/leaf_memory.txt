@@ -246,8 +246,8 @@ fn leaf_cell handle:i64 identity:i64 shape:i64 index:i64 column:i64 = i64 | slot
   local.get at i64.load 0 local.get shape i32.wrap_i64 i32.const 8 i32.shr_u local.get column call vec_get
 
 ;; Eight words: the element with copies of its texts or its row, then 0. Gives 1
-;; if there is no room for a copy of the row.
-fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i32 at:i32 word:i64
+;; if there is no room for a copy, and keeps none.
+fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i32 at:i32 word:i64 first:i32 all:i64
   local.get handle local.get identity local.get shape call leaf_at local.tee slot i32.eqz
   if -
     local.get handle local.get identity local.get shape local.get index local.get out
@@ -270,11 +270,17 @@ fn leaf_clone handle:i64 identity:i64 shape:i64 index:i64 out:i32 = i32 | slot:i
     local.get out local.get word i64.store 0
     i32.const 0 return
   end
+  local.get out local.set first
+  local.get shape local.set all
   loop -
     local.get at i64.load 0 local.set word
     local.get shape i64.const 255 i64.and i64.const OWNED_CODES i64.ge_u
     local.get word i64.eqz i32.eqz i32.and
-    if - local.get word call copy local.set word end
+    if -
+      local.get word call copy local.tee word i64.eqz
+      ;; The words after the copies are still 0.
+      if - local.get first i32.const 1 local.get all call leaf_free i32.const 1 return end
+    end
     local.get out local.get word i64.store 0
     local.get at i32.const 8 i32.add local.set at
     local.get out i32.const 8 i32.add local.set out

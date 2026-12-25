@@ -2,7 +2,7 @@ const SPX_PROGRAM_OUTPUT_LIMIT = __SEMAPRAX_OUTPUT_LIMIT__;
 
 // Program output is staged here and leaves only after a successful call. The module
 // gathers short writes, and `texts` gives them by channel.
-function createProgramOutput(texts) {
+function createProgramOutput(texts, orNone) {
   const empty = () => ({ stdout: new Uint8Array(0), stderr: new Uint8Array(0) });
   // One buffer for each channel: many short writes must not be as many objects.
   const channel = () => ({ bytes: new Uint8Array(0), length: 0 });
@@ -38,15 +38,16 @@ function createProgramOutput(texts) {
       take(flags & 1);
       return stage(bytes, flags & 1);
     },
+    // Whether the host had memory for what the module still held.
     publish() {
-      take(0);
-      take(1);
+      if (!orNone(false, () => { take(0); take(1); return true; })()) return false;
       const [stdout, stderr] = staged;
       begin();
       published = {
         stdout: stdout.bytes.subarray(0, stdout.length),
         stderr: stderr.bytes.subarray(0, stderr.length),
       };
+      return true;
     },
     read: () => Object.freeze({ stdout: published.stdout.slice(), stderr: published.stderr.slice() }),
   });
@@ -61,11 +62,14 @@ function printingInstance(result, programOutput) {
     let value;
     try {
       value = main();
+      // Without memory for all of the output the call fails as in a write.
+      if (!programOutput.publish()) {
+        throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
+      }
     } catch (error) {
       programOutput.begin();
       throw error;
     }
-    programOutput.publish();
     return value;
   };
   const exports = Object.freeze({ ...result.instance.exports, semaprax_main });

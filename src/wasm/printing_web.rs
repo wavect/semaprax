@@ -24,7 +24,7 @@ const EDITS: [(&str, &str); 4] = [
     ),
     (
         "    spx_format_step_v1: formatStep,\n",
-        "    spx_format_step_v1: formatStep,\n    @IMPORT@: (carrier, flags) => programOutput.write(read(decode(carrier), false), flags),\n",
+        "    spx_format_step_v1: formatStep,\n    @IMPORT@: orNone(37, (carrier, flags) => programOutput.write(read(decode(carrier)), flags)),\n",
     ),
     (
         "    imports: byteImports,\n",
@@ -37,7 +37,7 @@ const EDITS: [(&str, &str); 4] = [
 ];
 const STATE: (&str, &str) = (
     "  const byteImports = Object.freeze({\n",
-    "  const programOutput = createProgramOutput(texts);\n  const byteImports = Object.freeze({\n",
+    "  const programOutput = createProgramOutput(texts, orNone);\n  const byteImports = Object.freeze({\n",
 );
 
 pub(super) fn splice(runtime: &str) -> String {

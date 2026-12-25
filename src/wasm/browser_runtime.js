@@ -9,6 +9,8 @@ const SPX_MAX_DYNAMIC_STATUS = 0x7ffffffe;
 const SPX_EXHAUSTED_STATUS = 0x7fffffff;
 const SPX_OWNED_EXPORTS = __SEMAPRAX_OWNED_EXPORTS__;
 const SPX_WASM_SHA256 = "__SEMAPRAX_WASM_SHA256__";
+// The custom section of a module that takes the results below for missing memory.
+const SPX_HOST_MEMORY = "semaprax.host-memory.v1";
 class SpxSemanticFailure extends RangeError {
   constructor(domainId, code, message) { super(message); this.domainId = domainId; this.code = code; }
 }
@@ -74,6 +76,15 @@ function checked(value, operation) {
   return value;
 }
 
+// Where the JavaScript engine has no memory for a value, an import gives zero, which
+// no carrier is, or status 37. An older module would read that zero as a value.
+function requireHostMemory(module) {
+  if (WebAssembly.Module.imports(module).some(item => item.name === "spx_bytes_copy")
+      && WebAssembly.Module.customSections(module, SPX_HOST_MEMORY).length === 0) {
+    throw new Error(`SEMAPRAX module lacks the section ${SPX_HOST_MEMORY}: an older compiler made it, and this loader cannot run it`);
+  }
+}
+
 function createByteDataRuntime(options = {}, formatSelected = false) {
   const FIXED_MEMORY_BYTES = 131072;
   const OWNED_UTF8_LITERAL_BASE = 196608;
@@ -114,10 +125,10 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     return entry;
   };
-  const fixed = (decoded, copy = true) => {
+  const fixed = decoded => {
     const bytes = memory();
     if (decoded.root <= FIXED_MEMORY_BYTES - decoded.length) {
-      return copy ? bytes.slice(decoded.root, decoded.root + decoded.length) : bytes.subarray(decoded.root, decoded.root + decoded.length);
+      return bytes.subarray(decoded.root, decoded.root + decoded.length);
     }
     // Aggregate owned String literals are compiler-authored data in the fourth
     // fixed page. Only the exact 256 KiB String profile can address this
@@ -126,11 +137,12 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
         && decoded.root >= OWNED_UTF8_LITERAL_BASE
         && decoded.root < OWNED_UTF8_MEMORY_BYTES
         && decoded.root <= OWNED_UTF8_MEMORY_BYTES - decoded.length) {
-      return copy ? bytes.slice(decoded.root, decoded.root + decoded.length) : bytes.subarray(decoded.root, decoded.root + decoded.length);
+      return bytes.subarray(decoded.root, decoded.root + decoded.length);
     }
     throw new Error("SEMAPRAX fixed byte range invariant");
   };
-  const read = (decoded, copy = true) => {
+  // A view, which holds only until the module runs again.
+  const read = decoded => {
     if (decoded.tagged) return resolve(decoded);
     if ((decoded.root & 0xc0000000) === 0x40000000) {
       // The guest validates the descriptor against its private binding globals
@@ -157,11 +169,11 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (offset > BigInt(ultimate.length) || length > BigInt(ultimate.length) - offset) {
         throw new Error("SEMAPRAX byte range descriptor extent invariant");
       }
-      const root = ultimate.tagged ? resolve(ultimate) : fixed(ultimate, copy);
+      const root = ultimate.tagged ? resolve(ultimate) : fixed(ultimate);
       const start = Number(offset);
-      return copy ? root.slice(start, start + Number(length)) : root.subarray(start, start + Number(length));
+      return root.subarray(start, start + Number(length));
     }
-    return fixed(decoded, copy);
+    return fixed(decoded);
   };
   const validUtf8 = bytes => {
     for (let index = 0; index < bytes.length;) {
@@ -191,15 +203,16 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     validated.add(bytes);
     return bytes;
   };
-  // The JavaScript engine reports missing memory as a RangeError. The caller gets
-  // the status of the native backend. The call ends where it stood, so the
-  // instance keeps the owners of that call and must not be used again.
-  const fresh = make => {
+  // The JavaScript engine reports missing memory as a RangeError. The operation then
+  // gives `none` and has changed nothing that the program can still read, and the
+  // module releases the owners of the call.
+  const orNone = (none, operation) => (a, b, c, d, e, f) => {
     try {
-      return make();
+      return operation(a, b, c, d, e, f);
     } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
+      // A call stack that is too deep is one too, but no missing value.
+      if (!(error instanceof RangeError) || /call stack/.test(error.message)) throw error;
+      return none;
     }
   };
   // A join onto the newest text of an earlier join extends that buffer, which
@@ -210,7 +223,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const appends = joinedLengths.get(left.buffer) === left.byteLength;
     let buffer = left.buffer;
     if (!appends || buffer.byteLength < length) {
-      buffer = fresh(() => new ArrayBuffer(appends ? Math.min(2 * length, 16777216) : length));
+      buffer = new ArrayBuffer(appends ? Math.min(2 * length, 16777216) : length);
       new Uint8Array(buffer).set(left, 0);
     }
     const joined = new Uint8Array(buffer, 0, length);
@@ -226,7 +239,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (entries.size >= maxLiveEntries) throw new Error("SEMAPRAX owned Bytes live entry limit exceeded");
     if (nextToken > 0x7fffffff) throw new Error("SEMAPRAX owned Bytes token space exhausted");
     const token = nextToken++;
-    const owned = adopted ? bytes : fresh(() => new Uint8Array(bytes));
+    const owned = adopted ? bytes : new Uint8Array(bytes);
     if (validated.has(bytes)) validated.add(owned);
     entries.set(token, owned);
     const root = 0x80000000n | BigInt(token);
@@ -316,7 +329,9 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       }
     }
     // A copied path grants only this declared call; no Node/browser filesystem is consulted.
-    const result = provider.read(path.slice(), 1048576);
+    const asked = orNone(null, () => path.slice())();
+    if (asked === null) return 69;
+    const result = provider.read(asked, 1048576);
     if (result === null || typeof result !== "object" || typeof result.ok !== "boolean") throw new TypeError("SEMAPRAX file text provider result invariant");
     if (!result.ok) {
       if (!Number.isInteger(result.code) || result.code < 1 || result.code > 7) throw new TypeError("SEMAPRAX file text provider status invariant");
@@ -329,10 +344,12 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     new DataView(supplied.buffer, supplied.byteOffset, 0); // Reject detached provider views.
     if (supplied.length > 1048576) return 68;
-    const snapshot = new Uint8Array(supplied);
-    if (!validUtf8(snapshot)) return 25;
-    output.setBigInt64(0, allocate(snapshot), true);
-    return 0;
+    return orNone(37, () => {
+      const snapshot = new Uint8Array(supplied);
+      if (!validUtf8(snapshot)) return 25;
+      output.setBigInt64(0, allocate(snapshot, true), true);
+      return 0;
+    })();
   };
   // Private Map/Set arena: tokens never enter the frozen Bytes drop protocol.
   const collections = new Map();
@@ -559,7 +576,10 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const left = map.chunks[at], right = map.chunks[at + 1];
     if (left === undefined || right === undefined || left.size + right.size > collectionChunk / 2) return;
     const rows = collectionRows(left, 0, left.size).concat(collectionRows(right, 0, right.size));
-    map.chunks.splice(at, 2, collectionDense(map, rows));
+    let joined;
+    // Without memory for it both chunks stay.
+    try { joined = collectionDense(map, rows); } catch (error) { if (error instanceof RangeError) return; throw error; }
+    map.chunks.splice(at, 2, joined);
     map.starts.splice(at + 1, 1);
     map.firsts.splice(at + 1, 1);
   };
@@ -630,7 +650,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (!Number.isInteger(offset) || offset < 65536 || offset % 8 !== 0 || offset > 131072 - 8) throw new Error("SEMAPRAX collection output slot invariant");
     return new DataView(bytes.buffer, offset, 8);
   };
-  const collectionChecked = (op, kind, token, keyWord, valueWord, offset) => {
+  const collectionChecked = orNone(37, (op, kind, token, keyWord, valueWord, offset) => {
     if (!Number.isInteger(op) || op < 1 || op > 9 || !Number.isInteger(kind) || (kind & ~0x1ffff) !== 0) throw new Error("SEMAPRAX collection operation invariant");
     const keyTag = kind & 255, valueTag = (kind >>> 8) & 255, legacy = (kind & 65536) !== 0;
     if (keyTag < 1 || keyTag > 3 || valueTag < 1 || valueTag > 9 || (legacy && (keyTag !== 1 || valueTag !== 2))) throw new Error("SEMAPRAX collection type invariant");
@@ -652,7 +672,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key, op === 2 || op === 3);
     if (op === 6) { output.setBigInt64(0, position.found ? 1n : 0n, true); return 0; }
     if (op === 5) { collectionOut(output, valueTag, position.found ? collectionAt(map, position.index)[1] : collectionAtom(valueTag, valueWord)); return 0; }
-    if (op === 4) { if (position.found) collectionBytes -= collectionTextSize(collectionRemove(map, position.index)); output.setBigInt64(0, token, true); return 0; }
+    if (op === 4) { if (position.found) { const removed = collectionRemove(map, position.index); collectionBytes -= collectionTextSize(removed); } output.setBigInt64(0, token, true); return 0; }
     let value = collectionAtom(valueTag, valueWord);
     if (op === 3) {
       if (valueTag !== 2) throw new Error("SEMAPRAX collection add requires i64");
@@ -660,25 +680,25 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     if (!position.found && map.size === map.capacity) return failure(1);
     const old = position.found ? collectionAt(map, position.index) : null;
-    const storedKey = old !== null ? old[0] : keyTag === 1 ? fresh(() => new Uint8Array(key)) : key;
-    const entry = [storedKey, valueTag === 1 ? fresh(() => new Uint8Array(value)) : value];
+    const storedKey = old !== null ? old[0] : keyTag === 1 ? new Uint8Array(key) : key;
+    const entry = [storedKey, valueTag === 1 ? new Uint8Array(value) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
     if (position.found) collectionReplace(map, position.index, entry);
     else collectionInsert(map, position.index, entry);
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
-  };
+  });
   const byteImports = Object.freeze({
     spx_format_step_v1: formatStep,
     spx_collection_checked_v2: collectionChecked,
     spx_collection_drop_v2: collectionDrop,
-    spx_bytes_copy: carrier => allocate(read(decode(carrier))),
-    spx_bytes_zeroed: count => {
+    spx_bytes_copy: orNone(0n, carrier => allocate(read(decode(carrier)))),
+    spx_bytes_zeroed: orNone(0n, count => {
       if (typeof count !== "bigint" || count < 0n || count > 131072n) {
         throw new Error("SEMAPRAX owned byte buffer capacity invariant");
       }
-      return allocate(fresh(() => new Uint8Array(Number(count))));
-    },
+      return allocate(new Uint8Array(Number(count)), true);
+    }),
     spx_bytes_set: (carrier, index, value) => {
       const decoded = decode(carrier);
       const bytes = resolve(decoded);
@@ -781,13 +801,13 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     // String import inputs are authenticated carrier values. Every operation
     // validates UTF-8 before inspection or publication; concat leaves its
     // committed inputs intact for the canonical emitted drop transitions.
-    spx_string_slice_v2: (carrier, start, end, offset) => {
+    spx_string_slice_v2: orNone(37, (carrier, start, end, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       if (!textRange(start, bytes.length) || !textRange(end, bytes.length) || start > end) return 23;
       if (!textBoundary(bytes, Number(start)) || !textBoundary(bytes, Number(end))) return 24;
       output.setBigInt64(0, allocate(bytes.subarray(Number(start), Number(end))), true);
       return 0;
-    },
+    }),
     spx_string_find_v2: (carrier, needleCarrier, from, offset) => {
       const bytes = stringBytes(carrier), needle = stringBytes(needleCarrier), output = toolkitOutput(offset);
       if (!textRange(from, bytes.length)) return 23;
@@ -813,50 +833,50 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       output.setBigInt64(8, valid ? (negative ? -value : value) : 0n, true);
       return 0;
     },
-    spx_string_trim_v2: (carrier, offset) => {
+    spx_string_trim_v2: orNone(37, (carrier, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       let start = 0, end = bytes.length;
       while (start < end && textWhitespace(bytes[start])) start++;
       while (end > start && textWhitespace(bytes[end - 1])) end--;
       output.setBigInt64(0, allocate(bytes.subarray(start, end)), true); return 0;
-    },
+    }),
     spx_string_byte_at_v2: (carrier, index, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       if (!textRange(index, bytes.length) || index === BigInt(bytes.length)) return 23;
       output.setBigInt64(0, BigInt(bytes[Number(index)]), true); return 0;
     },
-    spx_string_from_utf8_v1: (carrier, offset) => {
-      const bytes = read(decode(carrier), false), output = toolkitOutput(offset);
+    spx_string_from_utf8_v1: orNone(37, (carrier, offset) => {
+      const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 21;
       output.setBigInt64(0, allocate(bytes), true); return 0;
-    },
-    spx_string_from_str_v2: (carrier, offset) => {
+    }),
+    spx_string_from_str_v2: orNone(37, (carrier, offset) => {
       const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 25;
       output.setBigInt64(0, allocate(bytes), true); return 0;
-    },
+    }),
     spx_file_read_text_v2: fileReadText,
-    spx_string_concat_v1: (left, right) => {
+    spx_string_concat_v1: orNone(0n, (left, right) => {
       const leftBytes = stringBytes(left);
       const rightBytes = stringBytes(right);
-      // Zero is no carrier: the module turns it into the status of a long text.
+      // The module tells a text over the bound from missing memory by the two lengths.
       if (leftBytes.byteLength > 16777216 - rightBytes.byteLength) return 0n;
       return allocate(join(leftBytes, rightBytes), true);
-    },
-    spx_string_from_char_v1: scalar => {
+    }),
+    spx_string_from_char_v1: orNone(0n, scalar => {
       if (!Number.isInteger(scalar) || scalar < 0 || scalar > 1114111 || (scalar >= 55296 && scalar <= 57343)) {
         throw new Error("SEMAPRAX String character scalar invariant");
       }
       return allocate(encoder.encode(String.fromCodePoint(scalar)));
-    },
+    }),
     spx_string_len_chars_v1: carrier => {
       const bytes = stringBytes(carrier);
       let count = 0;
       for (const byte of bytes) if ((byte & 192) !== 128) count++;
       return BigInt(count);
     },
-    spx_string_from_i64_v1: value => textNumber(value, false),
-    spx_string_from_usize_v1: value => textNumber(value, true),
+    spx_string_from_i64_v1: orNone(0n, value => textNumber(value, false)),
+    spx_string_from_usize_v1: orNone(0n, value => textNumber(value, true)),
     spx_string_starts_with_v1: (value, prefix) => beginsWith(stringBytes(value), stringBytes(prefix)),
     spx_string_contains_v1: (value, needle) => contains(stringBytes(value), stringBytes(needle)),
     spx_string_compare_v2: (left, right) => {
@@ -902,6 +922,7 @@ export const imports = {
       // normalizes to the identical status the native C11 backend's
       // `spx_rt_call_depth_failure` reports.
       if (code === 18) throw new SpxSemanticFailure("semaprax.runtime.v1", 1, "SEMAPRAX call-depth admission failure");
+      if (code === 37) throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
       if (code === 36) throw new SpxSemanticFailure("semaprax.runtime.v1", 3, "SEMAPRAX text length limit exceeded");
       if (code === 34) throw new SpxSemanticFailure("semaprax.string-format.v1", 1, "SEMAPRAX checked literal format failure");
       if (code === 11) throw new SpxSemanticFailure("semaprax.byte-range.v1", 1, "SEMAPRAX byte range failure");
@@ -1259,6 +1280,7 @@ function createOwnedRuntime(options = {}) {
 export async function instantiateBytes(bytes, options = {}) {
   const authenticatedBytes = await authenticatedWasmBytes(bytes);
   const inspected = await WebAssembly.compile(authenticatedBytes);
+  requireHostMemory(inspected);
   const formatSelected = WebAssembly.Module.imports(inspected).some(item =>
     item.module === "env" && item.name === "spx_format_step_v1" && item.kind === "function");
   const byteRuntime = createByteDataRuntime(options, formatSelected);

@@ -497,7 +497,7 @@ const ADDITIONS: [(&str, &str); 2] = [
     ),
     (
         "    spx_format_step_v1: formatStep,\n",
-        "    ...printCalls(programOutput),\n",
+        "    ...printCalls(programOutput, orNone),\n",
     ),
 ];
 

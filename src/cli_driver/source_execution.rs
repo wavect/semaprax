@@ -620,16 +620,16 @@ fn command_needs(
 }
 
 /// Standard input of a single-file program that permits `process.stdin.read`:
-/// read whole before `main` starts, within the 65,536 bytes it shares with the
-/// arguments. A longer input is refused with the words and the status 2 of the
-/// native adapter. Without the permit nothing is read.
+/// read whole before `main` starts, within the bytes it shares with the
+/// arguments (`source_command::INPUT_BYTES`). A longer input is refused with
+/// the words and the status 2 of the native adapter. Without the permit nothing is read.
 fn snapshot_stdin(
     program: &semaprax::hir::ResolvedProgram,
     arguments: &[String],
 ) -> Result<Vec<u8>, u8> {
     use std::io::Read;
 
-    const CAPACITY: usize = 65_536;
+    const CAPACITY: usize = semaprax::source_command::INPUT_BYTES;
     if !semaprax::source_command::reads_stdin(&program.permits) {
         return Ok(Vec::new());
     }
@@ -822,11 +822,11 @@ fn run_source_command(
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
                 let detail = contract_detail(hosted.evaluation.failure.as_ref());
+                let (sentence, meaning) =
+                    single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
                 eprint!(
-                    "{}single-file execution failed with language status {}{}\n{detail}",
-                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
+                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code())),
                 );
             }
             Err(1)
@@ -1110,11 +1110,11 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
+                let (sentence, meaning) =
+                    single_file_meaning(status.domain_id(), u64::from(status.code()), &detail);
                 eprint!(
-                    "{}single-file execution failed with language status {}{}\n{detail}",
-                    failure_sentence(status.domain_id(), u64::from(status.code()), &detail),
+                    "{sentence}single-file execution failed with language status {}{meaning}\n{detail}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code()))
                 );
             }
             Err(1)
@@ -1249,6 +1249,19 @@ pub(super) fn failure_sentence(domain: &str, code: u64, detail: &str) -> String 
         .find_map(|line| line.strip_prefix("  source: "))
         .map_or_else(String::new, |source| format!(" at {source}"));
     format!("error: {what}{place}\n")
+}
+
+/// The sentence and the reading of a failed single-file run. Its output limit
+/// is the profile's own (`source_command::OUTPUT_BYTES`), which the shared
+/// table below does not state.
+fn single_file_meaning(domain: &str, code: u64, detail: &str) -> (String, String) {
+    let sentence = failure_sentence(domain, code, detail);
+    let meaning = status_meaning(domain, code);
+    if (domain, code) != ("semaprax.command-output.v1", 1) {
+        return (sentence, meaning.to_owned());
+    }
+    let own = semaprax::source_command::OUTPUT_MEANING;
+    (format!("error: {own}\n"), format!(" ({own})"))
 }
 
 /// A plain-language reading of a compiler-owned failure status, so a reader

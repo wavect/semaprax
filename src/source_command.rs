@@ -29,10 +29,28 @@ pub(crate) const EFFECTS: [&str; 4] = [
 /// The exit status range `main` may return.
 pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 
+/// The most bytes a single-file run reads: its arguments and standard input
+/// together. The profile's own limit, on the interpreter and in native C11;
+/// the Project command profiles keep `command_io_ops::MAX_INPUT_BYTES`.
+pub const INPUT_BYTES: usize = 16_777_216;
+
+/// The most bytes a single-file run writes to stdout and stderr together, on
+/// the interpreter and in native C11. The Project command profiles and the
+/// Web target keep `command_io_ops::MAX_OUTPUT_BYTES`.
+pub const OUTPUT_BYTES: usize = 16_777_216;
+
 /// What both engines print, before status 2, when standard input does not fit
-/// the 65,536 bytes it shares with the arguments or cannot be read.
+/// the [`INPUT_BYTES`] it shares with the arguments or cannot be read.
 pub const STDIN_REFUSAL: &str =
-    "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together";
+    "SEMAPRAX single-file command: stdin and arguments must be at most 16777216 bytes together";
+
+/// What both engines print, before status 2, for arguments over the limit.
+pub const ARGUMENTS_REFUSAL: &str =
+    "SEMAPRAX single-file command arguments must be UTF-8 and at most 16777216 bytes";
+
+/// The plain sentence of `semaprax.command-output.v1/1` in a single-file run.
+pub const OUTPUT_MEANING: &str =
+    "one run may write at most 16777216 bytes to stdout and stderr together";
 
 /// The route that works, for a single file whose host operations fall outside
 /// the command-line profile.

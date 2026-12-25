@@ -14,6 +14,10 @@ const READ_FILE: &str = "write `file_read_text(path)` with a `str` path, as in \
                          `file_read_text(str\"notes.txt\")` or \
                          `file_read_text(string_as_str(name))`; it returns the whole file as a \
                          `string` and needs `fs.read` in `permit` and `uses`";
+const FILE_EXISTS: &str = "write `file_status(path) == 0` with a `str` path: 0 is a file that \
+                           `file_read_text(path)` can read, 2 no such file; \
+                           `file_read_text_or(path, fallback)` is the check and the read. All \
+                           need `fs.read` in `permit` and `uses`";
 const WRITE_FILE: &str = "a single file cannot write a file with `semaprax run`: print the \
                           text and let the shell keep it, `semaprax run <file> > out.txt`. A \
                           Project whose profile admits `fs.write` writes two byte views with \
@@ -74,6 +78,20 @@ const TABLE: &[(&[&str], &str)] = &[
             "fs_read_to_string",
         ],
         READ_FILE,
+    ),
+    (
+        &[
+            "file_exists",
+            "path_exists",
+            "exists",
+            "is_file",
+            "isfile",
+            "fs_exists",
+            "os_path_exists",
+            "file_read_text_checked",
+            "try_file_read_text",
+        ],
+        FILE_EXISTS,
     ),
     (
         &[

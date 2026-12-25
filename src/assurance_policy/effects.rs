@@ -70,7 +70,9 @@ fn calls(body: &ResolvedExpr, effectful: &BTreeSet<String>) -> Vec<String> {
                 let id = callee.as_str();
                 if let Some(operation) = crate::host_io_ops::by_id(id) {
                     found.push(operation.name().to_owned());
-                } else if id == crate::string_ops::FILE_READ_TEXT_ID {
+                } else if id == crate::string_ops::FILE_READ_TEXT_ID
+                    || id == crate::string_ops::FILE_STATUS_ID
+                {
                     found.push(recorded(crate::string_ops::FILE_READ_TEXT_NAME).to_owned());
                 } else if effectful.contains(id) {
                     found.push(format!("@{id}"));

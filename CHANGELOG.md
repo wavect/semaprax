@@ -30,6 +30,54 @@
   of the last characters: `"é".ends_with("a")`. It is `false` now.
 - `text.lines()` takes about 40 percent less time natively.
 
+
+## Lines and fields past the list limit name the limit (#3036, 2026-12-24)
+
+- A `string_lines` or `string_split` result with more than 1,048,576 texts
+  ends with `semaprax.vec.v1` code 3 at the call. The sentence of that status
+  names the limits since the list limit was raised (`vector allocation
+  failure: no memory, or a capacity over the limit of 16777216 scalars,
+  1048576 texts or 8192 byte strings or rows`), on the interpreter and in
+  native C11, so nothing was added to the message. One test now runs both
+  functions past the limit on both engines and pins the words and the place.
+
+## A single file reads and writes 16 MiB (#3036, 2026-12-24)
+
+- `semaprax run <file>` and a natively built single file have their own
+  limits: arguments and standard input 16,777,216 bytes together, stdout and
+  stderr 16,777,216 bytes together. They were the 65,536 bytes of the Project
+  command profiles, which keep them, as do the Web package and `semaprax
+  test`.
+- The refusals name the limit: `stdin and arguments must be at most 16777216
+  bytes together` (status 2), and `one run may write at most 16777216 bytes
+  to stdout and stderr together` (status 1, nothing published).
+- Native programs stage both channels and the input in static buffers of that
+  size. The standard input of a single file no longer counts against the
+  2 MiB of owned bytes on the interpreter.
+- `run --json` is unchanged: the envelope with both channels is bounded by
+  `--max-bytes` and refused whole with `SPX-F104` when it is over.
+  `docs/TEXT-TOOLKIT-V1.md`, "Limits of one run", states what fits.
+
+## `file_status(path)`: a file that cannot be read is a value (#3036, 2026-12-24)
+
+- `file_status(path: borrow str) -> i64` under the existing `fs.read` answers
+  what `file_read_text(path)` would meet: 0 for a regular file that opens for
+  reading within 1 MiB, otherwise the `semaprax.filesystem.v1` code (1 path, 2
+  no such file, 4 too large, 5 host, 6 refused, 7 not a regular file). It
+  never ends the run, so a program prints its own message and chooses its
+  exit status. It adds no authority.
+- `file_read_text_or(path, fallback)` and `file_read_text_result(path)`, a
+  `Result<string, i64>`, are provided as source: the check, then the read.
+- The check and the read are two operations with nothing held between them.
+  A file removed or grown in between, and a file that is not UTF-8, still end
+  the run at the read. `docs/TEXT-TOOLKIT-V1.md` states the gap.
+- The reference interpreter and native C11 run it (native: the open and
+  `fstat` half of the read, no links followed); Core Wasm and the browser
+  refuse it. It counts as one of the 64 file operations of a run.
+- `file_status` is now a compiler function name: a file that declared its own
+  function of that name renames it.
+- `file_exists`, `path_exists`, `is_file` and similar names are answered with
+  the form to write.
 ## A skipped helper capture is named as a limit (#3034, 2026-12-24)
 
 - A module with a text literal and an early `return` needs the captured facts

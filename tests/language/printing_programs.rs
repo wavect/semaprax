@@ -347,7 +347,12 @@ fn a_failed_run_publishes_no_line() {
     let full = format!("{}\n", "x".repeat(1023)).repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    // The budget of a single file is its own 16 MiB (#3036): one line more
+    // than fits. NOT RUN where it was written.
+    assert_eq!(semaprax::source_command::OUTPUT_BYTES, 16_384 * 1024);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
+    let (_, _, stderr) = run(&lines(16_385), false);
+    assert!(stderr.contains("at most 16777216 bytes"), "{stderr}");
 }
 
 pub(super) const HELPERS: &str = r#"@id("p.each")
@@ -469,7 +474,7 @@ fn functions_called_from_a_loop_share_the_budget() {
     let full = format!("<{line}>\n").repeat(64);
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &format!("{full}0\n"));
-    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    fails(&lines(16_385), OVER_BUDGET, OVER_BUDGET);
     fails(
         &main_with(
             "process.stdout.write",
@@ -494,20 +499,17 @@ fn one_text_over_the_budget_is_the_same_failure() {
     let exact = printing(&format!("{}{write}", text(64)));
     assert!(round_trips(&exact).contains("stdout_write("));
     prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
+    // A text holds at most the 16 MiB that one run may write, so one text is
+    // over the budget only by the newline of `println` (#3036).
     fails(
-        &printing(&format!("{}{write}", text(65))),
-        OVER_BUDGET,
-        OVER_BUDGET,
-    );
-    fails(
-        &printing(&format!("{}    println(text);\n    0", text(64))),
+        &printing(&format!("{}    println(text);\n    0", text(16_384))),
         OVER_BUDGET,
         OVER_BUDGET,
     );
     let command = main_with(
         "process.args.read, process.stderr.write",
         "",
-        &format!("{}{}", text(65), write.replace("stdout", "stderr")),
+        &format!("{}    eprintln(text);\n    0", text(16_384)),
     );
     for native in engines() {
         let (code, stdout, stderr) = run(&command, native);

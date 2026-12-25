@@ -37,23 +37,36 @@ const FATAL_C: &str = r#"static __attribute__((unused)) spx_status_token spx_str
 }
 "#;
 
+/// Whether [`emit_runtime`] defines the function that records the status.
+///
+/// The helpers of a selected final-UTF-8 program are emitted as ordinary
+/// functions, so their constructor sites name that function, though the
+/// constructors of that profile end the process before a site can call it.
+fn defines_status(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+    let allocates = strings.command_carriers
+        || owned_carrier::needs_string_runtime(program, strings)
+        || owned_carrier::uses_bytes(program);
+    (strings.allocation_status || strings.selected_final_utf8) && allocates
+}
+
 /// The part of the runtime that the constructors do not contain.
 pub(super) fn emit_runtime(
     output: &mut impl COutput,
     program: &ResolvedProgram,
     strings: StringRuntimeSelection,
 ) {
-    let allocates = strings.command_carriers
-        || owned_carrier::needs_string_runtime(program, strings)
-        || owned_carrier::uses_bytes(program);
-    if strings.allocation_status && allocates {
+    if defines_status(program, strings) {
         output.push_str(RUNTIME_C);
     }
 }
 
 /// What the map helpers call without memory, where [`emit_runtime`] gives none.
-pub(super) fn emit_map_runtime(output: &mut impl COutput, strings: StringRuntimeSelection) {
-    if !strings.allocation_status {
+pub(super) fn emit_map_runtime(
+    output: &mut impl COutput,
+    program: &ResolvedProgram,
+    strings: StringRuntimeSelection,
+) {
+    if !strings.allocation_status && !defines_status(program, strings) {
         output.push_str(FATAL_C);
     }
 }

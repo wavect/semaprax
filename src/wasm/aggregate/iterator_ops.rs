@@ -112,6 +112,11 @@ impl Emitter<'_> {
                     .and_then(|offset| offset.checked_add(field.offset))
                     .ok_or_else(|| error("match payload pointer overflows u32"))?,
             };
+            if field.value_kind == crate::variant_layout::VariantFieldValueKind::Node {
+                let node = self.bind_node(&pattern_field.binding, pointer)?;
+                self.bindings.insert(pattern_field.binding.id.clone(), node);
+                continue;
+            }
             let source = value_at(pointer, field.ty.clone(), self.program)?;
             let borrowed_record_item = mode == crate::hir::ResolvedMatchMode::Borrow
                 && pattern_field.binding.ownership == crate::hir::OwnershipMode::Borrow

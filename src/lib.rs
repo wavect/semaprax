@@ -413,6 +413,7 @@ pub mod public_generic_surface;
 pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
+pub(crate) mod recursive_variants;
 pub mod region_report;
 #[allow(
     unknown_lints,

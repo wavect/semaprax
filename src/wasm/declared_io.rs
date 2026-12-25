@@ -639,6 +639,10 @@ pub(crate) fn failure(
         34 => ("semaprax.string-format.v1", 1),
         35 => (crate::byte_ops::SET_STATUS_DOMAIN, 2),
         36 => ("semaprax.runtime.v1", 3),
+        37 => (
+            crate::list_ops::STATUS_DOMAIN,
+            crate::recursive_variants::LIMIT_CODE,
+        ),
         65..=71 => (crate::filesystem_ops::STATUS_DOMAIN, status - 64),
         _ => return None,
     })

@@ -20,6 +20,9 @@ pub(in crate::source_verify) fn help(
     if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
         return None;
     }
+    if crate::recursive_variants::ast_program_is_recursive(program, element?) {
+        return Some(super::recursive::element(name));
+    }
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };

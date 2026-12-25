@@ -148,12 +148,12 @@ fn slot_bytes<'t>(declarations: &'t DeclarationIndex, ty: &'t ResolvedType) -> u
                     0
                 } else if let Some(cases) = declarations.variant_cases(declaration) {
                     // Counts every case: the engines may keep them side by side.
-                    pending.extend(
-                        cases
-                            .iter()
-                            .flat_map(|case| &case.fields)
-                            .map(|field| concrete(&field.ty)),
-                    );
+                    pending.extend(cases.iter().flat_map(|case| &case.fields).map(|field| {
+                        concrete(crate::recursive_variants::fact_type(
+                            declarations,
+                            &field.ty,
+                        ))
+                    }));
                     8
                 } else {
                     CARRIER_BYTES

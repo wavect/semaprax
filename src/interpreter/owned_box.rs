@@ -178,7 +178,12 @@ pub(super) fn rebuild_collection_status(
         ]
         .into_iter()
         .any(|known| code == u64::from(known)),
-        Some(crate::list_ops::STATUS_DOMAIN) => code == u64::from(crate::list_ops::LIMIT_CODE),
+        Some(crate::list_ops::STATUS_DOMAIN) => [
+            crate::list_ops::LIMIT_CODE,
+            crate::recursive_variants::LIMIT_CODE,
+        ]
+        .into_iter()
+        .any(|known| code == u64::from(known)),
         _ => false,
     };
     if !admitted {

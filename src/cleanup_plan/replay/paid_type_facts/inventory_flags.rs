@@ -194,7 +194,7 @@ fn children(
                 for field in &case.fields {
                     metadata::step(payer, 1)?;
                     let Some(child) = crate::hir::inventory_substitute(
-                        &field.ty,
+                        crate::recursive_variants::fact_type(index, &field.ty),
                         declaration,
                         arguments,
                         &mut *payer,

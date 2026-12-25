@@ -423,9 +423,12 @@ impl<'a> TypeTable<'a> {
                         match &declaration.kind {
                             TypeDeclarationKind::Record { fields }
                             | TypeDeclarationKind::Class { fields, .. } => Box::new(fields.iter()),
-                            TypeDeclarationKind::Variant { cases } => {
-                                Box::new(cases.iter().flat_map(|case| &case.fields))
-                            }
+                            TypeDeclarationKind::Variant { cases } => Box::new(
+                                cases
+                                    .iter()
+                                    .flat_map(|case| &case.fields)
+                                    .filter(|field| !self.is_recursive_variant(&field.ty)),
+                            ),
                             TypeDeclarationKind::Resource { .. } => unreachable!(),
                         };
                     for field in fields.rev() {
@@ -526,9 +529,12 @@ impl<'a> TypeTable<'a> {
                                 | TypeDeclarationKind::Class { fields, .. } => {
                                     Box::new(fields.iter())
                                 }
-                                TypeDeclarationKind::Variant { cases } => {
-                                    Box::new(cases.iter().flat_map(|case| &case.fields))
-                                }
+                                TypeDeclarationKind::Variant { cases } => Box::new(
+                                    cases
+                                        .iter()
+                                        .flat_map(|case| &case.fields)
+                                        .filter(|field| !self.is_recursive_variant(&field.ty)),
+                                ),
                                 TypeDeclarationKind::Resource { .. } => unreachable!(),
                             };
                         for field in fields.rev() {
@@ -799,7 +805,13 @@ impl<'a> TypeTable<'a> {
     pub(super) fn is_admitted_owned_string_variant_field(&self, ty: &Type) -> bool {
         *ty == Type::String
             || owned_byte_record_copy_field_is_admitted(ty)
-            || self.is_admitted_copy_aggregate_variant_field(ty)
+            || (self.is_admitted_copy_aggregate_variant_field(ty) && !self.is_recursive_variant(ty))
+    }
+
+    /// Recursive Variants v1: a variant that its own case fields reach again.
+    /// A case field of this type refers to a node; it holds no value.
+    pub(super) fn is_recursive_variant(&self, ty: &Type) -> bool {
+        crate::recursive_variants::ast_is_recursive(|name| self.declaration(name), ty)
     }
 
     /// Direct, monomorphic owned-string variant profile. `string` is a
@@ -871,7 +883,9 @@ impl<'a> TypeTable<'a> {
         let Some(declaration) = self.declaration(name) else {
             return false;
         };
-        matches!(declaration.kind, TypeDeclarationKind::Record { .. }) && !self.needs_drop(ty)
+        (matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+            || self.is_recursive_variant(ty))
+            && !self.needs_drop(ty)
     }
 
     pub(super) fn is_opaque_resource(&self, ty: &Type) -> bool {

@@ -910,11 +910,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             )
                             && !crate::box_ops::source_arguments_are_admitted_ref(self.program, target, type_arguments)
                         {
-                            self.diagnostics.push(error(
-                                self.program,
-                                "SPX-T225",
-                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
-                                expression.span,
+                            self.diagnostics.push(hints::with_optional_help(
+                                error(
+                                    self.program,
+                                    "SPX-T225",
+                                    format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
+                                    expression.span,
+                                ),
+                                hints::recursive::type_argument(self.types, name, type_arguments),
                             ));
                             return None;
                         }

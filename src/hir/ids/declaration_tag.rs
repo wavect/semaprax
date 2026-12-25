@@ -83,6 +83,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
     );
     ids.extend(crate::map_ops::MapOp::ALL.into_iter().map(MapOperation));
     ids.extend(crate::list_ops::ALL.into_iter().map(ListOperation));
+    ids.push(ListOperation(crate::list_ops::ListOp::Node));
     ids.extend(crate::iterator_ops::ALL.into_iter().map(IteratorOperation));
     ids.extend(
         [

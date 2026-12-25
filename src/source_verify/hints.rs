@@ -25,6 +25,7 @@ pub(crate) use foreign_functions::path_help;
 pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
+pub(super) mod recursive;
 mod text_methods;
 pub(super) mod text_values;
 

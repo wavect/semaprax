@@ -18,7 +18,11 @@ impl FunctionPlan {
             // ever materialized: its only storage is the 16-byte descriptor
             // block and i32 local reserved by `collect_row_loans`.
         } else if is_aggregate(program, &expr.ty)? {
-            let (size, align) = aggregate_size_align(program, variant_layouts, &expr.ty)?;
+            let (size, align) = if crate::recursive_variants::node_value(expr).is_some() {
+                node_ops::HANDLE
+            } else {
+                aggregate_size_align(program, variant_layouts, &expr.ty)?
+            };
             let offset = frame.allocate(size, align)?;
             if self
                 .aggregate_expressions

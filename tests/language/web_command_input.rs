@@ -15,7 +15,7 @@ use semaprax::{parse, wasm};
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
 /// Runs `main` twice on one instance: both calls read the same input.
-const RUN: &str = r#"import {readFile} from 'node:fs/promises';
+pub(super) const RUN: &str = r#"import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const {instantiateBytes,semanticStatus}=await import('./semaprax.js');
@@ -174,10 +174,10 @@ fn main() -> i64
 }
 "#;
 
-struct Program(PathBuf);
+pub(super) struct Program(pub(super) PathBuf);
 
 impl Program {
-    fn new(source: &str) -> Self {
+    pub(super) fn new(source: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "spx-web-command-input-{}-{}",
             std::process::id(),
@@ -209,7 +209,12 @@ impl Program {
     }
 
     /// Status, stderr and stdout of one run.
-    fn run(&self, native: bool, arguments: &[&str], stdin: &[u8]) -> (i32, String, String) {
+    pub(super) fn run(
+        &self,
+        native: bool,
+        arguments: &[&str],
+        stdin: &[u8],
+    ) -> (i32, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
         command.current_dir(&self.0).args(["run", "source.spx"]);
         if native {
@@ -233,7 +238,7 @@ impl Program {
         )
     }
 
-    fn node(&self, script: &str, arguments: &[&str]) -> String {
+    pub(super) fn node(&self, script: &str, arguments: &[&str]) -> String {
         let web = self.0.join("web");
         std::fs::write(web.join("probe.mjs"), script).unwrap();
         let output = Command::new("node")
@@ -249,7 +254,7 @@ impl Program {
 
     /// The outcome is `expected` on every engine: the status, then the text on
     /// stderr, or a part of the report of a failure, and the text on stdout.
-    fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
+    pub(super) fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
         let (code, error, stdout) = expected;
         let fails = error.starts_with("\"domain_id\"");
         for native in [false, true] {

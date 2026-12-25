@@ -22,6 +22,7 @@ static __attribute__((unused)) const char *spx_failure_meaning(
         {"semaprax.allocation.v1", UINT32_C(1), "the host has no memory for a string"},
         {"semaprax.runtime.v1", UINT32_C(2), "a List holds at most 8192 items"},
         {"semaprax.runtime.v1", UINT32_C(3), "a joined text holds at most 16777216 bytes"},
+        {"semaprax.runtime.v1", UINT32_C(4), "a program makes at most 1048576 nodes of recursive variants"},
         {"semaprax.text.v1", UINT32_C(1), "text offset or index out of range"},
         {"semaprax.text.v1", UINT32_C(2), "text slice bound splits a UTF-8 character"},
         {"semaprax.text.v1", UINT32_C(3), "file text is not valid UTF-8"},

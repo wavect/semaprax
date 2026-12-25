@@ -225,6 +225,8 @@ mod record_vec_traversal;
 mod records_semantics;
 #[path = "language/records_syntax.rs"]
 mod records_syntax;
+#[path = "language/recursive_variants.rs"]
+mod recursive_variants;
 #[path = "language/refused_spelling_help.rs"]
 mod refused_spelling_help;
 #[path = "language/refutable_match.rs"]

@@ -1268,7 +1268,8 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | writes in a loop condition, or repeated in a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
-| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
+| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a sequence is a Vec<T>, or a variant whose case names it again|
+| tree, linked list or expression; record that holds itself|`SPX-T217`, `SPX-T215`|variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: Copy scalars or records of them. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|

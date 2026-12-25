@@ -1162,6 +1162,7 @@ fn emit_for_runtime(
     let _scope = crate::program_scope::enter(program);
     aggregate::string_runtime::refuse_unimplemented_collections(program)?;
     let has_public_profile = !scalar_exports.is_empty() || !text_exports.is_empty();
+    aggregate::node_ops::require_web_package(program, web_package && !has_public_profile)?;
     if aggregate::map_collections::uses(program) {
         let static_utf8 = validate()?;
         if static_utf8 && has_public_profile {

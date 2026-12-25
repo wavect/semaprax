@@ -1,3 +1,16 @@
+## Trees, linked lists and expressions (#3040, 2026-12-25)
+
+- A case field may name its own variant, or one that leads back to it:
+  `variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }`. The field
+  refers to an immutable node, so the value stays Copy: `root = insert(root, key)`
+  works in a loop, and two trees may share a branch
+  ([Recursive Variants v1](docs/RECURSIVE-VARIANTS-V1.md)). The other fields are
+  Copy scalars or records of them.
+- One run makes at most 1,048,576 nodes; more end it with `semaprax.runtime.v1`
+  code 4. The interpreter, native C11 and `--target web` run such programs.
+- `==`, vector elements, map keys and values, type arguments and records that
+  hold themselves stay refused, each with what to write instead.
+
 ## More ensures proved, and a warning through dependencies (2026-12-25)
 
 - `--contract-verdict` walks a function whose paths it had given up on once

@@ -8,8 +8,9 @@
 //!
 //! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
 //! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
-//! [`SORT`] sorts both, [`LISTS`] makes the cells of lists beside other values, and
-//! [`OUTPUT`] gathers what a program prints.
+//! [`SORT`] sorts both, [`LISTS`] makes the cells of lists beside other values,
+//! [`NODES`] the nodes of recursive variants, and [`OUTPUT`] gathers what a program
+//! prints.
 //!
 //! No program with texts, maps, vectors, lists or output is in the Kernel-0 profile, so
 //! none of this changes what a `--certify` receipt claims.
@@ -26,6 +27,7 @@ const VECTORS: &str = include_str!("vec_memory.txt");
 const LEAVES: &str = include_str!("leaf_memory.txt");
 const SORT: &str = include_str!("sort_memory.txt");
 const LISTS: &str = include_str!("list_memory.txt");
+const NODES: &str = include_str!("node_memory.txt");
 const OUTPUT: &str = include_str!("output_memory.txt");
 /// What [`SORT`] calls for texts, in a module whose vectors hold none.
 const SORT_WITHOUT_TEXTS: &str = "
@@ -187,10 +189,13 @@ fn holds_lists(program: &ResolvedProgram) -> bool {
     crate::list_ops::resolved_program_uses_list(program) && !list_ops::is_closed(program)
 }
 
-/// Whether the texts, maps, vectors and lists of `program` may live in module
+/// Whether the texts, maps, vectors, lists and nodes of `program` may live in module
 /// memory. A Web package that prints has the memory as well.
 fn selected(program: &ResolvedProgram) -> bool {
-    uses_texts(program) || super::super::program_uses_vec(program) || holds_lists(program)
+    uses_texts(program)
+        || super::super::program_uses_vec(program)
+        || holds_lists(program)
+        || crate::recursive_variants::program_uses(program)
 }
 
 /// Whether vectors of `program` may live in module memory.
@@ -290,6 +295,8 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "map_drop" => return Some(map_collections::DROP_ID),
         "list_cons" => return Some(FunctionExecutionId::Monomorphic(list_ops::cell_id())),
         "list_reset" => return Some(FunctionExecutionId::Monomorphic(list_ops::reset_id())),
+        "node_new" => return Some(FunctionExecutionId::Monomorphic(node_ops::new_id())),
+        "node_reset" => return Some(FunctionExecutionId::Monomorphic(node_ops::reset_id())),
         "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         "vec_view" => {
@@ -470,6 +477,11 @@ impl TextMemory {
         if holds_lists(program) {
             let (lists, more) = parse(LISTS, base);
             functions.extend(lists);
+            constants.extend(more);
+        }
+        if crate::recursive_variants::program_uses(program) {
+            let (nodes, more) = parse(NODES, base);
+            functions.extend(nodes);
             constants.extend(more);
         }
         let mut leaf_imports = Vec::new();

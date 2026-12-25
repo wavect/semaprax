@@ -5,18 +5,57 @@ use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::immutable_list::{ImmutableList, ListStep};
 use crate::list_ops::{self, ListOp};
 
-/// The status of a list over its length limit, as the native runtime reports it.
-fn length_limit() -> NormalizedStatus {
+/// The status of a list over its length limit, or of a program over its node
+/// limit, as the native runtime reports it.
+fn limit(code: u32) -> NormalizedStatus {
     NormalizedStatus::try_new(
         list_ops::STATUS_DOMAIN,
-        list_ops::LIMIT_CODE,
+        code,
         StatusClass::Adapter,
         Retryability::Known(false),
     )
     .expect("the immutable list status is valid")
 }
 
+/// The nodes that this run made, oldest first. A node refers only to older
+/// ones, so releasing the newest first never follows a chain: the depth of the
+/// data does not become a depth of the host stack.
+#[derive(Default)]
+pub(super) struct NodeStore(Vec<Arc<OwnedVariantValue>>);
+
+impl Drop for NodeStore {
+    fn drop(&mut self) {
+        while self.0.pop().is_some() {}
+    }
+}
+
 impl Evaluator<'_> {
+    /// The node of one field of a recursive variant: the value itself, held for
+    /// the rest of the run.
+    fn evaluate_node(
+        &mut self,
+        type_arguments: &[ResolvedType],
+        args: &[ResolvedExpr],
+        environment: &mut Environment,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let ([ty], [value]) = (type_arguments, args) else {
+            return Err(Flow::Guard("invalid recursive variant node shape"));
+        };
+        let value = self.evaluate(value, environment, depth)?;
+        let Value::Variant(node) = &value else {
+            return Err(Flow::Guard("a recursive variant node holds another value"));
+        };
+        if node.ty != *ty {
+            return Err(Flow::Guard("a recursive variant node has another type"));
+        }
+        if self.nodes.0.len() >= crate::recursive_variants::MAX_NODES as usize {
+            return Err(Flow::Failure(limit(crate::recursive_variants::LIMIT_CODE)));
+        }
+        self.nodes.0.push(Arc::clone(node));
+        Ok(value)
+    }
+
     pub(super) fn evaluate_list_op(
         &mut self,
         op: ListOp,
@@ -26,10 +65,14 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Result<Value, Flow> {
         self.charge()?;
+        if op == ListOp::Node {
+            return self.evaluate_node(type_arguments, args, environment, depth);
+        }
         if !type_arguments.is_empty() || args.len() != op.argument_count() {
             return Err(Flow::Guard("invalid immutable list operation shape"));
         }
         match op {
+            ListOp::Node => Err(Flow::Guard("invalid immutable list operation shape")),
             ListOp::Nil => Ok(Value::List(ImmutableList::nil())),
             ListOp::Cons => {
                 // Both arguments are immutable values. The source remains live
@@ -41,7 +84,7 @@ impl Evaluator<'_> {
                     return Err(Flow::Guard("invalid immutable list tail"));
                 };
                 let Ok(list) = ImmutableList::cons(head, tail) else {
-                    return Err(Flow::Failure(length_limit()));
+                    return Err(Flow::Failure(limit(list_ops::LIMIT_CODE)));
                 };
                 Ok(Value::List(list))
             }

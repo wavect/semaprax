@@ -175,6 +175,9 @@ pub(super) fn reject_aggregate_equality(
         return;
     }
     if let (Type::Named { name, .. }, Some(cases)) = (&value.ty, types.variant_cases(&value.ty)) {
+        let recursive = types
+            .is_recursive_variant(&value.ty)
+            .then(|| super::hints::recursive::equality(name));
         let example = cases
             .iter()
             .find(|case| case.fields.is_empty())
@@ -196,7 +199,9 @@ pub(super) fn reject_aggregate_equality(
                 ),
                 expression.span,
             )
-            .with_help(format!("test the case with `match` instead{example}")),
+            .with_help(
+                recursive.unwrap_or_else(|| format!("test the case with `match` instead{example}")),
+            ),
         );
         return;
     }

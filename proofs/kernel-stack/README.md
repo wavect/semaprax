@@ -308,11 +308,14 @@ from the instructions.
 
 ## Printing literals and numbers in the scalar layout
 
-The compiler has this module shape (`src/wasm/print_calls.rs`). The proof does
-not have it yet: `render` and the certifier refuse a program that prints. A
-module whose only texts are printed keeps the scalar layout and calls two
-imports with the literal in a constant. The second function layout of the plan
-above is then not needed for such a program.
+The compiler has this module shape (`src/wasm/print_calls.rs`). A module whose
+only texts are printed keeps the scalar layout and calls two imports with the
+literal in a constant. The second function layout of the plan above is then not
+needed for such a program.
+
+[print](print/) proves one file at a time, see "What is proved". It has no theorem
+about all printing programs, and `replay.py`, the codec and the total proof still
+refuse a program that prints.
 
 ### Which programs qualify
 
@@ -361,7 +364,7 @@ the same bytes. The call depth counts the frames of the program as written.
 
 ### Assumptions about printing
 
-These are assumptions, not proved facts. The proof can be about the calls that
+These are assumptions, not proved facts. The proof is about the calls that
 the module makes and their arguments. Nothing proves that the JavaScript behaves
 like this. The tests compare it with the interpreter.
 
@@ -388,30 +391,63 @@ Assumptions 1 to 4 are of the same kind as those about the seven present
 imports. Assumption 5 is new: this code is outside the module. The assumptions
 of the plan about tokens, drops and memory access are not needed.
 
-### What the proof adds
+### What is proved
 
-1. **Source.** `Expr` stays that of Kernel-0. A print is a new kind of entry in
-   the function table, with a stream and pieces. A piece is a literal or a
-   parameter. A print statement is `letIn` of a call to it. The
-   translation into Kernel-0 gives that entry the body `0`, so the
-   small-step theorem stays. `Eval` gets the list of written bytes as one more
-   result, and `Fault` gets `output`.
-2. **Observation.** It gets the bytes of both streams, empty after a fault. The
-   trace check compares them with `output()` in Node.
-3. **Lowering and simulation.** One new case: the pieces, then the constant 0.
-4. **Decoder and writer.** Import count 7 or 9.
+[Say](print/Say.lean) gives a printing program a meaning: the result and the bytes
+written on each stream, in order. The numbers of a print are evaluated before
+its bytes are written. [Page](print/Page.lean) is the renderer with `permit`, `uses`
+and print statements. [Heard](print/Heard.lean) decodes a module with nine imports,
+checks the types of its instructions and executes it, with the two imports as
+assumed above.
 
-### What the certifier has to check
+For all programs:
 
-1. The graph has only `i64` and `bool` values, except in the exact expression that
+- `silent_eval`: with each print replaced by an expression that only evaluates its
+  numbers, the program has the same result under the source rules of Kernel-0.
+  `source_steps` then gives the small-step result.
+- `say_more` and `perform_more`: more fuel changes neither a result nor its output.
+- `perform_reset`: the depth that an earlier call left has no influence.
+
+For one file, `Heard` is proved for the module of a build with `--certify` and for the
+one of a plain build:
+
+- the program renders to exactly the bytes of the source file,
+- for every larger fuel the source has the stated result, and the decoded module
+  returns it or ends with its status, from every initial depth,
+- the bytes that the module writes on each stream are those of the source, and
+  the output read by a caller is empty after a fault.
+
+`main` has no input, so this covers every run of the file. It is an evaluation of
+that file in Lean, not a simulation theorem. A program that needs more fuel than
+256 is refused. That the module is valid Wasm around the print calls is checked by
+the engine in Node, not proved. The decoder does check the types of all other
+instructions, and the count or stream and the local of each print.
+
+### Check a file
+
+```sh
+"$PY" -I -B proofs/kernel-stack/print/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --source /absolute/path/example.spx
+"$PY" -B proofs/kernel-stack/print/test_print.py -v
+```
+
+Without `--source` it checks [the cases](print/cases). There is no stored receipt.
+It refuses, among others:
+
+1. A graph with a value outside `i64` and `bool`, except in the exact expression that
    the compiler makes from a print statement: the text, its two views and the
-   write. The hidden names `_if1`, `_if2` and so on occur nowhere else.
-2. `render` gives the canonical source, now with the `permit` and `uses` lines, the
-   print statements and the escapes in literals. The canonical form has `println`
-   exactly for a text that ends in a newline literal. A first version can refuse
-   literals that are not ASCII.
-3. The writer gives exactly the bytes of the module.
-4. The JavaScript is the pinned template of a package with these two imports.
+   write. No expression can read the count that a print returns.
+2. A print that is not a statement at the start of a function body, such as one in
+   an `if`.
+3. A literal with other characters than printable ASCII, tab, newline and carriage
+   return.
+4. JavaScript that differs from the pinned text of a package with these imports,
+   and a run in Node with another result, output or list of import calls.
+
+For each file Lean also checks that a module with one changed letter writes
+something else, that a print with count 0 does not decode, and that a source with
+one more byte is not the rendered one.
 
 ### What it brings
 
@@ -420,7 +456,7 @@ seven probe rounds. "Inside" means that every construct has a model.
 
 | Proof covers | Inside, of 163 | Share |
 | --- | ---: | ---: |
-| Today | 2 | 1.2% |
+| `replay.py` | 2 | 1.2% |
 | Literals, scalar layout | 4 | 2.5% |
 | Literals and numbers, scalar layout | 9 | 5.5% |
 | Second layout, with the same source forms | 9 | 5.5% |

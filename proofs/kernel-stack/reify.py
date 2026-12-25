@@ -32,6 +32,18 @@ EXPR_FIELDS = {
 }
 
 
+# Values of a print statement. They occur only in the exact shape of `printed`.
+PRINT_TYPES = {"string", "str", "slice-u8", "usize"}
+PRINT_CALLS = {"core.string.concat", "core.string.from_i64"}
+PRINT_WRITES = {
+    "core.host.stdout-write": (False, "call"),
+    "core.host.stdout-append": (False, "host_command_call"),
+    "core.host.stderr-write": (True, "host_command_call"),
+    "core.host.stderr-append": (True, "host_command_call"),
+}
+EFFECTS = {"process.stdout.write", "process.stderr.write"}
+
+
 def need(ok, message):
     if not ok:
         raise ValueError(message)
@@ -69,9 +81,9 @@ def binding(obj, expected_id):
     return obj["id"], scalar(obj, expected_id)
 
 
-def signature(fn, entry, module):
+def signature(fn, entry, module, prints=False):
     fields(
-        fn,
+        {k: v for k, v in fn.items() if not (prints and k == "loans")},
         {
             "id",
             "kind",
@@ -101,12 +113,12 @@ def signature(fn, entry, module):
         and derived == owner.startswith("auto:"),
         "function identity",
     )
-    need(fn["effects"] == [], "effects")
+    need(set(array(fn["effects"])) <= (EFFECTS if prints else set()), "effects")
     cleanup = fn["cleanup"]
     need(
         cleanup["schema"] == "semaprax.cleanup-plan.v2"
         and cleanup["kind"] == "cleanup_plan"
-        and cleanup["slots"] == []
+        and (prints or cleanup["slots"] == [])
         and cleanup["entry_state"]["live_owned_parameters"] == [],
         "owned cleanup",
     )
@@ -127,9 +139,165 @@ def signature(fn, entry, module):
     return env, ret
 
 
-def body(fn, signatures, types):
+def fragments(template):
+    """The literals and fields of a `string_format` template, in order."""
+    found, text, i = [], "", 0
+    while i < len(template):
+        pair = template[i : i + 2]
+        if pair in ("{{", "}}"):
+            text += pair[0]
+        elif pair == "{}":
+            found += [text] * bool(text) + [None]
+            text = ""
+        else:
+            need(template[i] not in "{}", "format template")
+            text += template[i]
+            i -= 1
+        i += 2
+    return found + [text] * bool(text)
+
+
+def ascii_bytes(text):
+    need(
+        type(text) is str and all(c in "\t\n\r" or " " <= c <= "~" for c in text),
+        "literal characters",
+    )
+    return list(text.encode())
+
+
+def body(fn, signatures, types, prints=False):
     owner = fn["id"]
     calls = set()
+
+    def message(expr, path, env):
+        """The text of a print statement as a tree of literals and numbers."""
+
+        def own(node, at, kind, extra, ty="string", mode="own"):
+            fields(node, {"id", "kind", "type_id", "ownership_mode"} | extra)
+            need(
+                node["kind"] == kind
+                and node["id"] == scoped(owner, "expression", at)
+                and node["type_id"] == ty
+                and node["ownership_mode"] == mode,
+                "printed text",
+            )
+
+        def number(node, at):
+            tree, ty = visit(node, at, env)
+            need(ty == "i64", "printed number")
+            return tree
+
+        kind = expr["kind"]
+        if kind == "string":
+            own(expr, path, kind, {"value", "display"})
+            return ("text", ascii_bytes(expr["value"]))
+        if kind == "literal_format":
+            own(expr, path, kind, {"template", "args"})
+            args = array(expr["args"])
+            parts = fragments(expr["template"])
+            need(parts.count(None) == len(args), "format fields")
+            numbers = iter(
+                [number(a, f"{path}.arg.{i + 1}") for i, a in enumerate(args)]
+            )
+            return (
+                "format",
+                [
+                    ("num", next(numbers)) if p is None else ("text", ascii_bytes(p))
+                    for p in parts
+                ],
+            )
+        own(expr, path, "call", {"callee", "args"})
+        callee, args = expr["callee"], array(expr["args"])
+        need(callee in PRINT_CALLS, "printed text")
+        calls.add(callee)
+        if callee == "core.string.from_i64":
+            need(len(args) == 1, "conversion operand")
+            return ("number", number(args[0], f"{path}.arg.0"))
+        need(len(args) == 2, "concatenation operands")
+        return (
+            "join",
+            *(message(a, f"{path}.arg.{i}", env) for i, a in enumerate(args)),
+        )
+
+    def printed(expr, path, env):
+        """A text, its two views and one write, as the compiler expands a print."""
+
+        def view(node, at, ty, operation, root):
+            need(
+                node
+                == {
+                    "id": scoped(owner, "expression", at),
+                    "type_id": ty,
+                    "ownership_mode": "borrow",
+                    "kind": "byte_view",
+                    "operation": operation,
+                    "place": {"root": root, "projections": []},
+                },
+                "print view",
+            )
+
+        fields(
+            expr,
+            {"id", "kind", "type_id", "ownership_mode", "statements", "tail"},
+        )
+        need(
+            expr["kind"] == "block"
+            and expr["type_id"] == "usize"
+            and expr["id"] == scoped(owner, "expression", path),
+            "print statement",
+        )
+        text, borrowed = array(expr["statements"])
+        names = [scoped(owner, "value:local", f"{path}.s{i}") for i in (0, 1)]
+        shapes = (("string", "own"), ("str", "borrow"))
+        for stmt, known, (ty, mode) in zip((text, borrowed), names, shapes):
+            fields(stmt, {"kind", "binding", "value"})
+            fields(stmt["binding"], {"id", "name", "type_id", "ownership_mode"})
+            found = stmt["binding"]
+            need(
+                stmt["kind"] == "let"
+                and (found["id"], found["type_id"], found["ownership_mode"])
+                == (known, ty, mode)
+                and re.fullmatch("_if[0-9]+", name(found["name"])),
+                "print binding",
+            )
+        tree = message(text["value"], f"{path}.s0.value", env)
+        view(
+            borrowed["value"],
+            f"{path}.s1.value",
+            "str",
+            "core.string.as-str",
+            names[0],
+        )
+        tail = expr["tail"]
+        operation = tail.get("operation", tail.get("callee"))
+        need(operation in PRINT_WRITES, "print operation")
+        stderr, kind = PRINT_WRITES[operation]
+        key = "callee" if kind == "call" else "operation"
+        fields(tail, {"id", "kind", "type_id", "ownership_mode", key, "args"})
+        need(
+            tail["kind"] == kind
+            and tail["type_id"] == "usize"
+            and tail["ownership_mode"] == "value"
+            and tail["id"] == scoped(owner, "expression", f"{path}.tail"),
+            "print operation",
+        )
+        if kind == "call":
+            calls.add(operation)
+        (argument,) = array(tail["args"])
+        view(
+            argument,
+            f"{path}.tail.arg.0",
+            "slice-u8",
+            "core.str.as-bytes",
+            names[1],
+        )
+        # The canonical spelling of a final newline is `println`.
+        newline = ("text", [10])
+        if tree[0] == "text" and tree[1][-1:] == [10]:
+            return ("print", stderr, True, ("text", tree[1][:-1]))
+        if tree[0] == "join" and tree[2] == newline:
+            return ("print", stderr, True, tree[1])
+        return ("print", stderr, False, tree)
 
     def visit(expr, path, env):
         kind = expr["kind"]
@@ -197,6 +365,19 @@ def body(fn, signatures, types):
                 fields(stmt, {"kind", "binding", "value"})
                 need(stmt["kind"] == "let", "non-let statement")
                 slot = f"{path}.s{i}"
+                if prints and path == "body" and stmt["binding"]["type_id"] == "usize":
+                    count = stmt["binding"]
+                    fields(count, {"id", "name", "type_id", "ownership_mode"})
+                    need(
+                        count["id"] == scoped(owner, "value:local", slot)
+                        and count["ownership_mode"] == "value"
+                        and re.fullmatch("_if[0-9]+", name(count["name"])),
+                        "print count",
+                    )
+                    values.append(printed(stmt["value"], slot + ".value", env))
+                    # No type matches a read of the byte count.
+                    env = [(count["id"], None), *env]
+                    continue
                 local = binding(stmt["binding"], scoped(owner, "value:local", slot))
                 value, value_ty = visit(stmt["value"], slot + ".value", env)
                 need(local[1] == value_ty, "initializer type")
@@ -204,6 +385,8 @@ def body(fn, signatures, types):
                 env = [local, *env]
             tail, result = child("tail")
             need(result == ty, "block type")
+            if prints and path == "body":
+                return ("talk", values, tail), ty
             for value in reversed(values):
                 tail = ("letIn", value, tail)
             return tail, ty
@@ -249,9 +432,21 @@ def body(fn, signatures, types):
     }
 
 
-def reify(graph: dict) -> list[dict]:
-    """Preserve graph function order. Resolve all signatures before any call."""
+def reify(graph: dict, prints: bool = False) -> list[dict]:
+    """Preserve graph function order. Resolve all signatures before any call.
+
+    With `prints`, a body is `("talk", statements, tail)`. Its statements are
+    values of bindings and `("print", stderr, newline, message)`.
+    """
     try:
+        if prints:
+            # Profile constants that the compiler adds for every program with text.
+            graph = {
+                k: v
+                for k, v in graph.items()
+                if k != "portable_indexed_byte_data"
+                and not re.fullmatch("bounded_[a-z]+(_[a-z]+)*", k)
+            }
         fields(
             graph,
             {
@@ -268,15 +463,20 @@ def reify(graph: dict) -> list[dict]:
             },
         )
         need(
-            graph["schema"] == "semaprax.graph.v10"
-            and graph["view"] == {"kind": "module"}
-            and graph["permits"] == [],
+            graph["view"] == {"kind": "module"}
+            and (
+                set(array(graph["permits"])) <= EFFECTS
+                if prints
+                else graph["schema"] == "semaprax.graph.v10" and graph["permits"] == []
+            ),
             "module profile",
         )
         types = set()
         for fact in array(graph["type_facts"]):
             fields(fact, {"id", "type", "facts"})
             ty = fact["id"]
+            if prints and ty in PRINT_TYPES:
+                continue
             need(ty in ("i64", "bool") and ty not in types, "type inventory")
             need(
                 fact["type"] == {"kind": "primitive", "name": ty}
@@ -317,7 +517,7 @@ def reify(graph: dict) -> list[dict]:
             "missing declarations",
         )
         signatures = {
-            fn["id"]: (i, *signature(fn, entry, name(graph["module"])))
+            fn["id"]: (i, *signature(fn, entry, name(graph["module"]), prints))
             for i, fn in enumerate(functions)
         }
         for _, params, ret in signatures.values():
@@ -325,6 +525,6 @@ def reify(graph: dict) -> list[dict]:
                 ret in types and all(t in types for _, t in params),
                 "signature type facts",
             )
-        return [body(fn, signatures, types) for fn in functions]
+        return [body(fn, signatures, types, prints) for fn in functions]
     except (TypeError, KeyError, RecursionError) as exc:
         raise ValueError("malformed Kernel-0 graph") from exc

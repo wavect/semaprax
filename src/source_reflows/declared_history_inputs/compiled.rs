@@ -744,6 +744,7 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("src/workspace_graph/expected_projection/borrowed_imports.rs", "9b70751b6d20536b964bf0739ba74e312f0fb1be03ef37037054cf274ca29a99") => Some((30, 36)),
         ("tests/workspace/semantic_graph/source_inventory.rs", "7d7254747ae4d95c055e23ac1b2a3ce8e0cc902335e7ef54904830ecf91cdcb0") => Some((30, 37)),
         ("src/workspace_graph/expected_projection/type_rewrite.rs", "0e589025697e8401d1672d05b37251fb80dac85dfc0df45851d89a9e3b9a60f9") => Some((30, 38)),
+        ("tests/workspace/semantic_graph/source_inventory.rs", "fa8c4a086d05916a1f6baa056c4c118f04e2be9acec67a16523f5d4191ff6430") => Some((30, 39)),
         ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
         ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),

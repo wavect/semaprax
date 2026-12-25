@@ -51,6 +51,12 @@ pub(in crate::wasm) fn written_bytes(expression: &ResolvedExpr) -> Option<&Resol
     write(expression).map(|(_, bytes)| bytes)
 }
 
+/// Whether `expression` writes to stderr, and the bytes operand, when it writes
+/// output.
+pub(in crate::wasm) fn stream(expression: &ResolvedExpr) -> Option<(bool, &ResolvedExpr)> {
+    write(expression).map(|(flags, bytes)| (flags & STDERR != 0, bytes))
+}
+
 pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
     effect == STDOUT_WRITE_EFFECT || effect == STDERR_WRITE_EFFECT
 }

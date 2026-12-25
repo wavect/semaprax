@@ -304,6 +304,17 @@ fn arguments_agree_on_every_engine() {
     program.gives(&["x"], b"", (2, "no number\n", "0=x\n"));
 }
 
+/// The input imports bring the byte runtime, whose imports precede those of vectors.
+#[test]
+fn arguments_beside_a_vector_agree_without_any_text() {
+    let program = Program::new(&command(
+        "process.args.read",
+        "    let mut values: Vec<i64> = [];\n    for i in 0usize..args_len() { values.push(10); }\n    values.push(5);\n    let mut total = 0;\n    for v in values { total += v; }\n    total",
+    ));
+    program.gives(&[], b"", (5, "", ""));
+    program.gives(&["a", "b"], b"", (25, "", ""));
+}
+
 #[test]
 fn standard_input_agrees_on_every_engine() {
     let text = Program::new(&command(

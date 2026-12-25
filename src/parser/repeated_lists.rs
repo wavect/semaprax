@@ -11,7 +11,7 @@
 
 use crate::ast::{Expr, ExprKind, Span, Type};
 use crate::diagnostic::Diagnostic;
-use crate::lexer::{Token, TokenKind};
+use crate::lexer::TokenKind;
 
 use super::text_spellings::filled;
 use super::Parser;
@@ -20,23 +20,6 @@ const HELP: &str = "a list repeats a scalar that is an `i64`, `f64`, `bool`, `ch
                     text, or a list of such scalars other than `usize`: `[0; n]`, `[\"\"; n]`, \
                     `[[0; width]; height]`; fill any other list in a loop: `let mut rows: \
                     Vec<Row> = [];` and `for _ in 0..n { rows.push(Row { … }); }`";
-
-/// Whether the tokens hold a `;` directly inside `[…]`.
-pub(super) fn stands_in(tokens: &[Token]) -> bool {
-    let mut open = Vec::new();
-    tokens.iter().any(|token| {
-        match token.kind {
-            TokenKind::LParen | TokenKind::LBrace => open.push(false),
-            TokenKind::LBracket => open.push(true),
-            TokenKind::RParen | TokenKind::RBrace | TokenKind::RBracket => {
-                open.pop();
-            }
-            TokenKind::Semicolon => return open.last() == Some(&true),
-            _ => {}
-        }
-        false
-    })
-}
 
 impl Parser {
     /// The value of `let mut rows: Vec<Vec<S>> = [];`, whose `]` was consumed,

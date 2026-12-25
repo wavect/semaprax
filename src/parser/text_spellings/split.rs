@@ -142,15 +142,6 @@ fn function_call(tokens: &[Token], name: &str) -> Option<Span> {
         .map(|index| tokens[index].span)
 }
 
-/// Whether some value is asked for one of the `methods`.
-fn method_call(tokens: &[Token], methods: &str) -> bool {
-    (1..tokens.len()).any(|index| {
-        word(tokens, index).is_some_and(|name| methods.split('|').any(|one| one == name))
-            && opens_call(tokens, index)
-            && matches!(tokens[index - 1].kind, TokenKind::Dot)
-    })
-}
-
 /// The module the file declares, or the one its name gives it.
 fn module(tokens: &[Token], path: &str) -> String {
     let mut name = String::new();
@@ -294,8 +285,7 @@ impl Words {
 /// What one parse was given beyond the file.
 #[derive(Default)]
 pub(in crate::parser) struct Provided {
-    /// The tokens of the file alone, kept while a method call may still bring
-    /// a function in.
+    /// The tokens of the file alone, for a parse that asks for more functions.
     file: Option<Vec<Token>>,
     /// The provided functions that methods asked for, with the first call.
     read: Vec<(&'static str, Span)>,
@@ -320,35 +310,6 @@ impl Provided {
     /// or that a method in `read` means, in the order of [`functions`].
     fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
         let own = tokens.len();
-        // An `f64` in one of these calls means a provided function too, also
-        // where the call is a line with a template.
-        let calls = |names: &[&str]| {
-            (0..own).any(|index| word(&tokens, index).is_some_and(|name| names.contains(&name)))
-        };
-        let mut open = calls(&super::decimals::WRITTEN)
-            || tokens[..own]
-                .iter()
-                .any(|token| matches!(&token.kind, TokenKind::String(text) if text.contains('{')))
-                && calls(&super::decimals::PRINTED);
-        // `day.names[i]` means one where the field is a `Vec<string>`.
-        open |= (2..own).any(|index| {
-            tokens[index].kind == TokenKind::LBracket
-                && word(&tokens, index - 1).is_some()
-                && tokens[index - 2].kind == TokenKind::Dot
-        });
-        // `i64(text)` and `sum(v)` mean one, and `i64(number)` does not.
-        open |= (0..own).any(|index| {
-            word(&tokens, index).is_some_and(|name| {
-                super::read_numbers::WORDS.contains(&name)
-                    || super::super::method_calls::free::WORDS.contains(&name)
-            }) && opens_call(&tokens, index)
-        });
-        // `[0; n]` and `let (a, b) = parts;` mean one where the value is a list.
-        open |= super::super::repeated_lists::stands_in(&tokens[..own])
-            || (1..own).any(|index| {
-                word(&tokens, index - 1) == Some("let")
-                    && matches!(tokens[index].kind, TokenKind::LParen | TokenKind::LBracket)
-            });
         self.calls.clear();
         self.clashes.clear();
         let mut callers = Callers::default();
@@ -382,29 +343,23 @@ impl Provided {
             }
             let by_name = function_call(&tokens, name);
             let read = self.read.iter().find(|(read, _)| *read == name);
-            match by_name.or(read.map(|(_, call)| *call)) {
-                Some(call) => {
-                    let in_file = tokens[..own].iter().any(|token| token.span == call);
-                    let root = inner.map_or(name, |(root, _)| root);
-                    callers.add(source, root, call);
-                    let end = tokens.len().saturating_sub(1);
-                    if append(&mut tokens, source, path, call) {
-                        words.read(&tokens[end..]);
-                        self.calls.push((call, in_file));
-                    }
+            if let Some(call) = by_name.or(read.map(|(_, call)| *call)) {
+                let in_file = tokens[..own].iter().any(|token| token.span == call);
+                let root = inner.map_or(name, |(root, _)| root);
+                callers.add(source, root, call);
+                let end = tokens.len().saturating_sub(1);
+                if append(&mut tokens, source, path, call) {
+                    words.read(&tokens[end..]);
+                    self.calls.push((call, in_file));
                 }
-                None => open |= !methods.is_empty() && method_call(&tokens, methods),
             }
         }
-        self.file = open.then(|| {
-            let end = tokens.len().saturating_sub(1);
-            let body = own.saturating_sub(1);
-            tokens[..body]
-                .iter()
-                .chain(&tokens[end..])
-                .cloned()
-                .collect()
-        });
+        // Kept for every file: which forms ask for a provided function is known
+        // to the parse alone, and a guess from the tokens misses new forms.
+        let end = tokens.len().saturating_sub(1);
+        let body = own.saturating_sub(1);
+        let file = tokens[..body].iter().chain(&tokens[end..]);
+        self.file = Some(file.cloned().collect());
         tokens
     }
 

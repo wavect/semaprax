@@ -1,3 +1,9 @@
+## A form brings its provided function in every file (#3036, #3043, 2026-12-25)
+
+- `a == b` on two lists and `for name in t.names` over the texts of a field were
+  refused with an unknown function in a file without a `{}` template or another
+  word that asks for one. The parse alone now decides what a file needs.
+
 ## Closures that take turns keep their own body (#3030, 2026-12-25)
 
 - On the interpreter, a closure that runs often could give the value of another

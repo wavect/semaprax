@@ -227,3 +227,18 @@ fn a_missing_identity_is_named() {
         );
     }
 }
+
+/// No line of these files has a template, a method or an index that would ask
+/// for a provided function by name: the loop and the `==` alone do.
+#[test]
+fn a_form_brings_its_function_without_other_words() {
+    everywhere(
+        &format!("{MADE}    for name in t.names {{ println(name); }}\n"),
+        "x\ny\n",
+    );
+    let equal = "module m;\n\n@id(\"m.main\")\nfn main() -> i64 {\n    let a = [1, 2];\n    \
+                 let b = [1, 2];\n    if a == b { 1 } else { 0 }\n}\n";
+    for native in engines() {
+        assert_eq!(run(equal, native).1, "1\n", "native={native}");
+    }
+}

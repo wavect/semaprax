@@ -184,13 +184,6 @@ fn f64_limb_text(above: string, limb: i64) -> string
 }
 "#;
 
-/// The calls that a value becomes [`FIXED`] in. No name of a method is read.
-pub(super) const WRITTEN: [&str; 2] = ["string_format", "string_from_f64"];
-
-/// The calls that become a `string_format` where they have a template, a
-/// literal with a `{` (`println`).
-pub(super) const PRINTED: [&str; 4] = ["println", "print", "eprintln", "eprint"];
-
 /// Name, the method that `method_calls` reads for it or `""`, and source. A
 /// function stands before those that it calls.
 pub(super) const FUNCTIONS: [Function; 5] = [

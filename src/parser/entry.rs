@@ -48,6 +48,7 @@ impl Parser {
         let tokens = super::pattern_sugar::copy_try::normalize(tokens);
         let tokens = super::pattern_sugar::ok_or::normalize(tokens);
         let (tokens, moved) = super::let_exit::normalize(tokens);
+        let (tokens, parted) = super::map_rows::normalize(tokens, &path)?;
         let (tokens, renewed) = super::field_changes::normalize(tokens, &path)?;
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
@@ -78,7 +79,7 @@ impl Parser {
             type_names: Vec::new(),
             lists: super::list_syntax::Lists::with_open(open),
             tuples,
-            reordered: moved || renewed,
+            reordered: moved || parted || renewed,
         })
     }
 

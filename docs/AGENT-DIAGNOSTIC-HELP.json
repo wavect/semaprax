@@ -563,8 +563,8 @@
           "wrote": "float Map key/Set element"
         },
         {
-          "fix": "Values are scalars or string: one Map per field, or a Vec<Item>",
-          "wrote": "Map<string, Item> of records"
+          "fix": "V is a scalar, string, a record of the file or a Vec of those; others: Vec<V> and a Map<K, i64> of places",
+          "wrote": "Map<K, V> with V a variant, an Option or a record of another module"
         }
       ]
     },

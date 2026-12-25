@@ -345,10 +345,10 @@ fn a_stage_of_an_iterator_names_the_loop() {
     prints(source, "10\n");
 }
 
-/// A map holds scalars and texts; the help names the place of a record.
+/// A map has no tables as its rows; the help names the place of one.
 #[test]
-fn a_map_of_records_names_the_list_beside_it() {
-    let source = "module m;\n@id(\"m.r\")\nrecord R { @id(\"m.r.a\") a: i64, }\n@id(\"m.main\")\nfn main() -> i64\n{\n    let m: Map<string, R> = map_new(4);\n    0\n}\n";
+fn a_map_of_tables_names_the_list_beside_it() {
+    let source = "module m;\n@id(\"m.main\")\nfn main() -> i64\n{\n    let m: Map<string, Vec<Vec<i64>>> = map_new(4);\n    0\n}\n";
     let error = parse(source, Path::new("remainders.spx")).unwrap_err();
     assert_eq!(error.code, "SPX-T274", "{error}");
     let help = error.help.unwrap();

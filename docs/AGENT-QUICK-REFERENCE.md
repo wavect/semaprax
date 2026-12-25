@@ -1282,7 +1282,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
-| Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|
+| Map<K, V> with V a variant, an Option or a record of another module|SPX-T274|V is a scalar, string, a record of the file or a Vec of those; others: Vec<V> and a Map<K, i64> of places|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|

@@ -189,7 +189,8 @@ impl Parser {
                 "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
             }
             _ if matches!(arguments.get(1), Some(Type::Named { .. })) => {
-                "keep the values in a `Vec<T>` and the place of each in a `Map<string, i64>`: \
+                "a value is a scalar, a text, a record of this file, or a `Vec` of one of those; \
+                 keep others in a `Vec<T>` and the place of each in a `Map<string, i64>`: \
                  `m[key] = v.len() as i64; v.push(value);`, then `v[m[key]].price`"
             }
             _ => forms,

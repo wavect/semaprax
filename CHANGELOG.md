@@ -1,3 +1,14 @@
+## Maps of records and of lists (#3043, #3058, 2026-12-25)
+
+- `Map<string, Team>` and `Map<string, Vec<i64>>`, also of texts and of records in
+  the list, with `string`, `i64` and `bool` keys. Before, `SPX-T274`. `m["a"] = row`,
+  `m["a"].points += 2`, `g["x"].push(2)`, `m.get(k)`, `for (k, v) in m` and
+  `m.remove(k)` run, in locals, parameters, fields and results.
+- The parser writes a `Map<K, i64>` of places, a list of keys and a list of rows in
+  its place, so no runtime changed. `fmt` prints the three
+  ([maps of records and of lists](docs/MAP-SYNTAX-V1.md#maps-of-records-and-of-lists)).
+  Not built and not tested.
+
 ## Texts in a list of a row (2026-12-25)
 
 - `Vec<Team>` where `Team` owns `Vec<string>`, or `Vec<Member>` and `Member` holds

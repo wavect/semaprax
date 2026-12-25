@@ -12,7 +12,7 @@ resolver = "2"
 
 [dependencies]
 semaprax = { version = "=0.14.0", path = "../..", default-features = false, features = ["unstable-wit-component-harness"] }
-sha2 = { version = "=0.11.1", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false }
 wasmtime = { version = "=48.0.12", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 
 [lints.rust]

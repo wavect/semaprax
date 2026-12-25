@@ -2,8 +2,8 @@
    imports, which are assumed to behave as `put` says. The package README lists the
    assumptions. A module without prints has seven imports, one with prints nine.
 
-   There is no general simulation theorem for these modules. The theorem at the
-   end is about one file, whose program takes no input: the source and the decoded
+   There is no general simulation theorem for modules with loops; Follow has one for
+   the others. The theorem at the end is about one file, whose program takes no input: the source and the decoded
    module both run to an end, for all larger fuel, and agree. That the module is
    valid Wasm is checked by the engine. The decoder is strict about the sections
    and the instruction set, but types only the values that a run meets. -/

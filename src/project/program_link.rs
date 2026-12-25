@@ -224,6 +224,25 @@ impl ProjectProgram {
     pub fn authored(&self, report: &str) -> String {
         self.layout.authored(report)
     }
+
+    /// The C text of [`Self::program`] with the authored names in what a failed
+    /// contract prints. Elsewhere C has identities and numbers for names, and
+    /// words of its own that may read like a new spelling.
+    pub fn authored_c(&self, c_source: &str) -> String {
+        let mut text = String::with_capacity(c_source.len());
+        for line in c_source.split_inclusive('\n') {
+            let contract = line.contains("spx_rt_contract")
+                || line.contains("spx_contract_arguments_written = snprintf(");
+            match line.find('"').filter(|_| contract) {
+                Some(start) => {
+                    text.push_str(&line[..start]);
+                    text.push_str(&self.authored(&line[start..]));
+                }
+                None => text.push_str(line),
+            }
+        }
+        text
+    }
 }
 
 fn explain_permits(error: Diagnostic) -> Diagnostic {
@@ -1003,11 +1022,12 @@ fn spellings(
     for (index, module) in modules.iter().enumerate() {
         let program = &module.program;
         let mut fresh = |name: &str| {
-            // `test_` says what a case is, so only a case starts with it.
+            // `test_` says what a case is, so only a case starts with it, and
+            // `spx_` begins the names of the generated C.
             let module = program.module.replace('.', "_");
             let base = match name.strip_prefix(TEST_CASE_PREFIX) {
                 Some(rest) => format!("{TEST_CASE_PREFIX}{module}_{rest}"),
-                None if module.starts_with(TEST_CASE_PREFIX) || module == "test" => {
+                None if ["test", "spx"].contains(&module.split('_').next().unwrap_or("")) => {
                     format!("in_{module}_{name}")
                 }
                 None => format!("{module}_{name}"),

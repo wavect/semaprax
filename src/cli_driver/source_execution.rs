@@ -483,6 +483,8 @@ struct ProgramRun<'a> {
     locate: &'a dyn Fn(Vec<Diagnostic>) -> Vec<Diagnostic>,
     /// What failed, and where.
     detail: &'a dyn Fn(Option<&interpreter::FailureDetail>) -> String,
+    /// The C text of the program, with the names of its files.
+    emitted: &'a dyn Fn(String) -> String,
 }
 
 impl ProgramRun<'_> {
@@ -512,6 +514,7 @@ pub(super) fn run_native_source(
         path,
         locate: &|errors| errors,
         detail: &|failure| contract_detail::single_file(path, &text, failure),
+        emitted: &|c_source| c_source,
     };
     run_native_program(&run, &program, arguments, grants, |entry, limits| {
         interpreter::source_entry::interpret_text(
@@ -556,6 +559,7 @@ fn run_native_program(
     } else {
         codegen::emit_c(program)
     }
+    .map(run.emitted)
     .map_err(|error| run.report(vec![error], false))?;
     let scratch = compile_native(&c_source)?;
     // The program takes its flags before its arguments, and opens the
@@ -610,6 +614,7 @@ pub(super) fn run_interpreted_source(
         path,
         locate: &|errors| errors,
         detail: &|failure| contract_detail::single_file(path, &text, failure),
+        emitted: &|c_source| c_source,
     };
     let checked = interpreter::source_entry::CheckedSource {
         program: &program,

@@ -54,6 +54,8 @@
   the Project reaches are joined, and the entry module permits each effect of those.
 - The other build targets keep the scalar contract, and their refusals name the commands
   that work.
+- A contract failure of the native program and the refusals of `build --target native` name
+  the functions and the Project as the sources do.
 
 ## A refused text method names its function (#3047, 2026-12-25)
 

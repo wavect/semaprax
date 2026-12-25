@@ -269,3 +269,15 @@ fn a_new_spelling_keeps_what_is_a_case() {
         ]
     );
 }
+
+/// C has words of its own, so only the texts of a failed contract change.
+#[test]
+fn the_c_text_of_a_contract_has_the_authored_names() {
+    let linked = linked(APP, CORE, &[]).unwrap_or_else(|errors| panic!("{errors:?}"));
+    let call = "x = spx_rt_contract(c, \"requires\", \"id\", \"shop_core_step(n) > 0\");\n";
+    let other = "shop_core_step(\"shop_core_step\");\n";
+    assert_eq!(
+        linked.authored_c(&format!("{call}{other}")),
+        format!("{}{other}", call.replace("shop_core_step", "step"))
+    );
+}

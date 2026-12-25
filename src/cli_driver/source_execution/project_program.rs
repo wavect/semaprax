@@ -66,6 +66,7 @@ fn run(linked: &ProjectProgram, options: &cli::execution::ExecutionOptions) -> R
             let place = |line| linked.place(line);
             linked.authored(&contract_detail::placed(linked.text(), failure, &place))
         },
+        emitted: &|c_source| linked.authored_c(&c_source),
     };
     let checked = CheckedSource {
         program,
@@ -218,6 +219,7 @@ pub(in super::super) fn build_native_after_refusal(
     let linked = ProjectProgram::after_refusal(manifest, errors)
         .map_err(|errors| report(&errors, options.json))?;
     let c_source = native_source(linked.program())
+        .map(|c_source| linked.authored_c(&c_source))
         .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
     let output = with_native_executable_suffix(options.output.clone().unwrap_or_else(|| {
         linked.root().join(format!(
@@ -232,7 +234,8 @@ pub(in super::super) fn build_native_after_refusal(
         .map(|_| cli::build::ProjectOutputParent::prepare(&output))
         .transpose()
         .map_err(refused)?;
-    let destination = cli::build::SourceNativeOutput::prepare(&output).map_err(refused)?;
+    let destination =
+        cli::build::SourceNativeOutput::prepare_for("project", &output).map_err(refused)?;
     publish_native_source(&c_source, destination, options.json)?;
     if let Some(parent) = &mut parent {
         parent.retain().map_err(refused)?;

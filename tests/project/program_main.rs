@@ -254,7 +254,28 @@ fn build_writes_the_program_where_a_project_executable_goes() {
     // A second build does not replace the first one.
     let again = cli(root, &["build", "--target", "native"]);
     assert_eq!(again.status.code(), Some(1));
-    assert!(stderr(&again).contains("SPX-I307"), "{}", stderr(&again));
+    let report = stderr(&again);
+    assert!(
+        report.contains("error[SPX-I307]: cannot reserve fresh project native destination "),
+        "{report}"
+    );
+}
+
+/// `note` has another spelling in the joined program, which no report shows.
+#[test]
+fn a_native_contract_failure_has_the_names_of_the_source() {
+    let core = replace_exactly_once(CORE, "requires line != 0", "requires note(line) != 0");
+    let fixture = project("program-main-contract", APP, &core);
+    for command in [&["run"][..], &["run", ".", "--native"]] {
+        let run = cli(fixture.root.path(), command);
+        assert_eq!(run.status.code().map(|code| code != 0), Some(true));
+        let report = stderr(&run);
+        assert!(
+            report.contains("contract: requires note(line) != 0 in shop.total\n"),
+            "{command:?}: {report}"
+        );
+        assert!(!report.contains("shop_core_note"), "{command:?}: {report}");
+    }
 }
 
 #[test]

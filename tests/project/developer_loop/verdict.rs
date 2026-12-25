@@ -717,3 +717,22 @@ fn a_main_without_effects_evaluates_clauses_of_a_single_file() {
     assert_eq!(value["clauses"][0]["status"], "run_time", "{value}");
     assert_eq!(value["tests"]["status"], "none", "{value}");
 }
+
+#[test]
+fn a_failing_callee_postcondition_is_no_counterexample_of_its_caller() {
+    let fixture = Fixture::new("verdict-callee-postcondition");
+    let source = "module nest.file;\n\n@id(\"nest.inner\")\nfn inner() -> i64\n    ensures result == 0\n{\n    1\n}\n\n@id(\"nest.target\")\nfn target(x: i64) -> i64\n    requires x >= 0 && x < 2\n    ensures result == 0\n{\n    if x == 1 { inner() } else { x }\n}\n\n@id(\"nest.main\")\nfn main() -> i64 {\n    0\n}\n";
+    fs::write(fixture.root.join("nest.spx"), source).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "nest.spx", "--contract-verdict", "--json"],
+    );
+    let value: Value = serde_json::from_str(stdout(&output).trim()).unwrap();
+    let target = value["clauses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["function"] == "nest.target" && row["phase"] == "ensures")
+        .unwrap();
+    assert_ne!(target["status"], "counterexample", "{value}");
+}

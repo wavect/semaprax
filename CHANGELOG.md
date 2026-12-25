@@ -1,3 +1,8 @@
+## No verdict counterexample through a failing callee (2026-12-25)
+
+- The contract verdict no longer reports a counterexample for a clause on a
+  sample that already breaks a callee's `ensures` (#3013).
+
 ## The single-file contract verdict observes `main` (2026-12-25)
 
 - `check <file> --contract-verdict` runs a `main` without effects, so the

@@ -176,7 +176,8 @@ without effects, samples its functions
 and laws, and has no lock (`"lock": "not_applicable"`, `source_path` in place of
 `project_revision`). For a Project it accepts what `check <project>` accepts.
 The clauses of a dependency's sources are listed and judged only with
-`--include-dependencies`. A part that cannot run, such as tests or the sampling
+`--include-dependencies`. Sampling for this verdict checks the postconditions of callees, unlike
+`properties`. A part that cannot run, such as tests or the sampling
 of one source, is reported with its reason on the clauses that needed it.
 
 What stays out of reach: an input that `check` refuses. A single file with

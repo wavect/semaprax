@@ -1,3 +1,10 @@
+## Smaller counterexamples, with records (#3036, 2026-12-25)
+
+- Arguments that refute a clause from the body are moved toward zero while the
+  refutation holds.
+- A failed contract names a record or variant argument whose fields are all
+  scalars by its constructor, where it showed `<record>` or `<variant>`.
+
 ## `check` warns of a clause known to be false (#3036, 2026-12-25)
 
 - `check` and `check --lint` report `SPX-W132`, with the call that reproduces it,

@@ -63,3 +63,46 @@ fn check_and_lint_warn_of_a_clause_that_a_run_refutes() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A refuting argument is the smallest found, not the end of its type.
+#[test]
+fn a_refuting_argument_is_moved_toward_zero() {
+    const REFUTED: &str = r#"module p.w132;
+@id("low") fn low(n: i64) -> i64 requires n >= 0 { n }
+@id("y") fn y(a: i64, b: i64) -> i64 { low(a) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    fs::write(root.join("lint.spx"), REFUTED).unwrap();
+    let result = cli(&root, &["lint.spx", "--json"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        text.contains(
+            "`y` with a = -1, b = 0 calls `low` with n = -1; to reproduce, call `y(-1, 0)`"
+        ),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A record or variant of scalars is written as its constructor.
+#[test]
+fn a_record_or_variant_argument_is_written_as_its_constructor() {
+    const FAILING: &str = r#"module p.records;
+record Pair { a: i64, b: bool }
+variant Shape { Square { side: i64 }, Point }
+@id("f") fn f(pair: Pair, shape: Shape) -> i64 ensures result > 0 { pair.a }
+@id("test_f") fn test_f() -> i64 { f(Pair { a: 0, b: true }, Shape::Square { side: 2 }) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    fs::write(root.join("lint.spx"), FAILING).unwrap();
+    let result = cli(&root, &["lint.spx", "--contract-verdict"]);
+    let text = String::from_utf8(result.stdout).unwrap();
+    let call = "f(Pair { a: 0, b: true }, Shape::Square { side: 2 })";
+    assert!(
+        text.contains(&format!("to reproduce, call `{call}`")),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

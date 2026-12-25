@@ -30,6 +30,11 @@
   declared variant is still not repeated: `[Dir::Up; n]` is refused with
   `SPX-T262`, and its help now shows the loop to write. Not built and not
   tested.
+- A `Map` still holds one scalar or one text for a key: a variant or an
+  `Option` as its value and a variant as its key are refused with `SPX-T274`.
+  The help now shows the form for each: a `Vec` of the cases with a
+  `Map<K, i64>` of places, `Map<K, S>` read with `m.get(key)`, and a function
+  that numbers the cases of a key. Not built and not tested.
 
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 

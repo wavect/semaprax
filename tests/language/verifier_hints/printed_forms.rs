@@ -387,3 +387,32 @@ fn a_result_of_a_list_names_the_outcome_that_holds_one() {
         "`Result` carries Copy scalars, not the list `Vec<Step>`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made { Built { value: Vec<Step> }, Refused { code: i64 } }`, return `Made::Built { value: … }`, and read it with `match own made { Made::Built { value: list } => …, Made::Refused { code: code } => … }`"
     );
 }
+
+/// A `Map` holds one scalar or one text for a key. A variant or an `Option`
+/// as its value, and a variant as its key, are refused with the form to
+/// write, which runs as written (#3055).
+#[test]
+fn a_map_of_cases_names_the_form_to_write() {
+    let declarations = "variant Shape { Circle { r: i64 }, Dot }\nvariant Dir { Up, Down }\n\n";
+    let refused = |declared: &str| {
+        let source = format!(
+            "{declarations}fn main() -> i64 {{\n    let mut m: {declared} = Map::new();\n    0\n}}\n"
+        );
+        let refusal =
+            semaprax::parse(&source, std::path::Path::new("habit.spx")).unwrap_err();
+        assert_eq!(refusal.code, "SPX-T274", "{refusal}");
+        refusal.help.unwrap_or_default()
+    };
+    assert_eq!(
+        refused("Map<string, Shape>"),
+        "a `Map` holds no variant as its value: keep the values in a `Vec<Shape>` and the place of each in a `Map<string, i64>`: `m[key] = v.len() as i64; v.push(value);`, then `match v[m[key]] { … }`"
+    );
+    assert_eq!(
+        refused("Map<i64, Option<i64>>"),
+        "a `Map` holds no `Option`: a key that is absent is the `None`; write `Map<i64, i64>` and read it with `match m.get(key) { Some(v) => …, None => … }`"
+    );
+    assert_eq!(
+        refused("Map<Dir, i64>"),
+        "a `Map` has no variant as its key: give each case of `Dir` a number in a function, `fn number(value: Dir) -> i64 { match value { … } }`, and write `Map<i64, V>` with `m[number(value)]`"
+    );
+}

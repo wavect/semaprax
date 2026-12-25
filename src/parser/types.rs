@@ -194,6 +194,7 @@ impl Parser {
             }
             _ => forms,
         };
+        let cases = self.map_of_cases_help(&arguments);
         let found = Type::Named {
             name: "Map".to_owned(),
             arguments,
@@ -201,7 +202,56 @@ impl Parser {
         if crate::map_ops::ast_collection(&found) {
             return Ok(found);
         }
-        Err(refusal(self, found.to_string(), help))
+        Err(refusal(
+            self,
+            found.to_string(),
+            cases.as_deref().unwrap_or(help),
+        ))
+    }
+
+    /// The form to write for a `Map` whose key or value is a variant of this
+    /// file or an `Option` (#3055). A `Map` holds one scalar or one text for a
+    /// key; a vector holds the cases.
+    fn map_of_cases_help(&self, arguments: &[Type]) -> Option<String> {
+        let variant = |ty: &Type| match ty {
+            Type::Named { name, arguments }
+                if arguments.is_empty() && self.declares_variant(name) =>
+            {
+                Some(name.clone())
+            }
+            _ => None,
+        };
+        let [key, value] = arguments else {
+            return None;
+        };
+        if let Some(name) = variant(key) {
+            return Some(format!(
+                "a `Map` has no variant as its key: give each case of `{name}` a number in a \
+                 function, `fn number(value: {name}) -> i64 {{ match value {{ … }} }}`, and write \
+                 `Map<i64, V>` with `m[number(value)]`"
+            ));
+        }
+        if !crate::map_ops::ast_key(key) {
+            return None;
+        }
+        if let Some(name) = variant(value) {
+            return Some(format!(
+                "a `Map` holds no variant as its value: keep the values in a `Vec<{name}>` and \
+                 the place of each in a `Map<{key}, i64>`: `m[key] = v.len() as i64; \
+                 v.push(value);`, then `match v[m[key]] {{ … }}`"
+            ));
+        }
+        match value {
+            Type::Named { name, arguments } if name == "Option" => match arguments.as_slice() {
+                [inner] if crate::map_ops::ast_value(inner) => Some(format!(
+                    "a `Map` holds no `Option`: a key that is absent is the `None`; write \
+                     `Map<{key}, {inner}>` and read it with `match m.get(key) {{ Some(v) => …, \
+                     None => … }}`"
+                )),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {

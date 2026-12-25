@@ -119,6 +119,27 @@ for(const options of [{env},{}]){
 }
 "#;
 
+/// Prints the outcome of each time.
+const TIMES: &str = r#"import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const {instantiate,instantiateBytes}=await import('./semaprax.js');
+const bytes=await readFile('./app.wasm');
+globalThis.fetch=async()=>new Response(bytes);
+for(const options of [undefined,...[0,253402300799999,-1,253402300800000,1.5,'5'].map(clockMs=>({clockMs}))]){
+  const outcomes=[];
+  for(const load of [()=>instantiateBytes(bytes,options),()=>instantiate(undefined,options)]){
+    try{
+      const {instance,output}=await load();
+      const code=instance.exports.semaprax_main();
+      outcomes.push(`${code} ${Buffer.from(output().stdout)}`.trim());
+    }catch(error){outcomes.push(error.message)}
+  }
+  if(outcomes[0]!==outcomes[1])throw Error(outcomes.join(' and '));
+  console.log(outcomes[0]);
+}
+"#;
+
 const ENVIRONMENT_PROGRAM: &str = r#"module cli.probe;
 
 permit { process.environment.read, process.stdout.write }
@@ -487,18 +508,62 @@ fn the_package_checks_its_environment() {
     assert_eq!(found.lines().collect::<Vec<_>>(), expected);
 }
 
-/// The clock has no place in a Web package, also beside input.
+/// The embedder supplies the one time of an instance, as the host of the other
+/// engines does, and a program without a time does not start.
+#[test]
+fn the_time_agrees_with_the_interpreter() {
+    let source = command(
+        "clock.read, process.stdout.write",
+        "    let now = clock_read();\n    println(string_from_i64(now));\n    if clock_read() == now { 0 } else { 1 }",
+    );
+    let program = Program::new(&source);
+    let resolved =
+        semaprax::hir::resolve(&parse(&source, Path::new("source.spx")).unwrap()).unwrap();
+    let mut expected = Vec::new();
+    for (time, reason) in [
+        (None, "SEMAPRAX option clockMs is absent: "),
+        (Some(0), ""),
+        (Some(253_402_300_799_999), ""),
+        (Some(-1), "SEMAPRAX option clockMs: "),
+        (Some(253_402_300_800_000), "SEMAPRAX option clockMs: "),
+    ] {
+        let run = semaprax::hosted_interpreter::execute_source_command_at(
+            &resolved,
+            "main",
+            &[],
+            None,
+            time,
+            10_000,
+        );
+        expected.push(match run {
+            Ok(run) => format!("0 {}", String::from_utf8(run.stdout).unwrap().trim()),
+            Err(errors) => format!("{reason}{}", errors[0].message),
+        });
+    }
+    for _ in 0..2 {
+        expected.push("SEMAPRAX option clockMs is not an integer".to_owned());
+    }
+    // The page is a host with a clock of its own.
+    let page = std::fs::read_to_string(program.0.join("web/index.html")).unwrap();
+    assert!(page.contains("{ clockMs: Date.now() }"));
+    if command_available("node") {
+        let found = program.node(TIMES, &[]);
+        assert_eq!(found.lines().collect::<Vec<_>>(), expected);
+    }
+}
+
+/// Writing files has no place in a Web package, also beside input.
 #[test]
 fn other_effects_stay_refused() {
     for (permits, body, code) in [
         (
-            "clock.read, fs.read, process.args.read",
-            "    println(file_read_text(arg_utf8(0usize)));\n    clock_read()",
+            "fs.read, fs.write, process.args.read",
+            "    println(file_read_text(arg_utf8(0usize)));\n    0",
             "SPX-W116",
         ),
         (
-            "clock.read, process.args.read",
-            "    if args_len() == 0usize { 0 } else { clock_read() }",
+            "fs.write, process.args.read",
+            "    i64_from_usize(args_len())",
             "SPX-W114",
         ),
     ] {

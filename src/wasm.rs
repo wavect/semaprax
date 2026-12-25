@@ -2243,6 +2243,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if reads_input || needs.files {
         runtime = input_web::splice(&runtime, needs, writes_output);
     }
+    if needs.clock {
+        page = input_web::page(&page);
+    }
     let runtime = aggregate::read_windows::splice(runtime, &resolved);
     let runtime = runtime
         .replace(

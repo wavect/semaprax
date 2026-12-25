@@ -35,7 +35,7 @@ pub(in crate::wasm) fn host_command_refusal() -> Diagnostic {
         "this WebAssembly package cannot read arguments, standard input, the environment or files, or use the network or processes",
     )
     .with_help(
-        "`--target web` without `--export` builds a single file that permits only `fs.read`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `process.stdout.write` and `process.stderr.write`; run any other file with `semaprax run <file>`, or name the function in `command` of a Project `semaprax.toml` with a command `profile` such as `language-command-io.v1`, and build that Project with `--target web`",
+        "`--target web` without `--export` builds a single file that permits only `clock.read`, `fs.read`, `process.args.read`, `process.stdin.read`, `process.environment.read`, `process.stdout.write` and `process.stderr.write`; run any other file with `semaprax run <file>`, or name the function in `command` of a Project `semaprax.toml` with a command `profile` such as `language-command-io.v1`, and build that Project with `--target web`",
     )
 }
 

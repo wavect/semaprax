@@ -574,7 +574,8 @@ printf 'hello\n' | semaprax run count.spx --native
 
 `semaprax build app.spx --target web -o web` builds a single file that permits
 nothing beyond `process.args.read`, `process.stdin.read`, `fs.read`,
-`process.environment.read`, `process.stdout.write` and `process.stderr.write`. The program that loads the package supplies the input:
+`process.environment.read`, `clock.read`, `process.stdout.write` and
+`process.stderr.write`. The program that loads the package supplies the input:
 
 ```js
 const { instance, output } = await instantiateBytes(bytes, {
@@ -582,6 +583,7 @@ const { instance, output } = await instantiateBytes(bytes, {
   stdin: 'one\ntwo\n',
   files: { 'data/words.txt': 'one\n' },
   env: { LANG: 'en' },
+  clockMs: Date.now(),
 });
 const status = instance.exports.semaprax_main();
 ```
@@ -595,7 +597,7 @@ const status = instance.exports.semaprax_main();
   other engines. Every call of `semaprax_main` reads the same input again.
 - The value of `semaprax_main` is what `run` would take as the exit status. Nothing
   checks its range, and the program does not end the process.
-- The page of the package gives no input.
+- The page of the package supplies the time of its load and no other input.
 - `files` is an object with the contents of each file, a `Uint8Array` or a string,
   by its path. The package copies them when it loads and reads nothing else: no
   request, no disk. A path that `file_read_text` refuses, such as `./a` or `/a`,
@@ -613,8 +615,12 @@ const status = instance.exports.semaprax_main();
   the other engines: 256 variables, 65,536 bytes of names and values. The runtime
   never looks at the environment of the process. `semaprax run` still refuses such
   a file; `semaprax test` answers it from `@given_env`.
-- A file that also permits `clock.read` is refused, with `SPX-W116` if it prints
-  and `SPX-W114` otherwise. Other Web packages take no arguments, no standard
+- `clockMs` is the time that `clock_read` returns, an integer of milliseconds since
+  1970. Every call on one instance reads the same time; load the package again for
+  another. A program that reads the clock does not load without a time, or with one
+  outside the [bounds](#read-the-clock).
+- A file with any other permit is refused, with `SPX-W116` if it prints and
+  `SPX-W114` otherwise. Other Web packages take no arguments, no standard
   input and no environment.
 
 ### Steps and input
@@ -684,7 +690,9 @@ clock. A test fixes the time: with
 command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
 with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
 [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
-`declared_inputs::tests_at`. The web profiles do not admit `clock.read`.
+`declared_inputs::tests_at`. A default Web package
+takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
+profiles do not admit `clock.read`.
 
 #### Time in a Project
 

@@ -826,14 +826,14 @@ fn refused_packages_name_the_profile_that_prints() {
     let fixture = Fixture::new(&source);
     let output = fixture.root.join("refused");
     let exports = ["main".to_owned()];
-    let clock = main_with(
-        "clock.read, process.stdout.write",
+    let writer = main_with(
+        "fs.write, process.stdout.write",
         "",
-        "    let now = clock_read();\n    println(\"hi\");\n    0",
+        "    println(\"hi\");\n    0",
     );
-    let clock = semaprax::parse(&clock, Path::new("printing.spx")).unwrap();
+    let writer = semaprax::parse(&writer, Path::new("printing.spx")).unwrap();
     for error in [
-        wasm::build_web(&clock, &output).unwrap_err(),
+        wasm::build_web(&writer, &output).unwrap_err(),
         wasm::build_web_with_scalar_exports(&program, &output, &exports).unwrap_err(),
     ] {
         assert_eq!(error.code, "SPX-W116");

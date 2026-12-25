@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "verification_audit"))
 import check as audit  # noqa: E402
 
 require = search.require
-GUIDE = "sha256:22082479e8d879aa77e7d8a42384dd9e663d44cbac8cf44fc5a175ee16489fe8"
+GUIDE = "sha256:c7903469bee90fa1fe5b92317cf678feb5fad83aad85ec7cab433e270b9986a4"
 # Fence ordinal, exact UTF-8 bytes and expected i64 computed independently.
 CASES = {
     "hello": (

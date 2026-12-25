@@ -118,6 +118,70 @@
   and clauses over record fields are proved as `body_paths` (#3013).
 
 
+## `semaprax lsp` answers references and rename (#3034, 2026-12-25)
+
+- The installed language server lists every name of a function, method, type,
+  case or field in a project, and renames it in all files. A rename is applied
+  to a copy and checked; it is refused when a use would change its declaration.
+- The server keeps the last project that passed and answers hierarchies,
+  references and quick fixes from it until a text changes. Before, each such
+  request linked and validated the project again. See
+  [language server](docs/LANGUAGE-SERVER-V1.md#rename).
+
+## A type or field rename plans from the checked Project (#3034, 2026-12-25)
+
+- `rename_declaration` of a type, class, field, method or case built a graph of
+  the base Project for its plan, although the candidate already held the
+  checked Project. The plan now reads the retained declarations and edges and
+  joins the uses to them. This was 12% of the samples of a field rename on
+  `catalog-normalizer-project`. Results and diagnostics do not change. See
+  [nominal rename](docs/PROJECT-NOMINAL-RENAME-V1.md).
+
+## `patch-receipt` checks its Project once before it asks (#3034, 2026-12-25)
+
+- The command opened a semantic service, which checks the Project a second time
+  to fill a cache that only a later refresh reads. It now asks a snapshot, as
+  `change`, `query` and `review` do. Receipts and diagnostics do not change. See
+  [patch receipts](docs/PROJECT-PATCH-RECEIPT-V1.md).
+
+## `explore` reads the graph once for all its pages (#3034, 2026-12-25)
+
+- Every page read the retained graph again, and every row of a page digested the
+  complete inventory and rendered the page so far. The rows and their digest are
+  now read once for the summary and all pages, and a row is measured by its own
+  length. This was 55% of the samples of `explore` on
+  `catalog-normalizer-project`. The snapshot bytes do not change.
+
+## One command checks its Project once before it asks (#3034, 2026-12-25)
+
+- `change`, the Project form of `query` and the Project form of `review` opened
+  a semantic service, which checks the Project a second time to fill a cache
+  that only a later refresh reads. They now derive a snapshot from the revision
+  they already checked. Outputs and diagnostics do not change. See
+  [the workflow commands](docs/UNIVERSAL-SEMANTIC-WORKFLOW-CLI-V1.md).
+
+## The C and Wasm facts of a candidate share one validation (#3034, 2026-12-25)
+
+- A Project candidate records the C11 and Wasm bytes of its entry and test
+  program. Each target validated the program again, although the first
+  validation still borrowed it. The Wasm target now uses that receipt. A
+  program that native code refuses has none, and Wasm validates it itself.
+
+## A linked program without Agents is validated once (#3034, 2026-12-25)
+
+- Linking an owned-data program ends with a complete validation. The Project
+  build then attached the Agent inventory and validated the program again, also
+  when that inventory was empty. It now repeats the validation only where an
+  Agent changes the program, as the scalar profile did already.
+
+## A file is searched once for the provided functions it uses (#3034, 2026-12-25)
+
+- Every parse walked its tokens several times for each function that the
+  compiler can provide as source. One walk now notes which of their names the
+  file holds, and only those are looked at. In a debug build this was 19% of
+  the samples of a function rename and 18% of `references` on
+  `catalog-normalizer-project`. No accepted file or output changes.
+
 ## Lists beside other values in a Web package (#3036, 2026-12-25)
 
 - `semaprax build --target web` builds a file that has a `List<i64>` beside

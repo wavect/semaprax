@@ -646,7 +646,7 @@ fn reused_text_names(
     (texts, fields, renewed)
 }
 
-fn pattern_names(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
+pub(super) fn pattern_names(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
     use crate::ast::MatchPattern;
     match pattern {
         MatchPattern::Binding { name, .. } => names.push(name.clone()),

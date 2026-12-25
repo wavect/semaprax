@@ -1052,12 +1052,15 @@ pub(super) fn oracle_call(
                     target.payload(),
                     index,
                 ) {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T284",
-                        super::super::record_traversal::row_loan::HELPER_REFUSAL,
-                        arg.span,
-                    ));
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T284",
+                            super::super::record_traversal::row_loan::HELPER_REFUSAL,
+                            arg.span,
+                        )
+                        .with_help(super::super::record_traversal::row_loan::HELPER_HELP),
+                    );
                 }
             })
         });

@@ -82,6 +82,26 @@ fn rows_with_vectors_agree_and_settle_on_every_engine() {
     let mut years = 0;
     for borrow row in rows { years += row.year * 10 + str_len_bytes(row.name); }
     years + str_len_bytes(rows[0usize].name) + 16",
+        // A loop reads the vectors of its rows, twice in one body, beside
+        // the other fields and with a jump.
+        "    let rows: Vec<Student> = school();
+    let mut total = 0;
+    for row in rows {
+        total += sum(row.scores) + row.year;
+        if row.scores[0] == 5 { continue; }
+        for score in row.scores { total += score; }
+        total += i64_from_usize(row.passed.len()) + string_len(string_from_str(row.name));
+    }
+    total + 21",
+        // A named position is the one of the copy, also around another loop.
+        "    let rows: Vec<Student> = school();
+    let mut total = 0;
+    for (i, row) in rows.enumerate() { total += sum(row.scores) * (i64_from_usize(i) + 1); }
+    for borrow row at i in rows {
+        if i == 1usize { break; }
+        for other in rows { total += sum(other.scores) + row.scores[1] - 2; }
+    }
+    total + 9",
         // The vectors of a copy move out of it.
         "    let rows = school();
     let copy = vec_clone_at<Student>(rows, 1usize);
@@ -218,6 +238,25 @@ fn rows_with_vectors_format_to_a_fixed_point_with_equal_graphs() {
     );
 }
 
+/// One copy in each iteration, however often its vectors are read, and none in
+/// a body that reads the other fields; the printed copy reads back.
+#[test]
+fn a_loop_over_rows_prints_the_copy_it_makes() {
+    let shown = |body: &str| {
+        let program = semaprax::check(&school(body), "school.spx").unwrap();
+        let canonical = format::canonical(&program);
+        let again = semaprax::check(&canonical, "school.spx").unwrap();
+        assert_eq!(canonical, format::canonical(&again));
+        let main = canonical.split("fn main").nth(1).unwrap().to_owned();
+        main.matches("vec_clone_at<Student>(rows, ").count()
+    };
+    let rows = "    let rows: Vec<Student> = school();\n    let mut total = 0;\n";
+    let twice = "for row in rows { total += sum(row.scores) + row.scores[0]; }";
+    let none = "for row in rows { total += row.year; }";
+    assert_eq!(shown(&format!("{rows}    {twice}\n    total")), 1);
+    assert_eq!(shown(&format!("{rows}    {none}\n    total")), 0);
+}
+
 #[test]
 fn refusals_name_a_form_that_runs() {
     let base = school("    let mut rows: Vec<Student> = school();\n    total(rows)");
@@ -251,6 +290,15 @@ fn refusals_name_a_form_that_runs() {
             base.replace("    total(rows)\n", "    rows[0usize].year = 2;\n    total(rows)\n"),
             "SPX-P106",
             "vec_replace<Student>",
+        ),
+        // A whole row goes only to a function that reads its scalars.
+        (
+            base.replace(
+                "    total(rows)\n",
+                "    let mut n = 0;\n    for row in rows { n += of_one(row); }\n    n\n",
+            ),
+            "SPX-T284",
+            "vec_clone_at<Row>(rows, index)",
         ),
     ] {
         assert_ne!(text, base, "{help}");

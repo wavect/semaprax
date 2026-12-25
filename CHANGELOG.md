@@ -1,3 +1,14 @@
+## A loop reads the vector of a row (#3043, 2026-12-25)
+
+- `for student in students { total += average(student.scores); }` was the internal
+  `SPX-H006: vec_field requires an available named Vec carrier`. The body now reads one
+  copy of the row in each iteration, which `fmt` prints as `vec_clone_at`; so do
+  `student.scores[j]`, `student.scores.len()` and `for s in student.scores`. A body that
+  names no vector of the row copies nothing
+  ([a vector in a row](docs/LIST-SYNTAX-V1.md#a-vector-in-a-row)).
+- A row lent to a function that reads more than its scalars is `SPX-T284` with the copy
+  as its help.
+
 ## A loop over an `if` of texts, and names that formatting keeps (2026-12-25)
 
 - `for w in if first { a.split(" ") } else { a.split(",") } { … }`, and the same over

@@ -178,7 +178,7 @@ pub(super) fn parse(
     // over a declared record vector is the scoped row traversal.
     let borrowing = borrowing || !consuming && lends_rows(parser, &values);
     let span = start.merge(body.span);
-    statements.push(if consuming {
+    let traversal = if consuming {
         Statement::ForOwn {
             item,
             item_span,
@@ -203,7 +203,8 @@ pub(super) fn parse(
             body: Box::new(body),
             span,
         }
-    });
+    };
+    statements.push(parser.with_row_vectors(traversal));
     Ok(())
 }
 

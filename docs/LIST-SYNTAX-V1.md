@@ -139,6 +139,35 @@ A vector of records in a field is read by index, `day.sales[i].name`, or lent to
 function that loops over it. A function that borrows a vector is called with a field
 in a loop too. A record that holds a vector has an `@id`, and so has each field.
 
+## A vector in a row
+
+A loop over the rows of a declared `Vec<Student>` lends the scalars, texts and bytes of
+each row, and no vector. A body that names a vector of the row works on a copy of the
+row, which the iteration owns:
+
+```
+for student in students {
+    println(student.name);
+    total += average(student.scores);
+}
+```
+
+is
+
+```
+for borrow student at i in students {
+    let copy: Student = vec_clone_at<Student>(students, i);
+    println(student.name);
+    total += average(copy.scores);
+}
+```
+
+`fmt` prints that form with names of its own. The copy is made once in an iteration,
+however often the body reads `student.scores`, also as `student.scores[j]`,
+`student.scores.len()` and `for s in student.scores`. It copies every field of the row
+and can fail like `vec_clone_at`. A body that names no vector copies nothing. Where the
+source does not show the type of the rows, the loop is `SPX-T284` and its help is this form.
+
 ## Changing a row or an element
 
 | Written | Read as |

@@ -17,6 +17,12 @@
   in one field, and the help of `SPX-T281` says so. A variant that owns a
   text or holds a record, a `Map` value, `Option<i64>` elements and a
   recursive variant are still refused. Not built and not tested.
+- `Result<Vec<T>, E>` is still refused, for a list of cases as for every
+  list; its help now shows the outcome that holds a list, a variant with an
+  identity that is read with `match own`. Before, it called `Vec` a record and
+  showed a variant that is refused. Tests of the round trip through `fmt` and
+  the graph, of forged elements, of a record field and of such an outcome
+  were added. Not built and not tested.
 
 ## First attempts that ran into a refusal (#3054, 2026-12-25)
 

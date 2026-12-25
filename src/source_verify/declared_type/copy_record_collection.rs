@@ -58,6 +58,16 @@ pub(in crate::source_verify) fn outcome_payload_help(
     if !matches!(name, "Option" | "Result") {
         return None;
     }
+    // A list is no record to put in a case of Copy scalars: the outcome that
+    // holds one has an identity and is read with `match own`.
+    if let Some(list) = arguments
+        .iter()
+        .find(|argument| matches!(argument, Type::Named { name, .. } if name == "Vec"))
+    {
+        return Some(format!(
+            "`{name}` carries Copy scalars, not the list `{list}`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made {{ Built {{ value: {list} }}, Refused {{ code: i64 }} }}`, return `Made::Built {{ value: … }}`, and read it with `match own made {{ Made::Built {{ value: list }} => …, Made::Refused {{ code: code }} => … }}`"
+        ));
+    }
     let payload = arguments.iter().find_map(|argument| match argument {
         Type::Named { name, .. } => match types.declaration(name)?.kind {
             TypeDeclarationKind::Record { .. } => Some((name, "record")),

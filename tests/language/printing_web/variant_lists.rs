@@ -56,3 +56,31 @@ fn a_list_of_cases_is_a_result_and_keeps_every_scalar_on_every_engine() {
         "flag true\ncount -7 3\nratio 0.25\nempty 200\n",
     );
 }
+
+/// A record holds a vector of cases in a field and a function reads it.
+#[test]
+fn a_record_holds_a_list_of_cases_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         record Plan { name: string, steps: Vec<Step> }\n\n\
+         fn run(plan: Plan) -> i64 {\n    let mut value = 1;\n    for i in 0usize..plan.steps.len() {\n        value = match plan.steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n\n\
+         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    let plan = Plan { name: \"first\", steps: steps };\n    println(\"{} {}\", plan.name, run(plan));\n    0\n}\n",
+        0,
+        "first 16\n",
+    );
+}
+
+/// `Result` carries no list. The outcome that holds a vector of cases is a
+/// variant with an identity, read with `match own`.
+#[test]
+fn an_outcome_holds_a_list_of_cases_on_every_engine() {
+    default_prints(
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         @id(\"made\")\nvariant Made { Built { value: Vec<Step> }, Refused { code: i64 } }\n\n\
+         fn build(count: i64) -> Made {\n    if count < 0 {\n        return Made::Refused { code: 7 };\n    }\n    let mut steps = [Step::Stop];\n    for i in 0..count {\n        steps.push(Step::Add { n: i });\n    }\n    Made::Built { value: steps }\n}\n\n\
+         fn show(count: i64) -> i64 {\n    match own build(count) {\n        Made::Built { value: steps } => {\n            let mut total = 0;\n            for i in 0usize..vec_len<Step>(steps) {\n                total += match vec_get<Step>(steps, i) {\n                    Step::Add { n } => n,\n                    Step::Scale { by, then } => by + then,\n                    Step::Stop => 100,\n                };\n            }\n            total\n        }\n        Made::Refused { code: code } => code,\n    }\n}\n\n\
+         fn main() -> i64 {\n    println(\"{} {}\", show(3), show(0 - 1));\n    0\n}\n",
+        0,
+        "103 7\n",
+    );
+}

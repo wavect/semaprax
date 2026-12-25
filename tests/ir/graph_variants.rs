@@ -123,3 +123,27 @@ fn graph_v9_version_confusion_is_rejected_by_the_exact_v10_contract() {
     assert!(!accepts_v10(&hostile));
     assert!(!accepts_v10(&format!("{graph}x")));
 }
+
+/// A vector of a variant of Copy scalars (#3055): the canonical text of the
+/// program checks again and prints itself, and both have one graph.
+#[test]
+fn a_list_of_cases_round_trips_through_the_canonical_text_and_the_graph() {
+    for source in [
+        "variant Step { Add { n: i64 }, Scale { by: i64, then: i64 }, Stop }\n\n\
+         fn main() -> i64 {\n    let mut steps = [Step::Add { n: 4 }, Step::Scale { by: 3, then: 1 }];\n    steps.push(Step::Stop);\n    steps[0] = Step::Add { n: 5 };\n    let mut value = 1;\n    for i in 0usize..steps.len() {\n        value = match steps[i] {\n            Step::Add { n } => value + n,\n            Step::Scale { by, then } => value * by + then,\n            Step::Stop => value,\n        };\n    }\n    value\n}\n",
+        "module t;\n@id(\"t.step\")\nvariant Step {\n    @id(\"t.step.add\") Add { @id(\"t.step.add.n\") n: i64 },\n    @id(\"t.step.stop\") Stop,\n}\n\
+         @id(\"t.main\")\nfn main() -> i64 {\n    let mut steps = vec_with_capacity<Step>(2usize);\n    steps = vec_push<Step>(steps, Step::Add { n: 41 });\n    steps = vec_push<Step>(steps, Step::Stop {});\n    match vec_get<Step>(steps, 0usize) {\n        Step::Add { n } => n + 1,\n        Step::Stop {} => 0,\n    }\n}\n",
+    ] {
+        let path = "variant-list.spx";
+        let checked = semaprax::check(source, path).unwrap();
+        let (_, canonical) = semaprax::parse_canonical(source, path).unwrap();
+        let again = semaprax::check(&canonical, path).unwrap();
+        assert_eq!(
+            semaprax::parse_canonical(&canonical, path).unwrap().1,
+            canonical
+        );
+        let json = graph::to_json(&checked).unwrap();
+        assert_eq!(json, graph::to_json(&again).unwrap());
+        assert!(json.contains("\"kind\":\"variant\",\"name\":\"Step\""));
+    }
+}

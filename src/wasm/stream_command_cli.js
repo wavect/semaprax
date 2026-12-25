@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Runs the command of this package as the native build does: chunks of standard
-// input, both outputs after success, and exit status 2 with one sentence otherwise.
+// input, both outputs after success, and exit status 2 with one sentence otherwise,
+// above the language status that ended the command, if one did.
 import { readFileSync, readSync, writeSync } from "node:fs";
 import { argv } from "node:process";
 import { fileURLToPath } from "node:url";
-import { instantiateBytes } from "./semaprax.js";
+import { instantiateBytes, semanticStatus } from "./semaprax.js";
 
 const RESULT = "__SEMAPRAX_COMMAND_RESULT__";
 const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -50,7 +51,11 @@ try {
   write(2, stderr);
   write(1, stdout);
   process.exitCode = Number(status);
-} catch {
-  try { write(2, new TextEncoder().encode("SEMAPRAX language command failed\n")); } catch {}
+} catch (error) {
+  const status = semanticStatus(error);
+  const reason = status === null
+    ? ""
+    : `  language status ${status.schema}/${status.domain_id}/${status.code}\n`;
+  try { write(2, new TextEncoder().encode(`SEMAPRAX language command failed\n${reason}`)); } catch {}
   process.exitCode = 2;
 }

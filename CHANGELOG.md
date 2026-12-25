@@ -1,3 +1,15 @@
+## A compiled command names the status that ended it (#2993, 2026-12-25)
+
+- A native command of a language-command, line, network, HTTPS or stdin-stream
+  Project wrote `SEMAPRAX language command failed` and nothing else when a
+  language status ended it. Below that sentence it now writes the status, for
+  example `  language status semaprax.status.v1/semaprax.command-budget.v1/3`.
+  The streaming command of a Web package writes the same line. Standard output
+  stays empty and the exit status stays 2. A failure with no status, such as
+  input above the capacity, keeps the sentence alone.
+- `semaprax run <file> --caps .. --policy .. --native` prints that status below
+  the sentence where the interpreter names no denied effect.
+
 ## A form brings its provided function in every file (#3036, #3043, 2026-12-25)
 
 - `a == b` on two lists and `for name in t.names` over the texts of a field were

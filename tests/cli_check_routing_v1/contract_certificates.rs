@@ -143,3 +143,60 @@ fn a_bound_implementation_may_not_state_a_weaker_contract() {
     assert!(text.contains("ensures[0] is not implied"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn match_and_callee_contracts_are_certified_and_the_rest_is_named() {
+    const WIDER: &str = r#"module p.wide;
+@id("tier") fn tier(code: i64) -> i64 ensures result >= 1 ensures result <= 3 {
+    match code { 0 => 1, 1 | 2 => 2, _ => 3, }
+}
+@id("inc") fn inc(v: i64) -> i64 requires v < 100 ensures result == v + 1 { v + 1 }
+@id("twice") fn twice(v: i64) -> i64 requires v < 10 ensures result == v + 2 { inc(inc(v)) }
+@id("digit") fn digit(v: i64) -> i64 requires v >= 0 ensures result < 10 { v % 10 }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    fs::write(root.join("wide.spx"), WIDER).unwrap();
+    let emitted = cli(&root, &["wide.spx", "--emit-certificate"]);
+    assert!(emitted.status.success(), "{emitted:?}");
+    let file: serde_json::Value = serde_json::from_slice(&emitted.stdout).unwrap();
+    let rows = file["certificates"].as_array().unwrap();
+    let named: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row["function"].as_str().unwrap(),
+                row["clause"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(named, [("tier", 0), ("tier", 1), ("inc", 0), ("twice", 0)]);
+    let assumed: Vec<_> = rows[3]["assumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["function"].as_str().unwrap(),
+                row["phase"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(assumed, [("inc", "ensures"), ("inc", "requires")]);
+    // The interval rule proves `digit`, which `linear-paths.v1` cannot show.
+    assert_eq!(file["left_out"][0]["function"], "digit", "{file}");
+    let stderr = String::from_utf8_lossy(&emitted.stderr);
+    assert!(
+        stderr.contains("no certificate: digit ensures[0], proved by body_"),
+        "{stderr}"
+    );
+    fs::write(root.join("wide.spx.proof.json"), &emitted.stdout).unwrap();
+    let replay = cli(&root, &["wide.spx", "--replay-only"]);
+    let text = String::from_utf8(replay.stdout).unwrap();
+    assert!(text.contains("assumes: inc ensures[0]"), "{text}");
+    assert!(
+        text.contains("no certificate: digit ensures[0] result < 10"),
+        "{text}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

@@ -13,6 +13,9 @@
 //! scalars are Copy, so they work in loops as `Option<i64>` does. Every such
 //! type was `SPX-T223` before, so no accepted program changes, and the printed
 //! variant is an ordinary declaration that reads as itself.
+//!
+//! A variant of the file whose cases hold scalars is stored the same way, as the
+//! number of its case and the fields of every case (`variant_payloads`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +30,11 @@ use crate::parser::{prelude_constructor, Parser};
 
 use super::{binding, each_child, each_statement_child, is_scalar, take, variable};
 
+#[path = "record_outcomes/variant_payloads.rs"]
+mod variant_payloads;
+
+use variant_payloads::{flat_variants, Cases};
+
 /// The most fields of a record that a case holds.
 const MOST_FIELDS: usize = 16;
 
@@ -36,6 +44,8 @@ enum Payload {
     Plain(Type),
     /// The name and the fields of a record.
     Record(String, Vec<(String, Type)>),
+    /// The name and the cases of a variant.
+    Variant(String, Cases),
 }
 
 /// The variant that stands for one `Option<R>` or `Result<R, E>`.
@@ -60,6 +70,7 @@ impl Shape {
             None => Vec::new(),
             Some(Payload::Plain(ty)) => vec![(prelude.to_owned(), ty.clone())],
             Some(Payload::Record(_, fields)) => fields.clone(),
+            Some(Payload::Variant(_, cases)) => variant_payloads::fields(cases),
         }
     }
 
@@ -162,6 +173,7 @@ fn capital(word: &str) -> String {
 struct Lowering<'a> {
     parser: &'a mut Parser,
     records: BTreeMap<String, Vec<(String, Type)>>,
+    variants: BTreeMap<String, Cases>,
     declared: BTreeSet<String>,
     module: String,
     /// The parameters and the result of each function that has one
@@ -178,6 +190,7 @@ struct Lowering<'a> {
 impl Parser {
     pub(super) fn record_outcomes(&mut self, program: &mut Program) {
         let records = flat_records(program);
+        let variants = flat_variants(program);
         // A file without either name is done.
         let mentioned = self.tokens.iter().any(|token| {
             matches!(&token.kind, TokenKind::Ident(word)
@@ -189,7 +202,9 @@ impl Parser {
             .iter()
             .find(|token| token.kind == TokenKind::Semicolon)
             .map(|token| token.span);
-        let Some(header) = header.filter(|_| mentioned && !records.is_empty()) else {
+        let Some(header) =
+            header.filter(|_| mentioned && !(records.is_empty() && variants.is_empty()))
+        else {
             return;
         };
         let mut functions = BTreeMap::new();
@@ -211,6 +226,7 @@ impl Parser {
         let mut lowering = Lowering {
             parser: self,
             records,
+            variants,
             declared: program.types.iter().map(|ty| ty.name.clone()).collect(),
             module: program.module.clone(),
             functions,
@@ -264,7 +280,10 @@ impl Lowering<'_> {
             payloads.push(match argument {
                 Type::Named { name, arguments } if arguments.is_empty() => {
                     words.push(name.clone());
-                    Payload::Record(name.clone(), self.records.get(name)?.clone())
+                    match self.records.get(name) {
+                        Some(fields) => Payload::Record(name.clone(), fields.clone()),
+                        None => Payload::Variant(name.clone(), self.variants.get(name)?.clone()),
+                    }
                 }
                 ty if is_scalar(ty) || *ty == Type::String => {
                     words.push(capital(&ty.to_string()));
@@ -275,7 +294,7 @@ impl Lowering<'_> {
         }
         if !payloads
             .iter()
-            .any(|payload| matches!(payload, Payload::Record(..)))
+            .any(|payload| !matches!(payload, Payload::Plain(_)))
         {
             return None;
         }
@@ -587,6 +606,10 @@ impl Lowering<'_> {
             return;
         };
         shape.name.clone_into(type_name);
+        if let Some(Payload::Variant(name, cases)) = shape.payload(case_name) {
+            let (name, cases) = (name.clone(), cases.clone());
+            return self.variant_arm(&name, &cases, arm);
+        }
         let Some(Payload::Record(record, parts)) = shape.payload(case_name) else {
             return;
         };
@@ -632,30 +655,7 @@ impl Lowering<'_> {
             for ((part, _), bound) in parts.iter().zip(&names) {
                 restore(value, bound, &name, part);
             }
-            let inner = take(value);
-            let first = binding(name.clone(), false, None, built);
-            *value = match inner.kind {
-                ExprKind::Block {
-                    mut statements,
-                    tail,
-                } => {
-                    statements.insert(0, first);
-                    Expr {
-                        kind: ExprKind::Block { statements, tail },
-                        span: inner.span,
-                    }
-                }
-                kind => Expr {
-                    span: inner.span,
-                    kind: ExprKind::Block {
-                        statements: vec![first],
-                        tail: Box::new(Expr {
-                            kind,
-                            span: inner.span,
-                        }),
-                    },
-                },
-            };
+            *value = before(binding(name.clone(), false, None, built), take(value));
         }
     }
 
@@ -682,6 +682,10 @@ impl Lowering<'_> {
         };
         shape.name.clone_into(type_name);
         type_arguments.clear();
+        if let Some(Payload::Variant(name, cases)) = shape.payload(case_name) {
+            let (name, cases) = (name.clone(), cases.clone());
+            return self.variant_constructor(&name, &cases, value);
+        }
         let Some(Payload::Record(record, parts)) = shape.payload(case_name) else {
             return;
         };
@@ -730,6 +734,20 @@ impl Lowering<'_> {
                 };
             }
         }
+    }
+}
+
+/// `value` with `first` as the first statement of its block.
+fn before(first: Statement, value: Expr) -> Expr {
+    let span = value.span;
+    let (mut statements, tail) = match value.kind {
+        ExprKind::Block { statements, tail } => (statements, tail),
+        kind => (Vec::new(), Box::new(Expr { kind, span })),
+    };
+    statements.insert(0, first);
+    Expr {
+        kind: ExprKind::Block { statements, tail },
+        span,
     }
 }
 

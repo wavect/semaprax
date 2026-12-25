@@ -33,16 +33,20 @@ impl Parser {
     ) -> Result<Self, Diagnostic> {
         let file = tokens.clone();
         let tokens = super::case_values::plain_lists(tokens);
+        let tokens = super::list_chains::normalize(tokens);
         let open = super::open_lists::OpenLists::of(&tokens);
         let (tokens, provided) = super::text_spellings::split::provide(tokens, &path);
+        let tokens = super::class_functions::normalize(tokens);
         let tokens = super::case_values::normalize(tokens);
         let tokens = super::int_alias::normalize(super::law::normalize(tokens));
         let (tokens, tuples) = super::tuples::normalize(tokens);
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
         let tokens = super::assertions::normalize(tokens, &path)?;
         let tokens = super::pattern_sugar::while_let::normalize(tokens, &path)?;
+        let tokens = super::pattern_sugar::nested_let::normalize(tokens);
         let tokens = super::pattern_sugar::let_else::normalize(tokens, &path)?;
         let tokens = super::pattern_sugar::copy_try::normalize(tokens);
+        let tokens = super::pattern_sugar::ok_or::normalize(tokens);
         let (tokens, moved) = super::let_exit::normalize(tokens);
         let (tokens, renewed) = super::field_changes::normalize(tokens, &path)?;
         let mut generic_closes = super::lookahead::generic_closes(&tokens);

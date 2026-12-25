@@ -128,9 +128,34 @@ stays usable. `[a, b]` of a tuple or of a value whose type the source does not
 show, a rest pattern, a `Vec<Bytes>` and the assignment `(a, b) = list;` stay
 `SPX-P106`. `let (a, b)` of a list was `SPX-P106` before.
 
+## `match` over several values
+
+```text
+match (half(n), kind) { (Some(x), 1) => x, (None, _) => 7, _ => 8, }
+
+let _if1 = half(n);
+let _if2 = match _if1 { Some(_) => true, None => false, };
+let _if4: i64 = match _if1 { Some(_if3) => _if3, None => 0, };
+if _if2 && kind == 1 { let x: i64 = _if4; x } else { if !_if2 { 7 } else { 8 } }
+```
+
+- No tuple is built. The values are read once, from left to right, the rows are
+  tried in order, and each body stands once.
+- A pattern in a row is a literal, several with `|`, a range, a text, a name,
+  `_`, or a case of an `Option`, a `Result` or a variant of the file. A name takes
+  a scalar or a `string`, also out of an `Option` or a `Result` whose type the
+  source shows; a text moves into the one body that runs. `if` after a row is its
+  guard. `(None, 1) | (Some(_), 2)` joins rows that name nothing.
+- The rows cover every combination: a missing one is reported by name, and so is
+  a row that is never reached (`SPX-P206`).
+- `match` one value at a time for a text in a variant of the file and for a text in
+  both cases of one `Result`.
+- A pattern inside a pattern is one for the value that the case holds
+  (`PATTERN-SUGAR-V1.md`).
+
 ## Outside this profile
 
-Nested tuples, other element types, tuple patterns in `match`, equality of
+Nested tuples, other element types, a tuple pattern over a named tuple, equality of
 whole tuples, and `Option` or `Result` of a tuple stay refused, the last two as
 for every record. Declare a record with named fields for these shapes.
 

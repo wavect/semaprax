@@ -15,6 +15,7 @@ use crate::vec_ops::LEN_NAME;
 pub(super) mod free;
 mod growing_push;
 mod last;
+pub(super) mod ok_or;
 mod outcomes;
 pub(super) mod taken;
 
@@ -75,6 +76,11 @@ impl Parser {
         }
         if args.is_empty() {
             if let Some(value) = self.tested_outcome(receiver, method, span) {
+                return Some(value);
+            }
+        }
+        if let ("ok_or", [error]) = (method, args) {
+            if let Some(value) = self.ok_or(receiver, error, span) {
                 return Some(value);
             }
         }

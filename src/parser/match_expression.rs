@@ -20,11 +20,20 @@ impl Parser {
         start: Span,
         mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
     ) -> Result<Expr, Diagnostic> {
+        if self.at_tuple_match() {
+            return self.tuple_match(start, arm_value);
+        }
         let mode = self.contextual_match_mode()?;
         let mut scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
         if self.at_text_arm() {
             return self.text_match(start, mode, scrutinee, arm_value);
+        }
+        if mode != MatchMode::Borrow
+            && self.in_function_body
+            && super::tuple_match::patterns::nested_arms(&self.tokens, self.cursor)
+        {
+            return self.nested_match(start, scrutinee, arm_value);
         }
         let released = mode == MatchMode::Value && self.release_taken(&scrutinee);
         let mut arms = Vec::new();

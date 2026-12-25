@@ -19,17 +19,17 @@ use super::super::prelude_constructor::own_names;
 use crate::lexer::{Token, TokenKind};
 
 /// The result of a function, `None` where it is no `Option` or `Result`.
-struct Outcome<'a> {
+pub(super) struct Outcome<'a> {
     /// The first word of the payload type.
     payload: &'a str,
-    scalar: bool,
-    error: Option<&'a str>,
+    pub(super) scalar: bool,
+    pub(super) error: Option<&'a str>,
 }
 
-struct Function<'a> {
-    name: &'a str,
-    at: usize,
-    outcome: Option<Outcome<'a>>,
+pub(super) struct Function<'a> {
+    pub(super) name: &'a str,
+    pub(super) at: usize,
+    pub(super) outcome: Option<Outcome<'a>>,
 }
 
 /// One accepted `?`: the first token of the call, and the `?`.
@@ -41,15 +41,15 @@ struct Form {
     fails: bool,
 }
 
-struct Source<'a> {
-    tokens: &'a [Token],
-    partner: Vec<Option<usize>>,
-    enclosing: Vec<Option<usize>>,
-    functions: Vec<Function<'a>>,
+pub(super) struct Source<'a> {
+    pub(super) tokens: &'a [Token],
+    pub(super) partner: Vec<Option<usize>>,
+    pub(super) enclosing: Vec<Option<usize>>,
+    pub(super) functions: Vec<Function<'a>>,
 }
 
 impl<'a> Source<'a> {
-    fn new(tokens: &'a [Token]) -> Option<Self> {
+    pub(super) fn new(tokens: &'a [Token]) -> Option<Self> {
         let mut partner = vec![None; tokens.len()];
         let mut enclosing = vec![None; tokens.len()];
         let mut open: Vec<usize> = Vec::new();
@@ -87,11 +87,11 @@ impl<'a> Source<'a> {
         Some(source)
     }
 
-    fn is(&self, index: usize, kind: &TokenKind) -> bool {
+    pub(super) fn is(&self, index: usize, kind: &TokenKind) -> bool {
         is(self.tokens, index, kind)
     }
 
-    fn word(&self, index: usize) -> Option<&'a str> {
+    pub(super) fn word(&self, index: usize) -> Option<&'a str> {
         word(self.tokens, index)
     }
 
@@ -135,7 +135,7 @@ impl<'a> Source<'a> {
 
     /// The first token of the statement of the block `open` that holds `index`,
     /// a token at the level of that block.
-    fn start(&self, open: usize, index: usize) -> Option<usize> {
+    pub(super) fn start(&self, open: usize, index: usize) -> Option<usize> {
         let mut at = index;
         while at > open + 1 {
             let before = at - 1;
@@ -151,10 +151,16 @@ impl<'a> Source<'a> {
         Some(at)
     }
 
+    /// The function that `around` finds, where such a statement stands between.
+    fn left(&self, block: usize) -> Option<&Function<'a>> {
+        self.around(block)
+            .and_then(|(function, passes)| passes.then_some(function))
+    }
+
     /// The function whose body holds the `{` at `block`, when only `if`, `match`
-    /// and loop statements stand between them and one of them is a loop or is
-    /// followed by more code.
-    fn left(&self, mut block: usize) -> Option<&Function<'a>> {
+    /// and loop statements stand between them, and whether one of them is a loop
+    /// or is followed by more code.
+    pub(super) fn around(&self, mut block: usize) -> Option<(&Function<'a>, bool)> {
         let mut passes = false;
         loop {
             let around = self.enclosing[block];
@@ -164,7 +170,7 @@ impl<'a> Source<'a> {
                 .rev()
                 .find(|function| function.at < block && self.enclosing[function.at] == around);
             if let Some(function) = function {
-                return Some(function).filter(|_| passes);
+                return Some((function, passes));
             }
             let mut around = around.filter(|open| self.is(*open, &TokenKind::LBrace))?;
             if self.is(block.checked_sub(1)?, &TokenKind::FatArrow) {
@@ -252,7 +258,7 @@ impl<'a> Source<'a> {
 }
 
 /// A name that no token of the file spells.
-fn fresh(tokens: &[Token], name: &str) -> TokenKind {
+pub(super) fn fresh(tokens: &[Token], name: &str) -> TokenKind {
     let taken = |name: &str| (0..tokens.len()).any(|index| word(tokens, index) == Some(name));
     let mut fresh = name.to_owned();
     let mut number = 0usize;

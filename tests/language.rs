@@ -87,6 +87,8 @@ mod byte_widening;
 mod character_scalars;
 #[path = "language/checked_literal_format.rs"]
 mod checked_literal_format;
+#[path = "language/class_functions.rs"]
+mod class_functions;
 #[path = "language/class_declarations.rs"]
 mod class_declarations;
 #[path = "language/class_inheritance.rs"]
@@ -149,6 +151,8 @@ mod interop_scalar_widen;
 mod interpreter_scalar_widen;
 #[path = "language/let_exits.rs"]
 mod let_exits;
+#[path = "language/list_chains.rs"]
+mod list_chains;
 #[path = "language/list_syntax.rs"]
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
@@ -169,6 +173,10 @@ mod match_modes_syntax;
 mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
+#[path = "language/nested_patterns.rs"]
+mod nested_patterns;
+#[path = "language/option_ok_or.rs"]
+mod option_ok_or;
 #[path = "language/option_try_semantics.rs"]
 mod option_try_semantics;
 #[path = "language/owned_bounded_box_v1.rs"]
@@ -291,6 +299,8 @@ mod text_toolkit_v1;
 mod text_views;
 #[path = "language/try_then_owned.rs"]
 mod try_then_owned;
+#[path = "language/tuple_match.rs"]
+mod tuple_match;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]

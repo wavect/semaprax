@@ -102,7 +102,7 @@ impl Parser {
         Some(value)
     }
 
-    fn copied_text(&mut self, value: &mut Expr) {
+    pub(super) fn copied_text(&mut self, value: &mut Expr) {
         if let Some(view) = self.text_field_view(value) {
             *value = view;
         } else if matches!(value.kind, ExprKind::Var(_)) && self.is_string_text(value) {

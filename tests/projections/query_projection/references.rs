@@ -527,14 +527,20 @@ fn methods_and_invariants_have_their_calls() {
     let of = |caller: &str| callers.iter().filter(|name| *name == caller).count();
     assert_eq!((of("shapes.seats"), of("shapes.base.more")), (2, 2));
 
-    // A clause that binds names is not read by name.
+    // A clause that binds names keeps its calls; its fields stay unproved.
     let bound = SHAPES.replace(
         "    requires low(limit)\n    requires add",
         "    requires match limit { n => low(n), }\n    requires add",
     );
     assert_ne!(bound, SHAPES);
     std::fs::write(root.join("src/shapes.spx"), bound).unwrap();
-    refused(&root, &["--id", "shapes.low"], 1);
+    assert_eq!(
+        calls("shapes.low"),
+        [
+            row("low", "shapes.seats", "requires"),
+            row("low", "shapes.total", "requires"),
+        ]
+    );
     refused(&root, &["--id", "shapes.seats.limit"], 1);
 }
 

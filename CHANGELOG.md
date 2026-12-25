@@ -1,3 +1,12 @@
+## Calls in record invariants, and functions used as values (#3034, 2026-12-25)
+
+- A rename or a signature change of a function also changes the `requires`
+  clauses of a record. Before, it was refused with an unknown function.
+- A rename also changes a function used as a value, as in `apply(twice, n)`, and
+  leaves a parameter or binding of the same name alone.
+- `query --calls`, `context` and `impact` list the record whose clause calls a
+  function of the same file, and `references` reads clauses that bind names.
+
 ## A repeated rename in the editor checks nothing again (#3034, 2026-12-25)
 
 - `semaprax lsp` kept only the renamed project after a rename, so the next request

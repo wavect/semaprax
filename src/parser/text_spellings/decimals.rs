@@ -20,7 +20,8 @@ pub(super) const FIXED: &str = "f64_fixed_text";
 /// decimals the last digit is in the whole part, so that is what it rounds. Its
 /// product is below 2^53; a larger one is whole and even, and what it lost is a
 /// multiple of 2^-39 and below 9, so the sum with 16 is exact, positive and as
-/// even. A value that rounds to zero has no sign. From 2^53 on an `f64` has no
+/// even. A negative value keeps its sign where it rounds to zero, and so does
+/// `-0.0`, which only a division tells from `0.0`. From 2^53 on an `f64` has no
 /// fraction.
 const FIXED_SOURCE: &str = r#"
 @id("MODULE.f64_fixed_text")
@@ -35,7 +36,7 @@ fn f64_fixed_text(value: f64, scale: f64) -> string
         let carry = scaled >= i64_from_f64(scale);
         let whole = i64_from_f64(if carry { floor + 1.0 } else { floor });
         let part = if carry { 0 } else { scaled };
-        let sign = if value < 0.0 && whole + part > 0 { "-" } else { "" };
+        let sign = if value < 0.0 || value == 0.0 && 1.0 / value < 0.0 { "-" } else { "" };
         let text = string_concat(sign, string_from_i64(whole));
         if scale > 1.0 {
             string_concat(string_concat(text, f64_point_text(part, i64_from_f64(scale))), string_from_i64(part))

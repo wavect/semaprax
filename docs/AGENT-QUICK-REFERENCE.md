@@ -197,11 +197,11 @@ expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
 `u8_from_i64`; `char_from_u8` takes any byte value (not code points);
-`char_from_i64` (`core.num.char_from_i64`) takes `0..=0x10FFFF` except
-`0xD800..=0xDFFF`, NUL included (qualification pending). Out of range:
-`semaprax.convert.v1` code 1. Conversions run on the interpreter, native and
-Core Wasm; public Wasm exports refuse float ones (`SPX-W116`). `%` supports i64, i32, u8 and usize; a
-zero divisor fails and signed `MIN % -1` is a remainder overflow.
+`char_from_i64` takes `0..=0x10FFFF` except `0xD800..=0xDFFF`, NUL included
+(qualification pending). Out of range: `semaprax.convert.v1` code 1. Every
+engine runs them; public Wasm exports refuse float ones (`SPX-W116`).
+`%` takes i64, i32, u8 and usize; a zero divisor fails, and so does signed
+`MIN % -1`.
 
 ```semaprax
 module app.convert;
@@ -293,15 +293,11 @@ states a fact over calls; `semaprax test` and `properties` sample it
 
 Effects: the module lists `permit { … }`, and every function that performs
 or calls into an effect declares `uses { … }`. In a single file a function
-without a `uses` gains the permitted effects it needs. Missing `permit` is
-`SPX-E101`; a `uses` without a needed effect is `SPX-E102`.
+without a `uses` gains the permitted effects it needs.
 
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
   do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
-
-`match` on scalars needs a final catch-all arm (`_` or a binding) without a
-guard, else `SPX-T257`.
 
 Replacing a `let mut` string releases the old owner after the RHS succeeds;
 active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
@@ -405,16 +401,13 @@ fn main() -> i64
   (`SPX-T218`): apply `?` first, or take `borrow str`
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - Generic functions take every scalar for `T`, and `string` and plain records
-  when they only pass values on. If a Copy generic type rejects `usize` or `u8`
-  (`SPX-T223`), carry the value as `i64` with the named conversions.
-- `record … with { field: value }` is immutable update. Record construction
-  must name every field (`SPX-T213`).
+  when they only pass values on.
+- `record … with { field: value }` is immutable update.
 - Owned String/Bytes records, record loops and record Vecs have exact
   admitting profiles, some pending: `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
 
-- Import every type you name with `use type`, including nested types,
-  factory results, annotations, patterns and constructors (`SPX-G172`); see
-  `help language detail:imports`.
+- Import every type you name with `use type`, also nested types, factory
+  results, patterns and constructors: `help language detail:imports`.
 
 - Classes hold fields and `fn name(self: Class, …)` methods, called as
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
@@ -468,8 +461,7 @@ fn main() -> i64
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
-  records refuse them (`SPX-C103`), as do executable owned records
-  (`SPX-C104`).
+  and executable owned records refuse them.
 
 ## Ownership and resources
 
@@ -728,8 +720,7 @@ fn main() -> i64
 | `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:-^8}`, `{:08}` |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
-| `string_from_i64` | `(value: i64) -> string` canonical decimal |
-| `string_from_usize` | `(value: usize) -> string` canonical decimal |
+| `string_from_i64`, `string_from_usize` | `(value) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
 | `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
@@ -742,8 +733,7 @@ fn main() -> i64
 | `string_compare` | `(a: string, b: string) -> i64` `-1`/`0`/`1` in bytewise order |
 | `map_*`, `set_*` | Owned `Map<K,V>` / `Set<K>`; see String-keyed maps |
 | `string_as_str` | `(binding: string) -> borrow str` |
-| `str_len_bytes` | `(s: borrow str) -> i64` |
-| `str_is_empty` | `(s: borrow str) -> bool` |
+| `str_len_bytes`, `str_is_empty` | `(s: borrow str) -> i64` / `bool` |
 | `str_starts_with`, `str_contains` | `(s: borrow str, other: borrow str) -> bool` |
 | `str_as_bytes` | `(s: borrow str) -> Slice<u8>` |
 | `byte_len` | `(v: borrow Slice<u8>) -> usize` |
@@ -780,12 +770,7 @@ fn main() -> i64
 `string_format("id={}", 3)` consumes String without JSON escaping.
 Exact grammar/gates: `help language author:literal-format`.
 
-Reserved `string_len`: `SPX-S113`.
-
-Box boundaries: `help language detail:boxes` gives complete constraints.
-
-Integers print through `string_from_i64` or `string_from_usize`, a view and
-`stdout_write`.
+Box constraints: `help language detail:boxes`.
 
 Conditions admit String owners, temporaries and checked
 [borrowed predicates](BORROWED-STRING-PREDICATE-CONDITIONS-V1.md); a loop

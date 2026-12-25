@@ -18,18 +18,20 @@ const FILE_EXISTS: &str = "write `file_status(path) == 0` with a `str` path: 0 i
                            `file_read_text(path)` can read, 2 no such file; \
                            `file_read_text_or(path, fallback)` is the check and the read. All \
                            need `fs.read` in `permit` and `uses`";
-const WRITE_FILE: &str = "a single file cannot write a file with `semaprax run`: print the \
-                          text and let the shell keep it, `semaprax run <file> > out.txt`. A \
-                          Project whose profile admits `fs.write` writes two byte views with \
-                          `file_write_atomic(path, byte_len(path), data, byte_len(data))`, each \
-                          from a named text: `let view = string_as_str(name); let path = \
+const WRITE_FILE: &str = "print the text and let the shell keep it, `semaprax run <file> > \
+                          out.txt`, or write below a directory the run names: `semaprax run \
+                          <file> --allow-write out` with `fs.write` in `permit` and `uses` \
+                          writes two byte views with \
+                          `file_write_atomic(path, byte_len(path), data, byte_len(data))`, the \
+                          path beginning with `out/`, each view from a named text: `let view = string_as_str(name); let path = \
                           str_as_bytes(view);`; `file_write_new` refuses an existing file";
-const ENVIRONMENT: &str = "`semaprax run` does not read the environment for a single file: pass \
-                           the value as an argument, `semaprax run <file> -- \"$NAME\"`, read \
-                           with `arg_utf8(0usize)` under `process.args.read`. \
-                           `env_get_or(\"NAME\", \"fallback\")`, a `string` under \
-                           `process.environment.read`, is answered by `semaprax test` from \
-                           `@given_env(\"NAME\", \"value\")`, and a Project of the \
+const ENVIRONMENT: &str = "`env_get_or(\"NAME\", \"fallback\")` is a `string` under \
+                           `process.environment.read`; `semaprax run <file> --allow-env NAME` \
+                           names each variable the run may read, and no other is seen. An \
+                           argument works without a flag: `semaprax run <file> -- \"$NAME\"`, \
+                           read with `arg_utf8(0usize)` under `process.args.read`. `semaprax \
+                           test` answers from `@given_env(\"NAME\", \"value\")`, and a \
+                           Project of the \
                            `environment-io.v1` profile reads `env_value_utf8(index)` after \
                            `index_of` of `std.env`";
 const ARGUMENTS: &str = "write `arg_utf8(0usize)`, a `str`, for an index below `args_len()`, \

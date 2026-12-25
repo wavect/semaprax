@@ -52,7 +52,7 @@ pub(super) const SHARED_MEANING: &str =
 /// of a held owned `Bytes` value get the input bound as well, because the
 /// bytes of standard input are such a value; the bound of a value the program
 /// makes stays the shared one.
-fn single_file_limits(source: String) -> Result<String, Diagnostic> {
+pub(super) fn single_file_limits(source: String) -> Result<String, Diagnostic> {
     const SHARED_INPUT: &str = "#define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_OUTPUT: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
     const SHARED_ARGUMENTS: &str =
@@ -113,6 +113,9 @@ fn single_file_limits(source: String) -> Result<String, Diagnostic> {
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
+    if super::native_source_grants::selected(program) {
+        return super::native_source_grants::emit_runtime(output, program);
+    }
     super::native_host_output::emit_reporting_source_command_runtime(output);
     if appends_output(program) {
         super::native_host_output::emit_command_append_runtime(output);
@@ -165,7 +168,7 @@ pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
     false
 }
 
-const FILE_SHARED_RUNTIME_C: &str = r#"#if !defined(_WIN32)
+pub(super) const FILE_SHARED_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -215,7 +218,7 @@ static uint32_t spx_source_errno_status_v1(int error) {
 
 "#;
 
-const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host_file_read_text_v1(
+pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host_file_read_text_v1(
     struct spx_context *spx_ctx, spx_str_v1 path, char **result_out
 ) {
     if (spx_ctx == NULL || spx_ctx->target_state == NULL || result_out == NULL)
@@ -305,7 +308,7 @@ const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host_file_read_
 /// path grammar, walk below the file root and classification. Its answer is a
 /// value, so it records no status. It is one file operation and answers 4 when
 /// the read after it would be one too many.
-const FILE_STATUS_RUNTIME_C: &str = r#"static int64_t spx_host_file_status_v1(struct spx_context *spx_ctx, spx_str_v1 path) {
+pub(super) const FILE_STATUS_RUNTIME_C: &str = r#"static int64_t spx_host_file_status_v1(struct spx_context *spx_ctx, spx_str_v1 path) {
     if (spx_ctx == NULL || spx_ctx->target_state == NULL)
         spx_runtime_invariant_failure("file_status state is unavailable");
     /* Only the read records a status; name its helper so it is never unused. */
@@ -381,7 +384,7 @@ pub(super) fn emit_file_runtime(output: &mut impl COutput, program: &crate::hir:
 /// Standard input of a program that permits `process.stdin.read`: read whole
 /// before the root runs, within the bytes the arguments left of the shared
 /// input capacity. `stdin_read` copies it out once.
-const STDIN_SNAPSHOT_C: &str = r#"    static uint8_t spx_source_command_stdin_v1[SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1)];
+pub(super) const STDIN_SNAPSHOT_C: &str = r#"    static uint8_t spx_source_command_stdin_v1[SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1)];
     uint64_t stdin_length = UINT64_C(0);
 #if defined(_WIN32)
     if (_setmode(_fileno(stdin), _O_BINARY) == -1)
@@ -408,6 +411,9 @@ pub(super) fn emit_process_adapter(
     root_symbol: &str,
     program: &crate::hir::ResolvedProgram,
 ) {
+    if super::native_source_grants::selected(program) {
+        return super::native_source_grants::emit_process_adapter(output, root_symbol, program);
+    }
     // Line and column of `main`, as the interpreter's SPX-F116 gives them.
     let main_at = program
         .functions

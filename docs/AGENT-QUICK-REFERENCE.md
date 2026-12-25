@@ -851,10 +851,10 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
   the current directory. A failed run keeps what it printed, names the
   reason on stderr and exits 1; a missing file is such a failure unless
   `file_status(path)` was asked first (2: no such file).
-- `run` neither writes files nor reads the environment: redirect stdout, pass
-  values as arguments. `env_get_or("NAME", "fallback")` under
-  `process.environment.read` answers in `semaprax test` and on the web
-  (`SPX-F102`, `SPX-B103` under `run`).
+- `run f.spx --allow-write out --allow-env N`: with `fs.write`,
+  `file_write_atomic` writes below `out/` only; with
+  `process.environment.read`, `env_get_or("N", "none")` sees `N` only.
+  `--allow-read d` reads paths that begin with `d/`. No flag: exit 2.
 - `SPX-T269`: a loop condition cannot write.
   [Text Toolkit](TEXT-TOOLKIT-V1.md),
   [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).
@@ -1260,7 +1260,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a sequence is a Vec<T>, or a variant whose case names it again|
 | tree, linked list or expression; record that holds itself|`SPX-T217`, `SPX-T215`|variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: Copy scalars or records of them. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)|
 | println(a, b)|SPX-T203|println("{} {}", a, b); one value alone is println(a)|
-| read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
+| read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") with run --allow-env NAME|
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|

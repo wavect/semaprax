@@ -682,6 +682,61 @@ exhaust the steps of `semaprax test`. A run under `--policy` has a
 [fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
 names another.
 
+### Flags that grant
+
+A single file reads below the current directory and nothing else. Three flags
+of `semaprax run <file>`, on the interpreter and with `--native`, grant more
+for one run. Each may be given more than once: at most 8 directories and 64
+variables.
+
+| Flag | The module permits | What the program gains |
+| --- | --- | --- |
+| `--allow-read <dir>` | `fs.read` | `file_read_text` and `file_status` take a path that begins with `<dir>/` |
+| `--allow-write <dir>` | `fs.write` | `file_write_new` and `file_write_atomic` take a path that begins with `<dir>/`, and no other path |
+| `--allow-env NAME` | `process.environment.read` | the snapshot that `env_get_or` walks holds `NAME` when it is set |
+
+```text
+semaprax run report.spx --allow-write out --allow-env HOME -- q3
+```
+
+The module still declares the permit. A flag never adds one: a flag whose
+permit the module lacks is refused. A module that permits `fs.write` or
+`process.environment.read` does not start without the flag, and the refusal
+names it. Each refusal is one line on stderr, before `main` starts, with
+status 2.
+
+A path names a file in such a directory by beginning with the directory as the
+flag writes it (a `/` at the end of the flag does not count), then `/`: with
+`--allow-read /srv/data` the path is `/srv/data/a.csv`, with `--allow-write
+out` it is `out/a.txt`. What follows has the grammar of every path of a single
+file: no `.`, `..` or empty part, no `\`, `:` or NUL; otherwise the status is
+`semaprax.filesystem.v1` 1. A write to any other path has status 6.
+Reading below the current directory is unchanged, and a directory to write in
+is not one to read.
+
+The directory is opened once, before `main` starts, as a shell resolves its
+path, links included; from then on the open directory is the scope, so
+renaming it or a parent changes nothing. Below it each part of a path is opened
+without following a symbolic link (status 7). `file_write_new` never opens a
+name that exists (status 3, also for a link); `file_write_atomic` writes a
+temporary file beside the name and renames it over a regular file or a free
+name, so a second name of a file outside the directory is replaced and that
+file is unchanged. One write takes at most 65,536 bytes, the writes of one run
+1,048,576 bytes, and every read, question and write is one of its 64 file
+operations. The interpreter measures the steps of a run that ran out of them
+by running it again; a program that permits `fs.write` is not run twice.
+
+Not confined: a file that already has a second name in a directory to read is
+read, and a directory that another process moves out of the scope while one
+operation walks through it still receives that operation. The flags give no
+protection against another process that may write in the directory.
+
+An executable built from a file that permits `fs.write` or
+`process.environment.read` takes the same flags before its own arguments, with
+`--` after the last flag. An executable built from any other file does not take
+`--allow-read`; `run --native` does. A Web package and a Project do not take
+the flags, and Windows has none of them.
+
 ### Read the clock
 
 `clock_read() -> i64` (`core.host.clock-read`) returns the time in milliseconds

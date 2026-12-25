@@ -473,6 +473,7 @@ pub mod semantic_task_context;
 pub mod semantic_trace;
 pub mod simd_report;
 pub mod source_command;
+pub mod source_grants;
 #[cfg(feature = "unstable-rust-source-lowering")]
 pub mod stable_rust_lowering;
 pub mod static_protocol;

@@ -38,7 +38,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 ## First hour
 
 - A `let` takes the type of its value: `let words = text.split(",");`, `let names = ["a", "b"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.
-- Lists: `v.push(x);` grows it, `v.len()`, `a == b`, `v[i]` by `usize` or `i64`. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
+- Lists: `v.push(x);` grows it, `v.len()`, `a == b`, `v[i]` by `usize` or `i64`; `n as usize` and `v.len() as i64` convert. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
 - Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`; keep records in a `Vec` and their places in a `Map<string, i64>`: `v[m[k]].qty`.
 - `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; `stdin_text()` under `process.stdin.read`.
 - A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.
@@ -49,7 +49,7 @@ A single file may leave out the `module` line, the `@id` of a function and the e
 - `Option` and `Result` hold scalars, `string` and records of them; with a `string` a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.
 - `let Some(n) = string_to_i64(text) else { return Err("bad number"); };` exits early. In a loop write `match f(x) { Ok(n) => …, Err(e) => …, }`, not `?`.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.
-- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests only.
+- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests; `run f.spx --allow-env N` reads the real one.
 - There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.
 
 Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.

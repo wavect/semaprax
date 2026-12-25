@@ -22,6 +22,9 @@ const ATOMIC_TEMP_ATTEMPTS: usize = 64;
 pub struct ScopedFileProvider {
     root: OwnedFd,
     access: FileAccess,
+    /// Whether `write_atomic` gives the new file the permission bits of the
+    /// regular file it replaces. Without it every written file has 0600.
+    keep_mode: bool,
 }
 
 impl ScopedFileProvider {
@@ -31,7 +34,24 @@ impl ScopedFileProvider {
             return Err(FileFailure::InvalidPath);
         }
         let root = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
-        Ok(Self { root, access })
+        Ok(Self {
+            root,
+            access,
+            keep_mode: false,
+        })
+    }
+
+    /// The directory a person names on the command of a single-file run
+    /// (`source_grants`): its path is resolved once, as a shell resolves it,
+    /// links included, and the descriptor is the scope from then on.
+    pub fn open_named(root: &Path, access: FileAccess) -> Result<Self, FileFailure> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let root = fs::open(root, flags, Mode::empty()).map_err(io_failure)?;
+        Ok(Self {
+            root,
+            access,
+            keep_mode: true,
+        })
     }
 
     /// A read-only root for an allowlist. Unlike `open` this admits `.`, which
@@ -41,6 +61,7 @@ impl ScopedFileProvider {
         Ok(Self {
             root,
             access: FileAccess::ReadOnly,
+            keep_mode: false,
         })
     }
 
@@ -57,6 +78,7 @@ impl ScopedFileProvider {
         Ok(Self {
             root,
             access: self.access,
+            keep_mode: self.keep_mode,
         })
     }
 
@@ -271,16 +293,19 @@ impl FileProvider for ScopedFileProvider {
             return Err(FileFailure::CapacityExceeded);
         }
         let (parent, name) = self.parent(path)?;
-        match fs::statat(
+        // The permission bits of a file that is replaced, without set-id bits.
+        let replaced = match fs::statat(
             &parent,
             OsStr::from_bytes(&name),
             fs::AtFlags::SYMLINK_NOFOLLOW,
         ) {
-            Ok(metadata) if FileType::from_raw_mode(metadata.st_mode) == FileType::RegularFile => {}
+            Ok(metadata) if FileType::from_raw_mode(metadata.st_mode) == FileType::RegularFile => {
+                Some(Mode::from_raw_mode(metadata.st_mode) & (Mode::RWXU | Mode::RWXG | Mode::RWXO))
+            }
             Ok(_) => return Err(FileFailure::InvalidFileType),
-            Err(rustix::io::Errno::NOENT) => {}
+            Err(rustix::io::Errno::NOENT) => None,
             Err(error) => return Err(io_failure(error)),
-        }
+        };
         let mut temporary = None;
         let mut file = None;
         for _ in 0..ATOMIC_TEMP_ATTEMPTS {
@@ -309,8 +334,12 @@ impl FileProvider for ScopedFileProvider {
         }
         let temp = temporary.ok_or(FileFailure::IoFailure)?;
         let file = file.expect("atomic temporary file accompanies its name");
+        let moded = match replaced {
+            Some(mode) if self.keep_mode => fs::fchmod(&file, mode).is_ok(),
+            _ => true,
+        };
         let written = std::fs::File::from(file).write_all(data);
-        if written.is_err() {
+        if !moded || written.is_err() {
             let _ = fs::unlinkat(&parent, OsStr::new(&temp), fs::AtFlags::empty());
             return Err(FileFailure::IoFailure);
         }

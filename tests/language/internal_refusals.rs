@@ -141,12 +141,14 @@ fn record_text_in_a_traversal_is_copied_directly() {
 fn a_str_name_with_two_sources_names_its_value() {
     advises(
         &refused(
-            "let name = \"abc\"; let ready = true; let view = if ready { string_as_str(name) } else { str\"none\" }; size(view)",
+            "let name = \"abc\"; let ready = true; let view: str = if ready { string_as_str(name) } else { str\"none\" }; size(view)",
             "if ready",
         ),
         "if ready { size(string_as_str(name)) } else { size(str\"none\") }",
         "let name = \"abc\"; let ready = true; if ready { size(string_as_str(name)) } else { size(str\"none\") }",
     );
+    // Without the type, the name holds a `string` that each branch copies.
+    compiles("let name = \"abc\"; let ready = true; let view = if ready { string_as_str(name) } else { str\"none\" }; size(view)");
 }
 
 #[test]

@@ -6,6 +6,14 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+/// `return`, `break` and `continue` inside a value that is assigned, passed
+/// or returned. The one admitted place in a value is the `match` or `if` on
+/// the right of a `let`, so the way out is to bind first.
+const EXIT_IN_VALUE: &str = "`return`, `break` and `continue` are statements, and this one sits \
+    inside a value that is assigned, passed to a call or returned. Bind the value with a `let` \
+    first, where an arm may leave, and use the name after it: `let parsed = match text_number { \
+    Some(n) => n, None => { return 2; }, };` then `limit = parsed;`";
+
 pub(super) fn validate(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
     for function in program
         .functions()
@@ -114,7 +122,7 @@ fn walk(
         ExprKind::LexicalExit { kind, value } => {
             if !statement_route {
                 diagnostics.push(error(program, "SPX-T312", "lexical exit crosses a value-evaluation or callable boundary", expr.span)
-                    .with_help("place the exit on a direct function, loop or conditional statement-tail route; initializer, argument, aggregate, return-operand, yield and closure crossings are not admitted"));
+                    .with_help(EXIT_IN_VALUE));
             } else if matches!(kind, LexicalExitKind::Break | LexicalExitKind::Continue)
                 && loops == 0
             {

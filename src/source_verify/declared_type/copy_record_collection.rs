@@ -39,10 +39,10 @@ pub(in crate::source_verify) fn outcome_argument(
     crate::prelude::ast_variant_argument(name, argument)
         || (matches!(name, "Option" | "Result")
             && matches!(argument, Type::Named { name, arguments }
-                if arguments.is_empty()
-                    && types.declaration(name).is_some_and(|declaration| {
-                        matches!(declaration.kind, TypeDeclarationKind::Record { .. })
-                    }))
+            if arguments.is_empty()
+                && types.declaration(name).is_some_and(|declaration| {
+                    matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+                }))
             && reassignable(types, argument))
 }
 

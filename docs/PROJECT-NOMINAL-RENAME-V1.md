@@ -51,7 +51,7 @@ the generated canonical source diff, not a second graph source of truth.
 `candidate/type_rename.rs` delegates to a crate-private owned-source entry point
 in `semantic_workspace_operations`. The entry point reuses the existing
 Operations AST/HIR occurrence collector, namespace checks, source-token planner,
-canonical rendering and independent candidate replay. It infers one nominal
+canonical rendering with comments and independent candidate replay. It infers one nominal
 declaration operation from the retained source and returns canonical sources.
 It does not call managed-workspace publication or open paths and locks.
 
@@ -104,10 +104,13 @@ rebase or static test planning.
 ## Bounds and evidence
 
 Existing Project, source, history and target bounds remain active. The reused
-Operations engine caps its graph builder, aggregate builder work, occurrences
-and rendered source using its existing limits; the new entry point does not
-raise those caps. Capacity failures return diagnostics rather than truncating
-the reference inventory. Candidate request errors retain `SPX-G225`, stale
+Operations engine caps occurrences and rendered source using its existing
+limits. The files and graph bytes of a rename have the limits of a Project
+(32 files with those of its dependencies, 128 MiB for one graph). A rename
+builds two of them, before and after, and its total is four times the limit of
+one. These bounds count what the builders charge, not memory in use at one time.
+A manifest cannot change them. Capacity failures return diagnostics rather than
+truncating the reference inventory. Candidate request errors retain `SPX-G225`, stale
 candidate/Project bindings `SPX-G224`, and rebase conflicts `SPX-G235`; lower
 Operations, Graph, parser and verifier diagnostics propagate unchanged.
 

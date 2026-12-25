@@ -21,11 +21,6 @@ pub(super) struct OwnerImports {
 }
 
 impl OwnerImports {
-    /// The scalar vector imports, for the read windows.
-    pub(super) fn vectors(&self) -> &VecImports {
-        &self.vectors
-    }
-
     /// Intern the types in the order that Web modules have always had.
     pub(super) fn select(
         program: &ResolvedProgram,
@@ -139,11 +134,6 @@ impl VecImports {
                 .then(|| intern(&[I64, I32, I64, I64], &[I64])),
             sort: crate::vec_ops::resolved_program_uses_sort(program),
         }
-    }
-
-    /// The types of the length and element reads of scalar vectors.
-    pub(super) fn read_types(&self) -> Option<[u32; 2]> {
-        self.scalar.map(|[_, _, length, get, _]| [length, get])
     }
 
     pub(super) fn count(&self) -> u32 {

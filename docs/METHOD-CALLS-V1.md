@@ -23,6 +23,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
+| `v.mean()`, `v.median()`, `v.quantile(q)`, `v.variance()`, `v.stddev()` for `f64`; `v.min()`, `v.max()` for `i64` or `f64` | `vec_mean_f64(v)` and so on, the [statistics](NUMERIC-FUNCTIONS-V1.md#statistics-of-a-vector) |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
@@ -34,7 +35,10 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `m.get(k)`, `m.get_or(k, d)`, `m.contains_key(k)`, `m.is_empty()`, `m.insert(k, x);`, `m.remove(k);` | see [Map Syntax](MAP-SYNTAX-V1.md) |
 | `v.iter()`, `v.enumerate()`, `v.rev()`, `m.keys()`, `m.values()`, `m.items()` in a `for` header | see [Range For](RANGE-FOR-V1.md) |
 | `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
-| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.powf(y)` or `x.pow(y)`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
+| `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()`, `y.atan2(x)`, `x.sinh()`, `x.cosh()`, `x.tanh()` | `f64_sin(x)` and so on, see [Angles](NUMERIC-FUNCTIONS-V1.md#angles) |
+| `x.hypot(y)`, `x.cbrt()`, `x.round_to(k)`, `x.to_degrees()`, `x.to_radians()` | `f64_hypot(x, y)`, `f64_degrees(x)` and so on, see [Constants, roots and rounding](NUMERIC-FUNCTIONS-V1.md#constants-roots-and-rounding) |
+| `n.gcd(k)`, `n.lcm(k)` | `i64_gcd(n, k)`, `i64_lcm(n, k)` |
 
 Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
 `i64` and `x` an `f64` whose type the source shows. The functions of numbers are
@@ -115,7 +119,7 @@ The statement means, with three names that the file does not use:
 let done = {
     let full = if vec_len<T>(v) == vec_capacity<T>(v) {
         let n = vec_len<T>(v);
-        v = vec_reserve_exact<T>(v, if n < 4096usize { n + 1usize } else { 8192usize - n });
+        v = vec_reserve_exact<T>(v, if n < 8388608usize { n + 1usize } else { 16777216usize - n });
         0
     } else {
         0
@@ -126,10 +130,12 @@ let done = {
 ```
 
 A full vector of `n` elements gets room for `2n + 1`, so any number of pushes
-copies each element fewer than two times on average. A vector holds at most
-8192 elements: from 4096 on the reserve asks for the limit itself, and the push
-after the 8192nd element fails with `semaprax.vec.v1` code 1. `fmt` prints the
-statement in this explicit form.
+copies each element fewer than two times on average. The two numbers are for a
+vector of scalars, which [holds](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
+16777216: from half of it on the reserve asks for the limit itself, and the push
+after the last element fails with `semaprax.vec.v1` code 1. A `string` has
+1048576, and a record what its fields leave. `fmt` prints the statement in this
+explicit form.
 
 | Element of `v` | Reserve |
 | --- | --- |

@@ -322,6 +322,9 @@ and arguments are charged to the caller. A maximum on an instance therefore
 always holds and a positive minimum always fails. All three engines agree.
 
 The default interpreter accepts independent `--max-steps N` and `--json`.
+Without `--max-steps` the budget is 1,000,000 steps. Unlike a run without a
+policy, it does not [grow with the input](TEXT-TOOLKIT-V1.md#steps-and-input),
+and no field of a policy sets it.
 The latter suppresses both application transcripts and emits one
 `semaprax.command-run.v1` object after evaluation, including the entry ID,
 settled outcome, step count, charged invocation counts, budget failure

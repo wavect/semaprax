@@ -77,7 +77,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 crate::literal_format::accepts_ast_type,
                             )
                         {
-                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span).with_help(hints::FORMAT_VALUE_HELP));
+                            self.diagnostics.push(hints::text_values::format_value(
+                                self.program,
+                                self.types,
+                                index - 1,
+                                argument,
+                                &actual.ty,
+                            ));
                         }
                         let parameter = crate::ast::Param {
                             name: format!("value{}", index - 1),
@@ -299,6 +305,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
         let next = index + 1;
+        let mut borrowed_bytes_loans = borrowed_bytes_loans;
+        if next < args.len()
+            && matches!(
+                target,
+                VerifierCallTarget::Byte(_)
+                    | VerifierCallTarget::HostIo(_)
+                    | VerifierCallTarget::CommandIo(_)
+            )
+        {
+            // A byte or host operation has no parameter list that lends its
+            // views.
+            borrowed_bytes_loans.extend(crate::source_verify::loans::hold_argument_view(
+                self.program,
+                argument,
+                actual.as_ref(),
+                &mut self.scopes[scope].bindings,
+                self.types,
+            ));
+        }
         if let Some(argument) = args.get(next) {
             self.frames.push(VerifierFrame::ResumeCallArgument {
                 expression,
@@ -623,8 +648,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ),
                     argument.span,
                 );
-                self.diagnostics
-                    .push(diagnostic.with_related(parameter_site(method, index + 1)));
+                self.diagnostics.push(hints::with_optional_help(
+                    diagnostic.with_related(parameter_site(method, index + 1)),
+                    actual.as_ref().and_then(|actual| {
+                        hints::text_values::copy_help(&param.ty, &actual.ty, argument)
+                    }),
+                ));
             }
             check_argument_ownership(
                 self.program,

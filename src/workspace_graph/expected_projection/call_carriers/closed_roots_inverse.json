@@ -911,423 +911,123 @@
     },
     "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
       "current": {
-        "length": 69432,
-        "sha256": "d238c744700a87d209fa759e2cf0d3fd23643963907e1dbdfd5939e7a5bc8567"
+        "length": 78550,
+        "sha256": "ad9e3bf288491003d18a6fef4b751cd2f8be98f5030be519bb13072289b82782"
       },
       "edits": [
         {
-          "start": 612,
-          "end": 2261,
-          "after": "## Imported function values\n\nThe independent source check compares imported dependencies with resolved\nexpression identities. It recognizes an imported function alias used as\nthe entire initializer of an immutable let in the outer function body.\nThe identity uses the statement's original ordinal, `body.sN.value`.\nParameters and earlier lets take precedence over imports. A new let only\nshadows its name after the initializer. The reference itself adds no\ndirect call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename)\nreports the reference and resolved local invocations separately.\nUnmatched dependencies still produce `SPX-G173`.\n\n## Calls in class methods\n\nA class method that calls an imported function, in its body, `requires`, or\n`ensures`, is the caller of an ordinary `call` edge. Three validators read these\nedges from the class declaration, as they do for plain functions, and each\nrefuses a missing, forged, or redirected one with `SPX-G173`:\n\n| Compared | With |\n| --- | --- |\n| resolved method body | authored method |\n| graph edges | authored method |\n| graph edges | retained method body |\n\nA class that extends another class is still refused in a Project, with or without\nimported calls.\n\nThe declaration index and the declaration reconstruction compare declarations\nonly; they see no call edges of plain functions or of methods. An imported\ncall may also stand in the receiver (`.arg.0`) or an argument (`.arg.N`, from 1)\nof a method call, in a method or in a plain function. A type reference\nin a method uses the same paths as in a plain function (`function.<id>.param.N`).\n\n",
+          "start": 611,
+          "end": 9074,
+          "after": "\n## Imported function values\n\nThe independent source check compares imported dependencies with resolved\nexpression identities. It recognizes an imported function alias used as\nthe entire initializer of an immutable let in the outer function body.\nThe identity uses the statement's original ordinal, `body.sN.value`.\nParameters and earlier lets take precedence over imports. A new let only\nshadows its name after the initializer. The reference itself adds no\ndirect call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename)\nreports the reference and resolved local invocations separately.\nUnmatched dependencies still produce `SPX-G173`.\n\n## Calls in class methods\n\nA class method that calls an imported function, in its body, `requires`, or\n`ensures`, is the caller of an ordinary `call` edge. Three validators read these\nedges from the class declaration, as they do for plain functions, and each\nrefuses a missing, forged, or redirected one with `SPX-G173`:\n\n| Compared | With |\n| --- | --- |\n| resolved method body | authored method |\n| graph edges | authored method |\n| graph edges | retained method body |\n\nThe declaration index and the declaration reconstruction compare declarations\nonly; they see no call edges of plain functions or of methods. An imported\ncall may also stand in the receiver (`.arg.0`) or an argument (`.arg.N`, from 1)\nof a method call, in a method or in a plain function. A type reference\nin a method uses the same paths as in a plain function (`function.<id>.param.N`).\n\n## Classes that extend a class\n\nThe name of the parent is a type reference with the path `type.<id>.extends`. If\nanother module declares the parent, it is an ordinary `type_reference` edge. An\ninherited member keeps the identity and the owner of the class that declares it.\n\nThree validators derive each class again from the authored declarations of all\nmodules, and each refuses a graph that disagrees with `SPX-G173`:\n\n| Validator | Reads |\n| --- | --- |\n| declaration index | resolved modules |\n| declaration reconstruction | resolved modules |\n| retained declaration shapes | retained modules |\n\nThey compare the parent, the members (those of the furthest ancestor first, with\nidentity, name, position and type), the declared methods, and the method that each\nmethod call and each `super` call reaches. The linker has no sources. It requires\nthat a class starts with exactly the members of its linked parent.\n\nAll three use one derivation. The declaration index also reads the declarations a\nsecond time with separate code. This reading shares nothing with the derivation:\n\n| Fact | Readings |\n| --- | --- |\n| parent, up to the furthest ancestor | 2 |\n| member count, order, identity and name | 2 |\n| target of each `super` call | 2 |\n| member type, position number and source span | 1 |\n| list of declared methods | 1 |\n| target of a method call that is not a `super` call | 1 |\n\nAn error in the derivation of a fact with one reading would pass all three\nvalidators.\n\nAn importer must import every ancestor whose name it needs, so the class of a\nthird module imports its parent and its grandparent. The importer keeps the\nsignatures of the methods. If a contract or a body of an imported class\nmay name something of its own module, the importer sees a placeholder body; the\nprogram always runs the body of the declaring module.\n\n## Records and variants of another module\n\nA scalar Project may import a type with `use type` if all its members are Copy:\n\n| Imported type | Result |\n| --- | --- |\n| class | admitted |\n| record of Copy scalars, or of such records and variants | admitted |\n| record with a Copy `Option` or `Result` member | admitted |\n| variant whose payloads are such values | admitted |\n| type with a `string`, `Bytes` or other owned member | refused, `SPX-G172` |\n| type with a type parameter | refused, `SPX-G172` |\n| record with `requires` clauses, in every profile | refused, `SPX-G172` |\n\nThe importer builds, reads, updates and matches the value like a type of its own.\nThe three validators above compare every record and variant with its declaration:\nthe cases, and the identity, name, position, span and type of each member. The\ntypes of a declaration with a type parameter are not compared. A second check\nrequires that the importer states the same shape as the declaring module.\n\n## Generic functions of another module\n\n`use function @id(\"a.pick\") from app.pick as pick;` may name a generic function,\nand the importing module calls it with its own type arguments, `pick<i64>(1, 2)`.\nThe function must be complete in itself:\n\n- each parameter is by value, and it and the result are a scalar or one of the\n  type parameters;\n- the body and the contracts use literals, parameters, locals, operators, `if`,\n  `let`, assignment and `while`, and call only operations of the language. A call of\n  a function that the module declares or imports is refused with `SPX-G172`, and so\n  is an importer that has a function of the name of a called operation.\n\nFor another generic function, import an ordinary function that calls it. The\ninstance has the identity that derives from the function and the type arguments,\nand belongs to the module that declares the function. Modules that need the same\ninstance share it, whatever name the import has.\n\n## `Option` and `Result` between functions\n\nA function of a scalar Project may take and return a Copy `Option` or `Result`, in\nits own module and across modules. The linker adds the declarations of the\ncompiler only to a program that names one of the two.\n\n| Signature type | Result |\n| --- | --- |\n| `Option` or `Result` with only Copy scalar arguments | admitted |\n| `Option` or `Result` with an `Option` or record argument | refused, `SPX-T223` |\n| `Option` or `Result` with a `string` argument | refused, `SPX-G172` or `SPX-G174` |\n| record, class or variant | refused, `SPX-G172` or `SPX-G174` |\n\nThe declaration index and the reconstruction compare both types, as every resolved\nmodule states them, with the compiler's own declaration: parameters, cases, and the\nidentity, name, position and type of each member. A retained module may not declare\nthem at all.\n\n## `return` beside calls, records and imports\n\nA `return`, `break` or `continue` that keeps its place in canonical source, such as\na `return` in an arm of the final `match`, needs the facts of a complete program.\nA retained module holds only its own functions, so the graph links the retained\nmodules once more into one program. Linking derives every loan, cleanup and exit\nfact again from the function bodies and validates it.\n\nThis program answers for a module only if each function the module retains is equal\nto its linked counterpart. A changed cleanup plan, exit target or exit kind has no\nsuch counterpart and keeps the refusal `SPX-G410`. If the workspace does not link\nas a whole, the graph links the module with only what it reaches. A module of scalar\nfunctions without calls keeps its own, narrower check. The regressions are in\n`tests/project/match_arm_returns.rs`.\n\nA module that also has `str\"…\"` literals has a closed check of its own first. It\ncompares every function with facts taken from the source, and covers scalars, text\nviews, flat records and pure imported helpers. The linked program answers for such\na module only when the retained declarations show that the closed check does not\ncover it:\n\n| Outside the closed check | Examples |\n| --- | --- |\n| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, variant, record with an `Option` field or more than eight fields, function value as a parameter |\n| imported helper | `return` in its body, `string`, `str\"…\"` literal, recursion, generic call, `Option` inside the body |\n| imported type | record with an `Option` field, variant |\n\nThe literals are compared with the source in either case. Everything else that has\nsource facts is compared with them too, and every function of the program must\nequal the one its module retains. All of these keep the refusal `SPX-G410`: absent\nfacts that the capture did not record as declined, a record that claims so for a\ncovered module, a pure helper without facts, and a changed plan in any module.\nBodies without source facts have, as in a module without literals, no comparison\nwith the source text; the program validates them as they are. The regressions are\nin `tests/project/static_text_returns.rs`.\n",
           "before": ""
         },
         {
-          "start": 4916,
-          "end": 5207,
-          "after": "\nAn import whose identity its provider no longer declares is refused with\n`SPX-G172` at its `use` line, even when checking another import first fails on\nit. The help suggests a declared identity of the same kind only when exactly one\nis close to the missing spelling; no source is repaired.\n",
+          "start": 11731,
+          "end": 12022,
+          "after": "An import whose identity its provider no longer declares is refused with\n`SPX-G172` at its `use` line, even when checking another import first fails on\nit. The help suggests a declared identity of the same kind only when exactly one\nis close to the missing spelling; no source is repaired.\n\n",
           "before": ""
         },
         {
-          "start": 7451,
-          "end": 7454,
-          "after": "134",
-          "before": "67"
+          "start": 14241,
+          "end": 14279,
+          "after": "| `max_builder_bytes` | 134,217,728 |\n",
+          "before": "| `max_builder_bytes` | 67,108,864 |\n"
         },
         {
-          "start": 7455,
-          "end": 7458,
-          "after": "217",
-          "before": "108"
+          "start": 14464,
+          "end": 14697,
+          "after": "Corrective byte compatibility: `max_builder_bytes` is 134,217,728 because that\nis the `SPX-G171` enforcement limit (see \"Builder ceiling and replay scratch\nledger\" below for the raise from 67,108,864). Earlier v1 output that encoded\n",
+          "before": "Corrective byte compatibility: `max_builder_bytes` is 67,108,864 because that\nis the `SPX-G171` enforcement limit. Earlier v1 output that encoded\n"
         },
         {
-          "start": 7459,
-          "end": 7462,
-          "after": "728",
-          "before": "864"
+          "start": 20716,
+          "end": 20935,
+          "after": "At the default 134,217,728-byte builder limit, an exhausted primary formatter\nborrows the complete fixed message ``Workspace Semantic Graph `builder_bytes` exceeds 134217728``. It retains the formatter's original debit\n",
+          "before": "At the default 67,108,864-byte builder limit, an exhausted primary formatter\nborrows the complete fixed message ``Workspace Semantic Graph `builder_bytes` exceeds 67108864``. It retains the formatter's original debit\n"
         },
         {
-          "start": 7704,
-          "end": 7707,
-          "after": "134",
-          "before": "67"
-        },
-        {
-          "start": 7708,
-          "end": 7711,
-          "after": "217",
-          "before": "108"
-        },
-        {
-          "start": 7712,
-          "end": 7715,
-          "after": "728",
-          "before": "864"
-        },
-        {
-          "start": 7764,
-          "end": 7850,
-          "after": " (see \"Builder ceiling and replay scratch\nledger\" below for the raise from 67,108,864)",
-          "before": ""
-        },
-        {
-          "start": 13917,
-          "end": 13920,
-          "after": "134",
-          "before": "67"
-        },
-        {
-          "start": 13921,
-          "end": 13924,
-          "after": "217",
-          "before": "108"
-        },
-        {
-          "start": 13925,
-          "end": 13928,
-          "after": "728",
-          "before": "864"
-        },
-        {
-          "start": 14066,
-          "end": 14075,
-          "after": "134217728",
-          "before": "67108864"
-        },
-        {
-          "start": 14270,
-          "end": 16850,
+          "start": 21084,
+          "end": 23664,
           "after": "\n### Builder ceiling and replay scratch ledger\n\nIndependent cleanup replay is verification scratch: every carrier it reserves\nis released when the program's replay returns and none is retained by the\nresolved program, graph or artifact. Since the ordinary replay payer was\nseparated from admission, those per-allocation charges were settled\ncumulatively into the builder ledger, so one program's replay of its members\nwas charged as if every member's freed scratch were still live. Replay now\nkeeps the same `ActiveBuilder` payer and every charge, but debits a detached\nper-program ledger of `MAX_REPLAY_SCRATCH_BYTES`\n(`src/cleanup_plan/validate/scratch_ledger.rs`). That ledger is never settled\ninto or refunded to the builder ledger and is independent of the enclosing\nledger's remaining or nested limit; its exhaustion is the existing `SPX-H006`\nreplay refusal. Without an active ledger replay stays unobserved; an already\nrefused builder keeps its route.\n\nReplay charges are cumulative allocation requests, not live bytes: freed\ncarriers inside one member stay debited. Measured whole-program replay debits\nare 53.9 MB for `std/pattern` (128.5 MB in a test build), about 150 MB for\nShiftSim's `shiftsim.schedule.run`, about 322 MB for the nested String-vector\nresponse consumer, and 3,635,613,686 bytes for the unfactored ShiftSim\nschedule, all of which completed with normal process memory. A byte ceiling\non such a counter is not a memory bound; the replay remains bounded by\n`MAX_REPLAY_WORK_UNITS`. `MAX_REPLAY_SCRATCH_BYTES` is therefore 4,294,967,296\non 64-bit hosts, above the largest measured admitted program, and refuses only\na runaway counter. Releasing freed carriers would let it fall to a real\npeak-scratch bound and would also remove the allocation churn.\n\nEven without replay scratch, the cumulative builder debit of the bundled\nstandard-library and application closures exceeds 67,108,864 bytes:\n`std/pattern` 79.1 MB, `catalog-normalizer` 76.0 MB and the Catalog\nscoped-record successor 81.8 MB in their tightest fallback-mode attempts (the\nsuccessor still overflowed every mode at 83,886,080 bytes), and the ShiftSim\ntyped-record application, the `semaprax new` typed starter, refuses at\n100,663,296 bytes and completes at 134,217,728 bytes after a 133,282,152-byte\ndebit, earlier attempts' debit retained across fallback retries.\n`MAX_BUILDER_BYTES` is therefore 134,217,728; the ShiftSim margin is under\n1%, so the next growth in that closure needs its own measurement. The limit is\na cumulative reservation bound, not a retained-memory or RSS forecast.\n",
           "before": ""
         },
         {
-          "start": 17401,
-          "end": 17408,
-          "after": "builder",
-          "before": "64 MiB"
+          "start": 24211,
+          "end": 24278,
+          "after": "the builder limit, and actual allocation charges remain unchanged.\n",
+          "before": "the 64 MiB limit, and actual allocation charges remain unchanged.\n"
         },
         {
-          "start": 20357,
-          "end": 20364,
-          "after": "builder",
-          "before": "64 MiB"
+          "start": 27110,
+          "end": 27186,
+          "after": "structure, string, identity, and runtime costs, and the same builder limit;\n",
+          "before": "structure, string, identity, and runtime costs, and the same 64 MiB limit;\n"
         },
         {
-          "start": 21083,
-          "end": 21090,
-          "after": "builder",
-          "before": "64 MiB"
+          "start": 27844,
+          "end": 27923,
+          "after": "Every allocation still consumes the live ledger; the builder cap is unchanged.\n",
+          "before": "Every allocation still consumes the live ledger; the 64 MiB cap is unchanged.\n"
         },
         {
-          "start": 31567,
-          "end": 31573,
-          "after": " saved",
+          "start": 38378,
+          "end": 38591,
+          "after": "The saved standalone cache-key receiver pays both replacement directories\nwhile recursive roots remain under their owner. The independent receiving\ncomparison acquires each real combined directory at its original\n",
+          "before": "The standalone cache-key receiver still pays both replacement directories\nwhile recursive roots remain under their owner. The actual resolved-core import\nproducer instead acquires each real combined directory at its original\n"
+        },
+        {
+          "start": 39207,
+          "end": 39286,
+          "after": "The receiving comparison validates both owners and sticky state before cloning\n",
+          "before": "Semantic publication validates both owners and sticky state before cloning\n"
+        },
+        {
+          "start": 39900,
+          "end": 40457,
+          "after": "The current checked cache publishes an immutable parsed-source owner and a\nseparate generated overlay for eligible borrowed keys. The original\nresolved-core ledger pays the source ownership headers, retained ordinal\nstorage and parsed-owner directory before acquisition. The key stays pending\nthrough dependency restoration and binds to the actual current source slot\nbefore publication. The graph uses the maximum of the actual sequential\nbuilder-phase debits. See the [checked cache contract](PROJECT-SEMANTIC-CACHE-V1.md#first-checked-cold-source-view).\n",
+          "before": "No shared authored AST cache or forecast-based allocation credit is created.\n"
+        },
+        {
+          "start": 40458,
+          "end": 40526,
+          "after": "Owning controls retain all original standalone and raw-graph gates.\n",
+          "before": "Source-authored controls retain all original standalone and raw-graph gates.\n"
+        },
+        {
+          "start": 40802,
+          "end": 40958,
+          "after": "costs separately. The [source-split receipts](evidence/immutable-cache-source-split/HANDOFF.md)\nrecord the active cache path's cold and warm parity checks.\n",
+          "before": "costs separately, without subtracting the ordinary/warm spare storage. These\ncontrols require executable qualification; semantic diagnostic materialization\nand whole application funding remain separate residuals.\n"
+        },
+        {
+          "start": 59530,
+          "end": 59579,
+          "after": "The exact `nonclaims` array of the v1 schema is:\n",
+          "before": "The exact `nonclaims` array is:\n"
+        },
+        {
+          "start": 60651,
+          "end": 60890,
+          "after": "\nItem 8 describes what this graph authorises, not which imports the sources have; the\nwording is corrected from Workspace v7 and Project v8 on, the schemas of a graph that\n[imports a generic declaration](#imports-of-generic-declarations).\n",
           "before": ""
         },
         {
-          "start": 31603,
-          "end": 31603,
-          "after": "",
-          "before": " still"
+          "start": 66936,
+          "end": 68984,
+          "after": "### Imports of generic declarations\n\n`no_generic_cross_file_composition` is true of a v1 graph: no retained module\nimports a generic function or type. A graph with such an import selects\n`semaprax.workspace-semantic-graph.v7` or `semaprax.project-semantic-graph.v8`,\nalso when it has the facts of an earlier additive schema. Its last member, or in a\nProject graph the last one before `law_modules`, is `generic_imports`:\n\n```text\ngeneric_imports: base_schema,authority,declarations\n```\n\n`base_schema` is the schema without these imports, `authority` is `\"none\"`, and\n`declarations` lists the imported identities in order. In `nonclaims`, the first four\nof the following replace `no_generic_cross_file_composition` and the last three\nreplace `no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`.\nIn a Project graph all seven replace\n`no_generic_resource_interface_ownership_or_lifetime_composition`:\n\n1. `no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module`\n2. `no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers`\n3. `no_imported_generic_type_except_admitted_flat_records`\n4. `no_owned_generic_instance_in_web_exports`\n5. `no_imported_interface_or_resource_except_the_compiler_owned_stdin_reader`\n6. `no_imported_owned_or_borrowed_signature_outside_the_admitted_text_bytes_collection_and_closed_value_forms`\n7. `no_imported_function_that_returns_a_borrowed_view`\n\nThe [self-contained form](#generic-functions-of-another-module) is the one above;\nthe library wrappers are the `Vec` and `Box` functions of `std`. The admitted owned\nand borrowed forms are `borrow str` and `borrow Slice<u8>` parameters; `string`,\n`Bytes`, `Vec`, maps and sets as parameters and results; and closed records and\ntwo-case outcomes of those and of scalars. The digest domains\nstay as they are. The graph references of a Workspace change and of a Project\nrename name the schema of the graph that they refer to. No generic import means\nunchanged schema and bytes.\n\n",
+          "before": ""
         },
         {
-          "start": 31690,
-          "end": 31701,
-          "after": "independent",
-          "before": "actual"
+          "start": 73985,
+          "end": 74065,
+          "after": "storage together. Forecast formulas, budgets, floors, ceilings, the builder cap\n",
+          "before": "storage together. Forecast formulas, budgets, floors, ceilings, the 64 MiB cap\n"
         },
         {
-          "start": 31702,
-          "end": 31711,
-          "after": "receiving",
-          "before": "resolved-core import"
-        },
-        {
-          "start": 31712,
-          "end": 31722,
-          "after": "comparison",
-          "before": "producer instead"
-        },
-        {
-          "start": 32393,
-          "end": 32396,
-          "after": "The",
-          "before": "Semantic"
-        },
-        {
-          "start": 32397,
-          "end": 32417,
-          "after": "receiving comparison",
-          "before": "publication"
-        },
-        {
-          "start": 33086,
-          "end": 33089,
-          "after": "The",
-          "before": "No"
-        },
-        {
-          "start": 33090,
-          "end": 33097,
-          "after": "current",
-          "before": "shared"
-        },
-        {
-          "start": 33098,
-          "end": 33105,
-          "after": "checked",
-          "before": "authored AST"
-        },
-        {
-          "start": 33112,
-          "end": 33121,
-          "after": "publishes",
-          "before": "or"
-        },
-        {
-          "start": 33122,
-          "end": 33124,
-          "after": "an",
-          "before": "forecast-based"
-        },
-        {
-          "start": 33125,
-          "end": 33134,
-          "after": "immutable",
-          "before": "allocation"
-        },
-        {
-          "start": 33135,
-          "end": 33148,
-          "after": "parsed-source",
-          "before": "credit"
-        },
-        {
-          "start": 33149,
-          "end": 33154,
-          "after": "owner",
-          "before": "is"
-        },
-        {
-          "start": 33155,
-          "end": 33641,
-          "after": "and a\nseparate generated overlay for eligible borrowed keys. The original\nresolved-core ledger pays the source ownership headers, retained ordinal\nstorage and parsed-owner directory before acquisition. The key stays pending\nthrough dependency restoration and binds to the actual current source slot\nbefore publication. The graph uses the maximum of the actual sequential\nbuilder-phase debits. See the [checked cache contract](PROJECT-SEMANTIC-CACHE-V1.md#first-checked-cold-source-view)",
-          "before": "created"
-        },
-        {
-          "start": 33644,
-          "end": 33650,
-          "after": "Owning",
-          "before": "Source-authored"
-        },
-        {
-          "start": 34004,
-          "end": 34005,
-          "after": ".",
-          "before": ","
-        },
-        {
-          "start": 34006,
-          "end": 34009,
-          "after": "The",
-          "before": "without"
-        },
-        {
-          "start": 34010,
-          "end": 34090,
-          "after": "[source-split receipts](evidence/immutable-cache-source-split/HANDOFF.md)\nrecord",
-          "before": "subtracting"
-        },
-        {
-          "start": 34095,
-          "end": 34101,
-          "after": "active",
-          "before": "ordinary/warm"
-        },
-        {
-          "start": 34102,
-          "end": 34107,
-          "after": "cache",
-          "before": "spare"
-        },
-        {
-          "start": 34108,
-          "end": 34114,
-          "after": "path's",
-          "before": "storage."
-        },
-        {
-          "start": 34115,
-          "end": 34119,
-          "after": "cold",
-          "before": "These\ncontrols"
-        },
-        {
-          "start": 34120,
-          "end": 34120,
-          "after": "",
-          "before": "require executable qualification; semantic diagnostic materialization\n"
-        },
-        {
-          "start": 34124,
-          "end": 34128,
-          "after": "warm",
-          "before": "whole"
-        },
-        {
-          "start": 34129,
-          "end": 34135,
-          "after": "parity",
-          "before": "application"
-        },
-        {
-          "start": 34136,
-          "end": 34142,
-          "after": "checks",
-          "before": "funding remain separate residuals"
-        },
-        {
-          "start": 64935,
-          "end": 64942,
-          "after": "builder",
-          "before": "64 MiB"
-        },
-        {
-          "start": 65117,
-          "end": 65117,
-          "after": "",
-          "before": ","
-        },
-        {
-          "start": 65121,
-          "end": 65121,
-          "after": "",
-          "before": " every"
-        },
-        {
-          "start": 65143,
-          "end": 65148,
-          "after": "peaks",
-          "before": "peak"
-        },
-        {
-          "start": 65149,
-          "end": 65156,
-          "after": "require",
-          "before": "derived from it, must be\nre-derived from"
-        },
-        {
-          "start": 65173,
-          "end": 65173,
-          "after": "",
-          "before": " before they are re-pinned; this source-only\ntranche asserts neither"
-        },
-        {
-          "start": 65174,
-          "end": 65174,
-          "after": "",
-          "before": " No retained HIR identity storage is removed and no"
-        },
-        {
-          "start": 65175,
-          "end": 65177,
-          "after": "On",
-          "before": "application"
-        },
-        {
-          "start": 65178,
-          "end": 65208,
-          "after": "macOS aarch64 with Rust 1.97.1",
-          "before": "recovery"
-        },
-        {
-          "start": 65210,
-          "end": 65273,
-          "after": "the compiler sources at `18142c8d0`\nreported 476 bytes per slot",
-          "before": "token"
-        },
-        {
-          "start": 65275,
-          "end": 65284,
-          "after": "including",
-          "before": "runtime,"
-        },
-        {
-          "start": 65285,
-          "end": 65288,
-          "after": "the",
-          "before": "memory"
-        },
-        {
-          "start": 65289,
-          "end": 65296,
-          "after": "20-byte",
-          "before": "or"
-        },
-        {
-          "start": 65297,
-          "end": 65302,
-          "after": "node.",
-          "before": "RSS"
-        },
-        {
-          "start": 65303,
-          "end": 65306,
-          "after": "All",
-          "before": "gain"
-        },
-        {
-          "start": 65307,
-          "end": 65309,
-          "after": "19",
-          "before": "is"
-        },
-        {
-          "start": 65310,
-          "end": 65314,
-          "after": "path",
-          "before": "claimed;"
-        },
-        {
-          "start": 65315,
-          "end": 65320,
-          "after": "arena",
-          "before": "Catalog23"
-        },
-        {
-          "start": 65325,
-          "end": 65333,
-          "after": "streamed",
-          "before": "Shift15/MAX"
-        },
-        {
-          "start": 65334,
-          "end": 65342,
-          "after": "identity",
-          "before": "evidence"
-        },
-        {
-          "start": 65343,
-          "end": 65349,
-          "after": "checks",
-          "before": "requires"
-        },
-        {
-          "start": 65350,
-          "end": 65357,
-          "after": "passed.",
-          "before": "actual"
-        },
-        {
-          "start": 65358,
-          "end": 65362,
-          "after": "They",
-          "before": "owning"
-        },
-        {
-          "start": 65363,
-          "end": 66170,
-          "after": "compare the whole saved text\nreceiver's HIR, ordered loan and cleanup plans, graph and cache bytes,\nforeign and malformed input diagnostics, and exact and short allocation\nfrontiers through Drop.\n\nThe unchanged Catalog and ShiftSim owners and compact Catalog Normalizer\nbuilder passed at the current 128 MiB ceiling. In a separate 64 MiB run of\nthe same Catalog and ShiftSim fixtures before the status replay repair at\n`7268e5fbe`, Catalog's forecast of 64,909,260 bytes fit, then live HIR\nexpression and type lowering requested 144 bytes with 74 remaining. ShiftSim\nrefused its static forecast at `src/response.spx` after 60,265,703 bytes of\nretained output and a further 13,130,193-byte module forecast. These are\ncompiler ledger observations. Qualification of application admission at\n64 MiB remains open",
-          "before": "execution"
+          "start": 74222,
+          "end": 75290,
+          "after": "numeric value and pinned builder phase peaks require a compiled build.\nOn macOS aarch64 with Rust 1.97.1, the compiler sources at `18142c8d0`\nreported 476 bytes per slot, including the 20-byte node. All 19 path arena\nand streamed identity checks passed. They compare the whole saved text\nreceiver's HIR, ordered loan and cleanup plans, graph and cache bytes,\nforeign and malformed input diagnostics, and exact and short allocation\nfrontiers through Drop.\n\nThe unchanged Catalog and ShiftSim owners and compact Catalog Normalizer\nbuilder passed at the current 128 MiB ceiling. In a separate 64 MiB run of\nthe same Catalog and ShiftSim fixtures before the status replay repair at\n`7268e5fbe`, Catalog's forecast of 64,909,260 bytes fit, then live HIR\nexpression and type lowering requested 144 bytes with 74 remaining. ShiftSim\nrefused its static forecast at `src/response.spx` after 60,265,703 bytes of\nretained output and a further 13,130,193-byte module forecast. These are\ncompiler ledger observations. Qualification of application admission at\n64 MiB remains open.\n",
+          "before": "numeric value, and every pinned builder phase peak derived from it, must be\nre-derived from a compiled build before they are re-pinned; this source-only\ntranche asserts neither. No retained HIR identity storage is removed and no\napplication recovery, token, runtime, memory or RSS gain is claimed; Catalog23\nand Shift15/MAX evidence requires actual owning execution.\n"
         }
       ]
     },

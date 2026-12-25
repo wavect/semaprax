@@ -12,7 +12,7 @@ use crate::hir::{
     self, OwnershipMode, ResolvedBinding, ResolvedExprKind, ResolvedMatchPattern,
     ResolvedRecordMatchFieldPattern, ResolvedStatement, ResolvedType,
 };
-use crate::project::{ProjectRevision, MAX_TOTAL_SOURCE_BYTES};
+use crate::project::ProjectRevision;
 
 use super::{declaration, expression, intent, parse_revision};
 
@@ -156,19 +156,10 @@ pub(super) fn validate(
     if expected.len() != after.sources().len() {
         return Err(invalid("extraction changed the declared source inventory"));
     }
-    for (program, source) in expected.iter().zip(after.sources()) {
-        let (canonical, overflow) =
-            crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
-                crate::format::canonical(program)
-            });
-        if overflow {
-            return Err(limit("extraction replay source exceeds its bound"));
-        }
-        if program.path != source.path() || canonical != source.source() {
-            return Err(invalid(
-                "extraction helper/source does not match exact compiler reconstruction",
-            ));
-        }
+    if !super::source_comments::reconstructs(before, &expected, after)? {
+        return Err(invalid(
+            "extraction helper/source does not match exact compiler reconstruction",
+        ));
     }
     expression::validate_replacement(before, after, &expression_selector(request)?)?;
     owned::validate(before, after, request)

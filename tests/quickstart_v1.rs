@@ -167,6 +167,32 @@ fn project_output_parent_is_single_level_and_retained_only_on_success() {
     .unwrap();
     assert_eq!(parsed.output, Some(PathBuf::from("dist/web")));
     assert_eq!(parsed.function, None);
+    assert!(!parsed.certify);
+}
+
+#[test]
+fn certify_requires_one_wasm_source_and_cannot_repeat() {
+    let parse = |args: &[&str]| {
+        build_cli::parse(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
+            .map(|options| options.certify)
+    };
+    assert_eq!(parse(&["main.spx", "--target", "wasm"]), Ok(false));
+    assert_eq!(
+        parse(&["main.spx", "--target", "wasm", "--certify"]),
+        Ok(true)
+    );
+    assert_eq!(
+        parse(&["main.spx", "--target", "native", "--certify"]),
+        Err(2)
+    );
+    assert_eq!(
+        parse(&["semaprax.toml", "--target", "wasm", "--certify"]),
+        Err(2)
+    );
+    assert_eq!(
+        parse(&["main.spx", "--target", "wasm", "--certify", "--certify"]),
+        Err(2)
+    );
 }
 
 #[test]

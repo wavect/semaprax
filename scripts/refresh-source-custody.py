@@ -716,6 +716,11 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
                 page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
             if compact is not None:
                 return compact
+        if 'try_encode_v26' in overlay:
+            compact = overlay['try_encode_v26'](
+                page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+            if compact is not None:
+                return compact
         # Retain the original bytes whenever the default split budget fits.
         # A growing inventory can benefit from more DEFLATE block boundaries
         # before the binary trailer. The wire and decoded caps stay fixed.

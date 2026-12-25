@@ -14,16 +14,12 @@ use crate::lexer::{Token, TokenKind};
 use super::{lazy_run, list_syntax::vec_element, Parser};
 
 pub(super) const CONCAT: &str = "string_concat";
-const STRING_CALLS: [&str; 8] = [
-    CONCAT,
-    "string_from_char",
-    "string_from_i64",
-    "string_from_str",
-    "string_from_usize",
-    "string_slice",
-    "string_take",
-    "string_trim",
-];
+
+/// Whether the compiler-owned function `name` returns a `string`.
+pub(super) fn returns_string(name: &str) -> bool {
+    name == crate::literal_format::NAME
+        || crate::string_ops::by_name(name).is_some_and(|op| op.ast_return_type() == Type::String)
+}
 
 const VIEW_CALLS: [&str; 2] = ["string_as_str", "vec_str_at"];
 
@@ -185,6 +181,17 @@ impl Strings {
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
         self.scope(name, cursor).map(|scope| &scope.ty)
+    }
+
+    /// Whether `row.field` is a view that the loop over `row` lends. A closure
+    /// parameter may reuse the name of the row and hides its views.
+    pub(super) fn lends_field(&self, row: &str, field: &str, cursor: usize) -> bool {
+        let view = super::row_fields::view_name(row, field);
+        let Some(lent) = self.scope(&view, cursor) else {
+            return false;
+        };
+        self.scope(row, cursor)
+            .is_none_or(|own| own.from <= lent.from)
     }
 
     /// The type of `name` when the body owns its value.
@@ -383,7 +390,9 @@ impl Parser {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
-                until: self.strings.closes[self.cursor],
+                // Locals and tuple bindings have consumed their semicolon.
+                // The next token can open a sibling block with a shorter scope.
+                until: self.strings.closing(self.cursor - 1),
                 ty,
                 owned: true,
             };
@@ -404,7 +413,7 @@ impl Parser {
 
     /// The result of a call without type arguments when one word spells it.
     pub(super) fn known_call(&self, name: &str) -> Option<String> {
-        if STRING_CALLS.contains(&name) {
+        if returns_string(name) {
             return Some("string".to_owned());
         }
         let Some(Some(at)) = self.strings.results.get(name) else {
@@ -472,7 +481,7 @@ impl Parser {
                 if VIEW_CALLS.contains(&name.as_str()) {
                     return Some(Text::View);
                 }
-                if STRING_CALLS.contains(&name.as_str()) {
+                if returns_string(name) {
                     return Some(Text::Owned);
                 }
                 self.declared_text(name)
@@ -484,10 +493,21 @@ impl Parser {
                 type_arguments,
                 ..
             } if type_arguments.is_empty() => self.declared_text(method),
+            // `row.name` in a loop that lends the rows of a record vector.
+            ExprKind::Project { base, field, .. } => match &base.kind {
+                ExprKind::Var(row) if self.strings.lends_field(row, field, self.cursor) => {
+                    Some(Text::View)
+                }
+                _ => None,
+            },
             // A block that ends in a call is what that call is, as the canonical
             // text of `string_from_f64(x)` spells it.
             ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
                 self.certain_text(tail)
+            }
+            // `rows[i].name` where the rows own their texts.
+            ExprKind::Call { .. } if self.row_field_type(value) == Some(Type::Str) => {
+                Some(Text::View)
             }
             _ => super::map_syntax::read_type(value)
                 .is_some_and(|ty| *ty == Type::String)

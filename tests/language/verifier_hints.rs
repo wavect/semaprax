@@ -466,10 +466,7 @@ fn method_on_a_string_names_the_compiler_owned_function() {
         "module habit.method;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let s = \"abc\";\n    s.len()\n}\n",
         "SPX-T203",
     );
-    assert_eq!(
-        diagnostic.message,
-        "method `len` requires a class receiver, found `string`"
-    );
+    assert_eq!(diagnostic.message, "`string` has no method `len`");
     assert!(help(&diagnostic).contains("string_len(s)"), "{diagnostic}");
 }
 
@@ -632,11 +629,12 @@ fn nested_views_and_missing_effects_name_the_complete_fix() {
     );
 
     let permitted = only(
-        "module habit.fx;\npermit { process.args.read }\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = args_len();\n    0\n}\n",
+        "module habit.fx;\npermit { process.args.read, process.stdin.read }\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdin.read }\n{\n    let n = args_len();\n    0\n}\n",
         "SPX-E102",
     );
     assert!(
-        help(&permitted).contains("`uses { process.args.read }`")
+        help(&permitted).contains("process.args.read")
+            && help(&permitted).contains("`uses { ")
             && !help(&permitted).contains("permit"),
         "{permitted}"
     );
@@ -662,11 +660,15 @@ fn integer_and_mixed_type_mistakes_name_the_types_and_the_conversion() {
         "{mixed}"
     );
 
+    assert!(diagnostics(&main("    let n = 3usize;\n    if n == 3 { 0 } else { 1 }")).is_empty());
     let literal = only(
-        &main("    let n = 3usize;\n    if n == 3 { 0 } else { 1 }"),
+        &main("    let n = 3usize;\n    if n == -3 { 0 } else { 1 }"),
         "SPX-T207",
     );
-    assert!(help(&literal).contains("`3usize`"), "{literal}");
+    assert!(
+        help(&literal).contains("comparing `usize` with `i64`"),
+        "{literal}"
+    );
 }
 
 #[test]
@@ -725,7 +727,7 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
         "SPX-T203",
     );
     assert!(
-        help(&method).contains("scalars have no methods"),
+        help(&method).starts_with("call a function with the value"),
         "{method}"
     );
     assert!(help(&method).contains("`signum(x)`"), "{method}");
@@ -1330,7 +1332,7 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "    let values = vec_of<u8>(1u8, 2u8);\n    if values.contains(2u8) { 1 } else { 0 }",
             "compare any other in a loop",
         ),
         (
@@ -1408,7 +1410,7 @@ fn len_on_a_spelled_map_is_map_len() {
 #[test]
 fn an_undeclared_list_of_text_shows_a_text_declaration() {
     let refusal = parse(
-        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", \"noon\"];\n    0\n}\n",
+        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", 7];\n    0\n}\n",
         Path::new("habit.spx"),
     )
     .unwrap_err();

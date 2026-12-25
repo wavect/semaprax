@@ -31,7 +31,15 @@ fn owned_container_source_graph_move_and_closed_type_checks() {
         let ordinary = format!(
             r#"module ordinary; @id("ordinary.forward") fn forward(value:own {ty})->{ty} {{value}} @id("ordinary.main") fn main()->i64 {{0}}"#
         );
-        let errors = semaprax::check(&ordinary, "ordinary.spx").unwrap_err();
+        let forwarded = semaprax::check(&ordinary, "ordinary.spx").unwrap();
+        let canonical = semaprax::format::canonical(&forwarded);
+        let round = semaprax::check(&canonical, "ordinary.spx").unwrap();
+        assert_eq!(
+            semaprax::graph::to_json(&forwarded).unwrap(),
+            semaprax::graph::to_json(&round).unwrap()
+        );
+        let nested = ordinary.replace(ty, &format!("Option<{ty}>"));
+        let errors = semaprax::check(&nested, "nested.spx").unwrap_err();
         assert!(errors.iter().any(|e| e.code == "SPX-T223"), "{errors:?}");
         let source = SOURCE.replace("@TYPE@", ty);
         let checked = semaprax::check(&source, "container.spx").unwrap();

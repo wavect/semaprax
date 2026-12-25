@@ -347,7 +347,13 @@ fn lint_project_counts_the_flows_that_end_in_a_container() {
         found.last().unwrap()["lint"].clone()
     };
     assert_eq!(summary("semaprax.toml")["unfollowed"], 1);
-    assert!(summary("src/check.spx").get("unfollowed").is_none());
+    // The standalone control needs its own entrypoint.
+    fs::write(
+        root.join("control.spx"),
+        format!("{CHECK}\n@id(\"control.main\") fn main() -> i64 {{ 0 }}\n"),
+    )
+    .unwrap();
+    assert!(summary("control.spx").get("unfollowed").is_none());
     fs::remove_dir_all(root).unwrap();
 }
 

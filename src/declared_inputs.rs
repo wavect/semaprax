@@ -18,6 +18,7 @@ use crate::hir::{
     ResolvedProgram,
 };
 use crate::interpreter::effect_trace::{self, EffectTrace};
+pub use crate::interpreter::source_command::CommandSteps;
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
@@ -680,16 +681,16 @@ impl FileProvider for DeclaredFiles {
 pub fn interpret(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<TestRun, Vec<Diagnostic>> {
-    interpret_with(program, test, max_steps, false).map(|(run, _)| run)
+    interpret_with(program, test, steps, false).map(|(run, _)| run)
 }
 
 /// [`interpret`], also returning the effect calls when `traced`.
 fn interpret_with(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
     let expects = test.expects_calls();
@@ -697,7 +698,7 @@ fn interpret_with(
         program,
         &test.stable_id,
         Answers::of(&test.inputs),
-        max_steps,
+        steps,
         traced || expects,
     )?;
     if expects {
@@ -743,7 +744,7 @@ fn evaluate(
     program: &ResolvedProgram,
     stable_id: &str,
     answers: Answers,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
@@ -770,7 +771,7 @@ fn evaluate(
                         Some(environment),
                         &mut files,
                         answers.clock_ms,
-                        max_steps,
+                        steps,
                     )
                 };
                 let (settled, trace) = if traced {

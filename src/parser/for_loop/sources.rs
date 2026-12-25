@@ -161,7 +161,10 @@ impl Parser {
             ([index, item], ["enumerate"]) if matches!(&element, Type::Named { arguments, .. } if arguments.is_empty()) =>
             {
                 self.cursor = chain.end;
-                self.declare_parameters(std::iter::once((index.0.as_str(), &Type::Usize)));
+                let texts = self.lent_texts(&item.0, &chain.name);
+                let views = texts.iter().map(|view| (view.as_str(), &Type::Str));
+                let position = std::iter::once((index.0.as_str(), &Type::Usize));
+                self.declare_parameters(position.chain(views));
                 let body = self.loop_body("`for` body")?;
                 let span = start.merge(body.span);
                 statements.push(Statement::ForBorrow {

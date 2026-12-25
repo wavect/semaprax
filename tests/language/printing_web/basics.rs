@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// `source` prints `stdout` on the interpreter, native C11 and the default web
 /// package. The text toolkit package has no vectors.
-fn everywhere(source: &str, stdout: &str) {
+pub(super) fn everywhere(source: &str, stdout: &str) {
     for native in engines() {
         assert_eq!(
             run(source, native),
@@ -96,6 +96,28 @@ fn numbers_have_their_methods_where_the_type_is_shown() {
         &source,
         "3 -3 2 0\n-27 -9223372036854775808 1\n1.500000 2.000000 1.000000\n3.375000 0.250000 1.000000\n",
     );
+}
+
+/// Trimming looks at the ends only, a whole character at a time.
+#[test]
+fn trimming_takes_characters_of_every_length() {
+    let rows = [
+        ("", "a", "||"),
+        ("a", "", "a|a|a"),
+        ("ééé", "é", "||"),
+        ("é😀a€é", "€é😀", "a|a€é|é😀a"),
+        ("a é b", "ab ", "é|é b|a é"),
+        ("--a-b--", "-", "a-b|a-b--|--a-b"),
+    ];
+    let mut body = String::new();
+    let mut stdout = String::new();
+    for (text, set, trimmed) in rows {
+        body += &format!(
+            "    println(string_trim_chars(\"{text}\", \"{set}\") + \"|\" + string_trim_start(\"{text}\", \"{set}\") + \"|\" + string_trim_end(\"{text}\", \"{set}\"));\n"
+        );
+        stdout += &format!("{trimmed}\n");
+    }
+    everywhere(&printing(&format!("{body}    0")), &stdout);
 }
 
 #[test]

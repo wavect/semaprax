@@ -2,7 +2,7 @@ use super::*;
 const SOURCE: &str = r#"module lexical.completed_string;
 @id("inspect") fn inspect(fail:bool)->i64 ensures !fail {
  let body="body";let mut index=0;
- while index<1 {index=index+1;if index==1 {return string_len(body)+25;} else {0} 0}
+ while index<1 {index=index+1;if index==1 {return string_len({body})+25;} else {0} 0}
  29
 }
 @id("app.main") fn main()->i64 {0}
@@ -16,6 +16,18 @@ fn inspect(program: &ResolvedProgram) -> &ResolvedFunction {
         .iter()
         .find(|function| function.id.as_str() == "inspect")
         .unwrap()
+}
+#[test]
+fn a_direct_string_read_has_no_clone_to_settle() {
+    let program = fixture(&SOURCE.replace("string_len({body})", "string_len(body)"));
+    crate::hir::validate(&program).unwrap();
+    let exit = inspect(&program)
+        .cleanup_plan
+        .exits
+        .iter()
+        .find(|exit| matches!(exit.continuation, ExitContinuation::FunctionReturn { .. }))
+        .unwrap();
+    assert!(exit.finalize_in_order.is_empty());
 }
 #[test]
 fn completed_return_operand_clone_settles_before_ensures_and_keeps_root_owner() {
@@ -38,7 +50,14 @@ fn completed_return_operand_clone_settles_before_ensures_and_keeps_root_owner() 
     };
     let expression = lexical_control::expression_at(&function.body, id).unwrap();
     assert_eq!(expression.ty, ResolvedType::String);
-    assert!(matches!(expression.kind, ResolvedExprKind::Place(_)));
+    // A direct string_len(body) borrows its operand. The block instead
+    // produces an owned clone of the Place for this exit to settle.
+    let ResolvedExprKind::Block { statements, tail } = &expression.kind else {
+        panic!("completed owned operand")
+    };
+    assert!(statements.is_empty());
+    assert!(matches!(tail.kind, ResolvedExprKind::Place(_)));
+    assert_eq!(tail.ownership, crate::hir::OwnershipMode::Own);
     assert!(!exit
         .finalize_in_order
         .iter()
@@ -118,7 +137,7 @@ fn owning_iterator_continue_settles_completed_string_read_without_consuming_rema
 @id("iterate") fn iterate(values:own Vec<Bytes>)->i64 {
  let body="body";let mut total=0;
  for own item in vec_into_iter<Bytes>(values) {
-  let _ = string_len(body);
+  let _ = string_len({body});
   if byte_len(bytes_as_slice(item))==0usize {continue;} else {0}
   total=total+1;0
  } total

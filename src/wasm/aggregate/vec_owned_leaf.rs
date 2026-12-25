@@ -2,7 +2,7 @@
 //! The old tag-10 two-Bytes carrier remains byte-for-byte on its old routes.
 mod field_unique;
 mod field_update;
-mod sort_keys;
+pub(super) mod sort_keys;
 use super::*;
 use sha2::{Digest, Sha256};
 
@@ -265,6 +265,38 @@ pub(super) fn emit_imports(output: &mut Vec<u8>, types: &Imports) {
     }
 }
 
+/// The functions of `leaf_memory.txt` that take the place of an import, which is
+/// that far after [`import_base`].
+const MODULE_FUNCTIONS: [(&str, u32); 9] = [
+    ("leaf_new", NEW),
+    ("leaf_push", PUSH),
+    ("leaf_clone", CLONE_AT),
+    ("leaf_replace", REPLACE),
+    ("leaf_reserve", RESERVE),
+    ("leaf_sort", SORT),
+    ("leaf_into_iter", INTO_ITER),
+    ("leaf_iter_next", ITER_NEXT),
+    ("leaf_iter_drop", ITER_DROP),
+];
+
+/// The imports that the functions of `leaf_memory.txt` call.
+pub(super) fn module_imports(program: &ResolvedProgram) -> Vec<(&'static str, u32)> {
+    let base = import_base(program);
+    vec![
+        ("host.leaf_new", base + NEW),
+        ("host.leaf_push", base + PUSH),
+        ("host.leaf_clone", base + CLONE_AT),
+        ("host.leaf_replace", base + REPLACE),
+        ("host.leaf_reserve", base + RESERVE),
+        ("host.leaf_sort", base + SORT),
+        ("host.leaf_into_iter", base + INTO_ITER),
+        ("host.leaf_iter_next", base + ITER_NEXT),
+        ("host.leaf_iter_drop", base + ITER_DROP),
+        ("host.leaf_read", base + IMPORT_COUNT),
+        ("host.leaf_update", field_update::import_index(program)),
+    ]
+}
+
 /// Nested-vector reads follow every older optional import.
 fn row_import(program: &ResolvedProgram, offset: u32) -> u32 {
     sort_keys::import_index(program)
@@ -306,8 +338,23 @@ impl Emitter<'_> {
     }
 
     fn leaf_call(&mut self, offset: u32) {
+        let function = self.leaf_import_function(offset);
         self.output.push(0x10);
-        write_u32(self.output, import_base(self.program) + offset);
+        write_u32(self.output, function);
+    }
+
+    /// What answers the call of the import that far after [`import_base`].
+    pub(in crate::wasm::aggregate) fn leaf_import_function(&self, offset: u32) -> u32 {
+        let import = import_base(self.program) + offset;
+        MODULE_FUNCTIONS
+            .iter()
+            .find(|(_, known)| *known == offset)
+            .map_or(import, |(name, _)| self.module_function(name, import))
+    }
+
+    /// Reads one field of one element.
+    pub(in crate::wasm::aggregate) fn leaf_read_function(&self) -> u32 {
+        self.module_function("leaf_read", import_base(self.program) + IMPORT_COUNT)
     }
 
     fn leaf_metadata(&mut self, descriptor: &Descriptor) {
@@ -409,8 +456,9 @@ impl Emitter<'_> {
                     self.output,
                     i64::from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?),
                 );
+                let length = self.vec_function(crate::vec_ops::VecOp::Len);
                 self.output.push(0x10);
-                write_u32(self.output, vec_import_base(self.program) + 2);
+                write_u32(self.output, length);
                 self.output.push(0x1a);
             } else if matches!(ty, ResolvedType::Bytes | ResolvedType::String) {
                 owned_positions.push(position);
@@ -424,8 +472,9 @@ impl Emitter<'_> {
                 self.trap_if();
                 self.emit_pointer(pointer);
                 self.load_scalar(&ResolvedType::I64);
+                let view = self.byte_view_function();
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                write_u32(self.output, view);
                 self.output.push(0x1a);
                 self.output.push(0x0b);
             } else {
@@ -542,8 +591,9 @@ impl Emitter<'_> {
         self.get_scalar(owner);
         self.output.push(0x41);
         write_i64(self.output, tag);
+        let length = self.vec_function(crate::vec_ops::VecOp::Len);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 2);
+        write_u32(self.output, length);
         self.output.push(0x5a); // i64.ge_u
         self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)
     }
@@ -554,13 +604,13 @@ impl Emitter<'_> {
         owner: &Value,
         tag: i64,
     ) -> Result<(), Diagnostic> {
-        let base = vec_import_base(self.program);
-        for offset in [2, 3] {
+        use crate::vec_ops::VecOp;
+        for function in [VecOp::Len, VecOp::Capacity].map(|op| self.vec_function(op)) {
             self.get_scalar(owner);
             self.output.push(0x41);
             write_i64(self.output, tag);
             self.output.push(0x10);
-            write_u32(self.output, base + offset);
+            write_u32(self.output, function);
         }
         self.output.push(0x5a); // len >= capacity
         self.emit_vec_failure_if(expr, STATUS_VEC_PUSH_FULL)
@@ -704,11 +754,9 @@ impl Emitter<'_> {
                 if op == VecOp::Clear {
                     self.output.push(0x41);
                     write_i64(self.output, descriptor.tag);
+                    let function = self.vec_function(op);
                     self.output.push(0x10);
-                    write_u32(
-                        self.output,
-                        vec_import_base(self.program) + VEC_IMPORT_COUNT + 2,
-                    );
+                    write_u32(self.output, function);
                 } else if op == VecOp::SortBy {
                     // owner was pushed above; explicit_sort emits it itself.
                     self.output.push(0x1a);
@@ -740,11 +788,9 @@ impl Emitter<'_> {
                 self.get_scalar(&borrowed);
                 self.output.push(0x41);
                 write_i64(self.output, descriptor.tag);
+                let function = self.vec_function(op);
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    vec_import_base(self.program) + if op == VecOp::Len { 2 } else { 3 },
-                );
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
             }

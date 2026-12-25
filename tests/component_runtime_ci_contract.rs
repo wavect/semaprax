@@ -370,6 +370,21 @@ fn component_job_fetches_root_and_runner_then_runs_every_gate_locked_and_offline
     }
 
     let workflow = read(".github/workflows/ci.yml");
+    let job = workflow.split_once("  component-runtime-v3:\n").unwrap().1;
+    let job: Vec<_> = job
+        .lines()
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .collect();
+    for setting in [
+        r#"      CARGO_BUILD_JOBS: "1""#,
+        r#"      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64""#,
+        "        run: bash scripts/ci-linux-build-swap.sh",
+    ] {
+        assert!(
+            job.contains(&setting),
+            "missing Component build setting {setting}"
+        );
+    }
     for required in [
         "component-runtime-v3:",
         "name: Private Wasmtime Component result runtime",

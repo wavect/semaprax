@@ -26,6 +26,7 @@ pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
 mod text_methods;
+pub(super) mod text_values;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -33,10 +34,8 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
-/// `?` beside an owned text, and a value `string_format` does not take.
+/// `?` beside an owned text.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str =
-    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -595,6 +594,11 @@ pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<Strin
 /// as a borrowed view.
 pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> Option<String> {
     let help = match (expected, actual) {
+        (Type::Str, Type::String) if name == "string_from_str" => {
+            "this value is a `string` already: use it as it is, or copy a named one with \
+             `string_from_str(string_as_str(name))`"
+                .to_owned()
+        }
         (Type::Str, Type::String) => format!(
             "`{name}` takes a `str` view; borrow the owned string first: \
              `{name}(string_as_str(binding))`, binding a literal with `let` before that"
@@ -619,7 +623,8 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         }
         (Type::String, Type::Str)
             if crate::string_ops::by_name(name).is_some()
-                || crate::map_ops::by_name(name).is_some() =>
+                || crate::map_ops::by_name(name).is_some()
+                || crate::vec_ops::by_name(name).is_some() =>
         {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
@@ -628,7 +633,10 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
              the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
              call with `string_from_str(x)`"
         ),
-        (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
+        (Type::Usize, Type::I64) => "integer literals are `i64` unless suffixed: write `1usize`; \
+             convert another `i64` with `usize_from_i64(n)`, which fails for a negative value"
+            .to_owned(),
+        (Type::I32 | Type::U8, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
         ),
@@ -652,6 +660,24 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "PI" | "pi" | "Pi" | "M_PI" | "MATH_PI" | "math_pi" => {
+            Some("write `f64_pi()`, the nearest `f64` to pi")
+        }
+        "E" | "M_E" | "MATH_E" | "math_e" => {
+            Some("write `f64_e()`, the nearest `f64` to Euler's number, or `f64_exp(x)` for `e^x`")
+        }
+        "Math" | "math" | "np" | "numpy" => Some(
+            "there is no such module value; functions of numbers have plain names: `f64_pi()`, \
+             `f64_e()`, `f64_sqrt(x)`, `f64_floor(x)`, `f64_sin(x)`, `i64_max(a, b)`",
+        ),
+        "I64_MAX" | "INT_MAX" | "INT64_MAX" | "MAX_INT" => {
+            Some("write `9223372036854775807`, the largest `i64`")
+        }
+        "I64_MIN" | "INT_MIN" | "INT64_MIN" | "MIN_INT" => {
+            Some("write `-9223372036854775808`, the smallest `i64`")
+        }
+        "INFINITY" | "Infinity" | "inf" => Some("write `1.0 / 0.0` for the infinity of `f64`"),
+        "NaN" | "NAN" | "nan" => Some("write `0.0 / 0.0` for the NaN of `f64`"),
         "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
@@ -683,7 +709,28 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             "min" | "max" if *receiver == Type::I64 => "i64_min(x, y)` or `i64_max(x, y)",
             "min" | "max" if *receiver == Type::F64 => "f64_min(x, y)` or `f64_max(x, y)",
             "pow" if *receiver == Type::I64 => "i64_pow(x, exponent)",
-            "pow" | "powi" | "powf" if *receiver == Type::F64 => "f64_powi(x, exponent)",
+            "pow" | "powi" | "powf" if *receiver == Type::F64 => {
+                "f64_powi(x, exponent)` or `f64_pow(x, y)"
+            }
+            "exp" if *receiver == Type::F64 => "f64_exp(x)",
+            "ln" | "log" if *receiver == Type::F64 => "f64_ln(x)",
+            "log10" | "log2" if *receiver == Type::F64 => "f64_log10(x)` or `f64_log2(x)",
+            "sin" | "cos" | "tan" if *receiver == Type::F64 => {
+                "f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)"
+            }
+            "asin" | "acos" | "atan" if *receiver == Type::F64 => {
+                "f64_asin(x)`, `f64_acos(x)` or `f64_atan(x)"
+            }
+            "atan2" if *receiver == Type::F64 => "f64_atan2(y, x)",
+            "hypot" if *receiver == Type::F64 => "f64_hypot(x, y)",
+            "cbrt" if *receiver == Type::F64 => "f64_cbrt(x)",
+            "round" | "round_to" if *receiver == Type::F64 => {
+                "f64_round_to(x, decimals)"
+            }
+            "to_degrees" | "to_radians" if *receiver == Type::F64 => {
+                "f64_degrees(x)` or `f64_radians(x)"
+            }
+            "gcd" | "lcm" if *receiver == Type::I64 => "i64_gcd(a, b)` or `i64_lcm(a, b)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"
@@ -833,6 +880,14 @@ pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Op
 
 /// A borrowed-view operation applied to something other than a plain binding.
 pub(super) fn view_place_help(operation: &str, argument: &Expr) -> String {
+    // Most often the field has no identity of its own.
+    if let ("string_as_str", ExprKind::Project { field, .. }) = (operation, &argument.kind) {
+        return format!(
+            "a text field is read in place only where its record and the field itself have an \
+             identity: write `@id(\"your.record.{field}\") {field}: string` in the record, \
+             and read it from a record that a `let` or a parameter names"
+        );
+    }
     let (source, binding) = match (operation, &argument.kind) {
         ("str_as_bytes", ExprKind::String(_)) | ("string_as_str", ExprKind::String(_)) => (
             "a string literal",
@@ -1082,7 +1137,7 @@ pub(super) fn equality_types_help(
     if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
         return Some(
             "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
-             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+             `match` over text literals takes a `string`, or a `str` whose type the file spells"
                 .to_owned(),
         );
     }

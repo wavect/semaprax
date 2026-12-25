@@ -17,6 +17,15 @@ pub(in crate::workspace_graph) const REPORT: crate::cleanup_plan::SelectedReplay
         "retained static UTF-8 source-site authority disagrees",
     );
 
+/// A replay needed the source facts of an imported helper, and their capture
+/// ran out of work: a limit, not a disagreement.
+pub(super) const HELPER_WORK: &str = "imported scalar helper capture work";
+pub(super) const HELPER_WORK_REPORT: crate::cleanup_plan::SelectedReplayReportForm =
+    crate::cleanup_plan::SelectedReplayReportForm::new(
+        "SPX-G410",
+        crate::workspace_graph::static_text::EXHAUSTED,
+    );
+
 fn fail() -> Vec<Diagnostic> {
     REPORT.legacy()
 }

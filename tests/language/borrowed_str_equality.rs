@@ -100,6 +100,36 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
     assert!(hir::resolve(&ast).is_err());
 }
 
+/// Two byte slices have no `==`: it verified, the interpreter then stopped
+/// with `SPX-F105` and the native program did not compile.
+#[test]
+fn byte_slice_equality_is_refused_before_any_engine() {
+    for body in ["a==b", "a!=b"] {
+        let source = format!(
+            "module bad; @id(\"bad.same\") fn same(a:borrow Slice<u8>,b:borrow Slice<u8>)->bool {{{body}}} @id(\"app.main\") fn main()->i64 {{0}}"
+        );
+        let ast = parse(&source, Path::new("slice-equality.spx")).unwrap();
+        let report = verify::verify(&ast);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T207")
+            .unwrap_or_else(|| panic!("{body}: {report:?}"));
+        assert_eq!(
+            refusal.message,
+            "equality on byte slices is outside the executable comparison profile"
+        );
+        assert!(
+            refusal
+                .help
+                .as_deref()
+                .unwrap_or_default()
+                .contains("byte_len"),
+            "{refusal:?}"
+        );
+        assert!(hir::resolve(&ast).is_err());
+    }
+}
+
 #[test]
 fn borrowed_str_equality_interpreter_native_bytes_and_late_failure() {
     for (source, failed, allocations) in [

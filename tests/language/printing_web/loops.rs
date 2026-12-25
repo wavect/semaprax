@@ -351,9 +351,42 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
         }
     }
     // Another vector may grow, and the first one may change after the loop.
+    let body = "    let mut names: Vec<string> = [\"b\", \"a\"];\n    let mut more: Vec<string> = [];\n    for s in names { more.push(s + \"!\"); }\n    names.sort();\n    for s in names { println(s); }\n    for s in more { println(s); }\n    0";
+    let expected = "a\nb\nb!\na!\n";
+    // Sorting reacquires names after more, reversing the terminal order.
+    // Plain loops have no iteration certificate (LEXICAL-STRUCTURED-EXITS-V1).
+    let plain = printing(body);
+    let canonical = format::canonical(&parse(&plain, Path::new("loops.spx")).unwrap());
+    for source in [&plain, &canonical] {
+        assert_eq!(
+            run(source, false),
+            (Some(0), format!("{expected}0\n"), String::new())
+        );
+        let parsed = parse(source, Path::new("loops.spx")).unwrap();
+        assert_eq!(format::canonical(&parsed), canonical);
+        let refusal = semaprax::codegen::emit_c(&parsed).unwrap_err();
+        assert_eq!(refusal.code, "SPX-B104");
+        assert!(
+            refusal
+                .message
+                .contains("iteration execution-boundary certificate"),
+            "{refusal}"
+        );
+    }
+    if command_available("node") {
+        for outcome in main_calls(&plain) {
+            assert_eq!(outcome["value"], "0");
+            assert_eq!(outcome["stdout"], expected);
+        }
+    }
+    // A real lexical exit supplies the iteration certificate. Exercise the
+    // same mutation sequence and its exact output on all three engines.
     everywhere(
-        "    let mut names: Vec<string> = [\"b\", \"a\"];\n    let mut more: Vec<string> = [];\n    for s in names { more.push(s + \"!\"); }\n    names.sort();\n    for s in names { println(s); }\n    for s in more { println(s); }\n    0",
-        "a\nb\nb!\na!\n",
+        &body.replace(
+            "more.push",
+            "if str_len_bytes(s) == 0 { continue; } more.push",
+        ),
+        expected,
     );
 }
 
@@ -405,6 +438,35 @@ fn fmt_keeps_loop_headers_and_map_reads() {
     }
     assert!(!short.contains("while "), "{short}");
     assert!(!short.contains("map_has"), "{short}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+#[test]
+fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
+    let path = Path::new("grown.spx");
+    let source = "module app.main;\n\npermit { process.stdout.write }\n\n\
+        @id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let mut v: Vec<i64> = [];\n    let mut names: Vec<string> = [];\n    \
+        names.push(\"a\");\n    let mut n = 0;\n    \
+        while n < 3 {\n        v.push(n * 2);\n        n += 1;\n    }\n    \
+        for x in v {\n        if x > 0 { names.push(string_from_i64(x)); }\n    }\n    \
+        println(string_from_i64(i64_from_usize(names.len())));\n    0\n}\n";
+    let full = format::canonical(&parse(source, path).unwrap());
+    let short = formatted(source, path).unwrap();
+    for form in [
+        "    names.push(\"a\");\n",
+        "        v.push(n * 2);\n",
+        "{ names.push(string_from_i64(x)); }",
+    ] {
+        assert!(short.contains(form), "{form}\n{short}");
+    }
+    // The text with everything has the reserve and a value in each loop body.
+    assert!(full.contains("vec_reserve_exact<i64>(v, "), "{full}");
+    assert!(full.contains("\n        0\n    }\n"), "{full}");
+    assert!(!short.contains("vec_reserve"), "{short}");
+    assert!(!short.contains("\n        0\n    }\n"), "{short}");
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);

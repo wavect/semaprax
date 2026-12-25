@@ -60,7 +60,7 @@ fn answers(source: &str, stem: &str) {
             "-o",
             package.to_str().unwrap(),
         ]);
-        let script = "import(process.argv[1]).then(async m=>{const b=new Uint8Array(\
+        let script = "import(require('node:url').pathToFileURL(process.argv[1]).href).then(async m=>{const b=new Uint8Array(\
                       require('fs').readFileSync(process.argv[2]));\
                       const r=await m.instantiateBytes(b);\
                       console.log(String(r.instance.exports.semaprax_main()))})";

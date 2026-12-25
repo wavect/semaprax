@@ -2,6 +2,9 @@
 
 - A Web program whose nested calls had no more room for their records ended with a bare
   `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
+- A Web package has room for the records of 256 nested calls, up to 8 MiB, or 512 KiB
+  with `byte_range`. It had 64 KiB, which 64 calls with eight records of eight numbers
+  used up, while the interpreter and native code returned the result.
 
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 

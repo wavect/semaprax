@@ -97,6 +97,7 @@ mod box_ops;
 mod row_loan;
 mod scalar_shape;
 mod self_tail;
+mod shadow_stack;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
@@ -180,9 +181,10 @@ pub(super) const SHADOW_STACK_TOP: u32 = 65_536;
 #[allow(dead_code)] // Used by the compile-time bound below and its unit-test witness.
 pub(super) const RANGE_DESCRIPTOR_ADDRESS_LIMIT: u32 = (RANGE_DESCRIPTOR_POINTER_MASK + 1) * 8;
 // Range descriptors are eight-byte aligned allocations in the private shadow
-// stack. The carrier stores their address in eight-byte units, so the entire
-// stack must remain representable without truncation. Function entry traps on
-// stack underflow before a descriptor can be constructed.
+// stack. The carrier stores their distance from its floor in eight-byte units, so
+// the entire stack must remain representable without truncation; `shadow_stack`
+// bounds a larger region by this limit. Function entry refuses a frame without
+// room before a descriptor can be constructed.
 const _: () = assert!(SHADOW_STACK_TOP <= RANGE_DESCRIPTOR_ADDRESS_LIMIT);
 pub(super) const STATUS_SUCCESS: i32 = 0;
 pub(super) const STATUS_ADD_OVERFLOW: i32 = 1;
@@ -2344,10 +2346,12 @@ fn emit_profile_with_scalar_exports(
     // Only the Web and scalar package runtimes install the matching arena
     // and read windows. Standalone modules use fixed memory and host handles.
     let package_memory = web_package || !scalar_exports.is_empty();
+    let stack_bytes = shadow_stack::needed(program);
     let text_memory = text_memory::TextMemory::select(
         program,
         host_output || !package_memory,
         web_output,
+        stack_bytes,
         &mut types,
         &mut type_indexes,
     );
@@ -2633,6 +2637,18 @@ fn emit_profile_with_scalar_exports(
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
         host_output || uses_heap || !package_memory,
     );
+    let stack_region = stack_bytes.and_then(|bytes| {
+        if text_memory.is_some() || windows.is_some() {
+            Some(text_memory::frames(program, bytes))
+        } else {
+            // Nothing else is in this memory, and no host knows it.
+            (!uses_byte_data).then_some(shadow_stack::Region {
+                floor: 0,
+                top: bytes,
+            })
+        }
+    });
+    let _shadow_stack = shadow_stack::activate(stack_region);
     let memory_types = windows
         .iter()
         .flat_map(read_windows::Windows::function_types)
@@ -2709,7 +2725,9 @@ fn emit_profile_with_scalar_exports(
             let pages = if let Some(texts) = &text_memory {
                 texts.pages
             } else if windows.is_some() {
-                u32::from(read_windows::PAGES)
+                stack_region.map_or(u32::from(read_windows::PAGES), |region| {
+                    region.top.div_ceil(65_536)
+                })
             } else if owned_utf8 {
                 4
             } else {
@@ -2730,7 +2748,8 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut memory, texts.pages);
             write_u32(&mut memory, text_memory::MAX_PAGES);
         } else {
-            memory.extend([0x00, 0x01]);
+            memory.push(0x00);
+            write_u32(&mut memory, shadow_stack::top(SHADOW_STACK_TOP) / 65_536);
         }
     }
     section(&mut module, 5, memory);
@@ -2753,11 +2772,11 @@ fn emit_profile_with_scalar_exports(
     globals.extend([I32, 0x01, 0x41]);
     write_i64(
         &mut globals,
-        i64::from(if uses_byte_data {
+        i64::from(shadow_stack::top(if uses_byte_data {
             131_072
         } else {
             SHADOW_STACK_TOP
-        }),
+        })),
     );
     globals.push(0x0b);
     if host_output {
@@ -2771,7 +2790,7 @@ fn emit_profile_with_scalar_exports(
     let _call_admission = call_admission::activate(call_admission_base)?;
     let list_heap_global = list_ops::append_heap_global(
         &mut globals,
-        uses_heap.then_some(list_ops::HEAP_START),
+        uses_heap.then(|| shadow_stack::top(list_ops::HEAP_START)),
         call_admission_base,
     );
     section(&mut module, 6, globals);
@@ -3389,7 +3408,7 @@ fn emit_external_byte_root_admission(
     body.push(0x20);
     write_u32(body, old_stack);
     body.push(0x41);
-    write_i64(body, 131_072);
+    write_i64(body, i64::from(shadow_stack::top(131_072)));
     body.extend([0x46, 0x04, 0x40]);
     body.extend([0x42, 0x00, 0x21]);
     write_u32(body, charged);
@@ -7300,7 +7319,13 @@ impl Emitter<'_> {
         write_u32(self.output, scratch.high_word);
         self.output.push(0x41);
         write_i64(self.output, i64::from(RANGE_DESCRIPTOR_POINTER_MASK));
-        self.output.extend([0x71, 0x41, 0x03, 0x74, 0x21]);
+        self.output.extend([0x71, 0x41, 0x03, 0x74]);
+        if shadow_stack::floor() != 0 {
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(shadow_stack::floor()));
+            self.output.push(0x6a);
+        }
+        self.output.push(0x21);
         write_u32(self.output, scratch.descriptor);
 
         // pointer + descriptor size <= current memory bytes
@@ -7453,7 +7478,7 @@ impl Emitter<'_> {
         self.output.extend([0x83, 0x50, 0x45]);
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0xa7, 0xad, 0x42]);
-        write_i64(self.output, 131_072);
+        write_i64(self.output, i64::from(shadow_stack::top(131_072)));
         self.get_scalar(value);
         self.output.extend([0xa7, 0xad, 0x7d, 0x58]);
         if let Some(base) = self
@@ -8602,7 +8627,11 @@ fn emit_wrapper(
     body.push(I32);
     write_u32(&mut body, 1);
     body.push(I32);
-    list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
+    list_ops::emit_heap_reset(
+        &mut body,
+        list_heap_global,
+        shadow_stack::top(list_ops::HEAP_START),
+    );
     if let Some(reset) = list_reset {
         body.push(0x10);
         write_u32(&mut body, reset);

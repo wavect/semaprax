@@ -1,3 +1,8 @@
+## Iterators over `Vec<Bytes>` in a Web package (#3036, 2026-12-25)
+
+- `semaprax build --target web` builds a file that moves a `Vec<Bytes>` into an
+  iterator, with `for own` or `iter_next`. It was refused with `SPX-W131`.
+
 
 ## Lists beside other values in a Web package (#3036, 2026-12-25)
 

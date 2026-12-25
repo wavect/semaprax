@@ -563,6 +563,47 @@ fn the_time_agrees_with_the_interpreter() {
     }
 }
 
+const BYTE_ITEMS: &str = r#"module cli.probe;
+
+permit { process.stdout.write }
+
+@id("app.filled")
+fn filled() -> Vec<Bytes>
+{
+    let none = vec_with_capacity<Bytes>(3usize);
+    let one = vec_push<Bytes>(none, bytes_set(bytes_zeroed(3usize), 2usize, 9u8));
+    let two = vec_push<Bytes>(one, bytes_zeroed(0usize));
+    vec_push<Bytes>(two, bytes_zeroed(40usize))
+}
+
+@id("app.size")
+fn size(item: own Bytes) -> i64
+{
+    let view = bytes_as_slice(item);
+    let last = match byte_get(view, 2usize) { Some(byte) => i64_from_u8(byte), None => 100, };
+    byte_len(view) as i64 + last
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut total = 0;
+    let items = vec_into_iter<Bytes>(filled());
+    for own item in items { total = total + size(item); 0 }
+    println(string_from_i64(total));
+    match own iter_next<Bytes>(vec_into_iter<Bytes>(filled())) {
+        IterStep::Done {} => 0,
+        IterStep::Yield { item, rest } => size(item) + 5,
+    }
+}
+"#;
+
+/// The rest of an iterator that is not finished ends with its scope.
+#[test]
+fn a_consuming_iterator_over_bytes_agrees_on_every_engine() {
+    Program::new(BYTE_ITEMS).gives(&[], b"", (17, "", "152\n"));
+}
+
 const LISTS: &str = r#"module cli.probe;
 
 permit { process.args.read, process.stdout.write }

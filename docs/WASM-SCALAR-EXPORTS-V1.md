@@ -210,6 +210,10 @@ A module that imports `env.spx_box_new`, `spx_box_get`, `spx_box_into_inner` or
 `spx_box_drop` gets a `Box` of one scalar: at most 4,096 live at once, with the
 `semaprax.box.v1` status of the other engines beyond that.
 
+A module that imports `env.spx_iter_bytes_*` also gets
+`src/wasm/declared_owners.cjs`, the consuming iterators over `Vec<Bytes>` that
+`semaprax test --target wasm` has.
+
 The message of `SPX-W131` names the import and, for the known shapes, the value
 that needs it:
 
@@ -217,7 +221,6 @@ that needs it:
 | --- | --- |
 | `Box<T>` that owns `Bytes` | a local, a parameter or a record field |
 | `Vec` of records with two `Bytes` fields and one scalar field | `string` fields |
-| consuming iterator over `Vec<Bytes>` | `Vec<string>` |
 
 ### Live owned values
 

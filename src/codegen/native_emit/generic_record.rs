@@ -93,6 +93,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         anchors: &BTreeSet<crate::cleanup_plan::StorageId>,
         value: &mut CValue,
     ) -> Result<(), Diagnostic> {
+        // As after a variant match: the transfers name the tag of the result.
+        if super::sealed_outcome::is_sealed(&expression.ty) {
+            return self.finish_variant_join(expression, &value.code);
+        }
         let plan = self
             .bytes_plan
             .ok_or_else(|| backend_error("owned match has no cleanup plan"))?;
@@ -164,6 +168,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 .result_at(&arm_value.id)
                 .ok_or_else(|| backend_error("owned Bytes match has no result transfer"))?
                 .to_owned();
+            return Ok(());
+        }
+        // The arm has moved its owner into the leaves of this result, as an arm
+        // of a variant match does. The carrier names the case and holds the
+        // Copy payload; it owns nothing.
+        if super::sealed_outcome::is_sealed(&expression.ty) {
+            let result = self.temporary(&expression.ty)?;
+            self.copy_variant_join_carrier(&result, &value.code, &expression.ty)?;
+            value.code = result;
             return Ok(());
         }
         let layout = self.record_layout(&expression.ty)?.clone();

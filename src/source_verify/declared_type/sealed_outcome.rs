@@ -200,12 +200,3 @@ pub(in crate::source_verify) fn case_help(
         spelled_out(field)
     ))
 }
-
-/// The help for a `match own row` whose arm gives the outcome itself.
-pub(in crate::source_verify) fn arm_help(ty: &Type) -> Option<String> {
-    sealed(ty).then(|| {
-        "use the outcome inside the arm: `match own note { Some(x) => x, None => \"\", }` gives \
-         its text, and `keep(note)` passes it to a function; an arm also gives a whole record"
-            .to_owned()
-    })
-}

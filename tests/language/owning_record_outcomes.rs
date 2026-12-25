@@ -103,6 +103,154 @@ const DATA: &str = r#"module app.parts;
 
 const DATA_VALUE: i64 = 115 + 260_000;
 
+/// Every arm gives an outcome: the field, one built there, one of a branch.
+const OPENED: &str = r#"module app.opened;
+
+@id("row") record Row {
+    @id("row.id") id: i64,
+    @id("row.note") note: Option<string>,
+    @id("row.name") name: string,
+    @id("row.state") state: Result<string, i64>,
+}
+@id("row.make") fn make(n: i64) -> Row {
+    Row {
+        id: n,
+        note: if n > 0 { Some(string_from_i64(n)) } else { None },
+        name: "ab",
+        state: if n > 1 { Ok("wide") } else { Err(n + 5) },
+    }
+}
+@id("row.size") fn size(note: own Option<string>) -> i64 {
+    match own note { Some(x) => string_len(x), None => 7, }
+}
+@id("row.code") fn code(state: own Result<string, i64>) -> i64 {
+    match own state { Ok(x) => string_len(x) * 10, Err(e) => e, }
+}
+@id("row.pass") fn pass(note: own Option<string>) -> Option<string> { note }
+@id("row.take") fn take(row: own Row) -> Option<string> {
+    match own row { Row { id, note, name, state } => note, }
+}
+@id("row.stated") fn stated(row: own Row) -> Result<string, i64> {
+    match own row { Row { id, note, name, state } => { let held = state; held } }
+}
+@id("row.built") fn built(row: own Row) -> Option<string> {
+    match own row { Row { id, note, name, state } => Some(name), }
+}
+@id("row.empty") fn empty(row: own Row) -> Option<string> {
+    match own row { Row { id, note, name, state } => None, }
+}
+@id("row.failed") fn failed(row: own Row) -> Result<string, i64> {
+    match own row { Row { id, note, name, state } => Err(id * 2), }
+}
+@id("row.chosen") fn chosen(row: own Row, fresh: bool) -> Option<string> {
+    match own row {
+        Row { id, note, name, state } => if fresh { Some(string_from_i64(id * 100)) } else { None },
+    }
+}
+@id("row.either") fn either(row: own Row, first: bool) -> Option<string> {
+    match own row { Row { id, note, name, state } => if first { note } else { pass(note) }, }
+}
+@id("row.kept") fn kept(row: own Row, keep: bool) -> Option<string> {
+    if keep { match own row { Row { id, note, name, state } => note, } } else { None }
+}
+@id("row.taken") fn taken(row: own Row, take: bool) -> Option<string> {
+    match own row {
+        Row { id, note, name, state } => if take { note } else { let rest = note; None },
+    }
+}
+@id("row.again") fn again(row: own Row) -> Option<string> {
+    match own row {
+        Row { id, note, name, state } => match own note { Some(x) => Some(x), None => Some(name), },
+    }
+}
+@id("row.once") fn once(n: i64) -> i64 {
+    let row = make(n);
+    let note = match own row { Row { id, note, name, state } => { let held = note; held } };
+    let other = make(n + 9);
+    let moved = Row {
+        id: n,
+        note: match own other { Row { id: i, note: found, name: a, state: b } => pass(found), },
+        name: "c",
+        state: stated(make(n)),
+    };
+    size(note) + 10 * size(take(moved)) + 100 * code(stated(make(n)))
+        + 10_000 * (size(built(make(n))) + size(empty(make(n))) + code(failed(make(n))))
+        + 1_000_000 * (size(chosen(make(n), n > 0)) + size(either(make(n), n > 0)))
+        + 100_000_000 * (size(kept(make(n), n > 0)) + size(taken(make(n), n > 1)) + size(again(make(n))))
+}
+@id("plain") record Plain { @id("plain.list") list: Vec<i64>, @id("plain.name") name: string, }
+@id("plain.named") fn named(plain: own Plain) -> Option<string> {
+    match own plain { Plain { list, name } => Some(name), }
+}
+@id("row.failure") fn failure() -> i64 {
+    let row = make(3);
+    let note = match own row { Row { id, note, name, state } => note, };
+    let zero = size(empty(make(1))) - 7;
+    let gone = 1 / zero;
+    gone + size(note)
+}
+@id("app.main") fn main() -> i64 {
+    once(0) + once(1) + once(12) + size(named(Plain { list: [1, 2], name: "four" }))
+}
+"#;
+
+const OPENED_VALUE: i64 = 1_614_090_517 + 904_110_621 + 606_334_022 + 4;
+
+const DRAWN: &str = r#"module app.drawn;
+
+@id("part") record Part {
+    @id("part.id") id: i64,
+    @id("part.data") data: Option<Bytes>,
+    @id("part.sum") sum: Result<i64, Bytes>,
+}
+@id("part.make") fn make(n: i64) -> Part {
+    Part {
+        id: n,
+        data: if n > 0 { Some(bytes_zeroed(3usize)) } else { None },
+        sum: if n > 1 { Ok(n) } else { Err(bytes_zeroed(5usize)) },
+    }
+}
+@id("part.size") fn size(data: own Option<Bytes>) -> i64 {
+    match own data { Some(x) => 3, None => 7, }
+}
+@id("part.code") fn code(sum: own Result<i64, Bytes>) -> i64 {
+    match own sum { Ok(n) => n, Err(x) => 50, }
+}
+@id("part.take") fn take(part: own Part) -> Option<Bytes> {
+    match own part { Part { id, data, sum } => data, }
+}
+@id("part.summed") fn summed(part: own Part) -> Result<i64, Bytes> {
+    match own part { Part { id, data, sum } => { let held = sum; held } }
+}
+@id("part.built") fn built(part: own Part) -> Option<Bytes> {
+    match own part { Part { id, data, sum } => Some(bytes_zeroed(2usize)), }
+}
+@id("part.empty") fn empty(part: own Part) -> Option<Bytes> {
+    match own part { Part { id, data, sum } => None, }
+}
+@id("part.chosen") fn chosen(part: own Part, fresh: bool) -> Option<Bytes> {
+    match own part {
+        Part { id, data, sum } => if fresh { Some(bytes_zeroed(4usize)) } else { None },
+    }
+}
+@id("part.once") fn once(n: i64) -> i64 {
+    let part = make(n);
+    let data = match own part { Part { id, data, sum } => data, };
+    size(data) + 10 * size(take(make(n))) + 100 * code(summed(make(n)))
+        + 100_000 * (size(built(make(n))) + size(empty(make(n))) + size(chosen(make(n), n > 0)))
+}
+@id("part.failure") fn failure() -> i64 {
+    let part = make(3);
+    let data = match own part { Part { id, data, sum } => data, };
+    let zero = size(empty(make(1))) - 7;
+    let gone = 1 / zero;
+    gone + size(data)
+}
+@id("app.main") fn main() -> i64 { once(0) + once(12) }
+"#;
+
+const DRAWN_VALUE: i64 = 1_705_077 + 1_301_233;
+
 const LIST: &str = r#"module app.lists;
 
 @id("list") record Shelf {
@@ -171,6 +319,16 @@ fn a_record_owns_an_outcome_of_bytes_on_every_engine() {
 }
 
 #[test]
+fn an_arm_gives_an_outcome_of_text_on_every_engine() {
+    agrees(OPENED, "row", OPENED_VALUE);
+}
+
+#[test]
+fn an_arm_gives_an_outcome_of_bytes_on_every_engine() {
+    agrees(DRAWN, "part", DRAWN_VALUE);
+}
+
+#[test]
 fn a_record_owns_a_vector_beside_an_outcome_of_text_on_every_engine() {
     agrees(LIST, "list", LIST_VALUE);
 }
@@ -216,12 +374,6 @@ fn every_other_use_of_an_owning_outcome_in_a_record_says_what_to_write() {
             "SPX-O117",
             "note",
             "`match own row { Row { id, note } => … }`",
-        ),
-        (
-            "fn f(row: own Row) -> Option<string> { match own row { Row { id, note } => note, } }",
-            "SPX-T216",
-            "=> note",
-            "match own note",
         ),
         (
             "fn f(rows: borrow Vec<Row>) -> i64 { 0 }",
@@ -299,4 +451,19 @@ fn an_invariant_of_a_record_with_an_owning_outcome_is_not_checked_yet() {
         .help
         .as_deref()
         .is_some_and(|help| help.contains("remove the `requires` of `Row`")));
+}
+
+/// A branch that takes the outcome on one path only names the way out.
+#[test]
+fn a_branch_that_takes_the_outcome_on_one_path_says_what_to_write() {
+    let source = format!(
+        "{REFUSED}@id(\"f\") fn f(row: own Row) -> Option<string> {{ match own row {{ Row {{ id, note }} => if id > 0 {{ note }} else {{ None }}, }} }}\n@id(\"main\") fn main() -> i64 {{ 0 }}\n"
+    );
+    let parsed = parse(&source, Path::new("branch.spx")).unwrap();
+    let report = semaprax::hir::resolve(&parsed).unwrap_err();
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert!(report[0]
+        .help
+        .as_deref()
+        .is_some_and(|help| help.contains("else { let rest = note; None }")));
 }

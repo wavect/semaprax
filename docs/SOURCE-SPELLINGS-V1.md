@@ -45,8 +45,20 @@ line is still too long; what fits stays on one line. Each form is kept only wher
 prints the text of the program byte for byte, so a `+` of numbers stays. What
 `fmt` prints depends on the program alone: two files of one program, and the
 text with everything, are printed alike. It still writes `permit`, `uses` and
-`@id`, `1..6` for `1..=5`, a function call for most methods, and the `if` and
-`else` that an early `return` means.
+`@id`.
+
+It keeps four more forms by the same rule. A method stands for its function
+behind a name alone: `text.split(",")`, `lines`, `replace`, `starts_with`,
+`ends_with`, `contains`, `chars`, `parts.join("-")`, `reverse`, `index_of`,
+`c.is_digit()`, `is_alphabetic`, `is_whitespace`, and `x.exp()`, `ln`, `sqrt`,
+`abs`, `floor`, `powf`; `text.trim()`, `text.len()` and the other methods
+that the parser reads as another program stay a function call. A `for` over
+`a..b + 1` is printed `a..=b` where `b` is one word. An arm of a `match` that
+is a statement ends without the `0` that the text of the program gives it.
+The `if` that ends a function and holds the rest of it in its `else` is
+printed as the early `return` it was: `if c { …; return 2; }` and then the
+statements, where the `else` holds more than a value. A `return` inside the
+arm of a `match` whose value a `let` binds stays the nested `match`.
 
 In the sources of a Project `fmt <dir>` prints the text of the program, the
 only one a Project admits.

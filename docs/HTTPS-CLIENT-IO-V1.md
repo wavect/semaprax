@@ -28,8 +28,40 @@ The injected provider controls transport and its authority.
 `TcpNetworkProvider` keeps one reusable client. It uses Mozilla roots and
 hostname validation, disables ambient proxy discovery, negotiates HTTP/1.1 or
 HTTP/2, follows at most ten redirects, and keeps at most eight idle connections
-per origin. The ordinary interpreter has no provider, so it cannot perform
-network I/O.
+per origin. An interpreter without an injected provider cannot perform network I/O.
+
+## Single-file GET
+
+A file with `permit { network.http }` and a zero-argument `main` returning
+`i64` can call `https_get` under an explicit host grant. The function that
+calls it must declare `uses { network.http }`. The return value of `main`
+is the process exit status. The only other permitted effects are
+`process.stdout.write` and `process.stderr.write`.
+
+```sh
+semaprax run fetch.spx --allow-https example.test --https-fixture reply.json
+semaprax run fetch.spx --native --allow-https example.test --https-fixture reply.json
+```
+
+A test can supply this `reply.json` for one read of `https://example.test/data`.
+
+```json
+{"schema":"semaprax.network-fixture.v3","connections":[],"https":[{"url":"https://example.test/data","response":"HTTP/1.1 200 semaprax\r\ncontent-length: 2\r\n\r\nok"}]}
+```
+
+With a fixture the CLI dispatches only to the fixture queue. Omitting
+`--https-fixture` selects live HTTPS. Repeat `--allow-https HOST[:PORT]` up
+to eight times. Each grant names one exact ASCII host and port (default 443).
+The client uses the parsed URL it authorized, verifies TLS, ignores proxies,
+and disables redirects and retries. All 3xx responses are refused, including
+a redirect to another allowed host. Userinfo, fragments and wildcard grants
+are refused. A host grant does not pin IP addresses or prevent DNS rebinding.
+The per-invocation response budget is 1 MiB. A failed run is never repeated
+to measure fuel. This route has no POST, stdin, argv, directory or environment
+grants. A native run requires Unix and uses a private duplex channel to the
+invoking CLI. The standalone `build` command supplies no transport.
+
+## Project fixtures
 
 `semaprax.network-fixture.v3` is the deterministic carrier. It preserves v1
 TCP and v2 TLS/listener fields and adds an ordered `https` array whose entries

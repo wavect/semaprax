@@ -453,6 +453,25 @@ pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
 /// grows with what the program reads.
 pub use crate::interpreter::source_command::CommandSteps;
 
+/// Run a single-file GET-only command. No directory, environment, arguments,
+/// stdin or clock are supplied. The caller must enforce its own URL policy.
+pub fn execute_source_https_get(
+    program: &ResolvedProgram,
+    provider: &mut dyn NetworkProvider,
+    steps: CommandSteps,
+    output: Option<crate::source_command::ProgramSink<'_>>,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    let settled = crate::interpreter::source_command::evaluate_https_get(
+        program, provider, steps, output,
+    )?;
+    Ok(HostedSourceCommand {
+        evaluation: settled.evaluation,
+        stdout: settled.stdout,
+        stderr: settled.stderr,
+        output_note: settled.output_note,
+    })
+}
+
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports

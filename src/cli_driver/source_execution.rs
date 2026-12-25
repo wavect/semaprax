@@ -8,6 +8,9 @@ mod failure_site;
 #[path = "source_execution/contract_detail.rs"]
 pub(crate) mod contract_detail;
 
+#[path = "source_execution/https.rs"]
+mod https;
+
 #[path = "source_execution/native_fault.rs"]
 mod native_fault;
 
@@ -490,6 +493,9 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
         ExecutionInput::Source(path) if options.fused_account.is_some() => {
             run_fused_source(path, options)
         }
+        ExecutionInput::Source(path) if options.native && !options.https.hosts.is_empty() => {
+            https::native(path, &options.https)
+        }
         ExecutionInput::Source(path) if options.native => {
             run_native_source(path, &options.arguments, &options.grants)
         }
@@ -550,6 +556,7 @@ pub(super) fn run_native_source(
 ) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
+    https::admit(&program, false, false)?;
     let run = ProgramRun {
         subject: "single-file",
         path,
@@ -652,6 +659,7 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    https::admit(&program, !options.https.hosts.is_empty(), options.json)?;
     let run = ProgramRun {
         subject: "single-file",
         path,
@@ -722,7 +730,10 @@ fn run_interpreted_program(
         );
         return Err(run.report(in_file(program, error), options.json));
     }
-    if granted || semaprax::source_command::selects_single_file(&program.permits) {
+    if granted
+        || !options.https.hosts.is_empty()
+        || semaprax::source_command::selects_single_file(&program.permits)
+    {
         // The same functions are left out as in a build, before anything runs.
         let part = project::without_unreached(program, &[]);
         let resolved = hir::resolve(part.as_ref().unwrap_or(program))
@@ -924,8 +935,17 @@ fn run_source_command(
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
+    let https = (!options.https.hosts.is_empty())
+        .then(|| https::Provider::new(&options.https, options.json))
+        .transpose()?
+        .map(std::cell::RefCell::new);
     let execute = |steps: CommandSteps,
                    output: Option<semaprax::source_command::ProgramSink<'_>>| {
+        if let Some(provider) = &https {
+            return hosted_interpreter::execute_source_https_get(
+                program, &mut *provider.borrow_mut(), steps, output,
+            );
+        }
         #[cfg(unix)]
         if let Some(files) = opened.borrow_mut().as_mut() {
             let directories = files.texts();
@@ -978,9 +998,9 @@ fn run_source_command(
     let hosted = run_streaming(options.json, |output| {
         execute(steps, output).map_err(run.locate)
     })?;
-    // A second run only measures; one that writes files is not run twice.
+    // Measuring fuel must never repeat file writes or GET requests.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");
-    let needed = (!writes)
+    let needed = (!writes && https.is_none())
         .then(|| {
             command_needs(&hosted.evaluation, options.json, |steps| {
                 execute(CommandSteps::Exactly(steps), None)

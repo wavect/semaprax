@@ -54,6 +54,13 @@ pub(crate) struct ExecutionOptions {
     /// What `--allow-read`, `--allow-write` and `--allow-env` grant a
     /// single-file command-line program (`semaprax::source_grants`).
     pub(crate) grants: semaprax::source_grants::Grants,
+    pub(crate) https: HttpsOptions,
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(crate) struct HttpsOptions {
+    pub(crate) hosts: Vec<String>,
+    pub(crate) fixture: Option<PathBuf>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -214,6 +221,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut native_max_output_bytes = None;
     let mut arguments = Vec::new();
     let mut grants = semaprax::source_grants::Grants::default();
+    let mut https = HttpsOptions::default();
     let mut index = 0;
     while index < args.len() {
         let argument = args[index].as_str();
@@ -221,6 +229,14 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--" if allow_source => {
                 arguments = args[index + 1..].to_vec();
                 break;
+            }
+            "--allow-https" if command == "run" && https.hosts.len() < 8 => {
+                https.hosts.push(option_value(args, index, command, argument)?.to_owned());
+                index += 2;
+            }
+            "--https-fixture" if command == "run" && https.fixture.is_none() => {
+                https.fixture = Some(PathBuf::from(option_value(args, index, command, argument)?));
+                index += 2;
             }
             "--allow-read" | "--allow-write" | "--allow-env" if allow_source => {
                 let value = option_value(args, index, command, argument)?.to_owned();
@@ -669,6 +685,17 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run`; they do not combine with --caps, --policy or --profile");
         return Err(2);
     }
+    if (!https.hosts.is_empty() || https.fixture.is_some())
+        && (https.hosts.is_empty()
+            || !matches!(input, ExecutionInput::Source(_))
+            || command_policy.is_some()
+            || profile.is_some()
+            || !arguments.is_empty()
+            || !grants.is_empty())
+    {
+        eprintln!("use run <file> --allow-https HOST[:PORT] [--https-fixture FILE] without other grants, profiles or program arguments");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
@@ -686,6 +713,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         native_test,
         arguments,
         grants,
+        https,
     })
 }
 
@@ -768,6 +796,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -789,6 +818,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -821,6 +851,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -850,6 +881,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert!(parse_run(&strings(&["legacy.spx", "--native", "--json"])).is_err());
@@ -899,6 +931,7 @@ mod tests {
                 max_bytes: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(

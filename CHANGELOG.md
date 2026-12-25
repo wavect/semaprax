@@ -1,3 +1,10 @@
+## Single-file HTTPS GET (#3074)
+
+- `run <file> --allow-https HOST[:PORT]` grants one explicit destination per
+  flag. The interpreter and Unix native runner share the policy. Tests can
+  supply responses with `--https-fixture FILE`. Redirects are refused.
+  See [single-file GET](docs/HTTPS-CLIENT-IO-V1.md#single-file-get).
+
 ## Bounded `forall` and `exists` (#3076, 2026-12-25)
 
 - `forall i in a..b: p`, `exists i in a..b: p` and `forall x in items: p` in

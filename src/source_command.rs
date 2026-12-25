@@ -224,6 +224,20 @@ pub(crate) fn validate_resource_output_authority(
     )
 }
 
+/// Single-file HTTPS has no filesystem, stdin, process, clock or POST authority.
+pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    if !program.permits.iter().any(|effect| effect == "network.http")
+        || program.permits.iter().any(|effect| {
+            !matches!(effect.as_str(), "network.http" | "process.stdout.write" | "process.stderr.write")
+        })
+    {
+        return Err(authority_error(
+            "--allow-https requires network.http and permits only stdout and stderr alongside it",
+        ));
+    }
+    validate_authority_inner(program, true, true, false, false)
+}
+
 fn validate_authority_inner(
     program: &ResolvedProgram,
     selected: bool,
@@ -236,6 +250,8 @@ fn validate_authority_inner(
             "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`; a single file may also permit `clock.read` and `process.stdin.read`",
         ));
     }
+    // Only validate_https_get selects a program with this permit.
+    let https = program.permits.iter().any(|permit| permit == "network.http");
     if !program.interfaces.is_empty() {
         return Err(authority_error("interfaces and imports are not admitted"));
     }
@@ -260,13 +276,27 @@ fn validate_authority_inner(
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
-                let base = matches!(
-                    call.operation,
-                    ResolvedHostCommandOperation::ArgsLen
-                        | ResolvedHostCommandOperation::ClockRead
-                        | ResolvedHostCommandOperation::ArgUtf8
-                        | ResolvedHostCommandOperation::StderrWrite
-                );
+                let base = if https {
+                    match call.operation {
+                        ResolvedHostCommandOperation::HttpsGet
+                        | ResolvedHostCommandOperation::StderrWrite => true,
+                        ResolvedHostCommandOperation::StdoutAppend
+                        | ResolvedHostCommandOperation::StderrAppend => false,
+                        _ => {
+                            return Err(authority_error(
+                                "single-file HTTPS permits only GET and output",
+                            ));
+                        }
+                    }
+                } else {
+                    matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::ArgsLen
+                            | ResolvedHostCommandOperation::ClockRead
+                            | ResolvedHostCommandOperation::ArgUtf8
+                            | ResolvedHostCommandOperation::StderrWrite
+                    )
+                };
                 let append = matches!(
                     call.operation,
                     ResolvedHostCommandOperation::StdoutAppend

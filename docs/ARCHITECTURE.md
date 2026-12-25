@@ -3087,7 +3087,14 @@ server-config injection and accepted-stream settlement. See [HTTPS Client
 Runtime v1](HTTPS-CLIENT-RUNTIME-V1.md).
 `src/interpreter/network.rs` owns source-visible GET/POST capacity and status
 boundaries described by [HTTPS Client I/O v1](HTTPS-CLIENT-IO-V1.md) and
-[v2](HTTPS-CLIENT-IO-V2.md). The POST destination policy remains host-owned;
+[v2](HTTPS-CLIENT-IO-V2.md). For single-file GETs, `cli_driver/source_execution/https.rs` checks the
+explicit host and port before dispatching to an offline fixture or the
+no-redirect HTTPS client. The interpreter receives that provider directly.
+On Unix, `codegen/native_source_https.rs` emits a bounded request and reply
+protocol on a private duplex descriptor in place of stdin. The native child
+has no HTTP client, and stdout and stderr never enter the request protocol.
+`source_command::validate_https_get` restricts both paths to GET and output.
+The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for
 structured operational exports and signed webhooks. It consumes one explicit

@@ -93,7 +93,7 @@ pub(crate) fn prepare(
     let wasm = aggregate::text_output::emit_web_command(program, &function.id)?;
     let uses_owned_vec = web_import_inventory::admit(&wasm, false)?;
     let sha256 = format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(&wasm)));
-    let runtime = web_runtime(program, &wasm, uses_owned_vec)
+    let runtime = web_runtime(program, program, &wasm, uses_owned_vec, false)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", &sha256);
     let result = if function.return_type == ResolvedType::Bool {

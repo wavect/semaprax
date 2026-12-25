@@ -283,7 +283,7 @@ pub(super) fn oracle_match(
             );
             if let Some(value) = &arm_value {
                 reject_native_unit_value(program, &arm.value, value, diagnostics);
-                reject_aggregate_match_result(program, &arm.value, value, diagnostics);
+                reject_aggregate_match_result(program, &arm.value, value, true, diagnostics);
             }
             if !crate::ast::returns_only(&arm.value) {
                 merge_moved(&mut joined, variables, &outer_names);
@@ -924,7 +924,13 @@ pub(super) fn oracle_match(
                     value.mode,
                 )
             {
-                reject_aggregate_match_result(program, &arm.value, value, diagnostics);
+                reject_aggregate_match_result(
+                    program,
+                    &arm.value,
+                    value,
+                    *mode == MatchMode::Value,
+                    diagnostics,
+                );
             }
         }
         let exits = crate::ast::returns_only(&arm.value);

@@ -12,7 +12,8 @@
 use super::*;
 use crate::list_ops::{self, ListOp};
 
-/// Where the heap of a Web module starts. A test module has its own data there.
+/// Where the heap of a Web module starts, unless its frames need more room. A test
+/// module has its own data there.
 pub(super) const HEAP_START: u32 = 65_536;
 const CELL_BYTES: i64 = 16;
 

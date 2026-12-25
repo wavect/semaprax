@@ -4,6 +4,20 @@
   refused with an unknown function in a file without a `{}` template or another
   word that asks for one. The parse alone now decides what a file needs.
 
+## A by-value `match` or `if let` arm yields one owner handle (2026-12-25)
+
+- `match half(n) { Some(h) => map_set(m, "a", h), None => map_new<string, i64>(2usize), }`
+  was `SPX-T258`: beyond scalars and Copy values, an arm could yield only a
+  `string`. An arm of a by-value `match` or `if let` now also yields `Bytes`,
+  a `Map`, a `Set`, a `Vec`, a `Box` or an `Iter` on the interpreter and
+  natively. Each reached arm hands its value to the slot of the match, as a
+  `string` arm does.
+- A record or variant with an owned field, and any arm of `match own` or
+  `match borrow` outside the earlier rules, keep `SPX-T258`.
+- The Web build admits the same arms: over an `Option` or a Copy variant, and
+  over a scalar with literals, or-patterns and guards. An `Iter`, which takes
+  two words, moves through the storage of the match.
+
 ## Closures that take turns keep their own body (#3030, 2026-12-25)
 
 - On the interpreter, a closure that runs often could give the value of another
@@ -187,7 +201,6 @@
   over a field of records name the form to write. A missing `@id` on a record that
   holds a vector is named with the declaration to write.
 
-## Out of room for records on the Web is a call-depth failure (2026-12-25)
 ## Counting by a row's text in one operation (#3036, 2026-12-25)
 
 - `totals = map_add(totals, row.name, row.amount);`, `totals[row.name] = row.amount;`
@@ -555,6 +568,9 @@
 
 - A Web program whose nested calls had no more room for their records ended with a bare
   `unreachable`. It now ends with `semaprax.runtime.v1` code 1, the call-depth failure.
+- A Web package has room for the records of 256 nested calls, up to 8 MiB, or 512 KiB
+  with `byte_range`. It had 64 KiB, which 64 calls with eight records of eight numbers
+  used up, while the interpreter and native code returned the result.
 
 ## Faster maps and sorts in a Web package (#3036, 2026-12-25)
 
@@ -746,12 +762,13 @@
   `vec_replace<Bytes>`, which are refused. It names a record around the bytes.
 - `SPX-T320` says that the record and its fields need an `@id`.
 
-## The refusal of a resource beside output or input (#3036, 2026-12-25)
+## Resource functions beside the rest of a program in a Web package (#3036, 2026-12-25)
 
-- `semaprax build --target web` names the function that takes a resource when the
-  file also prints, reads input or holds text, and says to move it to its own
-  file. It said that the package has no way to print, or cannot read arguments.
-  With input the code is now `SPX-W116` instead of `SPX-W114`.
+- `semaprax build --target web` builds a file that has functions which take a
+  resource and also prints, reads input or uses text, records or collections. The
+  loader returns `owned` and `output` together. Such a file was refused with
+  `SPX-W116`, `SPX-W114` or `SPX-W111`.
+- A file that declares a resource and has no such function builds as well.
 
 ## Iterators over `Vec<Bytes>` in a Web package (#3036, 2026-12-25)
 

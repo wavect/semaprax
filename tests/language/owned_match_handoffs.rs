@@ -443,3 +443,257 @@ fn main() -> i64 { case(1) * 10 + case(2) }
 "#;
     agrees(source, "h", 34);
 }
+
+/// A by-value `match` or `if let` whose arms yield one owner handle: a map, a
+/// set, a `Vec`, `Bytes`, a `Box` and an `Iter`, over a scalar and over an
+/// `Option<i64>`, with a guard, a nested `if` and as a `let` initialiser.
+const OWNER_ARMS: &str = r#"module test.owner_arms;
+
+@id("p.half")
+fn half(n: i64) -> Option<i64>
+{
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+@id("o.counts")
+fn counts(n: i64) -> Map<string, i64>
+{
+    match half(n) {
+        Some(h) => map_set(map_new<string, i64>(4usize), "a", h),
+        None => map_new<string, i64>(2usize),
+    }
+}
+
+@id("o.seen")
+fn seen(n: i64) -> Set<i64>
+{
+    let made = match n {
+        0 => set_new<i64>(2usize),
+        k if k > 4 => set_insert<i64>(set_new<i64>(4usize), k),
+        _ => set_insert<i64>(set_insert<i64>(set_new<i64>(4usize), 7), n),
+    };
+    made
+}
+
+@id("o.items")
+fn items(n: i64) -> Vec<i64>
+{
+    if let Some(h) = half(n) { vec_of<i64>(h, 1) } else { vec_of<i64>(9) }
+}
+
+@id("o.raw")
+fn raw(n: i64) -> Bytes
+{
+    match half(n) {
+        Some(h) => if h > 2 { bytes_zeroed(3usize) } else { bytes_zeroed(2usize) },
+        None => bytes_zeroed(1usize),
+    }
+}
+
+@id("o.boxed")
+fn boxed(n: i64) -> Box<i64>
+{
+    match half(n) { Some(h) => box_new<i64>(h + 1), None => box_new<i64>(7), }
+}
+
+@id("o.steps")
+fn steps(n: i64) -> Iter<i64>
+{
+    match half(n) { Some(h) => vec_into_iter<i64>(vec_of<i64>(h, 1)), None => vec_into_iter<i64>(vec_of<i64>(9)), }
+}
+
+@id("o.size")
+fn size(v: own Bytes) -> i64
+{
+    let view = bytes_as_slice(v);
+    i64_from_usize(byte_len(view))
+}
+
+@id("o.first")
+fn first(v: own Iter<i64>) -> i64
+{
+    match own iter_next<i64>(v) { IterStep::Done {} => 0, IterStep::Yield { item, rest } => item, }
+}
+
+@id("o.one")
+fn one(n: i64) -> i64
+{
+    let m = counts(n);
+    let s = seen(n);
+    let v = items(n);
+    let b = box_into_inner<i64>(boxed(n));
+    map_get_or(m, "a", 0) + i64_from_usize(map_len(m)) * 10 + i64_from_usize(set_len<i64>(s)) * 100
+        + vec_get<i64>(v, 0usize) * 1000 + size(raw(n)) * 10000 + b * 100000 + first(steps(n)) * 1000000
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    one(0) + one(5) * 3 + one(8) * 7
+}
+"#;
+
+#[test]
+fn a_by_value_arm_yields_one_owner_handle_on_interpreter_and_native() {
+    let interpreted = crate::probes::run_cli(OWNER_ARMS, "owner-arms", false);
+    assert!(
+        interpreted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        "61016108"
+    );
+    if crate::backend_tools::command_available("clang") {
+        let (success, stdout, stderr) = crate::probes::native_cli(OWNER_ARMS, "owner-arms");
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, "61016108");
+    }
+}
+
+/// The Web package of `source` gives `expected` in each of many calls of one
+/// instance: 1,000 calls pass the 4,096 live boxes a leaked arm would leave.
+fn web_repeats(source: &str, expected: i64) {
+    let program = semaprax::check(source, "owner-arms.spx").unwrap();
+    let root = crate::temp_dir::TempDir::new("owner-arms-web");
+    let package = root.path().join("web");
+    semaprax::wasm::build_web(&program, &package).unwrap();
+    std::fs::write(
+        package.join("probe.mjs"),
+        format!(
+            r#"import {{readFile}} from 'node:fs/promises';
+import {{instantiateBytes}} from './semaprax.js';
+const {{instance}}=await instantiateBytes(await readFile('./app.wasm'));
+for(let i=0;i<1000;i++) {{ const actual=instance.exports.semaprax_main(); if(actual!=={expected}n) throw Error(`call ${{i}}: ${{actual}}`); }}
+"#
+        ),
+    )
+    .unwrap();
+    let output = std::process::Command::new("node")
+        .arg("probe.mjs")
+        .current_dir(&package)
+        .output()
+        .expect("Node is required for the Web package");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+}
+
+#[test]
+fn a_by_value_arm_yields_one_owner_handle_on_the_web() {
+    web_repeats(OWNER_ARMS, 61_016_108);
+}
+
+/// The same handles over a scalar scrutinee, which has a lowering of its own:
+/// literals, an or-pattern, a guard, an arm that returns and a nested `if`.
+const SCALAR_OWNER_ARMS: &str = r#"module test.scalar_owner_arms;
+
+@id("s.picked")
+fn picked(n: i64) -> Box<i64>
+{
+    match n {
+        0 => box_new<i64>(3),
+        k if k > 4 => box_new<i64>(k * 2),
+        _ => if n > 2 { box_new<i64>(n) } else { box_new<i64>(string_len(string_from_i64(n))) },
+    }
+}
+
+@id("s.held")
+fn held(n: i64) -> Box<Bytes>
+{
+    let made = match n {
+        0 | 1 => box_new<Bytes>(bytes_zeroed(4usize)),
+        _ => box_new<Bytes>(bytes_zeroed(2usize)),
+    };
+    made
+}
+
+@id("s.walk")
+fn walk(n: i64) -> Iter<i64>
+{
+    match n {
+        0 => vec_into_iter<i64>(vec_of<i64>(8, 1)),
+        k if k > 4 => vec_into_iter<i64>(vec_of<i64>(k)),
+        _ => vec_into_iter<i64>(vec_of<i64>(9)),
+    }
+}
+
+@id("s.kept")
+fn kept(n: i64) -> Vec<i64>
+{
+    match n {
+        0 => vec_of<i64>(1),
+        3 => { return vec_of<i64>(5, 6); },
+        _ => vec_of<i64>(n, 2),
+    }
+}
+
+@id("s.size")
+fn size(v: own Bytes) -> i64
+{
+    let view = bytes_as_slice(v);
+    i64_from_usize(byte_len(view))
+}
+
+@id("s.first")
+fn first(v: own Iter<i64>) -> i64
+{
+    match own iter_next<i64>(v) { IterStep::Done {} => 0, IterStep::Yield { item, rest } => item, }
+}
+
+@id("s.failure")
+fn failure() -> i64
+{
+    let a = picked(0);
+    let b = held(1);
+    let c = walk(2);
+    box_get<i64>(a) / (vec_get<i64>(kept(0), 0usize) - 1)
+}
+
+@id("s.one")
+fn one(n: i64) -> i64
+{
+    let v = kept(n);
+    let unused = picked(n);
+    box_into_inner<i64>(picked(n)) + size(box_into_inner<Bytes>(held(n))) * 10
+        + first(walk(n)) * 100 + vec_get<i64>(v, 0usize) * 1000
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    one(0) + one(1) * 3 + one(3) * 5 + one(6) * 7
+}
+"#;
+
+#[test]
+fn a_scalar_match_yields_one_owner_handle_on_every_engine() {
+    agrees(SCALAR_OWNER_ARMS, "s", 83_705);
+    web_repeats(SCALAR_OWNER_ARMS, 83_705);
+}
+
+/// An own-mode match and an arm that yields a record with an owned field keep
+/// `SPX-T258`.
+#[test]
+fn an_arm_that_yields_a_record_with_an_owner_stays_refused() {
+    let source = format!(
+        "{DECLARATIONS}
+@id(\"h.made\")
+fn made(n: i64) -> Text
+{{
+    match n {{
+        0 => Text {{ value: \"a\", n: 0 }},
+        _ => Text {{ value: \"b\", n: 1 }},
+    }}
+}}
+
+@id(\"app.main\")
+fn main() -> i64
+{{
+    0
+}}
+"
+    );
+    let errors = semaprax::check(&source, "record-arms.spx").unwrap_err();
+    assert!(errors.iter().any(|error| error.code == "SPX-T258"), "{errors:?}");
+}

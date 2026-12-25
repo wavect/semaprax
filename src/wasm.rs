@@ -78,8 +78,8 @@ mod shared_owner;
     reason = "consumed by the crate-private fused_source facade"
 )]
 pub(crate) use fused_source_package::{emit_fused_source_package, publish_fused_source_package};
-mod string_ops_v2_use;
 pub(crate) mod stream_command;
+mod string_ops_v2_use;
 use string_ops_v2_use::{program_uses_numeric_text, program_uses_string_ops_v2};
 mod borrowed_equality;
 /// Call-depth admission for the legacy scalar-core emitter (#293 P2-2).
@@ -1520,96 +1520,7 @@ fn emit_scalar_module(
     let owned_import_types = if owned_plans.is_empty() {
         None
     } else {
-        Some([
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32, I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32, I32],
-                    results: vec![],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32, I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32, I32, I32],
-                    results: vec![I32],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32],
-                    results: vec![],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I32, I32, I32],
-                    results: vec![],
-                },
-                &mut types,
-                &mut type_indexes,
-            ),
-        ])
+        Some(owned::import_types(&mut types, &mut type_indexes))
     };
 
     let executable_functions = program
@@ -2119,7 +2030,7 @@ fn emit_scalar_module(
     }
     for plan in &owned_plans {
         let mut body = crate::bounded_output::CappedVec::new();
-        plan.emit_body_into(&mut body);
+        plan.emit_body_into(&mut body, SCALAR_IMPORT_COUNT);
         write_u32(&mut code, body.len() as u32);
         code.extend_from_slice(&body);
     }
@@ -2244,14 +2155,19 @@ fn uses_scalar_strings(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
     let instances = program.function_instances.iter().map(|item| &item.function);
     Ok(
         functions_use_strings(program.functions.iter().chain(instances))
-            && !has_authored_aggregate(program)
-            && !uses_aggregate_operations(program)
-            && !aggregate::map_collections::uses(program)
-            && !crate::list_ops::resolved_program_uses_list(program)
-            && !hir::closure::requires_runtime_closures(program)
-            && VariantLayoutCache::build(program, VariantTarget::Wasm32)?.is_empty()
-            && !hir::validate_with_static_text(program)?,
+            && !needs_aggregate_lowering(program)?,
     )
+}
+
+/// Whether [`emit_for_runtime`] has no scalar lowering for `program`.
+fn needs_aggregate_lowering(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    Ok(has_authored_aggregate(program)
+        || uses_aggregate_operations(program)
+        || aggregate::map_collections::uses(program)
+        || crate::list_ops::resolved_program_uses_list(program)
+        || hir::closure::requires_runtime_closures(program)
+        || !VariantLayoutCache::build(program, VariantTarget::Wasm32)?.is_empty()
+        || hir::validate_with_static_text(program)?)
 }
 
 pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
@@ -2285,16 +2201,34 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return Err(needs.refusal());
     }
     let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
-    if !owned_plans.is_empty() && (writes_output || reads_input || needs.files || only_text) {
-        return Err(owned::beside_refusal(&resolved, &owned_plans));
-    }
-    let wasm_bytes = if writes_output || reads_input || only_text {
+    let resources = resolved
+        .types
+        .iter()
+        .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }));
+    // A program that the scalar lowering has with its adapters keeps that module.
+    let rest = if resources
+        && (writes_output
+            || reads_input
+            || needs.files
+            || only_text
+            || reads_borrowed_text(&resolved)
+            || needs_aggregate_lowering(&resolved)?)
+    {
+        owned::without_resources(&resolved, &owned_plans)
+    } else {
+        None
+    };
+    let lowered = rest.as_ref().unwrap_or(&resolved);
+    let wasm_bytes = if rest.is_some() {
+        aggregate::text_output::emit_web_beside(&resolved, lowered, &owned_plans)?
+    } else if writes_output || reads_input || only_text {
         aggregate::text_output::emit_web(&resolved)?
     } else {
         emit_for_runtime(&resolved, &[], &[], true, None)?
     };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
-    let runtime = web_runtime(&resolved, &wasm_bytes, uses_owned_vec);
+    let joined = rest.is_some() && !owned_plans.is_empty();
+    let runtime = web_runtime(&resolved, lowered, &wasm_bytes, uses_owned_vec, joined);
     let mut page = browser_html().to_owned();
     if writes_output {
         page = printing_web::page(&page);
@@ -2325,10 +2259,18 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
 
 /// The loader text of a default Web module whose imports `web_import_inventory`
 /// admitted: what the module uses, the output it writes and the input it reads.
-fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: bool) -> String {
+/// `lowered` is what the module was emitted from: `program` without its
+/// resources where `joined` puts their adapters beside the rest.
+fn web_runtime(
+    program: &ResolvedProgram,
+    lowered: &ResolvedProgram,
+    wasm_bytes: &[u8],
+    uses_owned_vec: bool,
+    joined: bool,
+) -> String {
     let writes_output = aggregate::text_output::writes(program);
     let needs = aggregate::web_input::Needs::of(program);
-    let mut runtime = numeric_conversions::runtime(program);
+    let mut runtime = numeric_conversions::runtime(lowered);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
     }
@@ -2338,7 +2280,7 @@ fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: boo
     if web_import_inventory::uses_box(wasm_bytes) {
         runtime = owned_vec_web::splice_box(&runtime);
     }
-    runtime = live_entries::raise(runtime, program, uses_owned_vec);
+    runtime = live_entries::raise(runtime, lowered, uses_owned_vec);
     if writes_output {
         runtime = printing_web::splice(&runtime, aggregate::text_output::limit(program));
     } else if !program.permits.is_empty() {
@@ -2347,7 +2289,10 @@ fn web_runtime(program: &ResolvedProgram, wasm_bytes: &[u8], uses_owned_vec: boo
     if needs.has_imports() || needs.files {
         runtime = input_web::splice(&runtime, needs, writes_output);
     }
-    aggregate::read_windows::splice(runtime, program)
+    if joined {
+        runtime = owned::join(&runtime);
+    }
+    aggregate::read_windows::splice(runtime, lowered)
 }
 
 /// Write the default Web package of one module and its runtime text.

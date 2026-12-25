@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use super::ByteOutput;
 use crate::ast::BinaryOp;
 use crate::cleanup_plan::{
     CleanupPlace, CleanupResultSource, CleanupTransition, ContractPhase, ExitContinuation,
@@ -37,17 +38,18 @@ pub(super) const IMPORT_NAMES: [&str; 11] = [
     "spx_semantic_event",
 ];
 
-pub(super) const BEGIN_IMPORT: u32 = 7;
-pub(super) const STAGE_IMPORT: u32 = 8;
-pub(super) const ABORT_IMPORT: u32 = 9;
-pub(super) const RESERVE_RESULT_IMPORT: u32 = 10;
-pub(super) const COMMIT_IMPORT: u32 = 11;
-pub(super) const DROP_IMPORT: u32 = 12;
-pub(super) const CANCEL_RESULT_IMPORT: u32 = 13;
-pub(super) const PUBLISH_IMPORT: u32 = 14;
-pub(super) const STATUS_IMPORT: u32 = 15;
-pub(super) const SUCCESS_IMPORT: u32 = 16;
-pub(super) const SEMANTIC_IMPORT: u32 = 17;
+// The place of each in `IMPORT_NAMES`.
+const BEGIN_IMPORT: u32 = 0;
+const STAGE_IMPORT: u32 = 1;
+const ABORT_IMPORT: u32 = 2;
+const RESERVE_RESULT_IMPORT: u32 = 3;
+const COMMIT_IMPORT: u32 = 4;
+const DROP_IMPORT: u32 = 5;
+const CANCEL_RESULT_IMPORT: u32 = 6;
+const PUBLISH_IMPORT: u32 = 7;
+const STATUS_IMPORT: u32 = 8;
+const SUCCESS_IMPORT: u32 = 9;
+const SEMANTIC_IMPORT: u32 = 10;
 
 const STATUS_CLASS_REQUIRES: i64 = 1;
 const STATUS_CLASS_ENSURES: i64 = 2;
@@ -207,7 +209,10 @@ impl OwnedPlan {
         )
     }
 
-    pub(super) fn emit_body_into(&self, body: &mut impl super::ByteOutput) {
+    /// The body of the adapter, in a module whose first import of `IMPORT_NAMES`
+    /// has the index `first_import`.
+    pub(super) fn emit_body_into(&self, body: &mut impl super::ByteOutput, first_import: u32) {
+        let body = &mut Adapter { body, first_import };
         let original_params = self.params.len() as u32;
         let out_pointer = original_params + 1;
         let first_local = original_params + 2;
@@ -390,16 +395,14 @@ impl OwnedPlan {
                 write_u32(body, 0);
                 body.push(0x20);
                 write_u32(body, *parameter as u32 + 1);
-                body.push(0x10);
-                write_u32(body, PUBLISH_IMPORT);
+                body.call(PUBLISH_IMPORT);
                 body.extend_bytes(&[0x36, 0x02, 0x00]); // i32.store align=4 offset=0
             }
         }
         emit_semantic_event(body, self.function_ordinal, self.result_commit_ordinal);
         body.push(0x20);
         write_u32(body, 0);
-        body.push(0x10);
-        write_u32(body, SUCCESS_IMPORT);
+        body.call(SUCCESS_IMPORT);
         body.extend_bytes(&[0x41, 0x00, 0x0b]);
     }
 }
@@ -894,6 +897,39 @@ fn is_resource(
     matches!(ty, ResolvedType::Nominal { declaration, arguments } if arguments.is_empty() && resources.contains_key(declaration))
 }
 
+/// The body of one adapter, which knows where the imports are.
+struct Adapter<'a, O: ByteOutput> {
+    body: &'a mut O,
+    first_import: u32,
+}
+
+impl<O: ByteOutput> Adapter<'_, O> {
+    /// Call the import at `place` of `IMPORT_NAMES`.
+    fn call(&mut self, place: u32) {
+        let import = self.first_import + place;
+        self.body.push(0x10);
+        write_u32(self.body, import);
+    }
+}
+
+impl<O: ByteOutput> std::ops::Deref for Adapter<'_, O> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.body
+    }
+}
+
+impl<O: ByteOutput> ByteOutput for Adapter<'_, O> {
+    fn push(&mut self, value: u8) {
+        self.body.push(value);
+    }
+
+    fn extend_bytes(&mut self, values: &[u8]) {
+        self.body.extend_bytes(values);
+    }
+}
+
 fn emit_scalar_expr(output: &mut impl super::ByteOutput, expression: &ScalarExpr) {
     match expression {
         ScalarExpr::I64(value) => {
@@ -921,7 +957,7 @@ fn emit_scalar_expr(output: &mut impl super::ByteOutput, expression: &ScalarExpr
 }
 
 fn emit_import_status_guard(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     import: u32,
     locals: &[u32],
     status_local: u32,
@@ -931,16 +967,14 @@ fn emit_import_status_guard(
         output.push(0x20);
         write_u32(output, *local);
     }
-    output.push(0x10);
-    write_u32(output, import);
+    output.call(import);
     output.push(0x22);
     write_u32(output, status_local);
     output.extend_bytes(&[0x04, 0x40]);
     if let Some(abort) = abort {
         output.push(0x20);
         write_u32(output, 0);
-        output.push(0x10);
-        write_u32(output, abort);
+        output.call(abort);
     }
     output.push(0x20);
     write_u32(output, status_local);
@@ -949,7 +983,7 @@ fn emit_import_status_guard(
 }
 
 fn emit_out_pointer_preflight(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     out_pointer: u32,
     status_local: u32,
     width: i64,
@@ -982,14 +1016,12 @@ fn emit_out_pointer_preflight(
     write_i64(output, 4); // adapter status class
     output.push(0x41);
     write_i64(output, 6); // invalid out range/alignment
-    output.push(0x10);
-    write_u32(output, STATUS_IMPORT);
+    output.call(STATUS_IMPORT);
     output.push(0x21);
     write_u32(output, status_local);
     output.push(0x20);
     write_u32(output, 0);
-    output.push(0x10);
-    write_u32(output, ABORT_IMPORT);
+    output.call(ABORT_IMPORT);
     output.push(0x20);
     write_u32(output, status_local);
     output.push(0x0f); // return
@@ -997,7 +1029,7 @@ fn emit_out_pointer_preflight(
 }
 
 fn emit_cleanup(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     finalizers: &[FinalizerPlan],
     owned_params: &[usize],
     first_live_local: u32,
@@ -1018,15 +1050,14 @@ fn emit_cleanup(
         write_u32(output, 0);
         output.push(0x20);
         write_u32(output, parameter as u32 + 1);
-        output.push(0x10);
-        write_u32(output, DROP_IMPORT);
+        output.call(DROP_IMPORT);
         emit_semantic_event(output, function_ordinal, finalizer.end_ordinal);
         output.push(0x0b);
     }
 }
 
 fn emit_semantic_event(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     function_ordinal: u32,
     event_ordinal: u32,
 ) {
@@ -1037,12 +1068,11 @@ fn emit_semantic_event(
     write_i64(output, i64::from(function_ordinal));
     output.push(0x41);
     write_i64(output, i64::from(event_ordinal));
-    output.push(0x10);
-    write_u32(output, SEMANTIC_IMPORT);
+    output.call(SEMANTIC_IMPORT);
 }
 
 fn emit_status_record(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     phase: ContractPhase,
     status_local: u32,
 ) {
@@ -1053,17 +1083,16 @@ fn emit_status_record(
     emit_raw_status_record(output, class, code, status_local);
 }
 
-fn emit_cancel_result(output: &mut impl super::ByteOutput, result: OwnedResultKind) {
+fn emit_cancel_result(output: &mut Adapter<'_, impl ByteOutput>, result: OwnedResultKind) {
     if result == OwnedResultKind::Resource {
         output.push(0x20);
         write_u32(output, 0);
-        output.push(0x10);
-        write_u32(output, CANCEL_RESULT_IMPORT);
+        output.call(CANCEL_RESULT_IMPORT);
     }
 }
 
 fn emit_raw_status_record(
-    output: &mut impl super::ByteOutput,
+    output: &mut Adapter<'_, impl ByteOutput>,
     class: i64,
     code: i64,
     status_local: u32,
@@ -1074,8 +1103,7 @@ fn emit_raw_status_record(
     write_i64(output, class);
     output.push(0x41);
     write_i64(output, code);
-    output.push(0x10);
-    write_u32(output, STATUS_IMPORT);
+    output.call(STATUS_IMPORT);
     output.push(0x21);
     write_u32(output, status_local);
 }
@@ -1089,17 +1117,128 @@ fn emit_return_status_local(output: &mut impl super::ByteOutput, status_local: u
 /// What to do with a file whose resources keep the rest of it from the Web.
 pub(super) const OWN_FILE: &str = "a program never makes a resource itself, only its host does; move the resource and the functions that take it to their own file, or run this file with `semaprax run`";
 
-/// The adapters of `plans` have a module and a loader of their own, which hold no
-/// text, print nothing and read no input.
-pub(super) fn beside_refusal(program: &ResolvedProgram, plans: &[OwnedPlan]) -> Diagnostic {
-    let name = &program.functions[plans[0].function_index].name;
-    Diagnostic::io(
-        "SPX-W116",
-        format!(
-            "`{name}` takes a resource, and a WebAssembly package with such a function cannot print, read input or hold text"
-        ),
-    )
-    .with_help(OWN_FILE)
+/// The Wasm types of the imports in the order of [`IMPORT_NAMES`].
+pub(super) fn import_types(
+    types: &mut Vec<super::Signature>,
+    indexes: &mut std::collections::HashMap<super::Signature, u32>,
+) -> [u32; IMPORT_NAMES.len()] {
+    const ONE: &[u8] = &[I32];
+    const TWO: &[u8] = &[I32, I32];
+    const THREE: &[u8] = &[I32, I32, I32];
+    const NONE: &[u8] = &[];
+    [
+        (ONE, ONE),
+        (TWO, ONE),
+        (ONE, NONE),
+        (ONE, ONE),
+        (ONE, ONE),
+        (TWO, NONE),
+        (ONE, NONE),
+        (TWO, ONE),
+        (THREE, ONE),
+        (ONE, NONE),
+        (THREE, NONE),
+    ]
+    .map(|(params, results)| {
+        let signature = super::Signature {
+            params: params.to_vec(),
+            results: results.to_vec(),
+        };
+        super::intern_type(signature, types, indexes)
+    })
+}
+
+/// `program` without its resources and the functions of `plans`, which the module
+/// has as adapters. Nothing in the rest can call one: a call needs a resource, and
+/// only the host has any. `None` if there is no resource, or the rest names one.
+pub(super) fn without_resources(
+    program: &ResolvedProgram,
+    plans: &[OwnedPlan],
+) -> Option<ResolvedProgram> {
+    let resources = program
+        .types
+        .iter()
+        .filter(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }))
+        .map(|item| &item.id)
+        .collect::<BTreeSet<_>>();
+    let imports = program
+        .interfaces
+        .iter()
+        .any(|item| !item.imports.is_empty());
+    if resources.is_empty() || imports || !program.function_templates.is_empty() {
+        return None;
+    }
+    let mut rest = program.clone();
+    let mut position = 0;
+    rest.functions.retain(|_| {
+        position += 1;
+        !plans.iter().any(|plan| plan.function_index + 1 == position)
+    });
+    rest.types.retain(|item| !resources.contains(&item.id));
+    let declared = rest.types.iter().any(|item| match &item.kind {
+        ResolvedTypeDeclarationKind::Resource { .. } => true,
+        ResolvedTypeDeclarationKind::Record { fields }
+        | ResolvedTypeDeclarationKind::Class { fields, .. } => {
+            fields.iter().any(|field| names(&field.ty, &resources))
+        }
+        ResolvedTypeDeclarationKind::Variant { cases } => cases
+            .iter()
+            .flat_map(|case| &case.fields)
+            .any(|field| names(&field.ty, &resources)),
+    });
+    let instances = rest.function_instances.iter().map(|item| &item.function);
+    let used = rest.functions.iter().chain(instances).any(|function| {
+        let mut pending = vec![&function.body];
+        pending.extend(function.requires.iter().chain(&function.ensures));
+        if names(&function.return_type, &resources)
+            || (function.params.iter()).any(|param| names(&param.ty, &resources))
+        {
+            return true;
+        }
+        while let Some(expression) = pending.pop() {
+            if names(&expression.ty, &resources) {
+                return true;
+            }
+            crate::hir::push_resolved_expression_children_in_authored_order(
+                expression,
+                &mut pending,
+            );
+        }
+        false
+    });
+    (!declared && !used).then_some(rest)
+}
+
+fn names(ty: &ResolvedType, resources: &BTreeSet<&crate::hir::DeclarationId>) -> bool {
+    match ty {
+        ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } => {
+            resources.contains(declaration)
+                || arguments.iter().any(|argument| names(argument, resources))
+        }
+        ResolvedType::Function { parameters, result } => {
+            parameters.iter().any(|item| names(item, resources)) || names(result, resources)
+        }
+        _ => false,
+    }
+}
+
+/// Lets the loader hand out the adapters beside a program that prints or reads
+/// input: it wraps the instance as it does without them.
+pub(super) fn join(runtime: &str) -> String {
+    const PLAIN: &str = "    byteRuntime.bind(result.instance);\n    return ";
+    const OWNED: &str = "  return Object.freeze({ ...result, owned: runtime.facade });\n";
+    let (_, wrapped) = runtime.split_once(PLAIN).expect("Web runtime marker moved");
+    let (wrapped, _) = wrapped.split_once(";\n").expect("Web runtime marker moved");
+    assert_eq!(
+        runtime.matches(OWNED).count(),
+        1,
+        "Web runtime marker moved"
+    );
+    let joined = format!("  return Object.freeze({{ ...{wrapped}, owned: runtime.facade }});\n");
+    runtime.replacen(OWNED, &joined, 1)
 }
 
 fn unsupported() -> Diagnostic {

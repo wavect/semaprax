@@ -83,9 +83,28 @@ pub(in crate::wasm) fn web_admits(program: &ResolvedProgram) -> bool {
 /// The default Web module of a program that writes output, reads its input or uses
 /// only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
+    emit_web_beside(program, program, &[])
+}
+
+/// The same for `rest`, which is `program` without its resources, with the adapters
+/// of `plans`.
+pub(in crate::wasm) fn emit_web_beside(
+    program: &ResolvedProgram,
+    rest: &ResolvedProgram,
+    plans: &[super::super::owned::OwnedPlan],
+) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8), None)
+    emit_profile_with_scalar_exports(
+        rest,
+        false,
+        false,
+        true,
+        &[],
+        plans,
+        Some(static_utf8),
+        None,
+    )
 }
 
 /// The same module for a streaming Project: `semaprax_main` is `command`, and
@@ -101,6 +120,7 @@ pub(in crate::wasm) fn emit_web_command(
         false,
         false,
         true,
+        &[],
         &[],
         Some(selected),
         Some(command),

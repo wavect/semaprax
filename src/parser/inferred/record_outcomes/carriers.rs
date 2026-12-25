@@ -76,11 +76,18 @@ impl Parser {
     /// rewrite built a statement after the file was read. A text that does
     /// not parse again, or has other statements, changes nothing.
     pub(in crate::parser) fn settle_statements(&mut self, program: &mut Program) {
-        if !self.discards.built_later() {
+        thread_local! {
+            static SETTLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        // The printed text is read once, whatever its own rewrites build.
+        if !self.discards.built_later() || SETTLING.get() {
             return;
         }
         let text = crate::format::canonical(program);
-        let Ok(mut printed) = crate::parse(&text, &program.path) else {
+        SETTLING.set(true);
+        let printed = crate::parse(&text, &program.path);
+        SETTLING.set(false);
+        let Ok(mut printed) = printed else {
             return;
         };
         let mut names = Vec::new();

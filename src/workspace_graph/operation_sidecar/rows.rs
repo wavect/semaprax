@@ -19,7 +19,22 @@ pub(super) fn evaluated_arguments<'a>(
     index: &BTreeMap<String, usize>,
     declarations: &mut [WorkspaceOperationDeclaration],
 ) -> Checked<&'a [Expr]> {
-    use crate::vec_ops::{field_unique, field_update, sort_keys};
+    use crate::vec_ops::{field_unique, field_update, sort_keys, string_slot};
+    // `str_as_bytes(vec_str_at(texts, at))` is one checked read.
+    if callee == string_slot::BYTES_ID {
+        return match args {
+            [Expr {
+                kind:
+                    ExprKind::Call {
+                        name,
+                        type_arguments,
+                        args,
+                    },
+                ..
+            }] if name == string_slot::NAME && type_arguments.is_empty() => Ok(args.as_slice()),
+            _ => Err(operation_sidecar_disagreement()),
+        };
+    }
     let sort = callee.starts_with(sort_keys::PREFIX);
     let single =
         callee.starts_with(field_unique::PREFIX) || callee.starts_with(field_update::PREFIX);
@@ -59,6 +74,19 @@ pub(super) fn evaluated_arguments<'a>(
         return Err(operation_sidecar_disagreement());
     }
     Ok(evaluated)
+}
+
+/// The checked type arguments that the call has a text for. `vec_str_at` takes
+/// none: its element is always `string`.
+pub(super) fn written_types<'a>(
+    callee: &str,
+    resolved: &'a [hir::ResolvedType],
+) -> &'a [hir::ResolvedType] {
+    use crate::vec_ops::string_slot::{BYTES_ID, ID};
+    if matches!(callee, ID | BYTES_ID) && resolved == [hir::ResolvedType::String] {
+        return &[];
+    }
+    resolved
 }
 
 /// The bytes of `name` at `offset` in a literal of one line.

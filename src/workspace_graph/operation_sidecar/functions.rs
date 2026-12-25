@@ -35,6 +35,8 @@ pub(super) fn collect_type(
         | (Type::Bytes, T::Bytes)
         | (Type::Str, T::Str)
         | (Type::SliceU8, T::SliceU8)
+        | (Type::StringMap, T::StringMap)
+        | (Type::Never, T::Never)
         | (Type::OnceFunction, T::OnceFunction)
         | (Type::OnceFunctionI64, T::OnceFunctionI64)
         | (Type::OnceFunctionI64Pair, T::OnceFunctionI64Pair)

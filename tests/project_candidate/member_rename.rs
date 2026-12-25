@@ -229,6 +229,28 @@ fn record_field_rename_migrates_consuming_loops_and_function_values() {
     preserved(&base, &candidate);
 }
 
+/// The bytes of a text field, a text of a list and a map of counts.
+#[test]
+fn record_field_rename_migrates_text_views() {
+    let texts = r#"
+@id("members.tag") record Tag { @id("members.tag.text") text:string, @id("members.tag.size") size:i64, }
+@id("members.tag-bytes") fn tag_bytes(tag:borrow Tag)->usize {let bytes = str_as_bytes(string_as_str(tag.text)); byte_len(bytes)}
+@id("members.tag-list") fn tag_list(tag:borrow Tag, texts:borrow Vec<string>)->bool {let first = vec_str_at(texts, 0usize); let bytes = str_as_bytes(vec_str_at(texts, 1usize)); byte_len(bytes) == 1usize && str_starts_with(first, string_as_str(tag.text))}
+@id("members.tag-count") fn tag_count(counts:borrow Map<string, i64>)->usize {map_len<string, i64>(counts)}
+"#;
+    let fixture = Fixture::new();
+    let core = format!("{CORE}{texts}");
+    fixture.write("core", &core);
+    let base = fixture.candidate();
+    let candidate = apply(&base, rename("members.tag.text", "label")).unwrap();
+    let expected = core
+        .replace(") text:string", ") label:string")
+        .replace("tag.text", "tag.label")
+        .replace("tag.label\")", "tag.text\")");
+    assert_eq!(source(&candidate, "core"), canonical(&expected, "core"));
+    preserved(&base, &candidate);
+}
+
 /// The clauses of an invariant and the checks around it follow the field.
 #[test]
 fn record_field_rename_migrates_invariant_clauses() {

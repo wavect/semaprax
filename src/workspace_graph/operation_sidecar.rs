@@ -860,17 +860,11 @@ fn collect_operation_expr_occurrences(
             },
             R::BorrowPlace { operation, place },
         ) => {
-            if !type_arguments.is_empty()
-                || args.len() != 1
-                || crate::byte_ops::by_id(operation.as_str()).map(|op| op.name())
-                    != Some(name.as_str())
-                || !operation_source_place(&args[0], place)
-            {
-                return Err(operation_sidecar_disagreement());
-            }
+            let viewed = language::viewed(operation.as_str(), name, type_arguments, args)
+                .ok_or_else(operation_sidecar_disagreement)?;
             collect_operation_place_occurrences(
                 program,
-                &args[0],
+                viewed,
                 place,
                 tokens,
                 owner,
@@ -949,6 +943,7 @@ fn collect_operation_expr_occurrences(
                 declaration_index,
                 declarations,
             )?;
+            let resolved_types = rows::written_types(callee.as_str(), resolved_types);
             if type_arguments.len() != resolved_types.len() || args.len() != resolved_args.len() {
                 return Err(operation_sidecar_disagreement());
             }

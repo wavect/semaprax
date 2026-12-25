@@ -1,3 +1,9 @@
+## Text views and string maps in type renames (#3034, 2026-12-25)
+
+- `vec_str_at`, the bytes of a `string`, a `Map<string, i64>` type and
+  `stdin_stream_chunk` no longer make a Project refuse the references and the
+  renames of its types and members.
+
 ## Renames in Projects with laws (#3034, 2026-12-25)
 
 - `change preview` and the semantic transactions refused every Project with a

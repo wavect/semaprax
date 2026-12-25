@@ -508,3 +508,24 @@ fn fmt_writes_back_fields_of_elements_and_pops() {
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
 }
+
+/// Tuples: `fmt` writes back the values and the types, and no declaration of
+/// the record that stands for them.
+#[test]
+fn fmt_writes_back_tuples() {
+    let path = Path::new("first.spx");
+    let source = "module m;\n\npermit { process.stdout.write }\n\n\
+        fn low_high(a: i64, b: i64) -> (i64, i64)\n{\n    \
+        if a < b { (a, b) } else { (b, a) }\n}\n\n\
+        @id(\"m.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let scores = [(2, 1), (0, 3)];\n    let (a, b) = scores[1];\n    \
+        let (low, high) = low_high(a, b);\n    println(\"{low} {high}\");\n    0\n}\n";
+    let explicit = canonical(source);
+    assert!(explicit.contains("record TupleI64I64 {"), "{explicit}");
+    assert!(
+        explicit.contains("TupleI64I64 { first: 2, second: 1 }"),
+        "{explicit}"
+    );
+    assert_eq!(semaprax::formatted(source, path).unwrap(), source);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), source);
+}

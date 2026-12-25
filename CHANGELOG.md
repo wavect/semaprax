@@ -9,6 +9,8 @@
 
 ## `fmt` keeps the forms of a first try (2026-12-25)
 
+- Also tuples: `(a, b)` for the record value, `(i64, i64)` for the record name and no
+  declaration of the record. 1,386 bytes in 6 of 286 files.
 - Also `v[i].f`, `v[i].f += x`, `if let Some(x) = v.pop()`, `v.pop().unwrap_or(d)`,
   `v[i] = w`, `v.len() as i64`, `match f(x)`, `|x| e` and a character in a format. After
   a `pop`, no `println` and no size of that file was written back: the parser takes names

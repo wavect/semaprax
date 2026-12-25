@@ -688,20 +688,7 @@ pub(super) fn constants(text: &str) -> Vec<Edit> {
         plain.push_str(&whole[from..]);
         whole = plain;
     }
-    // From the first byte that changes to the last one.
-    let same = |a: &[u8], b: &[u8]| a.iter().zip(b).take_while(|(a, b)| a == b).count();
-    let front = same(text.as_bytes(), whole.as_bytes());
-    let back = text.as_bytes()[front..]
-        .iter()
-        .rev()
-        .zip(whole.as_bytes()[front..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    vec![edit(
-        front,
-        text.len() - back,
-        whole[front..whole.len() - back].to_owned(),
-    )]
+    changed(text, &whole)
 }
 
 /// The statements of `text` that end in `;` on their line, in a block of one
@@ -856,4 +843,157 @@ pub(super) fn plain_values(text: &str) -> Vec<Edit> {
         (!body.contains([';', '{', '\n'])).then(|| (close + 1, format!("|{name}| {body}")))
     }));
     apart(found)
+}
+
+/// One place for all of `whole` where it is another text than `text`: from
+/// the first byte that changes to the last one.
+fn changed(text: &str, whole: &str) -> Vec<Edit> {
+    if text == whole {
+        return Vec::new();
+    }
+    let same = |a: &[u8], b: &[u8]| a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let front = same(text.as_bytes(), whole.as_bytes());
+    let back = text.as_bytes()[front..]
+        .iter()
+        .rev()
+        .zip(whole.as_bytes()[front..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    vec![edit(
+        front,
+        text.len() - back,
+        whole[front..whole.len() - back].to_owned(),
+    )]
+}
+
+const TUPLE_FIELDS: [&str; 4] = ["first", "second", "third", "fourth"];
+
+/// The record of a tuple as `text` declares it: from its `@id` line to behind
+/// the blank line after it, its name and the types of its fields.
+struct TupleRecord<'a> {
+    from: usize,
+    to: usize,
+    name: &'a str,
+    types: Vec<&'a str>,
+}
+
+fn tuple_records(text: &str) -> Vec<TupleRecord<'_>> {
+    let lines = lines(text);
+    let mut found = Vec::new();
+    for (index, head) in lines.iter().enumerate() {
+        let read = (|| {
+            let name = head.code.strip_prefix("record ")?.strip_suffix(" {")?;
+            if head.indent != 0 || !name.starts_with("Tuple") || !is_name(name) {
+                return None;
+            }
+            let mut types = Vec::new();
+            let mut at = index + 1;
+            loop {
+                let line = lines.get(at)?;
+                if (line.indent, line.code) == (0, "}") {
+                    break;
+                }
+                if !line.code.starts_with("@id(") {
+                    let field = TUPLE_FIELDS.get(types.len())?;
+                    let ty = line.code.strip_prefix(field)?.strip_prefix(": ")?;
+                    types.push(ty.strip_suffix(',')?);
+                }
+                at += 1;
+            }
+            let first = index
+                .checked_sub(1)
+                .and_then(|before| lines.get(before))
+                .filter(|line| line.indent == 0 && line.code.starts_with("@id("))
+                .unwrap_or(head);
+            let mut to = lines[at].end();
+            for _ in 0..2 {
+                to += usize::from(text.as_bytes().get(to) == Some(&b'\n'));
+            }
+            (types.len() >= 2).then_some(TupleRecord {
+                from: first.at,
+                to,
+                name,
+                types,
+            })
+        })();
+        found.extend(read);
+    }
+    found
+}
+
+/// The values of `records` in `text` as tuples.
+fn tuples_in(text: &str, records: &[TupleRecord<'_>]) -> Vec<Edit> {
+    let mut found = Vec::new();
+    for record in records {
+        let key = format!("{} {{ ", record.name);
+        found.extend(scan(text, &key, true, |text, start| {
+            let open = start + key.len() - 2;
+            let close = close_of(text, open)?;
+            let inner = text[open + 1..close].trim();
+            let count = record.types.len();
+            let mut values = Vec::new();
+            let mut rest = inner;
+            for (index, field) in TUPLE_FIELDS.iter().take(count).enumerate() {
+                let value = rest.strip_prefix(*field)?.strip_prefix(": ")?;
+                let length = end_at(value, b",")?;
+                let (value, behind) = value.split_at(length);
+                values.push(rewritten(value, &tuples_in(value, records)));
+                rest = if index + 1 < count {
+                    behind.strip_prefix(", ")?
+                } else {
+                    behind
+                };
+            }
+            (values.len() == count && rest.is_empty())
+                .then(|| (close + 1, format!("({})", values.join(", "))))
+        }));
+    }
+    apart(found)
+}
+
+/// `(a, b)` for `TupleI64I64 { first: a, second: b }`, the value of a tuple.
+pub(super) fn tuple_values(text: &str) -> Vec<Edit> {
+    tuples_in(text, &tuple_records(text))
+}
+
+/// `(i64, i64)` for `TupleI64I64` and no declaration of that record, where no
+/// value of it is written as a record: all of them together or none, so this
+/// kind has one place.
+pub(super) fn tuple_types(text: &str) -> Vec<Edit> {
+    let records = tuple_records(text);
+    let named = |text: &str, name: &str, from: usize| {
+        let at = from + text[from..].find(name)?;
+        let before = at.checked_sub(1).map(|before| text.as_bytes()[before]);
+        let behind = text.as_bytes().get(at + name.len()).copied();
+        let alone = !before.is_some_and(is_word) && !behind.is_some_and(is_word);
+        Some((at, alone))
+    };
+    // Without the declarations, the last first.
+    let mut whole = text.to_owned();
+    let mut gone = Vec::new();
+    for record in records.iter().rev() {
+        let outside = [&text[..record.from], &text[record.to..]];
+        let value = format!("{} {{", record.name);
+        if outside.iter().any(|part| part.contains(&value)) {
+            continue;
+        }
+        whole.replace_range(record.from..record.to, "");
+        gone.push(record);
+    }
+    // A type may hold another tuple, so once more for each record.
+    for _ in 0..gone.len() {
+        for record in &gone {
+            let ty = format!("({})", record.types.join(", "));
+            let mut from = 0;
+            while let Some((at, alone)) = named(&whole, record.name, from) {
+                if alone {
+                    whole.replace_range(at..at + record.name.len(), &ty);
+                    from = at + ty.len();
+                } else {
+                    from = at + record.name.len();
+                }
+            }
+        }
+    }
+    changed(text, &whole)
 }

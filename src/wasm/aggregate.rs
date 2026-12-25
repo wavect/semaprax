@@ -94,9 +94,11 @@ use crate::hir::{
 use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 
 mod box_ops;
+mod byte_view;
 mod row_loan;
 mod scalar_shape;
 mod self_tail;
+mod stored_copy;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
@@ -319,6 +321,7 @@ struct FunctionPlan {
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
     vec_views: vec_view::Plan,
+    byte_views: byte_view::Plan,
     cleanup_flags: std::collections::BTreeMap<crate::cleanup::LivenessFlagId, u32>,
     cleanup_place_flags: std::collections::BTreeMap<crate::cleanup_plan::CleanupPlace, u32>,
     runtime_cleanup_storage: std::collections::BTreeSet<crate::cleanup_plan::StorageId>,
@@ -604,6 +607,7 @@ impl FunctionPlan {
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
             vec_views: vec_view::Plan::default(),
+            byte_views: byte_view::Plan::default(),
             cleanup_flags,
             cleanup_place_flags,
             runtime_cleanup_storage: cleanup::runtime_storages(&function.cleanup_plan),
@@ -648,6 +652,7 @@ impl FunctionPlan {
         }
         plan.collect_row_loans(program, function, &mut frame)?;
         plan.collect_vec_views(program, function)?;
+        plan.collect_byte_views(program, function)?;
         plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
@@ -3170,7 +3175,10 @@ fn emit_function_profile(
         control_depth: 0,
         lexical_loops: Vec::new(),
         vec_views: Vec::new(),
+        byte_views: Vec::new(),
+        matched_byte: None,
         cannot_fail: crate::wasm::ranges::cannot_fail(function),
+        borrowed_literal: None,
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
@@ -3405,8 +3413,14 @@ struct Emitter<'a> {
     lexical_loops: Vec<lexical_control::LoopLabel<'a>>,
     /// The vectors that the loops around this place have looked up.
     vec_views: Vec<vec_view::View>,
+    /// The bytes that they have looked up.
+    byte_views: Vec<byte_view::View>,
+    /// A byte read whose match takes the byte from a local.
+    matched_byte: Option<ExpressionId>,
     /// Operations without a check, see `ranges`.
     cannot_fail: std::collections::HashSet<ExpressionId>,
+    /// A text literal whose reader takes it where it is.
+    borrowed_literal: Option<ExpressionId>,
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
@@ -4683,8 +4697,10 @@ impl Emitter<'_> {
                 let copy = self.text_copy_function();
                 self.output.push(0x42);
                 write_i64(self.output, carrier as i64);
-                self.output.push(0x10);
-                write_u32(self.output, copy);
+                if self.borrowed_literal.as_ref() != Some(&expr.id) {
+                    self.output.push(0x10);
+                    write_u32(self.output, copy);
+                }
                 self.output.push(0x21);
                 write_u32(self.output, destination);
                 Ok(Value::Scalar {
@@ -4862,6 +4878,11 @@ impl Emitter<'_> {
                 let aggregate_result = is_aggregate(self.program, &expr.ty)?;
                 if aggregate_result && !self.match_result_is_admitted(expr, *mode, &scrutinee.ty) {
                     return Err(error("copy match result must be i64 or bool"));
+                }
+                if !aggregate_result {
+                    if let Some(value) = self.emit_byte_match(expr, *mode, scrutinee, arms)? {
+                        return Ok(value);
+                    }
                 }
                 let scrutinee = if *mode == crate::hir::ResolvedMatchMode::Borrow {
                     let ResolvedExprKind::Place(place) = &scrutinee.kind else {
@@ -6869,7 +6890,10 @@ impl Emitter<'_> {
         }
         if !matches!(
             op,
-            crate::byte_ops::ByteOp::Zeroed | crate::byte_ops::ByteOp::ZeroedBounded
+            // A read checks its view where it looks it up.
+            crate::byte_ops::ByteOp::Zeroed
+                | crate::byte_ops::ByteOp::ZeroedBounded
+                | crate::byte_ops::ByteOp::Get
         ) {
             self.validate_byte_slice(&values[0]);
         }
@@ -6981,7 +7005,6 @@ impl Emitter<'_> {
             "borrowed text operation result",
         )?;
         if op == crate::str_ops::StrOp::ByteAt {
-            self.validate_byte_slice(&values[0]);
             return self.emit_indexed_byte_get(expr, &values);
         }
         if op == crate::str_ops::StrOp::CharAt {
@@ -8191,11 +8214,7 @@ impl Emitter<'_> {
                     }
                 }
                 let (size, _) = aggregate_size_align(self.program, self.variant_layouts, ty)?;
-                self.emit_pointer(*destination);
-                self.emit_pointer(*source);
-                self.output.push(0x41);
-                write_i64(self.output, i64::from(size));
-                self.output.extend([0xfc, 0x0a, 0x00, 0x00]);
+                self.copy_bytes(ty, *destination, *source, size);
             }
         }
         Ok(())

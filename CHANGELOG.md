@@ -1,3 +1,18 @@
+## Faster Web modules (#2996, 2026-12-25)
+
+- An overflow or division check goes away where the result always fits: for loop
+  counters, for remainders, and for what a program computes from those and from
+  literals. A nested loop over `(i * j + j) % 7` takes about 60% of the time it took.
+- A loop that reads the bytes of a text looks the text up once, and `match` on
+  `byte_get` or `str_byte_at` stores no `Option<u8>`. Counting words byte by byte takes
+  about 60% of the time.
+- `a + b` on texts ends both operands in one step. A text at the end of its block grows
+  there, and a literal on the right is not copied first. Building a text from pieces
+  takes about 57% of the time. A program at the exact limit of live texts may now hold
+  one more, since such a literal is no longer one.
+- A read of a record in a vector looks the vector up once, and small records are copied
+  with loads and stores. Updating rows takes about 40% of the time.
+
 ## Faster native text checks (#3036, 2026-12-25)
 
 - Native programs check borrowed text as UTF-8. The check now takes eight ASCII bytes

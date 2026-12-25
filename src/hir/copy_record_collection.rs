@@ -149,9 +149,10 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
                     .all(|field| scalar(field) || scalar_variant(index, &field.ty))
         }),
         Some(DeclarationKind::Variant) => index.variant_cases(declaration).is_some_and(|cases| {
-            cases.iter().flat_map(|case| &case.fields).all(|field| {
-                scalar(field) || crate::recursive_variants::is_recursive(index, &field.ty)
-            })
+            cases
+                .iter()
+                .flat_map(|case| &case.fields)
+                .all(|field| scalar(field) || crate::recursive_variants::refers(index, &field.ty))
         }),
         // The members of a class include the inherited ones.
         Some(DeclarationKind::Class) => {
@@ -177,7 +178,7 @@ fn scalar_variant(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
                 .flat_map(|case| &case.fields)
                 .all(|field| {
                     super::is_scalar_resolved_type(&field.ty)
-                        || crate::recursive_variants::is_recursive(index, &field.ty)
+                        || crate::recursive_variants::refers(index, &field.ty)
                 })
         }))
 }

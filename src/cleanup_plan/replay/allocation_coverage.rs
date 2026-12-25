@@ -355,6 +355,11 @@ fn call(
                     expression,
                     "a node of a recursive variant",
                 )),
+                L::Text => Err(refuse(
+                    function,
+                    expression,
+                    "a text of a recursive variant",
+                )),
                 L::Uncons => Ok(()),
             };
         }

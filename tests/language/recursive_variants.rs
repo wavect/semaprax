@@ -192,6 +192,184 @@ fn main() -> i64 uses {{ process.stdout.write }} {{
     prints(&source, "15 1\n4 1\n");
 }
 
+const TABLE: &str = "variant Table {
+    End,
+    Entry { before: Table, key: string, value: i64, after: Table },
+}
+
+fn put(table: Table, key: string, value: i64) -> Table {
+    match table {
+        Table::End => Table::Entry { before: Table::End, key: key, value: value, after: Table::End },
+        Table::Entry { before, key: here, value: held, after } => {
+            let order = string_compare(key, here);
+            if order < 0 {
+                Table::Entry { before: put(before, key, value), key: here, value: held, after: after }
+            } else {
+                if order > 0 {
+                    Table::Entry { before: before, key: here, value: held, after: put(after, key, value) }
+                } else {
+                    Table::Entry { before: before, key: here, value: value, after: after }
+                }
+            }
+        },
+    }
+}
+
+fn find(table: Table, wanted: borrow str) -> i64 {
+    match table {
+        Table::End => 0,
+        Table::Entry { before, key, value, after } => if key == wanted { value } else { find(before, wanted) + find(after, wanted) },
+    }
+}
+";
+
+/// A name table as a tree: the nodes of a changed path share their texts.
+#[test]
+fn a_name_table_grows_and_answers() {
+    let source = format!(
+        "{TABLE}
+fn show(table: Table) -> string {{
+    match table {{
+        Table::End => \"\",
+        Table::Entry {{ before, key, value, after }} => show(before) + key + \"=\" + string_from_i64(value) + \" \" + show(after),
+    }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut table = Table::End;
+    for word in \"plum fig pear fig kiwi é plum fig\".split(\" \") {{
+        let count = find(table, word) + 1;
+        table = put(table, word, count);
+    }}
+    let before = table;
+    table = put(table, \"\", 7);
+    println(\"{{}}\", show(table));
+    println(\"{{}} {{}} {{}}\", find(table, \"fig\"), find(before, \"\"), find(table, \"\"));
+    0
+}}
+"
+    );
+    prints(&source, "=7 fig=3 kiwi=1 pear=1 plum=2 é=1 \n3 0 7\n");
+}
+
+#[test]
+fn expressions_with_names_are_evaluated() {
+    let source = format!(
+        "{TABLE}
+variant Expr {{
+    Num {{ value: i64 }},
+    Name {{ text: string }},
+    Let {{ name: string, value: Expr, body: Expr }},
+    Add {{ left: Expr, right: Expr }},
+}}
+
+fn evaluate(expr: Expr, names: Table) -> i64 {{
+    match expr {{
+        Expr::Num {{ value }} => value,
+        Expr::Name {{ text }} => find(names, text),
+        Expr::Let {{ name, value, body }} => evaluate(body, put(names, name, evaluate(value, names))),
+        Expr::Add {{ left, right }} => evaluate(left, names) + evaluate(right, names),
+    }}
+}}
+
+fn show(expr: Expr) -> string {{
+    match expr {{
+        Expr::Num {{ value }} => string_from_i64(value),
+        Expr::Name {{ text }} => text,
+        Expr::Let {{ name, value, body }} => string_format(\"let {{}} = {{}} in {{}}\", name, show(value), show(body)),
+        Expr::Add {{ left, right }} => \"(\" + show(left) + \" + \" + show(right) + \")\",
+    }}
+}}
+
+fn renamed(expr: Expr, from: borrow str, to: borrow str) -> Expr {{
+    match expr {{
+        Expr::Num {{ value: _value }} => expr,
+        Expr::Name {{ text }} => {{
+            let name = if text == from {{ to }} else {{ text }};
+            Expr::Name {{ text: name }}
+        }},
+        Expr::Let {{ name, value, body }} => Expr::Let {{ name: name, value: renamed(value, from, to), body: body }},
+        Expr::Add {{ left, right }} => Expr::Add {{ left: renamed(left, from, to), right: renamed(right, from, to) }},
+    }}
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let x = Expr::Name {{ text: \"x\" }};
+    let sum = Expr::Add {{ left: x, right: Expr::Add {{ left: Expr::Name {{ text: \"rate\" }}, right: x }} }};
+    let all = Expr::Let {{ name: \"x\", value: Expr::Num {{ value: 20 }}, body: sum }};
+    let names = put(Table::End, \"rate\", 2);
+    println(\"{{}} {{}}\", show(all), evaluate(all, names));
+    println(\"{{}} {{}}\", show(renamed(sum, \"x\", \"y\")), evaluate(renamed(sum, \"x\", \"rate\"), names));
+    0
+}}
+"
+    );
+    prints(
+        &source,
+        "let x = 20 in (x + (rate + x)) 42\n(y + (rate + y)) 6\n",
+    );
+}
+
+/// Each run ends without a text left, and the next call of a Web module starts
+/// without the nodes of this one.
+#[test]
+fn a_hundred_thousand_texts_are_released() {
+    let source = |turns: usize| {
+        format!(
+            "{HEAD}variant Words {{
+    End,
+    Word {{ text: string, next: Words }},
+}}
+
+fn bytes(words: Words) -> usize {{
+    let mut at = words;
+    let mut total = 0usize;
+    let mut open = true;
+    while open {{
+        match at {{
+            Words::End => {{ open = false; }},
+            Words::Word {{ text, next }} => {{ total += byte_len(str_as_bytes(text)); at = next; }},
+        }}
+    }}
+    total
+}}
+
+fn main() -> i64 uses {{ process.stdout.write }} {{
+    let mut words = Words::End;
+    for number in 0..{turns} {{
+        words = Words::Word {{ text: string_from_i64(number), next: words }};
+    }}
+    println(\"{{}}\", bytes(words));
+    0
+}}
+"
+        )
+    };
+    let program = Program::new(&source(100_000));
+    std::fs::write(program.0.join("stdin"), "").unwrap();
+    if command_available("clang") {
+        let (code, stderr, stdout) = program.run(true, &[], b"");
+        assert_eq!((code, stdout.as_str()), (0, "488890\n"), "{stderr}");
+    }
+    if command_available("node") {
+        assert_eq!(program.node(RUN, &[]), "[0,\"\",\"488890\\n\"]");
+    }
+    // The interpreter has a limit of steps by default.
+    Program::new(&source(10_000)).gives(&[], b"", (0, "", "38890\n"));
+}
+
+/// `fmt` and `doc` write the type that the source has.
+#[test]
+fn a_text_field_stays_a_string_in_the_source() {
+    let source = format!("{HEAD}{TABLE}\nfn main() -> i64 {{ 0 }}\n");
+    let program = semaprax::parse(&source, Path::new("recursive.spx")).unwrap();
+    let text = semaprax::format::canonical(&program);
+    assert!(text.contains("key: string,"), "{text}");
+    assert!(!text.contains("key: str,"), "{text}");
+    let again = semaprax::parse(&text, Path::new("recursive.spx")).unwrap();
+    assert_eq!(semaprax::format::canonical(&again), text);
+}
+
 /// The nodes of a long chain are released without a stack of its length.
 #[test]
 fn a_long_chain_is_walked_and_released() {
@@ -330,11 +508,24 @@ fn refused_uses_say_what_to_write() {
         ),
         (
             refusal(
-                "variant Named { None_, Name { text: string, next: Named } }\n",
+                "record Row { name: string }\nvariant Named { None_, Name { row: Row, next: Named } }\n",
+                "    0",
+            ),
+            "SPX-T215",
+            "write the fields of a record directly in the case",
+        ),
+        (
+            refusal(
+                &format!("{TREE}\nvariant Yard {{ Empty, Planted {{ tree: Tree, name: string }} }}\n"),
                 "    0",
             ),
             "SPX-T268",
-            "the index of a text in the node",
+            "put a text in a case of `Tree`",
+        ),
+        (
+            refusal("variant Named { None_, Name { text: str } }\n", "    0"),
+            "SPX-O116",
+            "",
         ),
         (
             refusal(

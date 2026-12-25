@@ -814,6 +814,21 @@ impl<'a> TypeTable<'a> {
         crate::recursive_variants::ast_is_recursive(|name| self.declaration(name), ty)
     }
 
+    /// The source twin of `recursive_variants::refers`: a case field that refers
+    /// to a node or to a text of the node store.
+    pub(super) fn refers_to_node_store(&self, ty: &Type) -> bool {
+        *ty == Type::Str || self.is_recursive_variant(ty)
+    }
+
+    /// A text field of the variant that `declaration` declares.
+    pub(super) fn holds_node_text(&self, declaration: &TypeDeclaration, ty: &Type) -> bool {
+        *ty == Type::Str
+            && self.is_recursive_variant(&Type::Named {
+                name: declaration.name.clone(),
+                arguments: Vec::new(),
+            })
+    }
+
     /// Direct, monomorphic owned-string variant profile. `string` is a
     /// uniquely owned leaf, so it is deliberately separate from Bytes and
     /// cannot be selected by a generic instantiation.

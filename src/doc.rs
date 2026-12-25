@@ -424,7 +424,12 @@ fn field_members(
         if field.explicit_id {
             write_id_line(signature, &field.stable_id, indent);
         }
-        let text = format!("{}: {}", field.name, type_text(&field.ty));
+        // Only the text of a recursive variant is a `str`, which reads as `string`.
+        let ty = match &field.ty {
+            crate::ast::Type::Str if kind == "case_field" => &crate::ast::Type::String,
+            ty => ty,
+        };
+        let text = format!("{}: {}", field.name, type_text(ty));
         writeln!(signature, "{indent}{text},").unwrap();
         members.push(Member {
             kind,

@@ -32,6 +32,7 @@ impl Evaluator<'_> {
             | (Value::Bytes(_), ResolvedType::Bytes)
             | (Value::Map(_), ResolvedType::StringMap)
             | (Value::String(_), ResolvedType::String)
+            | (Value::BorrowedStr(_), ResolvedType::Str)
             | (Value::CheckedString(_), ResolvedType::String) => true,
             (Value::Vec(carrier), expected) => {
                 (crate::vec_ops::resolved_copy_vec(expected)

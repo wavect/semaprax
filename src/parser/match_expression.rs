@@ -33,6 +33,9 @@ impl Parser {
                 return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
             }
             let pattern = self.match_pattern()?;
+            let texts = self.node_texts(&pattern);
+            let from = self.cursor;
+            self.strings.lend(&texts, from);
             let (pattern, range) = self.range_pattern(pattern)?;
             // Refutable Match v1: `pattern if guard => value`. The guard
             // expression ends at `=>` because no operator consumes FatArrow.
@@ -52,6 +55,9 @@ impl Parser {
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
             self.declare_popped(&pattern, &scrutinee);
             let value = arm_value(self).map_err(Self::match_arm_help)?;
+            for text in &texts {
+                self.strings.end_scope(text, from, self.cursor);
+            }
             let pattern_end = guard
                 .as_ref()
                 .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));

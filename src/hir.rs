@@ -964,6 +964,9 @@ mod iterative_validator_tests;
 mod scope_publication_tests;
 
 #[cfg(test)]
+#[path = "hir/node_text_tests.rs"]
+mod node_text_tests;
+#[cfg(test)]
 #[path = "hir/record_tests.rs"]
 mod record_tests;
 

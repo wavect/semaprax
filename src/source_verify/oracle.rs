@@ -190,7 +190,7 @@ pub(super) fn check_expr(
                 }
                 CheckedValue {
                     ty: binding.ty.clone(),
-                    mode: binding.mode,
+                    mode: binding.read_mode(),
                     native_unit: binding.native_unit_discard,
                 }
             })
@@ -666,7 +666,13 @@ pub(super) fn check_expr(
                         &declared.ty,
                     )
                         .unwrap_or_else(|| declared.ty.clone());
-                    if actual.ty != expected {
+                    let agrees = if types.holds_node_text(declaration, &expected) {
+                        hints::text_values::fills_node_text(&actual.ty, &field.value, variables)
+                    } else {
+                        actual.ty == expected
+                    };
+                    if !agrees {
+                        let expected = hints::text_values::written_field(types, declaration, &expected);
                         diagnostics.push(hints::with_optional_help(
                             error(
                                 program,

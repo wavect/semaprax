@@ -1066,8 +1066,9 @@ impl Resolver<'_, '_> {
                                 initializer.name_span,
                             )
                         })?;
-                    let node = self.node_field(&case, &field);
-                    let trail = if node.is_some() { ".arg.0" } else { "" };
+                    let known = |name: &str| bindings.get(name).map(|binding| &binding.ty);
+                    let copied = self.stores_a_copy(&case, &field, &initializer.value, known);
+                    let trail = if copied { ".arg.0" } else { "" };
                     let mut value = self.resolve_expr_recursive_reference_inner(
                         function,
                         &initializer.value,
@@ -1075,10 +1076,10 @@ impl Resolver<'_, '_> {
                         &format!("{path}.field.{index}.value{trail}"),
                         nearest,
                     )?;
-                    if let Some(node) = node {
+                    if let Some(ty) = self.referring_field(&case, &field) {
                         let id =
                             ExpressionId::new(function, &format!("{path}.field.{index}.value"));
-                        value = crate::recursive_variants::node_call(id, node, value);
+                        value = crate::recursive_variants::field_call(id, ty, value);
                     }
                     resolved_fields.push(ResolvedFieldInitializer { field, value });
                 }
@@ -1432,16 +1433,20 @@ impl Resolver<'_, '_> {
                                     &matched_type,
                                     &instance_arguments,
                                 )?;
-                                let ownership = self.function_expression_ownership(
-                                    function,
-                                    &field_ty,
-                                    match mode {
-                                        ResolvedMatchMode::Own => OwnershipMode::Own,
-                                        ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
-                                        ResolvedMatchMode::Value => OwnershipMode::Value,
-                                    },
-                                    field.span,
-                                )?;
+                                let ownership = if field_ty == ResolvedType::Str {
+                                    OwnershipMode::Borrow
+                                } else {
+                                    self.function_expression_ownership(
+                                        function,
+                                        &field_ty,
+                                        match mode {
+                                            ResolvedMatchMode::Own => OwnershipMode::Own,
+                                            ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
+                                            ResolvedMatchMode::Value => OwnershipMode::Value,
+                                        },
+                                        field.span,
+                                    )?
+                                };
                                 let binding = ResolvedBinding {
                                     id: ValueId::local(
                                         function,

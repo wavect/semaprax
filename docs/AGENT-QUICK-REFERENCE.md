@@ -1258,7 +1258,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | writes in a loop condition, or repeated in a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a sequence is a Vec<T>, or a variant whose case names it again|
-| tree, linked list or expression; record that holds itself|`SPX-T217`, `SPX-T215`|variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: Copy scalars or records of them. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)|
+| tree, linked list or expression; record that holds itself|`SPX-T217`, `SPX-T215`|variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: string, Copy scalars or records of them; an arm gets a string field as str. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)|
 | println(a, b)|SPX-T203|println("{} {}", a, b); one value alone is println(a)|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") with run --allow-env NAME|
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|

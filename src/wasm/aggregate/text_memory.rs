@@ -9,8 +9,8 @@
 //! [`MAPS`] does the same for maps and sets, [`VECTORS`] for vectors of scalars
 //! and [`LEAVES`] for vectors whose elements hold texts, in the same memory.
 //! [`SORT`] sorts both, [`LISTS`] makes the cells of lists beside other values,
-//! [`NODES`] the nodes of recursive variants, and [`OUTPUT`] gathers what a program
-//! prints.
+//! [`NODES`] the nodes of recursive variants, [`NODE_TEXTS`] the texts of these, and
+//! [`OUTPUT`] gathers what a program prints.
 //!
 //! No program with texts, maps, vectors, lists or output is in the Kernel-0 profile, so
 //! none of this changes what a `--certify` receipt claims.
@@ -28,6 +28,7 @@ const LEAVES: &str = include_str!("leaf_memory.txt");
 const SORT: &str = include_str!("sort_memory.txt");
 const LISTS: &str = include_str!("list_memory.txt");
 const NODES: &str = include_str!("node_memory.txt");
+const NODE_TEXTS: &str = include_str!("node_text_memory.txt");
 const OUTPUT: &str = include_str!("output_memory.txt");
 /// What [`SORT`] calls for texts, in a module whose vectors hold none.
 const SORT_WITHOUT_TEXTS: &str = "
@@ -158,6 +159,22 @@ const MAP_ENTRY_EDITS: [(&str, &str); 4] = [
         "limitMaps(maxCollections, maxCollectionBytes, maxCollectionEntries)",
     ),
 ];
+/// In [`RUNTIME`], for a program whose nodes have texts. Those raise what the module
+/// admits, and the limits of the host leave them out.
+const NODE_TEXT_EDITS: [(&str, &str); 3] = [
+    (
+        "  let memory = null, view = null, mostPages = 0;\n",
+        "  let memory = null, view = null, mostPages = 0, admitted = [0, 0];\n  const ofNodes = kind => Math.max(0, load(kind === 0 ? MAX_ENTRIES : MAX_BYTES) - admitted[kind]);\n",
+    ),
+    (
+        "      store(MAX_ENTRIES, maxEntries);\n",
+        "      store(MAX_ENTRIES, maxEntries);\n      admitted = [maxEntries, maxBytes];\n",
+    ),
+    (
+        "    entries: () => memory === null ? 0 : load(ENTRIES),\n    bytes: () => memory === null ? 0 : load(BYTES),\n",
+        "    entries: () => memory === null ? 0 : load(ENTRIES) - ofNodes(0),\n    bytes: () => memory === null ? 0 : load(BYTES) - ofNodes(1),\n",
+    ),
+];
 /// The release function that `owned_vec_web` adds.
 const VEC_DROP: (&str, &str) = (
     "\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n",
@@ -196,6 +213,12 @@ fn selected(program: &ResolvedProgram) -> bool {
         || super::super::program_uses_vec(program)
         || holds_lists(program)
         || crate::recursive_variants::program_uses(program)
+}
+
+/// Whether the module keeps texts for the nodes of `program`.
+fn holds_node_texts(program: &ResolvedProgram) -> bool {
+    string_runtime::program_uses_runtime(program)
+        && crate::recursive_variants::program_holds_texts(program)
 }
 
 /// Whether vectors of `program` may live in module memory.
@@ -284,6 +307,11 @@ pub(super) fn splice(
         holds_leaves(program)
     );
     replace(&mut text, RUNTIME_ENTRIES, &entries);
+    if holds_node_texts(program) {
+        for (marker, replacement) in NODE_TEXT_EDITS {
+            replace(&mut text, marker, replacement);
+        }
+    }
     text
 }
 
@@ -323,7 +351,11 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         "list_cons" => return Some(FunctionExecutionId::Monomorphic(list_ops::cell_id())),
         "list_reset" => return Some(FunctionExecutionId::Monomorphic(list_ops::reset_id())),
         "node_new" => return Some(FunctionExecutionId::Monomorphic(node_ops::new_id())),
-        "node_reset" => return Some(FunctionExecutionId::Monomorphic(node_ops::reset_id())),
+        "node_text" => return Some(FunctionExecutionId::Monomorphic(node_ops::text_id())),
+        // The second one, which comes later, takes the place of the first.
+        "node_reset" | "node_text_reset" => {
+            return Some(FunctionExecutionId::Monomorphic(node_ops::reset_id()))
+        }
         "output_write" => return Some(text_output::import_id()),
         "vec_drop" => return Some(compiler_function(CompilerDeclaration::VecDrop)),
         "vec_view" => return Some(module_function_id("core.vec.wasm.view.v1")),
@@ -528,6 +560,14 @@ impl TextMemory {
             let (nodes, more) = parse(NODES, base);
             functions.extend(nodes);
             constants.extend(more);
+        }
+        if holds_node_texts(program) {
+            let (texts, more) = parse(NODE_TEXTS, base);
+            functions.extend(texts);
+            constants.extend(more);
+            // There may be as many as there are nodes, and `unused` wants a quarter of
+            // the table free: 8,388,608 entries, once 786,432 are taken.
+            constants.insert("MOST_MASK", 134_217_712);
         }
         let mut leaf_imports = Vec::new();
         if super::super::program_uses_vec(program) {

@@ -339,7 +339,10 @@ impl HirValidator<'_> {
                     // Recursive Variants v1: a node is Copy data that the call of
                     // the host releases, so an iteration owns nothing of it.
                     // Ordinary replay authenticates the call and its field.
-                    if let Some(value) = crate::recursive_variants::node_value(expression) {
+                    // The same holds for the copy of a text that it refers to.
+                    if let Some(value) = crate::recursive_variants::node_value(expression)
+                        .or_else(|| crate::recursive_variants::text_value(expression))
+                    {
                         pending.push(value);
                         continue;
                     }

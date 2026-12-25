@@ -690,7 +690,9 @@ impl Sites {
                         pending.push((production, true));
                         continue;
                     }
-                    if crate::recursive_variants::node_value(expression).is_some() {
+                    if crate::recursive_variants::node_value(expression).is_some()
+                        || crate::recursive_variants::text_value(expression).is_some()
+                    {
                         self.shift(expression, ".arg.0")?;
                     }
                 }

@@ -149,7 +149,7 @@ pub(crate) fn copy_field(declarations: &super::DeclarationIndex, ty: &ResolvedTy
                 !cases.is_empty()
                     && cases.iter().flat_map(|case| &case.fields).all(|field| {
                         super::is_scalar_resolved_type(&field.ty)
-                            || crate::recursive_variants::is_recursive(declarations, &field.ty)
+                            || crate::recursive_variants::refers(declarations, &field.ty)
                     })
             })
 }

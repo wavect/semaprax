@@ -211,6 +211,8 @@ impl Parser {
             self.release_taken(&scrutinee);
         }
         self.declare_payload(&pattern, &scrutinee);
+        let texts = self.node_texts(&pattern);
+        self.declare_parameters(texts.iter().map(|name| (name.as_str(), &Type::Str)));
         if let Some((name, ty)) = self.noted_payload(&pattern, &scrutinee) {
             self.declare_parameters(std::iter::once((name.as_str(), &ty)));
         }

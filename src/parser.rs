@@ -54,6 +54,7 @@ mod match_expression;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod node_texts;
 mod open_lists;
 mod owned_arms;
 mod owned_match;
@@ -220,6 +221,7 @@ impl Parser {
         })?;
         implied_output::declare(&mut program);
         self.repeated_writes(&mut program);
+        node_texts::declare(&mut program);
         self.inferred_spellings(&mut program);
         record_identities::write(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.

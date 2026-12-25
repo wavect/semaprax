@@ -55,6 +55,15 @@
 - Dependencies, `test` and the other build targets keep the scalar contract, and their
   refusals name the commands that work.
 
+## Texts in trees and expressions (#3040, 2026-12-25)
+
+- A case field of a recursive variant may be a `string`:
+  `variant Table { End, Entry { key: string, value: i64, rest: Table } }`. The node owns
+  the text, an arm reads it as a `str`, and a new node that takes the name of an arm
+  shares it without a copy. Runs on the interpreter, native C11 and Web packages. One
+  call holds at most 67,108,864 bytes of such texts, and each copied one counts as one of
+  the 1,048,576 nodes ([texts](docs/RECURSIVE-VARIANTS-V1.md#texts)).
+
 ## A refused text method names its function (#3047, 2026-12-25)
 
 - `line.to_upper()`, `line.lower()` and `line.trim()` on a `str` name

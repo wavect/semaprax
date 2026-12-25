@@ -62,9 +62,18 @@ pub(in crate::source_verify) fn case_field(
         return None;
     };
     let owned = &owner.name;
+    let itself = Type::Named {
+        name: owned.clone(),
+        arguments: Vec::new(),
+    };
+    if types.is_recursive_variant(field) && !types.is_recursive_variant(&itself) {
+        return Some(format!(
+            "`{owned}` is not recursive itself, so it owns its other data and holds no node beside it: put a text in a case of `{name}`, whose nodes may hold a `string`"
+        ));
+    }
     if types.is_recursive_variant(field) {
         return Some(format!(
-            "every case field of a recursive variant is a Copy scalar, a record of Copy scalars or a recursive variant, and `{name}` holds other data: keep the texts in one `Vec<string>` and the index of a text in the node, `text: usize`"
+            "every case field of a recursive variant is a Copy scalar, a `string`, a record of Copy scalars or a recursive variant, and `{name}` holds other data: write the fields of a record directly in the case, and keep other data in one vector and its index in the node, `row: usize`"
         ));
     }
     if !owner.type_parameters.is_empty() {
@@ -81,13 +90,20 @@ pub(in crate::source_verify) fn case_field(
             )
         });
     }
-    (matches!(
+    if !matches!(
         types.declaration(name).map(|item| &item.kind),
         Some(TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Class { .. })
-    ) && record_reaches(types, name, owned))
-    .then(|| {
-        format!(
+    ) {
+        return None;
+    }
+    if record_reaches(types, name, owned) {
+        return Some(format!(
             "only case fields refer to the variant again: write the fields of the record `{name}` directly in the case of `{owned}`"
+        ));
+    }
+    types.is_recursive_variant(&itself).then(|| {
+        format!(
+            "a node holds a record of Copy scalars only: write the fields of a record directly in the case of `{owned}`, where a field may be a `string`"
         )
     })
 }

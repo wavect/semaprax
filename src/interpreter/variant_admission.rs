@@ -109,7 +109,8 @@ pub(super) fn is_admitted_copy_aggregate_variant(
         .is_some_and(|cases| {
             !cases.is_empty()
                 && cases.iter().flat_map(|case| &case.fields).all(|field| {
-                    hir::is_admitted_copy_aggregate_variant_field(declarations, &field.ty)
+                    field.ty == ResolvedType::Str
+                        || hir::is_admitted_copy_aggregate_variant_field(declarations, &field.ty)
                 })
         })
 }

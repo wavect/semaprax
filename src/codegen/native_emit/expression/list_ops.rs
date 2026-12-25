@@ -18,6 +18,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             self.require_type(&expr.ty, ty, "recursive variant node")?;
             return self.emit_node(expr, value);
         }
+        if let (ListOp::Text, [], [value]) = (op, type_arguments, args) {
+            return self.emit_node_text(expr, value);
+        }
         if !type_arguments.is_empty() || args.len() != op.argument_count() {
             return Err(backend_error(
                 "immutable List operation has invalid resolved shape",
@@ -29,7 +32,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             "immutable List result",
         )?;
         match op {
-            ListOp::Node => Err(backend_error(
+            ListOp::Node | ListOp::Text => Err(backend_error(
                 "recursive variant node has invalid resolved shape",
             )),
             ListOp::Nil => Ok(CValue {

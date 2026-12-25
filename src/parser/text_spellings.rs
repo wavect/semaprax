@@ -26,6 +26,7 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use super::{string_plus::Text, Parser};
 
 mod arithmetic;
+mod captured_fields;
 pub(super) mod char_classes;
 pub(super) mod characters;
 mod clash;

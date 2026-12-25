@@ -67,9 +67,8 @@ pub(super) struct Strings {
     /// calls on text that may bring one in.
     pub(super) provided: super::text_spellings::split::Provided,
     pub(super) text_methods: super::text_spellings::split::Methods,
-    /// The lines that are one literal with a `{`, by its source offset, and the
-    /// name of the call.
-    pub(super) lines: BTreeMap<usize, &'static str>,
+    /// The templates that held their values (`captured`).
+    pub(super) written: super::captured::Written,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -141,7 +140,7 @@ impl Strings {
             printed: Default::default(),
             provided: Default::default(),
             text_methods: Default::default(),
-            lines: BTreeMap::new(),
+            written: Default::default(),
         }
     }
 

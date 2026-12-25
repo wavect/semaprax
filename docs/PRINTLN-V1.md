@@ -55,14 +55,24 @@ known here.
 With a template and values, `println("{} of {}", n, name)` is
 `println(string_format("{} of {}", n, name))`, with the fields, precision and
 width of [`string_format`](STRING-PLUS-V1.md). A `string` name and the text field
-of a record are copied here too. The template is a literal that holds a field:
-one argument alone is printed as it is, braces included. A line such as
-`println("{name}")`, one literal with a field that names a value in scope, is
-`SPX-T204`, because other languages print the value there: write
-`println("{}", name)`, or `println("{}", "{name}")` for the text with its braces.
-The rule covers `{name}`, `{name.field}`, `{name[…]}` and `{name:.2}`, also in
-`print`, `eprintln` and `eprint`; `{name: 1}`, `{{name}}` and a name that is not
-in scope stay text.
+of a record are copied here too.
+
+A field may hold its value: `println("{n} of {name}")` is
+`println("{} of {}", n, name)`, and `println("{x:.2} {}", f(n))` is
+`println("{:.2} {}", x, f(n))`. The same holds in `print`, `eprintln`, `eprint`
+and `string_format`. A value in a field is
+
+- a name with what follows it: `{n}`, `{sale.item}`, `{pair.0}`, `{v[i + 1]}`,
+  `{v.len()}`;
+- a call or an arithmetic expression whose names the file has: `{len_of(v)}`,
+  `{a + b}`. It has no blank at either end and no brace.
+
+`{{` and `}}` print one brace beside a value, and `println("{{n}}")` prints
+`{n}`. A line without values prints every other text as it is: `{}`, `{n: 1}`,
+`{"a": 1}`, `{1}`. A field of it with a name that stands nowhere else in the file
+is `SPX-T204`, so `println("{nmae}")` does not print its typing error; the help
+gives `{{nmae}}` for the text. A name that the file has, but not in this scope, is
+an unknown variable as behind the template. `"{n}" + text` is no template.
 
 Any other argument keeps `SPX-T203`, and the help names `let text: string = …;`
 `string_from_i64(n)` and a template. A file that declares its own `println` keeps its

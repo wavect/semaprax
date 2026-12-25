@@ -707,9 +707,24 @@ fn grouped(
 
 /// `short` with every small form that `fits` admits, or `None` where none is.
 pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    chosen(short, &KINDS, fits)
+}
+
+/// `short` with every line of a template (`captured_fields`) that `fits`
+/// admits. A text that a template takes and a line would copy keeps its call,
+/// and does not cost the other forms their parses.
+pub(super) fn templates(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    chosen(short, &[super::captured_fields::lines], fits)
+}
+
+fn chosen(
+    short: &str,
+    kinds: &[fn(&str) -> Vec<Edit>],
+    fits: &dyn Fn(&str) -> bool,
+) -> Option<String> {
     let mut all = short.to_owned();
-    for kind in KINDS {
-        all = inner(&all, kind);
+    for kind in kinds {
+        all = inner(&all, *kind);
     }
     if all == short {
         return None;
@@ -719,6 +734,6 @@ pub(super) fn spelled(short: &str, fits: &dyn Fn(&str) -> bool) -> Option<String
     }
     let mut left = PARSES - 1;
     let mut text = short.to_owned();
-    grouped(&mut text, &KINDS, true, &mut left, fits);
+    grouped(&mut text, kinds, true, &mut left, fits);
     (text != short).then_some(text)
 }

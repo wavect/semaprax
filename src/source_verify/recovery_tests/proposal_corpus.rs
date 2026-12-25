@@ -67,7 +67,7 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("unknown value in a contract", helper("fn f(a: i64) -> i64\n    requires limit > 0", "    a"), "SPX-T202"),
         // Scalar type mismatches.
         ("i32 + i64", main("    let a = 5i32;\n    let b = a + 1;\n    i64_from_i32(b)"), "SPX-T208"),
-        ("usize < i64", main("    let n = 3usize;\n    if n < 5 { 1 } else { 0 }"), "SPX-T208"),
+        ("usize < i32", main("    let n = 3usize;\n    let limit: i32 = 5i32; if n < limit { 1 } else { 0 }"), "SPX-T208"),
         ("f64 + i64", main("    let x = 1.5 + 2;\n    i64_from_f64(x)"), "SPX-T208"),
         ("i64 && i64", main("    if 1 && 2 { 1 } else { 0 }"), "SPX-T208"),
         ("bool + i64", main("    let x = true + 1;\n    x"), "SPX-T208"),
@@ -78,7 +78,7 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("call result as an if condition", main_with(ADD, "    if add(1, 2) { 1 } else { 0 }"), "SPX-T210"),
         ("i64 as a while condition", main("    let mut n = 3;\n    while n {\n        n = n - 1;\n        0\n    }\n    n"), "SPX-T251"),
         ("if branches of different types", main("    let x = if true { 1 } else { \"a\" };\n    x"), "SPX-T211"),
-        ("i64 index for vec_get", main("    let values = vec_of<i64>(1, 2);\n    vec_get<i64>(values, 0)"), "SPX-T205"),
+        ("i64 index for vec_get", main("    let values = vec_of<i64>(1, 2);\n    let index: i64 = 0; vec_get<i64>(values, index)"), "SPX-T205"),
         // Results that differ from the signature.
         ("i64 result for a bool function", helper("fn f() -> bool", "    1"), "SPX-T103"),
         ("i64 result for a string function", helper("fn f() -> string", "    1"), "SPX-T103"),
@@ -103,14 +103,14 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("scalar match without a catch-all", main("    let n = 2;\n    match n { 0 => 1, 1 => 2, }"), "SPX-T257"),
         ("unknown case in a match pattern", main_with(SHAPE, "    let s = Shape::Dot {};\n    match s { Shape::Dot {} => 0, Shape::Square { w: w } => w, }"), "SPX-M103"),
         // Signatures that name an unknown type.
-        ("unknown parameter type", helper("fn f(a: int) -> i64", "    a + 1"), "SPX-T001"),
-        ("unknown result type", helper("fn f(a: i64) -> int", "    a + 1"), "SPX-T001"),
+        ("unknown parameter type", helper("fn f(a: MissingType) -> i64", "    a + 1"), "SPX-T001"),
+        ("unknown result type", helper("fn f(a: i64) -> MissingType", "    a + 1"), "SPX-T001"),
         // Bindings.
         ("assignment to an immutable binding", main("    let x = 1;\n    x = x + 1;\n    x"), "SPX-U101"),
         ("shadowing", main("    let x = 1;\n    let x = x + 1;\n    x"), "SPX-T209"),
         ("declared bool binding given an i64", main("    let x: bool = 1;\n    if x { 1 } else { 0 }"), "SPX-T232"),
         ("assignment of the wrong type", main("    let mut x = 1;\n    x = true;\n    x"), "SPX-U102"),
-        ("unknown declared binding type", main("    let x: int = 1;\n    x + 1"), "SPX-T232"),
+        ("unknown declared binding type", main("    let x: MissingType = 1;\n    x + 1"), "SPX-T232"),
         // Ownership and contracts.
         ("use after move", main("    let a = \"x\";\n    let b = \"y\";\n    let c = string_concat(a, b);\n    string_len(c) + string_len(a)"), "SPX-O101"),
         ("double move", helper("fn f(a: string) -> string", "    string_concat(a, a)"), "SPX-O101"),
@@ -119,7 +119,7 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
     assert_eq!(cases.len(), 60);
     for (mistake, source, code) in cases {
         let program = parse(&source, Path::new("probe.spx")).unwrap();
-        let old = crate::source_verify::declaration::old::verify(&program);
+        let old = super::historical_diagnostics(&program);
         let current = crate::source_verify::verify(&program);
         let expected_old: &[&str] = match mistake {
             "string - string as a string result" | "string * integer as a string result" => {
@@ -193,7 +193,7 @@ fn refused_patterns_and_signatures_excuse_only_their_own_names() {
     );
     // An unknown parameter type excuses that parameter, not the others.
     assert_eq!(
-        codes(&helper("fn f(a: int, b: bool) -> i64", "    a + b")),
+        codes(&helper("fn f(a: MissingType, b: bool) -> i64", "    a + b")),
         ["SPX-T001", "SPX-T208"]
     );
     // An ownership-mode error leaves a known parameter type in force.
@@ -212,7 +212,7 @@ fn refused_patterns_and_signatures_excuse_only_their_own_names() {
     );
     // A known result type is still compared with the body.
     assert_eq!(
-        codes(&helper("fn f(a: int) -> bool", "    1")),
+        codes(&helper("fn f(a: MissingType) -> bool", "    1")),
         ["SPX-T001", "SPX-T103"]
     );
 }
@@ -240,4 +240,15 @@ fn an_unknown_value_is_still_reported_when_no_refused_let_declares_it() {
     );
     // A successful `let` binds normally; a later unknown name is unrelated.
     assert_eq!(codes(&main("    let x = 1;\n    x + y")), ["SPX-T202"]);
+}
+
+#[test]
+fn inferred_indices_and_integer_aliases_are_admitted() {
+    for source in [
+        main("    let n = 3usize; if n < 5 { 1 } else { 0 }"),
+        main("    let values = vec_of<i64>(1, 2); vec_get<i64>(values, 0)"),
+        helper("fn f(a: int) -> int", "    let x: int = a; x + 1"),
+    ] {
+        assert!(codes(&source).is_empty(), "{source}");
+    }
 }

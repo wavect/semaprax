@@ -10,7 +10,10 @@ fn json(diagnostics: &[Diagnostic]) -> Vec<String> {
 }
 fn verify(program: &dyn ProgramSource) -> Vec<Diagnostic> {
     let current = super::verify(program);
-    let old = declaration::old::verify(program);
+    let mut old = declaration::old::verify(program);
+    // Compare the same presentation without applying cascade filtering to
+    // the saved verifier. Every original row must still be present in order.
+    super::hints::method_table::attach_row_help(program, &mut old);
     assert_eq!(json(&current), json(&old));
     assert_eq!(
         current.first().map(Diagnostic::json),
@@ -290,9 +293,15 @@ fn full_public_receiver_and_secondary_directories_observe_actual_requests_throug
     let ((), current) = measure(|| {
         drop(super::verify(&program));
     });
+    // The historical verifier checks two scalars per type parameter.
+    // Run the same full current substitution matrix with both constructors.
     let ((), old) = measure(|| {
-        drop(declaration::old::verify(&program));
+        drop(declaration::verify_with_owned_table(&program));
     });
+    assert_eq!(
+        super::verify(&program),
+        declaration::verify_with_owned_table(&program)
+    );
     assert_observed_drop("full verify", current, old);
     let ((), current) = measure(|| {
         drop(TypeTable::new(&program));

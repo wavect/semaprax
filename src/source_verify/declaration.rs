@@ -110,6 +110,43 @@ fn verify_profile_funded<'p>(
     cells: Option<&[crate::ast::program_source::FunctionCell<'_>]>,
     funding: &mut super::funding::SourceFunding<'_>,
 ) -> Result<Vec<Diagnostic>, super::funding::SourceAbort> {
+    verify_with_table(
+        program,
+        selected,
+        private,
+        partition,
+        cells,
+        funding,
+        TypeTable::new,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn verify_with_owned_table(program: &dyn ProgramSource) -> Vec<Diagnostic> {
+    let mut funding = super::funding::SourceFunding::ordinary();
+    match verify_with_table(
+        program,
+        None,
+        None,
+        false,
+        None,
+        &mut funding,
+        TypeTable::new_owned_reference,
+    ) {
+        Ok(diagnostics) => diagnostics,
+        Err(_) => unreachable!("ordinary source funding cannot refuse"),
+    }
+}
+
+fn verify_with_table<'p>(
+    program: &'p dyn ProgramSource,
+    selected: Option<&crate::source_verify::fused_construction::SourceProof<'p>>,
+    private: Option<crate::source_verify::private_names::PrivateNames<'p>>,
+    partition: bool,
+    cells: Option<&[crate::ast::program_source::FunctionCell<'_>]>,
+    funding: &mut super::funding::SourceFunding<'_>,
+    make_table: impl FnOnce(&'p dyn ProgramSource) -> TypeTable<'p>,
+) -> Result<Vec<Diagnostic>, super::funding::SourceAbort> {
     let mut diagnostics = Vec::new();
     if let Err(diagnostic) = crate::static_protocol::validate_source_with_cells(program, cells) {
         diagnostics.push(diagnostic.at_path(program.path()));
@@ -205,7 +242,7 @@ fn verify_profile_funded<'p>(
         &mut diagnostics,
     );
 
-    let mut types = TypeTable::new(program);
+    let mut types = make_table(program);
     types.private = private;
     let storage_diagnostics_start = diagnostics.len();
     check_byte_data_declarations(program, &types, &mut diagnostics);

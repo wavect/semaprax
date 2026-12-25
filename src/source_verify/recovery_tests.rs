@@ -361,3 +361,38 @@ fn directory_and_full_receivers_observe_real_acquisition_and_receiving_drop() {
 
 #[path = "recovery_tests/source_guard_views.rs"]
 pub(super) mod source_guard_views;
+
+// The saved verifier predates related locations. Derive the declaration
+// independently from the authored binding, keeping all its original diagnostics.
+fn historical_diagnostics(program: &crate::ast::Program) -> Vec<Diagnostic> {
+    use crate::ast::{ExprKind, Statement};
+    let mut old = crate::source_verify::declaration::old::verify(program);
+    for function in &program.functions {
+        function.body.visit_all_nodes(&mut |node| {
+            let ExprKind::Block { statements, .. } = &node.kind else {
+                return;
+            };
+            for statement in statements {
+                if let Statement::Let {
+                    name,
+                    name_span,
+                    value,
+                    ..
+                } = statement
+                {
+                    for row in &mut old {
+                        if matches!(row.code, "SPX-T232" | "SPX-T262")
+                            && row.span == Some(value.span)
+                            && row.related.is_none()
+                        {
+                            *row = row.clone().with_related(
+                                crate::diagnostic::RelatedLocation::declared(name, *name_span),
+                            );
+                        }
+                    }
+                }
+            }
+        });
+    }
+    old
+}

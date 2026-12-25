@@ -21,7 +21,7 @@ fn module(body: &str) -> String {
 fn full(source: &str, old: bool) -> Vec<Diagnostic> {
     let program = crate::parse(source, Path::new("refusal-dependency.spx")).unwrap();
     if old {
-        crate::source_verify::declaration::old::verify(&program)
+        super::historical_diagnostics(&program)
     } else {
         crate::source_verify::verify(&program)
     }

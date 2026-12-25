@@ -763,9 +763,9 @@ fn native_map_keys_are_read_where_they_are() {
 
 #[test]
 fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
+    let fixture = Fixture::new(CHUNKS);
     let result = interpreter::interpret(
-        CHUNKS,
-        Path::new("chunks.spx"),
+        &fixture.source,
         "map.chunks",
         &[],
         &InterpreterOptions::default(),
@@ -775,6 +775,7 @@ fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
     let outcome = &envelope["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
     assert_eq!(outcome["value"], CHUNKS_ANSWER.to_string());
+    fixture.cleanup();
     let expected = format!("ok|{CHUNKS_ANSWER}");
     native_balances_owners(CHUNKS, &[("map.chunks", &expected)]);
 }

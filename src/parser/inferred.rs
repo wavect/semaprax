@@ -37,6 +37,8 @@ mod cases;
 mod choices;
 #[path = "inferred/indexes.rs"]
 mod indexes;
+#[path = "inferred/record_arms.rs"]
+mod record_arms;
 #[path = "inferred/text_copies.rs"]
 mod text_copies;
 
@@ -750,6 +752,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.bare_case(value);
+        self.record_arms(value);
         self.children(value, expected);
         self.computed_length(value);
         match expected {

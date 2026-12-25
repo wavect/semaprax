@@ -312,7 +312,7 @@ impl Parser {
         let span = start.merge(end);
         let declared_name = match &declared {
             Some(ty) => Some(ty.to_string()),
-            None => self.certain_type(&value),
+            None => self.certain_type(&value).or_else(|| arm_tuple(&value)),
         };
         let shape = declared_name.as_deref().and_then(elements);
         let written = match &value.kind {
@@ -631,6 +631,25 @@ impl Parser {
         }
         Ok(())
     }
+}
+
+/// The tuple record that every arm of a `match` builds.
+fn arm_tuple(value: &Expr) -> Option<String> {
+    let ExprKind::Match { arms, .. } = &value.kind else {
+        return None;
+    };
+    let mut names = arms.iter().map(|arm| {
+        let mut value = &arm.value;
+        while let ExprKind::Block { tail, .. } = &value.kind {
+            value = tail;
+        }
+        match &value.kind {
+            ExprKind::ConstructRecord { type_name, .. } if is_name(type_name) => Some(type_name),
+            _ => None,
+        }
+    });
+    let first = names.next()??;
+    names.all(|name| name == Some(first)).then(|| first.clone())
 }
 
 fn variable(name: String, span: Span) -> Expr {

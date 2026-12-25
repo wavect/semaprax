@@ -9,6 +9,12 @@
   braces. `println("{{name}}")` prints `{name}`, and `println("{nmae}")` with a
   name that the file has not is `SPX-T204`. No committed source had such a line.
 
+## Arms that build a record with a text (#3036, 2026-12-25)
+
+- `match light { Red => ("red", 3), Green => ("green", 2), }` and arms that build a
+  record with a `string` or a variant of scalars were `SPX-T258`. See
+  [tuples](docs/TUPLES-V1.md#where-the-type-comes-from).
+
 ## Types of empty lists and bare case names (#3036, 2026-12-25)
 
 - `let mut out = [];` and `let mut m = map_new(8);` take their type from the first

@@ -306,8 +306,8 @@ active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`, or that
+each build one tuple or record of scalars and `string`; for other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
 yield `string`; only the selected one is built.
 
 Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`

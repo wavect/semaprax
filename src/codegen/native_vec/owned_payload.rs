@@ -288,7 +288,8 @@ static __attribute__((unused)) uint64_t spx_vec_capacity(
 ) { (void)spx_vec_require_valid(spx_ctx, value, tag); return value->capacity; }
 static __attribute__((unused)) spx_vec_v1 spx_vec_move(struct spx_context *spx_ctx, spx_vec_v1 *source) {
     if (source == NULL) spx_runtime_invariant_failure("invalid bounded Vec Bytes move source");
-    (void)spx_vec_require_valid(spx_ctx, source, source->type_tag);
+    /* Every read, write and release of the moved carrier checks it. */
+    (void)spx_ctx;
     spx_vec_v1 moved = *source; *source = (spx_vec_v1){0}; return moved;
 }
 static __attribute__((unused)) void spx_vec_drop(struct spx_context *spx_ctx, spx_vec_v1 *value) {

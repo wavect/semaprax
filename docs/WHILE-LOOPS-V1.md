@@ -99,8 +99,9 @@ that releases it on every iteration. Values made only of Copy scalars need none.
 A loop body or condition therefore also admits:
 
 - a call of a declared generic function whose type arguments, instantiated
-  by-value parameters and result are Copy scalars, with at most the
-  effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
+  by-value parameters and result are Copy scalars, and whose other parameters
+  borrow a vector of them, with at most the effects other loop calls may use:
+  `best = larger<i64>(i, best, i > best);`;
 - construction, field reads, by-value passing and return of a flat Copy record,
   meaning a record with at least one field whose every field is a Copy scalar
   after type substitution, also when it is generic, has more than eight fields
@@ -109,7 +110,7 @@ A loop body or condition therefore also admits:
 
 Operands are scanned like any other loop expression, evaluation stays left to
 right, and an update completes before the binding is replaced. These keep
-`SPX-T252`: generic calls with an owned, borrowed or `own` parameter or an owned
+`SPX-T252`: generic calls with an owned, `own` or other borrowed parameter or an owned
 result, calls whose type arguments are abstract inside a template, updates of
 records with owned or nested fields, and classes. `Vec<R>` elements keep
 the narrower record shape of their own profile.

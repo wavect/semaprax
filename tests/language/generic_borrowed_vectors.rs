@@ -99,11 +99,28 @@ const SOURCE: &str = r#"module test.generic_borrow;
     let kept = copy_of<i64>(items);
     sum_of<i64>(items, 0) + at_or<i64>(kept, 0usize, 0)
 }
+
+@id("run.loops") fn run_loops() -> i64
+{
+    let items: Vec<i64> = [4, 5, 4, 1];
+    let mut seen: Vec<i64> = [0];
+    let mut total = 0;
+    let mut at = 0usize;
+    while at < 6usize && count<i64>(items, 1) == 1 {
+        total = total + at_or<i64>(items, at, 100) * count<i64>(items, 4);
+        let next = at_or<i64>(seen, 0usize, 0) + at_or<i64>(items, at, 0);
+        seen = vec_set<i64>(seen, 0usize, next);
+        at = at + 1usize;
+        at < 6usize && count<i64>(items, 1) == 1
+    }
+    for step in 0..2 { total = total + sum_of<i64>(items, step); }
+    total * 100 + seen[0]
+}
 "#;
 
 const MAIN: &str = r#"
 @id("app.main") fn main() -> i64
-{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() }
+{ (run_keeps() * 100 + run_relays()) * 10 + run_copies() + run_through() + run_names() + run_loops() }
 "#;
 
 const CASES: &[(&str, &str, bool)] = &[
@@ -112,6 +129,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.copies", "ok|3", false),
     ("run.through", "ok|3", false),
     ("run.names", "ok|43", false),
+    ("run.loops", "ok|45714", false),
     ("run.traps", "semaprax.arithmetic.v1|1", false),
 ];
 
@@ -129,7 +147,7 @@ fn generic_borrowed_vectors_native_settlement() {
 #[test]
 fn generic_borrowed_vectors_core_wasm() {
     if let Some(result) = run_wasm(&[SOURCE, MAIN].concat(), "generic-borrowed-vectors") {
-        assert_eq!(result.trim().trim_end_matches('n'), "4918479");
+        assert_eq!(result.trim().trim_end_matches('n'), "4964193");
     }
 }
 
@@ -167,6 +185,14 @@ fn a_borrowed_generic_vector_is_never_moved_or_changed() {
         (
             main("let items: Vec<i64> = [1]; read<i64>(items, take(items))"),
             "SPX-T265",
+        ),
+        (
+            main("let items: Vec<i64> = [1]; let mut n = 0; while n < 1 { n = n + read<i64>(items, take(items)); n < 1 } n"),
+            "SPX-T265",
+        ),
+        (
+            main("let items: Vec<i64> = [1]; let mut n = 0; while n < 1 { n = n + take_all<i64>(items); n < 1 } n"),
+            "SPX-T252",
         ),
         (
             main("let items: Vec<i64> = [1]; let n = take(items); read<i64>(items, n)"),

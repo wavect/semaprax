@@ -4,6 +4,7 @@
   `fn at_or<T>(items: borrow Vec<T>, index: usize, other: T) -> T`, and the
   caller keeps its vector. The rules are those of `borrow Vec<i64>` for each
   type that a call uses. Before, only `own Vec<T>` was admitted (`SPX-T224`).
+  A loop may call such a function: `total = total + at_or<i64>(items, at, 0);`.
 
 ## A command Project names the function that its profile refuses (#2934, 2026-12-25)
 

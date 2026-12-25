@@ -330,24 +330,26 @@ pub(crate) fn resolved_result_admitted(
 
 /// A call of a declared generic function repeats per iteration only when its
 /// type arguments and its instantiated by-value parameters and result are all
-/// Copy scalars. Nothing owned crosses the call, so the iteration needs no
-/// cleanup edge for it. Abstract type arguments stay refused.
+/// Copy scalars and each other parameter borrows a vector of them. Nothing owned
+/// crosses the call, so the iteration needs no cleanup edge for it. Abstract type
+/// arguments stay refused.
 pub(crate) fn ast_generic_call_admitted(
     function: &crate::ast::Function,
     type_arguments: &[Type],
 ) -> bool {
-    let value = |ty: &Type| {
-        crate::source_verify::substitute_function_type(function, type_arguments, ty)
-            .is_some_and(|ty| is_scalar_source_type(&ty))
-    };
+    let concrete =
+        |ty: &Type| crate::source_verify::substitute_function_type(function, type_arguments, ty);
+    let value = |ty: &Type| concrete(ty).is_some_and(|ty| is_scalar_source_type(&ty));
+    let lent = |ty: &Type| concrete(ty).is_some_and(|ty| crate::vec_ops::ast_copy_vec(&ty));
     !type_arguments.is_empty()
         && type_arguments.len() == function.type_parameters.len()
         && type_arguments.iter().all(is_scalar_source_type)
         && effects_admitted(&function.effects)
-        && function
-            .params
-            .iter()
-            .all(|param| param.mode == ParamMode::Value && value(&param.ty))
+        && function.params.iter().all(|param| match param.mode {
+            ParamMode::Value => value(&param.ty),
+            ParamMode::Borrow => lent(&param.ty),
+            ParamMode::Own | ParamMode::Shared => false,
+        })
         && value(&function.return_type)
 }
 
@@ -361,9 +363,10 @@ pub(crate) fn resolved_generic_call_admitted(
             .iter()
             .all(crate::hir::is_scalar_resolved_type)
         && effects_admitted(&instance.effects)
-        && instance.params.iter().all(|param| {
-            param.ownership == OwnershipMode::Value
-                && crate::hir::is_scalar_resolved_type(&param.ty)
+        && instance.params.iter().all(|param| match param.ownership {
+            OwnershipMode::Value => crate::hir::is_scalar_resolved_type(&param.ty),
+            OwnershipMode::Borrow => crate::vec_ops::resolved_copy_vec(&param.ty),
+            OwnershipMode::Own | OwnershipMode::Shared => false,
         })
         && crate::hir::is_scalar_resolved_type(&instance.return_type)
 }

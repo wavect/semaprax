@@ -411,6 +411,10 @@ impl Parser {
                 .or_else(|| self.certain_type(value).as_deref().map(word_type))
                 .or_else(|| self.prelude_result(value))
         });
+        if ty.is_none() {
+            let noted = self.noted_scalar(value);
+            self.declare_type(&super::casts::noted(name), noted);
+        }
         self.declare_type(name, ty);
     }
 

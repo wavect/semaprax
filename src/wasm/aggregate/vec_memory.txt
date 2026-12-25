@@ -14,7 +14,7 @@
 ;; there is no room. An operation without a function here is a
 ;; host call that reads the vector, ends it and makes the next one.
 
-at VEC_TABLE 4704
+at VEC_TABLE 4720
 ;; 16 for each of the 256 calls that can be active. A module with vectors of
 ;; vectors has room for four times as many, and other numbers here.
 const VEC_BYTES 65536

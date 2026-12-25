@@ -548,8 +548,8 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node(SOURCE, "numbers", script), "266 266 true\n");
-    assert_eq!(node(SOURCE, "grown", script), "266 332 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "10 10 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "10 74 true\n");
 }
 
 /// A program that prints keeps its texts, maps and vectors like any other. Only

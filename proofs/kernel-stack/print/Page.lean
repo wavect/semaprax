@@ -424,4 +424,25 @@ example : binds (.letIn (.intLit 1) (.arith .add (.var 0) (.intLit 2))) (.intLit
     binds (.letIn (.intLit 1) (.var 0)) (.intLit 3) "if true { let b = 2; b } else { 3 }" = false ∧
     binds (.letIn (.intLit 1) (.var 0)) (.intLit 3) "if true { let b = 1; b } else { b }" = false := by
   decide +kernel
+
+-- Keep the tree and all token offsets fixed when erasing `mut` (#3185).
+private def writesTotal (word : String) : Bool :=
+  skips (.bind (.intLit 1) (.set 0 (.intLit 2) (.done (.var 0))))
+    ("let " ++ word ++ " total = 1; total = 2; total")
+
+private def sumsRange (word : String) : Bool :=
+  skips (.bind (.intLit 1) (.count (.intLit 0) (.intLit 2)
+    (.set 3 (.arith .add (.var 3) (.var 0)) .close) (.done (.var 2))))
+    ("let " ++ word ++ " total = 1; for i in 0..2 { total += i; } total")
+
+set_option maxRecDepth 8192 in
+example : writesTotal "mut" = true ∧ writesTotal "   " = false ∧
+    sumsRange "mut" = true ∧ sumsRange "   " = false ∧
+    skips (.count (.intLit 0) (.intLit 2) (.set 0 (.intLit 1) .close) (.done (.intLit 0)))
+      "for i in 0..2 { i = 1; } 0" = false ∧
+    spells 5 "app" [] [⟨"auto:app.f", "f", []⟩, ⟨"auto:app.main", "main", []⟩]
+      [⟨[.int], .int, .set 0 (.intLit 1) (.done (.var 0)), [], []⟩,
+       ⟨[], .int, .done (.intLit 0), [], []⟩]
+      (bytes "module app; fn f(n: i64) -> i64 { n = 1; n } fn main() -> i64 { 0 }") = false := by
+  decide +kernel
 end KernelStack

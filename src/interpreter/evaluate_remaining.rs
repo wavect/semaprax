@@ -197,6 +197,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid args_len arity"));
                     }
+                    self.note_attempt(command_journal::Attempt::ArgsLen);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
                         command_journal::JournalCall::ArgsLen
                     })?;
@@ -234,6 +235,7 @@ impl Evaluator<'_> {
                         _ => return Err(Flow::Guard("ill-typed arg_utf8 index")),
                     };
                     let requested = index.map_or(u64::MAX, |index| index as u64);
+                    self.note_attempt(command_journal::Attempt::ArgUtf8);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
                         command_journal::JournalCall::ArgUtf8 { index: requested }
                     })?;
@@ -268,6 +270,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
+                    self.note_attempt(command_journal::Attempt::StdinRead);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead, || {
                         command_journal::JournalCall::StdinRead
                     })?;
@@ -339,6 +342,11 @@ impl Evaluator<'_> {
                         return Err(Flow::Guard("ill-typed command output operand"));
                     };
                     let to_stdout = matches!(call.operation, Operation::StdoutAppend);
+                    self.note_attempt(match call.operation {
+                        Operation::StdoutAppend => command_journal::Attempt::StdoutAppend,
+                        Operation::StderrWrite => command_journal::Attempt::StderrWrite,
+                        _ => command_journal::Attempt::StderrAppend,
+                    });
                     self.charge_hosted_effect(
                         if to_stdout {
                             hosted_budget::CommandEffect::StdoutWrite

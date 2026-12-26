@@ -283,6 +283,43 @@ Both flags use the interpreter. They refuse `--native`, `--wasm` and
 outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)
 cover differences at each position, repeated failures and damaged files.
 
+### Compare denied operations
+
+Use `--record-denials <new-file>` and `--replay-denials <file>` together for
+`semaprax.command-recording.v2`. These interpreter flags have the same limits,
+grants and input rules as the v1 pair above. They accept only v2. The v1
+flags and `test --from-recording` accept only v1. A run takes at most one
+record or replay flag.
+
+A v1 replay compares admitted calls and the public result. Two programs
+that end in a refused `file_read` and `file_read_text` can therefore match
+if both saw the same `fs.read` scope refusal before the provider ran.
+Version 2 also requires a `terminal` field. For example, a refusal after
+three admitted operations can have this witness:
+
+```json
+{"kind":"denied","call":3,"operation":"file_read"}
+```
+
+The position counts journal entries **before** the attempt, starting at
+zero. A provider answer can itself cause a denial, so that entry may already
+occupy the indicated position. The operation is one of `args_len`, `arg_utf8`,
+`stdin_read`, `stdout_write`, `stdout_append`, `stderr_write`, `stderr_append`,
+`file_read`, `file_read_text` or `file_status`. Naming an operation grants
+nothing. The existing `result.failure` supplies the effect and reason. A
+minimum checked at return or a publication limit denies no individual call.
+As on success, its witness is `{"kind":"none"}`.
+
+The first operation denial is retained. A different operation or position
+fails replay with `replay_differs` and no released output. Missing or
+malformed witnesses are refused. A matching denial still exits 2.
+The witness includes no operand, length, digest or finer scope reason.
+Two paths refused before the provider with the same operation, position
+and public result can still match. **The recording remains private.**
+Arguments, input, staged output and journaled paths (including a provider
+read that triggered a denial) remain in the file. The recording is unsigned.
+A match compares observations and confers no authority or proof of origin.
+
 ### Policy file
 
 Supply a regular JSON file up to 65,536 bytes. Only `schema` and `entry`

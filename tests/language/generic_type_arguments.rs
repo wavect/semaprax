@@ -581,3 +581,71 @@ fn generic_type_arguments_spelled_result() {
         semaprax::check(&source(main), "ok.spx").unwrap();
     }
 }
+
+/// Width eight would require 16,777,216 scalar combinations if eagerly
+/// expanded. Only calls, including the forwarded permutation, create instances.
+const WIDE: &str = r#"module test.wide;
+@id("wide.third") fn third<A, B, C>(a: A, b: B, c: C) -> C { c }
+@id("wide.rotate") fn rotate<X, Y, Z>(x: X, y: Y, z: Z) -> X {
+    third<Y, Z, X>(y, z, x)
+}
+@id("wide.final") fn eighth<A, B, C, D, E, F, G, H>(
+    a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H
+) -> H { h }
+@id("wide.unused") fn unused<X, Y, Z>(x: X, y: Y, z: Z) -> Y { y }
+@id("app.main") fn main() -> i64 {
+    let a = rotate(20, true, 3u8);
+    let b = rotate<i64, bool, u8>(21, false, 4u8);
+    a + b + eighth(0, 1i32, 2u8, 3usize, 'a', 1.5f32, 2.5, 1)
+}
+"#;
+
+#[test]
+fn wide_generic_calls_only_materialize_the_ordered_demand() {
+    assert_roundtrip(WIDE);
+    let mut resolved = hir::resolve(&program(WIDE)).unwrap();
+    assert_eq!(resolved.function_templates.len(), 4);
+    assert_eq!(resolved.function_instances.len(), 3);
+    let third = resolved
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.template.as_str() == "wide.third")
+        .unwrap();
+    assert_eq!(
+        third.type_arguments,
+        [ResolvedType::Bool, ResolvedType::U8, ResolvedType::I64]
+    );
+    third.type_arguments.swap(0, 1);
+    assert_eq!(hir::validate(&resolved).unwrap_err().code, "SPX-H006");
+    super::printing_web::default_prints(WIDE, 42, "");
+}
+
+#[test]
+fn wide_generic_calls_check_unused_templates_and_actual_transitive_operands() {
+    // All-i64 alone would miss the mixup between X and Y in an unused body.
+    let mixed = WIDE.replace("-> Y { y }", "-> Y { x }");
+    assert!(semaprax::check(&mixed, "mixed.spx").is_err());
+    let missing = WIDE.replace("-> Y { y }", "-> Y { missing }");
+    let rows = semaprax::check(&missing, "missing.spx").unwrap_err();
+    assert!(rows.iter().any(|d| d.code == "SPX-T202"), "{rows:?}");
+
+    let invalid = r#"module test.bad;
+@id("wide.cmp") fn greater<A, B, C>(a: A, b: B, c: C, d: C) -> bool { c > d }
+@id("wide.relay") fn relay<T>(value: T) -> bool { greater(1u8, 'a', value, value) }
+@id("main") fn main() -> i64 { if relay(true) { 1 } else { 0 } }
+"#;
+    let rows = semaprax::check(invalid, "operator.spx").unwrap_err();
+    assert!(
+        rows.iter().any(|d| d.code == "SPX-T208"
+            && d.help
+                .as_deref()
+                .is_some_and(|h| h.contains("greater<u8, char, bool>"))),
+        "{rows:?}"
+    );
+
+    let too_many = WIDE
+        .replace("G, H>", "G, H, I>")
+        .replace("g: G, h: H", "g: G, h: H, i: I");
+    let rows = semaprax::check(&too_many, "arity.spx").unwrap_err();
+    assert!(rows.iter().any(|d| d.code == "SPX-T224"), "{rows:?}");
+}

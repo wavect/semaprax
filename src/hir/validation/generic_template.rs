@@ -894,6 +894,24 @@ pub(super) fn substitutions(
     template: &ResolvedFunctionTemplate,
     transparent_owned_wrapper: bool,
 ) -> Vec<Vec<ResolvedType>> {
+    let count = template.type_parameters.len();
+    if count > 2 {
+        // The arity check admits only plain signatures here. Probe each
+        // scalar in each position, including unused templates. Every reachable
+        // ordered vector is independently checked in validate_function.
+        let mut probes = vec![vec![ResolvedType::I64; count]];
+        let scalars = resolved_owned_record_substitutions(1);
+        for slot in 0..count {
+            for scalar in &scalars {
+                if scalar[0] != ResolvedType::I64 {
+                    let mut row = vec![ResolvedType::I64; count];
+                    row[slot] = scalar[0].clone();
+                    probes.push(row);
+                }
+            }
+        }
+        return probes;
+    }
     if super::super::generic_collection::profile(template) {
         super::super::generic_collection::substitutions(template.type_parameters.len())
     } else if super::super::generic_variant::profile(program, template) {

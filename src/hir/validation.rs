@@ -452,7 +452,7 @@ impl<'a> HirValidator<'a> {
             let output_helper = template.effects == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
                 && generic_collection::profile(template)
                 && generic_collection::vector_signature(template);
-            if !(1..=2).contains(&template.type_parameters.len())
+            if !super::generic_plain::admitted_arity(template)
                 || (!template.effects.is_empty() && !output_helper)
             {
                 return Err(hir_error(format!(

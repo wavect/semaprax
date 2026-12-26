@@ -95,14 +95,14 @@ theorem load_store (ok : Fits pages a) (v : BitVec 64) (m : Bytes) :
     (store pages a v m).1 = true ∧ load pages a (store pages a v m).2 = some v := by
   have small : v.toNat < 256 ^ 8 := v.isLt
   constructor
-  · simp [store, ok]
-  simp only [store, load, if_pos ok]
+  · rw [store, ite_eq_left ok]
+  simp only [store, load, ite_eq_left ok]
   change some (BitVec.ofNat 64 (readLE 8 (writeLE 8 m a.addr v.toNat) a.addr)) = some v
   rw [round_trip 8 m a.addr v.toNat small, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 theorem byte_isolation (ok : Fits pages a) (v : BitVec 64) (m : Bytes) (i : Nat)
     (away : i < a.frame.first ∨ a.frame.stop ≤ i) : (store pages a v m).2 i = m i := by
-  rw [store, if_pos ok]
+  rw [store, ite_eq_left ok]
   obtain ⟨_, _, _, _⟩ := ok
   exact untouched 8 m a.addr v.toNat i (by omega)
 
@@ -110,7 +110,7 @@ abbrev Apart (a b : Slot) : Prop := a.addr + 8 ≤ b.addr ∨ b.addr + 8 ≤ a.a
 
 theorem load_other (ok : Fits pages a) (apart : Apart a b) (v : BitVec 64) (m : Bytes) :
     load pages b (store pages a v m).2 = load pages b m := by
-  simp only [load, store, if_pos ok, read_away 8 8 m a.addr v.toNat b.addr apart.symm]
+  simp only [load, store, ite_eq_left ok, read_away 8 8 m a.addr v.toNat b.addr apart.symm]
 
 theorem two_fields (ha : Fits pages a) (hb : Fits pages b) (apart : Apart a b)
     (x y : BitVec 64) (m : Bytes) :

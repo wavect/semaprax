@@ -642,7 +642,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
   const collectionOut = (output, tag, atom) => output.setBigInt64(0, tag === 1 ? allocate(atom) : BigInt.asIntN(64, atom), true);
   const collectionDrop = token => {
     const map = collections.get(token); if (!map) throw new Error("SEMAPRAX stale collection token");
-    for (let i = 0; i < map.size; i++) collectionBytes -= collectionTextSize(collectionAt(map, i));
+    // Only successful mutations change the charge carried by this owner.
+    collectionBytes -= map.textBytes;
     collections.delete(token);
   };
   const collectionOutput = offset => {
@@ -660,7 +661,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
-      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], order: null, head: 0, size: 0, edge: 0, chunks: null, starts: null, firsts: null, prefix: null }); output.setBigInt64(0, handle, true); return 0;
+      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), textBytes: 0, entries: [], order: null, head: 0, size: 0, edge: 0, chunks: null, starts: null, firsts: null, prefix: null }); output.setBigInt64(0, handle, true); return 0;
     }
     const map = collections.get(token);
     if (!map || map.keyTag !== keyTag || map.valueTag !== valueTag || map.legacy !== legacy) throw new Error("SEMAPRAX collection token/type invariant");
@@ -672,7 +673,14 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key, op === 2 || op === 3);
     if (op === 6) { output.setBigInt64(0, position.found ? 1n : 0n, true); return 0; }
     if (op === 5) { collectionOut(output, valueTag, position.found ? collectionAt(map, position.index)[1] : collectionAtom(valueTag, valueWord)); return 0; }
-    if (op === 4) { if (position.found) { const removed = collectionRemove(map, position.index); collectionBytes -= collectionTextSize(removed); } output.setBigInt64(0, token, true); return 0; }
+    if (op === 4) {
+      if (position.found) {
+        const released = collectionTextSize(collectionRemove(map, position.index));
+        map.textBytes -= released;
+        collectionBytes -= released;
+      }
+      output.setBigInt64(0, token, true); return 0;
+    }
     let value = collectionAtom(valueTag, valueWord);
     if (op === 3) {
       if (valueTag !== 2) throw new Error("SEMAPRAX collection add requires i64");
@@ -686,6 +694,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
     if (position.found) collectionReplace(map, position.index, entry);
     else collectionInsert(map, position.index, entry);
+    map.textBytes += delta;
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
   });
   const byteImports = Object.freeze({

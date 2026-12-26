@@ -247,6 +247,13 @@ build derives both numbers:
 A program that fits 16 or 64 keeps the unchanged loader. Text inside maps and
 sets has its own bound of 64 MiB in every package.
 
+For a map or set held by the JavaScript host, the loader tracks the UTF-8 bytes
+of live keys and values per owner. A transfer from module memory carries the
+validated total. Insertion, replacement and removal update the charge on success.
+Dropping a host owner releases that total without traversing its entries. This
+bounds the work of host quota accounting only. Moving entries to the host,
+releasing module storage and JavaScript garbage collection have separate costs.
+
 The derived number adds the owners of every function on the longest call path,
 or takes 256 times the widest function when functions call each other in a
 cycle, because 256 is the call-depth limit of every engine. A program with more

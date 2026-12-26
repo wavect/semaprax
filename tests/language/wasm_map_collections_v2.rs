@@ -320,6 +320,15 @@ fn wasm_string_counts_grow_past_the_entries_of_module_memory() {
         r#"if (i === 0) {
   const wide = await instantiateBytes(bytes,{maxOwnedByteEntries:8});
   if (wide.instance.exports.semaprax_main() !== 70000n) throw Error('large counts');
+  // A transferred map includes the first 65536 keys in its host charge.
+  const js = await readFile('./semaprax.js', 'utf8');
+  const end = 'collections.delete(token);';
+  if (js.split(end).length !== 2) throw Error('missing host drop');
+  const measured = js.replace(end, end + ' balance = collectionBytes;') + '\nexport let balance;\n';
+  const probe = await import('data:text/javascript;base64,' + Buffer.from(measured).toString('base64'));
+  const exact = await probe.instantiateBytes(bytes,{maxOwnedCollectionBytes:420000});
+  if (exact.instance.exports.semaprax_main() !== 70000n || probe.balance !== 0)
+    throw Error('transferred map charge');
 }"#,
     );
 }
@@ -347,5 +356,94 @@ fn wasm_dense_map_enters_rank_storage_on_first_interior_edit() {
         && !map_has<i64,i64>(m,3) { 99 } else { -1 }
 }"#,
         "if (instance.exports.semaprax_main() !== 99n) throw Error('rank transition');",
+    );
+}
+
+#[test]
+fn wasm_host_drop_releases_only_successfully_charged_bytes_without_rank_reads() {
+    // All seventeen numeric maps stay live until the sum. This selects the
+    // loader that also tracks the number of entries across collections.
+    let mut source = String::from("module test.drop_charge; @id(\"app.main\") fn main()->i64 {");
+    for n in 0..17 {
+        source.push_str(&format!(
+            "let mut m{n}=map_new<i64,i64>(1usize); m{n}=map_set<i64,i64>(m{n},1,{n});\n"
+        ));
+    }
+    source.push_str("let mut total=0;\n");
+    for n in 0..17 {
+        source.push_str(&format!("total+=map_get_or<i64,i64>(m{n},1,0);\n"));
+    }
+    source.push_str("total }");
+    run_with(
+        &source,
+        r#"
+if (instance.exports.semaprax_main() !== 136n) throw Error('numeric result');
+if (i === 0) {
+  const {default: assert} = await import('node:assert/strict');
+  let js = await readFile('./semaprax.js', 'utf8');
+  const edit = (from, to) => {
+    assert.equal(js.split(from).length, 2, String(from));
+    js = js.replace(from, () => to);
+  };
+  // Exercise the host fallback, including a failed mutation on a still-live
+  // token. Only this test copy exposes the private arena and counters.
+  if (js.includes('function createTextMemory('))
+    edit(/\n *texts\.open\(wasmInstance, [^\n]*/, '');
+  const at = 'const collectionAt = (map, rank) => {';
+  const drop = 'const collectionDrop = token => {';
+  const end = 'collections.delete(token);';
+  edit(at, at + ' reads++;');
+  edit(drop, drop + ' const before = reads;');
+  edit(end, end + ' drops.push(reads - before);');
+  const marker = 'const byteImports = Object.freeze({';
+  edit(marker, `
+    let reads = 0;
+    const drops = [];
+    inspect = {
+      drops, drop: collectionDrop,
+      counts: () => [collections.size, collectionEntries, collectionBytes],
+      text: s => allocate(new TextEncoder().encode(s)),
+      readText: carrier => new TextDecoder().decode(stringBytes(carrier)),
+      call(op, token, key, value = 0n) {
+        const status = collectionChecked(op, 257, token, key, value, 65536);
+        if (status !== 0) throw Error('unexpected status ' + status);
+        return new DataView(memory().buffer).getBigInt64(65536, true);
+      }
+    };
+  ` + marker);
+  const mod = await import('data:text/javascript;base64,' +
+    Buffer.from(js + '\nexport let inspect;\n').toString('base64'));
+  const check = await mod.instantiateBytes(bytes, {maxOwnedCollections:17, maxOwnedCollectionBytes:7});
+  assert.equal(check.instance.exports.semaprax_main(), 136n);
+  const {drops, counts, call, text, readText, drop} = mod.inspect;
+  assert.deepEqual(drops, Array(17).fill(0));
+  assert.deepEqual(counts(), [0,0,0]);
+  const a = call(1,0n,2n), b = call(1,0n,1n);
+  const k = text('é'), s = text('x'), t = text('abcd'), u = text('abcde');
+  call(2,a,k,t);
+  call(2,a,k,s);
+  call(2,b,s,s);
+  call(2,a,s,s);
+  assert.deepEqual(counts(), [2,3,7]);
+  const refused = () => assert.throws(() => call(2,a,k,t), /collection byte arena exhausted/);
+  refused();
+  assert.equal(readText(call(5,a,k,t)), 'x');
+  assert.deepEqual(counts(), [2,3,7]);
+  call(4,a,s);
+  call(4,a,s);
+  assert.deepEqual(counts(), [2,2,5]);
+  refused();
+  drop(b);
+  assert.deepEqual(counts(), [1,1,3]);
+  call(2,a,k,u);
+  assert.deepEqual(counts(), [1,1,7]);
+  drop(a);
+  assert.deepEqual(counts(), [0,0,0]);
+  assert.deepEqual(drops, Array(19).fill(0));
+  assert.throws(() => drop(a), /stale collection token/);
+}
+"#,
+        17,
+        8,
     );
 }

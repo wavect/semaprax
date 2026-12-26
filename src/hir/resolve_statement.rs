@@ -36,6 +36,24 @@ impl Resolver<'_, '_> {
         self.resolve_expr_iterative(function, expr, bindings, path)
     }
 
+    // A free function can also name a parameter `self`. Restrict this
+    // advice to the first parameter of a method on the actual class.
+    fn is_class_receiver(&self, binding: &Binding) -> bool {
+        let ResolvedType::Nominal { declaration, .. } = &binding.ty else {
+            return false;
+        };
+        self.declarations
+            .declaration(declaration)
+            .is_some_and(|ty| ty.kind == DeclarationKind::Class)
+            && self.declarations.declarations().any(|method| {
+                method.kind == DeclarationKind::Function
+                    && method.owner.as_ref() == Some(declaration)
+                    && binding
+                        .id
+                        .matches_parameter(&FunctionExecutionId::Monomorphic(method.id.clone()), 0)
+            })
+    }
+
     /// Resolve one assignment target against the enclosing scope. The target
     /// must name an existing `let mut` local; parameters, contracts bindings,
     /// and immutable locals are rejected before the assigned value resolves.
@@ -55,6 +73,17 @@ impl Resolver<'_, '_> {
             self.error("SPX-H002", format!("unresolved value `{name}`"), name_span)
         })?;
         if !binding.mutable {
+            if immutable_code == "SPX-U107" && name == "self" && self.is_class_receiver(binding) {
+                return Err(self
+                    .error(
+                        immutable_code,
+                        "cannot assign to a field of the immutable receiver parameter `self`",
+                        name_span,
+                    )
+                    .with_help(
+                        "To update the caller's object, use bare `self` in the method signature and bind the object with `let mut` at the call site.",
+                    ));
+            }
             return Err(self.error(
                 immutable_code,
                 format!("cannot assign to immutable binding `{name}`; declare it with `let mut`"),

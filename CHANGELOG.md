@@ -1,3 +1,11 @@
+## Receiver diagnostics and value probes
+
+- `SPX-U107` now explains how a typed class receiver differs from bare
+  `self` when a method needs to change its caller's object (#3175).
+- [Seeded value probes](benchmarks/cross-language-v1/value_probes/README.md)
+  compare row updates, class methods, generic calls and cross-module tuples
+  with independently computed results (#3174).
+
 ## Wasm arithmetic checks
 
 - The [interval proofs](proofs/kernel-stack/codec/RANGES.md) cover nested

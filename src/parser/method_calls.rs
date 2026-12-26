@@ -190,6 +190,21 @@ impl Parser {
                 let args = vec![receiver.clone(), from.clone(), to.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
+            ("scalar_at" | "byte_offset", [ordinal]) => {
+                let name = match method {
+                    "scalar_at" => super::text_spellings::ordinals::SCALAR_AT,
+                    _ => super::text_spellings::ordinals::BYTE_OFFSET,
+                };
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), ordinal.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("find_scalar", [needle, from]) => {
+                let name = super::text_spellings::ordinals::FIND_SCALAR;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), needle.clone(), from.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
             ("repeat", [count]) => {
                 let name = super::text_spellings::joined::REPEAT;
                 self.strings.text_methods.read(name, span);

@@ -210,6 +210,7 @@ pub(super) fn functions() -> impl Iterator<Item = Function> {
         .chain(super::transcendental::FUNCTIONS)
         .chain(super::command_line::FUNCTIONS)
         .chain(super::words::FUNCTIONS)
+        .chain(super::ordinals::FUNCTIONS)
 }
 
 /// Whether the compiler provides a function `name`.

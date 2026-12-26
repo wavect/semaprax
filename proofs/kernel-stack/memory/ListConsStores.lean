@@ -4,7 +4,7 @@ import ListCell
   Fixed-capacity refinement of the closed list_cons memory operations in
   src/wasm/aggregate/list_ops.rs. The head and tail have been evaluated,
   the cursor is exclusive, and growth is unavailable. The input tail must
-  be related by ListAt. Below 65536 pages, memory.size << 16 fits in i32.
+  be related by ListAt. The fixed heap has fewer than 65536 pages.
   No claim about decoding, arbitrary outside pointers, growth success,
   a wrapper, an engine or a receipt.
 -/
@@ -27,7 +27,7 @@ private theorem low_read (m : Bytes) (p : Nat) :
     sizeOfCell (BitVec.ofNat 64 (read 8 m p)) = read 4 m p := by
   change (read 8 m p % 18446744073709551616) % 4294967296 = read 4 m p
   have split : read 8 m p = read 4 m p + 4294967296 * read 4 m (p + 4) := by
-    simp only [read]
+    simp only [read, Nat.add_assoc, Nat.reduceAdd]
     omega
   have low : read 4 m p < 4294967296 := by
     simp only [read]
@@ -43,7 +43,11 @@ private theorem low_write (k : Nat) (m : Bytes) (p n q : Nat) :
     rw [Nat.pow_succ, Nat.mul_comm (256 ^ k) 256, Nat.mul_assoc]
     have low : putByte m p (n + 256 * (256 ^ k * q)) = putByte m p n := by
       have byte : (n + 256 * (256 ^ k * q)) % 256 = n % 256 := by omega
-      simp only [putByte, byte]
+      funext i
+      by_cases atByte : i = p
+      · apply Fin.ext
+        simp only [putByte, ite_eq_left atByte, byte]
+      · simp only [putByte, ite_eq_right atByte]
     have high : (n + 256 * (256 ^ k * q)) / 256 = n / 256 + 256 ^ k * q := by omega
     rw [write, write, low, high, ih]
 

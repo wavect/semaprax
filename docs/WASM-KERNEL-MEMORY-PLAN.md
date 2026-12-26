@@ -384,6 +384,21 @@ cell. The grant theorem requires the enlarged heap to have fewer than
 operation before retrying it on the enlarged heap. It assumes exclusive
 access and does not model a host that can mutate memory during growth.
 
+[ListConsStores.lean](../proofs/kernel-stack/memory/ListConsStores.lean)
+checks a finer model of the fixed-heap operation. The first four-byte
+length load is in bounds even at Nil. After the eight-byte head store,
+the second length read gives the same answer. The separate little-endian
+length and pointer stores have exactly the same effect on every byte
+as the packed metadata store. The outcome and entire heap agree on
+success and both refusal paths for any related tail.
+
+[ListStep.lean](../proofs/kernel-stack/memory/ListStep.lean) connects
+this byte-level result to both responses in the growth model. It proves
+that after an allowed one-page extension the new head denotes the
+extended sequence and earlier roots still denote the same lists. These
+are component models. They assume the mapping from Wasm to memory
+operations and do not authenticate a pointer supplied by an outside host.
+
 ### Two closed entry functions
 
 The [checker](../proofs/kernel-stack/codec/read_only.py) loads these models
@@ -419,7 +434,9 @@ lean -j1 LiteralExport.lean
 lean -j1 -o "$SCRATCH/ListCell.olean" ListCell.lean
 lean -j1 ListExport.lean
 lean -j1 ListSequence.lean
-lean -j1 ListGrowth.lean
+lean -j1 -o "$SCRATCH/ListGrowth.olean" ListGrowth.lean
+lean -j1 -o "$SCRATCH/ListConsStores.olean" ListConsStores.lean
+lean -j1 ListStep.lean
 ```
 
 Run `node ../codec/list_capacity.mjs /path/to/app.wasm` on the singleton

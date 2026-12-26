@@ -718,8 +718,8 @@ fn historical_successor_ingress_checkpoint(
         env!("CARGO_MANIFEST_DIR"),
         "/docs/evidence/ordinary-ingress-successor-20261026/current-inputs.json"
     ));
-    const LENGTH: usize = 737445;
-    const SHA: &str = "a213d9289a23b7b67fb29bd73ec66f93262ac20a1f5f6d6669521d05b2e28a26";
+    const LENGTH: usize = 738754;
+    const SHA: &str = "8ba083a4c504da488ccd1661b1bcdc49c53de1337a0309f2e2456ddc01df0592";
     const { assert!(LENGTH <= FINAL_INGRESS_CAP) };
     assert_eq!(DATA.len(), LENGTH);
     assert_eq!(digest(DATA), SHA);

@@ -1500,6 +1500,7 @@
         "src/cleanup_plan/replay/nested_shape/paid/scratch.rs",
         "src/cleanup_plan/replay/nested_shape/paid_before.rs",
         "src/cleanup_plan/replay/nested_shape/scalar_tests.rs",
+        "src/cleanup_plan/replay/nested_shape/sealed_tests.rs",
         "src/cleanup_plan/replay/oracle_closure_before/custody.rs",
         "src/cleanup_plan/replay/oracle_controls.rs",
         "src/cleanup_plan/replay/ordinary_inventory/before.rs",
@@ -3067,6 +3068,7 @@
         "src/cleanup_plan/replay/scalar_match.rs",
         "src/cleanup_plan/replay/schema.rs",
         "src/cleanup_plan/replay/schema/selected_paid.rs",
+        "src/cleanup_plan/replay/sealed_transfer.rs",
         "src/cleanup_plan/replay/selected_callees.rs",
         "src/cleanup_plan/replay/selected_context.rs",
         "src/cleanup_plan/replay/selected_context/family.rs",
@@ -3255,9 +3257,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "a67fdd00a1e091764bc5a6607e224845105313284d9bb66a9a1a36db8bea41d7",
-      "full_raw_sha256": "2377184557d4372c7893e713542ac67ed993455591c9adea37957c5b9250d7d5",
-      "full_authenticated_production_sha256": "a26cbf598258ef447f72b2f043dc0957fa4e25adb424fa4c680b45f02e514af2"
+      "full_manifest_sha256": "2c20005942c03f10e74c53a277c78933a3f54f76cda1147c3c258477452f76f2",
+      "full_raw_sha256": "0a3c3de2dd0d66ae8ec3aef01adc63138a2de73db8ace9fadefebb8ed1d97ad0",
+      "full_authenticated_production_sha256": "9abfae350a730242315c28e3807ebf77436427bcfe394660349a9c88ea2660ad"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4059,6 +4061,7 @@
         "src/cleanup_plan/replay/schema/paid_summary/iterator_presence.rs",
         "src/cleanup_plan/replay/schema/paid_summary/renewal_selectors.rs",
         "src/cleanup_plan/replay/schema/selected_paid.rs",
+        "src/cleanup_plan/replay/sealed_transfer.rs",
         "src/cleanup_plan/replay/selected_callees.rs",
         "src/cleanup_plan/replay/selected_context.rs",
         "src/cleanup_plan/replay/selected_context/child.rs",
@@ -4265,6 +4268,7 @@
         "src/hir/iterator_loop/renewal.rs",
         "src/hir/iterator_loop/renewal/funded.rs",
         "src/hir/iterator_loop/renewal/paid_scan.rs",
+        "src/hir/last_text_read.rs",
         "src/hir/lexical_exit.rs",
         "src/hir/lexical_exit/latch.rs",
         "src/hir/lexical_exit/latch_inline.rs",
@@ -4326,6 +4330,7 @@
         "src/hir/resolve_expr/finish.rs",
         "src/hir/resolve_expr/lexical_exit.rs",
         "src/hir/resolve_expr/literal_format.rs",
+        "src/hir/resolve_expr/node_field.rs",
         "src/hir/resolve_expr/path_arena.rs",
         "src/hir/resolve_expr/sort_keys.rs",
         "src/hir/resolve_expr/super_method.rs",
@@ -4564,9 +4569,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "93ed20a849d6441f943f0e5b824ec40a6d4e3572b0ad3c8b2bf4fddd88996033",
-      "full_raw_sha256": "2331f73df16428c7c5b8e18626213153261fa1cbe208334aef2df2a0c32d29f1",
-      "full_authenticated_production_sha256": "71f6f88025f6fe959f04ffb1fe25dcf65cea601c26bf7e667521d914542489ea"
+      "full_manifest_sha256": "28fb47f3c3926cf0b1a8efed0e55f79a1393fc4bef10a5ff083cb9ca35fbf55b",
+      "full_raw_sha256": "596108a85cd7b4707fd13e6f57e07d196be90a076f92e62d11b707b3e4ac408e",
+      "full_authenticated_production_sha256": "2ab2549be72f2a08c50a98d58a1d85d7ae7bf7664361bacb0602d6a230b2b930"
     }
   }
 }

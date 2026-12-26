@@ -321,12 +321,20 @@
     },
     {
       "source": "src/cleanup_plan/replay.rs",
-      "length": 326933,
-      "sha256": "94f57de7682935ab95c8dfd9f9930924c89015029756ba2af0d44ecea89f4671",
+      "length": 326510,
+      "sha256": "66b4345bb7809fafa4726f8783700ad082a11e64a660b6c62c6ad0dcd65b032e",
       "checkpoint_length": 326264,
       "checkpoint_sha256": "cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "archive": "e/cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "inverse": [
+        [
+          "                    if !sealed_transfer::ends_agree(\n                        program,\n                        function,\n                        (source, &source_flags),\n                        (destination, &destination_flags),\n                        variant,\n                        leaves,\n                        budget,\n                    )? {\n",
+          "                    if source_flags.len() != destination_flags.len()\n                        || function\n                            .cleanup_plan\n                            .slots\n                            .iter()\n                            .filter(|slot| {\n                                slot.storage == source.storage\n                                    || slot.storage == destination.storage\n                            })\n                            .any(|slot| {\n                                !matches!(\n                                    &slot.ty,\n                                    ResolvedType::Nominal { declaration, .. }\n                                        if declaration == variant\n                                )\n                            })\n                    {\n"
+        ],
+        [
+          "mod sealed_transfer;\n",
+          ""
+        ],
         [
           "            .any(|argument| !crate::hir::is_scalar_resolved_type(argument))\n",
           "            .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))\n"
@@ -809,12 +817,16 @@
     },
     {
       "source": "tests/workspace/semantic_graph/source_inventory.rs",
-      "length": 265599,
-      "sha256": "1faaa8249ae1e5395f7faea4c533f1e77e7a4ccba02e202123c9cf39fbd8314f",
+      "length": 265670,
+      "sha256": "4b7c2dba9f1622817d4710270df5e485d5a27cd28db3d3861448205d3db91c3a",
       "checkpoint_length": 166104,
       "checkpoint_sha256": "949eafef81d1d525a84d530c81101eced9a9ff87093032cbfc73c778308639dc",
       "archive": "e/949eafef81d1d525a84d530c81101eced9a9ff87093032cbfc73c778308639dc",
       "inverse": [
+        [
+          "                    audit_source_join!(audit_source_join!(audit_source_join!(include_str!(\"../../src/workspace_graph.rs\"), include_str!(\"../../src/workspace_graph/class_shapes.rs\"), include_str!(\"../../src/workspace_graph/retained_operation_facts.rs\"), include_str!(\"../../src/workspace_graph/invariant_functions.rs\"), include_str!(\"../../src/workspace_graph/related.rs\"), include_str!(\"../../src/workspace_graph/initial_report.rs\"), include_str!(\"../../src/workspace_graph/initial_report/before.rs\"), include_str!(\"../../src/workspace_graph/initial_report/before_mappers.rs\"), include_str!(\"../../src/workspace_graph/initial_report/build.rs\"), include_str!(\"../../src/workspace_graph/initial_report/tests.rs\"),\n",
+          "                    audit_source_join!(audit_source_join!(audit_source_join!(include_str!(\"../../src/workspace_graph.rs\"), include_str!(\"../../src/workspace_graph/class_shapes.rs\"), include_str!(\"../../src/workspace_graph/invariant_functions.rs\"), include_str!(\"../../src/workspace_graph/related.rs\"), include_str!(\"../../src/workspace_graph/initial_report.rs\"), include_str!(\"../../src/workspace_graph/initial_report/before.rs\"), include_str!(\"../../src/workspace_graph/initial_report/before_mappers.rs\"), include_str!(\"../../src/workspace_graph/initial_report/build.rs\"), include_str!(\"../../src/workspace_graph/initial_report/tests.rs\"),\n"
+        ],
         [
           "            include_str!(\"../../src/workspace_graph/generic_imports.rs\"),\n            include_str!(\"../../src/workspace_graph/generic_function_import.rs\"),\n",
           ""
@@ -1077,12 +1089,16 @@
     },
     {
       "source": "src/cleanup_plan/replay/expression_facts/receiving/retained.rs",
-      "length": 38975,
-      "sha256": "521051cf90feb702a095bff3e470eed6a3f1035f8f4e247209a6b0e3dfaba5cb",
+      "length": 38531,
+      "sha256": "2e0ab16f6e46a5f1dcb5a37189131f829146bac322788dc322ebec7618bbbe06",
       "checkpoint_length": 37088,
       "checkpoint_sha256": "912a91d979144205750367d55e7aa9b74a4b3f4a1afc8472c010cf26af2677e8",
       "archive": "e/912a91d979144205750367d55e7aa9b74a4b3f4a1afc8472c010cf26af2677e8",
       "inverse": [
+        [
+          "                    if !sealed_transfer::ends_agree(\n                        program,\n                        function,\n                        (source, &source_flags),\n                        (destination, &destination_flags),\n                        variant,\n                        leaves,\n                        budget,\n                    )? {\n",
+          "                    if source_flags.len() != destination_flags.len()\n                        || function\n                            .cleanup_plan\n                            .slots\n                            .iter()\n                            .filter(|slot| {\n                                slot.storage == source.storage\n                                    || slot.storage == destination.storage\n                            })\n                            .any(|slot| {\n                                !matches!(\n                                    &slot.ty,\n                                    ResolvedType::Nominal { declaration, .. }\n                                        if declaration == variant\n                                )\n                            })\n                    {\n"
+        ],
         [
           "#[cfg(test)]\n#[rustfmt::skip]\nmod after_structure_release;\n",
           ""

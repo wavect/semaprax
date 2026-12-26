@@ -135,6 +135,22 @@ cannot be combined with discovery or another output mode. Where reachability
 requires the whole suite, the command still reports the fallback on stderr
 and prints the whole suite's ordinary decisions.
 
+At `057a62a95`, the two-law fixture in
+[`laws_are_listed_selected_and_followed_like_cases`](../tests/project/developer_loop/affected.rs)
+selected `--case aff.tests.keeps --case aff.add.commutes`. Both runs exited
+1 and reported the same ordered IDs, proof and counterexample. Counts
+include the final newline on stdout, using `tiktoken` 0.14.0 with
+`o200k_base`.
+
+| Output | UTF-8 bytes | Tokens |
+| --- | ---: | ---: |
+| `--json` | 685 | 229 |
+| `--decisions` | 108 | 36 |
+
+The shorter format omits the revision, payload digest and sample counts.
+These savings describe this pair of laws. A long counterexample takes
+space in both formats.
+
 ## Bounds and diagnostics
 
 `--max-steps` has a default of 10,000,000 and a range of

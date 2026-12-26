@@ -5,9 +5,8 @@ permit { process.args.read, process.stdin.read, process.stdout.write }
 // Prints the lines of standard input that contain the first argument.
 @id("app.main")
 fn main() -> i64
-    uses { process.args.read, process.stdin.read, process.stdout.write }
 {
-    let wanted = arg_utf8(0usize);
+    let wanted = arg_utf8(0);
     let input = stdin_read();
     let text = string_from_utf8(bytes_as_slice(input));
     let mut found = 0;

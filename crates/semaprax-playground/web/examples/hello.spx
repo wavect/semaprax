@@ -4,7 +4,6 @@ permit { process.stdout.write }
 
 @id("app.main")
 fn main() -> i64
-    uses { process.stdout.write }
 {
     for n in 1..4 {
         println("line {n}: hello");

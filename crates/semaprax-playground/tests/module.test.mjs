@@ -49,6 +49,10 @@ fn main() -> i64 {
 `;
   const answer = ask(exports, { command: "run", source });
   assert.match(answer.failure, /call-depth limit|call depth/);
+  assert.equal(answer.value, null);
+  const retry = ask(exports, { command: "run", source: source.replace("down(100000)", "down(8)") });
+  assert.equal(retry.value, "8", JSON.stringify(retry));
+  assert.equal(retry.ok, true);
 });
 
 test("failed commands withhold both streams and report their UTF-8 byte count", () => {

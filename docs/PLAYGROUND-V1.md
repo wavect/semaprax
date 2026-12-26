@@ -56,9 +56,13 @@ The source is at most 256 KiB, a run at most 10,000,000 steps without a permit
 for input, and the text that a run without permits builds at most 64 MiB. The
 compiler has a worker of its own; Stop ends it and starts another one.
 
-A run has a stack of 64 MiB, where the command line has 512 MiB. A browser also
-limits its own call stack, by an amount that it does not state. A program that
-needs more ends with a message that says so.
+The Wasm module reserves 64 MiB for the stack in linear memory. The browser
+also limits its own call stack. The interpreter checks for low linear stack
+space and stops at 128 nested evaluator calls on Wasm. This host guard does
+not charge calls performed iteratively by the scalar machine. The language
+limit remains 256 frames. A browser can still run out of stack sooner, for
+example in deeply nested expressions. In that case the worker reports the
+trap and discards the instance.
 
 ## Links
 

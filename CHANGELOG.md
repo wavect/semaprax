@@ -1,3 +1,9 @@
+## Call hierarchy at a cursor
+
+- [`editor-buffer calls-at`](docs/EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer)
+  takes a byte offset and returns a page of callers or callees in one
+  submission. It accepts the same continuation tokens as `calls` (#3178).
+
 ## Receiver diagnostics and value probes
 
 - `SPX-U107` now explains how a typed class receiver differs from bare

@@ -112,3 +112,23 @@ runs identical requests once per buffer and derives each route's total
 from those measured frames. `symbols` pays for the index per task.
 `symbols_shared` pays once per buffer to answer both tasks. Local selection,
 already known IDs, elapsed time and model reasoning are outside the counts.
+
+[Measurements](calls-at.json) from `69fdf137d` cover six independent
+queries per budget. The driver issued 41 distinct requests across the
+two budgets. Every direct page matched the stable-ID reply exactly.
+
+| Route | Page limit | Launches | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `at` then `calls` | 2048 | 12 | 24,217 | 8,680 | 8,687 |
+| `calls-at` | 2048 | 6 | 13,892 | 5,153 | 5,155 |
+| `at` then `calls` | 1024 | 16 | 40,265 | 14,244 | 14,255 |
+| `calls-at` | 1024 | 10 | 29,926 | 10,721 | 10,727 |
+| `symbols` per query | unpaged | 6 | 30,182 | 9,144 | 9,140 |
+| `symbols` shared | unpaged | 3 | 15,091 | 4,572 | 4,570 |
+
+For a single incoming query on the 128-call buffer with a 2048-byte
+page, going directly from the cursor cost 2,017 o200k_base tokens.
+The two commands cost 3,328 and fetching all symbols cost 3,798.
+With the smaller page limit, repeated submissions made the full index
+cheaper in tokens across the six queries. Reuse that index when asking
+both questions of the same snapshot if it fits the client's budget.

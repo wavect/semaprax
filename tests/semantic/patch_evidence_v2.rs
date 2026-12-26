@@ -459,9 +459,9 @@ fn v2_cli_arity_and_output_are_exact() {
 /// byte-identical again first.
 #[test]
 fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
-    // Reversing only native result initialization moved by 8d8f30824
-    // reproduces every prior target/capsule/receipt pin byte-for-byte through
-    // the original digest chain; all other artifact/report bytes are unchanged.
+    // v0.14.0 changed both native C and Core Wasm output. The v0.13.0
+    // reports match outside the target digests, lengths and matching budget
+    // counters. Replay each validator version over the new artifact bytes.
     let fixtures = [
         Fixture::v1("kat-v1"),
         Fixture::new("kat-v2"),
@@ -558,65 +558,65 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
     assert_eq!(
         previous_capsule_hashes,
         [
-            "790904aedd533c4aea59a2307b0ab56d12b74b113b677d8e9b16905caf66bf46",
-            "20df271ddbbcf56a20fa451745deabf3a48cdcc4d0e814c1a8a1fca76312b603",
-            "51a98b0aab21bda7c39e0f4d9724e5a7c583f7447dd8636ffffd0d3edf6dcea2",
+            "f21a70de9e3c0a1a0330d888b44a4dc71074009a095e7cecf7c7d310fc0b22da",
+            "395885a1f47040f6f9e3c49ff3f72bf4e15065cde8fafaa328b8f7e2e02c9773",
+            "a1e3e11348f70e0f7cb71386379f85cf8b9c66e979085859238a0bac440330ca",
         ]
     );
     assert_eq!(
         previous_receipt_hashes,
         [
-            "e9e432f5cd723ebb8c34144eeca8fb3951cb11d645b92874ff2b0fbbc17dd7b8",
-            "e31f1db2e8fc380b320616687621b15a2299e63802e6b18e00fa9e5a767e892d",
-            "379bc1669311f3bb08e2e4d028d82b561fa03502eac81defc9efe041f8fe86a3",
+            "e703ef9b310bd4ca6f1c2f0e819a348906b85a182c600d2e4dccf21cd270fbec",
+            "6a339d84854fd60ddf0c7cd2b1f3eac286626e8c0841ee04ee6cfdf7d2e862a0",
+            "30cce475257af19c29472d004edb2745d11c721cbf85f069559a390a5cbd88d8",
         ]
     );
     assert_eq!(
         validator_261_capsule_hashes,
         [
-            "613142d72af1b44a8d341e3d9e86270177c43fc06d25e622a55fe3d855c00162",
-            "353c04e121100da5eac061f87a9e69f66b204ed183c2e5b6534f962ea85beb0a",
-            "8e75eb08287236630052bb93fee984aaefca5baf969785e399b2f27d1ed61436",
+            "ed6e5378e2fa4fc941b986387a3cbbbd3b8d631e6357af94f367a7649522c3b5",
+            "425666679bb2e73121a4cdc7a89628072e5e1b428d6e27d494c5aab8d07d7a3d",
+            "40ecb415515b77cb6c74d42d50e4902478fac63d7418ef92390807fdf221a78c",
         ]
     );
     assert_eq!(
         validator_261_receipt_hashes,
         [
-            "b0912086b0d9ea0fea5995ac4a99f9391f31babe6f86b6b4b2fcfce2ad300022",
-            "0a2b32e32b2fed3432f137e46fdd7f356ec540eff927be3c496bd3f3a47d7dfd",
-            "74d5849442314a8ef0f79240f7deec0889045efc86fc106348e6bb6ab0981cad",
+            "b07182a4c2f66669f41692654025e277fbb8bf7a804446d9a0df4c4deae600f0",
+            "43ed7cfa845b41342872e1825003f77559cefeb7705634a7e0407b6a9b683f2a",
+            "541db6b2bea4aa91246e287360a85e8bef1539589db550a434efa60508d67856",
         ]
     );
     assert_eq!(
         validator_263_capsule_hashes,
         [
-            "9f905fbe576345e91f97d35664cb25ec31825b7442275eb05a29ca59a1f8c7cf",
-            "34ba537a84c47e503ca6fc560a7dffe369fbfa0641d1e82c024e7f51ad505afb",
-            "4d31aa29a1568a3f131249b37c0457b3ad5c2a70a998adbe557879c16dba6b3e",
+            "d8f68e563e0525374dcf6c07641a5c8abea99cabf598e4a1868c22522d50f3d7",
+            "acdb8ec10acc418dfcf964b14e15ff7ba53c26b3ebab71d6215e2fc80fe72eff",
+            "ebd6db42fd12a01ce16dc59449c9f8852b753d305f1071065dc84255387c126c",
         ]
     );
     assert_eq!(
         validator_263_receipt_hashes,
         [
-            "66b1392cca694cf9a7668e008d1d438191d69216387c922f415f31c5ba7360aa",
-            "7c8236f38230fd1afc22ee2b11ab6db48394316664e4a8b73c8c7081ab1c046b",
-            "e1455a5edbb697f549798f7e3ce31be3de93e4c3d9fe7acb5646387cd83f9376",
+            "22d68493f80c3629bf09107410bd5076b79e18ee3aa4e368ba5276678f7d06dd",
+            "e673dd67238e63d0d7d68037b1457dc67a3a3e6f588131075e567c0ee087ee2c",
+            "72235c6c0e1feb740a42061a3cab4c68078a41e496220f175db05cb7a6a7312c",
         ]
     );
     assert_eq!(
         capsule_hashes,
         [
-            "d402dfe94dc50144d65729a7f4c9f01e4f9b6dd86c2dcf4148d166aae277a14c",
-            "76661f316f18c629c26955642b78677a080b566d4bf59592dcfe3417818548c4",
-            "53594a9b4699839c45e780c74a43c0e0b7fc92831c6dc1262639c76923c5971e",
+            "e18ed8f47f57f10c27fa3632d4576d7d562afacd63d3b7ae214db9276cd6eca7",
+            "f0d31daad1e9835d044fd6fe986526972d514c4411bfe10dd29b51c9af212418",
+            "2685d195ce7616f93c3d5f91ea68c2668ba424c64d639c52c0f2f7177e90a427",
         ]
     );
     assert_eq!(
         receipt_hashes,
         [
-            "273679cca0a68aa87655d98ede5a480a39d91b37eebb3735c6e413d4c20965f3",
-            "e32bb894ed2f3824f4b319ec82f2a1c5cb7d4450059c61a88ac31626b295b2b5",
-            "c3b63900f06914387ec1f201e9f111e7492acef3030235dade30adb51b801f7c",
+            "5789264ddc9dc9e88d3f04362237e24696916efaaaa6572c44431316d3edcc8a",
+            "2ef4e65f0b3e121fc06fbfc9aaf8a666473ad71255812ef20ef42587f160eb40",
+            "b11ac2a19227367cff411618c647883a1b31f7235315ee5ce3c82c2f2e8bcc97",
         ]
     );
 }

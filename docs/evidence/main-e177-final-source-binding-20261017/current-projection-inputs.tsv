@@ -519,6 +519,12 @@ src/cleanup_plan/replay/selected_profile/row_loan.rs
 src/cleanup_plan/replay/selected_profile/string_transfer.rs
 src/hir.rs
 src/hir/self_tail.rs
+src/hir/generic_environment_reuse_tests.rs
+src/hir/call_units.rs
+src/hir/generic_plain.rs
+src/hir/resolve_type_methods.rs
+src/hir/source_cells.rs
+src/program_scope.rs
 src/hir/owned_collection_record.rs
 src/hir/owned_collection_record/saved.rs
 src/hir/owned_record_subtree.rs
@@ -592,6 +598,7 @@ src/hir/inspection/calls.rs
 src/hir/inspection/paid_nul.rs
 src/hir/inspection/paid_nul/pending.rs
 src/hir/inspection/paid_nul/text.rs
+src/hir/loop_methods.rs
 src/hir/monomorphize.rs
 src/hir/monomorphize/substitution_saved.rs
 src/hir/nodes.rs
@@ -681,8 +688,10 @@ src/hir/vec_constructor.rs
 src/hir/vec_constructor/capture.rs
 src/hir/variant_equality.rs
 src/hir/workspace_link.rs
+src/hir/workspace_link/command_generics.rs
 src/hir/workspace_link/compiler_prelude.rs
 src/hir/workspace_link/profile_diagnostics.rs
+src/hir/workspace_link/retained_closure.rs
 src/hir/workspace_link/stdin_stream.rs
 src/hir/workspace_link/stream_collection_record.rs
 src/hir/workspace_link/stream_nested_outcome.rs
@@ -868,6 +877,7 @@ src/source_verify/declaration.rs
 src/source_verify/declaration/classes.rs
 src/source_verify/declaration/declarations.rs
 src/source_verify/declaration/functions.rs
+src/source_verify/declaration/functions/returned_owner.rs
 src/source_verify/declaration/functions/signature_refusal.rs
 src/source_verify/declaration/functions/traversal_scope.rs
 src/source_verify/declaration/functions/old.rs

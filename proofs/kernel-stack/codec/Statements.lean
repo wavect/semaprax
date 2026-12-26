@@ -515,8 +515,25 @@ private theorem stopSettles {P : List TalkFun} {ρ body T}
   rintro e rfl
   exact ⟨good e rfl, oneTurnStops bound (run k (Nat.le_refl _))⟩
 
-/-- Only one-turn uncounted loops, and no assignment to the bindings `held`,
-    which the body of a `for` has for its limit and its next number. -/
+/-- The guarded variable, the assigned variable and the increment's operand
+    are the same innermost binding. No other statement can change it. -/
+private def counter : Expr → Talk → Bool
+  | .cmp .lt (.var 0) (.intLit y), .set 0 (.arith .add (.var 0) (.intLit d)) .close =>
+    fitting y && d == 1
+  | _, _ => false
+
+private theorem counterShape {c body} (yes : counter c body = true) :
+    ∃ y, c = .cmp .lt (.var 0) (.intLit y) ∧
+      body = .set 0 (.arith .add (.var 0) (.intLit 1)) .close ∧ fitting y = true := by
+  unfold counter at yes
+  split at yes
+  · simp only [Bool.and_eq_true, beq_iff_eq] at yes
+    obtain ⟨fitsY, rfl⟩ := yes
+    exact ⟨_, rfl, rfl, fitsY⟩
+  · contradiction
+
+/-- Only one-turn or increasing-counter uncounted loops, and no assignment to
+    the bindings `held`, which a `for` has for its limit and next number. -/
 def steady (held : List Nat) : Talk → Bool
   | .done _ | .close | .leave _ | .give _ => true
   | .fork _ a b => steady held a && steady held b
@@ -525,7 +542,7 @@ def steady (held : List Nat) : Talk → Bool
   | .when _ a b rest => steady held a && steady held b && steady (held.map (· + 1)) rest
   | .count _ _ body rest =>
     steady (1 :: 2 :: held.map (· + 3)) body && steady (held.map (· + 2)) rest
-  | .loop _ body rest => oneTurn body && steady held body && steady held rest
+  | .loop c body rest => (oneTurn body || counter c body) && steady held body && steady held rest
   | .turn .. => false
 
 /-- The bindings of a block after some statements: new values of the same types, and
@@ -656,6 +673,84 @@ private theorem turnEnds {P : List TalkFun} {body rest : Talk} {Γ : Context} {h
       obtain ⟨tail', eq, typed', same⟩ := moved ρ' m'
       simp only [turned, eq]
       exact (after (x + 1) y tail' next hy typed').weaken fun _ h => h.maps fun _ => Moved.from same
+
+/-- Each true test permits the checked increment and strictly decreases
+    the remaining distance. No bound on the evaluator fuel is assumed. -/
+private theorem counterTurns {P : List TalkFun} {rest : Talk} {Γ : Context} {held : List Nat}
+    {inside value : Bool} {home : Ty} {ty : Option Ty} {slot : Nat} {tail : Env} {y : Int}
+    (hy : fits y) (free : 0 ∉ held) (typed : Speak.Typed Γ tail)
+    (last : ∀ {ρ}, Speak.Typed ((slot, .int) :: Γ) ρ →
+      Settles (fun n => sayBody P n ρ rest) (Ended ((slot, .int) :: Γ) held ρ inside home value ty)) :
+    ∀ (m : Nat) (x : Int), (y - x).toNat = m → fits x →
+      Settles (fun n => sayBody P n (.i x :: tail)
+        (.loop (.cmp .lt (.var 0) (.intLit y))
+          (.set 0 (.arith .add (.var 0) (.intLit 1)) .close) rest))
+        (Ended ((slot, .int) :: Γ) held (.i x :: tail) inside home value ty) := by
+  intro m
+  induction m using Nat.strongRecOn with
+  | ind m ih =>
+    intro x measure hx
+    refine .later ?_
+    simp only [sayBody]
+    have test : Settles (fun n => say P n (.i x :: tail) (.cmp .lt (.var 0) (.intLit y)))
+        (fun v => v = .b (decide (x < y))) := by
+      refine ⟨.ok (.b (decide (x < y))), [], fun _ eq => (Except.ok.inj eq).symm, 2, ?_⟩
+      intro n enough
+      obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n - 2, by omega⟩
+      simp [say, hy, andThen, tell, sayCmp, evalCmp]
+    refine .next test ?_
+    rintro _ rfl
+    by_cases lt : x < y
+    case neg =>
+      simp only [decide_eq_false lt, onBool]
+      exact last (.cons (b := .i x) hx typed)
+    simp only [decide_eq_true lt, onBool]
+    have next : fits (x + 1) := by
+      have := hx.1
+      have := hy.2
+      exact ⟨by omega, by omega⟩
+    have add : arith .add x 1 = .ok (.i (x + 1)) := by
+      simp [arith, CheckedArith.binary, CheckedArith.checked, ofHost,
+        Int.not_lt.mpr next.1, Int.not_lt.mpr next.2]
+    have step : Settles (fun n => sayBody P n (.i x :: tail)
+        (.set 0 (.arith .add (.var 0) (.intLit 1)) .close))
+        (fun e => e = .past (.i (x + 1) :: tail)) := by
+      refine ⟨.ok (.past (.i (x + 1) :: tail)), [], fun _ eq => (Except.ok.inj eq).symm, 3, ?_⟩
+      intro n enough
+      obtain ⟨k, rfl⟩ : ∃ k, n = k + 3 := ⟨n - 3, by omega⟩
+      have one : fits 1 := by unfold fits; decide
+      simp [sayBody, say, hx, one, andThen, tell, sayArith, add]
+    refine .next step ?_
+    rintro _ rfl
+    simp [turned, KernelStack.outer, nowEnv_eq]
+    have smaller : (y - (x + 1)).toNat < m := by omega
+    refine (ih _ smaller (x + 1) rfl next).weaken fun _ h => h.maps fun _ => Moved.from ?_
+    intro j inHeld
+    cases j with
+    | zero => exact False.elim (free inHeld)
+    | succ j => rfl
+
+private theorem counterEnds {W : World} {S : Site} {c : Expr} {body rest : Talk}
+    {Γ : Context} {held : List Nat} {ρ : Env} {i : Nat} {g : Piece Ty}
+    {inside value : Bool} {home : Ty} {ty : Option Ty}
+    (yes : counter c body = true) (made : expr W S [] Γ i c = some g)
+    (calm : steady held body = true) (typed : Speak.Typed Γ ρ)
+    (last : ∀ {σ}, Speak.Typed Γ σ →
+      Settles (fun n => sayBody W.P n σ rest) (Ended Γ held σ inside home value ty)) :
+    Settles (fun n => sayBody W.P n ρ (.loop c body rest)) (Ended Γ held ρ inside home value ty) := by
+  obtain ⟨y, rfl, rfl, bound⟩ := counterShape yes
+  have hy : fits y := by simpa [fitting, fits] using bound
+  have free : 0 ∉ held := by
+    simpa [steady, List.contains_eq_mem] using calm
+  cases typed with
+  | nil => simp [expr] at made
+  | @cons p v _ tail good typed =>
+    obtain ⟨slot, t⟩ := p
+    cases t with
+    | bool => simp [expr, bound] at made
+    | int =>
+      obtain ⟨x, rfl, hx⟩ := asInt good
+      exact counterTurns hy free typed last _ x rfl hx
 
 private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (below : Below W S.room) :
     ∀ (t : Talk) {value inside L Γ ρ i x held},
@@ -795,8 +890,6 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
         (Labels.deeper_plain once 2) mz side.2.2.2.2.2.2.2.2 calm.1 (fun _ => rfl) t)
       (fun t => talkEnds ranked below rest once mu ends calm.2 loop t) _ p q ρ (Nat.le_refl _) hp hq typed
   | .loop c body rest, value, inside, L, Γ, ρ, i, x, held, once, made, ends, calm, loop, typed => by
-    refine .later ?_
-    simp only [sayBody]
     simp only [talk, Option.bind_eq_some_iff] at made
     obtain ⟨g, mg, x, mx, y, my, made⟩ := made
     split at made
@@ -805,12 +898,20 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     cases made
     simp only [steady, Bool.and_eq_true] at calm
     simp only [endsWith] at ends
+    have kind := calm.1.1
+    simp only [Bool.or_eq_true] at kind
+    rcases kind with single | increasing
+    case inr =>
+      exact counterEnds increasing mg calm.1.2 typed
+        (fun t => talkEnds ranked below rest (x := y) once my ends calm.2 loop t)
+    refine .later ?_
+    simp only [sayBody]
     refine .next (exprSettles ranked below c mg typed) fun v good => ?_
     -- Only y.ty survives in the enclosing loop's result. The recursive
     -- compilation witness is y itself, without the loop prefix.
     refine .test (side.2.1 ▸ good) ?_
       (talkEnds ranked below rest (x := y) once my ends calm.2 loop typed)
-    refine .next (stopSettles calm.1.1 (talkEnds ranked below body (L := L.inside) (inside := true)
+    refine .next (stopSettles single (talkEnds ranked below body (L := L.inside) (inside := true)
       (Labels.deeper_plain once 2) mx side.2.2 calm.1.2 (fun _ => rfl) typed)) fun e result => ?_
     obtain ⟨ended, stops⟩ := result
     match e, ended, stops with
@@ -928,6 +1029,14 @@ example : steady [] (.loop (.var 0) (.fork (.var 0) (.give (.intLit 1)) (.leave 
 example : steady [] (.loop (.var 0) (.fork (.var 0) (.give (.intLit 1)) (.leave true))
     (.done (.intLit 2))) = false := by decide
 example : steady [1] (.loop (.var 0) (.set 1 (.intLit 9) (.leave false)) .close) = false := by decide
+example : steady [] (.loop (.cmp .lt (.var 0) (.intLit 57))
+    (.set 0 (.arith .add (.var 0) (.intLit 1)) .close) (.done (.var 0))) = true := by decide
+example : steady [] (.loop (.cmp .lt (.var 0) (.intLit 57))
+    (.set 0 (.arith .add (.var 0) (.intLit 0)) .close) (.done (.var 0))) = false := by decide
+example : steady [] (.loop (.cmp .lt (.var 0) (.intLit 57))
+    (.set 1 (.arith .add (.var 0) (.intLit 1)) .close) (.done (.var 0))) = false := by decide
+example : steady [0] (.loop (.cmp .lt (.var 0) (.intLit 57))
+    (.set 0 (.arith .add (.var 0) (.intLit 1)) .close) (.done (.var 0))) = false := by decide
 example : steady [] (.loop (.boolLit false) .close (.done (.var 0))) = false := by decide
 end Bridge.Statements
 

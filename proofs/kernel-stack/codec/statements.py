@@ -70,11 +70,23 @@ def one_turn(body):
     return kind == "give"
 
 
+def counter(guard, body):
+    """Propose the exact innermost i64 counter shape checked by Lean."""
+    return (
+        guard[:3] == ("cmp", "lt", ("var", 0))
+        and guard[3][0] == "i"
+        and -(1 << 63) <= guard[3][1] < (1 << 63)
+        and body == ("set", 0, ("arith", "add", ("var", 0), ("i", 1)), ("close",))
+    )
+
+
 def steady(tree):
     """Propose a termination proof. Lean also checks assignments to held slots."""
     if type(tree) not in (tuple, list):
         return True
-    if tree and tree[0] == "loop" and not one_turn(tree[2]):
+    if tree and tree[0] == "loop" and not (
+        one_turn(tree[2]) or counter(tree[1], tree[2])
+    ):
         return False
     return all(map(steady, tree))
 

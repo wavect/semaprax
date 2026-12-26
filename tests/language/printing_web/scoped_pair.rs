@@ -117,8 +117,14 @@ static void meet(void) {
         std::fs::remove_file(exe).unwrap();
         fixture.cleanup();
         if fails {
-            assert_eq!(output.status.code(), Some(1), "{output:?}");
-            assert!(String::from_utf8_lossy(&output.stderr).contains(ARITHMETIC[1]));
+            // The executable exposes the native arithmetic status directly.
+            // The CLI maps it to exit 1 in the parity test above.
+            assert_eq!(output.status.code(), Some(71), "{output:?}");
+            assert_eq!(
+                output.stderr,
+                b"SEMAPRAX checked arithmetic failure: invalid division\n"
+            );
+            assert!(output.stdout.is_empty());
         } else {
             assert!(output.status.success(), "{output:?}");
             assert_eq!(output.stdout, b"42\n");

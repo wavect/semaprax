@@ -103,6 +103,11 @@ fn field(text: &str) -> Option<Field> {
     Some(Field { width, digits })
 }
 
+/// A positional field, including its width or precision, never reads a name.
+pub(super) fn positional_only(template: &str) -> bool {
+    fields(template).is_some()
+}
+
 /// The template with `{}` for every field, and the fields in their order.
 fn fields(template: &str) -> Option<(String, Vec<Field>)> {
     let mut plain = String::new();

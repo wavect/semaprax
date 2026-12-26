@@ -615,7 +615,12 @@ impl Rewrite<'_> {
             })
             .unwrap_or(pattern.1);
         for index in (guard..pattern.1).chain(value.0..value.1) {
-            if matches!(&self.tokens[index].kind, TokenKind::String(text) if text.contains('{')) {
+            // `captured` has already turned recognized named fields into
+            // explicit operands. Rename those tokens below. Leave a possible
+            // hidden reference in an unrecognized template untouched.
+            if matches!(&self.tokens[index].kind, TokenKind::String(text)
+                if text.contains('{') && !super::format_fields::positional_only(text))
+            {
                 return None;
             }
             let Some(new) = self.word(index).and_then(|word| names.get(word)) else {

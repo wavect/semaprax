@@ -1148,6 +1148,8 @@ mod open_lists;
 mod owning_outcomes;
 #[path = "printing_web/protocol_bounds.rs"]
 mod protocol_bounds;
+#[path = "printing_web/quantifier_loans.rs"]
+mod quantifier_loans;
 #[path = "printing_web/quantifier_names.rs"]
 mod quantifier_names;
 #[path = "printing_web/refinements.rs"]

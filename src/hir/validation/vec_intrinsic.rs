@@ -216,7 +216,11 @@ fn validate_result_uses(
                     && other.effects.is_empty()
                     && other.return_type == ResolvedType::Bool
                     && other.params.len() == args.len()
-                    && crate::ast::quantifiers::named(&other.name).is_some()
+                    && crate::ast::quantifiers::lends_result(
+                        other.id.as_str(),
+                        &other.name,
+                        function.id.as_str(),
+                    )
             });
             if let Some(lent) = lent {
                 admitted += (args.iter().zip(&lent.params))

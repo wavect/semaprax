@@ -1,3 +1,11 @@
+## Wasm arithmetic checks
+
+- The [interval proofs](proofs/kernel-stack/codec/RANGES.md) cover nested
+  i64 and usize arithmetic given sound operand bounds. A skipped check
+  preserves the 64-bit result, first failure and operand order in the
+  model. The replay exercises the production analyzer and emitted scalar
+  modules. It leaves receipt admission unchanged (#3172, #3173).
+
 ## String search, read expectations and Project checks
 
 - [Native String search](benchmarks/cross-language-v1/ailangcore/NATIVE-SEARCH.md)

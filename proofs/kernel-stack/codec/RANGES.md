@@ -64,3 +64,59 @@ does not verify Rust traversal, memoization, expression identity, machine
 instructions, error codes, host behavior or general translation. It
 treats failure as absence of a value. It leaves receipt admission
 unchanged and [#2528](https://github.com/wavect/semaprax/issues/2528) open.
+
+## Word results and first failure (#3173)
+
+[RangeWords](RangeWords.lean) connects a skipped check to the result of
+the corresponding [signed](RangeSigned.lean) or [unsigned](RangeUnsigned.lean)
+64-bit operation. The proof converts each in-range operand to a word,
+operates on the two words, and decodes the result. Lean gives division
+and remainder a value at every input. `no_trap` separately excludes a
+zero divisor and the signed minimum with −1 on every skipped path.
+
+[RangeStatus](RangeStatus.lean) records a tag for each visited operand.
+Each operand either succeeds inside both its declared interval and its
+type or fails with an arbitrary code. A failed left child prevents the
+right child from contributing any observation. A right failure wins
+over any parent operation. For any finite tree, `signed_observation`
+and `unsigned_observation` establish equality of the complete tag list
+and either the selected code or the returned integer. The reference
+checks every operation. The optimized model uses machine words only
+where `skip` permits it.
+
+Retained checks assume the arithmetic contract. Overflow on addition,
+subtraction or multiplication selects 1, 2 or 3. Division by zero and
+division overflow select 4 and 5, and the corresponding remainder
+errors select 6 and 7. The result does not verify how the compiler
+encodes retained guards, generates code for the surrounding expression
+or maps host exceptions to statuses.
+
+The [emission controls](range_words.mjs) use a small [compiler
+driver](string_emit.rs). They decode the arithmetic opcodes and direct
+calls of the source function, ignoring immediates, and execute each
+module. A successful call cannot use an arithmetic import. A refusal
+must call the expected import with the expected operands. The host
+throws a unique witness so a Wasm trap cannot pass as a refusal.
+For unsigned failures the compiler deliberately sends signed witness
+operands to the host. For unsigned successes the module compares all
+64 bits before returning an i64 flag.
+
+After the #3172 commands above, run
+
+```sh
+for unit in RangeStatus RangeSigned RangeUnsigned RangeWords
+do
+  lean -j1 -o "$scratch/$unit.olean" "$unit.lean" || exit 1
+done
+rustc --edition 2021 -L "dependency=$deps" --extern "semaprax=$rlib" \
+  string_emit.rs -o "$scratch/string_emit"
+node range_words.mjs "$scratch/string_emit"
+```
+
+Lean 4.34.0 checked all 12 additional results with no axioms beyond
+the three listed above. Node v24.15.0 ran 30 modules from the
+`26a965b5c` library. Twelve succeeded and 18 refused as expected,
+including opposing first faults, a failed child under an unchecked
+parent, and overflow after a successful checked division. These runs
+use a witness host and the raw scalar emitter. They do not validate
+a browser host or establish general compiler correctness.

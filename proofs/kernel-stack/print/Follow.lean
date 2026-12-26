@@ -520,7 +520,7 @@ private theorem rawDivide (quotient : Bool) {a b : Int} (ha : fits a) (hb : fits
   change scalar (if quotient then 0x7f else 0x81)
     {s with stack := .i64 y :: .i64 x :: s.stack} = _
   rw [opcode]
-  simp only [divide, clear, ↓reduceIte]
+  simp only [divide, clear, ↓reduceIte] <;> rfl
 
 private theorem arithmeticRun {way : Way} {P n env rhs w} (op : ArithOp)
     {a b : Int} (ha : fits a) (hb : fits b) (said : say P n env rhs = some (.ok (.i b), w))

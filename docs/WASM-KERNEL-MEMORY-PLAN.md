@@ -479,6 +479,43 @@ stores. Changing the tail load from +12 to +8 returns the length instead.
 An overlapping frame destroys the source cell. These controls provide
 engine observations only and do not extend certificate admission.
 
+### Connecting uncons to the checked machine
+
+[The standalone action proof](../proofs/kernel-stack/memory/ListActionRoots.lean.inc)
+relates the `uncons.act` in the closed checker to the list model.
+Its starting state has an arbitrary stack, globals, previous write history
+and growth count. Execution has not exited. Local 6 holds a valid list
+pointer. Eight bytes above the value of local 2, the entire 24-byte result
+frame must fit in memory and be disjoint from published cells. These
+conditions establish that the address addition cannot wrap. The two
+temporary locals receive the pointer. Neither branch changes the stack,
+other locals, globals, pages or growth count.
+
+The [write correspondence](../proofs/kernel-stack/memory/ListActionBytes.lean.inc)
+covers any store width and keeps the loads in their actual order. The
+[action](../proofs/kernel-stack/memory/ListAction.lean.inc) uses four-byte
+stores for the tag and tail, eight bytes for the head and three eight-byte
+clears. The composed theorem relates the entire resulting memory to the
+frame model. It retains all live roots, including shared tails.
+
+Run in `proofs/kernel-stack/memory` with Lean 4.34.0 and an empty scratch
+directory. [The driver](../proofs/kernel-stack/memory/list_action.py) puts
+both sets of private definitions in one module, including the complete
+checker file and omitting only the model's duplicate import.
+
+```sh
+export LEAN_PATH="$scratch"
+lean -j1 -o "$scratch/Frame.olean" Frame.lean
+lean -j1 -o "$scratch/ListCell.olean" ListCell.lean
+python3 -IB list_action.py > "$scratch/Action.lean"
+(cd "$scratch" && lean -j1 Action.lean)
+```
+
+This checks one fragment at the local indices used by the closed worker.
+The compiler must still establish valid initial roots, the local layout,
+frame separation and agreement between source selection and these bytes.
+The proof does not admit any new certificate or prove the external engine.
+
 ## Minimum acceptance matrix
 
 Each row requires a named theorem, a checked source and exact emitted

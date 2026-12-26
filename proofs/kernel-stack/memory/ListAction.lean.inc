@@ -27,6 +27,4 @@ private theorem uncons_action (grant : Bool)
       accessMem, guard, List.set, resultLog, headLog, tagLog, emptyLog,
       Nat.add_assoc, addr, room, loads, localSlot, nil]
 
-#print axioms uncons_action
-
 end FrameMemory.ListExport

@@ -56,8 +56,13 @@ The client uses the parsed URL it authorized, verifies TLS, ignores proxies,
 and disables redirects and retries. All 3xx responses are refused, including
 a redirect to another allowed host. Userinfo, fragments and wildcard grants
 are refused. A host grant does not pin IP addresses or prevent DNS rebinding.
-The per-invocation response budget is 1 MiB. A failed run is never repeated
-to measure fuel. This route has no POST, stdin, argv, directory or environment
+The per-invocation response budget is 1 MiB. Before each GET the CLI validates
+the requested maximum, then caps it at the remaining budget. If no bytes
+remain, the CLI refuses the GET before contacting the host or reading a
+fixture entry. A fixture response that exceeds the cap stays queued.
+The CLI checks the status on the first line of a fixture response, including
+HTTP/1.0 and HTTP/1.1. A failed run is never repeated to measure fuel.
+This route has no POST, stdin, argv, directory or environment
 grants. A native run requires Unix and uses a private duplex channel to the
 invoking CLI. The standalone `build` command supplies no transport.
 

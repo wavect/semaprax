@@ -1288,6 +1288,7 @@ fn main() -> i64 uses { network.http, process.stdout.write } {
     fixture("get.json", response);
     std::fs::copy(program.0.join("get.json"), post.0.join("get.json")).unwrap();
     fixture("redirect.json", "HTTP/1.1 302 Found\r\nlocation: https://other.test/\r\n\r\n");
+    fixture("redirect10.json", "HTTP/1.0 302 Found\r\nlocation: https://other.test/\r\n\r\n");
     for &native in engines() {
         let missing = program.run(native, &[], b"");
         assert_eq!(missing.0, 2, "{missing:?}");
@@ -1297,7 +1298,11 @@ fn main() -> i64 uses { network.http, process.stdout.write } {
             program.run(native, &["--allow-https", host, "--https-fixture", file], b"")
         };
         assert_eq!(run("EXAMPLE.test:443", "get.json"), (7, response.to_owned(), String::new()));
-        for denied in [run("example.test:444", "get.json"), run("example.test", "redirect.json")] {
+        for denied in [
+            run("example.test:444", "get.json"),
+            run("example.test", "redirect.json"),
+            run("example.test", "redirect10.json"),
+        ] {
             assert_eq!(denied.0, 1, "{denied:?}");
             assert!(denied.1.is_empty() && denied.2.contains("semaprax.http.v1"), "{denied:?}");
         }

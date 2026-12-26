@@ -96,6 +96,22 @@ fn failure(error: HttpsError) -> HttpFailure {
     }
 }
 
+/// Fixtures carry response bytes, including the status line. Only its status
+/// field can indicate a redirect. The body may itself contain an HTTP response.
+fn redirect(response: &[u8]) -> bool {
+    let line = response
+        .split(|&byte| matches!(byte, b'\r' | b'\n'))
+        .next()
+        .unwrap_or_default();
+    let mut fields = line
+        .split(u8::is_ascii_whitespace)
+        .filter(|field| !field.is_empty());
+    fields
+        .next()
+        .is_some_and(|version| version.starts_with(b"HTTP/"))
+        && matches!(fields.next(), Some([b'3', b'0'..=b'9', b'0'..=b'9']))
+}
+
 impl NetworkProvider for Provider {
     fn https_get(&mut self, url: &str, max: usize) -> Result<Vec<u8>, HttpFailure> {
         if url.len() > 2048 || url.contains('\\') || url.bytes().any(|b| b <= 32 || b == 127) {
@@ -116,9 +132,12 @@ impl NetworkProvider for Provider {
         if !self.origins.iter().any(|allowed| allowed.origin() == parsed.origin()) {
             return Err(HttpFailure::AuthorityDenied);
         }
-        if !(1..=65_536).contains(&max) {
+        if !(1..=65_536).contains(&max) || self.remaining == 0 {
             return Err(HttpFailure::ResponseTooLarge);
         }
+        // Validate the requested bound before narrowing it. A fixture must
+        // keep its next entry when it exceeds this invocation's allowance.
+        let max = max.min(self.remaining);
         let response = match &mut self.transport {
             Transport::Fixture(fixture) => fixture.https_get(url, max)?,
             Transport::Live(client) => {
@@ -129,7 +148,7 @@ impl NetworkProvider for Provider {
                 response.canonical_http1_bytes(max).map_err(failure)?
             }
         };
-        if response.starts_with(b"HTTP/1.1 3") {
+        if redirect(&response) {
             return Err(HttpFailure::AuthorityDenied);
         }
         self.remaining = self.remaining.checked_sub(response.len()).ok_or(HttpFailure::ResponseTooLarge)?;
@@ -224,4 +243,70 @@ pub(super) fn native(path: &Path, options: &HttpsOptions) -> Result<(), u8> {
 #[cfg(not(unix))]
 pub(super) fn native(_: &Path, _: &HttpsOptions) -> Result<(), u8> {
     Err(refuse_grant("native single-file HTTPS requires a Unix host", false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "https://example.test/data";
+    const OK: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+
+    fn provider(response: &str, remaining: usize) -> Provider {
+        let document = serde_json::json!({
+            "schema": "semaprax.network-fixture.v3",
+            "connections": [],
+            "https": [{"url": URL, "response": response}]
+        });
+        let fixture = FixtureNetworkProvider::from_json(&document.to_string()).unwrap();
+        Provider {
+            origins: vec![origin("example.test").unwrap()],
+            transport: Transport::Fixture(Box::new(fixture)),
+            remaining,
+        }
+    }
+
+    #[test]
+    fn exhausted_budget_stops_before_even_an_empty_fixture_entry() {
+        // The fixture itself would dequeue this entry even with a zero cap.
+        let mut host = provider("", 0);
+        assert_eq!(
+            host.https_get("https://other.test/data", 1024),
+            Err(HttpFailure::AuthorityDenied)
+        );
+        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::ResponseTooLarge));
+        let Transport::Fixture(queue) = &mut host.transport else {
+            unreachable!()
+        };
+        assert!(queue.https_get(URL, 1024).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_over_budget_response_stays_queued_until_an_exact_fit() {
+        let mut host = provider(OK, OK.len() - 1);
+        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::ResponseTooLarge));
+        assert_eq!(host.remaining, OK.len() - 1);
+        // Restore one byte in this fixture to inspect the pending response.
+        host.remaining += 1;
+        for invalid in [0, 65_537] {
+            assert_eq!(
+                host.https_get(URL, invalid),
+                Err(HttpFailure::ResponseTooLarge)
+            );
+        }
+        assert_eq!(host.https_get(URL, 1024).unwrap(), OK.as_bytes());
+        assert_eq!(host.remaining, 0);
+    }
+
+    #[test]
+    fn only_a_redirect_status_on_the_first_line_is_denied() {
+        for status in ["HTTP/1.0 300", "HTTP/1.1 302 Found", "HTTP/1.1 399 Other"] {
+            let mut host = provider(&format!("{status}\r\n\r\n"), 1024);
+            assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::AuthorityDenied));
+        }
+        let body = "HTTP/1.0 302 Found\r\n\r\n";
+        let reply = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+        let mut host = provider(&reply, 1024);
+        assert_eq!(host.https_get(URL, 1024).unwrap(), reply.as_bytes());
+    }
 }

@@ -12,7 +12,8 @@ HERE = Path(__file__).resolve().parent
 
 
 def combined():
-    models = [(HERE / name).read_bytes() for name in ("ListUncons.lean", "ListConsStores.lean")]
+    names = ("ListUncons.lean", "ListConsStores.lean", "ListGrowth.lean")
+    models = [(HERE / name).read_bytes() for name in names]
     checker = (HERE / "ListExport.lean").read_bytes()
     header = b"import ListCell\n"
     if not all(m.startswith(header) for m in models) or not checker.startswith(b"import Frame\n" + header):

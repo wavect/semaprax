@@ -132,9 +132,10 @@ private def walk (grant : Bool) : Raw → State → Option State
   | 0x3f :: 0 :: rest, s => walk grant rest (push s s.pages)
   | 0x40 :: 0 :: rest, s => do
     let 1 :: tail := s.stack | none
-    guard (s.grows = 0 ∧ s.pages = 1)
-    -- Bounded stores have never touched the new page. Thus its bytes
-    -- already read as zero when the address bound becomes two pages.
+    -- The allocator requests exactly one page, and the final-cursor
+    -- guard precludes a request at the memory32 maximum. With a bounded
+    -- write history the newly exposed page already reads as zero.
+    guard (0 < s.pages ∧ s.pages < 65536)
     let answer := if grant then s.pages else 4294967295
     let pages := if grant then s.pages + 1 else s.pages
     walk grant rest { s with stack := answer :: tail, pages := pages, grows := s.grows + 1 }

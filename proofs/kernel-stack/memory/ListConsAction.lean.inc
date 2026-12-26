@@ -138,8 +138,7 @@ private theorem pass_capacity (aligned : c % 16 = 0) (room : c + 16 ≤ pages * 
   dsimp only
   rw [probe] <;> rfl
 
--- The grow branch is unreachable here. Its machine rule is restricted
--- to the first growth from a single page in the closed export.
+-- The grow branch is unreachable on the in-capacity path.
 private theorem cons_store_action (loadable : q + 12 ≤ pages * 65536)
     (short : consLength ws q < 8192) (safe : c < 4294967280)
     (aligned : c % 16 = 0) (room : c + 16 ≤ pages * 65536) :

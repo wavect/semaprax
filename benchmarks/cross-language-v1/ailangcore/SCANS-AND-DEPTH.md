@@ -2,8 +2,9 @@
 
 The [comparison plan](../landscape/README.md#execution-and-memory)
 asks how record width affects scans and how a checked sum behaves near
-two limits. These are local SEMAPRAX measurements using the compiler
-and library built at `d11dc5b2c`. They do not measure LLMLang or ilo.
+two limits. These local SEMAPRAX measurements use `d11dc5b2c` for the
+original studies and compare it with `95ff47da4` for #3197. They do
+not measure LLMLang or ilo.
 
 ## Reading one field from a sorted map (#3190)
 

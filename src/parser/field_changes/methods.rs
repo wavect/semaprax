@@ -95,6 +95,9 @@ pub(in crate::parser) fn normalize(
     let Some(mut lowered) = declare::lower(&tokens) else {
         return Ok((tokens, false));
     };
+    // Recognize Copy arguments before inlining removes their parameter types.
+    // The usual alias pass respects declarations and keeps token indices stable.
+    lowered.tokens = crate::parser::int_alias::normalize(lowered.tokens);
     spell_lists(&mut lowered);
     let Some(mut file) = File::of(&lowered.tokens) else {
         return Ok((tokens, false));

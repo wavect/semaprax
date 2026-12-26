@@ -58,7 +58,7 @@ compiler has a worker of its own; Stop ends it and starts another one.
 
 The Wasm module reserves 64 MiB for the stack in linear memory. The browser
 also limits its own call stack. The interpreter checks for low linear stack
-space and stops at 128 nested evaluator calls on Wasm. This host guard does
+space and stops at 48 nested evaluator calls on Wasm. This host guard does
 not charge calls performed iteratively by the scalar machine. The language
 limit remains 256 frames. A browser can still run out of stack sooner, for
 example in deeply nested expressions. In that case the worker reports the

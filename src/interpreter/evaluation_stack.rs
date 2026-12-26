@@ -80,7 +80,7 @@ pub(super) fn is_low(depth: usize) -> bool {
     // evaluation can exhaust that stack while the marker is still high.
     // Count physical evaluator frames only. The iterative scalar machine
     // can still use the full language depth without nesting host calls.
-    let host_limit = cfg!(target_family = "wasm") && depth >= 128;
+    let host_limit = cfg!(target_family = "wasm") && depth >= 48;
     let low = host_limit
         || BASE.with(|base| {
             base.set(base.get().max(here));

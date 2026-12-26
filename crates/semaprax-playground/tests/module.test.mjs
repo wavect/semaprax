@@ -49,7 +49,7 @@ fn main() -> i64 {
 `;
   const answer = ask(exports, { command: "run", source });
   assert.match(answer.failure, /call-depth limit|call depth/);
-  assert.match(answer.failure, /evaluation stack space at call depth 128, before the 256-frame limit/);
+  assert.match(answer.failure, /evaluation stack space at call depth 48, before the 256-frame limit/);
   assert.equal(answer.value, null);
   const retry = ask(exports, { command: "run", source: source.replace("down(100000)", "down(8)") });
   assert.equal(retry.value, "8", JSON.stringify(retry));

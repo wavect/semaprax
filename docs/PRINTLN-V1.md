@@ -85,6 +85,13 @@ value that `{}` refuses keeps that refusal. No argument, or several without a
 template, is `SPX-T203`, and the help names the template. A file that declares
 its own `println` keeps its meaning.
 
+The module path does not bind a print function. For example, with
+`module log.println;` and `let n = 7;`, `println("{n}")` prints 7
+and `println("{{n}}")` prints `{n}`. Record field labels and local
+names in other functions do not suppress a capture. An authored
+function or import alias still takes precedence. The early parser
+conservatively treats ambiguous names in the same function as bound.
+
 ## Standard error
 
 `eprintln(text)` is the same line through `stderr_write`, under

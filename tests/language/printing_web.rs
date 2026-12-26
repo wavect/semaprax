@@ -1092,6 +1092,8 @@ class Plain : Gauge {
 mod angles;
 #[path = "printing_web/basics.rs"]
 mod basics;
+#[path = "printing_web/byte_scan.rs"]
+mod byte_scan;
 #[path = "printing_web/clash.rs"]
 mod clash;
 #[path = "printing_web/class_members.rs"]

@@ -552,6 +552,20 @@ impl<'a> Rewrite<'a> {
     }
 
     fn named(&mut self, at: usize, name: &'a str) -> Read<Option<usize>> {
+        // A module path can end in a record field name. Copy it verbatim
+        // before looking for a map access, also in a workspace use (#3088).
+        if (at == 0 && name == "module") || (name == "from" && self.layout.enclosing[at].is_none())
+        {
+            let mut end = at + 1;
+            if self.word(end).is_some() {
+                end += 1;
+                while self.is(end, &TokenKind::Dot) && self.word(end + 1).is_some() {
+                    end += 2;
+                }
+            }
+            self.source(at, end);
+            return Ok(Some(end));
+        }
         let done = match name {
             "record" if self.is(at + 2, &TokenKind::LBrace) => Some(self.record(at)),
             "fn" if self.is(at + 2, &TokenKind::LParen) => Some(self.function(at)),

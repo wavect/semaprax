@@ -406,3 +406,31 @@ fn main() -> i64 {
     assert!(text.contains("_rows: Vec<Tree>"), "{text}");
     default_prints(source, 10, "");
 }
+
+/// Module paths have no receiver, even when the last words spell fields
+/// with different map types. Real field accesses still expand normally.
+#[test]
+fn a_module_path_is_not_a_map_field_access() {
+    let source = r#"module app.stock.rows;
+record Row { n: i64 }
+record Store { stock: Map<string, Row>, rows: Map<i64, Vec<i64>> }
+fn main() -> i64 {
+    let mut stock: Map<string, Row> = {};
+    stock["a"] = Row { n: 9 };
+    let rows: Map<i64, Vec<i64>> = {};
+    let store = Store { stock: stock, rows: rows };
+    store.stock["a"].n
+}
+"#;
+    let text = canonical(source);
+    assert!(text.contains("module app.stock.rows;"), "{text}");
+    assert!(text.contains("stock_rows: Vec<Row>"), "{text}");
+
+    let imported = source.replace(
+        "module app.stock.rows;",
+        "module app.stock.rows; use function @id(\"lib.read\") from lib.stock.rows as read;",
+    );
+    let parsed = parse(&imported, Path::new("paths.spx")).unwrap();
+    let text = format::canonical(&parsed);
+    assert!(text.contains("from lib.stock.rows as read"), "{text}");
+}

@@ -198,3 +198,112 @@ fn packing_checks_the_wire_and_source_limits_separately() {
     refuses_sources(&padded);
     refuses_sources(input(&format!("{module}b")).as_bytes());
 }
+
+#[track_caller]
+fn text1_pack(input: &[u8]) -> Vec<u8> {
+    let output = invoke("pack", input);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    output.stdout
+}
+
+#[test]
+fn text1_preserves_effects_contracts_and_arbitrary_text_in_wire_order() {
+    let source = include_str!("../../examples/effects.spx");
+    let broken = "MoDuLe Mixed.Case;\r\n// é🙂e\u{301} ~A ~~\r\nfn broken( {";
+    let quote = |s: &str| serde_json::to_string(s).unwrap();
+    let files = format!(
+        r#"{{"z_A":{},"A2":{},"a2":"","last":"module ~"}}"#,
+        quote(source),
+        quote(broken)
+    );
+    let request = format!(r#"["text1",{files}]"#);
+    let packet = text1_pack(request.as_bytes());
+    assert!(packet.starts_with(br#"["text1",{"z_A":"~A"#));
+    assert!(packet.ends_with(br#""a2":"","last":"~A~~"}]"#));
+    assert!(packet.len() < request.len());
+    accepted(&packet, &files);
+    // Without explicit opt-in this map still goes to the scalar-source codec.
+    refuses_sources(files.as_bytes());
+}
+
+#[test]
+fn text1_rejects_bad_envelopes_and_noncanonical_second_files_atomically() {
+    for input in [
+        br#"["text1",{}]"#.as_slice(),
+        br#"["text1",{"a":"","\u0061":""}]"#,
+        br#"["text1",{"a":"","bad/path":""}]"#,
+        br#"["text1",{"a":"","b":null}]"#,
+        br#"["text1",{"a":""},0]"#,
+        br#"["text1",{"a":""}]{}"#,
+    ] {
+        refuses_sources(input);
+        refused(input);
+    }
+    for bad in ["module ", "~", "~g", "~!", "~🙂", "~A~"] {
+        let packet = format!(r#"["text1",{{"a":"~A","b":"{bad}"}}]"#);
+        refused(packet.as_bytes());
+    }
+    let literal = br#"["text1",{"a":"~A~g~"}]"#;
+    let packed = text1_pack(literal);
+    assert_eq!(packed, br#"["text1",{"a":"~~A~~g~~"}]"#);
+    accepted(&packed, r#"{"a":"~A~g~"}"#);
+}
+
+#[test]
+fn text1_limits_original_utf8_bytes_and_input_independently() {
+    let file = "é".repeat(4096);
+    let packet = |s: &str| format!(r#"["text1",{{"a":"","b":"{s}"}}]"#);
+    let mut padded = packet(&file).into_bytes();
+    padded.resize(65_536, b' ');
+    assert_eq!(text1_pack(&padded), packet(&file).as_bytes());
+    accepted(&padded, &format!(r#"{{"a":"","b":"{file}"}}"#));
+    padded.push(b' ');
+    refuses_sources(&padded);
+    refused(&padded);
+    let over = packet(&format!("{file}x"));
+    refuses_sources(over.as_bytes());
+    refused(over.as_bytes());
+
+    // A compact second file crosses the decoded limit by exactly one byte.
+    let codes = "~A".repeat(1170);
+    let original = "module ".repeat(1170);
+    accepted(
+        packet(&format!("{codes}xx")).as_bytes(),
+        &format!(r#"{{"a":"","b":"{original}xx"}}"#),
+    );
+    refused(packet(&format!("{codes}xxx")).as_bytes());
+}
+
+#[test]
+fn text1_response_limits_include_json_framing_in_both_directions() {
+    let files = |body: &str, count: usize, tail: &str| {
+        let fields = (0..count)
+            .map(|i| {
+                let extra = if i + 1 == count { tail } else { "" };
+                format!(r#""a{i}":"{body}{extra}""#)
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{{{fields}}}")
+    };
+    let tagged = |map: String| format!(r#"["text1",{map}]"#);
+
+    // Eight 8183-byte sources leave seven bytes after the map framing.
+    let expand = |tail| tagged(files(&"~A".repeat(1169), 8, tail));
+    let expected = files(&"module ".repeat(1169), 8, "xxxxxxx");
+    assert_eq!(expected.len(), 65_536);
+    accepted(expand("xxxxxxx").as_bytes(), &expected);
+    refused(expand("xxxxxxxx").as_bytes());
+
+    // The escaped file can exceed 8192 bytes when its original fits.
+    let envelope = tagged(files("", 4, "")).len();
+    let n = (65_536 - envelope) / 8;
+    let tail = "x".repeat(65_536 - envelope - n * 8);
+    let request = |suffix| tagged(files(&"~".repeat(n), 4, suffix));
+    let expected = tagged(files(&"~~".repeat(n), 4, &tail));
+    assert_eq!(expected.len(), 65_536);
+    assert!(n + tail.len() < 8192);
+    assert_eq!(text1_pack(request(&tail).as_bytes()), expected.as_bytes());
+    refuses_sources(request(&format!("{tail}x")).as_bytes());
+}

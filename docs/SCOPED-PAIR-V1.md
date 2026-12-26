@@ -37,8 +37,9 @@ preconditions and postconditions can use scalar names and literals,
 operators, conditionals and blocks without statements. This excludes
 recursion, loops, nested calls, mutation, capture of an owner, suspension
 and access to host capabilities. `SPX-P198` rejects unsupported shapes.
-Ordinary type, ownership and contract checks still apply. An existing
-function declaration named `parallel` keeps its ordinary call meaning.
+Ordinary type, ownership and contract checks still apply. A local function
+named `parallel` or a function imported as `parallel` keeps its ordinary
+call meaning. An imported call resolves to the declared persistent ID.
 
 The parser introduces a compiler record with the reserved name
 `SpxScopedPair`. Its identity is `<module>.scoped_pair` and its two `i64`

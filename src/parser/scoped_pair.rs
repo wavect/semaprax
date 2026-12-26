@@ -126,8 +126,14 @@ pub(super) fn lower(program: &mut Program, tokens: &[Token]) -> Result<(), Diagn
             found |= name == "parallel";
         }
     }
-    // Preserve ordinary calls to an existing declaration of this name.
-    if !found || program.functions.iter().any(|f| f.name == "parallel") {
+    // Keep an imported function call intact for resolution by persistent ID.
+    if !found
+        || program.functions.iter().any(|f| f.name == "parallel")
+        || program
+            .module_uses
+            .iter()
+            .any(|u| u.kind == ModuleUseKind::Function && u.alias == "parallel")
+    {
         return Ok(());
     }
     let targets = program

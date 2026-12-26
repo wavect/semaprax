@@ -128,6 +128,13 @@ class Grammar(unittest.TestCase):
                         self.assertRegex(result.stdout + result.stderr, r'"code":\s*"SPX-P\d+"')
                 self.assert_reads(source, name not in INVALID)
 
+    def test_map_literals(self):
+        self.assert_reads("fn empty() -> Map<string, i64> { {} }")
+        self.assert_reads('fn main() -> i64 { let ages = {"ann": 4, "bob": 5}; ages["ann"] }')
+        self.assert_reads("fn main() -> i64 { let m = {-1: 2, 0: 3,}; m[0] }")
+        self.assert_reads("fn main() -> i64 { let m = {1: }; 0 }", valid=False)
+        self.assert_reads("fn main() -> i64 {}", valid=False)
+
     def test_map_writeback(self):
         for name in ("WRITEBACK", "MEMO"):
             self.assert_reads(fixture("language/printing_web/given_back.rs", name))

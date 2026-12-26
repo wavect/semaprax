@@ -270,7 +270,7 @@ records the positive cases, refusal and proof boundaries.
    and [lowering](../core/Build.lean). The file theorem derives decoder
    equality internally, then applies the [ranked execution theorem](../core/Total.lean).
 
-## The signed i32 loop in the Rust emitter (#3149)
+## Rust integer writers and byte frames (#3149, #3152)
 
 [The focused proof](RustI32.lean) starts with any 32-bit pattern and any
 prior output. It models the cast to eight bits, low seven-bit mask, signed
@@ -281,22 +281,40 @@ and [the independent reader](../core/Decode.lean) recovers the original
 bits without consuming any part of an arbitrary suffix.
 
 [The driver](rust_i32.py) checks the source of the helper and the entire
-[string arm](../../../src/wasm/scalar_emit.rs) before either command. Run
+[string arm](../../../src/wasm/scalar_emit.rs) in both of its modes. Run
 from this directory with Lean 4.34.0 and an empty scratch directory.
 
 ```sh
 python3 -IB rust_i32.py
+python3 -IB rust_frames.py
 python3 -IB rust_i32.py --lean > "$scratch/Writer.lean"
 (cd "$scratch" && lean -j1 Writer.lean)
 ```
 
-The first command compiles the exact helper and operand lines with a
-`Vec` sink and a stand-in string length. The second emits one unit with
-the private encoder, reader, [codec lemmas](Immediate.lean) and loop
-model. Check the printed dependencies of `write_read`. This comparison
-assumes that the BitVec operations describe the reviewed Rust and that
-the sink appends successfully. It does not derive Rust semantics, check
-allocation failure or admit more programs to the receipt checker.
+The i32 command compiles the exact helper and operand lines with a
+`Vec` sink and a stand-in string length. The [frame driver](rust_frames.py)
+compiles the signed i64 and unsigned u32 loops, section, name and byte
+writers with their actual `Vec<u8>` implementation. Both drivers reject
+drift in the snippets before compiling them. The `--lean` command checks
+both bindings, then joins the private reference encoders, independent
+readers, [integer lemmas](Immediate.lean), [framing lemmas](Framing.lean)
+and loop models in one unit.
+
+[Signed i64](RustI64.lean) uses the [same loop](RustSigned.lean) as i32
+with ten pushes available. [Unsigned u32](RustFrames.lean) needs at most
+five. For a payload shorter than 2³² bytes, the length cast is exact.
+The vector and section readers then recover the entire body while
+leaving the suffix untouched. The name theorem assumes agreement on
+the UTF-8 bytes, including embedded NUL. The section theorem checks
+the tag and byte framing. It assumes both Rust dereferences yield the
+same slice for the length and the append. It imposes no validity or
+ordering rule on the contents.
+
+Review the printed dependencies of the three `write_read` theorems and
+`bytes_read`, `name_read` and `section_read`. The models assume the
+BitVec operations describe the reviewed Rust and the sink appends
+successfully. They do not derive Rust semantics, check allocation
+failure or admit more programs to the receipt checker.
 
 ## Reproduce the pinned comparison
 

@@ -7,6 +7,7 @@ This does not validate the rest of the emitter or a compiled module.
 
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -100,6 +101,7 @@ def lean_unit():
     """Reuse the actual writer, reader and codec theorems with private names visible."""
     here = Path(__file__).resolve().parent
     stack = here.parent
+    runpy.run_path(str(here / "rust_frames.py"))["binding"]()
 
     def span(file, start, end):
         text = (stack / file).read_bytes()
@@ -110,12 +112,18 @@ def lean_unit():
     return b"\n".join((
         b"namespace KernelStack",
         span("Encoding.lean", b"private def unsigned ", b"private def indexed "),
+        span("Module.lean", b"abbrev Bytes := List Nat", b"private def ascii "),
         b"end KernelStack",
         span("core/Wire.lean", b"namespace CoreBytes\n", b"inductive Op "),
-        span("core/Decode.lean", b"private abbrev Reader ", b"private def vector "),
+        span("core/Decode.lean", b"private abbrev Reader ", b"private def countItems "),
         b"end CoreBytes",
         (here / "Immediate.lean").read_bytes(),
+        span("codec/Framing.lean", b"namespace CoreBytes.Codec", b"-- The element decoder"),
+        b"end\nend CoreBytes.Codec",
+        (here / "RustSigned.lean").read_bytes(),
         (here / "RustI32.lean").read_bytes(),
+        (here / "RustI64.lean").read_bytes(),
+        (here / "RustFrames.lean").read_bytes(),
     ))
 
 

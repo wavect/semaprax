@@ -2,7 +2,7 @@
    src/wasm.rs::write_u32, write_bytes, write_name and section. Assume the
    Rust bit operations have the stated BitVec meanings and each successful
    ByteOutput push or extend appends the requested bytes. The length cast
-   must be lossless. Neither capped output failure nor section contents,
+   must be lossless and the section must expose a stable slice. Neither capped output failure nor section contents,
    section ordering or module validity is established here. -/
 namespace CoreBytes.Codec.RustFrames
 
@@ -32,6 +32,7 @@ private theorem marked_value (x : BitVec 32) :
 
 private theorem shifted (x : BitVec 32) :
     (x.ushiftRight 7).toNat = x.toNat / 128 := by
+  change (x >>> (7 : Nat)).toNat = _
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] <;> rfl
 
 private theorem stops (x : BitVec 32) : x.ushiftRight 7 = 0 ↔ x.toNat < 128 := by

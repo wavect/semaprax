@@ -293,8 +293,8 @@ pub fn execute_language_command_with_access(
     }
     if stopped {
         result.completed = false;
-        result.command.stdout.clear();
-        result.command.stderr.clear();
+        result.command.stdout = Vec::new();
+        result.command.stderr = Vec::new();
         result.command.evaluation.outcome =
             CommandEvaluationOutcome::GuardError("hosted command access denied".to_owned());
     }

@@ -384,6 +384,24 @@ Run [`measure_loops.py`](measure_loops.py) with the same arguments as
 the Cargo test build with debug information and incremental compilation
 disabled. Each native and Web artifact was built once, outside the timer.
 
+### Byte traversal with a local for the checked byte
+
+At [`1339664d6`](results/byte-scan-1339664d6.json) the Web loop keeps the
+byte returned by a successful checked lookup in a local. The out-of-range
+path still traps. The same source, JavaScript comparison, runner, Node and
+Clang versions as above produced `993625` on all engines. Use
+`--program byte_scan` to repeat just this comparison.
+
+| Revision | Web wall ms | Web CPU ms | JS wall ms | Native wall ms |
+| --- | ---: | ---: | ---: | ---: |
+| `057a62a95` | 539.731 | 532.525 | 367.742 | 112.558 |
+| `1339664d6` | 368.140 | 369.183 | 367.565 | 111.864 |
+
+The median Web wall time fell 31.8% and CPU time fell 30.7%. The one-minute
+load average before the second run was 5.03. Three samples per engine show
+no clear difference from the JavaScript time on this input. Native still
+finished about 3.3 times as fast. Other code changed between revisions.
+
 ## Interpreter append scaling
 
 Using the same compiler at `057a62a95`, one fresh `run --json --max-steps

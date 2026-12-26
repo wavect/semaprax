@@ -23,7 +23,16 @@ std.text.contains
 complete
 ```
 
-V7 reserves the previously unmatched selectors `find` and `find:…`.
+To look up a unique match in one command, run
+`semaprax help library pick:strings+has`. This prints the exact same
+card as `semaprax help library std.text.contains`. The shortcut searches
+the entire catalog and returns a card only when exactly one declaration
+matches and its complete card, including usage guidance, fits both page
+limits. Otherwise it prints the same first page as `find:<words>:0`.
+Follow any `next` command as usual. For a single oversized match, use
+its exact ID to request the full card.
+
+V7 reserves the previously unmatched selectors `find`, `find:…` and `pick:…`.
 Other queries retain the [exact lookup contract](CLI-HELP-V4.md) and
 the [authoring guidance](CLI-HELP-V6.md) remains available. Bare
 `help library` lists modules, `help library <module|name|stable-id>`
@@ -51,7 +60,8 @@ named APIs may still solve the task.
 
 ## Matching and ranking
 
-Supply one selector, `find:<words>:<offset>`. Use 1 to 64 ASCII bytes
+Supply `find:<words>:<offset>` or `pick:<words>` without an offset.
+Use 1 to 64 ASCII bytes
 for the query, with nonempty alphanumeric words joined by any of
 `+`, `.`, `_` or `-`. A query beginning with `std.` in any ASCII case
 reserves the entire query for case-sensitive exact ID or module lookup.

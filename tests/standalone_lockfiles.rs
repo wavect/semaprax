@@ -1,4 +1,4 @@
-//! Standalone lockfile freshness.
+//! Standalone lockfile freshness and the workspace Windows dependency split.
 //!
 //! Several manifests outside the root workspace depend on `semaprax` by path:
 //! the example projects and the isolated platform-test runners. Each carries
@@ -64,6 +64,64 @@ const NOT_RESOLVABLE_STANDALONE: &[(&str, &str)] = &[
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+/// cargo-deny skips one superseded version globally. Bind that exception to
+/// every direct edge in Cargo's generated lock, including Android's jni entry
+/// that a Windows-only dependency tree would miss.
+#[test]
+fn workspace_windows_link_split_has_only_the_reviewed_parents() {
+    let policy = include_str!("../deny.toml");
+    assert!(policy
+        .lines()
+        .any(|line| line == r#"multiple-versions = "deny""#));
+    let exceptions: Vec<_> = policy
+        .split_once("skip = [")
+        .expect("workspace bans exceptions")
+        .1
+        .split_once(']')
+        .expect("end of bans exceptions")
+        .0
+        .split(['"', '\''])
+        .filter(|value| {
+            value.starts_with("windows-link")
+                || matches!(*value, "getrandom@0.3.4" | "rand_core@0.9.5")
+        })
+        .collect();
+    assert_eq!(exceptions, ["windows-link@0.2.1"]);
+
+    let mut versions = Vec::new();
+    let mut parents = Vec::new();
+    let lock = include_str!("../Cargo.lock");
+    for package in lock.split("[[package]]").skip(1) {
+        // Cargo writes name and version first, then the source and dependency
+        // strings. Keep the whole dependency ID so an unqualified edge or a
+        // second source cannot be mistaken for an approved version.
+        let mut fields = package.split('"').skip(1).step_by(2);
+        let name = fields.next().expect("locked package name");
+        let version = fields.next().expect("locked package version");
+        if name == "windows-link" {
+            versions.push(version);
+        }
+        for dependency in fields {
+            if dependency.split_whitespace().next() == Some("windows-link") {
+                parents.push((name, version, dependency));
+            }
+        }
+    }
+    versions.sort_unstable();
+    parents.sort_unstable();
+    assert_eq!(versions, ["0.101.0", "0.2.1"]);
+    assert_eq!(
+        parents,
+        [
+            ("jiff", "1.1.1", "windows-link 0.2.1"),
+            ("jni", "0.22.4", "windows-link 0.2.1"),
+            ("libloading", "0.9.1", "windows-link 0.2.1"),
+            ("tokio", "1.55.0", "windows-link 0.101.0"),
+            ("windows-sys", "0.61.2", "windows-link 0.2.1"),
+        ]
+    );
 }
 
 /// Every committed `Cargo.lock` outside the root workspace, in stable order.

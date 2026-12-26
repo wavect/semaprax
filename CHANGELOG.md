@@ -1,3 +1,22 @@
+## Selected laws, Web traversal and portable receipts
+
+- Selected Project laws use the checked source for proof decisions. A partial
+  selection refuses `--fail-undecided`. The new [decision view](docs/PROJECT-TEST-SELECTION-V1.md#compact-law-decisions)
+  retains counterexamples and the full report byte limit (#3083, #3084, #3087).
+- Body checks retain their deterministic scan order while tracking which
+  dependencies have completed (#3086).
+- The Web byte loop keeps the checked byte in a local. On the [recorded
+  scan](benchmarks/agent-programs-v1/README.md#byte-traversal-with-a-local-for-the-checked-byte),
+  median wall time went from 539.7 to 368.1 ms (#3089).
+- The Native Rust SDK now binds the actual Project and graph schemas to
+  the subject. Original v1 pairs keep their wire bytes (#3028).
+- The [Wasm checker](docs/WASM-KERNEL-RECEIPT-V1.md) reports individual
+  exports, compares canonical source, and supports independent kernel
+  replay. The loop proofs cover first-turn exits and increasing i64
+  counters in a restricted form (#3012, #3065, #3066, #3067).
+- Playground links enforce the same size limits when shared and opened,
+  and preserve empty command arguments (#3090, #3091).
+
 ## Nested literal bindings and text projections (#3057)
 
 - `let (a, (b, c)) = (1, (2, 3));` binds names after evaluating every leaf.
@@ -8,7 +27,8 @@
 
 - [Scoped pairs](docs/SCOPED-PAIR-V1.md) preserve source order in
   `parallel(f(x), g(y))` while allowing native overlap for pure scalar
-  calls on POSIX hosts. The focused gate awaits execution.
+  calls on POSIX hosts. The native rendezvous regression passed on macOS
+  at `ef3751cca`.
 
 ## Private generic vector helpers (#3050)
 

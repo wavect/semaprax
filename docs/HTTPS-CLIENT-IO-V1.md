@@ -161,16 +161,18 @@ Each target states its own behaviour; none inherits another's.
 
 | Target | Behaviour |
 | --- | --- |
-| Reference interpreter (`semaprax run`) | refuses: no provider, `SPX-B103` |
+| Reference interpreter without a host provider | refuses with `SPX-B103` |
+| Single-file CLI with an explicit grant | GET via the CLI provider, also available to Unix `--native` through a private channel |
 | Hosted interpreter seam | executes, with the host's injected provider |
 | Core Wasm | executes, through one synchronous `spx_https_get_v1` `env` import |
 | Project v13 npm/Web | executes, from a branded one-invocation fixture-v3 provider |
-| Native C11 | rejects before emission: `network.http` is outside the native permit inventory (`SPX-B103`), and the emitter's own HTTPS arm is unreachable defence in depth |
+| Raw native C11 network emitter without the HTTPS adapter | rejects `network.http` with `SPX-B103` before emission |
+| Project v13 native command | uses the dedicated libcurl adapter described above |
 | Browser Fetch adapter | not implemented; the npm/Web lane imports no `fetch` |
 
-The native rejection is checked at the permit gate of both native entry
-points, so no translation unit is produced and no socket or HTTPS text is
-emitted.
+The refusal test exercises `codegen::emit_hir_c_with_network_io`. That
+entry produces no translation unit for the HTTPS request. The single-file
+CLI regression passed with a fixture on `057a62a95`. It made no live request.
 
 Focused evidence:
 
@@ -180,6 +182,7 @@ cargo test --locked --lib network_provider::tcp::tests::tls_client_authenticates
 cargo test --locked --lib network_provider::fixture::tests
 cargo test --locked --lib wasm::http_io::tests
 cargo test --locked --lib codegen::native_emit::http_io::tests
+cargo test --locked --test language command_exit_status_v1::single_file_https_get_requires_a_host_and_replays_without_network
 cargo test --locked --test useful_data hosted_http_profile_executes_a_turnkey_https_get
 cargo test --locked --test useful_data network_io_interpreter::
 cargo test --locked --test useful_data network_io_native::native_lane_rejects_https_get_precisely_and_emits_no_https_text
@@ -205,7 +208,7 @@ untrusted root and a certificate that does not name the requested host; both
 are provider-level Rust evidence and neither has been driven from `.spx`
 source through `net_tls_connect` against a real socket.
 
-The native-C11 adapter, live browser-fetch adapter, multi-engine browser gate,
+The live browser-fetch adapter, multi-engine browser gate,
 HTTP/3, structured asynchronous execution, and language/backend task lowering
 remain open. So do a typed owned `Response` record, a redirect-limit
 regression, and a request-timeout regression for the reusable client.

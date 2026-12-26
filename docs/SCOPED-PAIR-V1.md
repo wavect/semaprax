@@ -2,7 +2,9 @@
 
 Issue [#3078](https://github.com/wavect/semaprax/issues/3078) covers two
 independent calls in one expression. The focused gate is
-`language::printing_web::scoped_pair`. Current-head execution is pending.
+`language::printing_web::scoped_pair`. The order, failure, graph and
+refusal cases passed at `057a62a95`. The repaired native rendezvous case
+passed on macOS at `ef3751cca`.
 
 ```spx
 module app.main;

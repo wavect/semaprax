@@ -142,7 +142,8 @@ identifies the receiver, implementation and concrete HIR function.
 
 The `language` harness filter `printing_web::protocol_bounds` covers the
 canonical round trip, graph mapping, two implementations across the engines,
-and missing, incompatible and shadowed bindings. Execution is pending.
+and missing, incompatible and shadowed bindings. All five cases passed locally
+at `057a62a95`.
 
 ## AST and read-only facts
 

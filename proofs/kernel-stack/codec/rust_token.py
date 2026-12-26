@@ -314,9 +314,9 @@ def run(bound):
     return len(values), len(samples) - len(values)
 
 
-def lean_unit():
+def lean_unit(*, headers=False):
     return b"\n".join((
-        TABLE["lean_unit"](), (HERE / "RustEscapes.lean").read_bytes(),
+        TABLE["lean_unit"](headers=headers), (HERE / "RustEscapes.lean").read_bytes(),
         (HERE / "RustToken.lean").read_bytes(),
     ))
 

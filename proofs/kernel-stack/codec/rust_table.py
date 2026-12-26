@@ -294,10 +294,10 @@ def run(unit):
         raise AssertionError("Rust table, active section or string operands differ")
 
 
-def lean_unit():
+def lean_unit(*, headers=False):
     here = Path(__file__).resolve().parent
     names = ("RustTable.lean", "RustData.lean", "RustLiterals.lean")
-    return b"\n".join((I32["lean_unit"](), *((here / name).read_bytes() for name in names)))
+    return b"\n".join((I32["lean_unit"](headers=headers), *((here / name).read_bytes() for name in names)))
 
 
 def main():

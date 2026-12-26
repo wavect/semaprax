@@ -278,8 +278,16 @@ def run(unit):
 
 def main():
     unit = binding()
+    if sys.argv[1:] == ["--lean"]:
+        token = runpy.run_path(str(HERE / "rust_token.py"))
+        token["binding"]()
+        sys.stdout.buffer.write(b"\n".join((
+            token["lean_unit"](headers=True), (HERE / "RustLinks.lean").read_bytes(),
+            (HERE / "RustCall.lean").read_bytes(),
+        )))
+        return
     if len(sys.argv) != 1:
-        raise SystemExit("usage: rust_links.py")
+        raise SystemExit("usage: rust_links.py [--lean]")
     drift = drift_controls()
     rejected = run(unit)
     print(f"Rust linkage passed {len(CASES)} signature histories, {rejected} corruptions "

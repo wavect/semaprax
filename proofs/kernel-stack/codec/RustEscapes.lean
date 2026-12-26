@@ -87,7 +87,7 @@ private theorem run_digits (ds : List Char) (hex : ∀ c ∈ ds, (digit c).isSom
   | cons c ds ih =>
     have yes : isHex c = true := hex c (by simp)
     have rest := ih (fun d hd => hex d (by simp [hd]))
-    simp [List.takeWhile, yes, rest]
+    simp [yes, rest]
 
 theorem decode_append {s : List Char} {c : Char}
     (ok : Spelling s c) (tail : List Char) : decode (s ++ tail) = some (c, tail) := by
@@ -99,7 +99,7 @@ theorem decode_append {s : List Char} {c : Char}
     have read : readEscape ('u' :: '{' :: (ds ++ ('}' :: tail))) =
         some (Char.ofNat (value ds), ds.length + 3) := by
       rw [readEscape]
-      simp [run_digits ds hex, List.drop_left, size.1, size.2, valid]
+      simp [run_digits ds hex, size.1, size.2, valid]
     change decode ('u' :: '{' :: (ds ++ ('}' :: tail))) = _
     rw [decode, read]
     change some (Char.ofNat (value ds), (ds ++ ('}' :: tail)).drop (ds.length + 1)) = _

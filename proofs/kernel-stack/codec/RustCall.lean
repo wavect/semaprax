@@ -55,7 +55,8 @@ theorem linked_literal {history : List Bytes} {t : RustTable.Table} {value : Byt
   obtain ⟨data, emit, _, segment⟩ := RustData.write_read dataBefore t.bytes dataAfter fits
   refine ⟨off, pair ++ [0x10, 7], data, found, ?_, ?_, emit, segment, lower, upper,
     Nat.le_trans upper (RustLiterals.pages_exact t.bytes fits).2.2.1, exactBytes⟩
-  · simp [write, push, append_call]
+  · rw [write, push]
+    exact append_call pair
   · have cut : (pair ++ [0x10, 7]).drop codeBefore.length ++ codeAfter =
         pair.drop codeBefore.length ++ (0x10 :: 7 :: codeAfter) := by
       simp only [shape, List.append_assoc, List.drop_left, List.cons_append, List.nil_append]

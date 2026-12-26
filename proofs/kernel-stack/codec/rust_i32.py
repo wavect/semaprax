@@ -97,7 +97,7 @@ def immediate(value):
                            for i in range(width)])
 
 
-def lean_unit():
+def lean_unit(*, headers=False):
     """Reuse the actual writer, reader and codec theorems with private names visible."""
     here = Path(__file__).resolve().parent
     stack = here.parent
@@ -115,11 +115,16 @@ def lean_unit():
         span("Module.lean", b"abbrev Bytes := List Nat", b"private def ascii "),
         b"end KernelStack",
         span("core/Wire.lean", b"namespace CoreBytes\n", b"inductive Op "),
-        span("core/Decode.lean", b"private abbrev Reader ", b"private def countItems "),
+        span("core/Decode.lean", b"private abbrev Reader ",
+             b"private def imports " if headers else b"private def countItems "),
         b"end CoreBytes",
         (here / "Immediate.lean").read_bytes(),
-        span("codec/Framing.lean", b"namespace CoreBytes.Codec", b"-- The element decoder"),
-        b"end\nend CoreBytes.Codec",
+        *((span("codec/Framing.lean", b"namespace CoreBytes.Codec", b"end\n\nexample :"),
+           b"end\nend CoreBytes.Codec",
+           span("codec/Headers.lean", b"namespace CoreBytes.Codec", b"def importBytes "),
+           b"end CoreBytes.Codec") if headers else (
+           span("codec/Framing.lean", b"namespace CoreBytes.Codec", b"-- The element decoder"),
+           b"end\nend CoreBytes.Codec")),
         (here / "RustSigned.lean").read_bytes(),
         (here / "RustI32.lean").read_bytes(),
         (here / "RustI64.lean").read_bytes(),

@@ -23,4 +23,29 @@ example : check original (ascii sampleText) sample (ascii "spx_scalar_6170702e64
 example : check original (ascii sampleText) sample (ascii "spx_scalar_6170702e64696666") =
     true := by decide +kernel
 
+-- Synthetic table, not a compiler capture. The wrapper at 8 calls forward
+-- to worker 9. Both have the same signature, so redirecting to 8 should
+-- fail even though a signature-only check would accept it.
+private def shifted : Declaration :=
+  ⟨"geometry.projection", "geometry.shift", "shift", "origin", "point",
+   true, "geometry.main", 42, true⟩
+private def shiftedText := ascii
+  "module geometry.projection;\n\n@id(\"geometry.main\")\nfn main() -> i64\n{\n    42\n}\n\n@id(\"geometry.shift\")\nfn shift(origin: f64, point: f64) -> f64\n{\n    point - origin\n}\n"
+private def shiftedName := ascii "spx_scalar_67656f6d657472792e7368696674"
+
+private def synthetic (call lhs rhs : Nat) : Bytes :=
+  sample.take 147 ++ frameSection 3 [3,4,3,3] ++
+    frameSection 6 [1,127,1,0x41,0,0x0b] ++
+    frameSection 7 ([1] ++ vec shiftedName ++ [0,8]) ++
+    frameSection 10 ([3] ++ vec (mainBody.set 25 42) ++ vec (door 0 call) ++
+      vec (worker lhs rhs 0xa1))
+
+theorem synthetic_export : Certified shifted shiftedText (synthetic 9 1 0) shiftedName :=
+  certifies (by decide +kernel)
+
+example : check shifted shiftedText (synthetic 8 1 0) shiftedName = false := by decide +kernel
+example : check shifted shiftedText (synthetic 9 0 1) shiftedName = false := by decide +kernel
+example : check shifted shiftedText (synthetic 9 1 0) (symbol original) = false := by decide +kernel
+
+#print axioms synthetic_export
 end F64Difference.Projected

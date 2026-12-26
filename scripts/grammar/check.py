@@ -16,13 +16,24 @@ HERE = pathlib.Path(__file__).resolve().parent
 # \s also matches U+001C through U+001F. Keep the escapes in the class so
 # llama.cpp and the character reader both see one ASCII grammar line.
 SPACE = r"[\u0009-\u000D \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"
+# A separator joins two nonempty digit runs in the same radix.
+RADICES = (("0x", "[0-9a-fA-F]"), ("0o", "[0-7]"), ("0b", "[01]"), ("", "[0-9]"))
+INTEGER = "|".join(f"{prefix}{digit}+(?:_{digit}+)*" for prefix, digit in RADICES)
+
+# One to three hex digits always fit. Four significant positions exclude
+# D800..DFFF even after padding. Higher planes have prefix 1..F or 10.
+HEX = "[0-9a-fA-F]"
+BMP = rf"(?:[0-9a-cA-Ce-fE-F]{HEX}|[dD][0-7]){HEX}{HEX}"
+SCALAR = rf"(?:{HEX}{{1,3}}|0{{0,2}}{BMP}|(?:0?[1-9a-fA-F]|10){HEX}{{4}})"
+UNICODE = r"\\u\{" + SCALAR + r"\}"
+
 NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
     "FLOAT": r"[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)(f32|f64)?",
-    "INT": r"(0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*)(usize|i32|u8)?",
+    "INT": rf"(?:{INTEGER})(usize|i32|u8)?",
     # The escapes of the lexer and no other; a text may span lines.
-    "STRING": r'"(\\[nrt"\'\\]|\\u\{[0-9a-fA-F]{1,6}\}|[^"\\])*"',
-    "CHAR": r"'(\\u\{[0-9a-fA-F]{1,6}\}|\\[nrt0'\\]|[^'\\\n])'",
+    "STRING": rf'"(\\[nrt"\'\\]|{UNICODE}|[^"\\])*"',
+    "CHAR": rf"'({UNICODE}|\\[nrt0'\\]|[^'\\\n])'",
 }
 META = re.compile(r"'(?:[^']+)'|[A-Za-z_]+|[()|?*:]")
 
@@ -320,6 +331,10 @@ def quote(text):
 
 def gbnf(grammar):
     rules, start = spaced(glued(plain(grammar)))
+    integers = " | ".join(
+        (quote(prefix) + " " if prefix else "") + f'{digit}+ ("_" {digit}+)*'
+        for prefix, digit in RADICES
+    )
     lines = [
         "# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.",
         f'root ::= {start} ws ("//" [^\\n]*)?',
@@ -331,9 +346,10 @@ def gbnf(grammar):
         r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
         r'FLOAT ::= [0-9]+ ("." [0-9]+ EXP? | EXP) ("f32" | "f64")?',
         r'EXP ::= [eE] [+-]? [0-9]+',
-        r'INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")?',
-        r"HEX ::= [0-9a-fA-F]",
-        r'UNICODE ::= "\\u{" HEX HEX? HEX? HEX? HEX? HEX? "}"',
+        f'INT ::= ({integers}) ("usize" | "i32" | "u8")?',
+        f"HEX ::= {HEX}",
+        r"BMP ::= ([0-9a-cA-Ce-fE-F] HEX | [dD] [0-7]) HEX HEX",
+        r'UNICODE ::= "\\u{" (HEX (HEX HEX?)? | ("0" "0"?)? BMP | ("0"? [1-9a-fA-F] | "10") HEX HEX HEX HEX) "}"',
         r"""STRING ::= "\"" ([^"\\] | "\\" [nrt"'\\] | UNICODE)* "\"" """.strip(),
         r"""CHAR ::= "'" ([^'\\\n] | UNICODE | "\\" [nrt0'\\]) "'" """.strip(),
     ]

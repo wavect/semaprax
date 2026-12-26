@@ -14,15 +14,17 @@ The complete original Diagnostic production receiver remains cfg(test), includin
 
 ## Related locations
 
-A type error can come from a declaration elsewhere. These diagnostics name it:
+These diagnostics can point to an earlier token or declaration.
 
 | Code | Related location |
 | --- | --- |
+| `SPX-P106` | The opener of a single mismatched delimiter pair |
 | `SPX-U102` | The `let mut` that fixed the type of the binding |
 | `SPX-T205` | The parameter of the called function or method, also in another file of the project |
 | `SPX-T232` | The binding with the declared type |
 
-A location on the reported line is left out, because it adds nothing there. A
+Delimiter help includes the expected closer and the opener’s line and column,
+even on the same line. Related locations on the reported line are omitted. A
 diagnostic shows at most two. The human form adds one line before the help, with
 the file only when it differs:
 

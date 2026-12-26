@@ -138,18 +138,19 @@ keeps the theorem above if the module has no prints.
 | `not claimed` | The others. The checker does not search for a proof that they end. A source run without an end has no statement |
 
 The [one-turn check](../proofs/kernel-stack/codec/README.md#a-loop-that-must-leave-on-its-first-turn)
-is pending Lean verification. It admits a `while` or `loop` body ending in
+admits a `while` or `loop` body ending in
 `break` or `return`, optionally preceded by bindings, expression statements,
 assignments or prints. A final conditional must qualify on both arms.
 The guard may be false and a checked fault still counts as an end. The
 checker retains the proof obligations for every reachable callee and for
 writes to the counter and limit of an enclosing `for`. A reachable
-`continue` leaves termination unclaimed. The proposed [increasing counter
+`continue` leaves termination unclaimed. The [increasing counter
 check](../proofs/kernel-stack/codec/README.md#an-increasing-i64-counter)
 permits fallthrough only for the exact body of `while x < K { x += 1; }`
 where `x` is the innermost i64 binding and `K` an i64 literal. A zero
-step, another target or a protected binding fails the check. Independent
-verification of this extension is pending.
+step, another target or a protected binding fails the check. The
+[example](../proofs/kernel-stack/codec/counter.spx) pairs a terminating
+counter with one that can run forever.
 
 A function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
 counts as several nested calls. The model counts one for each call, so such a function

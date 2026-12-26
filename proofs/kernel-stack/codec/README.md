@@ -109,8 +109,8 @@ runs as a loop: `"not claimed"` and `"not reached"`. The document has
 
 ### A loop that must leave on its first turn
 
-[one-turn.spx](one-turn.spx) is a focused candidate for [#3067](https://github.com/wavect/semaprax/issues/3067).
-Proof checking and module replay are pending.
+[one-turn.spx](one-turn.spx) exercises both forms of early exit for
+[#3067](https://github.com/wavect/semaprax/issues/3067).
 
 ```sh
 semaprax build one-turn.spx --target wasm --certify -o web \
@@ -120,7 +120,7 @@ python3 -I -B certificate.py --module web/app.wasm \
   --lean "$LEAN" --scratch "$SCRATCH"
 ```
 
-The proposed `ends` proof covers a false guard, a fault in either the guard
+The `ends` proof covers a false guard, a fault in either the guard
 or the body, and a body that succeeds with a break or return. In
 [Statements.lean](Statements.lean), `oneTurnStops` checks the last case
 against the source evaluator for every fuel value. `talkEnds` uses that
@@ -151,7 +151,7 @@ SPX="$SPX" LEAN="$LEAN" SCRATCH="$SCRATCH" python3 -I -B test_certificate.py -v
 ### An increasing i64 counter
 
 [Counter example](counter.spx) pairs a counter that increases with one
-that can stay still. The proposed check requires the innermost binding
+that can stay still. The check requires the innermost binding
 on all three occurrences of `x` in `while x < K { x += 1; }`, an i64
 literal `K`, and exactly that assignment. The enclosing `for` protections
 still apply. `counterTurns` uses the nonnegative part of `K - x` in
@@ -163,8 +163,9 @@ No practical time limit follows from this measure.
 `app.climb` and only agreement on each ending run of `app.stuck`.
 It changes 57 to 56 in the code and refreshes the digest before checking
 refusal. The Lean examples also reject an increment of zero, changing
-another binding or changing a protected slot. Independent Lean and
-module replay for this extension are pending.
+another binding or changing a protected slot. Checking those examples
+with the library alone does not check the module or its receipt. To
+verify the source and artifact together, use the commands below.
 
 ```sh
 semaprax build counter.spx --target wasm --certify -o web \

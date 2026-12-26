@@ -394,10 +394,10 @@ if (i === 0) {
   if (js.includes('function createTextMemory('))
     edit(/\n *texts\.open\(wasmInstance, [^\n]*/, '');
   const at = 'const collectionAt = (map, rank) => {';
-  const drop = 'const collectionDrop = token => {';
+  const dropStart = 'const collectionDrop = token => {';
   const end = 'collections.delete(token);';
   edit(at, at + ' reads++;');
-  edit(drop, drop + ' const before = reads;');
+  edit(dropStart, dropStart + ' const before = reads;');
   edit(end, end + ' drops.push(reads - before);');
   const marker = 'const byteImports = Object.freeze({';
   edit(marker, `

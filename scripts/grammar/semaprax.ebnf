@@ -35,7 +35,10 @@ case: id? IDENT ('{' fields '}' | '(' types? ')')?
 class: 'class' IDENT typarams? (':' type)? '{' member* '}'
 member: id? 'pub'? (function | IDENT ':' type ',')
 const: 'const' IDENT ':' type '=' expr ';'
-alias: ('type' | 'typedef') IDENT '=' type ';' | 'type' IDENT '=' @REFINEMENT_BASES 'where' expr ';'
+alias: ('type' | 'typedef') IDENT '=' type ';' | refinement
+
+# A refinement also ends at EOF or the start of the next declaration.
+refinement: 'type' IDENT '=' @REFINEMENT_BASES 'where' expr ';'?
 
 resource: 'resource' IDENT typarams? (';' | '{' (id? 'drop' ('trivial' | 'import' STRING) ';')* '}')
 protocol: 'protocol' IDENT '{' (id? 'fn' IDENT '(' mparams? ')' '->' type ';')* '}'
@@ -110,5 +113,6 @@ init: IDENT (':' expr)?
 typaramsfn: typarams | '<' IDENT ':' IDENT '>'
 
 # A typed empty map and a keyed literal are expressions, distinct from a block.
-mapliteral: '{' (mapentry (',' mapentry)* ','?)? '}'
-mapentry: ('-'? INT | STRING | CHAR | IDENT) ':' expr
+# Only the first key must match the lookahead in at_map_literal.
+mapliteral: '{' (mapentry (',' expr ':' expr)* ','?)? '}'
+mapentry: ('-'? (INT | IDENT) | STRING | CHAR) ':' expr

@@ -249,6 +249,13 @@ of `m_at`) and the release of every owner are those of the map and of the lists.
   So it copies one row, and it can fail for want of memory, which the removal from
   a plain map cannot.
 
+For a read-only scan of one scalar field of a large owned record,
+`for k in m.keys() { total += m[k].hot; }` looks up each row by key
+and reads the field in place. `for r in m.values()`
+takes a copy of the complete row. Use that copy when you need a
+snapshot. For the lookup cost and allocation trade, see the
+[sorted scan measurements](../benchmarks/cross-language-v1/ailangcore/SCANS-AND-DEPTH.md#reading-one-field-from-a-sorted-map-3190).
+
 The forms are `{}`, `{"a": row}`, `m[k] = row;`, a change behind `m[k]`, `m[k]`,
 `m.insert(k, row);`, `m.remove(k);`, `m.len()`, `m.is_empty()`,
 `m.contains_key(k)`, `m.get(k)` with `match`, `if let`, `unwrap`, `unwrap_or`,

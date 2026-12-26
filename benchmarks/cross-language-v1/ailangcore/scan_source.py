@@ -8,14 +8,20 @@ def _dimensions(rows: int, repeats: int) -> None:
         raise ValueError("rows and repeats must each be in 1..8192")
 
 
-def expected(rows: int, repeats: int) -> int:
-    """Weight each sorted rank directly, then each pass in execution order."""
-    _dimensions(rows, repeats)
+def phases(rows: int) -> tuple[int, int]:
+    """Weight each sorted rank directly. Only the first value changes."""
+    _dimensions(rows, 1)
     before = sum(
         key * pow(257, rows - key, MODULUS) for key in range(1, rows + 1)
     )
-    # Only key 1 changes, from 1 to rows + 1. Its rank stays first.
     after = before + rows * pow(257, rows - 1, MODULUS)
+    return before % MODULUS, after % MODULUS
+
+
+def expected(rows: int, repeats: int) -> int:
+    """Weight each pass in execution order."""
+    _dimensions(rows, repeats)
+    before, after = phases(rows)
     weights = sum(pow(263, i, MODULUS) for i in range(repeats))
     return (before * pow(263, repeats, MODULUS) + after) * weights % MODULUS
 

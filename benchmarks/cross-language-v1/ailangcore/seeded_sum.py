@@ -147,7 +147,9 @@ def main_entry(args, work, source, n, base):
     require(
         payload["function"] == dict(stable_id="app.main", name="main")
         and payload["arguments"] == []
-        and payload["source"]["sha256"] == digest(b"semaprax.interpret.source.v1\0" + source)
+        and payload["source"]["sha256"] == digest(
+            b"semaprax.interpret.source.v1\0" + len(source).to_bytes(8, "little") + source
+        )
         and encode(payload["outcome"]) == encode(interpreter_outcome(expected)),
         ("unexpected interpreter evidence", observed),
     )

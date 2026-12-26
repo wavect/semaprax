@@ -1,0 +1,151 @@
+{
+  "alternating": true,
+  "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "files": {
+    "allocations.c": "e7cdac0bf5691e511979a848af8ec1e14c78197a635473b040a35aabcf550ebe",
+    "scan_capture.rs": "df72e8c07a9fdaf0a99162054d41422662252f322ac97229a878b1df93d2bf2b",
+    "scan_cost.py": "19a20507ae24b540f80d1cfa839cc53db3b78a1bbff1a8fe316747661c7cd9ee",
+    "scan_driver.c": "b504de8f3d9cd58cf93dcf3ceb5786b9a3c222eb0fce6a0167812b00dbb77add",
+    "scan_source.py": "63b5bf3bc128db2acd2b3cb8bb8fe85b6e6a5604b786002f2e813f38e6ad61ec"
+  },
+  "first": "values",
+  "flags": [
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-DREPEATS=64"
+  ],
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "rows": [
+    {
+      "cases": {
+        "keys": {
+          "allocations": 0,
+          "calls": 128,
+          "frees": 0,
+          "median_ns": 297000,
+          "pass_results": [
+            309233760,
+            503716471
+          ],
+          "peak_live_bytes": 0,
+          "requested_bytes": 0,
+          "result": 913915825,
+          "rows_per_second": 27582492,
+          "scan_ns": [
+            556000,
+            482000,
+            225000,
+            317000,
+            297000,
+            272000,
+            257000
+          ],
+          "sha256": {
+            "emitted_c": "a2dc6ae5525f1edea6750291503b68a20f44cebc17f4940b262f79f89edde36e",
+            "measured_c": "cf70452940749270687f2348b70b99b10e0fe56509bf83fe97064f429cbe86ef",
+            "source": "dc16ac2bf82092e45ef1741c708de43a53446e4fc209d4944acad909f511bb84"
+          },
+          "visits": 8192
+        },
+        "values": {
+          "allocations": 8192,
+          "calls": 128,
+          "frees": 8192,
+          "median_ns": 341000,
+          "pass_results": [
+            309233760,
+            503716471
+          ],
+          "peak_live_bytes": 25,
+          "requested_bytes": 204800,
+          "result": 913915825,
+          "rows_per_second": 24023460,
+          "scan_ns": [
+            588000,
+            485000,
+            418000,
+            341000,
+            281000,
+            317000,
+            288000
+          ],
+          "sha256": {
+            "emitted_c": "db2dc256a2212111b994fa5829bae87d9f9bef5ac7b35162a5bc4d9948c881aa",
+            "measured_c": "7c56a9f85b3c3519bdafeb4887af01e99bc27184564534c212b8eda9b28539d3",
+            "source": "5048ab51bed8cb937e3d7df08677344b7eea194b32912cf287b33a526e8434c2"
+          },
+          "visits": 8192
+        }
+      },
+      "cold_bytes": 16
+    },
+    {
+      "cases": {
+        "keys": {
+          "allocations": 0,
+          "calls": 128,
+          "frees": 0,
+          "median_ns": 241000,
+          "pass_results": [
+            309233760,
+            503716471
+          ],
+          "peak_live_bytes": 0,
+          "requested_bytes": 0,
+          "result": 913915825,
+          "rows_per_second": 33991701,
+          "scan_ns": [
+            418000,
+            211000,
+            231000,
+            260000,
+            244000,
+            241000,
+            223000
+          ],
+          "sha256": {
+            "emitted_c": "922814c2a3ecf4dd773d5e652ef4a90b167c4e7af8215f3a877e0d633187eccc",
+            "measured_c": "0767be258cab285e8fe1d12d9d2e7985be8b648f696be44e5aaf1dfb2710d845",
+            "source": "ef91a8cf0c957cc8bd5e116ee433e48945ea438d7db427fcee630a9bf32127de"
+          },
+          "visits": 8192
+        },
+        "values": {
+          "allocations": 8192,
+          "calls": 128,
+          "frees": 8192,
+          "median_ns": 2929000,
+          "pass_results": [
+            309233760,
+            503716471
+          ],
+          "peak_live_bytes": 16393,
+          "requested_bytes": 134291456,
+          "result": 913915825,
+          "rows_per_second": 2796859,
+          "scan_ns": [
+            5591000,
+            3623000,
+            3347000,
+            2929000,
+            2779000,
+            2589000,
+            2427000
+          ],
+          "sha256": {
+            "emitted_c": "8eda6492051f08dd2fb52d628bf8c7a5bdf4899d9c761c46c1928beafa34dbdd",
+            "measured_c": "25fa93061964050291a1746a51011bc8aafbff1ed8d4e19803e4a8d628bf5e95",
+            "source": "88c09b38c7f5063b79802ad14ea0244bf9f09bc55397798a630f469452978d9e"
+          },
+          "visits": 8192
+        }
+      },
+      "cold_bytes": 16384
+    }
+  ],
+  "schema": "semaprax.row-scan.v1",
+  "warmups_each": 1
+}

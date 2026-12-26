@@ -84,7 +84,9 @@ For the update portion, the [native map comparison](../ailangcore/SCALE.md)
 reduced directory adjustments on descending inserts from 10,293,520 to
 49,744. The complete 100,000-key program took a local median of 15.77 ms
 at `a93e4f6f4` and 9.80 ms at `87ec4ab7a`. Neither experiment measures
-column scans or pauses.
+column scans or pauses. A [follow-up on sorted rows](../ailangcore/SCANS-AND-DEPTH.md#reading-one-field-from-a-sorted-map-3190)
+compares whole-value iteration with direct field reads by key. It reports
+scan allocations, peak live allocation bytes and throughput separately.
 
 **numeric (3)**. [ilo](https://github.com/ilo-lang/ilo/blob/d5a62a9f336525cb21f3a93213ba897b8d5d5515/README.md#L279-L294) distinguishes ahead-of-time,
 JIT and VM recursion costs. Use the same recursive sum, depth and checked
@@ -92,7 +94,8 @@ signed limits. Verify the last safe value and the first overflow first.
 Report compilation, cold process, warm calls and recursion limit separately.
 The [execution study](../../../docs/AILANGCORE-EXECUTION-REVIEW.md)
 provides the earlier timing conventions. Timing a new process per call
-cannot establish warm throughput.
+cannot establish warm throughput. The [seeded sum](../ailangcore/SCANS-AND-DEPTH.md#signed-sum-near-the-depth-boundary-3189)
+checks depth against overflow and same-instance recovery. It has no timing claim.
 
 ## Assurance
 

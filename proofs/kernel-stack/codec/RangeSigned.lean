@@ -30,7 +30,7 @@ theorem word (op : Op) (x y : BitVec 64)
     (applyOp op x y).toInt = value op x.toInt y.toInt := by
   cases op with
   | add => exact (BitVec.toInt_add x y).trans (unwrapped fit)
-  | sub => exact (BitVec.toInt_sub x y).trans (unwrapped fit)
+  | sub => exact BitVec.toInt_sub.trans (unwrapped fit)
   | mul => exact (BitVec.toInt_mul x y).trans (unwrapped fit)
   | div =>
     simp only [valid, decide_eq_true_eq] at ok

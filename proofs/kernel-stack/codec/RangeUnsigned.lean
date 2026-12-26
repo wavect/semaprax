@@ -27,13 +27,11 @@ private theorem fitsNat {n : Nat} (h : inside (0, 2^64-1) (n : Int)) :
   omega
 
 theorem word (op : Op) (x y : BitVec 64)
-    (ok : valid (0, 2^64-1) op (x.toNat : Int) (y.toNat : Int) = true)
     (fit : inside (0, 2^64-1) (value op (x.toNat : Int) (y.toNat : Int))) :
     ((applyOp op x y).toNat : Int) = value op (x.toNat : Int) (y.toNat : Int) := by
   -- Validity rules out Wasm traps via divisor. The equality of the total
   -- functions only needs the result to fit.
-  clear ok
-  cases op
+  cases op with
   | add =>
     have h : x.toNat + y.toNat < 2^64 := fitsNat (n := x.toNat + y.toNat) fit
     exact congrArg (fun n : Nat => (n : Int)) (BitVec.toNat_add_of_lt h)

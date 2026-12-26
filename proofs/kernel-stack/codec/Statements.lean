@@ -1074,7 +1074,12 @@ def quotes (fuel : Nat) (moduleName : String) (labels : List Label) (P : List Ta
     | .other text => do
       guard (foreign names text)
       return text
-  return before ++ (codes "module " ++ (codes moduleName ++ (codes ";\n" ++ parts.flatten)))
+  let source := before ++ (codes "module " ++ (codes moduleName ++ (codes ";\n" ++ parts.flatten)))
+  -- A user declaration anywhere in the reconstructed source can disable a
+  -- primitive. Do not rely on the graph to enumerate those declarations.
+  let bound := printGlobals source
+  guard ((quotedOnes passages).all fun i => P[i]?.any fun f => printsFree bound f.body)
+  return source
 
 private def looping : TalkFun :=
   ⟨[.int], .int, .bind (.intLit 0) (.count (.intLit 0) (.var 2)
@@ -1088,4 +1093,31 @@ example : (quotes 4 "app" [⟨"app.sum", "sum", []⟩] [looping] []
 set_option maxRecDepth 8192 in
 example : quotes 4 "app" [⟨"app.sum", "sum", []⟩] [looping] [] [.quoted 0 (lines "-=")] = none := by
   decide +kernel
+
+private def lineVisible (prior later : String) : Bool :=
+  (quotes 8 "app" [⟨"auto:app.main", "main", []⟩]
+    [⟨[], .int, .print false true (.text [120]) (.done (.intLit 0)), [], []⟩] []
+    [.other (codes prior), .quoted 0 (codes "fn main() -> i64 { println(\"x\"); 0 }\n"),
+     .other (codes later)]).isSome
+
+set_option maxRecDepth 8192 in
+example : lineVisible "fn // split\n\tprintln(s: string) -> i64 { 0 }\n" "" = false ∧
+    lineVisible "" "fn println(s: string) -> i64 { 0 }\n" = false ∧
+    lineVisible "// fn println\nfn other(println: i64) -> i64 { println }\n"
+      "fn print(s: string) -> i64 { string_len(\"fn println\") }\n" = true := by decide +kernel
+
+-- Double quotes inside character literals must not hide a declaration.
+set_option maxRecDepth 8192 in
+example : lineVisible ""
+    "fn a() -> char { '\"' }\nfn println(s: string) -> i64 { 0 }\nfn b() -> char { '\"' }\n" =
+    false ∧
+    lineVisible "" "fn a() -> char { '\"' }\nfn b() -> char { '\"' }\n" = true := by decide +kernel
+
+example : printsFree ["print".toList] (.print false false (.text []) .close) = false ∧
+    printsFree ["eprint".toList] (.print true false (.text []) .close) = false ∧
+    printsFree ["eprintln".toList] (.print true true (.text []) .close) = false ∧
+    printsFree ["string_format".toList]
+      (.print true true (.join (.text []) (.format [])) .close) = false ∧
+    printsFree ["string_from_i64".toList]
+      (.print true true (.number (.intLit 1)) .close) = false := by decide
 end KernelStack

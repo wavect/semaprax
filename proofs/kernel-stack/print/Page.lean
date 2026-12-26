@@ -20,15 +20,15 @@ private def operators : List Text :=
   ["->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", ".."].map
     String.toList
 
--- The rest of a text literal and what follows it.
-private def quoted : Text → Option (Text × Text)
+-- The declaration scan also sees character literals in unquoted code.
+private def quoted (delimiter : Char) : Text → Option (Text × Text)
   | [] => none
-  | '"' :: rest => some (['"'], rest)
   | '\\' :: c :: rest => do
-    let (text, rest) ← quoted rest
+    let (text, rest) ← quoted delimiter rest
     return ('\\' :: c :: text, rest)
   | c :: rest => do
-    let (text, rest) ← quoted rest
+    if c == delimiter then return ([c], rest)
+    let (text, rest) ← quoted delimiter rest
     return (c :: text, rest)
 
 private def tokens : Nat → Text → Option Tokens
@@ -37,8 +37,8 @@ private def tokens : Nat → Text → Option Tokens
   | fuel + 1, c :: rest =>
     if c == ' ' || c == '\n' then tokens fuel rest
     else if c == '/' && rest.head? == some '/' then tokens fuel (rest.dropWhile (· != '\n'))
-    else if c == '"' then do
-      let (text, rest) ← quoted rest
+    else if c == '"' || c == '\'' then do
+      let (text, rest) ← quoted c rest
       return (c :: text) :: (← tokens fuel rest)
     else if word c then do
       let tail ← tokens fuel (rest.dropWhile word)
@@ -49,6 +49,52 @@ private def tokens : Nat → Text → Option Tokens
       return [c] :: (← tokens fuel rest)
 
 private def lexed (text : Text) : Option Tokens := tokens text.length text
+
+private def printWords : Tokens :=
+  ["print", "println", "eprint", "eprintln", "string_format", "string_from_i64"].map String.toList
+
+-- Mirror the file-wide bindings of parser/captured.rs. Keep at most one
+-- entry per spelling. Quoted tokens and comments cannot declare anything.
+private def bindings (fileWide : Bool) : Tokens → Tokens → Tokens
+  | [], found => found
+  | key :: rest, found =>
+    let name := if fileWide then rest.head?.getD [] else key
+    let binds := if fileWide then
+        key == "fn".toList || key == "law".toList || key == "as".toList || key == "const".toList
+      else rest.head? != some ['(']
+    let found := if binds && printWords.contains name && !found.contains name then name :: found
+      else found
+    bindings fileWide rest found
+
+/-- Even declarations outside a certified passage can change what a print
+    means. Rust identifiers are ASCII. Outside literals and comments any
+    accepted non-ASCII trivia separates tokens. Keep LF for line comments. -/
+def printGlobals (source : List Nat) : List (List Char) :=
+  let text := source.map fun n => if n == 10 || (32 ≤ n && n < 127) then Char.ofNat n else ' '
+  match lexed text with
+  | some ts => bindings true ts []
+  | none => printWords
+
+private def messageFree (bound : Tokens) : Message → Bool
+  | .text _ => true
+  | .number _ => !bound.contains "string_from_i64".toList
+  | .format _ => !bound.contains "string_format".toList
+  | .join a b => messageFree bound a && messageFree bound b
+
+private def printWord (err line : Bool) : String :=
+  (if err then "e" else "") ++ (if line then "println" else "print")
+
+/-- Check only primitives used by this tree. Ordinary calls to user
+    functions retain their usual declaration and signature checks. -/
+def printsFree (bound : List (List Char)) : Talk → Bool
+  | .print err line msg rest =>
+    !bound.contains (printWord err line).toList && messageFree bound msg && printsFree bound rest
+  | .fork _ a b => printsFree bound a && printsFree bound b
+  | .when _ a b rest => printsFree bound a && printsFree bound b && printsFree bound rest
+  | .bind _ rest | .act _ rest | .set _ _ rest => printsFree bound rest
+  | .loop _ body rest | .count _ _ body rest | .turn body rest =>
+    printsFree bound body && printsFree bound rest
+  | _ => true
 
 private def expect : Tokens → Tokens → Option Tokens
   | [], rest => some rest
@@ -299,7 +345,7 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) (writable 
     let ts ← assigned decls env fuel index e writable ts
     talkTokens decls ret fuel writable site rest early env (← eat [";"] ts)
   | .print err line message rest, early, env, ts => do
-    let name := (if err then "e" else "") ++ (if line then "println" else "print")
+    let name := printWord err line
     let inside ← eat [name, "("] ts
     let ts ← eat [")", ";"] (← printedTokens decls env fuel message inside)
     talkTokens decls ret fuel writable site rest early (unread :: env) ts
@@ -379,7 +425,12 @@ private def functionTokens (moduleName : String) (decls : Declarations) (fuel : 
     if label.name == "main" then guard (fn.params.isEmpty && fn.ret == .int)
     let ts ← if derived then some ts else
       eatText ("@id(\"".toList ++ (label.id.toList ++ "\")".toList)) ts
-    let (env, ts) ← paramTokens fn.params (← eat ["fn", label.name, "("] ts)
+    let ts ← eat ["fn", label.name, "("] ts
+    -- In this scalar profile, a non-call occurrence in a function is
+    -- a parameter, a local (including a loop variable), or its use.
+    let locals := bindings false (ts.takeWhile (· != "fn".toList)) []
+    guard (printsFree locals fn.body)
+    let (env, ts) ← paramTokens fn.params ts
     let ts ← eat [")", "->", tyText fn.ret] ts
     let ts ← effectTokens "uses" label.uses ts
     let ts ← clauseTokens decls env fuel "requires" fn.requires ts
@@ -400,6 +451,8 @@ def spells (fuel : Nat) (moduleName : String) (permits : List String) (labels : 
   let decls := labels.zipWith (fun l fn =>
     (⟨l.id, l.name, [], []⟩, ⟨fn.params, fn.ret, .intLit 0, [], []⟩)) P
   let ts ← lexed (source.map Char.ofNat)
+  let globals := bindings true ts []
+  guard (P.all fun f => printsFree globals f.body)
   let ts ← eat [";"] (← eatText moduleName.toList (← eat ["module"] ts))
   let ts ← effectTokens "permit" permits ts
   let [] ← functionTokens moduleName decls fuel (labels.zip P) ts | none
@@ -475,4 +528,19 @@ example : writesTotal "mut" = true ∧ writesTotal "   " = false ∧
        ⟨[], .int, .done (.intLit 0), [], []⟩]
       (bytes "module app; fn f(n: i64) -> i64 { n = 1; n } fn main() -> i64 { 0 }") = false := by
   decide +kernel
+
+private def writesLine (extra : String) (body : String) : Bool :=
+  spells 8 "app" [] [⟨"auto:app.main", "main", []⟩, ⟨"auto:app." ++ extra, extra, []⟩]
+    [⟨[], .int, .print false true (.text [120]) (.done (.intLit 0)), [], []⟩,
+     ⟨[.int], .int, .done (.var 0), [], []⟩]
+    (bytes ("module app; fn main() -> i64 { " ++ body ++ " } fn " ++ extra ++
+      "(println: i64) -> i64 { println }"))
+
+set_option maxRecDepth 8192 in
+example : writesLine "other" "println(\"x\"); 0" = true ∧
+    writesLine "println" "println(\"x\"); 0" = false ∧
+    spells 8 "app" [] [⟨"auto:app.main", "main", []⟩]
+      [⟨[], .int, .bind (.intLit 1) (.print false true (.text [120]) (.done (.intLit 0))),
+        [], []⟩] (bytes "module app; fn main() -> i64 { let println = 1; println(\"x\"); 0 }") =
+      false := by decide +kernel
 end KernelStack

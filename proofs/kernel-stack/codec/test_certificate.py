@@ -947,6 +947,27 @@ class Statements(Case):
         self.assertIn("spx_print_literal_v1", row["host"])
         self.assertIn("spx_print_i64_v1", row["host"])
 
+    def test_a_user_print_outside_the_quoted_function(self):
+        source = (HERE.parent / "print/cases/streams.spx").read_text()
+        self.build(source)
+        mine = self.work / "mine.spx"
+        for extra, before in [
+            ('@id("streams.custom")\nfn println(text: string) -> i64\n{\n    string_len_chars(text)\n}\n', False),
+            ('@id("streams.custom")\nfn // split\n\tprintln(text: string) -> i64 { string_len_chars(text) }\n', True),
+        ]:
+            changed = (source.replace('@id("streams.main")', extra + '@id("streams.main")')
+                       if before else source + "\n" + extra)
+            self.rewrite(source=changed)
+            mine.write_text(changed)
+            result = self.check("--source", mine)
+            self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+            report = json.loads(result.stdout)
+            self.assertEqual(report["source"]["compared"], "matches")
+            self.assertIsNone(report["claim"])
+            (row,) = report["exports"]
+            self.assertEqual(row["status"], "uncertified")
+            self.assertIn("another source text", row["reason"])
+
     def test_a_changed_printed_integer_with_a_fresh_digest(self):
         self.build((HERE.parent / "print/cases/streams.spx").read_text())
         self.raw = self.module.read_bytes()

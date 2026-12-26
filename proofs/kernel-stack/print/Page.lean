@@ -241,6 +241,12 @@ private def assigned (decls : Declarations) (env : List Spelling) (fuel index : 
       eatText text (← eat [(arithText op).1 ++ "="] rest)
     | _ => none
 
+-- Only loop bodies may end with the legacy unused zero. In an if arm,
+-- a written zero is a value and a following minus can be subtraction.
+private inductive TalkSite where
+  | block | chain | loopBody
+  deriving BEq
+
 -- `early` is the block of an `if` without `else` that ends with `return`. The
 -- compiler takes the statements after such an `if` as its other block.
 -- fresh forbids shadowing. Only a let mut adds a writable name, and only
@@ -249,78 +255,78 @@ private def assigned (decls : Declarations) (env : List Spelling) (fuel index : 
 -- neither a return guard's implicit alternative nor a statement's continuation
 -- may take tokens after the chain. A braced block starts a fresh sequence.
 private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) (writable : List Text)
-    (chain : Bool) :
+    (site : TalkSite) :
     Talk → Bool → List Spelling → Tokens → Option Tokens
   | .done e, false, env, ts => do
-    guard (!chain || conditionalArm e)
+    guard (site != .chain || conditionalArm e)
     wanted decls env fuel ret e ts
   | .done e, true, env, ts | .give e, _, env, ts => do
     eat [";"] (← wanted decls env fuel ret e (← eat ["return"] ts))
-  -- Older programs end a loop body with an unused 0.
-  | .close, false, _, ts => some (if ts.take 2 == [['0'], ['}']] then ts.drop 1 else ts)
+  | .close, false, _, ts =>
+    some (if site == .loopBody && ts.take 2 == [['0'], ['}']] then ts.drop 1 else ts)
   | .leave again, _, _, ts => eat [if again then "continue" else "break", ";"] ts
   | .fork c yes no, early, env, ts => do
     let test ← typed decls env fuel .bool c
     let inside ← eat ["{"] (← eatText test (← eat ["if"] ts))
     (do
-      guard (!chain)
-      let rest ← eat ["}"] (← talkTokens decls ret fuel writable false yes true env inside)
+      guard (site != .chain)
+      let rest ← eat ["}"] (← talkTokens decls ret fuel writable .block yes true env inside)
       -- If every preceding arm exits, the last guard may take the suffix
       -- as its implicit alternative (parser/return_flow.rs).
       let rest := match no with
         | .fork .. => if rest.take 2 == ["else".toList, "if".toList] then rest.drop 1 else rest
         | _ => rest
-      talkTokens decls ret fuel writable false no early env rest) <|> (do
-      let rest ← eat ["}"] (← talkTokens decls ret fuel writable false yes early env inside)
+      talkTokens decls ret fuel writable site no early env rest) <|> (do
+      let rest ← eat ["}"] (← talkTokens decls ret fuel writable .block yes early env inside)
       match no with
       | .close => guard (!early); (do eat ["}"] (← eat ["else", "{"] rest)) <|> some rest
       | _ =>
         let rest ← eat ["else"] rest
-        (do eat ["}"] (← talkTokens decls ret fuel writable false no early env (← eat ["{"] rest))) <|> (do
+        (do eat ["}"] (← talkTokens decls ret fuel writable .block no early env (← eat ["{"] rest))) <|> (do
           guard (rest.head? == some "if".toList)
-          talkTokens decls ret fuel writable true no early env rest))
+          talkTokens decls ret fuel writable .chain no early env rest))
   | .bind e rest, early, env, ts => do
     let (name, canWrite, said, ts) ← named env ts
     let (ty, ts) ← valueTokens decls fuel e false env ts
     guard (said.all (· == (tyText ty).toList))
     let writable := if canWrite then name :: writable else writable
-    talkTokens decls ret fuel writable false rest early ((name, ty) :: env) (← eat [";"] ts)
+    talkTokens decls ret fuel writable site rest early ((name, ty) :: env) (← eat [";"] ts)
   | .act e rest, early, env, ts => do
-    guard (!chain)
+    guard (site != .chain)
     let (text, _) ← expressionText decls env fuel 0 e
-    talkTokens decls ret fuel writable false rest early (unread :: env) (← eat [";"] (← eatText text ts))
+    talkTokens decls ret fuel writable site rest early (unread :: env) (← eat [";"] (← eatText text ts))
   | .set index e rest, early, env, ts => do
     let ts ← assigned decls env fuel index e writable ts
-    talkTokens decls ret fuel writable false rest early env (← eat [";"] ts)
+    talkTokens decls ret fuel writable site rest early env (← eat [";"] ts)
   | .print err line message rest, early, env, ts => do
     let name := (if err then "e" else "") ++ (if line then "println" else "print")
     let inside ← eat [name, "("] ts
     let ts ← eat [")", ";"] (← printedTokens decls env fuel message inside)
-    talkTokens decls ret fuel writable false rest early (unread :: env) ts
+    talkTokens decls ret fuel writable site rest early (unread :: env) ts
   | .when c yes no rest, early, env, ts => do
     let test ← typed decls env fuel .bool c
     let ts ← eat ["{"] (← eatText test (← eat ["if"] ts))
-    let ts ← eat ["}"] (← talkTokens decls ret fuel writable false yes false env ts)
+    let ts ← eat ["}"] (← talkTokens decls ret fuel writable .block yes false env ts)
     let ts ← match no with
       | .close => (do eat ["}"] (← eat ["else", "{"] ts)) <|> some ts
       | _ => do
         let ts ← eat ["else"] ts
-        (do eat ["}"] (← talkTokens decls ret fuel writable false no false env (← eat ["{"] ts))) <|> (do
+        (do eat ["}"] (← talkTokens decls ret fuel writable .block no false env (← eat ["{"] ts))) <|> (do
           guard (ts.head? == some "if".toList)
-          talkTokens decls ret fuel writable true no false env ts)
-    if chain then
+          talkTokens decls ret fuel writable .chain no false env ts)
+    if site == .chain then
       guard (!early)
       match rest with
       | .close => some ts
       | _ => none
-    else talkTokens decls ret fuel writable false rest early (unread :: env) ts
+    else talkTokens decls ret fuel writable site rest early (unread :: env) ts
   | .loop c body rest, early, env, ts => do
     let test ← typed decls env fuel .bool c
     let ts ← (do eat ["{"] (← eatText test (← eat ["while"] ts))) <|> (do
       guard (test == "true".toList)
       eat ["loop", "{"] ts)
-    let ts ← eat ["}"] (← talkTokens decls ret fuel writable false body false env ts)
-    talkTokens decls ret fuel writable false rest early env ts
+    let ts ← eat ["}"] (← talkTokens decls ret fuel writable .loopBody body false env ts)
+    talkTokens decls ret fuel writable site rest early env ts
   | .count low high body rest, early, env, ts => do
     let name :: ts ← eat ["for"] ts | none
     guard (fresh env name)
@@ -334,8 +340,8 @@ private def talkTokens (decls : Declarations) (ret : Ty) (fuel : Nat) (writable 
       | _ => none
     let ts ← eat ["{"] ts
     let hidden := unread :: unread :: env
-    let ts ← eat ["}"] (← talkTokens decls ret fuel writable false body false ((name, .int) :: hidden) ts)
-    talkTokens decls ret fuel writable false rest early hidden ts
+    let ts ← eat ["}"] (← talkTokens decls ret fuel writable .loopBody body false ((name, .int) :: hidden) ts)
+    talkTokens decls ret fuel writable site rest early hidden ts
   | _, _, _, _ => none
 
 private def paramTokens : List Ty → Tokens → Option (List Spelling × Tokens)
@@ -379,7 +385,7 @@ private def functionTokens (moduleName : String) (decls : Declarations) (fuel : 
     let ts ← clauseTokens decls env fuel "requires" fn.requires ts
     let ts ← clauseTokens decls (("result".toList, fn.ret) :: env) fuel "ensures" fn.ensures ts
     let ts ← eat ["{"] ts
-    let ts ← eat ["}"] (← talkTokens decls fn.ret fuel [] false fn.body false env ts)
+    let ts ← eat ["}"] (← talkTokens decls fn.ret fuel [] .block fn.body false env ts)
     functionTokens moduleName decls fuel rest ts
 
 /-- Whether the source text spells this program. -/

@@ -490,7 +490,7 @@ fn near_project_function(
     diagnostic.with_help(help)
 }
 
-fn unknown_function_name(diagnostic: &Diagnostic) -> Option<&str> {
+pub(super) fn unknown_function_name(diagnostic: &Diagnostic) -> Option<&str> {
     if diagnostic.code != "SPX-T203" {
         return None;
     }

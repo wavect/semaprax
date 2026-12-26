@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codec_replay as codec  # noqa: E402
+import copy_export  # noqa: E402
 import entries  # noqa: E402
 import floating  # noqa: E402
 import statements  # noqa: E402
@@ -213,7 +214,9 @@ class Lean:
 
     def __init__(self, args, root, parts):
         self.args, self.work = args, Path(root)
-        self.library = b"\n".join(map(r.read, parts))
+        # Only the scalar library contains the mutual Eval block that needs ORDER.
+        self.scalar = parts != copy_export.PARTS
+        self.library = b"\n".join(map(r.read, parts)) if self.scalar else copy_export.library()
         version = r.run(self.work, args.lean, "--version").decode().strip()
         need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
         self.version = version
@@ -250,7 +253,7 @@ class Lean:
 
     def prove(self, chunk, general, theorems):
         content = f"import Library\n{chunk}".encode()
-        if self.args.replay:
+        if self.args.replay and self.scalar:
             content += ORDER
         output = self.compile("Certificate", content)
         if self.args.replay:
@@ -274,6 +277,14 @@ def certify(args, data, raw):
     """The rows, the claim and what Lean says. A function whose text the source model
     does not spell is outside the profile, and not a reason to refuse the file."""
     names = [name for name, _ in exports(raw)]
+    candidate = copy_export.candidate(data, raw, names)
+    if candidate:
+        row, judge, proof = candidate
+        with tempfile.TemporaryDirectory(dir=args.scratch) as root:
+            tool = Lean(args, root, copy_export.PARTS)
+            need(tool.judge(judge) == [True], "the file does not have the code of the source")
+            checked = tool.prove(proof, copy_export.GENERAL, copy_export.CASES)
+            return [row], copy_export.CLAIM, checked
     tools = {}
 
     def lean(extra=()):

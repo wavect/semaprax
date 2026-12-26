@@ -149,7 +149,7 @@ fn main() -> i64
 | `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
 | `@expect_called("call")` | the test made this call | the call's effect |
 | `@expect_not_called("call")` | the test did not make this call | the call's effect |
-| `@expect_followed_by("first", "second")` | the test made the first call, and each time a second one later | both effects |
+| `@expect_followed_by("first", "second")` | the first operation and path occurred, and each matching first call had a later matching second call | both effects |
 | `@expect_call_count("call", "2")` | the test made this call so many times | the call's effect |
 
 Design and rules:
@@ -251,9 +251,11 @@ the chosen answers in `given`; `incomplete` lists each such test with `ran` and
 
 ### Expected calls
 
-A call is written as its operation, which means every call of it, or as a file
-operation, one space and the path: `"file_read_text"` or
-`"file_read_text in/a.txt"`. The operations are `args_len`, `arg_utf8`,
+An operation name matches every call of that operation. For a file operation,
+add a space and a path to select only that file. For example, `"file_read_text"`
+matches any path and `"file_read_text in/a.txt"` matches only `in/a.txt`.
+
+The operations are `args_len`, `arg_utf8`,
 `stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
 `file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
 `stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
@@ -290,14 +292,42 @@ fn main() -> i64
 }
 ```
 
-`@expect_followed_by` fails when the first call is missing, or when no second
-call comes after its last one. A failure lists the calls:
-`` `stdin_read` was not called; the calls were args_len ``. They are compared
-after the test returned `0`, like the other expectations. Only the interpreter
-keeps the calls, so `--target native` and `--target wasm` refuse such a test
-with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
-A test that expects calls fails when it makes more than 4,096 of them, or passes
-more than 2 MiB to them, because the rest is not kept.
+### Select reads by their answer
+
+For `stdin_read`, `file_read` and `file_read_text`, append `=empty` or
+`=nonempty` to the operation name to select answers with zero bytes or at
+least one byte. Put any file path after the qualifier, separated by one
+space. An unknown qualifier or one on another operation is `SPX-P131`.
+Unqualified names continue to match both kinds of answer.
+
+| Expectation | What it checks |
+| --- | --- |
+| `@expect_called("stdin_read=empty")` | At least one read returned empty stdin. |
+| `@expect_not_called("file_read=nonempty in/a.txt")` | No read of that file returned any bytes. This also passes if the test never read that file. |
+| `@expect_call_count("file_read_text=empty", "2")` | Exactly two text reads returned empty answers, across all paths. |
+| `@expect_followed_by("file_read_text=empty a.txt", "file_read=nonempty b.txt")` | The test read `a.txt` as text. Every empty answer had a later nonempty byte read of `b.txt`. |
+
+For `@expect_followed_by`, the first operation must occur at the specified
+path, if any. In the last example, skipping the read of `a.txt` fails.
+Reading only nonempty text from it passes without a read of `b.txt`.
+If several answers match the first selector, one matching second call
+after the last of them suffices. Without a first answer filter, every
+first call needs a later match.
+
+The interpreter checks these expectations after the test returns `0`.
+A failure lists the calls, for example
+`` `stdin_read` was not called; the calls were args_len ``.
+In `--json`, the `calls` list shows the actual answer qualifier only for
+read operations and paths queried with an answer filter. For example,
+asking about `"file_read_text=empty a.txt"` can show
+`"file_read_text=nonempty a.txt"`, while a read of `b.txt` remains
+`"file_read_text b.txt"` unless separately selected. The list exposes no
+returned bytes.
+
+Only the interpreter keeps the calls. Both `--target native` and
+`--target wasm` refuse call expectations with `SPX-F118`. A test that
+expects calls fails when it makes more than 4,096 of them or passes more
+than 2 MiB to them, because the rest is not kept.
 
 ### Boundary answers
 

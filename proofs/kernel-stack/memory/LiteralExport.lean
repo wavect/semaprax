@@ -26,14 +26,18 @@ def sourceMain : BitVec 64 := BitVec.ofNat 64 literal.length
 def symbol := ascii "semaprax_main"
 
 -- Canonical one- and two-byte vector lengths suffice for this module.
+private def vectorLength : Raw → Option (Nat × Raw)
+  | [] => none
+  | b :: rest =>
+    if b < 128 then some (b, rest) else do
+      let h :: tail := rest | none
+      guard (0 < h ∧ h < 128)
+      return (b - 128 + 128 * h, tail)
+
 private def vector (bs : Raw) : Option (Raw × Raw) := do
-  let b :: tail := bs | none
-  let (n, rest) ← if b < 128 then some (b, tail) else do
-    let h :: rest := tail | none
-    guard (0 < h ∧ h < 128)
-    return (b - 128 + 128 * h, rest)
-  guard (n ≤ rest.length)
-  return (rest.take n, rest.drop n)
+  let (n, tail) ← vectorLength bs
+  guard (n ≤ tail.length)
+  return (tail.take n, tail.drop n)
 
 private def sectionBytes (tag : Nat) (bs : Raw) : Option (Raw × Raw) := do
   let b :: tail := bs | none
@@ -208,6 +212,30 @@ private def invoke (word : BitVec 64) (m : Bytes) (old depth sticky : BitVec 32)
       else none
   else none
 
+-- Keep the output symbolic while reducing the two control-flow blocks.
+-- The result is recovered by the frame load/store theorem, without
+-- expanding the individual byte writes during definitional equality.
+private theorem worker_first (word : BitVec 64) (m : Bytes) :
+    workerStep word m 131064 131064 0 0 =
+      some ⟨0,131064,0,0,(store 4 slot (extracted word) m).2⟩ := by
+  have safe : ¬(((0 : BitVec 32) + 1).toNat > 256 ∨
+      ((131064 : BitVec 32) - 8).toNat > (131064 : BitVec 32).toNat) := by decide
+  have restored : ((0 : BitVec 32) + 1) - 1 = 0 := by decide
+  have written := (load_store (pages := 4) (a := resultSlot 131064)
+    (by decide) (extracted word) m).1
+  simp only [workerStep, ite_eq_right safe, written, ↓reduceIte, restored, slot]
+
+private theorem invoke_first (word : BitVec 64) (m : Bytes) :
+    invoke word m 131072 0 0 =
+      some ⟨extracted word,131072,0,0,(store 4 slot (extracted word) m).2⟩ := by
+  have room : 8 ≤ (131072 : BitVec 32).toNat := by decide
+  have base : (131072 : BitVec 32) - 8 = 131064 := by decide
+  have ok : fallsThrough 0 = true := by decide
+  have loaded := (load_store (pages := 4) (a := resultSlot 131064)
+    (by decide) (extracted word) m).2
+  simp only [invoke, ite_eq_left room, base, worker_first, Option.bind_some,
+    ite_eq_left ok, slot, loaded]
+
 def run (raw : Raw) (m : Bytes) : Option Answer :=
   (scan raw).bind fun word => invoke word (install m) 131072 0 0
 
@@ -230,13 +258,10 @@ theorem certifies {text raw name : Raw} (checked : check text raw name = true) :
   let before := install m
   let after := (store 4 slot (extracted carrier) before).2
   have fits : Fits 4 slot := by decide
-  have returned : load 4 slot after = some sourceMain := by
-    have stored := (load_store fits (extracted carrier) before).2
-    exact stored.trans (congrArg some (extracted_length (initialized m)))
   refine ⟨after, ?_, ?_, ?_⟩
-  · rw [run, scanned]
-    exact congrArg (fun result : Option (BitVec 64) =>
-      result.bind fun x => some (Answer.mk x 131072 0 0 after)) returned
+  · have length : sourceMain = extracted carrier := (extracted_length (initialized m)).symm
+    simp only [run, scanned, Option.bind_some, length]
+    exact invoke_first carrier before
   · intro i away
     exact byte_isolation fits (extracted carrier) before i away
   · have apart : pool.base + pool.size ≤ slot.frame.first ∨ slot.frame.stop ≤ pool.base := by decide

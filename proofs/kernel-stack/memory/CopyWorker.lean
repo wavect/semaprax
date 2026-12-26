@@ -81,27 +81,32 @@ private def writeWord (align off : Nat) (s : State) : Option State := do
 /-- Execute one straight-line fragment, consuming every byte. The only
     multi-byte immediate admitted here is the signed LEB128 encoding of 256.
     The fixed body check also restricts all index immediates to one byte. -/
-private def linear : List Nat → State → Option State
-  | [], s => some s
-  | 0x20 :: i :: tail, s => do
+private def walk : Nat → List Nat → State → Option State
+  | _, [], s => some s
+  | fuel + 1, 0x20 :: i :: tail, s => do
     let x ← s.locals[i]?
-    linear tail { s with operands := x :: s.operands }
-  | 0x21 :: i :: tail, s => (setLocal i false s).bind (fun t => linear tail t)
-  | 0x22 :: i :: tail, s => (setLocal i true s).bind (fun t => linear tail t)
-  | 0x23 :: i :: tail, s => (getGlobal i s).bind (fun t => linear tail t)
-  | 0x24 :: i :: tail, s => (setGlobal i s).bind (fun t => linear tail t)
-  | 0x41 :: 0x80 :: 2 :: tail, s => linear tail { s with operands := .short 256 :: s.operands }
-  | 0x41 :: n :: tail, s => do
+    walk fuel tail { s with operands := x :: s.operands }
+  | fuel + 1, 0x21 :: i :: tail, s => (setLocal i false s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x22 :: i :: tail, s => (setLocal i true s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x23 :: i :: tail, s => (getGlobal i s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x24 :: i :: tail, s => (setGlobal i s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x41 :: 0x80 :: 2 :: tail, s => walk fuel tail { s with operands := .short 256 :: s.operands }
+  | fuel + 1, 0x41 :: n :: tail, s => do
     guard (n < 64)
-    linear tail { s with operands := .short (BitVec.ofNat 32 n) :: s.operands }
-  | 0x4b :: tail, s =>
-    (binary (fun a b => if a.toNat > b.toNat then 1 else 0) s).bind (fun t => linear tail t)
-  | 0x6a :: tail, s => (binary (· + ·) s).bind (fun t => linear tail t)
-  | 0x6b :: tail, s => (binary (· - ·) s).bind (fun t => linear tail t)
-  | 0x72 :: tail, s => (binary (· ||| ·) s).bind (fun t => linear tail t)
-  | 0x29 :: align :: off :: tail, s => (readWord align off s).bind (fun t => linear tail t)
-  | 0x37 :: align :: off :: tail, s => (writeWord align off s).bind (fun t => linear tail t)
-  | _, _ => none
+    walk fuel tail { s with operands := .short (BitVec.ofNat 32 n) :: s.operands }
+  | fuel + 1, 0x4b :: tail, s =>
+    (binary (fun a b => if a.toNat > b.toNat then 1 else 0) s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x6a :: tail, s => (binary (· + ·) s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x6b :: tail, s => (binary (· - ·) s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x72 :: tail, s => (binary (· ||| ·) s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x29 :: align :: off :: tail, s => (readWord align off s).bind (fun t => walk fuel tail t)
+  | fuel + 1, 0x37 :: align :: off :: tail, s => (writeWord align off s).bind (fun t => walk fuel tail t)
+  | _, _, _ => none
+
+-- One unit per decoded instruction suffices since every step consumes
+-- at least one byte. Reaching zero with remaining bytes refuses the proof.
+private def linear (code : List Nat) (s : State) : Option State :=
+  walk code.length code s
 
 -- The body of function 7, from the locals vector through the final end.
 -- Each fragment is executed directly below. Only the single captured
@@ -183,7 +188,10 @@ set_option maxHeartbeats 2000000 in
 private theorem steps (m : Bytes) (x : I64) :
     run workerBody m x 65528 65528 0 0 = reads m x := by
   rw [run, ite_eq_left rfl]
-  rfl
+  first
+  | rfl
+  | simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
+      linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
 
 private theorem field_read (m : Bytes) (x : I64) :
     load 1 field (store 1 binding x m).2 = some x := by
@@ -228,14 +236,20 @@ set_option maxHeartbeats 2000000 in
 theorem refused_depth (m : Bytes) (x : I64) :
     run workerBody m x 65528 65528 256 0 = some ⟨m, 65528, 256, 1, 18⟩ := by
   rw [run, ite_eq_left rfl]
-  rfl
+  first
+  | rfl
+  | simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
+      linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
 theorem refused_stack (m : Bytes) (x : I64) :
     run workerBody m x 65528 15 0 0 = some ⟨m, 15, 0, 1, 18⟩ := by
   rw [run, ite_eq_left rfl]
-  rfl
+  first
+  | rfl
+  | simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
+      linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
 
 #print axioms changed
 #print axioms complete

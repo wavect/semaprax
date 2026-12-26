@@ -61,7 +61,7 @@ theorem construct (ok : Valid h) (small : xs.length ≤ 8192)
 private theorem fill (ok : Valid h) (small : xs.length ≤ 8192)
     (space : h.next + 16 * xs.length = h.pages * 65536) :
     ∃ p out, Built h xs p out ∧ out.next = out.pages * 65536 ∧ ¬ Room out := by
-  obtain ⟨p, out, result⟩ := construct ok small space.le
+  obtain ⟨p, out, result⟩ := construct ok small (by omega)
   have full : out.next = out.pages * 65536 := by
     rw [result.cursor, result.pages, space]
   refine ⟨p, out, result, full, ?_⟩
@@ -74,8 +74,8 @@ theorem length_frontier (ok : Valid h) (size : xs.length = 8192)
     (space : h.next + 131072 = h.pages * 65536) :
     ∃ p out, Built h xs p out ∧ out.next = out.pages * 65536 ∧ ¬ Room out ∧
       ∀ x, cons out x p = (.lengthLimit, out) := by
-  obtain ⟨p, out, result, full, tight⟩ := fill (xs := xs) ok size.le (by omega)
-  exact ⟨p, out, result, full, tight, limit_first result.valid result.root size.ge⟩
+  obtain ⟨p, out, result, full, tight⟩ := fill (xs := xs) ok (by omega) (by omega)
+  exact ⟨p, out, result, full, tight, limit_first result.valid result.root (by omega)⟩
 
 /-- With one fewer slot the 8191-cell tail still admits a new head by
     length, so lack of space selects status 20 without changing the heap. -/
@@ -89,22 +89,33 @@ theorem capacity_frontier (ok : Valid h) (size : xs.length = 8191)
 
 -- Both boundaries are reachable from reset, with arbitrary initial bytes.
 -- Moving the arena start by one cell removes exactly one available slot.
+set_option maxRecDepth 16384 in
+private theorem full_at_reset (m : Bytes) (xs ys : List Word)
+    (long : xs.length = 8192) (short : ys.length = 8191) :
+    (∃ p out, Built (reset m 3 65536) xs p out ∧
+      out.next = 196608 ∧ ∀ x, cons out x p = (.lengthLimit, out)) ∧
+    (∃ p out, Built (reset m 3 65552) ys p out ∧
+      out.next = 196608 ∧ ∀ x, cons out x p = (.exhausted, out)) := by
+  constructor
+  · obtain ⟨p, out, result, full, _, refuse⟩ :=
+      length_frontier (h := reset m 3 65536) (xs := xs)
+        (by simp only [Valid, reset]; decide) long (by simp [reset])
+    simp only [result.pages, reset] at full
+    exact ⟨p, out, result, by omega, refuse⟩
+  · obtain ⟨p, out, result, full, _, refuse⟩ :=
+      capacity_frontier (h := reset m 3 65552) (xs := ys)
+        (by simp only [Valid, reset]; decide) short (by simp [reset])
+    simp only [result.pages, reset] at full
+    exact ⟨p, out, result, by omega, refuse⟩
+
 theorem reachable (m : Bytes) (w : Word) :
     (∃ p out, Built (reset m 3 65536) (List.replicate 8192 w) p out ∧
       out.next = 196608 ∧ ∀ x, cons out x p = (.lengthLimit, out)) ∧
     (∃ p out, Built (reset m 3 65552) (List.replicate 8191 w) p out ∧
-      out.next = 196608 ∧ ∀ x, cons out x p = (.exhausted, out)) := by
-  constructor
-  · obtain ⟨p, out, result, full, _, refuse⟩ :=
-      length_frontier (h := reset m 3 65536) (xs := List.replicate 8192 w)
-        (by simp only [Valid, reset]; decide) List.length_replicate rfl
-    rw [result.pages] at full
-    exact ⟨p, out, result, full, refuse⟩
-  · obtain ⟨p, out, result, full, _, refuse⟩ :=
-      capacity_frontier (h := reset m 3 65552) (xs := List.replicate 8191 w)
-        (by simp only [Valid, reset]; decide) List.length_replicate rfl
-    rw [result.pages] at full
-    exact ⟨p, out, result, full, refuse⟩
+      out.next = 196608 ∧ ∀ x, cons out x p = (.exhausted, out)) :=
+  full_at_reset m (List.replicate 8192 w) (List.replicate 8191 w)
+    (List.length_replicate (n := 8192) (a := w))
+    (List.length_replicate (n := 8191) (a := w))
 
 #print axioms construct
 #print axioms length_frontier

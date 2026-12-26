@@ -38,7 +38,6 @@ impl Rewrite<'_> {
         &mut self,
         place: &Place,
         key: Range,
-        required: bool,
     ) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
         let value = self.value(key.0, key.1)?;
         let text = place.rows.key == "string";
@@ -55,7 +54,7 @@ impl Rewrite<'_> {
         if !text || literal {
             self.put("let $0 : $1 = $2 ;", &[&name, &ty, &value]);
         } else if self.simple(key) {
-            let spot = self.position(place, &value, required);
+            let spot = self.position(place, &value, false);
             self.put(
                 "let $0 : string = $1 . to_string ( ) ;",
                 &[&name, &copy(&value)],
@@ -106,7 +105,7 @@ impl Rewrite<'_> {
 
     /// `m[k] = v;`
     pub(super) fn set(&mut self, place: &Place, key: Range, value: Range) -> Read<()> {
-        let (key, initial) = self.capture_key(place, key, false)?;
+        let (key, initial) = self.capture_key(place, key)?;
         let stable = initial.filter(|_| !self.mentions_owner(place, value));
         let mut value = self.value(value.0, value.1)?;
         let ty = self.row_type(&place.rows);
@@ -133,13 +132,17 @@ impl Rewrite<'_> {
     /// `m[k].points += 2;`, `m[k].push(x);`: the tokens in `change` stand
     /// behind `m[k]`.
     fn change(&mut self, place: &Place, key: Range, change: Range) -> Read<()> {
-        let refresh = self.mentions_owner(place, change);
-        let (key, initial) = if refresh {
-            self.capture_key(place, key, true)?
-        } else {
-            (self.value(key.0, key.1)?, None)
-        };
-        let spot = initial.unwrap_or_else(|| self.position(place, &key, true));
+        let key = self.value(key.0, key.1)?;
+        let spot = self.position(place, &key, true);
+        // Keep the stored key across a possible relocation. The checked
+        // lookup above is the only evaluation of the source key.
+        let saved = self.mentions_owner(place, change).then(|| {
+            let [_, keys, _] = self.three(place);
+            let name = self.fresh(&format!("{}_key", place.name));
+            let (name, ty) = (self.name(&name), self.name(&place.rows.key));
+            self.put("let $0 : $1 = $2 [ $3 ] ;", &[&name, &ty, &keys, &spot]);
+            name
+        });
         let mut value = self.stored(place, &spot);
         if place.rows.wrapped() {
             let held = self.fresh(&format!("{}_held", place.name));
@@ -160,8 +163,8 @@ impl Rewrite<'_> {
         }
         // A change needs an existing row both at the initial read and
         // at writeback. A removed key must not target its replacement.
-        let spot = if refresh {
-            self.position(place, &copy(&key), true)
+        let spot = if let Some(key) = saved {
+            self.position(place, &key, true)
         } else {
             spot
         };
@@ -171,7 +174,7 @@ impl Rewrite<'_> {
 
     /// `m.remove(k);`
     fn remove(&mut self, place: &Place, key: Range) -> Read<()> {
-        let (key, initial) = self.capture_key(place, key, false)?;
+        let (key, initial) = self.capture_key(place, key)?;
         let spot = initial.unwrap_or_else(|| self.position(place, &key, false));
         let key = copy(&key);
         let [at, keys, rows] = self.three(place);

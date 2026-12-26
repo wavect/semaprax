@@ -88,8 +88,8 @@ private def instructions : Bytes :=
    0x6b,0x24,0,0x20,2,0x0b]
 
 private theorem worker_result (e : Engine) (x y : Bits) :
-    walk e (fun _ _ _ _ _ => none) instructions ⟨[x,y,0], [], 0, [0]⟩ =
+    walk e (fun _ _ _ _ _ => none) instructions ⟨[x,y,0#64], [], 0#32, [0#32]⟩ =
       some ⟨[x,y,e.sub x y], [.f (e.sub x y)], 0, [0,1,0]⟩ := by
-  rfl
+  simp [instructions, walk, guard]
 
 end F64Difference

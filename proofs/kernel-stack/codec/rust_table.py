@@ -296,8 +296,15 @@ def run(unit):
 
 def main():
     unit = binding()
+    if sys.argv[1:] == ["--lean"]:
+        here = Path(__file__).resolve().parent
+        names = ("RustTable.lean", "RustData.lean", "RustLiterals.lean")
+        sys.stdout.buffer.write(b"\n".join((
+            I32["lean_unit"](), *((here / name).read_bytes() for name in names)
+        )))
+        return
     if len(sys.argv) != 1:
-        raise SystemExit("usage: rust_table.py")
+        raise SystemExit("usage: rust_table.py [--lean]")
     rejected = drift_controls()
     run(unit)
     print(f"Rust literal table passed {len(CASES)} sequences and {rejected} drift controls")

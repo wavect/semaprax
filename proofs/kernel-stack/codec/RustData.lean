@@ -33,7 +33,8 @@ def read (raw : Bytes) : Option (Bytes × Bytes) := do
 
 theorem payload_fits (body : Bytes) (fits : 1024 + body.length < 4294967296) :
     (payload body).length < 4294967296 := by
-  have bound := (unsignedBounds 4 body.length).2.1
+  have bound : (KernelStack.unsigned 5 body.length).length ≤ 5 :=
+    (unsignedBounds 4 body.length).2.1
   simp only [payload, KernelStack.vec, KernelStack.count, List.length_append,
     List.length_cons, List.length_nil]
   omega

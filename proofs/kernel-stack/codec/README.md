@@ -316,6 +316,46 @@ BitVec operations describe the reviewed Rust and the sink appends
 successfully. They do not derive Rust semantics, check allocation
 failure or admit more programs to the receipt checker.
 
+## Scalar string literals in memory (#3153)
+
+This check follows the scalar path with a literal table starting at 1024,
+without text exports or owned adapters. Given the strings visited by the
+compiler, [the table model](RustTable.lean) appends each new byte string
+once. Every earlier offset stays valid. A duplicate leaves both the table
+and bytes unchanged. The exclusive end must fit a u32 before a new entry
+is recorded. An empty string may share an address with the next entry.
+
+[The data reader](RustData.lean) checks section 11, one active segment in
+memory zero, the signed constant 1024, the end opcode, the payload length
+and exhaustion inside the section. [The joint theorem](RustLiterals.lean)
+connects each occurrence in a successful history to its decoded pointer
+and byte count. Slicing the decoded segment at that location recovers the
+original bytes. Neither reader consumes the suffix. The page calculation
+gives the least whole number of pages that fits the table, up to 65,536.
+
+With the same tool versions and scratch setup, run the commands below
+separately. The first builds just the pinned Rust fragments. The second
+includes the writer and frame proofs in the same Lean unit.
+
+```sh
+python3 -IB rust_table.py
+python3 -IB rust_table.py --lean > "$scratch/Literals.lean"
+(cd "$scratch" && lean -j1 Literals.lean)
+```
+
+[The driver](rust_table.py) checks concrete memory and data sections,
+both operands and the call to import 7. Its eight histories include NUL,
+multibyte UTF-8, duplicate and empty strings, 8,192 as both offset and
+length, and the transition from one page to two. The exclusive-end
+controls exercise the arithmetic without allocating the maximum table.
+
+The proof assumes the visit order, exact UTF-8 input bytes, structural
+map equality, a host with at least 32-bit sizes and successful allocation
+and writes. The driver uses a Vec sink and minimal expression, layout and
+diagnostic stand-ins. It does not derive the traversal from source, verify
+host behavior or memory initialization by an engine, cover the distinct
+borrowed-text profile, or change receipt admission.
+
 ## Reproduce the pinned comparison
 
 ```sh

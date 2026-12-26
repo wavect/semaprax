@@ -70,6 +70,30 @@ theorem empty_string (valid : Valid t) (miss : t.offsets [] = none) :
   obtain ⟨next, step, data, hit, _⟩ := fresh miss (by simpa using valid.1)
   exact ⟨next, step, by simpa using data, hit⟩
 
+/-- Every old offset is stable even if the new value is a duplicate.
+    In both success cases and on refusal the old bytes form a prefix. -/
+theorem stable (t : Table) (value : Bytes) :
+    let out := (intern t value).2
+    (∃ extra, out.bytes = t.bytes ++ extra) ∧
+    ∀ key pos, t.offsets key = some pos → out.offsets key = some pos := by
+  cases hit : t.offsets value with
+  | some pos =>
+    rw [duplicate hit]
+    exact ⟨⟨[], (List.append_nil _).symm⟩, fun _ _ old => old⟩
+  | none =>
+    by_cases fits : 1024 + t.bytes.length + value.length < 4294967296
+    · obtain ⟨next, step, data, _, other⟩ := fresh hit fits
+      rw [step]
+      refine ⟨⟨value, data⟩, ?_⟩
+      intro key pos old
+      have ne : key ≠ value := by
+        intro same
+        rw [same, hit] at old
+        cases old
+      exact (other key ne).trans old
+    · rw [overflow hit (Nat.le_of_not_lt fits)]
+      exact ⟨⟨[], (List.append_nil _).symm⟩, fun _ _ old => old⟩
+
 private theorem success (step : intern t value = (true, u)) :
     ((∃ pos, t.offsets value = some pos) ∧ u = t) ∨
     (1024 + t.bytes.length + value.length < 4294967296 ∧ u = recordEntry t value) := by
@@ -134,6 +158,7 @@ theorem retrieve (history : History xs t) (member : value ∈ xs) :
 #print axioms duplicate
 #print axioms overflow
 #print axioms fresh
+#print axioms stable
 #print axioms empty_string
 #print axioms history_valid
 #print axioms history_domain

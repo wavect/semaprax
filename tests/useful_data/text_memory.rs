@@ -61,13 +61,20 @@ EXIT        let part = string_from_i64(i);
 
 /// `COUNTER` with a `malloc` that fails the allocation number `SPX_TEST_FAIL`.
 fn failing_counter() -> String {
-    let start = "atexit(spx_test_report);";
     let allocate = "void *found = malloc(size);";
-    assert!(COUNTER.contains(start) && COUNTER.contains(allocate));
-    let counter = COUNTER
-        .replace(
-            start,
-            r#"atexit(spx_test_report);
+    assert!(COUNTER.contains(allocate));
+    counter_with_failure_index().replace(
+        allocate,
+        "if (spx_test_left && --spx_test_left == 0) return NULL; void *found = malloc(size);",
+    )
+}
+
+fn counter_with_failure_index() -> String {
+    let start = "atexit(spx_test_report);";
+    assert!(COUNTER.contains(start));
+    let counter = COUNTER.replace(
+        start,
+        r#"atexit(spx_test_report);
 #ifdef _MSC_VER
 char at[32];
 size_t length = 0;
@@ -77,11 +84,7 @@ const char *at = getenv("SPX_TEST_FAIL");
 if (at) spx_test_left = atol(at);
 #endif
 "#,
-        )
-        .replace(
-            allocate,
-            "if (spx_test_left && --spx_test_left == 0) return NULL; void *found = malloc(size);",
-        );
+    );
     counter.replace(
         "static long spx_test_live;",
         "static long spx_test_live, spx_test_left;",
@@ -130,6 +133,64 @@ fn a_collection_or_bytes_without_memory_ends_with_the_same_status() {
     let skip = COLLECTIONS.replace("// EXIT", "if i == 1 { continue; } else { }");
     every_failed_allocation_is_reported("collection_memory", COLLECTIONS);
     every_failed_allocation_is_reported("collection_memory_exact", &skip);
+}
+
+/// The first 256 even keys fill the single ring. An interior odd key
+/// requires both directory arrays and a second ring for the split. Count
+/// only those requests for injection, but keep the ledger for every owner.
+#[test]
+fn a_failed_map_chunk_split_releases_the_directory_and_owned_values() {
+    if !command_available("clang") {
+        return;
+    }
+    let source = r#"module app.main;
+@id("main") fn main() -> i64 {
+    let mut held = map_new<i64, string>(257usize);
+    for i in 0..256 {
+        held = map_set<i64, string>(held, i * 2, "kept");
+    }
+    held = map_set<i64, string>(held, 255, "split");
+    string_len(map_get_or<i64, string>(held, 255, ""))
+}
+"#;
+    let c = codegen::emit_hir_c(&resolve(source)).unwrap();
+    let chunks = include_str!("../../src/codegen/native_emit/map_chunks.c");
+    assert_eq!(c.matches(chunks).count(), 1);
+    let observed = chunks.replace("malloc(", "spx_test_chunk_malloc(");
+    let probe = r#"
+static void *spx_test_chunk_malloc(size_t size) {
+    if (spx_test_live < 256) abort();
+    if (spx_test_left && --spx_test_left == 0) return NULL;
+    return malloc(size);
+}
+"#;
+    let program = format!(
+        "{}{probe}{}",
+        counter_with_failure_index(),
+        c.replace(chunks, &observed)
+    );
+    for optimization in ["-O0", "-O2"] {
+        let binary = Binary::program("map_chunk_memory", &program, Some(optimization));
+        for at in 1..=4 {
+            let out = binary
+                .command()
+                .env("SPX_TEST_FAIL", at.to_string())
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let report = crate::long_writes::without_live_report(&stderr)
+                .unwrap_or_else(|| panic!("{optimization} {at}: {out:?}"));
+            if at == 4 {
+                assert!(out.status.success(), "{out:?}");
+                assert!(report.is_empty(), "{out:?}");
+                assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "5");
+            } else {
+                assert_eq!(out.status.code(), Some(73), "{out:?}");
+                assert!(report.contains(STATUS), "{out:?}");
+                assert!(out.stdout.is_empty(), "{out:?}");
+            }
+        }
+    }
 }
 
 /// The vectors of this plan contradict each other, so its points share no exit.

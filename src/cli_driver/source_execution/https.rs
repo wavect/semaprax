@@ -99,6 +99,10 @@ fn failure(error: HttpsError) -> HttpFailure {
 /// Fixtures carry response bytes, including the status line. Only its status
 /// field can indicate a redirect. The body may itself contain an HTTP response.
 fn redirect(response: &[u8]) -> bool {
+    // Keep the original refusal for malformed HTTP/1.1 redirect prefixes.
+    if response.starts_with(b"HTTP/1.1 3") {
+        return true;
+    }
     let line = response
         .split(|&byte| matches!(byte, b'\r' | b'\n'))
         .next()
@@ -300,7 +304,7 @@ mod tests {
 
     #[test]
     fn only_a_redirect_status_on_the_first_line_is_denied() {
-        for status in ["HTTP/1.0 300", "HTTP/1.1 302 Found", "HTTP/1.1 399 Other"] {
+        for status in ["HTTP/1.0 300", "HTTP/1.1 302 Found", "HTTP/1.1 399 Other", "HTTP/1.1 3"] {
             let mut host = provider(&format!("{status}\r\n\r\n"), 1024);
             assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::AuthorityDenied));
         }

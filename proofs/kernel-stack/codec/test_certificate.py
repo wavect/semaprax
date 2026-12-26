@@ -463,6 +463,19 @@ class Statements(Case):
         self.changed(b"\x42\x3d\x53", b"\x42\x3c\x53")
         self.refused(self.OTHER)
 
+    def test_counter_distance_must_decrease(self):
+        source = (HERE / "counter.spx").read_text()
+        self.build(source, "--export", "app.climb", "--export", "app.stuck")
+        self.raw = self.module.read_bytes()
+        rows = self.accepted("--source", self.work / "case.spx")
+        self.assertEqual(
+            {row["function"]: (row["ends"], row["depth_limit"]) for row in rows},
+            {"app.climb": ("proved", "not reached"), "app.stuck": ("not claimed", "not reached")},
+        )
+        # Change only the real counter's bound, then refresh the module digest.
+        self.changed(b"\x42\x39\x53", b"\x42\x38\x53")
+        self.refused(self.OTHER)
+
     def test_a_changed_byte_in_a_loop(self):
         self.module_of_exports("app.power")
         # The import of the multiplication becomes the one of the addition.

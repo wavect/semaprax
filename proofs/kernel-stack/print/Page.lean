@@ -131,12 +131,41 @@ private def template (decls : Declarations) (env : List Spelling) (fuel : Nat) :
       let args ← template decls env fuel rest (← strip ['}'] text)
       return (← typed decls env fuel .int e) :: args
 
-/-- The arguments of a print statement. -/
+-- A standalone quoted print can capture expressions before parsing
+-- (parser/captured.rs). Admit only openings known not to start a value:
+-- empty braces, digits alone, a leading space, or a key followed by
+-- ": " as in {n: 1} and {"a": 1}. Check *every* opening so {{n}} cannot
+-- pass as literal bytes either. It lowers to a string-valued argument.
+private def inertOpening (rest : Text) : Bool :=
+  match rest with
+  | [] | '{' :: _ | '}' :: _ | ' ' :: _ => true
+  | '"' :: tail =>
+    match tail.dropWhile word with
+    | '"' :: ':' :: ' ' :: _ => true
+    | _ => false
+  | _ =>
+    match rest.dropWhile word with
+    | ':' :: ' ' :: _ => true
+    | '}' :: _ => (rest.takeWhile word).all Char.isDigit
+    | _ => false
+
+private def plainLine : Text → Bool
+  | [] => true
+  | '{' :: rest => inertOpening rest && plainLine rest
+  | _ :: rest => plainLine rest
+
+/-- Only the whole argument can be a shorthand template. Joined literals
+    stay literal and explicit string_format uses its own doubled braces. -/
 private def printedTokens (decls : Declarations) (env : List Spelling) (fuel : Nat)
     (message : Message) (ts : Tokens) : Option Tokens :=
-  (do eatText (← messageText decls env fuel message) ts) <|>
+  (do
+    let text ← messageText decls env fuel message
+    if let .text bytes := message then guard (plainLine (bytes.map Char.ofNat))
+    eatText text ts) <|>
     match message, ts with
     | .format parts, ('"' :: text) :: rest => do
+      -- Without values, e.g. println("{{}}"), no braces are collapsed.
+      guard (parts.any fun part => match part with | .inr _ => true | .inl _ => false)
       let args ← template decls env fuel parts text
       args.foldlM (fun rest arg => do eatText arg (← eat [","] rest)) rest
     | _, _ => none

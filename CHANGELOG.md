@@ -8,6 +8,11 @@
 
 ## Wasm arithmetic checks
 
+- The binding proof covers writes, recursive dependencies, guarded
+  counters and memoized inference. A separate HIR walk now replays
+  33 compiler decisions from 16 checked functions in Lean. The proof
+  still assumes accurate extraction and guard recognition (#3176, #3177).
+
 - The [interval proofs](proofs/kernel-stack/codec/RANGES.md) cover nested
   i64 and usize arithmetic given sound operand bounds. A skipped check
   preserves the 64-bit result, first failure and operand order in the

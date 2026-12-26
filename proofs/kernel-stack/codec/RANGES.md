@@ -200,3 +200,51 @@ cutoff and retained the check. Removing a decisive write to an integer
 extreme from a comparison program changed a checked operation to raw.
 A nested write in an initializer still protected the original program.
 These cases use independently constructed model inventories.
+
+## Replay from checked programs (#3177)
+
+[The exporter](range_capture.rs) checks and resolves each [source](range_fixtures.py)
+with the compiler library. A [separate walk](range_walk.rs) tracks lexical
+scope, value IDs and expression IDs. It collects each block's writes in
+statement order, including both branches and nested initializers. The
+exporter assigns local numbers, recognizes guarded steps and compares
+the inventory with the raw operation IDs returned by the production
+`cannot_fail`. Only fixed Lean syntax, numbers and booleans cross the
+text boundary. No HIR names or source fragments are interpolated.
+
+[RangeReplay](RangeReplay.lean) starts with an empty cache per function
+and visits the operands of each operation in order, even for a guarded
+step. For accepted rows, `verified_safe` proves that a raw operation
+is valid and fits its type given reachable operands. A marked step
+additionally requires the actual strict comparison and unit increment.
+The theorem does not prove that the extractor found every write, that
+the guard holds at runtime or that the Rust walker has the same order.
+The replay tests those decisions on closed scalar programs with a
+single integer type for bindings and arithmetic. It excludes parameters,
+contracts, calls and projected places. It has no role in receipt admission.
+
+With the matching compiler library and the Lean outputs above, run
+
+```sh
+lean -j1 -o "$scratch/RangeReplay.olean" RangeReplay.lean &&
+rustc --edition 2021 --test range_capture.rs --extern "semaprax=$rlib" \
+  -L "dependency=$deps" -o "$scratch/range_capture" &&
+python3 -IB range_capture.py "$scratch/range_capture" "$scratch/Captured.lean" &&
+lean -j1 "$scratch/Captured.lean"
+```
+
+With the same `4ccc35f04` library, all three focused Rust tests passed.
+A valid function containing a call was refused by the walker. Altered
+HIR with duplicate identities, a missing target or a local escaping
+its block also failed. Lean 4.34.0 checked all 50 generated guards.
+The 16 functions agreed on 33 decisions. Flipping each decision alone
+failed replay, as did deleting the maximum signed store while retaining
+the original decision. Warming the cache of the first local changed
+the final addition in a 48-local chain from checked to raw. In both
+integer types, an extra counter or copy write kept the step raw and
+restored the check on the copied value's increment.
+
+The generated Lean file had SHA-256
+`d65a3eaaaf4ed59ea26995c37395039b8a402b81903aa794a4acd3d34ac3dfcc`.
+The [runner](range_capture.py) pins each function's expected result
+independently of the model.

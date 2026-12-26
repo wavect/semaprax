@@ -46,22 +46,53 @@ fn a_lock_pins_the_evidence_file_and_check_refuses_its_loss() {
     ] {
         fs::copy(example.join(file), root.join(file)).unwrap();
     }
+    let write_lock = || {
+        let locked = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(["lock", "--write"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(locked.status.success(), "{locked:?}");
+    };
+    let sarif = |exit| {
+        let output = cli(&root, &[".", "--sarif"]);
+        assert_eq!(output.status.code(), Some(exit), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["version"], "2.1.0");
+        let rows = report["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .any(|row| row["ruleId"] == "SPX-J123" && row["level"] == "error"),
+            exit == 1,
+            "{report}"
+        );
+    };
+    // Without an evidence pin the certificate file is optional.
+    write_lock();
+    let unpinned = fs::read_to_string(root.join("semaprax.lock")).unwrap();
+    assert!(!unpinned.contains("\"evidence\""), "{unpinned}");
+    assert!(cli(&root, &[]).status.success());
+    sarif(0);
     let emitted = cli(&root, &[".", "--emit-certificate"]);
     assert!(emitted.status.success(), "{emitted:?}");
     fs::write(root.join("semaprax.proof.json"), &emitted.stdout).unwrap();
-    let locked = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(["lock", "--write"])
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    assert!(locked.status.success(), "{locked:?}");
+    write_lock();
     let lock = fs::read_to_string(root.join("semaprax.lock")).unwrap();
     assert!(lock.contains("\"evidence\""), "{lock}");
     assert!(cli(&root, &[]).status.success());
+    sarif(0);
+    // The certificate still replays, but the lock pins its exact bytes.
+    let mut changed = emitted.stdout;
+    changed.push(b'\n');
+    fs::write(root.join("semaprax.proof.json"), changed).unwrap();
+    assert_eq!(cli(&root, &[]).status.code(), Some(1));
+    sarif(1);
     fs::remove_file(root.join("semaprax.proof.json")).unwrap();
     let missing = cli(&root, &[]);
     assert!(!missing.status.success(), "{missing:?}");
     assert!(String::from_utf8_lossy(&missing.stderr).contains("SPX-J123"));
+    sarif(1);
     fs::remove_dir_all(root).unwrap();
 }
 

@@ -136,33 +136,25 @@ fn print_notes(notes: &[String]) {
     eprint!("{}", noted(notes));
 }
 
-thread_local! {
-    static EVIDENCE_FAILURE: std::cell::Cell<Option<Vec<Diagnostic>>> =
-        const { std::cell::Cell::new(None) };
-}
-
-/// Why the certificates that the last checked Project's lock names did not
-/// replay, once.
-pub(crate) fn take_evidence_failure() -> Option<Vec<Diagnostic>> {
-    EVIDENCE_FAILURE.take()
-}
-
-/// A lock that names an evidence file must hold, certificates and all.
-fn replay_pinned_evidence(snapshot: &ProjectSnapshot) {
+/// A Project lock pinning evidence must verify before either output format
+/// can report success. The separate contract lock only supplies warnings.
+pub(crate) fn check_contracts(
+    snapshot: &ProjectSnapshot,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
     let path = snapshot.root().join(PROJECT_LOCK_FILE);
-    let pinned = read_lock(&path, MAX_PROJECT_LOCK_BYTES)
-        .ok()
-        .and_then(|lock| serde_json::from_str::<serde_json::Value>(&lock).ok())
-        .is_some_and(|lock| !lock["payload"]["evidence"].is_null());
-    if pinned {
-        EVIDENCE_FAILURE.set(verify_mode(snapshot).err());
+    if let Ok(lock) = read_lock(&path, MAX_PROJECT_LOCK_BYTES) {
+        let pinned = serde_json::from_str::<serde_json::Value>(&lock)
+            .is_ok_and(|value| !value["payload"]["evidence"].is_null());
+        if pinned {
+            project::verify_project_lock(snapshot, &lock)?;
+        }
     }
+    Ok(contract_warnings(snapshot))
 }
 
 /// What `check` says about the contract lock: nothing without one, and only
 /// warnings with one. `lock --contracts --verify` is the gate.
-pub(crate) fn contract_warnings(snapshot: &ProjectSnapshot) -> Vec<Diagnostic> {
-    replay_pinned_evidence(snapshot);
+fn contract_warnings(snapshot: &ProjectSnapshot) -> Vec<Diagnostic> {
     let path = snapshot.root().join(CONTRACT_LOCK_FILE);
     if matches!(std::fs::symlink_metadata(&path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
     {

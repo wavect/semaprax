@@ -207,7 +207,7 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
                 let rows = if lint {
                     Vec::new()
                 } else {
-                    cli::project_lock::contract_warnings(snapshot)
+                    cli::project_lock::check_contracts(snapshot)?
                 };
                 Ok((sources, rows))
             },

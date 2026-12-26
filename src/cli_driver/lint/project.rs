@@ -478,9 +478,6 @@ pub(in super::super) fn with_refutations<T>(
     load: impl FnOnce() -> T,
 ) -> (T, Result<Vec<Diagnostic>, Vec<Diagnostic>>) {
     let (loaded, observed) = observing(None, load);
-    if let Some(errors) = cli::project_lock::take_evidence_failure() {
-        return (loaded, Err(errors));
-    }
     let rows = observed.map_or(Ok(Vec::new()), |read| read.map(|read| read.rows));
     (loaded, rows)
 }

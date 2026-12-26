@@ -26,8 +26,9 @@ strength_review --verify "$SCRATCH/strength.json" --compact --max-bytes 2048
 
 The driver runs the ordinary body preview from scratch. It proves both
 modules, independently recompiles each checked graph and compares the
-contracts without requiring uniqueness. It uses those same finite
-[order analyses](AGAINST.md) for the additional check. All candidate
+contracts without requiring uniqueness. The additional check uses those same
+finite [order analyses](AGAINST.md), then tries the bounded affine case below
+on unsupported rows of the same checked graphs. All candidate
 functions count, including new declarations, disconnected helpers and
 the entry point. Source files are read only.
 
@@ -69,16 +70,43 @@ has a null candidate proof.
   Check the ordinary comparison for any inconclusive findings.
 
 The compact `full` digest covers the exact canonical full receipt,
-including its final newline and the strength driver digest. `--verify`
+including its final newline, the strength driver digest and the
+`affine_evaluator` digest of `smt_compare.py`. `--verify`
 recomputes the entire receipt and compares bytes. A compact view cannot
 serve as evidence for replay. Both forms have a 4 MiB ceiling and
 `--max-bytes` limits the selected output without truncation.
 
-These are local observations under the [review threat model](THREAT_MODEL.md).
+## Bounded affine results
+
 The scalar order fragment covers pure Boolean and signed 64-bit order
-predicates with at most four parameters. Variable arithmetic can prove
-in the body engine while the strength assessment stays open. Alternative
-results describe what the declaration allows. Neither answer needs to
+predicates with at most four parameters. For a pure function from one
+`i64` to `i64`, the preview also recognizes a single `ensures` of the form
+`result == e`, `result >= e` or `result <= e`. The bound `e` may use the
+parameter, integer literals, negation, addition, subtraction and multiplication
+where at least one operand is constant. The preconditions must be order
+predicates admitting at most 4,096 inputs in total.
+
+For example, under `requires x >= 0 && x <= 10`, `result == x + 1` gives one
+answer for each of 11 inputs. With `result >= x + 1`, both 1 and 2 satisfy
+the contract at zero. An inclusive lower bound equal to the largest `i64`
+allows only that value. The upper bound works symmetrically at the minimum.
+
+Each constant and each intervening gap forms a cell on which the preconditions
+have one truth value. The preview counts admitted integers across the whole
+signed range, then evaluates the bound at every admitted input, checking
+each intermediate operation. A successful assessment records `affine_inputs`.
+Any overflow discards even an earlier ambiguity witness. An empty domain,
+unsupported term, excessive domain or exhausted budget leaves uniqueness
+unknown. Both snapshots share eight million additional valuation units,
+charged by expression size for each cell and admitted input.
+
+This check uses the local evaluator without another solver invocation. It
+leaves the ordinary contract comparison, proof statuses and assumptions
+intact. Even a unique affine result leaves the overall decision at `review`
+when the ordinary comparison is inconclusive.
+
+These are local observations under the [review threat model](THREAT_MODEL.md).
+Alternative results describe what the declaration allows. Neither answer needs to
 be the actual return value. Intentional underspecification can be valid,
 and even a unique answer can violate the intended task. No result grants
 edit, publication or runtime authority.

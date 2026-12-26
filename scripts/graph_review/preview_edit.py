@@ -97,6 +97,11 @@ def decision(after, counts, relation):
 
 
 def generate(compiler, before, after, profile):
+    return generate_with_relations(compiler, before, after, profile)[0]
+
+
+def generate_with_relations(compiler, before, after, profile):
+    """Keep the two checked contract inventories available to the strength preview."""
     ids = tools(profile)
     binary = regression.file_digest(compiler)
     inputs = [review.read(p, review.MAX_SOURCE) for p in (before, after)]
@@ -109,7 +114,7 @@ def generate(compiler, before, after, profile):
         and [review.read(p, review.MAX_SOURCE) for p in (before, after)] == inputs,
         "input or tool drift",
     )
-    return report
+    return report, left[2], right[2]
 
 
 def compare(profile, ids, before, after, *, contracts=None):

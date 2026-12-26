@@ -126,3 +126,40 @@ The probe verifies JavaScript and Wasm against the paired capture and
 instantiates each package once. It alternates which compiler goes first,
 discards ten calls per route and records [forty calls](rank_calls.json)
 per route. Every returned i64 must agree, including during warmup.
+
+## Updating the shorter side of the native directory (#3135)
+
+With a relative origin for the chunk directory, changing a rank near the
+front can update the shorter prefix. A common shift of all absolute starts
+cancels when computing ranks relative to the first start. The origin may
+wrap in unsigned arithmetic. No ranks are exposed in that representation.
+
+[Counted adjustments](rank_shifts.txt) at `a93e4f6f4` and `87ec4ab7a`
+for one 50,000-key range, using the C runtime and an independent rank oracle:
+
+| Operation | Baseline | Candidate |
+| --- | ---: | ---: |
+| Ascending insert | 0 | 0 |
+| Descending insert | 10,293,520 | 49,744 |
+| Mixed insert | 4,969,444 | 2,511,117 |
+| Remove first until empty after refilling | 6,537,665 | 49,856 |
+
+[Run the counter](rank_shifts.py) with Python 3 from a checkout containing
+the baseline commit and a C11 compiler. It instruments adjustments to existing
+directory starts only. It excludes new entries, allocation and data movement.
+Each order also exercises mixed deletions and reinsertion.
+
+Separately, on macOS arm64, six alternating pairs of fresh native processes
+after one warm-up per binary gave medians of **15.77 ms and 9.80 ms**
+respectively for the unchanged [100,000-key application](scale.spx).
+All runs printed 100000 with exit zero and empty stderr.
+[Raw times and hashes](shift_times.json) include launch overhead and local
+scheduling noise. This small sample concerns only the two SEMAPRAX revisions.
+The counter and timing workloads have different keys and different sizes.
+
+To reproduce, use a separate directory for each revision. Copy the unchanged
+`scale.spx` to `app.spx` in each, and run that revision's
+`semaprax build app.spx --target native -o native` from there. Then run
+`python3 -IB shift_times.py --baseline-dir "$BASE" --candidate-dir "$CANDIDATE"`
+from this directory. The [driver](shift_times.py) checks the source, process
+result and artifact stability. Record the compiler revisions separately.

@@ -53,3 +53,34 @@ for the selected site versus 9,065 for the full listing at 128 calls. That
 is 108 vs 2,594 `o200k_base` tokens and 108 vs 2,593 `cl100k_base` tokens.
 The editor still sent the complete 3,500-byte source. The receipt includes
 the smaller fixtures too.
+
+## Four positions in one unsaved buffer (#3134)
+
+When the caller needs several sites, send the source once to
+`editor-buffer at-batch`. For one call, the full inventory was cheaper.
+For 16 and 128 calls, selecting the four positions together cost less than
+either the inventory or repeated lookups. The [receipt](batch.json) uses the
+compiler at `87ec4ab7a` with tiktoken 0.12.0. It counts the command including
+its final LF, the complete stdin and the unmodified reply as separate frames.
+
+| Calls | Four at requests | One symbols | One at-batch |
+| ---: | ---: | ---: | ---: |
+| 1 | 636 | 186 | 258 |
+| 16 | 1,164 | 588 | 390 |
+| 128 | 5,191 | 3,798 | 1,399 |
+| Total o200k_base | 6,991 | 4,572 | 2,047 |
+| Total cl100k_base | 7,001 | 4,570 | 2,042 |
+| Total bytes | 20,368 | 15,091 | 6,085 |
+
+The first three rows use o200k_base. Queries cover the first and last
+call, a declaration and a comment. With one call, first and last coincide.
+The [driver](batch.py) runs each distinct command once per fixture (17 actual
+launches) and checks the answers including duplicates and misses. Charging
+the repeated single lookup only once lowers its total to 6,817 o200k_base
+and 6,827 cl100k_base across 11 launches. Batching uses three launches.
+These are CLI exchanges. The extension-host measurement above has a
+different boundary and covers only one selection per buffer.
+
+```sh
+python3 -I -B benchmarks/cross-language-v1/kodo/site_cost/batch.py --compiler "$SPX"
+```

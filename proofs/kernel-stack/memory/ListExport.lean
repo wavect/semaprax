@@ -135,8 +135,9 @@ private def walk (grant : Bool) : Raw → State → Option State
     guard (s.grows = 0 ∧ s.pages = 1)
     -- Bounded stores have never touched the new page. Thus its bytes
     -- already read as zero when the address bound becomes two pages.
-    walk grant rest { s with stack := (if grant then s.pages else 4294967295) :: tail,
-      pages := if grant then s.pages + 1 else s.pages, grows := s.grows + 1 }
+    let answer := if grant then s.pages else 4294967295
+    let pages := if grant then s.pages + 1 else s.pages
+    walk grant rest { s with stack := answer :: tail, pages := pages, grows := s.grows + 1 }
   | _, _ => none
 termination_by structural code => code
 
@@ -301,9 +302,9 @@ private def invoke (g : Bool) : Option Answer := do
   let back ← callWorker g caller
   let restored ← wrapperReturn.act g back
   let checked ← traps.act g restored
-  let [zero] := checked.stack | none
+  let [isSuccess] := checked.stack | none
   let clean := { checked with stack := [] }
-  if zero = 0 then
+  if isSuccess = 0 then
     -- Else arm: local.get 2, call 6, unreachable. No result load.
     let arg ← walk g [0x20,2] clean
     let [status] := arg.stack | none

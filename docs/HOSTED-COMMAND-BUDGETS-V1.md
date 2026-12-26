@@ -514,6 +514,40 @@ memory, physical time or physical I/O. This is an interpreter-only API, not
 compiled backend batch support. The three `hosted_batch_` regressions cover
 admission, fresh state, publication failures and exact aggregate boundaries.
 
+### Storage retained by failed commands (#3162)
+
+A failed hosted evaluation drops both staged transcript buffers. This includes
+an unmet minimum at return and a maximum that denies a later write. An access
+denial also drops both buffers when it overrides an otherwise normal return,
+for example after a denied `file_status` followed by successful writes. Releasing
+the storage preserves the selected outcome, operation counts and steps. It
+does not change which bytes qualify for publication.
+
+The [capacity probe](../tests/useful_data/hosted_retention.rs) runs
+[echo](../tests/fixtures/command-policy/echo.spx) on 64 inputs of 16,384 bytes
+each. Each item reads once and writes twice, then misses a minimum of three
+stdout writes. At `e998ea3ae` the local library released zero bytes but the
+returned vectors retained **2,097,152 bytes** of capacity. The regression
+requires zero retained capacity. It sums `Vec<u8>::capacity()` by reference
+because cloning an empty vector can discard its allocation. This measures
+neither peak memory nor resident process size.
+
+To compare libraries, use the same probe checkout for both. In the repository
+root, set `scratch` to a writable directory, `rlib` to the SEMAPRAX library file
+and `deps` to its matching dependency directory. Use the compiler that built
+that library.
+
+```sh
+cat > "$scratch/retention.rs" <<EOF
+#[path = "$PWD/tests/useful_data/hosted_retention.rs"]
+mod retention;
+fn main() { println!("retained={}", retention::failed_batch_capacity()); }
+EOF
+rustc --edition=2021 "$scratch/retention.rs" -L "dependency=$deps" \
+  --extern "semaprax=$rlib" -o "$scratch/retention"
+"$scratch/retention"
+```
+
 ## Compiled invocation limits
 
 Two opt-in Rust library routes now compile the four `CommandEffectLimits`

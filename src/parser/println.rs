@@ -66,7 +66,7 @@ impl Parser {
     /// `println(argument)` as the `write` it means, or `None` where the file
     /// declares its own `println` or the source does not spell a text type.
     pub(super) fn println(&mut self, args: &[Expr], span: Span, write: &str) -> Option<Expr> {
-        if write == STDOUT && self.strings.declares_println {
+        if write == STDOUT && self.introduces(NAME) {
             return None;
         }
         self.printed(args, span, write, true)

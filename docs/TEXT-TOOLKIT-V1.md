@@ -311,6 +311,33 @@ Provided by the same rule as [split and lines](#split-and-lines).
   `text.count(part)` is the second, on a text the source spells.
   `text.count("\n")` counts the line ends, as `wc -l` does.
 
+### Unicode scalar positions
+
+A scalar ordinal starts at zero. Each combining mark counts separately.
+The functions borrow `text` as `str`, scan from the start and return an
+`i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
+`string` or `str`. No import or vector of characters is needed.
+
+| Call | Result |
+| --- | --- |
+| `string_scalar_at(text, ordinal)` | Unicode scalar value at the given ordinal, or −1 if absent |
+| `string_byte_offset(text, ordinal)` | UTF-8 byte offset of the scalar, or the byte length for the boundary just after the last scalar |
+| `string_find_scalar(text, needle, from)` | Ordinal of the first matching `char` at or after `from`, or −1 if absent |
+
+Both position arguments have type `i64`. A negative position or one
+beyond the end returns −1. At the end, only the byte offset exists.
+For example, `"".byte_offset(0)` returns 0 and `"".scalar_at(0)`
+returns −1. In `"Aé🙂éé"`, ordinal 2 holds the scalar 128578, ordinal
+3 starts at byte 7, and searching for `'é'` from ordinal 2 returns 5.
+The decomposed accent at ordinal 4 does not form a match with the
+preceding letter.
+
+The compiler [provides these functions as source](#split-and-lines).
+Each uses a text loop and can return early. For a complete traversal,
+use `for c in text` once. Repeating an ordinal lookup for each position
+can cost quadratic time. `str_char_at` and `string_find` continue to
+take byte offsets.
+
 ### Longest text
 
 `string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)

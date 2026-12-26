@@ -747,6 +747,8 @@ fn main() -> i64
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
 | `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
+| `string_scalar_at(s, i)`, `string_byte_offset(s, i)` | `i64` code point or UTF-8 byte offset at scalar ordinal `i`. Only the offset includes the end. Missing gives −1 |
+| `string_find_scalar(s, c, i)` | `i64` ordinal of `char` c at or after scalar ordinal i, or −1. Also `s.find_scalar(c, i)` |
 | `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>`, also of `1.5e-7` |

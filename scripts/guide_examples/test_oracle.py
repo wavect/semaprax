@@ -126,6 +126,14 @@ class Live(unittest.TestCase):
             timeout=120,
         )
 
+    def test_scalar_positions_in_installed_guide(self):
+        with tempfile.TemporaryDirectory() as d:
+            guide = oracle.read_guide(Path(SPX), Path(d))
+            self.assertEqual(guide, GUIDE)
+            self.assertEqual(oracle.search.digest(guide), oracle.GUIDE)
+            for name in (b"string_scalar_at", b"string_byte_offset", b"string_find_scalar"):
+                self.assertIn(b"`" + name + b"(s,", guide)
+
     def test_complete_replay(self):
         with tempfile.TemporaryDirectory() as d:
             first = self.invoke(d, "--all")

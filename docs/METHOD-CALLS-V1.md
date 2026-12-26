@@ -18,6 +18,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `t.to_string()` | `string_from_str(t)` |
 | `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
 | `s.words()`, `s.split_whitespace()`, `s.count(x)` on a `string` or `str` | `string_words(s)`, `string_count(s, x)`, [likewise](TEXT-TOOLKIT-V1.md#words-and-occurrences) |
+| `s.scalar_at(i)`, `s.byte_offset(i)`, `s.find_scalar(c, i)` on a `string` or `str` | `string_scalar_at(s, i)`, `string_byte_offset(s, i)`, `string_find_scalar(s, c, i)` at [Unicode scalar positions](TEXT-TOOLKIT-V1.md#unicode-scalar-positions) |
 | `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
 | `s.trim_chars(x)`, `s.trim_start(x)`, `s.trim_end(x)`, `s.chars()` | `string_trim_chars(s, x)` and so on, likewise |
 | `for c in s.chars()` | `for c in s` |

@@ -419,6 +419,62 @@ the base prefix. These checks take the user signatures as lowered
 lanes and assume successful writes. They exclude print, owned and
 extension groups, exports, host execution and engine validation.
 
+## Two literal comparisons in raw Wasm (#3163)
+
+[The comparison theorem](StringComparison.lean) connects two valid
+quoted tokens, the first-seen table for their bytes, two consecutive
+constructor calls and the equality call. It handles the optional
+`i32.eqz` and the i64 branch returning 1 or 0. Under a byte-copy model
+with two distinct fresh handles, the result is 1 exactly when the selected
+source comparison holds. Empty and duplicate values can share offsets.
+
+[The independent checker](string_compare.py) accepts a narrower enclosing
+program. It expects two lines, each terminated by LF, with exactly the
+spacing below. Replace either quoted token with any admitted spelling
+and choose `==` or `!=`. Input is limited to 256 KiB of UTF-8.
+
+```text
+module string.compare;
+@id("app.main") fn main() -> i64 { if "abc" == "def" { 1 } else { 0 } }
+```
+
+[The capture program](string_emit.rs) calls the Rust library's ordinary
+check and `wasm::emit_module`. The default CLI Web package can select a
+different representation. Before any engine call, `validate(source, raw)`
+independently decodes the two tokens and checks the [entire file](string_envelope.py),
+including all import types, worker, depth guard, depth cleanup, reset
+wrapper, exports, memory size, code and exact data order. A byte change
+that merely swaps the two different operands fails even when the answer
+would be the same. Equivalent spellings that decode to identical bytes
+can produce identical modules.
+
+The [Node probe](string_trace.mjs) receives only prevalidated modules.
+Each case gets a fresh instance. It calls the same export twice with
+fresh handle stores, checking both traces and results. The probe copies
+each byte slice before recording it. It never decodes the copy as text,
+so a leading U+FEFF is preserved.
+
+Run from this directory. Use a matching rustc, `rlib` from the exact
+checkout and `deps` from the same private Cargo output. The scratch
+directory must be writable and separate from the source.
+
+```sh
+python3 -IB rust_links.py --lean > "$scratch/Comparison.lean"
+printf '\n' >> "$scratch/Comparison.lean"
+cat StringComparison.lean >> "$scratch/Comparison.lean"
+(cd "$scratch" && lean -j1 Comparison.lean)
+rustc --edition 2021 -L "dependency=$deps" --extern "semaprax=$rlib" \
+  string_emit.rs -o "$scratch/emit"
+python3 -IB string_compare.py --emit "$scratch/emit" --node "$(command -v node)"
+```
+
+The theorem uses the token, history and import assumptions above and
+models the two operations on immutable byte copies. The independent
+checks exercise production emission and one local engine. The checker
+itself, surrounding parser and wrapper execution, physical allocation,
+host lifetime, reentrancy, other runtimes and other source shapes remain
+outside the theorem. No new receipt format or deployment authority follows.
+
 ## Shared output budget and Wasm publication (#3156)
 
 The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)

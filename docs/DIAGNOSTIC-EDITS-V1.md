@@ -45,7 +45,10 @@ Effect sets and stable IDs get no delimiter edit.
 
 A slip is one inserted, deleted, changed or swapped character. The new name has
 at least three characters. Names that differ only in digits, and ties between
-two near names, get no edit.
+two near names, get no edit. When a local binding hides the suggested
+function, the diagnostic explains the shadowing and offers no replacement.
+A callback can have exactly the declared signature and still invoke a
+different function.
 
 The compiler checks every proposed fix. The diagnostic must disappear and
 no new error may remain. For repairs other than a delimiter replacement,

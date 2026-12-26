@@ -563,6 +563,81 @@ fn main() -> i64
         self.refused(b"Copy graph")
 
 
+class ReadOnly(Case):
+    """Two closed main calls, with a separate verdict for exported memory."""
+
+    SOURCES = {
+        "list": """module aff.core;
+
+@id("aff.main")
+fn main() -> i64
+{
+    let list = list_cons(42, list_nil());
+    match list_uncons(list) { ListStep::Nil {} => 0, ListStep::Cons { head, tail } => head, }
+}
+""",
+        "literal": r"""module aff.core;
+
+@id("aff.main")
+fn main() -> i64
+{
+    string_len(str"é\u{0}x")
+}
+""",
+    }
+
+    def example(self, kind):
+        self.build(self.SOURCES[kind])
+        receipt = json.loads(self.receipt.read_text())
+        self.assertEqual(receipt["source"], self.SOURCES[kind])
+        self.assertEqual(receipt["exports"][0]["status"], "uncertified")
+
+    def main_report(self, expected, *extra):
+        result = self.check("--source", self.work / "case.spx", *extra)
+        self.assertEqual(result.returncode, expected, result.stderr[-700:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertIn("semaprax_main", report["claim"]["scope"])
+        self.assertEqual(report["lean"]["replayed"], "--replay" in extra)
+        self.assertLessEqual(
+            set(report["lean"]["axioms"]), {"propext", "Classical.choice", "Quot.sound"}
+        )
+        main, *rest = report["exports"]
+        self.assertEqual(main["name"], "semaprax_main")
+        self.assertEqual(main["status"], "certified")
+        self.assertEqual(main["ends"], "proved")
+        return rest
+
+    def test_list_main_returns_the_head(self):
+        self.example("list")
+        replay = ["--replay", os.environ["LEANCHECKER"]] if "LEANCHECKER" in os.environ else []
+        self.assertEqual(self.main_report(0, *replay), [])
+
+    def test_literal_main_does_not_certify_the_memory_export(self):
+        self.example("literal")
+        memory, = self.main_report(c.UNCERTIFIED)
+        self.assertEqual(memory["name"], "__spx_byte_memory")
+        self.assertEqual(memory["status"], "uncertified")
+        self.assertTrue(memory["reason"])
+
+    def test_changed_list_head_with_fresh_digest_is_refused(self):
+        self.example("list")
+        raw = self.module.read_bytes()
+        head = b"\x42\x2a\x21\x07"  # i64.const 42, local.set 7
+        self.assertEqual(raw.count(head), 1)
+        self.replace(raw.replace(head, b"\x42\x2b\x21\x07"))
+        self.refused(b"the file does not have the code of the source")
+
+    def test_changed_literal_bytes_with_same_length_and_fresh_digest_are_refused(self):
+        self.example("literal")
+        raw = self.module.read_bytes()
+        data = "é\0x".encode()
+        self.assertEqual(raw.count(data), 1)
+        # Keep valid UTF-8 and the same length, including the embedded NUL.
+        self.replace(raw.replace(data, "è\0x".encode()))
+        self.refused(b"the file does not have the code of the source")
+
+
 class Entries(Case):
     """Single exports of a module that has other functions."""
 
@@ -906,6 +981,7 @@ class Shipped(unittest.TestCase):
         proofs = HERE.parents[1]
         parts = [
             *c.PARTS, c.entries.PART, *c.statements.PARTS, *c.floating.PARTS, *c.copy_export.PARTS,
+            *c.read_only.PARTS,
         ]
         loaded = [getattr(m, "__file__", None) for m in sys.modules.values()]
         paths = [Path(name).resolve() for name in [*parts, *filter(None, loaded)]]

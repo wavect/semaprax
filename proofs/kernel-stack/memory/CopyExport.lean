@@ -14,15 +14,18 @@ abbrev Raw := List Nat
 private def ascii (s : String) : Raw := s.toList.map Char.toNat
 
 /-- Only canonical one- or two-byte unsigned lengths fit this profile. -/
-private def vector : Raw → Option (Raw × Raw)
+private def vectorLength : Raw → Option (Nat × Raw)
   | [] => none
-  | b :: rest => do
-    let (n, tail) ← if b < 128 then some (b, rest) else do
+  | b :: rest =>
+    if b < 128 then some (b, rest) else do
       let h :: tail := rest | none
       guard (0 < h ∧ h < 128)
       return (b - 128 + 128 * h, tail)
-    guard (n ≤ tail.length)
-    return (tail.take n, tail.drop n)
+
+private def vector (bs : Raw) : Option (Raw × Raw) := do
+  let (n, tail) ← vectorLength bs
+  guard (n ≤ tail.length)
+  return (tail.take n, tail.drop n)
 
 private def takeSection (i : Nat) (bs : Raw) : Option (Raw × Raw) := do
   let tag :: rest := bs | none
@@ -113,7 +116,7 @@ private theorem invoke_first (m : Bytes) (x : BitVec 64) :
       CopyWorker.resultSlot := by rfl
   have ok : fallsThrough 0 = true := by decide
   refine ⟨t.mem, ?_, CopyWorker.isolation m x t reached⟩
-  simp only [invoke, if_pos room, Option.bind_some, base, reached, status, if_pos ok,
+  simp only [invoke, ite_eq_left room, Option.bind_some, base, reached, status, ite_eq_left ok,
     slot, loaded, depth, sticky]
 
 /-- Exact, closed source projection. Only the value of the parameter varies. -/

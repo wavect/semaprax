@@ -16,7 +16,7 @@ trust the binary compares them with `proofs/` in the repository.
 
 The [memory proof plan](WASM-KERNEL-MEMORY-PLAN.md) describes the additional
 obligations for Copy records, variants, borrowed texts and immutable lists.
-Modules with linear memory remain outside this receipt's proved profiles.
+The only linear-memory profile is [one Copy projection](#one-copy-projection).
 
 ## Receipt
 
@@ -39,7 +39,8 @@ name the function whose identity has these UTF-8 bytes.
 
 The receipt holds data only. The checker writes the Lean text. Names must match
 `[a-zA-Z0-9_.-]+` before they reach it, all other values become numbers, and Lean
-compares the functions read from the graph with the source text and the file.
+checks the source text and the file. The Copy profile also requires Python to
+compare the entire normalized graph with a fixed reference.
 
 ## Report
 
@@ -109,6 +110,46 @@ its permitted NaN choices. It does not derive IEEE arithmetic, guarantee
 identical NaN representations across runs, prove uncalled bodies, or
 cover JavaScript number conversions. The default `semaprax_main` export
 continues to use the integer profile.
+
+### One Copy projection
+
+The Copy profile requires one exact source spelling for `aff.first` in module
+`aff.core`. The function binds `Pair { left: value }` to `pair` and returns
+`pair.left`. Its only parameter and result are `i64`. The file also defines
+`aff.main` returning zero. The only export is
+`spx_scalar_6166662e6669727374`. The build marks it `uncertified` because
+the module has memory. Only the independent proof can certify it.
+
+From `proofs/kernel-stack/codec`, use an empty absolute directory for
+`SCRATCH` and absolute paths to Lean 4.34.0 and its `leanchecker` for
+`LEAN` and `LEANCHECKER`. This extracts the exact source from the
+[CopyExport regression](../proofs/kernel-stack/codec/test_certificate.py)
+and compares it with the receipt during verification. The matching test
+is `CopyExport.test_first_is_certified_with_fresh_replay`.
+
+```sh
+python3 -B -c 'from test_certificate import CopyExport; print(CopyExport.SOURCE, end="")' > "$SCRATCH/case.spx"
+semaprax build "$SCRATCH/case.spx" --target wasm --certify --export aff.first -o "$SCRATCH/web"
+python3 -I -B certificate.py --module "$SCRATCH/web/app.wasm" \
+  --receipt "$SCRATCH/web/app.wasm.receipt.json" --source "$SCRATCH/case.spx" \
+  --lean "$LEAN" --scratch "$SCRATCH" --replay "$LEANCHECKER"
+```
+
+For one call after successful instantiation, every 64-bit input returns
+unchanged. The theorem permits arbitrary starting bytes on one private
+page. It requires the initial shadow stack, live call count and sticky
+depth flag to be 65536, 0 and 0. The call restores all three, reaches no
+host import and preserves all bytes outside `[65512, 65536)`. This assumes
+exclusive access, no re-entry or asynchronous writes, a validating engine
+and sufficient engine stack. The report gives `ends: proved` for this call.
+
+Python checks a digest of the normalized graph against a fixed reference.
+Lean checks the exact source and name and scans the actual module. Changing
+the graph projection or changing the final load offset and recomputing the
+module digest fails verification. The [memory plan](WASM-KERNEL-MEMORY-PLAN.md#one-closed-copy-export)
+details the byte checks. This theorem covers neither general graph
+semantics nor another record, the uncalled `main`, arbitrary incoming
+globals, allocation failure or the JavaScript bindings.
 
 ### Single exports
 
@@ -233,6 +274,10 @@ assumes sufficient host resources.
   The subtraction profile instead uses the scalar scanner, the
   [instruction model](../proofs/kernel-stack/float/Machine.lean) and
   [source renderer and execution relation](../proofs/kernel-stack/float/Exports.lean).
+  For the Copy projection, trust the normalized graph reference and comparison,
+  the [byte model](../proofs/kernel-stack/memory/Frame.lean),
+  [worker semantics](../proofs/kernel-stack/memory/CopyWorker.lean) and
+  [closed source, scanner and wrapper semantics](../proofs/kernel-stack/memory/CopyExport.lean).
 - The host: its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.

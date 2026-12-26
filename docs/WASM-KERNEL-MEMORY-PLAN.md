@@ -1,10 +1,10 @@
 # Memory for Wasm kernel certificates
 
 Design for [#3067](https://github.com/wavect/semaprax/issues/3067), steps 3 and 5.
-No memory-bearing module gains a certificate from this plan. Keep the
-[existing receipt](WASM-KERNEL-RECEIPT-V1.md), its refusal cases and both
-memory-free theorems intact. Start with one scalar result from a closed
-program. No public text, list, pointer or aggregate arguments or results.
+The [receipt checker](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection) has a
+separate route for one closed Copy projection behind a scalar signature.
+The remaining steps below are proof obligations. No public text, list,
+pointer or aggregate arguments or results are covered.
 
 ## Why Copy needs a frame first
 
@@ -27,7 +27,8 @@ scalarizing backend could avoid memory only by also replacing the call
 convention and proving its emitted code. The shorter path uses existing
 bytes and proves a frame before adding heap allocation.
 
-Today [Layout::read](../src/wasm_receipt.rs) excludes memory and data.
+[Layout::read](../src/wasm_receipt.rs) still marks modules with memory or
+data as uncertified at build time. The memory-free checker stays separate.
 [`CoreBytes.Codec.scanned`](../proofs/kernel-stack/codec/Statements.lean) reads sections 1, 2, 3, 6, 7 and 10 only, with one
 specific global. [`CoreBytes.Op`](../proofs/kernel-stack/core/Wire.lean) has
 no memory operations. [State](../proofs/kernel-stack/core/Machine.lean)
@@ -35,6 +36,44 @@ and [perform](../proofs/kernel-stack/print/Heard.lean) carry neither
 page contents nor a heap cursor. The existing `callsExport` takes an
 arbitrary prior depth. That quantifier cannot stand for an arbitrary
 prior memory image.
+
+## One closed Copy export
+
+The [CopyExport tests](../proofs/kernel-stack/codec/test_certificate.py)
+exercise the exact `aff.first` source, a changed field projection and a
+changed result load with a fresh module digest. The checker compares the
+normalized graph against a fixed digest. Lean compares the source bytes
+and the export name and relates execution to constructing and projecting
+a one-field source value in
+[CopyExport.lean](../proofs/kernel-stack/memory/CopyExport.lean).
+
+The scanner consumes sections 1, 2, 3, 5, 6, 7 and 10 in order with no
+trailing bytes. It checks the signature table, seven imports, one private
+page, three mutable i32 globals, one named export and four framed bodies.
+The wrapper at index 10 calls worker 7. The main worker and wrapper at
+8 and 9 are checked as opaque bytes. Their execution is outside the proof.
+
+| Private range | Use in the successful call |
+| --- | --- |
+| `[65528, 65536)` | Wrapper reserves eight bytes and passes the result address to the worker |
+| `[65512, 65520)` | Worker constructs the temporary record |
+| `[65520, 65528)` | Worker copies the record into the binding, then reads the field |
+
+[CopyWorker.lean](../proofs/kernel-stack/memory/CopyWorker.lean) models the
+worker instructions, including admission and the common epilogue. The
+wrapper model admits one exact instruction sequence. It checks for room,
+passes the input and result address, restores the stack, checks status
+and loads the result only on success. Under the
+[one-call assumptions](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection), the
+result equals the source field, all globals return to their initial values
+and every byte outside these three slots is unchanged. The worker's separate
+refusal probes do not establish an exported trap or error-code theorem.
+
+[CopyCapture.lean](../proofs/kernel-stack/memory/CopyCapture.lean) holds
+the 940-byte witness from compiler `1339664d6` and eight one-byte mutations.
+The checker reads the supplied module independently of that witness.
+Extending this result to another declaration requires a new proof of its
+source relation, layout and emitted behavior.
 
 ## Proposed claim and trust boundary
 
@@ -143,8 +182,8 @@ entry relation again. Never infer membership from plausible bytes alone.
 ## Standalone frame lemmas
 
 [`Frame.lean`](../proofs/kernel-stack/memory/Frame.lean) isolates the first
-memory obligations. It has no project imports. The shipped checker does
-not include it. To check the file by itself from the repository root,
+memory obligations. It has no project imports. The Copy worker uses its
+byte lemmas. To check the file by itself from the repository root,
 use Lean 4.34.0 with `lean -j1 proofs/kernel-stack/memory/Frame.lean`.
 Require a successful exit, no proof holes and all six printed axiom
 inventories within the allowance below.
@@ -195,7 +234,7 @@ lean -j1 -o "$SCRATCH/Frame.olean" Frame.lean
 LEAN_PATH="$SCRATCH" lean -j1 CopyFrame.lean
 ```
 
-## Step 3 implementation order
+## Step 3 beyond the closed projection
 
 1. Capture the ordinary compiler output for a two-`i64` record constructed
    from scalar expressions and projected to one scalar in `main`. Include

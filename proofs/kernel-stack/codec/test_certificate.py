@@ -797,6 +797,22 @@ class Statements(Case):
             lean = c.Lean(args, self.work, parts)
             lean.prove(plan.chunk, c.statements.THEOREMS, plan.theorems)
 
+    def test_prints_through_loop_exits_and_fallthrough(self):
+        self.build((HERE.parent / "print/cases/exits.spx").read_text())
+        [row] = self.accepted()
+        self.assertEqual((row["function"], row["status"]), ("exits.main", "certified"))
+        self.assertEqual(row["calls"], ["exits.find"])
+        self.assertEqual((row["ends"], row["depth_limit"]), ("not claimed", "not reached"))
+        self.assertIn("spx_print_literal_v1", row["host"])
+        self.assertIn("spx_print_i64_v1", row["host"])
+
+    def test_a_changed_printed_integer_with_a_fresh_digest(self):
+        self.build((HERE.parent / "print/cases/streams.spx").read_text())
+        self.raw = self.module.read_bytes()
+        # Change the i64.const 12 stored for string_from_i64 to 13.
+        self.changed(b"\x42\x0c\x21", b"\x42\x0d\x21")
+        self.refused(self.OTHER)
+
     def test_prints_beside_a_function_outside_the_profile(self):
         self.build(PRINTS)
         self.raw = self.module.read_bytes()

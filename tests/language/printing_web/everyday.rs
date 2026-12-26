@@ -434,6 +434,35 @@ fn a_row_of_a_nested_list_is_an_ordinary_value() {
     default_prints(&source, 0, "2 true 4\n2 3 1 3\n9 0\ntrue\n1 3 5 \n");
 }
 
+/// A text field makes this an owned row. Its numeric field is read in place
+/// even when evaluating the index changes a previous operand (#3196).
+#[test]
+fn a_row_index_write_keeps_the_left_operand_in_a_hot_loop() {
+    let source = r#"module test.index;
+@id("r") record Row { @id("r.n") n: i64, @id("r.s") s: string, }
+@id("app.main")
+fn main() -> i64 {
+    let rows: Vec<Row> = [Row { n: 1, s: "a" }];
+    let mut x = 1;
+    let mut hits = 0;
+    let mut sum = 0;
+    let mut i = 0;
+    while i < 20 {
+        x = 1;
+        if x == rows[{ x = 2; 0usize }].n { hits += 1; }
+        sum += x + rows[{ x = 3; 0usize }].n;
+        i += 1;
+        0
+    }
+    hits * 1000 + sum * 10 + x
+}
+"#;
+    let text = canonical(source);
+    assert_eq!(text.matches("vec_field<Row>").count(), 2, "{text}");
+    // All twenty comparisons succeed, each sum adds 2 + 1 and x ends at 3.
+    default_prints(source, 20_603, "");
+}
+
 /// The same for a row that is a record with a text.
 #[test]
 fn a_record_of_a_list_is_an_ordinary_value() {

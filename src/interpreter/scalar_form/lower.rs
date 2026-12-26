@@ -464,9 +464,15 @@ fn assigns(expression: &ResolvedExpr) -> bool {
             then_branch,
             else_branch,
         } => assigns(condition) || assigns(then_branch) || assigns(else_branch),
-        ResolvedExprKind::Call { args, .. } => args.iter().any(assigns),
+        // A field read borrows the vector, but its index can write a register
+        // still holding the left operand or the first argument of a builtin.
+        ResolvedExprKind::Call { args, .. } | ResolvedExprKind::VecFieldRead { args, .. } => {
+            args.iter().any(assigns)
+        }
         ResolvedExprKind::Block { statements, tail } => !statements.is_empty() || assigns(tail),
-        _ => false,
+        ResolvedExprKind::Place(_) => false,
+        // Conservatively snapshot for any new nonliteral form.
+        _ => literal(&expression.kind).is_none(),
     }
 }
 

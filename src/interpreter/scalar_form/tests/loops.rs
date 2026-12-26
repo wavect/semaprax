@@ -62,6 +62,27 @@ fn a_loop_reads_vectors_and_stores_what_it_assigns() {
     });
 }
 
+/// The two-argument builtin also uses the operand registers directly.
+#[test]
+fn a_field_index_can_write_the_first_argument_of_a_builtin() {
+    on_evaluation_stack(|| {
+        let (records, setup) = VECTORS;
+        let body = r#"
+    let mut x = 2;
+    let mut t = 0;
+    for i in 0..20 {
+        x = 2;
+        t += i64_bit_xor(x, rows[{ x = 4; 1usize }].count);
+    }
+    t * 10 + x"#;
+        let program = Program::new(format!("{}{records}", main_of(&format!("{setup}{body}"))));
+        let (outcome, loops) = program.agree_on_loops(1_000_000);
+        // Twenty times (2 xor 5), followed by the last write of 4.
+        assert!(outcome.result.starts_with("Int(1404)"), "{outcome:?}");
+        assert!(loops > 0);
+    });
+}
+
 /// The loop holds the vector while it runs and lets go of it, because a vector
 /// with a second owner cannot be changed.
 #[test]

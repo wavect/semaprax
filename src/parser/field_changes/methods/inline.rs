@@ -102,7 +102,11 @@ fn copies<'a>(ty: &'a [Token], mut known: impl FnMut(&'a str) -> bool) -> bool {
                     || matches!(name.as_str(), "Option" | "Result")
                     || known(name)
             }
-            TokenKind::Lt | TokenKind::Gt | TokenKind::Comma => true,
+            TokenKind::Lt
+            | TokenKind::Gt
+            | TokenKind::Comma
+            | TokenKind::LParen
+            | TokenKind::RParen => true,
             _ => false,
         })
 }
@@ -1296,6 +1300,7 @@ mod tests {
 variant Shape { Empty, @id("shape.a") A { @id("shape.a.n") n: i64 }, B(i64, bool) }
 variant NamedOwner { A { n: i64 }, B { name: string } }
 variant TupleOwner { A(i64), B(i64, Vec<i64>) }
+variant NestedOwner { Pair((i64, string)) }
 record HoldsOwner { shape: TupleOwner }
 variant Unknown { A { value: Imported } }
 variant Recursive { End, Next { tail: Recursive } }

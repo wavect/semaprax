@@ -548,10 +548,13 @@ rules of Kernel-0 have no loops: `say` is the only meaning here.
 - A plain build omits an overflow check that can never fail
   ([ranges](../../src/wasm/ranges.rs)). The [interval proof](codec/RANGES.md)
   covers the skip decision for expression trees given sound leaf bounds.
-  Binding discovery is still an assumption. `image` has all checks, so it is another module
-  then. The replay shows which case it is: `plainDiffers` is a proof that they differ,
-  and that module has only the evaluation of the one file. A build with
-  `--certify` keeps every check.
+  Binding discovery is still an assumption. In a plain `for` step,
+  [the simulation](print/Follow.lean) uses the loop's strict comparison
+  directly. Both integers fit signed 64 bits and the counter is below
+  the limit, so adding one cannot overflow. The plain image uses
+  `i64.add` there. Other omitted checks can still produce a
+  `plainDiffers` proof. In that case only the single-file evaluation
+  applies to the plain module. A build with `--certify` keeps every check.
 
 The fuel is no obstacle. It only cuts off an evaluation, and both sides are stated for
 all sufficiently large values.
@@ -583,6 +586,40 @@ It refuses, among others:
    Node with another result, output or list of import calls.
 4. A source with parentheses that the order of the operators does not need, a function
    with `decreases`, and a permit that the compiler adds to an existing line.
+
+### Guarded increments in the plain image (#3179)
+
+The [counter fixture](print/cases/step.spx) prints its loop variable
+on a half-open range. It calls the same function for an empty range
+at the signed maximum, one step from maximum minus one to maximum,
+and three steps starting at two. Run just this case from the root with
+
+```sh
+"$PY" -IB proofs/kernel-stack/print/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --unrun --source "$PWD/proofs/kernel-stack/print/cases/step.spx"
+```
+
+With compiler `69fdf137d` and proof sources at `a8106dc8c`, Node
+returned zero with output `items: 9223372036854775806\n2\n3\n4\n`
+and empty stderr on both builds. Lean 4.34.0 checked the source tokens
+and applied `every_ending` to **both** decoded images. The fixture
+requires `plainEnding`. Changing the unique step byte from 0x7c
+(add) to 0x7d (subtract) failed the image test in Lean. The altered
+module is never executed. The initial pass still counts the addition
+when reserving three scratch locals in the plain function. The certified
+step still calls the arithmetic import.
+
+| Build | SHA-256 of app.wasm |
+| --- | --- |
+| Certified | `43f36a103652e24ab61e3fadde57908ec9856229046f7b78e006eb1a1d4ce6a0` |
+| Plain | `e85bf274809568cb5febab533caf1f0054e8506a9071543f680b5400ee912f61` |
+
+The theorem assumes a terminating source evaluation. This check skipped
+the separate fuel-bounded Lean execution. It does not remeasure the
+historical corpus or prove that Rust emits a matching image for every
+loop. It used the proof files from disk. The checker embedded in the
+measured compiler predates these edits.
 
 ### What it brings
 

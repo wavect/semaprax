@@ -14,6 +14,10 @@
 
 ## Wasm arithmetic checks
 
+- The [printing simulation](proofs/kernel-stack/README.md#guarded-increments-in-the-plain-image-3179)
+  now proves the raw addition in a plain Wasm `for` step using the strict
+  loop condition. The certified build keeps its checked import (#3179).
+
 - The binding proof covers writes, recursive dependencies, guarded
   counters and memoized inference. A separate HIR walk now replays
   33 compiler decisions from 16 checked functions in Lean. The proof

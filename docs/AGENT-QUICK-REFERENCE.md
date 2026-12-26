@@ -51,6 +51,12 @@ The installed compiler prints this page verbatim with
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
 
+`?name` in place of an expression is a hole: `check`
+reports its expected type and the bindings and functions that fit as `SPX-T235`,
+and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
+`check <file|project> --type-detail` adds, under a type mismatch, the steps that set the
+expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
+
 The source-only `fused-construction-v1` opt-in is `run <file> --profile
 fused-construction-v1 --managed-bytes N`, or `build` with those flags and
 `--target native|wasm`; the caller account is required. SPX-F130 locates the
@@ -197,17 +203,6 @@ fn main() -> i64
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
-`string_from_f64(x)`, `x.to_string()` and `{}` print the shortest text that reads
-back, as Python's `repr` (`7.5`, `1e+20`); `{:.6}` prints `7.500000`. NaN is `NaN`.
-`string_to_upper(text)` and `string_to_lower(text)` change
-ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
-`eprintln` is `println` on stderr; `print`/`eprint` add no newline.
-`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
-`?name` in place of an expression is a hole: `check`
-reports its expected type and the bindings and functions that fit as `SPX-T235`,
-and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
-`check <file|project> --type-detail` adds, under a type mismatch, the steps that set the
-expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -613,6 +608,11 @@ author:static-utf8` and the
 
 ## Strings and bytes
 
+`string_from_f64(x)`, `x.to_string()` and `{}` print the shortest text that reads
+back, as Python's `repr` (`7.5`, `1e+20`); `{:.6}` prints `7.500000`. NaN is `NaN`.
+`string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+
 `str_byte_at(text,index)` returns `Option<u8>`; match `Some`, then `i64_from_u8`.
 `std.bytes.get_or`: `useful-data.v1` (`help library std.bytes.get_or`).
 
@@ -795,6 +795,8 @@ Conditions admit String owners, temporaries and checked
 appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
 ## Command-line programs
+
+`eprintln` is `println` on stderr; `print`/`eprint` add no newline.
 
 A single file is a command when it has an effect: `semaprax run lines.spx -- data.txt
 < input.txt`, `--native` for C11. `println` and `eprintln` need no lines; every
@@ -981,6 +983,8 @@ fn main() -> i64
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
 
 ## Lists and iterators
+
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 
 `[19, 23]`, `v[i]` and `v[i] = 5;` work where the source declares the element
 type (`let v: Vec<f64> = [1.5];`); an index is a `usize` or an `i64`, which fails

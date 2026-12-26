@@ -114,6 +114,16 @@ class Grammar(unittest.TestCase):
         cls.gbnf = gbnf_reader.read(cls.written)
         cls.empty, cls.left = gbnf_reader.empty_and_left(cls.gbnf)
 
+    def test_all_references_resolve_but_only_nullable_prefixes_form_left_edges(self):
+        for text in ('root ::= "x" missing', 'root ::= "x" | "y" missing',
+                     'root ::= "x"\nunused ::= [ab] missing'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "undefined rule `missing`"):
+                gbnf_reader.empty_and_left(gbnf_reader.read(text))
+        for text, expected in [('root ::= "x" root | ""', []),
+                               ('root ::= "x"? root | "y"', ["root"])]:
+            _, left = gbnf_reader.empty_and_left(gbnf_reader.read(text))
+            self.assertEqual(left, expected)
+
     def test_gbnf_is_current(self):
         self.assertEqual(self.left, [])
         self.assertEqual(self.written, check.gbnf(self.rules))

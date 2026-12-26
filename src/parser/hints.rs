@@ -17,6 +17,8 @@ use crate::lexer::TokenKind;
 
 use super::Parser;
 
+mod delimiters;
+
 const RETURN_MESSAGE: &str =
     "`return` is not admitted in this context; a block's value is its final expression";
 const RETURN_HELP: &str =
@@ -438,7 +440,7 @@ impl Parser {
             "`{` before `if` condition" | "`{` before `while` body" if self.at(&TokenKind::Eq) => {
                 diagnostic.with_help(CONDITION_ASSIGN_HELP)
             }
-            _ => diagnostic,
+            _ => self.explain_closer(diagnostic),
         }
     }
 

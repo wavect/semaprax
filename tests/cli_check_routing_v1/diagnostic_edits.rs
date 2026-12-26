@@ -263,3 +263,94 @@ fn diagnostic_edits_refuse_stale_bytes_and_open_grammar() {
         .unwrap()
         .ends_with("// later\n"));
 }
+
+#[test]
+fn mismatched_closer_locates_the_real_opener_and_checks_the_exact_edit() {
+    let root = fixture();
+    let before = main_with("    add(1, add( // é 🦀 ) } ]\n        2, 3])\n");
+    let start = before.rfind(']').unwrap();
+    let line = before[..before.find(" // é").unwrap()].lines().count();
+    let found = rows(&root, &before);
+    assert_eq!(found.len(), 1);
+    let row = &found[0];
+    assert_eq!(row["code"], "SPX-P106");
+    assert_eq!(row["message"], "expected `)` after call arguments");
+    assert_eq!(row["location"]["start"], start);
+    assert_eq!(row["location"]["end"], start + 1);
+    assert_eq!(
+        row["related"],
+        json!([{
+            "path":"app.spx", "line":line, "column":15, "label":"`(` opens here"
+        }])
+    );
+    let expected = before.replace("3])", "3))");
+    assert_eq!(row["fix"]["review"], Value::Null);
+    assert_eq!(
+        row["fix"]["edits"],
+        json!([{
+            "start":start, "end":start+1, "replacement":")"
+        }])
+    );
+    assert_eq!(rebuild(&before, &row["fix"]), expected);
+    let human = cli(&root, &["app.spx"]);
+    assert_eq!(human.status.code(), Some(1));
+    let err = String::from_utf8(human.stderr).unwrap();
+    assert!(
+        err.contains(&format!("related: {line}:15 `(` opens here")),
+        "{err}"
+    );
+    let file = root.join("app.spx");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    let stale = format!("{before}// changed\n");
+    fs::write(&file, &stale).unwrap();
+    let hash = digest(&before);
+    assert_eq!(fix(&root, &[&hash]).status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&file).unwrap(), stale);
+    fs::write(&file, &before).unwrap();
+    assert!(fix(&root, &[&hash]).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    assert!(cli(&root, &["app.spx"]).status.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn mismatched_closer_keeps_strings_opaque_and_refuses_ambiguous_edits() {
+    let root = fixture();
+    let before = main_with("    string_len(\"é(]}\" ]\n");
+    let found = rows(&root, &before);
+    let row = &found[0];
+    assert_eq!(row["location"]["start"], before.rfind(']').unwrap());
+    assert!(row.get("related").is_none());
+    assert!(row["help"].as_str().unwrap().contains(":15 with `)`"));
+    assert_eq!(
+        rebuild(&before, &row["fix"]),
+        before.replace("\" ]", "\" )")
+    );
+    for body in [
+        "    add(1, 2\n",
+        "    add(1, (2]]\n",
+        "    add(1, 2])\n",
+        "    add(true, 2]\n",
+        "    ad(1, 2]\n",
+        "    add(1, 2) ]\n",
+    ] {
+        let source = main_with(body);
+        let found = rows(&root, &source);
+        assert!(found.iter().any(|r| r["severity"] == "error"), "{source}");
+        assert!(
+            found.iter().all(|r| r.get("fix").is_none()),
+            "{source}: {found:?}"
+        );
+        assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), source);
+    }
+    for source in [
+        main_with("    0\n").replace(r#""demo.main")"#, r#""demo.main"]"#),
+        r#"module demo; permit { process.stdout.write ] @id("demo.main") fn main() -> i64 { 0 }"#
+            .to_owned(),
+    ] {
+        let found = rows(&root, &source);
+        assert_eq!(found[0]["code"], "SPX-P106");
+        assert!(found[0].get("fix").is_none());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

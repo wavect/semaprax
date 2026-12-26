@@ -157,6 +157,27 @@ fn derive(
     if source.len() > MAX_BUFFER {
         return None;
     }
+    // A delimiter fix stands alone. Do not follow it with a name,
+    // permission or identity change to make a broken candidate pass.
+    if let Some(close) = row.delimiter_replacement(source) {
+        let span = row.span?;
+        *checks = checks.checked_sub(1)?;
+        let mut edits = vec![Edit {
+            start: span.start,
+            end: span.end,
+            text: close.to_string(),
+            code: row.code.to_owned(),
+        }];
+        let candidate = apply(source, &mut edits)?;
+        return (!diagnose(&candidate, path)
+            .iter()
+            .any(|d| d.severity.is_error()))
+        .then_some(Fix {
+            review: None,
+            edits,
+            candidate,
+        });
+    }
     let key = (row.code, row.message.as_ref());
     let known = count(before, true);
     let (edit, mut review) = certain(source, path, row)?;

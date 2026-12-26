@@ -399,6 +399,17 @@ extended sequence and earlier roots still denote the same lists. These
 are component models. They assume the mapping from Wasm to memory
 operations and do not authenticate a pointer supplied by an outside host.
 
+[ListUncons.lean](../proofs/kernel-stack/memory/ListUncons.lean) assumes
+exclusive access, a valid heap and a root related by `ListAt`. All 24 result
+bytes must fit in memory and lie outside the published interval
+`[start, next)`. The model clears three eight-byte slots even for Nil.
+For a nonempty list it writes a four-byte tag at offset 0, the eight-byte
+head at 8 and the four-byte tail pointer at 16. The pointer comes from
+cell offset 12. Both padding lanes stay zero regardless of old contents.
+All other bytes, shared roots, heap bounds and the cursor survive. Refusal
+of an overlapping or out-of-bounds frame marks a failed proof obligation.
+This component adds no receipt or instruction decoding.
+
 ### Two closed entry functions
 
 The [checker](../proofs/kernel-stack/codec/read_only.py) loads these models
@@ -434,6 +445,7 @@ lean -j1 LiteralExport.lean
 lean -j1 -o "$SCRATCH/ListCell.olean" ListCell.lean
 lean -j1 ListExport.lean
 lean -j1 ListSequence.lean
+lean -j1 ListUncons.lean
 lean -j1 -o "$SCRATCH/ListGrowth.olean" ListGrowth.lean
 lean -j1 -o "$SCRATCH/ListConsStores.olean" ListConsStores.lean
 lean -j1 ListStep.lean

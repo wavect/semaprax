@@ -363,11 +363,13 @@ fn total(shapes: Map<i64, Shape>) -> f64 {
 }
 fn main() -> i64 {
     let shapes = build(40);
-    let last = match shapes[39] {
+    let last: f64 = match shapes[39] {
         Shape::Circle { r } => r,
         Shape::Rect { w, h } => w + h,
     };
-    println("{} {} {}", shapes.len(), last, total(shapes));
+    let count = shapes.len();
+    let measured: f64 = total(shapes);
+    println("{} {} {}", count, last, measured);
     0
 }
 "#;
@@ -383,7 +385,7 @@ fn main() -> i64 {
 fn a_record_holds_a_map_of_trees_on_every_engine() {
     let source = r#"module app.trees;
 variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }
-record Forest { @id("app.forest.trees") trees: Map<string, Tree> }
+@id("app.forest") record Forest { @id("app.forest.trees") trees: Map<string, Tree> }
 fn sum(t: Tree) -> i64 {
     match t {
         Tree::Leaf { value } => value,

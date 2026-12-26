@@ -69,6 +69,11 @@ and `string_format`. A value in a field is
 - either of them with a `?` behind it or a part of it, `{half(n)?}`, which leaves the
   function as it does behind the template.
 
+Captured values keep their field positions even when adjacent arguments
+are comparisons. For example, `println("{} {n} {}", 0 < a, b > (0))`
+means `println("{} {} {}", 0 < a, n, b > (0))`. A comma between type
+arguments, as in `first<i64, bool>(a, true)`, stays inside the call.
+
 A text in such a value needs no `\`: `println("{ages["ann"]} {names.join(", ")}")` on
 one line. A text that ends outside the brackets of a value ends the template.
 

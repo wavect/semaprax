@@ -687,6 +687,43 @@ each build. Only the original modules ran in Node.
 This result assumes a terminating source evaluation. It skips the
 separate evaluation in Lean and does not change the historical counts below.
 
+### Division by a positive literal (#3187)
+
+For a positive integer literal on the right, a signed division or
+remainder can neither divide by zero nor encounter the minimum
+integer divided by minus one. The [plain image](print/Speak.lean)
+uses `i64.div_s` or `i64.rem_s` in that position. The
+[simulation](print/Follow.lean) recovers positivity from the source
+evaluation, proves agreement for every signed dividend on the operand
+stack and propagates an earlier fault before reaching the operation.
+Scratch allocation still uses the checked draft. The certified module
+continues to call the arithmetic imports.
+
+In the [fixture](print/cases/quotients.spx), the certified trace
+records −3 for −7 divided by 2 and −1 for the remainder by 3. Then
+`n / d / 2` fails while evaluating the left operand, with `d = 0`.
+Both builds reported arithmetic status 4. Neither published the staged
+output. Lean checked the source tokens and applied `every_program` to
+both decoded files. Swapping either of the first two signed operations
+in the plain module failed the image test. Those mutations did not run.
+
+| Build | SHA-256 of app.wasm |
+| --- | --- |
+| Certified | `44ffe1cc01e85cecab7505a3638750d66682a1aa2ef93505e62d6807b1cb17e5` |
+| Plain | `891acd880c09913abcb6a9af878a5efa2d726b4cc0663e46f0caf94add550713` |
+
+This used compiler `4577b8ea6`, the proof files at `052288b0c` and
+Lean 4.34.0. With the same tool variables as for the self tail calls, run
+
+```sh
+"$PY" -IB proofs/kernel-stack/print/test_print.py Live.test_quotient_images
+```
+
+The check skips separate fuel-bounded execution in Lean. The divisor
+must be a positive literal for this rule. An interval inferred from a
+binding can justify other raw operations in Rust that still fail the
+plain image test.
+
 ### What it brings
 
 Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several

@@ -120,3 +120,83 @@ including opposing first faults, a failed child under an unchecked
 parent, and overflow after a successful checked division. These runs
 use a witness host and the raw scalar emitter. They do not validate
 a browser host or establish general compiler correctness.
+
+## Deriving binding bounds from writes (#3176)
+
+[RangeDecision.stored](RangeDecision.lean) connects a complete inventory
+of writes to the actual operands of a skipped check in the model. The
+operands can come from different snapshots of the same execution. If
+the model selects a raw operation, its decoded word result equals the
+successful checked result. A separate theorem covers the increment
+immediately after a strict guard. That increment is safe even if other
+writes prevent using a narrow interval elsewhere.
+
+[RangeWrites](RangeWrites.lean) starts with an empty store and records
+inputs, initializers, updates, counter steps and copies. Each successful
+right-hand side reads one snapshot. Earlier states remain available for
+checking earlier reads. [RangeInference](RangeInference.lean) proves
+that every reported interval covers the possible values and every
+cache entry remains valid after any finite sequence of queries. The
+proof covers provisional entries on cycles. It does not assume the
+enclosure it is checking.
+
+### Mapping binding queries to the compiler
+
+For each integer type in one function, map distinct HIR `ValueId`s to
+distinct natural numbers. In [RangeBinding.lean](RangeBinding.lean),
+`expr` marks entry to `Intervals::of` in
+[`ranges.rs`](../../../src/wasm/ranges.rs). Depth 48 still evaluates the
+expression. Beyond it the result is the full type. Arithmetic operands
+and uncached definitions add one level. A copy looks up its counter
+directly through `of_binding`, without an extra expression check.
+Parameters, pattern bindings and opaque expressions allow the full type.
+
+For an ordinary local, `writes` starts with its initializer and joins
+every assignment in traversal order. The cache passes from left to right.
+A definition in progress gets the full type until its result replaces
+that entry. `Reach` describes successful values independently of this
+cache. It permits reads from any finite derivation, even across mutually
+exclusive branches. A counter permits its initial value and any finite
+sequence of guarded increments with varying limits. A copy sees the
+pre-step value. Its bound follows because the relation also admits the
+successor, even if that iteration exits before incrementing.
+
+### Limits of the comparison
+
+The mapping assumes well-typed HIR, complete write collection, correct
+identities and a faithful guard and copy classification. The tighter
+counter rule needs a known initializer, a sole guarded increment and no
+reassignment of the copy. The increment itself can be safe even with
+other writes. The model's separate recursion fuel returns the full type
+on exhaustion. Rust has no such fuel, so matching its precise intervals
+requires enough fuel and the same query order. The final arithmetic
+decision uses the **unclipped** transfer on the operand intervals.
+Clipping a nested result describes successful executions only. It cannot
+justify skipping that result's own check. The model does not establish
+Rust traversal completeness, cache implementation equivalence or emitted
+module correctness.
+
+### Reproduce the binding checks
+
+After compiling the #3172 and #3173 Lean files above, run
+
+```sh
+for unit in RangeHistory RangeBinding RangeInference RangeWrites RangeDecision RangeBindingExamples
+do
+  lean -j1 -o "$scratch/$unit.olean" "$unit.lean" || exit 1
+done
+rustc --edition 2021 --test range_bindings.rs --extern "semaprax=$rlib" \
+  -L "dependency=$deps" -o "$scratch/range_bindings"
+"$scratch/range_bindings" --test-threads=1
+```
+
+Lean 4.34.0 checked 20 printed results with dependencies limited to
+`propext`, `Classical.choice` and `Quot.sound`, plus 18 executable
+[model controls](RangeBindingExamples.lean). The [Rust replay](range_bindings.rs)
+passed all seven tests with the `4ccc35f04` library, including both
+tests from the production module. The last literal in a chain of
+47 locals remained visible at depth 48. A chain of 48 reached the
+cutoff and retained the check. Removing a decisive write to an integer
+extreme from a comparison program changed a checked operation to raw.
+A nested write in an initializer still protected the original program.
+These cases use independently constructed model inventories.

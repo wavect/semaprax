@@ -42,6 +42,25 @@ class Controls(unittest.TestCase):
             ):
                 oracle.select(changed, ["hello"])
 
+    def test_reviewed_examples_and_recursive_measure(self):
+        names = list(oracle.CASES)
+        selected = oracle.select(GUIDE, names)
+        self.assertEqual(list(selected), names)
+        source = selected["recursion"]
+        previous = source.replace(b"    decreases n\n", b"", 1)
+        self.assertEqual(
+            oracle.search.digest(previous),
+            "sha256:ae069fb5138e8ee40bca786a9347e55ad07cb06b03c0ab6e3cee42b938328764",
+        )
+        self.assertEqual(oracle.CASES["recursion"][2], 55)
+        edited = GUIDE.replace(source, previous, 1)
+        self.assertNotEqual(edited, GUIDE)
+        with (
+            patch.object(oracle, "GUIDE", oracle.search.digest(edited)),
+            self.assertRaisesRegex(ValueError, "example drift"),
+        ):
+            oracle.select(edited, ["recursion"])
+
     def test_partial_execution(self):
         with (
             tempfile.TemporaryDirectory() as d,

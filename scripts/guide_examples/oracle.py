@@ -31,7 +31,7 @@ CASES = {
     ),
     "recursion": (
         1,
-        "ae069fb5138e8ee40bca786a9347e55ad07cb06b03c0ab6e3cee42b938328764",
+        "570f9764d433c61af19fadbf2bd94b47a5fb5367999b5d1a962687bf6eb78621",
         sum(range(11)),
     ),
     "data": (

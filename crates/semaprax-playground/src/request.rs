@@ -247,9 +247,9 @@ fn run_command(
             return Err(vec![Diagnostic::io("SPX-F105", detail)]);
         }
     }
-    if let (Some(failure), Some(unpublished)) = (&mut outcome.failure, hosted.unpublished) {
+    if let (Some(failure), Some(note)) = (&mut outcome.failure, hosted.output_note) {
         failure.push('\n');
-        failure.push_str(&unpublished);
+        failure.push_str(&note);
     }
     Ok(outcome)
 }

@@ -60,6 +60,36 @@ fn every_example_answers_as_the_command_line_does() {
 }
 
 #[test]
+fn failed_command_reports_staged_output_without_publishing_it() {
+    let source = r#"module app;
+
+permit { process.stdout.write }
+
+@id("app.positive")
+fn positive(n: i64) -> i64
+    requires n > 0
+{
+    n
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("ready");
+    positive(0)
+}
+"#;
+    let answer = run(source);
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["stdout"], "");
+    assert_eq!(answer["stderr"], "");
+    let failure = answer["failure"].as_str().unwrap();
+    assert!(failure.contains("status semaprax.contract.v1/1"), "{failure}");
+    assert!(failure.contains("not published: 1 line (6 bytes)"), "{failure}");
+}
+
+#[test]
 fn check_and_format_name_the_place_of_an_error() {
     let source = "module app;\n\nfn main() -> i64 {\n    missing\n}\n";
     for command in ["check", "run"] {

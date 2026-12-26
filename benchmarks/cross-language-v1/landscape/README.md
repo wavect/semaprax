@@ -62,7 +62,9 @@ files needed to restore them. Follow a correct solution with a wrong body
 and count instructions, tool calls, replies, retries and final source
 separately. Across [two saved batches](../AGENT-HANDOFF.md#sending-source-back-to-an-agent)
 the scalar packet reduced JSON payloads from 747 to 481 o200k_base tokens.
-That profile excludes effects and contracts. It cannot answer the full task.
+That profile excludes effects and contracts. The
+[whole-file study](#repairing-an-effectful-program-3202) includes both
+and counts a failed submission and retry.
 
 **sites (7)**. Request the first and last call, a declaration and a comment
 in buffers with 1, 16 and 128 calls. Preserve duplicates and misses.
@@ -131,6 +133,59 @@ Also try removing three output operations with two waivers whose display
 labels collide. [Effect comparison](../../../tests/project_cli_v1/effect_comparison.rs)
 now rejects the ambiguous selector (#3136). Neither check authenticates a
 recording or gives permission to read the host.
+
+## Repairing an effectful program (#3202)
+
+The [driver](text_exchange.py) sends a complete JSON file map or an
+[exact text packet](../../../docs/SOURCE-PACKET-V1.md#exact-text-with-contracts-and-effects-3202).
+The task is to implement `receipt.fee` while keeping the other bytes
+fixed. Both routes preserve the stable identities, preconditions,
+postconditions, stdout permit and explicit effect declaration.
+The driver checks every CLI expansion against the original bytes before it
+executes each distinct submission once. The codec itself cannot
+execute source.
+
+| Arithmetic functions | Raw bytes | Packet bytes | Raw cl100k | Packet cl100k | Raw o200k | Packet o200k |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,866 | 2,029 | 620 | 779 | 620 | 783 |
+| 16 | 10,212 | 7,135 | 3,996 | 3,555 | 3,996 | 3,559 |
+
+The first submission computes `x - 1`. Both runs failed with
+`semaprax.contract.v1` code 2 in `receipt.fee` before publishing output.
+The correction `x + 1` printed 4 and 19 respectively. Each of the two
+tasks starts a fresh exchange. The [record](text-exchange.json) counts
+seven compact UTF-8 JSON messages separately and sums their costs.
+
+| Message | Raw o200k, 1 / 16 functions | Packet o200k, 1 / 16 functions |
+| --- | ---: | ---: |
+| Task and instructions | 40 / 40 | 253 / 253 |
+| Initial file | 111 / 955 | 99 / 793 |
+| First run request | 118 / 962 | 105 / 799 |
+| Full failure reply | 112 / 112 | 112 / 112 |
+| Corrected request | 118 / 962 | 105 / 799 |
+| Success reply | 7 / 7 | 7 / 7 |
+| Final file | 114 / 958 | 102 / 796 |
+
+Plain JSON wins for the small program. The packet saves 437 o200k
+tokens for the longer one after paying for all 32 codes in the
+instructions. A tool with a resident source file can instead send a
+small edit. This experiment assumes whole-file exchanges. It omits
+provider framing and local codec calls inside each endpoint. The
+submissions are scripted. No model or competing compiler was measured.
+
+The CLI and test harness at `17a313be9` were linked directly with the
+existing local `libsemaprax-10bb93093e5f86eb.rlib` after the memory
+guard stopped two Cargo builds. The executable digest identifies that
+combination. This is focused evidence for the CLI transport. A complete
+rebuild at that revision remains unverified.
+
+To reproduce, cache both pinned vocabularies for tiktoken 0.12.0 and set
+`SPX` and `SCRATCH` to absolute paths. Use Python 3.11 or later.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/landscape/text_exchange.py \
+  --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/text-exchange.json"
+```
 
 ## Echo publication and resident memory (#3199)
 

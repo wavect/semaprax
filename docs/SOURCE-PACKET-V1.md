@@ -1,6 +1,7 @@
-# Compact scalar source packets
+# Compact source packets
 
-Status: Implemented for packing and unpacking `i64v1` packets.
+The installed commands support scalar libraries (`i64v1`) and
+[exact text](#exact-text-with-contracts-and-effects-3202) (`text1`).
 
 Audience: Agent authors and developers of tools that exchange source files.
 
@@ -103,3 +104,49 @@ The command neither loads a project nor executes the result. Check the
 selected file in its owning project to validate names, linkage and other
 program obligations. A decoded packet supplies no verification evidence
 or authority.
+
+## Exact text with contracts and effects (#3202)
+
+Use the opt-in `text1` profile when a source contains contracts, permits,
+comments, or incomplete edits. The commands still read stdin and write
+one compact JSON response. A plain object sent to `pack` continues to
+select `i64v1`. To select `text1`, enclose the object in a two-element
+array with the profile name first.
+
+```sh
+semaprax source-packet pack <<'JSON'
+["text1",{"app":"module demo;\n\npermit { process.stdout.write }\n// ~A\n"}]
+JSON
+```
+
+The packet is `["text1",{"app":"~Ademo;\n\n~I~J }\n// ~~A\n"}]`.
+Send that packet unchanged to `semaprax source-packet unpack`. The
+response is `{"app":"module demo;\n\npermit { process.stdout.write }\n// ~A\n"}`.
+The original UTF-8 bytes of each JSON string survive, including CRLF
+and trailing whitespace. JSON quoting can change.
+
+### Wire rules
+
+Scan the original source from left to right. At each position replace
+the longest matching phrase with a tilde and its key from the
+[fixed table](../src/cli/source_packet/text.rs). Double a literal tilde
+and copy other characters unchanged. Apply the same rule inside comments
+and strings. The decoder expands each code once. It rejects a dangling
+tilde, an unknown code and any payload whose decoded source would encode
+differently. For example, raw `module ` in an encoded string must be
+written as `~A`.
+
+The map must be nonempty. The same label and order rules as `i64v1`
+apply. An individual source may be empty. Each original source is
+limited to 8,192 UTF-8 bytes. Escaping tildes can make an encoded string
+longer. Each complete request and response, including JSON framing, is
+limited to 65,536 bytes. A failure anywhere withholds the entire
+response. Both profiles retain the original exit status and error
+strings above, including the `i64v1` diagnostic prefix.
+
+This profile transports text without parsing or executing it. An intact
+contract can still have a wrong body. A permit in a file grants no host
+access through this command. Check and run a received program only
+under the intended policy. The [repair study](../benchmarks/cross-language-v1/landscape/README.md#repairing-an-effectful-program-3202)
+includes the instructions to decode the packet and the cost of a failed
+attempt.

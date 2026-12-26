@@ -1,3 +1,17 @@
+## Source packets and partial Wasm proofs
+
+- [Exact text packets](docs/SOURCE-PACKET-V1.md#exact-text-with-contracts-and-effects-3202)
+  carry contracts, permits, comments and incomplete edits through the
+  existing CLI. The comparison includes a failed contract and retry.
+  Plain JSON cost less for the smaller program (#3202).
+- The Wasm receipt checker rejects a function hidden inside a multiline
+  string. It checks the source on both sides of each declaration before
+  attempting a partial proof (#3201).
+- [Hosted echo measurements](benchmarks/cross-language-v1/landscape/README.md#echo-publication-and-resident-memory-3199)
+  distinguish publication limits from peak resident memory (#3199).
+  The [recursive Web study](benchmarks/cross-language-v1/ailangcore/SCANS-AND-DEPTH.md#timing-the-direct-web-export-3200)
+  separates package creation, startup and calls on a reused instance (#3200).
+
 ## Unicode positions, loop evaluation and map reads
 
 - Borrowed text supports `scalar_at`, `byte_offset` and `find_scalar` in

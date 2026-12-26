@@ -774,6 +774,7 @@ pub(crate) fn compiled(source: &str) -> &'static str {
 "src/wasm/aggregate/vec_owned_leaf/field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_leaf/field_update.rs")),
 "src/wasm/aggregate/vec_owned_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_payload.rs")),
 "src/wasm/aggregate/vec_record_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_record_payload.rs")),
+"src/source_verify/recovery_legacy/match_arms.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source_verify/recovery_legacy/match_arms.rs")),
 _ => panic!("unknown declared current source"), }
 }
 
@@ -1022,6 +1023,7 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("src/wasm/aggregate/vec_owned_leaf/field_update.rs", "dd2ac350b0a6b57898a6070c4e4ed303d435e88ca8df02767391627d9a5720c8") => Some((44, 71)),
         ("src/wasm/aggregate/vec_owned_payload.rs", "7656f8c0c25ea1fd8aa0e49bb2603ab13065e7eba061ed6b05023b3ad13cb71d") => Some((44, 72)),
         ("src/wasm/aggregate/vec_record_payload.rs", "a531ee87a99f08580a160579ae3e4ea14b78e32cef52802a0ba862dc8645a027") => Some((44, 73)),
+        ("src/source_verify/recovery_legacy/match_arms.rs", "45e9af8d0ff0e5b90fda865a1c70ec3b20c7f4da548ca7a42bb8d13a3f5d3507") => Some((44, 74)),
         _ => None,
     }
 }

@@ -53,7 +53,16 @@ const _: () = assert!(
     size_of::<&Option<Box<crate::cleanup_plan::LexicalControlPlan>>>()
         <= size_of::<&Option<std::rc::Rc<ObservationDag>>>()
 );
-const _: () = assert!(NEW_SPLIT + PROBE + 2 * size_of::<bool>() <= REMOVED_SPLIT);
+// Pointers shrink on wasm32, but the probe's Boolean temporaries do not.
+// Select the original paid clone/extension path at compile time when even
+// one of the two probes would exceed the split frame. Neither probe may run
+// on that path. The borrowed iterator replacement must fit on every host.
+pub(in crate::cleanup_plan::replay) const PROBES_FIT: bool =
+    NEW_SPLIT + PROBE + 2 * size_of::<bool>() <= REMOVED_SPLIT;
+const ACTIVE_PROBE: usize = if PROBES_FIT { PROBE } else { 0 };
+const _: () = assert!(NEW_SPLIT + ACTIVE_PROBE + 2 * size_of::<bool>() <= REMOVED_SPLIT);
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(PROBES_FIT);
 pub(in crate::cleanup_plan::replay) const MINIMUM_ITEMS: usize =
     CONTROLS / size_of::<Observation>() + 1;
 
@@ -61,10 +70,12 @@ pub(in crate::cleanup_plan::replay) const MINIMUM_ITEMS: usize =
 // already charged the first original clone work and the unchanged split frame.
 macro_rules! after_work {
     ($work:ident, $prefix:expr, $suffix:expr) => {{
-        if matches!(
-            &$work.budget.payer,
-            &$crate::cleanup_plan::replay::allocation::AllocationPayer::ActiveBuilder
-        ) && !$work.budget.selected()
+        if $crate::cleanup_plan::replay::skeleton_work::prefix_fusion::PROBES_FIT
+            && matches!(
+                &$work.budget.payer,
+                &$crate::cleanup_plan::replay::allocation::AllocationPayer::ActiveBuilder
+            )
+            && !$work.budget.selected()
             && $work.budget.skeleton_remaining >= 1
             && $work.budget.skeleton_spent < usize::MAX
             && ($prefix).prefix.is_none()

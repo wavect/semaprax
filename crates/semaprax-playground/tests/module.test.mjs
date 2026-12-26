@@ -78,3 +78,21 @@ fn main() -> i64
   assert.match(answer.failure, /status semaprax\.contract\.v1\/1/);
   assert.match(answer.failure, /not published: 2 lines \(9 bytes\)/);
 });
+
+test("the 32-bit checker handles owned values across successive branches", () => {
+  const source = `module app;
+
+@id("app.pick")
+fn pick(n: i64) -> i64 {
+    let a = if n > 0 { string_concat("a", "b") } else { string_concat("c", "de") };
+    let b = if n < 0 { string_concat("x", "yz") } else { string_concat("x", "y") };
+    string_len(a) * 10 + string_len(b)
+}
+
+@id("app.main")
+fn main() -> i64 { pick(-1) * 10000 + pick(0) * 100 + pick(1) }
+`;
+  const answer = ask(exports, { command: "run", source });
+  assert.equal(answer.value, "333222", JSON.stringify(answer));
+  assert.equal(answer.ok, true);
+});

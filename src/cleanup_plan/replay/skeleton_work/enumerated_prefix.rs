@@ -62,7 +62,8 @@ macro_rules! share {
         // Two scalar results reuse the original paid split's finite probe
         // storage before prefix_fusion acquires that same lexical frame.
         // prefix_fusion owns the compile-time whole-layout inequality.
-        if matches!(&$work.budget.payer, &AllocationPayer::ActiveBuilder)
+        if $crate::cleanup_plan::replay::skeleton_work::prefix_fusion::PROBES_FIT
+            && matches!(&$work.budget.payer, &AllocationPayer::ActiveBuilder)
             && $work.budget.admission == AdmissionMode::Ordinary
             && !$work.budget.selected() && !$work.budget.merge_paths
             && !$work.budget.lent_skeleton

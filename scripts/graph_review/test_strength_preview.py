@@ -13,6 +13,7 @@ import review
 import strength_preview as driver
 from test_against import inventory
 from test_prove_live import SPX, Z3, source
+from test_smt_compare import binary, num, var
 from test_strength import boolean
 
 
@@ -45,6 +46,61 @@ class StrengthSummary(unittest.TestCase):
         limited = driver.assessment(row["strength_after"])
         self.assertEqual(limited["feasibility"], "unexamined")
         self.assertEqual(limited["uniqueness"], "unknown")
+
+
+class AffineTests(unittest.TestCase):
+    def assess(self, expression, op="==", lo=0, hi=10, *, extra=(), budget=None):
+        probe = inventory("f")["f"]
+        probe["requires_graph"] = [
+            binary(">=", var("p"), num(lo), "bool"),
+            binary("<=", var("p"), num(hi), "bool"),
+            *extra,
+        ]
+        probe["ensures_graph"] = [binary(op, var("r"), expression, "bool")]
+        fallback = driver.AffineStrength()
+        if budget is not None:
+            fallback.remaining = budget
+        ordinary = dict(feasibility="unsupported", uniqueness="unknown")
+        return fallback.assess(probe, ordinary)
+
+    def test_exact_domain_and_checked_intermediates(self):
+        x = var("p")
+        twice = binary("*", num(2), x, "i64")
+        expr = binary("-", twice, num(3), "i64")
+        excluded = binary("!=", x, num(0), "bool")
+        row = self.assess(expr, ">=", extra=[excluded])
+        self.assertEqual(row["affine_inputs"], 10)
+        self.assertEqual(row["alternatives"], dict(args=[1], results=[-1, 0]))
+        self.assertEqual(self.assess(expr)["uniqueness"], "unique")
+
+        # x=0 has two answers, but a later overflow invalidates that witness.
+        high = against.order.HI
+        bound = binary("+", x, num(high - 1), "i64")
+        canceled = binary("-", bound, num(high - 1), "i64")
+        for term in (bound, canceled):
+            row = self.assess(term, ">=")
+            self.assertEqual(row["uniqueness"], "unknown")
+            self.assertNotIn("alternatives", row)
+            self.assertIn("overflow", row["reason"])
+
+    def test_singleton_endpoints_and_nonvacuity(self):
+        expr = binary("+", var("p"), num(0), "i64")
+        for op, end in [(">=", against.order.HI), ("<=", against.order.LO)]:
+            row = self.assess(expr, op, end, end)
+            self.assertEqual(row["uniqueness"], "unique")
+            self.assertEqual(row["affine_inputs"], 1)
+        empty = self.assess(expr, lo=1, hi=0)
+        self.assertEqual(empty, dict(feasibility="empty_domain", uniqueness="unknown"))
+        self.assertEqual(self.assess(expr, hi=4095)["affine_inputs"], 4096)
+        for row in [
+            self.assess(expr, hi=4096),
+            self.assess(expr, budget=0),
+            self.assess(binary("*", var("p"), var("p"), "i64")),
+            self.assess(binary("+", var("p"), var("r"), "i64")),
+            self.assess(binary("/", var("p"), num(0), "i64")),
+        ]:
+            self.assertEqual(row["uniqueness"], "unknown")
+            self.assertNotIn("alternatives", row)
 
 
 @unittest.skipUnless(SPX and Z3, "set absolute SPX and install z3-solver")
@@ -155,6 +211,26 @@ class LiveStrengthPreview(unittest.TestCase):
         self.assertEqual(view["contracts"], "compatible")
         self.assertEqual(view["status"], "refuted")
         self.assertEqual(view["counts"]["lost"], 1)
+
+    def test_bounded_affine_results_keep_the_ordinary_comparison_open(self):
+        constraints = ("x >= 0 && x <= 10",)
+        strong = source(constraints, ("result == x + 0",), "x")
+        weak = source(constraints, ("result >= x + 0",), "x")
+        view = json.loads(self.invoke(strong, weak, 4, "--compact"))
+        self.assertEqual(view["proofs"], ["proved", "proved"])
+        self.assertEqual(view["ordinary"], "review")
+        self.assertEqual(view["contracts"], "inconclusive")
+        rate = view["rows"][1]
+        self.assertEqual(rate["before"]["uniqueness"], "unique")
+        self.assertEqual(rate["after"]["uniqueness"], "ambiguous")
+        self.assertEqual(rate["after"]["affine_inputs"], 11)
+        self.assertEqual(rate["after"]["alternatives"], dict(args=[0], results=[0, 1]))
+
+        bad = source(constraints, ("result == x + 1",), "x")
+        view = json.loads(self.invoke(strong, bad, 3, "--compact"))
+        self.assertEqual(view["ordinary"], "refuted")
+        self.assertEqual(view["rows"][1]["proof"], "refuted")
+        self.assertEqual(view["rows"][1]["after"]["uniqueness"], "unique")
 
     def test_unique_unsupported_infeasible_and_invalid(self):
         for candidate, code, proof, feasibility, uniqueness in [

@@ -8,7 +8,7 @@ as well, about each run that ends. For these statements the source evaluator `sa
 itself the definition of the meaning; nothing connects it with another semantics of
 the language. It also defines which bytes a print writes. The second result is [about
 one file at a time](#one-file-at-a-time): Lean evaluates that file and its module and
-compares them. Programs with self tail calls have only this one. Neither result proves
+compares them. Both approaches can handle self tail calls. Neither result proves
 the Rust compiler correct. Both rest on these assumptions, which are not proved:
 
 1. The arithmetic and contract imports in the JavaScript behave as in the
@@ -479,7 +479,7 @@ one of a plain build:
 `main` has no input, so this covers every run of the file. These are the limits:
 
 - It is an evaluation of that file in Lean, not a simulation theorem. The next sections
-  have one for all of these programs but those with self tail calls.
+  describe the simulation for files that match the computed image.
 - For a program with an assignment, a loop or an early exit, `say` is itself the
   definition of the meaning. Nothing connects it with the rules of Kernel-0. For the
   others `kernel` says that `quiet_eval` applies.
@@ -541,10 +541,10 @@ rules of Kernel-0 have no loops: `say` is the only meaning here.
   locals or instructions in the compiler makes the check fail, even if it is right.
 - The premise is about the program that `reify.py` reads from the graph. The check of
   the source tokens is a separate one for each file.
-- A self tail call is outside, since the module has a loop for it that `image` does not
-  give. This also holds for `return` with such a call. The simulation in `Follow` covers
-  that loop, for the functions that `World.tails` lists, and the
-  [check of a receipt](codec/README.md#check-a-module-without-the-compiler) uses it.
+- For a self tail call, the checker proposes a loop in a function without
+  effects or postconditions. A wrong proposal fails the image comparison.
+  The [receipt checker](codec/README.md#check-a-module-without-the-compiler)
+  shares the loop simulation for individual exports.
 - A plain build omits an overflow check that can never fail
   ([ranges](../../src/wasm/ranges.rs)). The [interval proof](codec/RANGES.md)
   covers the skip decision for expression trees given sound leaf bounds.
@@ -653,6 +653,39 @@ the separate fuel-bounded Lean execution. It does not remeasure the
 historical corpus or prove that Rust emits a matching image for every
 loop. It used the proof files from disk. The checker embedded in the
 measured compiler predates these edits.
+
+### Self tail calls in a complete module (#3186)
+
+For each candidate function, the draft lowering emits a branch back to
+the start of the body. It checks the preconditions on each pass. The
+rank calculation counts the calls left in this draft, including those
+in argument expressions. The simulation requires a complete match to
+the decoded file. If the remaining calls form a cycle, the unranked
+theorem retains the possibility of a depth refusal.
+
+The [fixture](print/cases/tail.spx) runs Euclid's algorithm and sums
+the integers from 300 down to 1. Its second loop takes more turns
+than the call depth limit of 256. To check the fixture alone, set
+`SPX`, `LEAN`, `NODE` and `TMPDIR` as above and run
+
+```sh
+"$PY" -IB proofs/kernel-stack/print/test_print.py Live.test_self_tail_images
+```
+
+With compiler `dae13ad59` and proof sources at `c17138c2e`, Node
+returned 45150 and printed `21` followed by a newline on both builds.
+Lean 4.34.0 checked the source tokens and applied the ranked
+`every_ending` theorem to each module. Omitting both loop indices
+or changing the first loop to a block failed the image test in
+each build. Only the original modules ran in Node.
+
+| Build | SHA-256 of app.wasm |
+| --- | --- |
+| Certified | `292a553c7e56122ef5b023f98e8a2f7bc0a65c44665e5717da222e9e81f318d4` |
+| Plain | `639d9f398e6aaf0ab49d47375390ba92534e090768cf7748ea274d12f994f03e` |
+
+This result assumes a terminating source evaluation. It skips the
+separate evaluation in Lean and does not change the historical counts below.
 
 ### What it brings
 

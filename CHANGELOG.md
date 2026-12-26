@@ -1,3 +1,11 @@
+## Wasm statement proofs
+
+- The source reader checks assignment targets against `let mut`
+  declarations, including inside range loops (#3185).
+- The whole-module [simulation](proofs/kernel-stack/README.md#self-tail-calls-in-a-complete-module-3186)
+  can check a function lowered to a self tail loop. The result
+  assumes that source evaluation terminates (#3186).
+
 ## Short source exchanges
 
 - The [source sender](scripts/source_lines/README.md) can try a fixed

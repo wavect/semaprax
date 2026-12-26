@@ -289,6 +289,15 @@ keeps the theorem above if the module has no prints.
 | `proved` | Nonrecursive functions with at most 255 nested calls. Every loop must be a counted `for` with a protected limit and counter or pass one of the checks below |
 | `not claimed` | The others. The checker does not search for a proof that they end. A source run without an end has no statement |
 
+For an assignment, the token reader checks that the target has an
+in-scope `let mut` declaration. This holds for both `x = e` and
+`x += e` and the other compound forms. A write in a range loop
+can use a mutable outer local. The loop variable and parameters
+are read-only. [Source checks](../proofs/kernel-stack/print/Page.lean)
+include erasing just the three letters of `mut` while keeping the tree
+and all offsets fixed (#3185). This check covers the selected
+declaration. It does not establish that the whole file type-checks.
+
 The [one-turn check](../proofs/kernel-stack/codec/README.md#a-loop-that-must-leave-on-its-first-turn)
 admits a `while` or `loop` body ending in
 `break` or `return`, optionally preceded by bindings, expression statements,

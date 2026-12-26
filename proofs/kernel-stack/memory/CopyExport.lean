@@ -146,7 +146,7 @@ private def closedMainEntry : Raw :=
    128,128,128,128,127,16,5,26,0,11,32,2,69,4,64,5,32,2,16,6,0,11,32,1,
    41,3,0,11]
 
-/-- Only the exported function is reachable. The other bodies are checked
+/-- Only the wrapper and worker are reachable. The two main bodies are checked
     byte-for-byte but have no semantics in this model. -/
 def scan (raw : Raw) : Option Raw := do
   guard (raw.length ≤ 4096 && raw.all (fun n => n < 256))

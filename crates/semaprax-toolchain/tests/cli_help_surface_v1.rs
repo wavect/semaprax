@@ -99,16 +99,20 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     assert!(!usages.is_empty());
     for usage in usages {
         let command = usage.split_whitespace().next().unwrap();
+        // `mcp` is another name of `service`; both show the lines of both.
+        let names: &[&str] = match command {
+            "service" | "mcp" => &["service", "mcp"],
+            _ => &[command],
+        };
         let expected: String = global_text
             .lines()
             .filter_map(|line| {
                 let line = line.trim_start();
-                let prefix = format!("semaprax {command}");
-                (line == prefix
-                    || line
-                        .strip_prefix(&prefix)
-                        .is_some_and(|tail| tail.starts_with(' ')))
-                .then(|| format!("  {line}\n"))
+                let word = line
+                    .strip_prefix("semaprax ")
+                    .and_then(|line| line.split_whitespace().next());
+                word.is_some_and(|word| names.contains(&word))
+                    .then(|| format!("  {line}\n"))
             })
             .collect();
         let expected = if command == "new" {

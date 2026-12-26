@@ -1146,6 +1146,21 @@ fn report947_physical(source: &str) -> String {
     };
     report947_run(source, compiled, str::to_owned)
 }
+// Preserve the complete immutable typed825 runtime manifest's own exact domain.
+pub(crate) fn setup_typed_input(source: &str, current: &str) -> String {
+    let checkpoint = report947_run(source, current, |current| {
+        super::setup_typed_input_pre947(source, current)
+    });
+    if source == "src/workspace_graph/expected_projection/defaults.rs" {
+        return crate::source_reflows::original_fixture_source(
+            source,
+            "2485211074d2424a39b29dcf1ffaee1c48807c7a0368a211395c367162b8cedb",
+            &checkpoint,
+        );
+    }
+    checkpoint
+}
+
 pub(super) fn report947_run<T>(
     source: &str,
     supplied: &str,

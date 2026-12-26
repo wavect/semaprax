@@ -188,10 +188,18 @@ set_option maxHeartbeats 2000000 in
 private theorem steps (m : Bytes) (x : I64) :
     run workerBody m x 65528 65528 0 0 = reads m x := by
   rw [run, ite_eq_left rfl]
-  first
-  | rfl
-  | simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
-      linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
+  have a : Fits 1 (slot 65512 0) := by decide
+  have b : Fits 1 (slot 65512 8) := by decide
+  have c : Fits 1 (slot 65528 0) := by decide
+  have projected (y : I64) (bytes : Bytes) :
+      load 1 (slot 65520 0) (store 1 (slot 65512 8) y bytes).2 = some y :=
+    (load_store b y bytes).2
+  have published : resultSlot = slot 65528 0 := rfl
+  simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
+    linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set,
+    readWord, writeWord, reads, temporary, binding, field, published,
+    (load_store a _ _).1, (load_store a _ _).2, (load_store b _ _).1,
+    projected, (load_store c _ _).1]
 
 private theorem field_read (m : Bytes) (x : I64) :
     load 1 field (store 1 binding x m).2 = some x := by

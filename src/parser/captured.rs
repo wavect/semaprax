@@ -461,7 +461,7 @@ fn capture_closes(tokens: &[Token]) -> Vec<GenericClose> {
 
 /// Where the arguments that begin at `at` end: before each `,` and before the
 /// `)`. The `,` between type arguments ends none.
-fn argument_ends(
+pub(super) fn argument_ends(
     tokens: &[Token],
     mut at: usize,
     closes: &OnceCell<Vec<GenericClose>>,

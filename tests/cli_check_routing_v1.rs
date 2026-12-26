@@ -1283,6 +1283,8 @@ mod lint_vacuous;
 mod project_overlay_session;
 #[path = "cli_check_routing_v1/sarif.rs"]
 mod sarif;
+#[path = "cli_check_routing_v1/source_packet.rs"]
+mod source_packet;
 #[path = "cli_check_routing_v1/type_detail.rs"]
 mod type_detail;
 #[path = "cli_check_routing_v1/typed_holes.rs"]

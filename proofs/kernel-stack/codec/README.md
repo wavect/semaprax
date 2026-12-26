@@ -356,6 +356,33 @@ diagnostic stand-ins. It does not derive the traversal from source, verify
 host behavior or memory initialization by an engine, cover the distinct
 borrowed-text profile, or change receipt admission.
 
+## From a quoted token to literal bytes (#3155)
+
+[The escape reader](RustEscapes.lean) consumes the text after a backslash.
+It accepts the six simple escapes and one to six hexadecimal digits in a
+braced Unicode escape when the value is a scalar. [The token reader](RustToken.lean)
+starts on the opening quote. For every valid spelling the theorem recovers
+the decoded UTF-8 bytes and leaves every character after the closing quote
+untouched. Given a successful scalar table history containing those bytes,
+the literal theorem recovers them from the decoded data segment using the
+two decoded operands. There is no normalization or terminator.
+
+```sh
+python3 -IB rust_token.py
+python3 -IB rust_token.py --lean > "$scratch/Token.lean"
+(cd "$scratch" && lean -j1 Token.lean)
+```
+
+[The Rust controls](rust_token.py) compile pinned lexer code and exercise
+the value forwarding expressions with stand-ins for the surrounding types.
+They compare bytes, the unconsumed suffix, error code and spans on valid
+and malformed inputs, including raw newlines, embedded NUL, truncated
+escapes, combining marks, surrogate boundaries and a value above U+10FFFF.
+The theorem assumes valid UTF-8, ordinary radix and scalar conversions and
+the table assumptions above. It covers one token. Which tokens a module
+visits, rewrites, parsing and resolution remain outside the proof. Malformed
+input diagnostics are tested in Rust.
+
 ## Shared output budget and Wasm publication (#3156)
 
 The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)

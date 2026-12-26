@@ -314,10 +314,20 @@ def run(bound):
     return len(values), len(samples) - len(values)
 
 
+def lean_unit():
+    return b"\n".join((
+        TABLE["lean_unit"](), (HERE / "RustEscapes.lean").read_bytes(),
+        (HERE / "RustToken.lean").read_bytes(),
+    ))
+
+
 def main():
     bound = binding()
+    if sys.argv[1:] == ["--lean"]:
+        sys.stdout.buffer.write(lean_unit())
+        return
     if len(sys.argv) != 1:
-        raise SystemExit("usage: rust_token.py")
+        raise SystemExit("usage: rust_token.py [--lean]")
     rejected = drift_controls()
     accepted, errors = run(bound)
     print(f"Rust string tokens passed {accepted} values, {errors} errors and {rejected} drift controls")

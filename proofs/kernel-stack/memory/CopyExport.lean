@@ -88,14 +88,19 @@ private def fallsThrough (status : BitVec 32) : Bool :=
   !(status == 4) && !(status == 5) && !(status == 6) && !(status == 7) &&
   !(status == 8) && status == 0
 
+/-- Signature of the internal status-returning worker. Each closed profile
+    selects its own interpreter for the actual body returned by scan. -/
+abbrev Worker := Raw → Bytes → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 →
+  BitVec 32 → Option CopyWorker.Returned
+
 /-- Semantics of the single admitted wrapper block. The i32 subtraction
     follows the unsigned trap test. The load uses the saved base, even after
     global 0 is restored. The guarded call receives the actual worker bytes. -/
-private def invoke (code : Raw) (m : Bytes) (x : BitVec 64)
+def invoke (step : Worker) (code : Raw) (m : Bytes) (x : BitVec 64)
     (old depth sticky : BitVec 32) : Option Answer :=
   if 8 ≤ old.toNat then
     let base := old - 8
-    (CopyWorker.run code m x base base depth sticky).bind fun t =>
+    (step code m x base base depth sticky).bind fun t =>
       if fallsThrough t.status then
         (load 1 ⟨⟨base.toNat, old.toNat⟩, base, 0⟩ t.mem).bind fun value =>
           some ⟨value, old, t.depth, t.sticky, t.mem⟩
@@ -106,16 +111,24 @@ private def invoke (code : Raw) (m : Bytes) (x : BitVec 64)
 def Isolated (m after : Bytes) : Prop :=
   ∀ i, i < 65512 ∨ 65536 ≤ i → after i = m i
 
-private theorem invoke_first (m : Bytes) (x : BitVec 64) :
-    ∃ finalMem, invoke CopyWorker.workerBody m x 65536 0 0 =
-      some ⟨x,65536,0,0,finalMem⟩ ∧ Isolated m finalMem := by
-  obtain ⟨t, reached, _, depth, sticky, status, loaded⟩ := CopyWorker.first m x
+/-- The wrapper reads its result only after the actual worker has returned
+    success. Transfer its preservation property without changing the memory. -/
+theorem invoke_first (step : Worker) (code : Raw) (m : Bytes) (x : BitVec 64)
+    (preserved : Bytes → Prop)
+    (first : ∃ t : CopyWorker.Returned, step code m x 65528 65528 0 0 = some t ∧
+      t.stack = 65528 ∧ t.depth = 0 ∧ t.sticky = 0 ∧ t.status = 0 ∧
+      load 1 CopyWorker.resultSlot t.mem = some x)
+    (isolation : ∀ t : CopyWorker.Returned, step code m x 65528 65528 0 0 = some t →
+      preserved t.mem) :
+    ∃ finalMem, invoke step code m x 65536 0 0 =
+      some ⟨x,65536,0,0,finalMem⟩ ∧ preserved finalMem := by
+  obtain ⟨t, reached, _, depth, sticky, status, loaded⟩ := first
   have base : (65536 : BitVec 32) - 8 = 65528 := by decide
   have room : 8 ≤ (65536 : BitVec 32).toNat := by decide
   have slot : (⟨⟨(65528 : BitVec 32).toNat, (65536 : BitVec 32).toNat⟩,65528,0⟩ : Slot) =
       CopyWorker.resultSlot := by rfl
   have ok : fallsThrough 0 = true := by decide
-  refine ⟨t.mem, ?_, CopyWorker.isolation m x t reached⟩
+  refine ⟨t.mem, ?_, isolation t reached⟩
   simp only [invoke, ite_eq_left room, Option.bind_some, base, reached, status, ite_eq_left ok,
     slot, loaded, depth, sticky]
 
@@ -177,7 +190,7 @@ def check (text raw name : Raw) : Bool :=
 
 def run (raw : Raw) (m : Bytes) (x : BitVec 64) : Option Answer := do
   let worker ← scan raw
-  invoke worker m x 65536 0 0
+  invoke CopyWorker.run worker m x 65536 0 0
 
 theorem agrees {text raw name : Raw} (checked : check text raw name = true) :
     text = source ∧ name = symbol ∧
@@ -188,7 +201,8 @@ theorem agrees {text raw name : Raw} (checked : check text raw name = true) :
   refine ⟨textEq, nameEq, ?_⟩
   intro m x
   simp only [run, scanned, Option.bind_eq_bind, Option.bind_some]
-  exact invoke_first m x
+  exact invoke_first CopyWorker.run CopyWorker.workerBody m x (Isolated m)
+    (CopyWorker.first m x) (CopyWorker.isolation m x)
 
 /-- Source values of the one record in the exact spelling above. This
     representation has no addresses and no dependency on the Wasm layout. -/

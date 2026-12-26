@@ -260,6 +260,74 @@ fn editor_buffer_sites_resolve_contracts_repeats_and_cursor_boundaries() {
 }
 
 #[test]
+fn editor_buffer_at_batch_preserves_order_duplicates_and_nulls() {
+    // Last call first, then a declaration, comment, postcondition call,
+    // a duplicate, a token end, an unused declaration and EOF.
+    let eof = SITES.len().to_string();
+    let comment = SITES.find('😀').unwrap().to_string();
+    let offsets = ["237", "65", &comment, "199", "237", "70", "109", &eof];
+    let mut args = vec!["at-batch"];
+    args.extend(offsets);
+    let batch = projection(&args, SITES);
+    let singles = offsets.map(|at| projection(&["at", at], SITES)["match"].clone());
+    assert_eq!(batch, serde_json::json!({"matches": singles}));
+    assert_eq!(batch["matches"][0]["call"]["start"], 232);
+    assert_eq!(batch["matches"][1]["uses"], 4);
+    assert_eq!(batch["matches"][3]["call"]["start"], 199);
+    assert_eq!(batch["matches"][6]["uses"], 0);
+    for i in [2, 5, 7] {
+        assert!(batch["matches"][i].is_null());
+    }
+
+    let one = projection(&["at-batch", "65"], SITES);
+    assert_eq!(one, serde_json::json!({"matches": [singles[1]]}));
+    let mut many = vec!["at-batch"];
+    many.extend(["65"; 64]);
+    assert_eq!(
+        projection(&many, SITES)["matches"],
+        Value::Array(vec![singles[1].clone(); 64])
+    );
+}
+
+#[test]
+fn editor_buffer_at_batch_refuses_the_whole_request() {
+    let reject = |args: &[&str], source: &[u8], code| {
+        let out = invoke_args(args, source);
+        assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    };
+    reject(&["at-batch"], SITES.as_bytes(), 2);
+    let mut many = vec!["at-batch"];
+    many.extend(["65"; 65]);
+    reject(&many, SITES.as_bytes(), 2);
+    for bad in ["", "-1", "+1", "2.0", "18446744073709551616"] {
+        reject(&["at-batch", "65", bad, "199"], SITES.as_bytes(), 2);
+    }
+    for bad in [SITES.len() + 1, SITES.find('😀').unwrap() + 1] {
+        reject(
+            &["at-batch", "65", &bad.to_string(), "199"],
+            SITES.as_bytes(),
+            1,
+        );
+    }
+    let args = ["at-batch", "65", "199"];
+    reject(&args, b"\xff", 1);
+    reject(
+        &args,
+        SITES.replace("@id(\"demo.helper\")", "").as_bytes(),
+        1,
+    );
+    reject(
+        &args,
+        SITES.replace("helper() +", "absent() +").as_bytes(),
+        1,
+    );
+    let mut over = SITES.as_bytes().to_vec();
+    over.resize(1024 * 1024 + 1, b' ');
+    reject(&args, &over, 1);
+}
+
+#[test]
 fn editor_buffer_rename_preserves_raw_non_sites_and_ids() {
     let preview = projection(&["rename", "demo.helper", "compute"], SITES);
     let candidate = SITES.replace("helper()", "compute()");

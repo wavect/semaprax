@@ -130,25 +130,26 @@ pub(super) fn check_argument_ownership(
             if super::declared_type::collection_record::vector(types, &param.ty)
                 || crate::map_ops::ast_collection(&param.ty) =>
         {
-            // The postcondition result has an authenticated provisional slot,
-            // not a source local. Admit only the non-consuming length read of
-            // a Copy-scalar Vec; the oracle exposes `result` only in ensures.
-            // The check of a quantifier (#3076) reads it the same way: the
-            // callee has no effect and gives a `bool`, so the result is lent
-            // for the call, and neither moved nor kept.
-            let quantified = crate::ast::quantifiers::named(callee).is_some()
-                && program.functions().iter().any(|function| {
-                    function.name == callee
-                        && function.effects.is_empty()
-                        && function.return_type == Type::Bool
-                });
-            let result_length = !allow_moves
-                && (callee == "vec_len" || quantified)
+            // The provisional slot can be read by vec_len or lent to this
+            // owner's postcondition check. An authored predicate with the
+            // same signature or spelling has no access to the slot.
+            let result_read = !allow_moves
                 && matches!(&arg.kind, ExprKind::Var(name) if name == "result")
                 && crate::vec_ops::ast_copy_vec(&actual.ty)
-                && actual.ty == current.payload().return_type;
+                && actual.ty == current.payload().return_type
+                && (callee == "vec_len"
+                    || program.functions().iter().any(|function| {
+                        function.name == callee
+                            && function.effects.is_empty()
+                            && function.return_type == Type::Bool
+                            && crate::ast::quantifiers::lends_result(
+                                &function.stable_id,
+                                callee,
+                                &current.payload().stable_id,
+                            )
+                    }));
             if !matches!(actual.mode, ParamMode::Own | ParamMode::Borrow)
-                || (!result_length
+                || (!result_read
                     && source_place(arg, variables, types).is_none_or(|place| {
                         !place.projections.is_empty()
                             && !source_collection_field_is_admitted(arg, variables, types)

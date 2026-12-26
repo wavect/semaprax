@@ -1136,6 +1136,8 @@ mod list_parts;
 mod list_values;
 #[path = "printing_web/loop_invariants.rs"]
 mod loop_invariants;
+#[path = "printing_web/quantifier_loans.rs"]
+mod quantifier_loans;
 #[path = "printing_web/refinements.rs"]
 mod refinements;
 #[path = "printing_web/loops.rs"]

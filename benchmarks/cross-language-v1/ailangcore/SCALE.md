@@ -175,3 +175,12 @@ control that omits module arena initialization. The control forces both
 50,000-entry maps into the host. A run with no host drops has no measured
 savings. The counter measures rank lookups during host release only, excluding
 transfer work outside those lookups, garbage collection and elapsed time.
+
+On Node v24.15.0, the baseline at `cad24d422` and candidate at
+`924e5b523` returned 100000 in all three modes. The WebAssembly SHA-256
+was `1e6c754de87235c3b718f020442ee1e947b58163cf29711e4af621fec19a561c`
+in both packages. The ordinary route kept both maps in module memory,
+so neither version ran a host drop. With host fallback forced, the two
+drops made 50,000 rank lookups each before the change and zero each
+afterwards. This measures the cost of releasing the host byte charge.
+It establishes no speedup for the ordinary route.

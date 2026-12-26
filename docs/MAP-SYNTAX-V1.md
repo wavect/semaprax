@@ -227,6 +227,15 @@ of `m_at`) and the release of every owner are those of the map and of the lists.
 - `m[k]`, a row in a loop and `m.get(k)` copy the row. A change behind `m[k]`
   copies it, changes the copy and puts it back, as `teams[i].scores.push(3)` does
   in a `Vec<Team>`.
+- A row assignment captures its key before evaluating the value. In
+  `m[k] = { k = 2; Row { n: 7 } };` with `k` initially 1, the assignment
+  still writes to key 1. Inserting or removing rows in the value expression
+  can change their positions. Assignment locates the captured key in the
+  updated map, replacing its row or inserting it if absent.
+- A field or list change reads the row before evaluating the change.
+  It writes the changed copy back by key even if a removal moved the row.
+  The key must exist at both the read and the write. A missing key at
+  either point raises the ordinary map failure 2.
 - `m.remove(k);` moves the last row and its key to the place of the removed one.
   So it copies one row, and it can fail for want of memory, which the removal from
   a plain map cannot.

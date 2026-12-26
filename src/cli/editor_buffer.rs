@@ -55,6 +55,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         _ => (create::Review::Full, tail),
     };
     let mut budget = MAX_REPORT;
+    let mut positions = Vec::new();
     let offset = match (operation.as_str(), tail) {
         ("sketch" | "sketch-batch" | "sketch-check", []) => None,
         ("query" | "format-edits" | "check" | "symbols" | "outline", []) | ("rename", [_, _]) => {
@@ -98,6 +99,17 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         {
             Some(offset.parse::<usize>().map_err(|_| 2u8)?)
         }
+        ("at-batch", offsets)
+            if (1..=semaprax::editor_sites::MAX_AT_OFFSETS).contains(&offsets.len())
+                && offsets
+                    .iter()
+                    .all(|arg| !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            for arg in offsets {
+                positions.push(arg.parse::<usize>().map_err(|_| 2u8)?);
+            }
+            None
+        }
         ("at" | "local-references", [offset])
             if !offset.is_empty() && offset.bytes().all(|b| b.is_ascii_digit()) =>
         {
@@ -128,7 +140,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         suggest::MAX_BUFFER as u64
     } else if matches!(
         operation.as_str(),
-        "symbols" | "at" | "rename" | "local-rename" | "member-rename" | "local-references"
+        "symbols"
+            | "at"
+            | "at-batch"
+            | "rename"
+            | "local-rename"
+            | "member-rename"
+            | "local-references"
     ) {
         1024 * 1024
     } else {
@@ -201,6 +219,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         "outline" => outline::project(source).ok_or_else(unsupported)?,
         "symbols" | "at" => {
             semaprax::editor_sites::symbols(source, offset).ok_or_else(unsupported)?
+        }
+        "at-batch" => {
+            let matches =
+                semaprax::editor_sites::at_batch(source, &positions).ok_or_else(unsupported)?;
+            serde_json::json!({"matches":matches})
         }
         "member-rename" => {
             member_rename::project(source, offset.ok_or(2u8)?, tail.get(1).map(String::as_str))

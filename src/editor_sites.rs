@@ -146,38 +146,63 @@ fn site(row: &Site<'_>) -> Value {
     json!({"caller":row.caller,"target":row.target,"start":row.span.start,"end":row.span.end})
 }
 
-/// Return all admitted sites, or the declaration and use count at a byte offset.
-/// An in-bounds position outside a resolved name has a null match.
-pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
-    if source.len() > MAX_INPUT || at.is_some_and(|offset| !source.is_char_boundary(offset)) {
+/// Maximum number of byte offsets in one checked navigation request.
+pub const MAX_AT_OFFSETS: usize = 64;
+
+/// Resolve positions against one checked snapshot. Validate every position
+/// before indexing and keep nulls and duplicates in the original order.
+pub fn at_batch(source: &str, offsets: &[usize]) -> Option<Vec<Value>> {
+    if source.len() > MAX_INPUT
+        || !(1..=MAX_AT_OFFSETS).contains(&offsets.len())
+        || offsets.iter().any(|&at| !source.is_char_boundary(at))
+    {
         return None;
     }
     let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
     let index = index(&program, &tokens)?;
-    if let Some(offset) = at {
-        let contains = |s: Span| (s.start..s.end).contains(&offset);
-        let hit = index.calls.iter().find(|row| contains(row.span));
-        let target = match hit {
-            Some(row) => *index.functions.get(row.target)?,
-            None => match index
-                .functions
-                .values()
-                .copied()
-                .find(|f| contains(f.name_span))
-            {
-                Some(f) => f,
-                None => return Some(json!({"match":null})),
-            },
-        };
-        let uses = index
-            .calls
-            .iter()
-            .filter(|row| row.target == target.stable_id)
-            .count();
-        return Some(
-            json!({"match":{"function":declaration(&index, target),"call":hit.map(site),"uses":uses}}),
-        );
+    // The index orders calls by non-overlapping span, but declarations
+    // by ID. Visit the latter once and retain only the positions requested.
+    let mut declarations: BTreeMap<_, _> = offsets.iter().map(|&at| (at, None)).collect();
+    for &function in index.functions.values() {
+        let span = function.name_span;
+        for (_, target) in declarations.range_mut(span.start..span.end) {
+            target.get_or_insert(function);
+        }
     }
+    let mut uses = BTreeMap::new();
+    for row in &index.calls {
+        *uses.entry(row.target).or_insert(0usize) += 1;
+    }
+    offsets
+        .iter()
+        .map(|&at| {
+            let i = index.calls.partition_point(|row| row.span.end <= at);
+            let hit = index.calls.get(i).filter(|row| row.span.start <= at);
+            let target = match hit {
+                Some(row) => *index.functions.get(row.target)?,
+                None => match declarations[&at] {
+                    Some(function) => function,
+                    None => return Some(Value::Null),
+                },
+            };
+            let count = uses.get(target.stable_id.as_str()).copied().unwrap_or(0);
+            Some(json!({"function":declaration(&index, target),"call":hit.map(site),"uses":count}))
+        })
+        .collect()
+}
+
+/// Return all admitted sites, or the declaration and use count at a byte offset.
+/// An in-bounds position outside a resolved name has a null match.
+pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
+    if let Some(offset) = at {
+        let hit = at_batch(source, &[offset])?.pop()?;
+        return Some(json!({"match":hit}));
+    }
+    if source.len() > MAX_INPUT {
+        return None;
+    }
+    let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
+    let index = index(&program, &tokens)?;
     let mut ordered = index.functions.values().copied().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|f| f.name_span.start);
     let functions = ordered

@@ -16,6 +16,7 @@ half-open UTF-8 byte ranges over the submitted text. CRLF counts as two bytes.
 ```sh
 semaprax editor-buffer symbols < demo.spx
 semaprax editor-buffer at 64 < demo.spx
+semaprax editor-buffer at-batch 64 0 64 < demo.spx
 semaprax editor-buffer rename demo.helper compute < demo.spx
 ```
 
@@ -30,6 +31,12 @@ semaprax editor-buffer rename demo.helper compute < demo.spx
   A match contains the `function` declaration row, the selected `call` row
   (null at the declaration) and `uses` counting all direct call sites.
   Positions beyond EOF or inside a UTF-8 scalar fail.
+* `at-batch OFFSET...` takes 1 to 64 decimal byte offsets on one snapshot.
+  The compiler builds the checked index once and returns one source digest.
+  Pair the offsets with `projection.matches` in order. Each element is the
+  corresponding `at` result's `match` value, including nulls. Repeated
+  offsets repeat the result. A single invalid offset rejects the entire
+  request without emitting a partial answer.
 * `rename ID NAME` returns `target`, old `name`, `replacement`, ascending
   `edits` with `start` and `end`, and `candidate_sha256` over the exact
   resulting bytes. Apply edits from the end or reconstruct by concatenating
@@ -54,7 +61,7 @@ The compiler pairs both expression bounds with the checked HIR call to
 recover the actual callee. This distinguishes repeated starting offsets,
 inherited methods, calls to `super` and equal spellings on unrelated classes.
 Missing or unmatched method sites refuse the whole projection. The same
-pairing supplies `at` and the grouped `calls` queries.
+pairing supplies `at`, `at-batch` and the grouped `calls` queries.
 
 Method rename uses a separate, read-only preview. It rechecks and resolves
 the entire candidate after replacing the declaration and only calls bound

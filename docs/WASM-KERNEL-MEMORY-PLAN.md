@@ -173,6 +173,28 @@ outside its frame. Such a failure refuses a proof and does not imply a
 Wasm trap. These lemmas establish neither frame allocation nor a theorem
 about a compiler, byte decoder, source program or export.
 
+### Copy records and tagged slots
+
+[CopyFrame.lean](../proofs/kernel-stack/memory/CopyFrame.lean) extends
+the frame model with two adjacent i64 slots and a separate layout for a
+four-byte tag, four padding bytes and one optional i64 payload. It assumes
+an exclusive live frame and the layout, byte order, case numbering and
+initializer outcomes named there. It proves round trips, preservation of
+unrelated bytes and refusal on invalid tags, missing payloads and incomplete
+initialization. A false readiness flag prevents old bytes from serving as
+a new value. The proofs leave the initial fill, instruction decoding,
+ownership and execution of emitted code open. No memory-bearing export
+receives a certificate on the strength of these lemmas.
+
+To check the thirteen new axiom inventories with Lean 4.34.0, set
+`SCRATCH` to an empty directory outside the checkout and run from
+`proofs/kernel-stack/memory`.
+
+```sh
+lean -j1 -o "$SCRATCH/Frame.olean" Frame.lean
+LEAN_PATH="$SCRATCH" lean -j1 CopyFrame.lean
+```
+
 ## Step 3 implementation order
 
 1. Capture the ordinary compiler output for a two-`i64` record constructed

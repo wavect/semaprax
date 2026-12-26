@@ -1,6 +1,6 @@
-# The surface syntax of one `.spx` file, over the lexer's tokens. It admits
-# every program the parser admits, and more: names, types and ownership are the
-# checker's work. `check.py` recognizes with it and writes `semaprax.gbnf`.
+# The surface syntax of one `.spx` file, over the lexer's tokens. Both
+# readers must accept the parser's positive fixtures. The checker still
+# decides names, types and ownership. `check.py` writes `semaprax.gbnf`.
 
 program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl* | 'module' path ';' nativelaw nativelaw*
 nativelaw: id 'law' ('contract' STRING ('requires' | 'ensures') | 'relational') '(' lawbinder (',' lawbinder)* ')' expr 'evidence' @EVIDENCE ';'

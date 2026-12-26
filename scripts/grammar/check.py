@@ -185,9 +185,13 @@ def wordlike(terminal):
 
 def glued(productions):
     """Join touching pairs where `binop` and `assign` spell one operator."""
-    names, seen = ["binop", "assign"], set()
+    names = [name for name in ("binop", "assign") if name in productions]
+    seen = set()
     while names:
         name = names.pop()
+        if name in seen:
+            continue
+        seen.add(name)
         for option in productions[name]:
             if len(option) == 2 and all(isinstance(s, tuple) for s in option):
                 pair = (option[0][1], option[1][1])

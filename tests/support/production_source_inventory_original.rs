@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "058b1f93a3483214a70ee90257f8ff2131ec7623ca0b72675f28796eb422006d";
+    const ACTUAL_SHA: &str = "58847aa1f403306694c0051ef0873ed7c53a3669540c79c399caf7d2fa59380f";
+    const PRE_PLAYGROUND_SHA: &str = "058b1f93a3483214a70ee90257f8ff2131ec7623ca0b72675f28796eb422006d";
     const PRE_014_SHA: &str = "50f31eaa718b1c79562e88144dd00d01056a74613482627b33aee9f3f0d43a20";
     const PRE_013_SHA: &str = "2571258134b3cd9617ecdc257ea57b07f3628b828d42544ade400b06b3751063";
     const PRE_012_SHA: &str = "5b769859c699bef968ff2fac533f1609de66f78376d580ef41f0d16658e77ae4";
@@ -626,7 +627,40 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let v013 = r#"version = "0.13.0""#;
     let v012 = r#"version = "0.12.0""#;
     assert_eq!(ACTUAL.matches(current_version).count(), 1);
-    let pre_014 = ACTUAL.replacen(current_version, v013, 1);
+    // Reverse the native-only dependency move in original declaration order.
+    // The full physical manifest is authenticated on both sides of this replay.
+    let mut pre_playground = ACTUAL.to_owned();
+    for (name, anchor) in [
+        ("argon2", "zeroize"),
+        ("rustls", "wasmparser"),
+        ("sigstore-verify", "wasmparser"),
+        ("x509-cert", "wasmparser"),
+        ("webpki-roots", "wasmparser"),
+    ] {
+        let prefix = format!("{name} = ");
+        let mut declarations = ACTUAL.split_inclusive('\n').filter(|line| line.starts_with(&prefix));
+        let declaration = declarations.next().unwrap();
+        assert!(declarations.next().is_none());
+        pre_playground = pre_playground.replacen(declaration, "", 1);
+        let marker = format!("\n{anchor} = ");
+        assert_eq!(pre_playground.matches(&marker).count(), 1);
+        let at = pre_playground.find(&marker).unwrap() + 1;
+        pre_playground.insert_str(at, declaration);
+    }
+    for (after, before, count) in [
+        (r#"sha2 = "=0.11.3""#, r#"sha2 = "=0.11.1""#, 1),
+        ("sha2@0.11.3", "sha2@0.11.1", 2),
+        (r#"rustls = { version = "=0.23.49""#, r#"rustls = { version = "=0.23.46""#, 1),
+        (r#"wasm-encoder = { version = "=0.264.0""#, r#"wasm-encoder = { version = "=0.263.0""#, 1),
+        (r#"socket2 = "=0.6.7""#, r#"socket2 = "=0.6.5""#, 1),
+        (r#"tokio = { version = "=1.55.0""#, r#"tokio = { version = "=1.54.1""#, 1),
+    ] {
+        assert_eq!(pre_playground.matches(after).count(), count);
+        pre_playground = pre_playground.replacen(after, before, count);
+    }
+    assert_eq!(pre_playground.len(), 4725);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_playground.as_bytes()))), PRE_PLAYGROUND_SHA);
+    let pre_014 = pre_playground.replacen(current_version, v013, 1);
     assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_014.as_bytes()))), PRE_014_SHA);
     let pre_013 = pre_014.replacen(v013, v012, 1);
     assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_013.as_bytes()))), PRE_013_SHA);
@@ -666,6 +700,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_playground.as_str(), PRE_PLAYGROUND_SHA),
         (pre_014.as_str(), PRE_014_SHA),
         (pre_013.as_str(), PRE_013_SHA),
         (pre_012.as_str(), PRE_012_SHA),

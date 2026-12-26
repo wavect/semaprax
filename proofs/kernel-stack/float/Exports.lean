@@ -5,7 +5,7 @@
 namespace F64Difference.Projected
 
 /-- Only simple, explicitly identified functions. The denotation of the
-    selected declaration depends on the operand order, never on a name. -/
+    selected declaration uses the operation and operand order, independent of names. -/
 structure Declaration where
   moduleName : String
   stable : String
@@ -16,6 +16,13 @@ structure Declaration where
   mainId : String
   mainValue : Nat
   mainFirst : Bool
+  op : Op
+
+private def operatorText : Op → String
+  | .add => " + "
+  | .sub => " - "
+  | .mul => " * "
+  | .div => " / "
 
 private def valid (d : Declaration) : Bool :=
   KernelStack.dotted d.moduleName && KernelStack.dotted d.stable &&
@@ -28,7 +35,7 @@ def render (d : Declaration) : Bytes :=
   let lhs := if d.reversed then d.second else d.first
   let rhs := if d.reversed then d.first else d.second
   let fn := "@id(\"" ++ d.stable ++ "\")\nfn " ++ d.name ++ "(" ++ d.first ++
-    ": f64, " ++ d.second ++ ": f64) -> f64\n{\n    " ++ lhs ++ " - " ++ rhs ++ "\n}\n"
+    ": f64, " ++ d.second ++ ": f64) -> f64\n{\n    " ++ lhs ++ operatorText d.op ++ rhs ++ "\n}\n"
   let mainText := "@id(\"" ++ d.mainId ++ "\")\nfn main() -> i64\n{\n    " ++
     toString d.mainValue ++ "\n}\n"
   let declarations := if d.mainFirst then mainText ++ "\n" ++ fn else fn ++ "\n" ++ mainText
@@ -67,9 +74,9 @@ def select (raw name : Bytes) : Option Bodies := do
 private def prologue (target : Nat) : Bytes :=
   [0x41,0,0x24,0,0x20,0,0x20,1,0x10,target,0x0b]
 
-private def compile (reversed : Bool) : Bytes :=
+private def compile (op : Op) (reversed : Bool) : Bytes :=
   let reads := if reversed then [0x20,1,0x20,0] else [0x20,0,0x20,1]
-  enter ++ reads ++ [0xa1,0x21,2] ++ leave ++ [0x20,2,0x0b]
+  enter ++ reads ++ [op.opcode,0x21,2] ++ leave ++ [0x20,2,0x0b]
 
 def spelled (d : Declaration) (text : Bytes) : Bool :=
   valid d && decide (text = render d)
@@ -78,7 +85,7 @@ def accepts (d : Declaration) (text raw : Bytes) : Bool :=
   spelled d text &&
     match select raw (symbol d) with
     | none => false
-    | some b => decide (b.entry = prologue b.target) && decide (b.code = compile d.reversed)
+    | some b => decide (b.entry = prologue b.target) && decide (b.code = compile d.op d.reversed)
 
 private def execute (e : Engine) (b : Bodies) (x y : Bits) (prior : Depth) : Option Answer := do
   let invoke : Call := fun target a c dep log =>
@@ -95,22 +102,27 @@ def run (e : Engine) (raw name : Bytes) (x y : Bits) (prior : Depth) : Option An
   let b ← select raw name
   execute e b x y prior
 
-private theorem worker_reverse (e : Engine) (x y : Bits) :
-    walk e (fun _ _ _ _ _ => none) (compile true) ⟨[x,y,0#64], [], 0#32, [0#32]⟩ =
-      some ⟨[x,y,e.sub y x], [.f (e.sub y x)], 0, [0,1,0]⟩ := by
-  simp [compile, enter, leave, walk, guard]
+-- The machine dispatches on literal bytes, independently of the source
+-- operation. Check both operand orders even for addition and multiplication.
+set_option maxHeartbeats 3000000 in
+private theorem worker_ordered (e : Engine) (op : Op) (rev : Bool) (x y : Bits) :
+    walk e (fun _ _ _ _ _ => none) (compile op rev) ⟨[x,y,0#64], [], 0#32, [0#32]⟩ =
+      let z := if rev then op.result e y x else op.result e x y
+      some ⟨[x,y,z], [.f z], 0, [0,1,0]⟩ := by
+  cases op <;> cases rev <;>
+    simp [compile, Op.opcode, Op.result, enter, leave, walk, guard]
 
-private theorem execution (e : Engine) (target : Nat) (rev : Bool) (x y : Bits) (prior : Depth) :
-    execute e ⟨target, prologue target, compile rev⟩ x y prior =
-      some ⟨if rev then e.sub y x else e.sub x y, 0, [0,1,0]⟩ := by
-  have forward : compile false = instructions := by decide
-  cases rev <;> simp [execute, prologue, walk, forward, worker_result, worker_reverse]
+private theorem execution (e : Engine) (target : Nat) (op : Op) (rev : Bool)
+    (x y : Bits) (prior : Depth) :
+    execute e ⟨target, prologue target, compile op rev⟩ x y prior =
+      some ⟨if rev then op.result e y x else op.result e x y, 0, [0,1,0]⟩ := by
+  simp [execute, prologue, walk, worker_ordered]
 
 theorem agrees {d : Declaration} {text raw : Bytes} (checked : accepts d text raw = true)
     (e : Engine) (x y : Bits) (prior : Depth) :
     valid d = true ∧ text = render d ∧
     run e raw (symbol d) x y prior =
-      some ⟨if d.reversed then e.sub y x else e.sub x y, 0, [0,1,0]⟩ := by
+      some ⟨if d.reversed then d.op.result e y x else d.op.result e x y, 0, [0,1,0]⟩ := by
   simp only [accepts, spelled, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨⟨names, spelled⟩, body⟩ := checked
   refine ⟨names, spelled, ?_⟩
@@ -122,12 +134,14 @@ theorem agrees {d : Declaration} {text raw : Bytes} (checked : accepts d text ra
     obtain ⟨entryEq, codeEq⟩ := body
     subst entry code
     simp only [run, h, Option.bind_eq_bind, Option.bind_some]
-    exact execution e target d.reversed x y prior
+    exact execution e target d.op d.reversed x y prior
 
+/-- Transfer a law for precisely the selected Core Wasm opcode. The law
+    may relate inputs to a set of allowed output bits, including NaNs. -/
 theorem conditional {d : Declaration} {text raw : Bytes} (checked : accepts d text raw = true)
-    (e : Engine) (spec : Bits → Bits → Bits → Prop)
-    (engine : ∀ a b, spec a b (e.sub a b)) (x y : Bits) (prior : Depth) :
-    ∃ z, (if d.reversed then spec y x z else spec x y z) ∧
+    (e : Engine) (spec : Nat → Bits → Bits → Bits → Prop)
+    (engine : ∀ a b, spec d.op.opcode a b (d.op.result e a b)) (x y : Bits) (prior : Depth) :
+    ∃ z, (if d.reversed then spec d.op.opcode y x z else spec d.op.opcode x y z) ∧
       run e raw (symbol d) x y prior = some ⟨z, 0, [0,1,0]⟩ := by
   refine ⟨_, ?_, (agrees checked e x y prior).2.2⟩
   cases d.reversed <;> simp [engine]
@@ -140,7 +154,7 @@ def check (d : Declaration) (text raw name : Bytes) : Bool :=
 def Certified (d : Declaration) (text raw name : Bytes) : Prop :=
   valid d = true ∧ text = render d ∧ name = symbol d ∧
   ∀ (e : Engine) (x y : Bits) (prior : Depth), run e raw name x y prior =
-    some ⟨if d.reversed then e.sub y x else e.sub x y, 0, [0,1,0]⟩
+    some ⟨if d.reversed then d.op.result e y x else d.op.result e x y, 0, [0,1,0]⟩
 
 theorem certifies {d : Declaration} {text raw name : Bytes}
     (checked : check d text raw name = true) : Certified d text raw name := by

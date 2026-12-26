@@ -63,8 +63,8 @@ pub(super) struct Strings {
     pub(super) node_texts: super::node_texts::NodeTexts,
     /// The records of other files of the Project that this file imports.
     pub(super) imported: super::project_records::Imported,
-    /// The file declares its own `println`, which keeps its meaning.
-    pub(super) declares_println: bool,
+    /// Print names use the same binding rules before and after template expansion.
+    print_bindings: std::cell::OnceCell<super::captured::Bindings>,
     /// The `println` calls this parse rewrote.
     pub(super) printed: super::repeated_writes::Printed,
     /// The functions `text_spellings::split` gave this parse, and the method
@@ -183,7 +183,6 @@ impl Strings {
         // provided function, such as `first` in `string_to_f64`, hides no
         // function of the file: `first("ab").unwrap_or(-1)` keeps its result.
         let mut written: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        let mut declares_println = false;
         let mut records = BTreeMap::new();
         for index in 0..tokens.len() {
             let Some(name) = word(tokens, index) else {
@@ -197,7 +196,6 @@ impl Strings {
             {
                 records.entry(name.to_owned()).or_insert(index + 1);
             }
-            declares_println |= name == super::println::NAME && before == Some("fn");
             if before == Some("fn") {
                 functions
                     .entry(name.to_owned())
@@ -234,7 +232,6 @@ impl Strings {
         }
         let mut introduced = bound.clone();
         introduced.extend(results.keys().cloned());
-        declares_println |= bound.contains(super::println::NAME);
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
         for (index, token) in tokens.iter().enumerate().rev() {
@@ -259,7 +256,7 @@ impl Strings {
             names: BTreeMap::new(),
             node_texts: super::node_texts::inventory(tokens),
             imported: Default::default(),
-            declares_println,
+            print_bindings: Default::default(),
             printed: Default::default(),
             provided: Default::default(),
             text_methods: Default::default(),
@@ -635,8 +632,15 @@ impl Parser {
         }
     }
 
-    /// Whether this file introduces `name` as anything.
+    /// Only print templates distinguish local bindings by function.
     pub(super) fn introduces(&self, name: &str) -> bool {
+        if super::captured::print_name(name) {
+            return self
+                .strings
+                .print_bindings
+                .get_or_init(|| super::captured::Bindings::of(&self.tokens))
+                .owns(name, self.cursor);
+        }
         self.strings.introduced.contains(name)
     }
 

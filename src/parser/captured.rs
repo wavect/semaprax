@@ -430,13 +430,85 @@ fn called(tokens: &[Token], at: usize) -> Option<&str> {
     (reads && ends && !method).then_some(name.as_str())
 }
 
-/// Whether the file has `name` for anything but the function of the compiler.
-fn own(tokens: &[Token], name: &str) -> bool {
-    (0..tokens.len()).any(|at| {
-        let word = |at: usize, name: &str| matches!(&tokens[at].kind, TokenKind::Ident(word) if word == name);
-        let called = tokens.get(at + 1).is_some_and(|next| next.kind == TokenKind::LParen);
-        word(at, name) && (!called || at > 0 && word(at - 1, "fn"))
-    })
+pub(super) fn print_name(name: &str) -> bool {
+    LINES.contains(&name) || name == crate::literal_format::NAME
+}
+
+/// Capture runs before parsing. Keep the same conservative decision for
+/// ambiguous uses within a function as for its later print lowering. A
+/// function or import alias is visible everywhere, a local is not.
+#[derive(Default)]
+pub(super) struct Bindings {
+    global: BTreeSet<String>,
+    functions: Vec<(usize, BTreeSet<String>)>,
+}
+
+impl Bindings {
+    pub(super) fn of(tokens: &[Token]) -> Self {
+        use super::assertions::{is, word};
+        let mut names = Self::default();
+        let mut delimiters = Vec::new();
+        for (at, token) in tokens.iter().enumerate() {
+            match token.kind {
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => {
+                    delimiters.push(&token.kind);
+                }
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => {
+                    delimiters.pop();
+                }
+                // A comma before a typed closure parameter can also occur
+                // directly within braces. Keep ambiguous bindings hidden.
+                TokenKind::Pipe => {
+                    if let Some(top) = delimiters.last_mut() {
+                        *top = &token.kind;
+                    }
+                }
+                _ => {}
+            }
+            let Some(name) = word(tokens, at) else {
+                continue;
+            };
+            if (name == "fn"
+                || delimiters.is_empty() && matches!(name, "law" | "record" | "variant" | "class"))
+                && word(tokens, at + 1).is_some()
+            {
+                names.functions.push((at, BTreeSet::new()));
+            }
+            if !print_name(name) {
+                continue;
+            }
+            let prev = at.checked_sub(1);
+            let before = prev.and_then(|i| word(tokens, i));
+            if matches!(before, Some("fn" | "law" | "as" | "const")) {
+                names.global.insert(name.to_owned());
+                continue;
+            }
+            // A label in a braced initializer is not a parameter.
+            let field = is(tokens, at + 1, &TokenKind::Colon)
+                && matches!(delimiters.last(), Some(TokenKind::LBrace))
+                && prev.is_some_and(|i| {
+                    is(tokens, i, &TokenKind::LBrace) || is(tokens, i, &TokenKind::Comma)
+                });
+            if field
+                || matches!(before, Some("module" | "from"))
+                || prev.is_some_and(|i| is(tokens, i, &TokenKind::Dot))
+                || is(tokens, at + 1, &TokenKind::LParen)
+            {
+                continue;
+            }
+            if let Some((_, local)) = names.functions.last_mut() {
+                local.insert(name.to_owned());
+            } else {
+                names.global.insert(name.to_owned());
+            }
+        }
+        names
+    }
+
+    pub(super) fn owns(&self, name: &str, at: usize) -> bool {
+        let n = self.functions.partition_point(|(start, _)| *start <= at);
+        self.global.contains(name) || n > 0 && self.functions[n - 1].1.contains(name)
+    }
 }
 
 /// `f"…"`, an `f` that touches a text, as `string_format("…")`. No other source
@@ -448,8 +520,13 @@ fn prefixed(tokens: Vec<Token>, written: &mut Written) -> Vec<Token> {
                 matches!(text.kind, TokenKind::String(_)) && text.span.start == tokens[at].span.end
             })
     };
-    let found: Vec<usize> = (0..tokens.len()).filter(|at| touches(*at)).collect();
-    if found.is_empty() || own(&tokens, crate::literal_format::NAME) {
+    let mut found: Vec<usize> = (0..tokens.len()).filter(|at| touches(*at)).collect();
+    if found.is_empty() {
+        return tokens;
+    }
+    let bindings = Bindings::of(&tokens);
+    found.retain(|at| !bindings.owns(crate::literal_format::NAME, *at));
+    if found.is_empty() {
         return tokens;
     }
     let mut output = Vec::with_capacity(tokens.len() + 2 * found.len());
@@ -494,14 +571,16 @@ pub(super) fn normalize(
     let tokens = prefixed(quoted::joined(tokens, source), &mut written);
     // A file is read for a name once, however many templates go to it.
     let found: Vec<usize> = {
-        let mut owned: std::collections::BTreeMap<&str, bool> = Default::default();
+        let bindings = std::cell::OnceCell::new();
         let template =
             |at: &usize| matches!(&tokens[*at].kind, TokenKind::String(text) if text.contains('{'));
         (0..tokens.len())
             .filter(|at| {
                 template(at)
                     && called(&tokens, *at).is_some_and(|name| {
-                        !*owned.entry(name).or_insert_with(|| own(&tokens, name))
+                        !bindings
+                            .get_or_init(|| Bindings::of(&tokens))
+                            .owns(name, *at)
                     })
             })
             .collect()

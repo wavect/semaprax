@@ -5,8 +5,9 @@
 //! argument of a call that prints, whose text ends inside `{name…(` or
 //! `{name…[`, with the rest of the text on the same line.
 
-use super::{own, LINES};
+use super::{Bindings, LINES};
 use crate::lexer::{self, Token, TokenKind};
+use std::cell::OnceCell;
 
 /// The end of the literal that begins at `start` when quotes in its fields open
 /// texts, and the place of each such quote. `None` where it has none.
@@ -63,7 +64,7 @@ fn extent(source: &str, start: usize) -> Option<(usize, Vec<usize>)> {
 }
 
 /// Whether the literal at `at` is a template that ends too early.
-fn template(tokens: &[Token], at: usize) -> bool {
+fn template(tokens: &[Token], at: usize, bindings: &OnceCell<Bindings>) -> bool {
     let kind = |back: usize| at.checked_sub(back).map(|at| &tokens[at].kind);
     if let Some(TokenKind::Ident(word)) = kind(1) {
         return word == "f" && tokens[at - 1].span.end == tokens[at].span.start;
@@ -92,7 +93,7 @@ fn template(tokens: &[Token], at: usize) -> bool {
         _ => false,
     };
     let reads = LINES.contains(&name.as_str()) || name == crate::literal_format::NAME;
-    reads && !whole && !method && !own(tokens, name)
+    reads && !whole && !method && !bindings.get_or_init(|| Bindings::of(tokens)).owns(name, at)
 }
 
 /// The literal at `at` with the pieces behind it, and the last of them.
@@ -122,9 +123,10 @@ fn literal(tokens: &[Token], at: usize, source: &str) -> Option<(Token, usize)> 
 }
 
 pub(super) fn joined(tokens: Vec<Token>, source: &str) -> Vec<Token> {
+    let bindings = OnceCell::new();
     let early = |at: usize| {
         matches!(&tokens[at].kind, TokenKind::String(text) if text.contains('{'))
-            && template(&tokens, at)
+            && template(&tokens, at, &bindings)
     };
     let mut found = Vec::new();
     let mut at = 1;

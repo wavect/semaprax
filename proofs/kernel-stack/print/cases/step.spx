@@ -1,0 +1,23 @@
+module step;
+
+permit { process.stdout.write }
+
+@id("step.show")
+fn show(low: i64, high: i64) -> i64
+    uses { process.stdout.write }
+{
+    for i in low..high {
+        println(string_from_i64(i));
+    }
+    0
+}
+
+@id("step.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    print("items: ");
+    let empty = show(9223372036854775807, 9223372036854775807);
+    let last = show(9223372036854775806, 9223372036854775807);
+    show(2, 5)
+}

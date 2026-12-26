@@ -23,6 +23,9 @@ evidence, and the six unimplemented languages). See
 contract, provenance model, and what a future quiet-host or credentialed run
 must do to produce real numbers.
 
+The [agent handoff measurements](AGENT-HANDOFF.md) compare library lookup,
+source packet sizes and solver counts on fixed SEMAPRAX inputs.
+
 ## Current official comparison support
 
 The supported independently runnable set for issue #322 is **TypeScript only**:

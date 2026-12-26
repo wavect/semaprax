@@ -1,3 +1,10 @@
+## Short source exchanges
+
+- The [source sender](scripts/source_lines/README.md) can try a fixed
+  syntax table with `--syntax-v1`. It uses the new mode only when the
+  full request is cheaper in the selected vocabulary. The [comparison](benchmarks/cross-language-v1/ailang/transfer/README.md#fixed-syntax-substitutions-3183)
+  covers 39 histories with unchanged source and edit frames (#3182, #3183).
+
 ## Quoted print templates
 
 - A module named `println` could silently turn a

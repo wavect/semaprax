@@ -85,3 +85,48 @@ absolute paths. The five histories use the SEMAPRAX CLI only.
 python3 -IB benchmarks/cross-language-v1/ailang/transfer/contracts.py \
   --compiler "$SPX" --scratch "$SSD_TMP" > "$SSD_TMP/contracts.json"
 ```
+
+## Fixed syntax substitutions (#3183)
+
+For compatible receivers, [the sender](../../../../scripts/source_lines/README.md)
+can now try a fixed table with `--syntax-v1`. The table has 27 entries
+for common syntax and type spellings. Both ends must have the same
+version. No per-file table or second digest travels with the base.
+Raw, line-template and dictionary candidates remain available. On a
+tie, the previous choice wins.
+
+The [comparison](syntax_cost.json) used the scripts at `87eaec735`
+and compiler at `dae13ad59`. It includes the five histories above and
+a [separate set of 34 examples](syntax_examples.json), each with an
+appended comment. We retained every name in the original manifest.
+Only `strings.spx` had different bytes at the new baseline `0e42c37d3`.
+The historical manifest remains unchanged.
+
+| Complete exchanges | Bytes before → after | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Five histories with contracts | 3,067 → 2,276 | 1,094 → 949 | 1,098 → 951 |
+| All 34 examples | 59,301 → 53,298 | 19,598 → 18,064 | 19,601 → 18,069 |
+| Same five, charging the local sender too | 3,487 → 2,756 | 1,199 → 1,079 | 1,198 → 1,076 |
+| Same 34, charging the local sender too | 62,157 → 56,562 | 20,312 → 18,948 | 20,281 → 18,919 |
+
+The first two rows charge the receiver command, complete request and
+brief response as above. The last two also charge the sender command
+per history. For both vocabularies, 38 of 39 exchanges improved. On
+`http_app_routing.spx` both selectors chose the dynamic dictionary,
+so the wire cost was unchanged. Entering the new flag cost five extra
+tokens on that example. The syntax candidate alone would have cost
+6,954 o200k_base request tokens against 5,286 for the dictionary.
+
+The [driver](syntax_cost.py) verifies the exact base, edits and compiler
+frames for each candidate. It checked the archived command, compiler,
+requests and response hashes before reusing the five previous sessions.
+It issued one new check session per remaining history. All 79 brief
+statuses were successful. Only the earlier contract study measured
+program execution. These counts exclude tokenizer setup, CPU time,
+instructions for humans or models, and any extra wrapping required by
+a channel that cannot carry control bytes.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/ailang/transfer/syntax_cost.py \
+  --compiler "$SPX" --scratch "$SSD_TMP" > "$SSD_TMP/syntax_cost.json"
+```

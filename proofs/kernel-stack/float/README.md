@@ -1,12 +1,39 @@
-# A scalar f64 subtraction export
+# A binary f64 scalar export
 
 [Machine.lean](Machine.lean) and [Exports.lean](Exports.lean) model an
 export with two f64 arguments and one f64 result. The admitted source
-has an explicitly identified function with a single subtraction, in
-either parameter order, and a separate explicitly identified integer
+has an explicitly identified function with a single binary operation
+on both parameters in either order and a separate explicitly identified integer
 `main` returning a nonnegative literal. They may occur in either order.
 The module name, identities, function name and parameter names vary.
 The rendered source must match the complete canonical bytes.
+
+| Source operator | Lean operation | Core Wasm instruction | Opcode |
+| --- | --- | --- | --- |
+| `+` | `.add` | `f64.add` | `0xa0` |
+| `-` | `.sub` | `f64.sub` | `0xa1` |
+| `*` | `.mul` | `f64.mul` | `0xa2` |
+| `/` | `.div` | `f64.div` | `0xa3` |
+
+The [checker](../codec/floating.py) maps a proposed graph operator to one
+of four fixed Lean constructors. Lean independently checks the spelling,
+both parameter reads and the exact instruction, even for addition and
+multiplication. It does not reorder operands or simplify the expression.
+The [Floating regressions](../codec/test_certificate.py) exercise each
+instruction in both orders. Replacing the operation with another allowed
+opcode and refreshing the receipt digest must still fail.
+
+`Projected.certifies` relates the wrapper's output bits to the selected
+engine operation for every input pair and prior depth. The depth writes
+are 0, 1, 0. No host call is reached. `Projected.conditional` transfers
+a supplied law for the selected opcode. The IEEE 754 behavior of each
+engine operation is an explicit assumption. This includes exact results
+for non-NaNs, including signed zeros, infinities and subnormals, and the
+permitted WebAssembly NaN choices for this call. For instance, dividing
+a positive finite nonzero value by negative zero returns negative infinity.
+Zero divided by zero yields a NaN. Neither calls an integer failure import.
+The [NaN rules below](#what-to-check-in-the-fixed-witness) apply to all
+four operations. The checker makes no cross-engine NaN payload claim.
 
 `F64Difference.Projected.select` uses the real [scalar scanner](../codec/Entries.lean).
 The module must have just one export, named by the lowercase hexadecimal
@@ -43,7 +70,7 @@ python3 -I -B ../codec/certificate.py --source projected.spx \
 [projected.spx](projected.spx) puts `main` first, changes the module and
 export identities and subtracts the first parameter from the second. The
 build receipt marks the export `uncertified`. The independent checker uses
-the receipt only to propose the operands, names and declarations. The Lean
+the receipt only to propose the operator, operands, names and declarations. The Lean
 theorem binds the actual source, module and symbol before the checker can
 report a certified result.
 

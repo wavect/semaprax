@@ -84,6 +84,20 @@ structure Piece (α : Type) where
 
 def fitting (n : Int) : Bool := decide (i64Min ≤ n ∧ n ≤ i64Max)
 
+private def positiveLiteral : Expr → Bool
+  | .intLit n => decide (0 < n)
+  | _ => false
+
+/-- A positive literal divisor excludes both faults for any signed dividend.
+    The import-based draft still sees every arithmetic operation. -/
+def arithmeticCode (way : Way) (op : ArithOp) (rhs : Expr) : List Op :=
+  if way.isSome && positiveLiteral rhs then
+    match op with
+    | .div => [.simple 0x7f]
+    | .mod => [.simple 0x81]
+    | _ => arithCode way op
+  else arithCode way op
+
 /- `Γ` has the bindings in scope and `Δ` the numbers of an unfinished print. -/
 mutual
 def expr (W : World) (S : Site) (Δ Γ : Context) (n : Nat) : Expr → Option (Piece Ty)
@@ -93,7 +107,7 @@ def expr (W : World) (S : Site) (Δ Γ : Context) (n : Nat) : Expr → Option (P
   | .arith op a b =>
     (expr W S Δ Γ n a).bind fun x => (expr W S Δ Γ (n + x.extra.length) b).bind fun y =>
       if x.ty = .int ∧ y.ty = .int ∧ S.scratch (Γ ++ Δ) = true then
-        some ⟨.int, x.extra ++ y.extra, x.ops ++ (y.ops ++ ups (arithCode S.way op))⟩
+        some ⟨.int, x.extra ++ y.extra, x.ops ++ (y.ops ++ ups (arithmeticCode S.way op b))⟩
       else none
   | .cmp op a b =>
     (expr W S Δ Γ n a).bind fun x => (expr W S Δ Γ (n + x.extra.length) b).bind fun y =>

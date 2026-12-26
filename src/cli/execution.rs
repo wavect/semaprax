@@ -16,8 +16,8 @@ pub(crate) enum ExecutionInput {
 /// The recording of a policy run: a file to create, or one to follow.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum CommandJournalFile {
-    Record(PathBuf),
-    Replay(PathBuf),
+    Record { path: PathBuf, denials: bool },
+    Replay { path: PathBuf, denials: bool },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -418,14 +418,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 preview = true;
                 index += 1;
             }
-            "--record" if allow_source && journal.is_none() => {
+            "--record" | "--record-denials" if allow_source && journal.is_none() => {
                 let path = PathBuf::from(option_value(args, index, command, argument)?);
-                journal = Some(CommandJournalFile::Record(path));
+                journal = Some(CommandJournalFile::Record {
+                    path,
+                    denials: argument == "--record-denials",
+                });
                 index += 2;
             }
-            "--replay" if allow_source && journal.is_none() => {
+            "--replay" | "--replay-denials" if allow_source && journal.is_none() => {
                 let path = PathBuf::from(option_value(args, index, command, argument)?);
-                journal = Some(CommandJournalFile::Replay(path));
+                journal = Some(CommandJournalFile::Replay {
+                    path,
+                    denials: argument == "--replay-denials",
+                });
                 index += 2;
             }
             "--wasm" if allow_source && !wasm => {
@@ -496,8 +502,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 // A replay takes its arguments and its fuel from the file.
                 && match &journal {
                     None => true,
-                    Some(CommandJournalFile::Record(_)) => !(native || wasm || preview),
-                    Some(CommandJournalFile::Replay(_)) => {
+                    Some(CommandJournalFile::Record { .. }) => !(native || wasm || preview),
+                    Some(CommandJournalFile::Replay { .. }) => {
                         !(native || wasm || preview || max_steps.is_some())
                             && arguments.is_empty()
                     }
@@ -512,7 +518,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             })
         }
         _ => {
-            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--replay <file>] [--native|--wasm|[--json] [--max-steps N]]; --record and --replay use the interpreter, and --replay takes no arguments or --max-steps");
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--record-denials <new-file>|--replay <file>|--replay-denials <file>] [--native|--wasm|[--json] [--max-steps N]]. Recording and replay use the interpreter. Replay takes no arguments or --max-steps");
             return Err(2);
         }
     };

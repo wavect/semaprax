@@ -367,3 +367,157 @@ fn a_recording_beyond_the_attributes_gives_no_test() {
         assert!(stderr.contains(message), "{stderr}");
     }
 }
+
+fn denied_replay(dir: &Path, mode: &str, file: &str) -> Value {
+    let output = run(dir, &[mode, file, "--json"], b"");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt["stdout_bytes"], 0);
+    assert_eq!(receipt["stderr_bytes"], 0);
+    receipt
+}
+
+#[test]
+fn command_policy_replay_denials_distinguishes_file_operations_without_host_access() {
+    let dir = workspace();
+    for (mode, file) in [("--record", "v1"), ("--record-denials", "v2")] {
+        let out = run(&dir, &[mode, file, "--", "app.spx"], b"in:");
+        refused(&out, "denied fs.read");
+    }
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(dir.join(file)).unwrap()).unwrap()
+    };
+    let mut strict = read("v2");
+    assert_eq!(strict["schema"], "semaprax.command-recording.v2");
+    assert_eq!(
+        strict.as_object_mut().unwrap().remove("terminal").unwrap(),
+        json!({"kind":"denied","call":3,"operation":"file_read"})
+    );
+    strict["schema"] = json!("semaprax.command-recording.v1");
+    assert_eq!(strict, read("v1"));
+    std::fs::remove_dir_all(dir.join("data")).unwrap();
+    let same = denied_replay(&dir, "--replay-denials", "v2");
+    assert_eq!(same["outcome"], "budget_denied");
+    assert_eq!(same["failure"]["kind"], "scope");
+    assert_eq!(
+        same["replay"],
+        json!({"source_changed":false,"calls":3,"difference":null})
+    );
+
+    let changed = COPY
+        .replace(
+            "let path = str_as_bytes(name);\n    let owned = file_read(path, byte_len(path), 64usize);",
+            "let owned = file_read_text(name);",
+        )
+        .replace(
+            "emit(bytes_as_slice(owned))",
+            "emit(str_as_bytes(string_as_str(owned)))",
+        );
+    std::fs::write(dir.join("app.spx"), changed).unwrap();
+    let old = denied_replay(&dir, "--replay", "v1");
+    assert_eq!(old["outcome"], "budget_denied");
+    assert_eq!(old["replay"]["difference"], Value::Null);
+    let new = denied_replay(&dir, "--replay-denials", "v2");
+    assert_eq!(new["outcome"], "replay_differs");
+    assert_eq!(
+        new["replay"]["difference"],
+        json!({"call":3,"recorded":"file_read","actual":"file_read_text"})
+    );
+    let plain = run(&dir, &["--replay-denials", "v2"], b"");
+    refused(&plain, "command replay differs at call 3");
+    assert!(!String::from_utf8_lossy(&plain.stderr).contains("app.spx"));
+}
+
+#[test]
+fn command_policy_replay_denials_requires_the_version_and_a_closed_witness() {
+    let dir = workspace();
+    for (mode, file) in [("--record", "v1"), ("--record-denials", "v2")] {
+        let out = run(&dir, &[mode, file, "--", "app.spx"], b"in:");
+        refused(&out, "denied fs.read");
+    }
+    for flags in [["--replay", "v2"], ["--replay-denials", "v1"]] {
+        refused(&run(&dir, &flags, b""), "invalid recording");
+    }
+    let mut record: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("terminal");
+    for terminal in [
+        None,
+        Some(Value::Null),
+        Some(json!({"kind":"none"})),
+        Some(json!({"kind":"denied","operation":"file_read","call":2})),
+        Some(json!({"kind":"denied","operation":"args_len","call":3})),
+        Some(json!({"kind":"denied","operation":"unrecognized","call":3})),
+        Some(json!({"kind":"denied","operation":"file_read","call":3,"path":"private"})),
+    ] {
+        if let Some(value) = terminal {
+            record["terminal"] = value;
+        }
+        std::fs::write(dir.join("bad"), record.to_string()).unwrap();
+        refused(
+            &run(&dir, &["--replay-denials", "bad"], b""),
+            "invalid recording",
+        );
+    }
+}
+
+#[test]
+fn command_policy_replay_denials_uses_the_position_before_a_provider_answer() {
+    let dir = workspace();
+    let policy = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+        "files":{"directories":["data"],"max_reads":4,"max_bytes":2}});
+    std::fs::write(dir.join("policy.json"), policy.to_string()).unwrap();
+    let out = run(&dir, &["--record-denials", "v2", "--", "data/a.txt"], b"in:");
+    refused(&out, "denied fs.read");
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
+    assert_eq!(record["calls"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        record["terminal"],
+        json!({"kind":"denied","call":3,"operation":"file_read"})
+    );
+    std::fs::remove_dir_all(dir.join("data")).unwrap();
+    let same = denied_replay(&dir, "--replay-denials", "v2");
+    assert_eq!(same["failure"]["kind"], "maximum_bytes");
+    assert_eq!(same["outcome"], "budget_denied");
+    assert_eq!(same["replay"]["difference"], Value::Null);
+}
+
+#[test]
+fn command_policy_replay_denials_names_the_first_refused_charge() {
+    let dir = workspace();
+    let policy = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+        "invocation":{"args":{"max":0}},
+        "files":{"directories":["data"],"max_reads":4,"max_bytes":64}});
+    std::fs::write(dir.join("policy.json"), policy.to_string()).unwrap();
+    let out = run(&dir, &["--record-denials", "v2"], b"in:");
+    refused(&out, "denied process.args.read");
+    let changed = COPY.replace("arg_utf8(0usize)", "arg_utf8(args_len())");
+    std::fs::write(dir.join("app.spx"), changed).unwrap();
+    let new = denied_replay(&dir, "--replay-denials", "v2");
+    assert_eq!(new["outcome"], "replay_differs");
+    assert_eq!(
+        new["replay"]["difference"],
+        json!({"call":2,"recorded":"arg_utf8","actual":"args_len"})
+    );
+}
+
+#[test]
+fn command_policy_replay_denials_requires_explicit_absence_on_success() {
+    let dir = workspace();
+    let live = run(&dir, &["--record-denials", "v2", "--", "data/a.txt"], b"in:");
+    assert!(live.status.success(), "{live:?}");
+    let mut record: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
+    assert_eq!(record["terminal"], json!({"kind":"none"}));
+    std::fs::remove_dir_all(dir.join("data")).unwrap();
+    let same = run(&dir, &["--replay-denials", "v2"], b"");
+    assert!(same.status.success(), "{same:?}");
+    assert_eq!(same.stdout, b"in:alpha");
+    record.as_object_mut().unwrap().remove("terminal");
+    std::fs::write(dir.join("bad"), record.to_string()).unwrap();
+    refused(
+        &run(&dir, &["--replay-denials", "bad"], b""),
+        "invalid recording",
+    );
+}

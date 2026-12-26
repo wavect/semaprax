@@ -1,5 +1,6 @@
 //! Invocation-scoped filesystem authority and checked owned-byte publication.
 pub(crate) mod command;
+use super::command_journal::Attempt;
 use super::effect_trace::{self, EffectOperand};
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
@@ -117,6 +118,9 @@ impl Evaluator<'_> {
             values.push(self.evaluate(argument, environment, depth)?);
         }
         note_call(call.operation, &values);
+        if call.operation == Op::FileRead {
+            self.note_attempt(Attempt::FileRead);
+        }
         let state = self
             .command_input
             .as_mut()
@@ -258,6 +262,7 @@ impl Evaluator<'_> {
     /// bounds what a run reads, so it reserves no bytes. Absent authority is `AUTHORITY_DENIED`.
     pub(super) fn read_file_text(&mut self, path: &[u8]) -> Result<Vec<u8>, Flow> {
         let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
+        self.note_attempt(Attempt::FileReadText);
         effect_trace::note(crate::string_ops::FILE_READ_TEXT_NAME, || {
             vec![EffectOperand::Bytes(path.to_vec())]
         });
@@ -286,6 +291,7 @@ impl Evaluator<'_> {
     /// open the file, so it cannot tell that a read is refused; the read can.
     pub(super) fn file_status(&mut self, path: &[u8]) -> i64 {
         let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
+        self.note_attempt(Attempt::FileStatus);
         effect_trace::note(crate::string_ops::FILE_READ_TEXT_NAME, || {
             vec![EffectOperand::Bytes(path.to_vec())]
         });

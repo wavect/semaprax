@@ -126,12 +126,19 @@ impl FileReadAllowlist {
 
     /// Record a path that the evaluator refused before calling the provider.
     pub(crate) fn deny_path(&mut self) {
-        self.denial.get_or_insert(FileReadDenial::Scope);
+        self.note_denial(FileReadDenial::Scope);
+    }
+
+    fn note_denial(&mut self, reason: FileReadDenial) {
+        self.denial.get_or_insert(reason);
+        if let Some(journal) = &self.journal {
+            journal.deny_attempt();
+        }
     }
 
     /// The first denial is sticky, and a denied operation charges nothing.
     fn deny<T>(&mut self, reason: FileReadDenial) -> Result<T, FileFailure> {
-        self.denial.get_or_insert(reason);
+        self.note_denial(reason);
         Err(FileFailure::AuthorityDenied)
     }
 }

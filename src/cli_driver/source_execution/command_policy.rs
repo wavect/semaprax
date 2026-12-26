@@ -305,10 +305,11 @@ pub(crate) fn run_with_policy(
     // A replay takes its arguments, stdin and fuel from the recording, and each
     // passes the checks below like live input.
     let mut replayed = match &policy.journal {
-        Some(CommandJournalFile::Replay(path)) => Some(Recording::load(
+        Some(CommandJournalFile::Replay { path, denials }) => Some(Recording::load(
             path,
             &sha256_digest(&plan.policy_bytes),
             plan.granted,
+            *denials,
         )?),
         _ => None,
     };
@@ -436,7 +437,9 @@ pub(crate) fn run_with_policy(
     };
     // Created before the first input, and removed again unless the run settles.
     let target = match &policy.journal {
-        Some(CommandJournalFile::Record(path)) => Some(recording::Target::create(path)?),
+        Some(CommandJournalFile::Record { path, denials }) => {
+            Some((recording::Target::create(path)?, *denials))
+        }
         _ => None,
     };
     let mut input = HostedCommandInput {
@@ -547,11 +550,11 @@ pub(crate) fn run_with_policy(
     let (mut receipt, status) = receipt(&output, files.as_ref().zip(plan.files.as_ref()));
     let denial = denial(&output, &receipt, &plan.publication);
     let command = output.result.command;
-    if let (Some(target), Some(journal)) = (target, &journal) {
+    if let (Some((target, denials)), Some(journal)) = (target, &journal) {
         if journal.stop().is_some() {
             return Err(refuse("the run exceeds the bounds of a recording"));
         }
-        target.write(&Recording::new(
+        let mut recording = Recording::new(
             source_digest,
             sha256_digest(&plan.policy_bytes),
             plan.granted,
@@ -560,9 +563,15 @@ pub(crate) fn run_with_policy(
             input.stdin,
             journal.calls(),
             receipt.clone(),
-        ))?;
+        );
+        if denials {
+            recording.include_denials(journal)?;
+        }
+        target.write(&recording)?;
     } else if let (Some(recording), Some(journal)) = (&replayed, &journal) {
-        let difference = difference(journal, &receipt, &recording.result);
+        let difference = recording
+            .denial_difference(journal)
+            .or_else(|| difference(journal, &receipt, &recording.result));
         if let Some(difference) = &difference {
             receipt["outcome"] = json!("replay_differs");
             receipt["stdout_bytes"] = json!(0);

@@ -304,6 +304,7 @@ impl Evaluator<'_> {
                     let Value::BorrowedSlice(value) = value else {
                         return Err(Flow::Guard("ill-typed stdout_write operand"));
                     };
+                    self.note_attempt(command_journal::Attempt::StdoutWrite);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::StdoutWrite, || {
                         command_journal::JournalCall::StdoutWrite(value.bytes().to_vec())
                     })?;

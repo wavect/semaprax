@@ -418,7 +418,9 @@ fn rejected_or_patterns_keep_stable_diagnostics() {
         (
             "Shape::Dot {} | Shape::Empty {} => 0,",
             vec![
-                "SPX-M101 non-exhaustive match; missing case `Shape::Square { .. }` | ".to_owned(),
+                "SPX-M101 non-exhaustive match; missing case `Shape::Square { .. }` | \
+                 missing patterns: `Shape::Square { side: arg1 }`"
+                    .to_owned(),
             ],
         ),
         (

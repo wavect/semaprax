@@ -316,7 +316,30 @@ fn match_reports_a_deterministic_first_missing_witness() {
         .iter()
         .find(|diagnostic| diagnostic.code == "SPX-M101")
         .unwrap();
-    assert!(missing.message.contains("Choice::None {}"));
+    assert_eq!(
+        missing.message,
+        "non-exhaustive match; missing case `Choice::None {}`"
+    );
+    let help = missing.help.as_deref().unwrap();
+    assert_eq!(
+        help,
+        "missing patterns: `Choice::None {}`, `Choice::Flag { value: arg1 }`"
+    );
+    let patterns = help.split('`').skip(1).step_by(2).collect::<Vec<_>>();
+    let repaired = source.replace(
+        "=> number,",
+        &format!(
+            "=> number, {} => 0, {} => if arg1 {{ 1 }} else {{ 0 }},",
+            patterns[0], patterns[1]
+        ),
+    );
+    let program = parse(&repaired, Path::new("repaired.spx")).unwrap();
+    assert!(verify::verify(&program).is_empty());
+    let canonical = format::canonical(&program);
+    let reparsed = parse(&canonical, Path::new("canonical.spx")).unwrap();
+    assert!(verify::verify(&reparsed).is_empty());
+    assert_eq!(canonical, format::canonical(&reparsed));
+    assert_eq!(graph::revision(&program), graph::revision(&reparsed));
 }
 
 #[test]
@@ -375,4 +398,72 @@ fn malformed_qualification_and_match_arrows_are_parser_errors() {
             .code,
         "SPX-P106"
     );
+}
+
+fn pattern_help(source: &str) -> String {
+    let program = parse(source, Path::new("missing-patterns.spx")).unwrap();
+    let mut diagnostics = verify::verify(&program);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let missing = diagnostics.pop().unwrap();
+    assert_eq!(missing.code, "SPX-M101");
+    assert!(missing.span.is_some());
+    missing.help.unwrap()
+}
+
+#[test]
+fn guarded_patterns_still_need_a_fallback_with_fresh_bindings() {
+    for (value, covered, guarded, expected) in [
+        (
+            "Option<i64>::Some { value: 5 }",
+            "Option::None {}",
+            "Option::Some { value: n }",
+            "Option::Some { value: arg2 }",
+        ),
+        (
+            "Result<i64, i64>::Err { error: 5 }",
+            "Result::Ok { value: v }",
+            "Result::Err { error: n }",
+            "Result::Err { error: arg2 }",
+        ),
+    ] {
+        let source = format!(
+            r#"module t;
+@id("t.main") fn main() -> i64 {{
+    let arg1 = 1;
+    let x = {value};
+    match x {{
+        {covered} => 0,
+        {guarded} if n > 8 => n,
+    }}
+}}"#
+        );
+        let help = pattern_help(&source);
+        assert_eq!(help, format!("missing patterns: `{expected}`"));
+        let head = help.split('`').nth(1).unwrap();
+        let repaired = source.replace("=> n,", &format!("=> n, {head} => arg1 + arg2,"));
+        assert_eq!(codes(&repaired), Vec::<&str>::new());
+    }
+}
+
+#[test]
+fn missing_patterns_stop_at_three_or_the_byte_limit_without_partial_fields() {
+    let source = r#"module t;
+@id("t.shape") variant Shape {
+    @id("s.a") A, @id("s.b") B, @id("s.c") C,
+    @id("s.d") D { @id("s.dx") x: i64, @id("s.dy") y: i64, },
+    @id("s.e") E, @id("s.f") F, @id("s.g") G,
+}
+@id("t.main") fn main() -> i64 {
+    let shape = Shape::A {};
+    match shape { Shape::A {} | Shape::C {} => 0, }
+}"#;
+    assert_eq!(pattern_help(source),
+        "missing patterns: `Shape::B {}`, `Shape::D { x: arg1, y: arg2 }`, `Shape::E {}` (2 omitted)");
+    let wide = source.replace("y: i64", &format!("{}: i64", "y".repeat(512)));
+    assert_eq!(
+        pattern_help(&wide),
+        "missing patterns: `Shape::B {}` (4 omitted)"
+    );
+    let wide_first = wide.replace("Shape::A {} |", "Shape::A {} | Shape::B {} |");
+    assert_eq!(pattern_help(&wide_first), "missing patterns (4 omitted)");
 }

@@ -1001,8 +1001,12 @@ pub(super) fn oracle_match(
                     program,
                     types,
                     variant_name,
-                    &missing.name,
-                    !missing.fields.is_empty(),
+                    missing,
+                    crate::source_verify::private_names::PatternCoverage {
+                        cases,
+                        covered: &covered,
+                        bindings: variables,
+                    },
                     expr.span,
                 ));
             }

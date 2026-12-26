@@ -118,8 +118,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             self.types,
                             variant_name,
-                            &missing.name,
-                            !missing.fields.is_empty(),
+                            missing,
+                            crate::source_verify::private_names::PatternCoverage {
+                                cases,
+                                covered: &state.covered,
+                                bindings: &state.baseline,
+                            },
                             state.expression.span,
                         ));
                     }

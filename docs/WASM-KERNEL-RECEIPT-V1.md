@@ -14,6 +14,10 @@ the checker to a new directory, with `SHA256SUMS`, and prints the digest of that
 They are those of the revision that this compiler was built from. A reader who does not
 trust the binary compares them with `proofs/` in the repository.
 
+The [memory proof plan](WASM-KERNEL-MEMORY-PLAN.md) describes the additional
+obligations for Copy records, variants, borrowed texts and immutable lists.
+Modules with linear memory remain outside this receipt's proved profiles.
+
 ## Receipt
 
 One JSON object on one line, schema `semaprax.wasm-kernel-receipt.v1`, with exactly

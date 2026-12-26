@@ -413,7 +413,10 @@ fn generic_target(
     match &tokens[start - 1].kind {
         TokenKind::ColonColon => false,
         TokenKind::Ident(s) if groups > 0 => {
-            matches!(s.as_str(), "if" | "match" | "yield" | "return" | "while" | "in")
+            matches!(
+                s.as_str(),
+                "if" | "match" | "yield" | "return" | "while" | "in"
+            )
         }
         TokenKind::RParen if groups > 0 => false,
         TokenKind::Gt if groups > 0 => closes[start - 1] != GenericClose::Call,

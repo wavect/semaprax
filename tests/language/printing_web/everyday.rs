@@ -783,3 +783,42 @@ fn main() -> i64 uses { process.stdout.write } {
     default_prints(source, 0, "true 7 false\ntrue 7 false\n1 7 0\n");
     assert_eq!(codes(&source.replacen("{n}", "{missing}", 1)), ["SPX-T204"]);
 }
+
+/// Capture precedes constant lowering and needs to distinguish a grouped
+/// name from a grouped value and a completed call (#3184).
+#[test]
+fn captured_print_fields_between_comparisons_before_constant_lowering() {
+    let source = r#"module boundaries;
+permit { process.stdout.write }
+@id("order.high") const HIGH: i64 = 1;
+@id("order.low") const LOW: i64 = 0;
+@id("order.zero") fn zero() -> i64 { 0 }
+@id("order.first") fn first<T, U>(left: T, right: U) -> T { left }
+@id("order.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let A = 1;
+    let B = 0;
+    let n = 7;
+    let x = 0;
+    println("{} {n} {}", x < HIGH, LOW > (0));
+    println("{} {n} {}", (0) < A, B > (0));
+    println("{} {n} {}", zero() < A, B > (0));
+    println("{} {n} {}", (first)<i64, bool>(1, true), x);
+    0
+}
+"#;
+    let spelled = source
+        .replace("{} {n} {}", "{} {} {}")
+        .replace("HIGH, LOW >", "HIGH, n, LOW >")
+        .replace("A, B >", "A, n, B >")
+        .replace("true), x", "true), n, x");
+    assert_eq!(canonical(source), canonical(&spelled));
+    assert_eq!(
+        run(source, false),
+        (
+            Some(0),
+            "true 7 false\ntrue 7 false\ntrue 7 false\n1 7 0\n".into(),
+            String::new()
+        )
+    );
+}

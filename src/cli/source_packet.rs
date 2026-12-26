@@ -1,5 +1,7 @@
-//! Pack or expand independent i64v1 library modules from stdin. This checks the
-//! packet's scalar projection, not linkage, execution or project admission.
+//! Pack or expand i64v1 library modules or explicitly tagged text1 files.
+//! Only the scalar projection checks syntax. Neither transport runs source.
+mod text;
+
 use semaprax::ast::{BinaryOp, Expr, ExprKind, Function, Type, UnaryOp};
 use semaprax::lexer::{lex, TokenKind};
 use serde::de::{Error, MapAccess, Visitor};
@@ -196,8 +198,11 @@ fn unpack(input: &[u8]) -> Option<Vec<u8>> {
     if input.len() > LIMIT {
         return None;
     }
-    let (version, module, Files(files)): (String, String, Files<Vec<Row>>) =
-        serde_json::from_slice(input).ok()?;
+    let Ok((version, module, Files(files))) =
+        serde_json::from_slice::<(String, String, Files<Vec<Row>>)>(input)
+    else {
+        return text::unpack(input);
+    };
     if version != "i64v1" || !path(&module) || files.is_empty() {
         return None;
     }
@@ -262,6 +267,9 @@ fn rows(source: &str) -> Option<(&str, Vec<Row>)> {
 fn pack(input: &[u8]) -> Option<Vec<u8>> {
     if input.len() > LIMIT {
         return None;
+    }
+    if input.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[') {
+        return text::pack(input);
     }
     let sources: Files<String> = serde_json::from_slice(input).ok()?;
     let mut out = br#"["i64v1","#.to_vec();

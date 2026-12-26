@@ -806,7 +806,10 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
     simp only [steady, Bool.and_eq_true] at calm
     simp only [endsWith] at ends
     refine .next (exprSettles ranked below c mg typed) fun v good => ?_
-    refine .test (side.2.1 ▸ good) ?_ (talkEnds ranked below rest once my ends calm.2 loop typed)
+    -- Only y.ty survives in the enclosing loop's result. The recursive
+    -- compilation witness is y itself, without the loop prefix.
+    refine .test (side.2.1 ▸ good) ?_
+      (talkEnds ranked below rest (x := y) once my ends calm.2 loop typed)
     refine .next (stopSettles calm.1.1 (talkEnds ranked below body (L := L.inside) (inside := true)
       (Labels.deeper_plain once 2) mx side.2.2 calm.1.2 (fun _ => rfl) typed)) fun e result => ?_
     obtain ⟨ended, stops⟩ := result
@@ -816,7 +819,7 @@ private theorem talkEnds {W : World} {S : Site} (ranked : W.ranks ≠ none) (bel
       obtain ⟨more, σ, rfl, typed', same⟩ := moved
       have long : ρ.length = σ.length := (lengths typed).symm.trans (lengths typed')
       simp only [turned, long, same_outer]
-      exact (talkEnds ranked below rest once my ends calm.2 loop typed').weaken fun _ h =>
+      exact (talkEnds ranked below rest (x := y) once my ends calm.2 loop typed').weaken fun _ h =>
         h.maps fun _ => Moved.from same
     | .value _, _, h | .past _, _, h | .leave true _, _, h => exact False.elim h
   | .turn .., _, _, _, _, _, _, _, _, _, _, _, calm, _, _ => by simp [steady] at calm

@@ -469,14 +469,16 @@ def prints : Talk → Bool
   | _ => false
 
 /-- The world of a program. A module that prints has two more imports. -/
-def world (P : List TalkFun) (ranked wide : Bool) : World :=
-  let W : World := ⟨P, if P.any (prints ·.body) then 9 else 7, none, wide, []⟩
+-- A tail restart is a branch in the draft. Only calls that remain
+-- after lowering contribute to the rank. The full image is checked below.
+def world (P : List TalkFun) (ranked wide : Bool) (tails : List Nat := []) : World :=
+  let W : World := ⟨P, if P.any (prints ·.body) then 9 else 7, none, wide, tails⟩
   if ranked then { W with ranks := some (ranks W) } else W
 
 /-- The module with entry `main`. With `ranked`, calls nest at most 256 deep. -/
 def image (P : List TalkFun) (main : Nat) (inline : Bool) (ranked : Bool := true)
-    (wide : Bool := false) : Option CoreBytes.Program :=
-  let W := world P ranked wide
+    (wide : Bool := false) (tails : List Nat := []) : Option CoreBytes.Program :=
+  let W := world P ranked wide tails
   (P[main]?).bind fun fd =>
     (functions W inline 0 P).bind fun fs =>
     if fd.params = [] ∧ fd.ret = .int ∧ W.rank main < 256 then
@@ -549,14 +551,14 @@ private theorem sameRoutines_eq : ∀ (a b : List Routine), sameRoutines a b = t
 
 /-- Whether a file is the module of a program. -/
 def isImage (P : List TalkFun) (main : Nat) (inline ranked : Bool) (file : CoreBytes.Bytes)
-    (wide : Bool := false) : Bool :=
-  match image P main inline ranked wide, decodeProgram file with
+    (wide : Bool := false) (tails : List Nat := []) : Bool :=
+  match image P main inline ranked wide tails, decodeProgram file with
   | some a, some b => a.imports == b.imports && sameRoutines a.funcs b.funcs
   | _, _ => false
 
-theorem isImage_iff {P main inline ranked file wide}
-    (h : isImage P main inline ranked file wide = true) :
-    ∃ m, image P main inline ranked wide = some m ∧ decodeProgram file = some m := by
+theorem isImage_iff {P main inline ranked file wide tails}
+    (h : isImage P main inline ranked file wide tails = true) :
+    ∃ m, image P main inline ranked wide tails = some m ∧ decodeProgram file = some m := by
   unfold isImage at h
   split at h
   · rename_i a b built read

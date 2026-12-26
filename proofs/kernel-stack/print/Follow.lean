@@ -2949,24 +2949,24 @@ private theorem functions_get {W : World} {inline : Bool} : ∀ {f l fs},
       obtain ⟨rt, made, placed⟩ := get i fd found
       exact ⟨rt, by rw [← made]; congr 1; omega, placed⟩
 
-private theorem world_P (P : List TalkFun) (ranked wide : Bool) : (world P ranked wide).P = P := by
+private theorem world_P (P : List TalkFun) (ranked wide : Bool) (tails : List Nat) : (world P ranked wide tails).P = P := by
   cases ranked <;> rfl
 
-private theorem world_low (P : List TalkFun) (ranked wide : Bool) : 7 ≤ (world P ranked wide).base := by
+private theorem world_low (P : List TalkFun) (ranked wide : Bool) (tails : List Nat) : 7 ≤ (world P ranked wide tails).base := by
   have : ∀ b : Bool, 7 ≤ (if b then 9 else 7) := by decide
   cases ranked <;> exact this _
 
-private theorem world_loose (P : List TalkFun) (ranked wide : Bool)
-    (h : (world P ranked wide).ranks = none) : ranked = false := by
+private theorem world_loose (P : List TalkFun) (ranked wide : Bool) (tails : List Nat)
+    (h : (world P ranked wide tails).ranks = none) : ranked = false := by
   cases ranked
   · rfl
   · cases h
 
-private theorem image_parts {P main inline ranked m wide} (h : image P main inline ranked wide = some m) :
-    ∃ fd fs, P[main]? = some fd ∧ functions (world P ranked wide) inline 0 P = some fs ∧
-      fd.params = [] ∧ fd.ret = .int ∧ (world P ranked wide).rank main < 256 ∧
-      m = ⟨(world P ranked wide).base, fs ++ [⟨[], 126, [], [.op (.c32 0), .op .globalSet,
-        .op (.call ((world P ranked wide).base + main))]⟩]⟩ := by
+private theorem image_parts {P main inline ranked m wide tails} (h : image P main inline ranked wide tails = some m) :
+    ∃ fd fs, P[main]? = some fd ∧ functions (world P ranked wide tails) inline 0 P = some fs ∧
+      fd.params = [] ∧ fd.ret = .int ∧ (world P ranked wide tails).rank main < 256 ∧
+      m = ⟨(world P ranked wide tails).base, fs ++ [⟨[], 126, [], [.op (.c32 0), .op .globalSet,
+        .op (.call ((world P ranked wide tails).base + main))]⟩]⟩ := by
   simp only [image, Option.bind_eq_some_iff] at h
   obtain ⟨fd, found, fs, made, h⟩ := h
   split at h
@@ -2975,10 +2975,10 @@ private theorem image_parts {P main inline ranked m wide} (h : image P main inli
     exact ⟨fd, fs, found, made, side.1, side.2.1, side.2.2, rfl⟩
   · contradiction
 
-theorem image_linked {P main inline ranked m wide} (h : image P main inline ranked wide = some m) :
-    Linked (world P ranked wide) m (ranked = false) := by
+theorem image_linked {P main inline ranked m wide tails} (h : image P main inline ranked wide tails = some m) :
+    Linked (world P ranked wide tails) m (ranked = false) := by
   obtain ⟨_, fs, _, made, _, _, _, rfl⟩ := image_parts h
-  refine ⟨rfl, world_low P ranked wide, world_loose P ranked wide, fun f fd found => ?_⟩
+  refine ⟨rfl, world_low P ranked wide tails, world_loose P ranked wide tails, fun f fd found => ?_⟩
   rw [world_P] at found
   obtain ⟨long, get⟩ := functions_get made
   obtain ⟨rt, compiled, placed⟩ := get f fd found
@@ -2994,21 +2994,21 @@ def presses (m : CoreBytes.Program) (o : Observation) : Prop :=
     ∃ k, ∀ n ≥ k, ∀ d, (perform m n ops ⟨[], [], d, []⟩).bind closing = some o
 
 /-- For every program that has an image, whatever `say` gives. -/
-theorem image_says {P main inline ranked m n r w wide} (built : image P main inline ranked wide = some m)
+theorem image_says {P main inline ranked m n r w wide tails} (built : image P main inline ranked wide tails = some m)
     (said : say P n [] (.call main []) = some (r, w)) :
     ∃ o, presses m o ∧
       ((answer r = some o.status ∧ ∀ e, stream e (heard o.events) = stream e w) ∨
         (ranked = false ∧ Limit o)) := by
   have linked := image_linked built
   obtain ⟨fd, fs, found, _, params, ret, rank, shape⟩ := image_parts built
-  let W := world P ranked wide
+  let W := world P ranked wide tails
   have made : expr W { slots := some [], way := none, room := 256 } [] [] 0 (.call main []) =
       some ⟨fd.ret, [], [.op (.call (W.base + main))]⟩ := by
     simp only [expr, args, Option.bind_some, show W.P[main]? = some fd from
-      (world_P P ranked wide).symm ▸ found, params, rank, W, or_true, and_self, ↓reduceIte,
+      (world_P P ranked wide tails).symm ▸ found, params, rank, W, or_true, and_self, ↓reduceIte,
       List.nil_append]
   have told := (follow linked n).expr (W := W) (show say W.P n [] (.call main []) = _ from
-    (world_P P ranked wide).symm ▸ said) rfl made ⟨[], [], 0, []⟩ ⟨⟨rfl, .nil, by decide⟩, rfl, by decide⟩
+    (world_P P ranked wide tails).symm ▸ said) rfl made ⟨[], [], 0, []⟩ ⟨⟨rfl, .nil, by decide⟩, rfl, by decide⟩
   have opens : opening m = some [.op (.c32 0), .op .globalSet, .op (.call (W.base + main))] := by
     rw [shape]
     simp [opening, W]

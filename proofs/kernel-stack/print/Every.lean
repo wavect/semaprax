@@ -471,7 +471,7 @@ theorem image_settles {P main inline m} (built : image P main inline = some m) :
   have linked := image_linked built
   obtain ⟨fd, _, found, _, params, _, rank, _⟩ := image_parts built
   have ranked : (world P true false).ranks ≠ none := by intro h; cases h
-  have rest := below linked ranked rfl rfl 256 main fd [] ((world_P P true false).symm ▸ found) rank
+  have rest := below linked ranked rfl rfl 256 main fd [] ((world_P P true false []).symm ▸ found) rank
     (params ▸ .nil)
   rw [world_P] at rest
   obtain ⟨r, w, _, k, run⟩ := rest
@@ -528,7 +528,7 @@ theorem image_quiet {P main inline ranked m} (built : image P main inline ranked
   refine quiet_all P fun fd mem => ?_
   obtain ⟨f, found⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨_, _, _, _, compiled, _⟩ := (image_linked built).each f fd
-    ((world_P P ranked false).symm ▸ found)
+    ((world_P P ranked false []).symm ▸ found)
   have once : (world P ranked false).tails = [] := by cases ranked <;> rfl
   simp only [framed, core, once, List.contains_nil, Bool.false_eq_true, ↓reduceIte, inner,
     Option.map_eq_some_iff, Option.bind_eq_some_iff] at compiled
@@ -598,8 +598,8 @@ def SameWhenDone (P : List TalkFun) (main : Nat) (ranked : Bool) (file : CoreByt
     if the file is the image of the program, both agree whenever the source comes to
     an end. The module need not be run. That a program with loops comes to an end is
     not shown, and nothing is said about one that does not. -/
-theorem every_ending {P : List TalkFun} {main : Nat} {inline ranked wide : Bool}
-    {file : CoreBytes.Bytes} (h : isImage P main inline ranked file wide = true) :
+theorem every_ending {P : List TalkFun} {main : Nat} {inline ranked wide : Bool} {tails}
+    {file : CoreBytes.Bytes} (h : isImage P main inline ranked file wide tails = true) :
     SameWhenDone P main ranked file := by
   intro n r w said
   obtain ⟨m, built, read⟩ := isImage_iff h

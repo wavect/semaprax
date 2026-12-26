@@ -383,6 +383,42 @@ the table assumptions above. It covers one token. Which tokens a module
 visits, rewrites, parsing and resolution remain outside the proof. Malformed
 input diagnostics are tested in Rust.
 
+## The call following the literal operands (#3159)
+
+The base scalar string path has ten function imports. The first seven
+are arithmetic and contract imports. [The linkage proof](RustLinks.lean)
+decodes and exhausts the type and import payloads, requiring module
+`env` and function kind. Any supported tail of user signatures can follow
+the five base signatures without changing these resolutions.
+
+| Function index | Imported field | Type index | Signature |
+| ---: | --- | ---: | --- |
+| 7 | `spx_string_new` | 3 | (i32, i32) → i64 |
+| 8 | `spx_string_eq` | 4 | (i64, i64) → i32 |
+| 9 | `spx_string_clone` | 1 | (i64) → i64 |
+
+[The call proof](RustCall.lean) reads both constants, opcode 0x10 and
+the unsigned function index, then resolves the decoded index. For every
+occurrence in a successful history, the call targets the constructor,
+the arguments select the original bytes and the code and data readers
+leave arbitrary suffixes intact. Changing just the index to 8 in the
+control selects equality.
+
+```sh
+python3 -IB rust_links.py
+python3 -IB rust_links.py --lean > "$scratch/Links.lean"
+(cd "$scratch" && lean -j1 Links.lean)
+```
+
+[The Rust driver](rust_links.py) exercises the pinned interner and
+selected emission code. It checks four signature histories, including
+type reuse and multi-byte indices. Nine corruptions cover the target,
+names, module, kind, signatures, count and truncation. Four source
+changes must also be refused. Lean assumes the interning order for
+the base prefix. These checks take the user signatures as lowered
+lanes and assume successful writes. They exclude print, owned and
+extension groups, exports, host execution and engine validation.
+
 ## Shared output budget and Wasm publication (#3156)
 
 The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)

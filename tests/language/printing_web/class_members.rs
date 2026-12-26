@@ -215,10 +215,20 @@ fn a_copy_an_object_in_an_object_and_an_impl_change() {
     default_prints(PARTS, 0, "5 32 7\n4 abc\n8\n");
 }
 
-const ARGUMENT_ORDER: &str = r#"class Counter {
+const ARGUMENT_ORDER: &str = r#"record Envelope { shape: Shape }
+variant Shape { A { n: i64 }, B { n: i64 } }
+class Counter {
     n: i64,
     fn next(self) -> i64 { self.n += 1; self.n }
     fn capture(self, old: Counter, after: i64) { self.n = old.n * 10 + after; }
+    fn capture_shape(self, old: Shape, after: i64) {
+        let digit = match old { Shape::A { n } => n, Shape::B { n } => n + 4, };
+        self.n = digit * 10 + after;
+    }
+    fn capture_envelope(self, old: Envelope, after: i64) {
+        let digit = match old.shape { Shape::A { n } => n, Shape::B { n } => n + 4, };
+        self.n = digit * 10 + after;
+    }
     fn digits(self, first: i64, last: i64) { self.n = first * 10 + last; }
     fn read(self, items: borrow Vec<i64>, after: i64) { self.n = items[0] * 10 + after; }
 }
@@ -226,6 +236,12 @@ fn main() {
     let mut c = Counter { n: 1 };
     let mut dst = Counter { n: 0 };
     dst.capture(c, c.next());
+    println(dst.n);
+    let mut tag = Shape::A { n: 1 };
+    dst.capture_shape(tag, { tag = Shape::B { n: 2 }; 2 });
+    println(dst.n);
+    let mut wrapped = Envelope { shape: tag };
+    dst.capture_envelope(wrapped, { wrapped = Envelope { shape: Shape::A { n: 3 } }; 3 });
     println(dst.n);
     let mut x = 4;
     dst.digits(x, { x = 5; x });
@@ -239,9 +255,9 @@ fn main() {
 
 #[test]
 fn changing_method_copies_earlier_arguments_before_later_side_effects() {
-    // The two old values are 1 and 4, even after c and x change. The
-    // borrowed vector stays with its caller, and each next runs once.
-    default_prints(ARGUMENT_ORDER, 0, "12\n45\n73\n7\n");
+    // The earlier arguments keep 1, A(1), the wrapped B(2) worth 6, and 4.
+    // The borrowed vector stays with its caller, and each next runs once.
+    default_prints(ARGUMENT_ORDER, 0, "12\n12\n63\n45\n73\n7\n");
 }
 
 #[test]

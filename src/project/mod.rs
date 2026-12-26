@@ -1,7 +1,7 @@
 //! Bounded, invocation-local Project v1 input authority.
 //!
 //! A project names every source explicitly. Loading authenticates those exact
-//! files, runs the existing Semantic Workspace Phase-A build once in memory,
+//! files, runs the existing Semantic Workspace Phase-A build in memory,
 //! and retains held identities for a final caller-boundary recheck. It creates
 //! no managed workspace and grants no publication authority.
 
@@ -65,6 +65,8 @@ mod image_protocols;
 mod image_reference;
 mod image_store;
 mod image_targets;
+mod import_preview;
+pub use import_preview::preview_import;
 pub(crate) mod incremental;
 pub(crate) mod indexed_rust;
 pub use indexed_rust::{with_authenticated_indexed_rust_project, ProjectIndexedRustImport};

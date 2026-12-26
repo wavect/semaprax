@@ -14,6 +14,8 @@ mod declared_inputs;
 mod edit_scope;
 #[path = "project_cli_v1/effect_comparison.rs"]
 mod effect_comparison;
+#[path = "project_cli_v1/import_preview.rs"]
+mod import_preview;
 #[path = "project_cli_v1/native_test.rs"]
 mod native_test;
 

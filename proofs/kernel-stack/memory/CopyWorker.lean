@@ -18,11 +18,11 @@ structure Returned where
   sticky : I32
   status : I32
 
-private inductive Val where
+inductive Val where
   | short (x : I32)
   | long (x : I64)
 
-private structure State where
+structure State where
   mem : Bytes
   stack : I32
   depth : I32
@@ -31,17 +31,17 @@ private structure State where
   operands : List Val
 
 -- Address addition for a memarg does not use a wrapping i32.add.
-private def slot (base : I32) (off : Nat) : Slot :=
+def slot (base : I32) (off : Nat) : Slot :=
   let q := base.toNat + off
   ⟨⟨q, q + 8⟩, base, BitVec.ofNat 32 off⟩
 
 def resultSlot : Slot := ⟨⟨65528, 65536⟩, 65528, 0⟩
 
-private def binary (op : I32 → I32 → I32) (s : State) : Option State := do
+def binary (op : I32 → I32 → I32) (s : State) : Option State := do
   let .short b :: .short a :: rest := s.operands | none
   return { s with operands := .short (op a b) :: rest }
 
-private def setLocal (i : Nat) (tee : Bool) (s : State) : Option State := do
+def setLocal (i : Nat) (tee : Bool) (s : State) : Option State := do
   let x :: rest := s.operands | none
   let old ← s.locals[i]?
   match old, x with
@@ -49,7 +49,7 @@ private def setLocal (i : Nat) (tee : Bool) (s : State) : Option State := do
     return { s with locals := s.locals.set i x, operands := if tee then s.operands else rest }
   | _, _ => none
 
-private def getGlobal (i : Nat) (s : State) : Option State := do
+def getGlobal (i : Nat) (s : State) : Option State := do
   let x ← match i with
     | 0 => some s.stack
     | 1 => some s.depth
@@ -57,7 +57,7 @@ private def getGlobal (i : Nat) (s : State) : Option State := do
     | _ => none
   return { s with operands := .short x :: s.operands }
 
-private def setGlobal (i : Nat) (s : State) : Option State := do
+def setGlobal (i : Nat) (s : State) : Option State := do
   let .short x :: rest := s.operands | none
   match i with
   | 0 => return { s with stack := x, operands := rest }
@@ -65,13 +65,13 @@ private def setGlobal (i : Nat) (s : State) : Option State := do
   | 2 => return { s with sticky := x, operands := rest }
   | _ => none
 
-private def readWord (align off : Nat) (s : State) : Option State := do
+def readWord (align off : Nat) (s : State) : Option State := do
   guard (align ≤ 3 ∧ off < 128)
   let .short base :: rest := s.operands | none
   let x ← load 1 (slot base off) s.mem
   return { s with operands := .long x :: rest }
 
-private def writeWord (align off : Nat) (s : State) : Option State := do
+def writeWord (align off : Nat) (s : State) : Option State := do
   guard (align ≤ 3 ∧ off < 128)
   let .long x :: .short base :: rest := s.operands | none
   let result := store 1 (slot base off) x s.mem
@@ -81,7 +81,7 @@ private def writeWord (align off : Nat) (s : State) : Option State := do
 /-- Execute one straight-line fragment, consuming every byte. The only
     multi-byte immediate admitted here is the signed LEB128 encoding of 256.
     The fixed body check also restricts all index immediates to one byte. -/
-private def walk : Nat → List Nat → State → Option State
+def walk : Nat → List Nat → State → Option State
   | _, [], s => some s
   | fuel + 1, 0x20 :: i :: tail, s => do
     let x ← s.locals[i]?
@@ -105,7 +105,7 @@ private def walk : Nat → List Nat → State → Option State
 
 -- One unit per decoded instruction suffices since every step consumes
 -- at least one byte. Reaching zero with remaining bytes refuses the proof.
-private def linear (code : List Nat) (s : State) : Option State :=
+def linear (code : List Nat) (s : State) : Option State :=
   walk code.length code s
 
 -- The body of function 7, from the locals vector through the final end.
@@ -116,10 +116,10 @@ private def localTypes : List Nat := [127, 127, 127, 126, 126, 126, 126]
 private def enter : List Nat :=
   [0x23,0, 0x21,2, 0x20,2, 0x41,16, 0x6b, 0x22,3, 0x24,0, 0x41,0, 0x21,4]
 
-private def admission : List Nat :=
+def admission : List Nat :=
   [0x23,1, 0x41,1, 0x6a, 0x24,1, 0x23,1, 0x41,0x80,2, 0x4b, 0x20,3, 0x20,2, 0x4b, 0x72]
 
-private def reject : List Nat := [0x41,1, 0x24,2, 0x41,18, 0x21,4]
+def reject : List Nat := [0x41,1, 0x24,2, 0x41,18, 0x21,4]
 
 private def transfer : List Nat :=
   [0x20,0, 0x21,7, 0x20,3, 0x20,7, 0x37,3,0,
@@ -127,7 +127,7 @@ private def transfer : List Nat :=
    0x20,3, 0x41,8, 0x6a, 0x29,3,0, 0x21,8,
    0x20,8, 0x21,6, 0x20,6, 0x21,5, 0x20,1, 0x20,5, 0x37,3,0]
 
-private def leave : List Nat :=
+def leave : List Nat :=
   [0x23,1, 0x41,1, 0x6b, 0x24,1, 0x20,2, 0x24,0, 0x20,4]
 
 def workerBody : List Nat :=
@@ -135,7 +135,7 @@ def workerBody : List Nat :=
   [0x02,0x40] ++ admission ++ [0x04,0x40] ++ reject ++ [0x0c,1,0x0b] ++
   transfer ++ [0x0b] ++ leave ++ [0x0b]
 
-private def zero : Nat → Option Val
+def zero : Nat → Option Val
   | 127 => some (.short 0)
   | 126 => some (.long 0)
   | _ => none

@@ -53,7 +53,9 @@ def measure(compiler, node, source, script, expected):
 
 
 def main():
+    names = ("byte_scan", "vector_sum", "nested_loops")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--program", choices=names, help="Measure just this loop")
     parser.add_argument("--semaprax", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--profile", required=True)
@@ -70,7 +72,7 @@ def main():
                     clang=subprocess.check_output(["clang", "--version"], text=True).splitlines()[0],
                     runner_sha256=digest(HERE / "wasm.mjs"), programs={})
     suite = programs()
-    for name in ("byte_scan", "vector_sum", "nested_loops"):
+    for name in ((args.program,) if args.program else names):
         key = f"native-loops-v1/{name}"
         row = measure(compiler, node, *suite[key], old[key]["answer"])
         document["programs"][name] = row

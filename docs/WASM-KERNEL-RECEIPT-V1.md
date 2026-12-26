@@ -16,7 +16,8 @@ trust the binary compares them with `proofs/` in the repository.
 
 The [memory proof plan](WASM-KERNEL-MEMORY-PLAN.md) describes the additional
 obligations for Copy records, variants, borrowed texts and immutable lists.
-The only linear-memory profile is [one Copy projection](#one-copy-projection).
+The linear-memory profiles cover [one Copy projection](#one-copy-projection)
+and [three closed matches](#three-closed-matches).
 
 ## Receipt
 
@@ -39,8 +40,8 @@ name the function whose identity has these UTF-8 bytes.
 
 The receipt holds data only. The checker writes the Lean text. Names must match
 `[a-zA-Z0-9_.-]+` before they reach it, all other values become numbers, and Lean
-checks the source text and the file. The Copy profile also requires Python to
-compare the entire normalized graph with a fixed reference.
+checks the source text and the file. For each memory profile, Python
+also compares the entire normalized graph with a fixed reference.
 
 ## Report
 
@@ -150,6 +151,51 @@ module digest fails verification. The [memory plan](WASM-KERNEL-MEMORY-PLAN.md#o
 details the byte checks. This theorem covers neither general graph
 semantics nor another record, the uncalled `main`, arbitrary incoming
 globals, allocation failure or the JavaScript bindings.
+
+### Three closed matches
+
+Each source below defines `aff.first(value: i64) -> i64` in `aff.core`,
+constructs one private value and matches it. The selected arm returns its
+payload. The wildcard arm returns zero and cannot be reached in these
+programs. A separate `aff.main` returns zero and is never called.
+
+| Fixture | Constructor | Selected pattern |
+| --- | --- | --- |
+| `option` | `Option<i64>::Some { value: value }` | `Some(kept)` |
+| `result` | `Result<i64, i64>::Err { error: value }` | `Err(kept)` |
+| `choice` | `Choice::Full { value: value }` | `Choice::Full { value: kept }` |
+
+Use the [SumExport fixtures](../proofs/kernel-stack/codec/test_certificate.py)
+with the same directory and tool settings as the Copy example. Choose
+`option`, `result` or `choice` for `KIND`. Use a fresh directory for each
+case so that the receipt and source stay together.
+
+```sh
+KIND=option
+python3 -B -c 'import sys; from test_certificate import SumExport; print(SumExport.SOURCES[sys.argv[1]], end="")' "$KIND" > "$SCRATCH/case.spx"
+semaprax build "$SCRATCH/case.spx" --target wasm --certify --export aff.first -o "$SCRATCH/web"
+python3 -I -B certificate.py --module "$SCRATCH/web/app.wasm" \
+  --receipt "$SCRATCH/web/app.wasm.receipt.json" --source "$SCRATCH/case.spx" \
+  --lean "$LEAN" --scratch "$SCRATCH" --replay "$LEANCHECKER"
+```
+
+All three require the same 1052-byte module and sole export
+`spx_scalar_6166662e6669727374`. Each has its own exact canonical source
+and normalized graph digest. Lean checks the source, symbol, sections
+and bodies. The private page leaves the build receipt `uncertified`.
+Only successful verification gives `certified` with `ends: proved`.
+
+For one call on a fresh instance, every i64 input returns unchanged.
+The private page may start with arbitrary contents. Bytes outside
+`[65480, 65536)` are preserved. The three globals start and finish at
+65536, 0 and 0. No host call or failure is reached. This requires a
+valid, successfully instantiated module, exclusive execution without
+re-entry or asynchronous writes, sufficient engine stack and faithful
+execution of the modeled wrapper and worker. The
+[worker proof](WASM-KERNEL-MEMORY-PLAN.md#closed-sum-workers) covers
+these constructor and pattern pairs only. It gives no guarantee for
+`None`, `Ok`, `Empty`, propagation with `?`, other variants, repeated
+calls or the JavaScript bindings.
 
 ### Single exports
 
@@ -274,10 +320,12 @@ assumes sufficient host resources.
   The subtraction profile instead uses the scalar scanner, the
   [instruction model](../proofs/kernel-stack/float/Machine.lean) and
   [source renderer and execution relation](../proofs/kernel-stack/float/Exports.lean).
-  For the Copy projection, trust the normalized graph reference and comparison,
+  For the memory profiles, trust each normalized graph reference and comparison,
   the [byte model](../proofs/kernel-stack/memory/Frame.lean),
   [worker semantics](../proofs/kernel-stack/memory/CopyWorker.lean) and
   [closed source, scanner and wrapper semantics](../proofs/kernel-stack/memory/CopyExport.lean).
+  The matches additionally use the [sum worker](../proofs/kernel-stack/memory/SumWorker.lean)
+  and its [source and execution relation](../proofs/kernel-stack/memory/SumExport.lean).
 - The host: its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.

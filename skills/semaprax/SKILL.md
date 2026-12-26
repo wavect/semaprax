@@ -5,7 +5,7 @@ description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, se
 
 # SEMAPRAX
 
-Run `semaprax run <file>`, fix the first diagnostic and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`. Run `semaprax fmt <file>` only when a diagnostic asks for it: it also rewrites the body.
+Run `semaprax run <file>`. Follow the first error's `help:` or try `semaprax help diagnostic <code>`. Use `semaprax fmt <file>` when a diagnostic asks. It rewrites bodies.
 
 ## A complete file
 
@@ -33,42 +33,52 @@ fn main()
 }
 ```
 
-A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec`, and one that holds a list, needs its `@id`s; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `fn main()` exits 0; `return 2;` needs `-> i64` and a final value, the exit status. Only a file without effects has the value of `main` printed.
+Single files may omit `module`, function `@id`s and `println`/`eprintln` effects. `fmt` adds the header, `main` ID, effects and `uses`. Records in lists or containing lists need `@id`s. Projects need all IDs. Declare each argument, file, stdin or clock effect once, e.g. `permit { process.args.read }`. `fn main()` exits 0. For `return 2;` use `-> i64` and a final value. Effects make it the exit status. Pure files print it.
 
 ## First hour
 
-- A `let` takes the type of its value: `let words = text.split(",");`, `let names = ["a", "b"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.
-- Lists: `v.push(x);` grows it, `v.len()`, `a == b`, `v[i]` by `usize` or `i64`; `n as usize` and `v.len() as i64` convert. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
-- Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`; keep records in a `Vec` and their places in a `Map<string, i64>`: `v[m[k]].qty`.
-- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str"in.txt")` under `fs.read`; `stdin_text()` under `process.stdin.read`.
-- A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.
-- `for borrow row in rows` visits records; pass fields, not the row.
-- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; its text is copied where a `string` is taken.
-- A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
-- Text: `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5e3")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
-- `Option` and `Result` hold scalars, `string` and records of them; with a `string` a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.
-- `let Some(n) = string_to_i64(text) else { return Err("bad number"); };` exits early. In a loop write `match f(x) { Ok(n) => …, Err(e) => …, }`, not `?`.
-- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.
-- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` in tests; `run f.spx --allow-env N` reads the real one.
-- There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.
+- Infer types in `let words = text.split(",");`, `let names = ["a", "b"];`. Type lists like `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.
+- `v.push(x);`, `v.len()`, `a == b`, `v[i]` (`usize` or `i64`), `n as usize`, `v.len() as i64`. For `Vec<Vec<i64>>` use `grid[r][c]` or `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`. Sort with `vec_sort_by<Row>(rows, "price:asc")`.
+- `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Store scalars, `string` or records. Or index `v[m[k]].qty`.
+- `semaprax run file.spx -- in.txt` needs `process.args.read` for `args_len()`, `arg_utf8(0)` (`str`), `arg_i64(0)` (`Option<i64>`). Use `fs.read` for `file_read_text(str"in.txt")`, `process.stdin.read` for `stdin_text()`.
+- `str` copies into `string` in bindings, fields, arguments and `string_format`. Else use `string_from_str(s)`.
+- In `for borrow row in rows`, pass fields only.
+- Use `own` or `borrow` for records and lists, e.g. `fn show(user: borrow User)`. Text fields copy into `string`.
+- Calls taking `string` consume it. To keep it, use `text: borrow str` and pass `string_as_str(text)`.
+- `text.split(",")`, `string_lines(text)`, `text.words()`, `text.count(",")`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`. `string_to_f64("2.5e3")` is an `Option<f64>`. Floats offer `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.
+- `Option`/`Result` hold scalars, `string` or records of these. Read `own Result<i64, string>` with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before owning text.
+- Exit early with `let Some(n) = string_to_i64(text) else { return Err("bad number"); };`. In loops use `match f(x) { Ok(n) => …, Err(e) => …, }`.
+- Pass `T` through without operators or `Vec<T>` parameters. Numbers take `max(a, b)`, `min(a, b)`, `abs(x)`.
+- `semaprax test file.spx` runs `fn test_<name>() -> i64` with `assert(c);` then `0`. Mock `env_get_or("N", "none")` with `@given_env("N", "v")`. Read it live with `run f.spx --allow-env N`.
+- Use distinct `let` names per function. Put `decreases n` after `requires` for recursion.
+- Pop with `while let Some(v) = stack.pop() { … }`. For other cases use `loop` with `if let` and `break;`. `if let` supports exits and `else if`. Give `0..=9` its own arm without `|`. Match text with `match name { "a" | "b" => 1, _ => 0, }`.
+- Literals include `0xff`, `1_000`. Module `const LIMIT: i64 = 10;` forbids calls. `apply(|x| x * 3, 5)` infers types from `apply`. Methods accept bare `self`.
 
-Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.
+Build with `semaprax build <file> --target native -o <path>`. See `semaprax help new`, `semaprax help language find:<word>:0`, `semaprax help language topics`, `semaprax help library <name>`.
 
 ## Contracts
 
-Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body once so it violates the contract, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.
+Never weaken or delete contracts, tests or expected values to pass. Flag and correct faulty contracts explicitly. After `check`, break the body, ensure a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.
 
 ## Rules of a file
 
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
   `own` and `borrow` qualify parameters; the result type determines ownership.
+- A parameter of a vector, map, record, variant, `Option` or `Result` that owns
+  data may omit the mode: `own` where the body gives the value or a part of it
+  away (returns, binds, stores, changes or passes it to an `own` parameter),
+  else `borrow`; `str` is `borrow str`. `fmt` writes it. Not for `Bytes`, `T`
+  or a signature without a body.
 - A function body is statements (`let`, assignment, `if`, `while`, `for`,
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
   `expr;`; other discarded results need a binding (`SPX-T315`).
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
+- A function can end with `return value;` or guard with
+  `if condition { return value; }`. For `break`, `continue`, guard boundaries
+  and pending qualification, see `help language detail:exits`.
 
 ## Control flow, contracts, effects
 
@@ -76,17 +86,13 @@ Never weaken or delete a contract, test or expected value to make a check pass; 
   `if c { x += 1; }` needs neither `else` nor a value.
 - `for i in 0..n { total += i; }` counts in `i64`; write
   `0usize..vec_len<T>(v)` for `usize`. Bounds are evaluated once; `a..=b`
-  includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign.
+  includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign. `for line in string_lines(text) { … }` reads
+  a call or a list literal whose type the file declares.
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it.
-- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
-  and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
-  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`. `const LIMIT: i64 = 10;` is a module
-  constant without calls. `match name
-  { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
-  types from `apply`, and a method may take a bare `self`.
-- Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`).
+- Bindings are immutable unless `let mut`. Assignment is a statement
+  (`x += 1;`, `point.x = 5;`). Scalar and `string` parameters and an `own` `Vec`,
+  `Map` or `Set` take it too: `v.push(x);`.
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).

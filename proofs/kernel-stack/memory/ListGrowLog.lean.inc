@@ -17,8 +17,7 @@ private theorem bounded_push {w : Write} :
 
 theorem inBounds_grow (ok : InBounds ws pages) : InBounds ws (pages + 1) := by
   intro w member
-  have bound := ok w member
-  omega
+  exact Nat.le_trans (ok w member) (Nat.mul_le_mul_right 65536 (Nat.le_succ pages))
 
 theorem inBounds_cons {c x q : Nat} (ok : InBounds ws pages)
     (room : c + 16 ≤ pages * 65536) : InBounds (consLog ws c x q) pages := by
@@ -31,9 +30,9 @@ theorem inBounds_result {b p : Nat} (ok : InBounds ws pages)
     simp only [emptyLog, bounded_push]
     refine ⟨?_, ?_, ?_, ok⟩ <;> omega
   by_cases nil : p = 0
-  · rw [resultLog, if_pos nil]
+  · rw [resultLog, ite_eq_left nil]
     exact cleared
-  · simp only [resultLog, if_neg nil, headLog, tagLog, bounded_push]
+  · simp only [resultLog, ite_eq_right nil, headLog, tagLog, bounded_push]
     refine ⟨?_, ?_, ?_, cleared⟩ <;> omega
 
 private theorem past_log (ok : InBounds ws pages) {i : Nat}
@@ -43,7 +42,7 @@ private theorem past_log (ok : InBounds ws pages) {i : Nat}
   | cons w ws ih =>
     obtain ⟨bound, rest⟩ := bounded_push.mp ok
     have away : ¬ (w.addr ≤ i ∧ i < w.addr + w.width) := by omega
-    rw [byteAt, if_neg away]
+    rw [byteAt, ite_eq_right away]
     exact ih rest
 
 /-- A zero-filled page grant requires no new writes. This is equality on
@@ -56,7 +55,7 @@ theorem grow_memory {h : ListCell.Heap} (ok : InBounds ws h.pages)
     apply Fin.ext
     change 0 = byteAt ws i % 256
     exact congrArg (fun n : Nat => n % 256) (past_log ok fresh.1).symm
-  · simp only [ListGrowth.extend, if_neg fresh, initial]
+  · simp only [ListGrowth.extend, ite_eq_right fresh, initial]
 
 -- A structurally valid one-page heap can still carry a bogus store at the
 -- first byte of page two. Extending clears that byte, while replay keeps 1.

@@ -21,7 +21,8 @@ def combined():
     # Keep one import block so all sets of private declarations are in scope.
     parts = [checker, *(m[len(header):] for m in models)]
     for stem in ("ListActionLog", "ListActionBytes", "ListAction", "ListActionRoots",
-                 "ListConsAction", "ListConsRoots"):
+                 "ListConsAction", "ListConsRoots", "ListGrowLog",
+                 "ListGrowAction", "ListGrowRoots"):
         parts.append((HERE / (stem + ".lean.inc")).read_bytes())
     return b"\n".join(parts)
 

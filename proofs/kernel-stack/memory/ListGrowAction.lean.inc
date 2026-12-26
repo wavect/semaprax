@@ -76,7 +76,7 @@ private theorem cons_granted_action (can : q + 12 ≤ pages * 65536)
       g0 :: g1 :: g2 :: c :: more, pages + 1, ws, grows + 1, false⟩ = _
   have aligned : c % 16 = 0 := by omega
   have room : c + 16 ≤ (pages + 1) * 65536 := by omega
-  have still : q + 12 ≤ (pages + 1) * 65536 := by omega
+  have still := Nat.le_trans can (Nat.mul_le_mul_right 65536 (Nat.le_succ pages))
   have done := cons_store_action true a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more
     (pages + 1) ws (grows + 1) still short safe aligned room
   rw [pass_length true a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more

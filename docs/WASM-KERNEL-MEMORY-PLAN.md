@@ -500,8 +500,31 @@ and exit flag.
 relates the action on a fitting cell to the complete heap after all three
 stores. Local 6 receives the old cursor, global 3 advances by 16 and all
 previous roots remain readable. Pages and growth count are unchanged.
-The decoded machine still restricts growth to the first request from one
-page. The more general growth and retry result above is a component proof.
+
+#### Growth
+
+When the short tail passes the cursor guard but there is no room, the
+aligned cursor equals the physical end. There must be fewer than 65,536
+pages. The [growth action](../proofs/kernel-stack/memory/ListGrowAction.lean.inc)
+checks the actual request for one page and compares its result with the
+memory32 failure sentinel. The number of earlier growth attempts is
+arbitrary. Either answer increments that count once. Denial selects 20,
+keeps all globals, memory and pages, and exits before the stores.
+
+The [write log](../proofs/kernel-stack/memory/ListGrowLog.lean.inc) must
+contain only stores within the current memory. This holds initially and
+survives allocation, extraction and growth. A counterexample shows why a
+valid cursor alone is insufficient. A stale record for byte 65,536 on a
+one-page heap would make log replay expose a nonzero byte at the start
+of the second page. Wasm growth requires this byte to be zero.
+
+Under this invariant, [a grant](../proofs/kernel-stack/memory/ListGrowRoots.lean.inc)
+exposes a zero-filled page. The three stores produce the same bytes as
+extending the arena and then publishing one cell. The new state satisfies
+the same bounds, preserves every old root and makes the new root readable.
+This includes the grant from 65,535 pages. The certified program still
+starts at one page and makes exactly one request. The component theorems
+do not establish that the compiler selects these fragments for every list.
 
 #### Extraction
 

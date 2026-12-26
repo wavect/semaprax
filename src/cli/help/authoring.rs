@@ -459,13 +459,17 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
 fn compiler_owned(word: &str, budget: usize) -> String {
     const HEAD: &str = "Compiler-owned functions (no dependency):\n";
     const MORE: &str = "More: semaprax help language builtins\n";
-    let Ok(table) = super::language_topic("builtins") else {
+    let (Ok(table), Ok(numeric)) = (
+        super::language_topic("builtins"),
+        super::language_topic("detail:numeric"),
+    ) else {
         return String::new();
     };
     let mut output = HEAD.to_owned();
     let mut left_out = false;
     for row in table
         .lines()
+        .chain(numeric.lines())
         .filter(|line| line.starts_with("| `") && line.contains(word))
     {
         if output.len() + row.len() + 1 + MORE.len() > budget {
@@ -1220,6 +1224,8 @@ mod tests {
 
     #[test]
     fn a_search_names_the_compiler_owned_functions_first() {
+        let bits = lookup("find:i64_bit_and:0").unwrap();
+        assert!(bits.contains("`i64_bit_and`"), "{bits}");
         let split = lookup("find:split:0").unwrap();
         assert!(split.starts_with("Compiler-owned functions (no dependency):\n| `string_split"));
         assert!(split.contains("std.text.ops.split"), "{split}");

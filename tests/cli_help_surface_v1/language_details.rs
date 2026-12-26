@@ -1,7 +1,10 @@
 //! Actual CLI projection keeps each complete old subsection and fails exact misses.
 use super::*;
 const ORIGINAL: &[(&str, &str)] = &[
-    ("records", include_str!("language_details/records.md")),
+    (
+        "records",
+        include_str!("language_details/records-current.md"),
+    ),
     ("io", include_str!("language_details/io.md")),
     ("boxes", include_str!("language_details/boxes.md")),
     (
@@ -15,10 +18,27 @@ const ORIGINAL: &[(&str, &str)] = &[
     ("imports", include_str!("language_details/imports.md")),
     ("loops", include_str!("language_details/loops.md")),
     ("numeric", include_str!("language_details/numeric.md")),
-    ("commands", include_str!("language_details/commands.md")),
+    (
+        "commands",
+        include_str!("language_details/commands-current.md"),
+    ),
     (
         "test-inputs",
-        include_str!("language_details/test-inputs.md"),
+        include_str!("language_details/test-inputs-current.md"),
+    ),
+    ("exits", include_str!("language_details/exits.md")),
+    ("outcomes", include_str!("language_details/outcomes.md")),
+    (
+        "value-examples",
+        include_str!("language_details/value-examples.md"),
+    ),
+    (
+        "command-checks",
+        include_str!("language_details/command-checks.md"),
+    ),
+    (
+        "record-operations",
+        include_str!("language_details/record-operations.md"),
     ),
 ];
 #[test]
@@ -47,13 +67,14 @@ fn exact_language_details_preserve_all_complete_original_cli_sections() {
 #[test]
 fn bounded_topics_name_exact_single_detail_queries_and_keep_full_reference() {
     for (topic, slugs) in [
+        ("module", &["exits"][..]),
         ("control-flow", &["loops"][..]),
-        ("records", &["records", "imports"][..]),
+        ("records", &["records", "imports", "outcomes"][..]),
         ("strings", &["io"][..]),
-        ("builtins", &["boxes", "numeric"][..]),
-        ("cli", &["commands", "test-inputs"][..]),
+        ("builtins", &["boxes", "numeric", "value-examples"][..]),
+        ("cli", &["commands", "test-inputs", "command-checks"][..]),
         ("lists", &["record-traversal"][..]),
-        ("projects", &["field-views"][..]),
+        ("projects", &["field-views", "record-operations"][..]),
     ] {
         let output = help_output(&["help", "language", topic]);
         assert!(output.status.success() && output.stderr.is_empty());
@@ -74,5 +95,18 @@ fn bounded_topics_name_exact_single_detail_queries_and_keep_full_reference() {
         assert!(std::str::from_utf8(&output.stdout)
             .unwrap()
             .contains(expected));
+    }
+}
+
+#[test]
+fn current_details_preserve_the_frozen_sections_except_for_exact_profile_corrections() {
+    for (prior, current, old, new) in [
+        (include_str!("language_details/records.md"), include_str!("language_details/records-current.md"), "resource/view/class and invariant-bearing String records are `SPX-T309`;", "resource/view/class and most invariant-bearing String records are `SPX-T309`;"),
+        (include_str!("language_details/commands.md"), include_str!("language_details/commands-current.md"), "Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target\nnative`.", "V26 also builds Web, Wasm and npm packages with\n`matrix = [\"native64\", \"wasm32\"]`. Test with `semaprax test . --target native`.\nFor cases with declared inputs see `help language detail:test-inputs`."),
+        (include_str!("language_details/test-inputs.md"), include_str!("language_details/test-inputs-current.md"), "texts are more answers, one run each.", "answers run in combinations, up to 64 per test."),
+    ] {
+        assert_eq!(prior.matches(old).count(), 1);
+        assert_eq!(current.matches(new).count(), 1);
+        assert_eq!(current.replacen(new, old, 1), prior);
     }
 }

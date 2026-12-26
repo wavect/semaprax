@@ -1,4 +1,4 @@
-"""Write a standalone Lean proof using both models' private definitions.
+"""Write a standalone Lean proof using the models' private definitions.
 
 The order and names are fixed. No receipt, external program or path argument
 participates. The checker source is included verbatim, including its proofs.
@@ -12,14 +12,15 @@ HERE = Path(__file__).resolve().parent
 
 
 def combined():
-    model = (HERE / "ListUncons.lean").read_bytes()
+    models = [(HERE / name).read_bytes() for name in ("ListUncons.lean", "ListConsStores.lean")]
     checker = (HERE / "ListExport.lean").read_bytes()
     header = b"import ListCell\n"
-    if not model.startswith(header) or not checker.startswith(b"import Frame\n" + header):
-        raise ValueError("review the two models' imports before joining them")
-    # Keep one import block so both sets of private declarations are in scope.
-    parts = [checker, model[len(header):]]
-    for stem in ("ListActionLog", "ListActionBytes", "ListAction", "ListActionRoots"):
+    if not all(m.startswith(header) for m in models) or not checker.startswith(b"import Frame\n" + header):
+        raise ValueError("review the models' imports before joining them")
+    # Keep one import block so all sets of private declarations are in scope.
+    parts = [checker, *(m[len(header):] for m in models)]
+    for stem in ("ListActionLog", "ListActionBytes", "ListAction", "ListActionRoots",
+                 "ListConsAction"):
         parts.append((HERE / (stem + ".lean.inc")).read_bytes())
     return b"\n".join(parts)
 

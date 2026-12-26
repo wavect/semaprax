@@ -33,11 +33,14 @@ bounded `while` body when all of these facts are checked independently in
 source, retained HIR, cleanup construction, and cleanup replay:
 
 - the mutable local is an owned, monomorphic, explicit-identity record with
-  exactly one `Bytes` field, one `usize` field, and explicit field identities;
+  explicit field identities and one of two layouts. A cursor has exactly one
+  `Bytes` and one `usize`. A vector record has one `Vec<T>` and zero to seven
+  other fields. Its element and each other field must be a Copy scalar
+  (`i64`, `i32`, `u8`, `usize`, `char`, `bool`, `f32` or `f64`);
 - an effect-free, monomorphic call consumes that whole record exactly once and
   returns the identical record type;
-- every other owned parameter is absent, and any borrowed record input has the
-  same exact cursor shape and is a whole named place; and
+- every other owned parameter is absent, and any borrowed record input has
+  one of the two layouts above and is a whole named place; and
 - ordinary ownership validation proves that no outstanding view, stale alias,
   or duplicate argument survives the owning update.
 
@@ -46,6 +49,14 @@ without trusting their names or a function allowlist. Scalar observers may
 borrow a cursor within the iteration. A checked transition failure keeps the
 selected status, publishes no replacement epoch, and uses the same canonical
 cleanup reservation to settle all staged owners.
+
+The [vector record fixture](../tests/fixtures/vector-record-renewal.spx)
+uses `for i in 0..3 { t = add(t, i); }`. The range lowers to a bounded loop.
+The helper changes the vector and a scalar, then returns the rebuilt record.
+The caller reserves one position for the vector. A second owner, even another
+vector of scalars, would require a second reservation and stays outside this
+rule. The `vector_record_renewal` selectors cover graph round-trip, a missing
+reservation, a second owner and a checked index failure after a prior renewal.
 
 ## Proof facts and projections
 

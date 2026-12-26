@@ -67,24 +67,52 @@ fn record(program: &P, ty: &T, admission: &mut Admission<'_>) -> Result<bool, Re
     else {
         return Ok(false);
     };
-    if fields.len() != 2 {
+    if !(1..=8).contains(&fields.len()) {
         return Ok(false);
     }
+    // Keep the existing two-pass charge for a Bytes cursor.
     let mut bytes = 0;
-    for field in fields {
-        admission.units(1)?;
-        bytes += usize::from(field.ty == T::Bytes);
+    if fields.len() == 2 {
+        for field in fields {
+            admission.units(1)?;
+            bytes += usize::from(field.ty == T::Bytes);
+        }
     }
-    if bytes != 1 {
-        return Ok(false);
-    }
-    let mut sizes = 0;
-    for field in fields {
-        admission.units(1)?;
-        sizes += usize::from(field.ty == T::Usize);
-    }
-    if sizes != 1 {
-        return Ok(false);
+    if bytes == 1 {
+        let mut sizes = 0;
+        for field in fields {
+            admission.units(1)?;
+            sizes += usize::from(field.ty == T::Usize);
+        }
+        if sizes != 1 {
+            return Ok(false);
+        }
+    } else {
+        let mut vector = false;
+        for field in fields {
+            admission.units(1)?;
+            if crate::vec_ops::resolved_element_is_admitted(&field.ty) {
+                continue;
+            }
+            let T::Nominal {
+                declaration,
+                arguments,
+            } = &field.ty
+            else {
+                return Ok(false);
+            };
+            admission.units(1)?;
+            if vector
+                || !matches!(arguments.as_slice(), [element] if crate::vec_ops::resolved_element_is_admitted(element))
+                || !compare::text(declaration.as_str(), crate::prelude::VEC_ID, admission)?
+            {
+                return Ok(false);
+            }
+            vector = true;
+        }
+        if !vector {
+            return Ok(false);
+        }
     }
     for field in fields {
         let Some(item) = index

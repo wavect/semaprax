@@ -147,7 +147,12 @@ async function openExample(file) {
 }
 
 async function share() {
-  history.replaceState(null, "", `#${await encode(state())}`);
+  try {
+    history.replaceState(null, "", `#${await encode(state())}`);
+  } catch (error) {
+    say(`Cannot share this program: ${error.message}`, true);
+    return;
+  }
   try {
     await navigator.clipboard.writeText(location.href);
     say("Link copied.");

@@ -3,8 +3,11 @@
 
 const VERSION = "1.";
 const MAX_STATE_BYTES = 1024 * 1024;
+// Even incompressible states need room for the deflate block headers.
+const MAX_PACKED_BYTES = MAX_STATE_BYTES + 64 * 1024;
+const MAX_BODY_CHARS = Math.ceil(MAX_PACKED_BYTES * 4 / 3);
 
-async function through(bytes, stream, limit = Infinity) {
+async function through(bytes, stream, limit) {
   const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
   const parts = [];
   let length = 0;
@@ -23,7 +26,8 @@ async function through(bytes, stream, limit = Infinity) {
 
 export async function encode({ source, arguments: list, stdin }) {
   const text = new TextEncoder().encode(JSON.stringify([source, list, stdin]));
-  const packed = await through(text, new CompressionStream("deflate-raw"));
+  if (text.length > MAX_STATE_BYTES) throw new Error("the link holds too much text");
+  const packed = await through(text, new CompressionStream("deflate-raw"), MAX_PACKED_BYTES);
   let binary = "";
   for (const byte of packed) binary += String.fromCharCode(byte);
   return VERSION + btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -31,11 +35,16 @@ export async function encode({ source, arguments: list, stdin }) {
 
 /** The program of a fragment, or `null` when there is none. */
 export async function decode(fragment) {
-  const text = fragment.replace(/^#/, "");
+  const start = fragment.startsWith("#") ? 1 : 0;
+  if (fragment.length - start > VERSION.length + MAX_BODY_CHARS) {
+    throw new Error("the link holds too much text");
+  }
+  const text = fragment.slice(start);
   if (text === "") return null;
   if (!text.startsWith(VERSION)) throw new Error("the link has an unknown form");
   const body = text.slice(VERSION.length).replaceAll("-", "+").replaceAll("_", "/");
   const packed = Uint8Array.from(atob(body), (character) => character.charCodeAt(0));
+  if (packed.length > MAX_PACKED_BYTES) throw new Error("the link holds too much text");
   const bytes = await through(packed, new DecompressionStream("deflate-raw"), MAX_STATE_BYTES);
   const state = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   const [source, list, stdin] = Array.isArray(state) ? state : [];

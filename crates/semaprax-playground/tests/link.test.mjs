@@ -18,10 +18,34 @@ test("a link of another form is refused", async () => {
   await assert.rejects(decode("#2.abc"), /unknown form/);
   await assert.rejects(decode("#1.%%%"));
   await assert.rejects(decode("#1.AAAA"));
-  const huge = await encode({ source: "x".repeat(2_000_000), arguments: [], stdin: "" });
-  await assert.rejects(decode(`#${huge}`), /too much text/);
   const wrong = await encode({ source: 1, arguments: [], stdin: "" });
   await assert.rejects(decode(`#${wrong}`), /no program/);
+});
+
+test("the share limit counts UTF-8 bytes of the complete JSON state", async () => {
+  const max = 1024 * 1024;
+  const program = { source: "é 😀", arguments: ["abc"], stdin: "中" };
+  const size = () => new TextEncoder().encode(
+    JSON.stringify([program.source, program.arguments, program.stdin]),
+  ).length;
+  program.stdin += "x".repeat(max - size());
+  assert.equal(size(), max);
+  assert.deepEqual(await decode(`#${await encode(program)}`), program);
+  program.stdin += "x";
+  assert.equal(size(), max + 1);
+  await assert.rejects(encode(program), /too much text/);
+});
+
+test("oversized incoming links are refused before base64 decoding and during inflation", async () => {
+  // Invalid base64 would fail differently if it reached atob.
+  const bodyLimit = Math.ceil((1024 * 1024 + 64 * 1024) * 4 / 3);
+  await assert.rejects(decode(`#1.${"!".repeat(bodyLimit + 1)}`), /too much text/);
+  // Construct a hostile link independently of the size-checked encoder.
+  const json = JSON.stringify(["x".repeat(2_000_000), [], ""]);
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+  const body = Buffer.from(packed).toString("base64url");
+  await assert.rejects(decode(`#1.${body}`), /too much text/);
 });
 
 test("every example has its file", () => {

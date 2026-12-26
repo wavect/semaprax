@@ -65,8 +65,10 @@ needs more ends with a message that says so.
 "Copy link" puts the program, its arguments and its standard input into the
 fragment of the address, the part after `#`, which a browser does not send to
 the server. The form is `#1.` and the base64url text of the deflated JSON list
-`[source, arguments, stdin]`. Opening a link shows its program and does not run
-it.
+`[source, arguments, stdin]`. The UTF-8 JSON can occupy up to 1 MiB. The
+compressed bytes have a separate limit of 1 MiB plus 64 KiB for deflate overhead.
+Copying and opening a link enforce both limits. Opening a link shows its program
+and does not run it.
 
 ## The module
 

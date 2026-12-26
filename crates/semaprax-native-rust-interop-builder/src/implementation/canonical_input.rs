@@ -691,6 +691,17 @@ pub(super) fn parse_project_subject(
     {
         return Err(b106());
     }
+    // The digest check above covers only the embedded bytes.
+    // The table manifest selects its Project schema through the profile.
+    let embedded_schema = semaprax::project::ProjectManifest::parse(&manifest_canonical)
+        .map_err(|_| b106())?
+        .schema();
+    if embedded_schema != project_schema {
+        return Err(Diagnostic::io(
+            "SPX-B106",
+            format!("Native Rust Project subject names `{project_schema}` but its manifest selects `{embedded_schema}`"),
+        ));
+    }
     let project_graph_digest = project_subject_string(graph, "digest")?;
     if ![
         manifest_digest.as_str(),

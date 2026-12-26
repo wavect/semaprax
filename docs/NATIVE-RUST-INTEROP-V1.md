@@ -573,7 +573,9 @@ pair, which includes every indexed Rust build (graph v5 or v7), gets
 schemas, under the digest domain
 `semaprax.project-native-rust-interop.subject.v2`. A reader of v1 accepts only
 the v1 pair. A reader of v2 accepts Project schemas v1 to v34 and Project
-graphs v1 to v8, refuses the v1 pair, and names a schema it does not know. The
+graphs v1 to v8, refuses the v1 pair, and names a schema it does not know.
+Both readers check the Project schema against the embedded manifest. For a
+table manifest the profile determines the Project schema. The
 descriptor and bundle versions stay as they are, since both bind the subject by
 its digest. Until 2026-12-25 every subject named the v1 pair; such a bundle of
 another Project is not rewritten, and building it again gives new digests.

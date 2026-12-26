@@ -3,6 +3,14 @@
 
 use super::*;
 
+const PROJECT_MANIFEST: &str = r#"schema = "semaprax.project.v1"
+name = "project"
+entry = "project.entry"
+sources = ["src/entry.spx", "src/tests.spx"]
+web_exports = ["project.add"]
+tests = ["project.tests"]
+"#;
+
 #[test]
 fn project_phase_a_consumes_resolved_hir_and_emits_distinct_subject_contracts() {
     let source = r#"module project.entry;
@@ -21,7 +29,7 @@ fn main() -> i64
 "#;
     let program = crate::parse(source, Path::new("src/entry.spx")).unwrap();
     let resolved = hir::resolve(&program).unwrap();
-    let manifest = "schema = \"semaprax.project.v1\"\nname = \"project\"\n";
+    let manifest = PROJECT_MANIFEST;
     let subject = ProjectSubject {
         name: "project".to_owned(),
         manifest_bytes: manifest.len(),
@@ -932,7 +940,7 @@ fn closure_effect_and_identifier_limits_are_exact() {
 
 #[test]
 fn project_subject_carries_a_real_sorted_import_and_capability_selection() {
-    let manifest = "schema = \"semaprax.project.v1\"\nname = \"project\"\n";
+    let manifest = PROJECT_MANIFEST;
     let subject = ProjectSubject {
         name: "project".to_owned(),
         manifest_bytes: manifest.len(),
@@ -989,6 +997,16 @@ fn project_subject_carries_a_real_sorted_import_and_capability_selection() {
         project_subject_domain(canonical.as_bytes()),
         PROJECT_SUBJECT_DOMAIN
     );
+    // The v2 pair is known, but its embedded manifest still selects v1.
+    let mut forged = subject;
+    forged.project_graph_schema = "semaprax.project-semantic-graph.v5".to_owned();
+    forged.project_schema = "semaprax.project.v22".to_owned();
+    let changed = render_project_subject(&forged);
+    let error = parse_project_subject(changed.as_bytes()).err().unwrap();
+    assert_eq!(error.code, "SPX-B106");
+    assert!(error.message.contains("semaprax.project.v22"));
+    assert!(error.message.contains("semaprax.project.v1"));
+
     let unknown = v2.replacen("semantic-graph.v5\"", "semantic-graph.v9\"", 1);
     let error = parse_project_subject(unknown.as_bytes()).err().unwrap();
     assert_eq!(error.code, "SPX-B106");

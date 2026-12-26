@@ -483,6 +483,55 @@ itself, surrounding parser and wrapper execution, physical allocation,
 host lifetime, reentrancy, other runtimes and other source shapes remain
 outside the theorem. No new receipt format or deployment authority follows.
 
+## Default Web string equality (#3167)
+
+The default CLI package compares two owned strings by byte length first.
+If lengths agree, the [caller](../../../src/wasm/aggregate/string_runtime.rs)
+uses `starts_with` and inverts the answer for `!=`. When both addresses
+resolve in the module, [the helper](../../../src/wasm/aggregate/text_memory.txt)
+calls `same_bytes`. It accepts identical addresses immediately, compares
+eight bytes per unaligned little-endian load, then checks the remaining
+bytes one at a time.
+
+[WebEquality.lean](WebEquality.lean) models immutable memory. `load64_eq`
+connects word equality to equality of eight-byte slices. `same_correct`
+covers arbitrary lengths, including zero, and allows overlapping ranges.
+`prefix_correct` and `comparison_correct` connect the resolved prefix path,
+length gate and optional negation to byte equality or inequality.
+`load_bounds` separately bounds a one- or eight-byte step that fits in a
+live memory32 span. The model assumes correct unsigned lengths, address
+resolution and live ranges. It does not derive allocation, cleanup,
+JavaScript fallback semantics or engine execution.
+
+From this directory, set `SPX` to the matching compiler and `scratch` to
+a fresh writable directory. Use Lean 4.34.0 and Node.
+
+```sh
+lean -j1 WebEquality.lean
+cat > "$scratch/eq.spx" <<'SPX'
+module string.compare;
+@id("app.main") fn main() -> i64 { if "abc" == "def" { 1 } else { 0 } }
+SPX
+cat > "$scratch/neq.spx" <<'SPX'
+module string.compare;
+@id("app.main") fn main() -> i64 { if "abc" != "def" { 1 } else { 0 } }
+SPX
+"$SPX" build "$scratch/eq.spx" --target wasm -o "$scratch/eq"
+"$SPX" build "$scratch/neq.spx" --target wasm -o "$scratch/neq"
+node web_equality.mjs "$scratch/eq/app.wasm" "$scratch/neq/app.wasm"
+```
+
+[The driver](web_equality.mjs) pins the type, import, function and export
+sections and the bodies of worker 18, wrapper 19, address resolver 21,
+`same_bytes` 44 and `starts_with` 45. Function 46 (`contains`) is outside
+this proof and its body is unpinned. The driver extracts both comparison
+gates and runs them with helpers 44 and 45 in a synthetic module. It
+supplies memory, an address resolver and a counted fallback. Controls
+cover chunk boundaries, unequal lengths, unaligned reads, overlap, memory
+ends and mutations of the stride, tail comparison and length gate.
+The original modules are never instantiated by this driver. These checks
+do not certify a complete package or change receipt admission.
+
 ## Shared output budget and Wasm publication (#3156)
 
 The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)

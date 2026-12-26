@@ -350,3 +350,97 @@ for(let i=0;i<40;i++) {
         fixture.cleanup();
     }
 }
+
+#[test]
+fn native_string_search_matches_byte_offsets_for_owners_and_views() {
+    let scalar = parse(
+        "module demo;\n@id(\"app.main\") fn main() -> i64 { 0 }\n",
+        Path::new("scalar.spx"),
+    )
+    .unwrap();
+    assert!(!semaprax::codegen::emit_c(&scalar)
+        .unwrap()
+        .contains("spx_text_search_v1"));
+    let generated = semaprax::codegen::emit_c(&program()).unwrap();
+    assert_eq!(
+        generated
+            .matches("static uint64_t spx_text_search_v1(")
+            .count(),
+        1
+    );
+    if !command_available("clang") {
+        return;
+    }
+    // Compare the actual emitted wrappers to an independent byte-by-byte
+    // oracle at every start. Empty views can have no backing address.
+    let probe = [
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        &generated,
+        r#"
+#undef malloc
+#undef free
+
+static int64_t naive(const char *text, size_t n, const char *needle, size_t m, size_t from) {
+    for (size_t i = from; i <= n && m <= n - i; ++i) {
+        size_t j = 0;
+        while (j < m && text[i + j] == needle[j]) ++j;
+        if (j == m) return (int64_t)i;
+    }
+    return -1;
+}
+
+static void check_pair(struct spx_context *ctx, const char *a, size_t n, const char *b, size_t m) {
+    char *text = spx_string_from_literal(a, n), *needle = spx_string_from_literal(b, m);
+    size_t before = fixture_allocations;
+    bool expected = naive(a, n, b, m, 0) >= 0;
+    REQUIRE(spx_string_contains(text, needle) == expected);
+    REQUIRE(spx_text_contains_v1(a, n, b, m) == expected);
+    for (size_t from = 0; from <= n; ++from) {
+        int64_t out = INT64_MIN;
+        REQUIRE(spx_string_find_v1(ctx, a, n, b, m, (int64_t)from, &out) == SPX_STATUS_SUCCESS);
+        REQUIRE(out == naive(a, n, b, m, from));
+    }
+    REQUIRE(fixture_allocations == before);
+    spx_string_drop(needle);
+    spx_string_drop(text);
+    REQUIRE(fixture_live == 0);
+}
+
+int main(void) {
+    struct spx_status_entry entries[32];
+    struct spx_context ctx = {0};
+    REQUIRE(spx_context_init(&ctx, 19, entries, 32, NULL, NULL, NULL));
+    char a[6], b[4];
+    for (size_t n = 0; n <= sizeof a; ++n) {
+        for (unsigned x = 0; x < (1u << n); ++x) {
+            for (size_t i = 0; i < n; ++i) a[i] = (x >> i) & 1 ? 'a' : '\0';
+            for (size_t m = 0; m <= sizeof b; ++m) {
+                for (unsigned y = 0; y < (1u << m); ++y) {
+                    for (size_t i = 0; i < m; ++i) b[i] = (y >> i) & 1 ? 'a' : '\0';
+                    check_pair(&ctx, n ? a : NULL, n, m ? b : NULL, m);
+                }
+            }
+        }
+    }
+    check_pair(&ctx, "\xc3\xa9\0\xc3\xa9\xc3\xaa", 7, "\xc3\xa9\xc3\xaa", 4);
+    check_pair(&ctx, "babababababab", 13, "abababab", 8);
+    check_pair(&ctx, "aaaaaaaaaaab", 12, "aaaaab", 6);
+    check_pair(&ctx, "aaaaaaaaaaaa", 12, "aaaaab", 6);
+    for (int64_t from = -1; from <= 4; from += 5) {
+        int64_t out = INT64_MIN;
+        spx_status_token token = spx_string_find_v1(&ctx, "abc", 3, NULL, 0, from, &out);
+        const struct spx_normalized_status *status = spx_status_resolve(&ctx, token);
+        REQUIRE(status && strcmp(status->domain_id, "semaprax.text.v1") == 0 && status->code == 1);
+        REQUIRE(out == INT64_MIN);
+    }
+    return 0;
+}
+"#,
+    ]
+    .join("\n");
+    let mut fixture = Fixture::new(SOURCE);
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+    fixture.cleanup();
+}

@@ -123,3 +123,34 @@ fn refuted_clauses_are_not_sampled_on_a_rejected_file() {
     let detail = json(&["check", path, "--type-detail", "--json"], 1);
     assert_eq!(detail["code"], "SPX-T203");
 }
+
+#[test]
+fn a_certain_stop_survives_without_explicit_contracts() {
+    let root = TempDir::new("refuted-stop");
+    let file = root.join("stop.spx");
+    let path = file.to_str().unwrap();
+    std::fs::write(
+        &file,
+        r#"module p.stops;
+@id("avg") fn avg(total: i64, count: i64) -> i64 { total / count }
+@id("app.main") fn main() -> i64 { let args = 0; avg(10, args) }
+"#,
+    )
+    .unwrap();
+    let plain = cli(&["check", path, "--json"], 0);
+    let warning: Value =
+        serde_json::from_slice(plain.stdout.split(|b| *b == b'\n').next().unwrap()).unwrap();
+    assert_eq!(warning["code"], "SPX-S114");
+    assert_eq!(
+        cli(&["check", path, "--type-detail", "--json"], 0).stdout,
+        plain.stdout
+    );
+    for mode in ["1", "runs"] {
+        let page = json(
+            &["check", path, "--diagnostics", mode, "--code", "SPX-S114"],
+            0,
+        );
+        assert_eq!(page["matched"], 1);
+        assert_eq!(expanded_diagnostic_rows(&page)[0][3], warning["message"]);
+    }
+}

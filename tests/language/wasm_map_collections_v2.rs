@@ -323,11 +323,15 @@ fn wasm_string_counts_grow_past_the_entries_of_module_memory() {
   // A transferred map includes the first 65536 keys in its host charge.
   const js = await readFile('./semaprax.js', 'utf8');
   const end = 'collections.delete(token);';
-  if (js.split(end).length !== 2) throw Error('missing host drop');
-  const measured = js.replace(end, end + ' balance = collectionBytes;') + '\nexport let balance;\n';
+  const adopt = 'const { kind, capacity, edge, bytes, rows } = taken;';
+  if (js.split(end).length !== 2 || js.split(adopt).length !== 2) throw Error('missing host transfer or drop');
+  const measured = js.replace(end, end + ' balance = collectionBytes;')
+    .replace(adopt,adopt + ' transfers.push([rows.length,bytes]);')
+    + '\nexport let balance; export const transfers = [];\n';
   const probe = await import('data:text/javascript;base64,' + Buffer.from(measured).toString('base64'));
   const exact = await probe.instantiateBytes(bytes,{maxOwnedCollectionBytes:420000});
-  if (exact.instance.exports.semaprax_main() !== 70000n || probe.balance !== 0)
+  if (exact.instance.exports.semaprax_main() !== 70000n ||
+      JSON.stringify(probe.transfers) !== '[[65536,393216]]' || probe.balance !== 0)
     throw Error('transferred map charge');
 }"#,
     );

@@ -4,13 +4,16 @@ local infixr:65 " ⨟ " => chain
 
 -- Preserve the exact nesting of the worker's chains. In particular a
 -- taken failure leaves the block before the next guard or any store.
-private def consCapacity :=
-  linear growthCode ⨟
-  branch 0x7f (linear [0x41,1,0x40,0,0x41,127,0x46]) (some (linear [0x41,0])) ⨟
-  failIf 20 ⨟
+private def consWrites :=
   linear ([0x23,3,0x20,7,0x37,3,0, 0x23,3] ++ lengthCode ++
     [0x41,1,0x6a,0x36,2,8, 0x23,3,0x20,8,0x36,2,12,
      0x23,3,0x21,6,0x23,3,0x41,16,0x6a,0x24,3])
+
+private def consGrowth :=
+  branch 0x7f (linear [0x41,1,0x40,0,0x41,127,0x46]) (some (linear [0x41,0]))
+
+private def consCapacity :=
+  linear growthCode ⨟ consGrowth ⨟ failIf 20 ⨟ consWrites
 
 private def consCursor :=
   linear [0x23,3,0x41,112,0x4f] ⨟ failIf 20 ⨟ consCapacity
@@ -58,6 +61,33 @@ private theorem cons_length_action (loadable : q + 12 ≤ pages * 65536)
     linear, walk, push, binary, accessMem, guard, List.getElem?_cons_zero, List.set,
     Nat.add_assoc, loadable, ne, limit, status]
 
+-- Reduce just the current test. A zero flag makes the void failure
+-- branch a no-op, independently of the size of the continuation.
+private theorem pass_guard (test cont : Fragment) (status : Nat) (s : State)
+    (active : s.exited = false) (passed : test.act grant s = some (push s 0)) :
+    (test ⨟ failIf status ⨟ cont).act grant s = cont.act grant s := by
+  simp [chain, passed, push, active, failIf, branch]
+
+private theorem pass_length (loadable : q + 12 ≤ pages * 65536)
+    (short : consLength ws q < 8192) :
+    consCore.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
+    consCursor.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ := by
+  unfold consCore
+  apply pass_guard
+  · rfl
+  by_cases nil : q = 0
+  · subst q
+    simp [linear, lengthCode, walk, push, binary, accessMem, guard,
+      List.getElem?_cons_zero, show 12 ≤ pages * 65536 by omega]
+  · have below : ¬ 8192 ≤ readLE ws 4 (q + 8) := by
+      simpa [consLength, nil] using Nat.not_le.mpr short
+    simp [linear, lengthCode, walk, push, binary, accessMem, guard,
+      List.getElem?_cons_zero, Nat.add_assoc, loadable, nil, below]
+
 private theorem cons_cursor_action (loadable : q + 12 ≤ pages * 65536)
     (short : consLength ws q < 8192) (limit : 4294967280 ≤ c) :
     consCore.act grant
@@ -65,14 +95,47 @@ private theorem cons_cursor_action (loadable : q + 12 ≤ pages * 65536)
         g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
       some ⟨a0 :: a1 :: a2 :: 20 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
         g0 :: g1 :: g2 :: c :: more, pages, ws, grows, true⟩ := by
+  rw [pass_length grant a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more pages ws grows loadable short]
   have status : 3 < rest.length + 9 := by omega
-  have below (ne : q ≠ 0) : ¬ 8192 ≤ readLE ws 4 (q + 8) := by
-    simpa [consLength, ne] using Nat.not_le.mpr short
-  have zero : 12 ≤ pages * 65536 := by omega
-  by_cases nil : q = 0 <;>
-    simp (disch := omega) [consCore, consCursor, lengthCode, chain, failIf, stopBlock,
-      branch, linear, walk, push, binary, accessMem, guard, List.getElem?_cons_zero,
-      List.set, Nat.add_assoc, loadable, nil, limit, status, below, zero]
+  simp [consCursor, chain, failIf, stopBlock, branch, linear, walk, push, binary,
+    guard, List.getElem?_cons_zero, List.set, Nat.add_assoc, limit, status]
+
+private theorem pass_cursor (safe : c < 4294967280) :
+    consCursor.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
+    consCapacity.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ := by
+  unfold consCursor
+  apply pass_guard
+  · rfl
+  simp [linear, walk, push, binary, List.getElem?_cons_zero, Nat.not_le.mpr safe]
+
+private theorem pass_capacity (aligned : c % 16 = 0) (room : c + 16 ≤ pages * 65536) :
+    consCapacity.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
+    consWrites.act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ := by
+  have fits : ¬ (c >>> 16 ≥ pages) := by
+    have result := growth_exact c pages aligned
+    change some [if c >>> 16 ≥ pages then 1 else 0] = _ at result
+    intro miss
+    simp [miss, Nat.not_lt.mpr room] at result
+  have probe : (linear growthCode).act grant
+      ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
+      some ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest, [0],
+        g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ := by
+    change some (State.mk (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: x :: q :: rest)
+      [if c >>> 16 ≥ pages then 1 else 0] (g0 :: g1 :: g2 :: c :: more) pages ws grows false) = _
+    rw [ite_eq_right fits]
+  unfold consCapacity
+  rw [chain]
+  dsimp only
+  rw [probe] <;> rfl
 
 -- The grow branch is unreachable here. Its machine rule is restricted
 -- to the first growth from a single page in the closed export.
@@ -84,24 +147,18 @@ private theorem cons_store_action (loadable : q + 12 ≤ pages * 65536)
         g0 :: g1 :: g2 :: c :: more, pages, ws, grows, false⟩ =
       some ⟨a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: c :: x :: q :: rest, [],
         g0 :: g1 :: g2 :: (c + 16) :: more, pages, consLog ws c x q, grows, false⟩ := by
-  have fits : ¬ (c >>> 16 ≥ pages) := by
-    have result := growth_exact c pages aligned
-    change some [if c >>> 16 ≥ pages then 1 else 0] = _ at result
-    intro miss
-    simp [miss, Nat.not_lt.mpr room] at result
-  have early := Nat.not_le.mpr safe
+  rw [pass_length grant a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more pages ws grows loadable short,
+    pass_cursor grant a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more pages ws grows safe,
+    pass_capacity grant a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more pages ws grows aligned room]
   have next : (c + 16) % 4294967296 = c + 16 := Nat.mod_eq_of_lt (by omega)
   have localSlot : 6 < rest.length + 9 := by omega
   have globalSlot : 3 < more.length + 4 := by omega
   have store (n : Nat) (size : n ≤ 16) : c + n ≤ pages * 65536 := by omega
-  have below (ne : q ≠ 0) : ¬ 8192 ≤ readLE ws 4 (q + 8) := by
-    simpa [consLength, ne] using Nat.not_le.mpr short
   have zero : 12 ≤ pages * 65536 := by omega
   by_cases nil : q = 0 <;>
-    simp (disch := omega) [consCore, consCursor, consCapacity, lengthCode, growthCode,
-      chain, failIf, branch, linear, walk, push, binary, accessMem, guard,
-      List.getElem?_cons_zero, List.set, consLog, consLength, Nat.add_assoc,
-      localSlot, globalSlot, nil, loadable, fits, next, store, early, below, zero]
+    simp (disch := omega) [consWrites, lengthCode, linear, walk, push, binary,
+      accessMem, guard, List.getElem?_cons_zero, List.set, consLog, consLength,
+      Nat.add_assoc, localSlot, globalSlot, nil, loadable, next, store, zero]
 
 end
 

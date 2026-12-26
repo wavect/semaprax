@@ -356,6 +356,46 @@ diagnostic stand-ins. It does not derive the traversal from source, verify
 host behavior or memory initialization by an engine, cover the distinct
 borrowed-text profile, or change receipt admission.
 
+## Shared output budget and Wasm publication (#3156)
+
+The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)
+models pushes, slice appends and copies between buffers that share one
+initially clear budget. With a zero reservation floor, `exact_debit` proves
+that when the entire sequence fits, every buffer agrees with uncapped
+execution and the remaining budget equals the initial limit minus all
+appended bytes. Copies pay for the source bytes again. If the sequence
+exceeds the limit, overflow stays set even when a later write fits.
+The `publication` theorem shows that the [overflow check](../../../src/target_evidence.rs)
+in `bounded_wasm_with_limit` returns the complete selected buffer exactly
+when the sequence fits, assuming the other checks succeed.
+
+Run from this directory with `rustc`, Lean 4.34.0 and an empty scratch
+directory. Both modes check the source pins before proceeding.
+
+```sh
+python3 -IB rust_budget.py
+python3 -IB rust_budget.py --lean > "$scratch/Budget.lean"
+(cd "$scratch" && lean -j1 Budget.lean)
+```
+
+At `d23e0da91`, the [Rust driver](rust_budget.py) passed the controls,
+including nine source drift refusals, and Lean 4.34.0 checked the eight
+theorems whose dependencies the unit prints. A two-byte temporary and
+its four-byte section cost six bytes. Limits of five and four both
+refuse publication. With one byte left, skipping `[1, 2]` then appending
+`7` leaves `[7]` in the buffer, which the overflow check rejects.
+The zero-floor assumption matters. With a floor of one and a limit of
+four, the header `[11, 2]` survives a skipped two-byte payload without
+setting overflow.
+
+The model takes the operation sequence as input and assumes distinct
+buffer identities, stable byte slices, successful allocation and no
+nested budgets or unrelated charges. The driver uses the pinned
+[`CappedVec`](../../../src/bounded_output.rs), writer and overflow check
+with stand-ins for the program, diagnostics and validated emitter. This
+does not establish the compiler's traversal, Wasm validity, process
+memory use or the behavior of callers that omit the check.
+
 ## Reproduce the pinned comparison
 
 ```sh

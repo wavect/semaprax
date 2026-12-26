@@ -423,6 +423,22 @@ int main(void) {
         }
     }
     check_pair(&ctx, "\xc3\xa9\0\xc3\xa9\xc3\xaa", 7, "\xc3\xa9\xc3\xaa", 4);
+    // Cross both fixed-width cutoffs. The oracle checks every byte start,
+    // including the unaligned last candidate and searches inside a prefix.
+    for (size_t width = 3; width <= 10; ++width) {
+        const char pattern[] = "a\0bcdefghi";
+        char span[24] = {0};
+        memcpy(span, pattern, width);
+        memcpy(span + width + 1, pattern, width);
+        for (size_t i = 0; i < width; ++i) {
+            span[i] ^= 1;
+            check_pair(&ctx, span, 2 * width + 1, pattern, width);
+            span[i] ^= 1;
+        }
+    }
+    check_pair(&ctx, "aaaaaaaaaab", 11, "aaaaaaaaab", 10);
+    check_pair(&ctx, "ababababababababab", 18, "babababab", 9);
+    check_pair(&ctx, "aaaaaaaaaaaaaaaa", 16, "aaaaaaaab", 9);
     check_pair(&ctx, "babababababab", 13, "abababab", 8);
     check_pair(&ctx, "aaaaaaaaaaab", 12, "aaaaab", 6);
     check_pair(&ctx, "aaaaaaaaaaaa", 12, "aaaaab", 6);

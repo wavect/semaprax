@@ -23,15 +23,9 @@ static spx_text_factor_v1 spx_text_factorize_v1(const uint8_t *p, uint64_t m, bo
     return (spx_text_factor_v1){split, period};
 }
 
-static uint64_t spx_text_search_v1(
+static uint64_t spx_text_two_way_v1(
     const char *text, uint64_t n, const char *pattern, uint64_t m, uint64_t from
 ) {
-    if (from > n || m > n - from) return UINT64_MAX;
-    if (m == 0) return from;
-    if (m == 1) {
-        for (; from < n; ++from) if (text[from] == pattern[0]) return from;
-        return UINT64_MAX;
-    }
     const uint8_t *p = (const uint8_t *)pattern;
     const spx_text_factor_v1 a = spx_text_factorize_v1(p, m, false);
     const spx_text_factor_v1 b = spx_text_factorize_v1(p, m, true);
@@ -65,4 +59,35 @@ static uint64_t spx_text_search_v1(
             memory = retained;
         }
     }
+}
+
+static uint64_t spx_text_search_v1(
+    const char *text, uint64_t n, const char *pattern, uint64_t m, uint64_t from
+) {
+    if (from > n || m > n - from) return UINT64_MAX;
+    if (m == 0) return from;
+    const uint64_t last = n - m;
+    /* A fixed amount of work per start, including for repeated prefixes.
+     * Two possibly overlapping four-byte ranges cover lengths 4 through 8.
+     * Constant-size memcmp allows unaligned spans without reading past them. */
+    if (m <= 3) {
+        for (; from <= last; ++from) {
+            if (text[from] == pattern[0] && text[from + m - 1] == pattern[m - 1] &&
+                (m < 3 || text[from + 1] == pattern[1])) return from;
+        }
+        return UINT64_MAX;
+    }
+    if (m <= 8) {
+        for (; from <= last; ++from) {
+            if (memcmp(text + from, pattern, 4) == 0 &&
+                memcmp(text + from + (m - 4), pattern + (m - 4), 4) == 0) return from;
+        }
+        return UINT64_MAX;
+    }
+    /* Spend at most one full comparison before factoring a long needle.
+     * After a miss, the very next byte may start an overlapping match. */
+    if (text[from] == pattern[0] && text[from + m - 1] == pattern[m - 1] &&
+        memcmp(text + from, pattern, (size_t)m) == 0) return from;
+    if (from == last) return UINT64_MAX;
+    return spx_text_two_way_v1(text, n, pattern, m, from + 1);
 }

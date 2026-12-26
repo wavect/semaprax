@@ -11,7 +11,7 @@ import CopyWorker
 namespace FrameMemory.SumWorker
 
 open CopyWorker (I32 I64 Val State Returned slot binary setLocal getGlobal setGlobal
-  readWord writeWord walk linear admission reject leave zero)
+  readWord writeWord walk linear admission reject leave)
 open CopyFrame (putTag tagAt)
 
 def resultSlot := CopyWorker.resultSlot
@@ -107,7 +107,7 @@ private def dispatch (s : State) : Option State := do
 
 private def start (m : Bytes) (x : I64) (ptr stack depth sticky : I32) :
     Option (I32 × State) := do
-  let locals ← localTypes.mapM zero
+  let locals ← localTypes.mapM CopyWorker.zero
   let initial : State := ⟨m, stack, depth, sticky, .long x :: .short ptr :: locals, []⟩
   let s ← linear enter initial
   let [] := s.operands | none
@@ -239,7 +239,7 @@ private theorem selected_case (m : Bytes) (x : I64) :
 
 private theorem entered (m : Bytes) (x : I64) :
     start m x 65528#32 65528#32 0#32 0#32 = some (0#32, active m x 0#64) := by
-  simp [start, localTypes, zero, enter, admission, active, linear, walk, getGlobal, setGlobal,
+  simp [start, localTypes, CopyWorker.zero, enter, admission, active, linear, walk, getGlobal, setGlobal,
     setLocal, binary, List.set, guard]
 
 private theorem restored (m : Bytes) (x : I64) :
@@ -292,7 +292,7 @@ theorem refused_depth (m : Bytes) (x : I64) :
   rw [run, ite_eq_left rfl]
   first
   | rfl
-  | simp [execute, start, finish, localTypes, zero, enter, admission, reject, leave,
+  | simp [execute, start, finish, localTypes, CopyWorker.zero, enter, admission, reject, leave,
       linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
 
 theorem refused_stack (m : Bytes) (x : I64) :
@@ -300,7 +300,7 @@ theorem refused_stack (m : Bytes) (x : I64) :
   rw [run, ite_eq_left rfl]
   first
   | rfl
-  | simp [execute, start, finish, localTypes, zero, enter, admission, reject, leave,
+  | simp [execute, start, finish, localTypes, CopyWorker.zero, enter, admission, reject, leave,
       linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set]
 
 #print axioms changed

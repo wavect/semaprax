@@ -341,6 +341,35 @@ a statically bounded number of cons operations and a fresh instance.
 Defer mixed [Web list blocks](../src/wasm/aggregate/list_memory.txt),
 mutable vectors, host fallback and externally supplied lists.
 
+### What the standalone models establish
+
+[TextPool.lean](../proofs/kernel-stack/memory/TextPool.lean) assumes an
+authenticated interval and its initial bytes. It packs address and byte count,
+checks the entire range before either equality operand can be used, and
+relates equality to the bytes even at different addresses. A store in a
+disjoint frame leaves the read unchanged. This leaves data-segment decoding,
+interning, UTF-8 boundaries and the emitted comparison helper to verify.
+
+[ListCell.lean](../proofs/kernel-stack/memory/ListCell.lean) assumes an
+exclusive bump arena with fixed capacity below 65,536 pages. The `ListAt`
+relation requires live cells, strictly descending links and agreement between
+stored lengths and the remaining sequence. A successful cons preserves
+previous roots, so two lists can share a tail. Reset retires all prior cells.
+At 8,192 elements the length refusal precedes the capacity decision. The model
+combines two adjacent metadata stores in one little-endian word. It still
+needs instruction-level refinement, growth and wrapper status proofs.
+
+Check these models individually from `proofs/kernel-stack/memory` with
+Lean 4.34.0 and an empty absolute scratch directory. The receipt checker
+does not load either model.
+
+```sh
+export LEAN_PATH="$SCRATCH"
+lean -j1 -o "$SCRATCH/Frame.olean" Frame.lean
+lean -j1 TextPool.lean
+lean -j1 ListCell.lean
+```
+
 ## Minimum acceptance matrix
 
 Each row requires a named theorem, a checked source and exact emitted

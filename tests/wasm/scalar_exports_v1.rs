@@ -392,6 +392,125 @@ fn a_scalar_export_calls_generic_functions_over_scalars() {
     assert_eq!(error.code, "SPX-W115");
 }
 
+const PRIVATE_CHOICE: &str = r#"module aff.core;
+
+@id("aff.choice")
+variant Choice {
+    @id("aff.empty")
+    Empty,
+    @id("aff.full")
+    Full {
+        @id("aff.payload")
+        value: i64,
+    },
+}
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let item = Choice::Full { value: value };
+    match item {
+        Choice::Full { value: kept } => kept,
+        _ => 0,
+    }
+}
+
+@id("aff.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+#[test]
+fn private_choice_keeps_the_scalar_boundary() {
+    let program = parsed(PRIVATE_CHOICE);
+    let ids = ["aff.first".to_owned()];
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let output = fixture.join("choice");
+    wasm::build_web_with_scalar_exports(&program, &output, &ids).unwrap();
+    let bytes = std::fs::read(output.join("app.wasm")).unwrap();
+    wasmparser::Validator::new().validate_all(&bytes).unwrap();
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(output.join("semaprax.scalar-exports.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        manifest["scalar_abi"]["functions"],
+        serde_json::json!([{
+            "stable_id": "aff.first", "wasm_export": raw_symbol("aff.first"),
+            "parameters": ["i64"], "result": "i64"
+        }])
+    );
+    let inventory = wasm_inventory(&bytes);
+    assert_eq!(inventory.exports.len(), 1);
+    let (name, kind, index) = &inventory.exports[0];
+    assert_eq!(name, &raw_symbol("aff.first"));
+    assert_eq!(*kind, ExternalKind::Func);
+    let adapter = inventory.function_types[*index as usize - inventory.imports.len()] as usize;
+    assert_eq!(
+        inventory.types[adapter],
+        (vec![ValType::I64], vec![ValType::I64])
+    );
+
+    if crate::backend_tools::command_available("node") {
+        let result = Command::new("node")
+            .args([
+                "--input-type=module",
+                "-e",
+                r#"import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { exportIds, instantiateBytes } from "./semaprax.bindings.js";
+assert.deepEqual(exportIds, ["aff.first"]);
+const runtime = await instantiateBytes(await readFile("./app.wasm"));
+for (const value of [-(1n << 63n), -1n, 0n, 1n, (1n << 63n) - 1n]) {
+    assert.deepEqual(runtime.call("aff.first", value), { ok:true, value });
+}
+"#,
+            ])
+            .current_dir(&output)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
+#[test]
+fn private_choice_rejects_public_variants_and_owned_payloads() {
+    let ids = ["aff.first".to_owned()];
+    let (head, _) = PRIVATE_CHOICE.split_once("@id(\"aff.first\")").unwrap();
+    let main = r#"@id("aff.main") fn main() -> i64 { 0 }"#;
+    for function in [
+        "fn first(item: Choice) -> i64 { match item { Choice::Full { value } => value, _ => 0, } }",
+        "fn first(value: i64) -> Choice { Choice::Full { value: value } }",
+    ] {
+        let program = parsed(&format!(r#"{head}@id("aff.first") {function} {main}"#));
+        let error = wasm::emit_module_with_scalar_exports(&program, &ids).unwrap_err();
+        assert_eq!(error.code, "SPX-W115");
+        assert!(error.message.contains("no scalar"), "{}", error.message);
+        assert!(error.help.unwrap_or_default().contains("variant"));
+    }
+
+    let owned = head.replace("value: i64", "value: string");
+    let program = parsed(&format!(
+        r#"{owned}
+@id("aff.consume") fn consume(item: own Choice) -> i64 {{ 7 }}
+@id("aff.first") fn first(value: i64) -> i64 {{
+    consume(Choice::Full {{ value: "text" }}) + value
+}}
+{main}"#
+    ));
+    let error = wasm::emit_module_with_scalar_exports(&program, &ids).unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
+    assert!(error
+        .message
+        .contains("authored resource, record, or variant"));
+}
+
 #[test]
 fn profile_rejects_automatic_aggregate_duplicate_and_hostile_id_admission() {
     let automatic = parse(

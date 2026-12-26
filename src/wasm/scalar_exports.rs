@@ -340,7 +340,7 @@ pub(super) fn prepare(
                                     &parameter.ty
                                 )
                             ))
-                            .with_help(crossing_help(&parameter.ty, true))
+                            .with_help(crossing_help(program, &parameter.ty, true))
                             .placed(parameter.span)
                         })
                     })
@@ -350,7 +350,7 @@ pub(super) fn prepare(
                         "function `{stable_id}` cannot be an export: it returns `{}`, which is no scalar",
                         words::type_text(program, &function.return_type)
                     ))
-                    .with_help(crossing_help(&function.return_type, false))
+                    .with_help(crossing_help(program, &function.return_type, false))
                     .placed(function.span)
                 })?,
                 stable_id,
@@ -518,7 +518,7 @@ fn validate_function_profile(
                 function.id,
                 words::parameter_text(program, &parameter.name, parameter.ownership, &parameter.ty)
             ))
-            .with_help(crossing_help(&parameter.ty, true))
+            .with_help(crossing_help(program, &parameter.ty, true))
             .placed(parameter.span));
         }
     }
@@ -528,7 +528,7 @@ fn validate_function_profile(
             function.id,
             words::type_text(program, &function.return_type)
         ))
-        .with_help(crossing_help(&function.return_type, false))
+        .with_help(crossing_help(program, &function.return_type, false))
         .placed(function.span));
     }
     for expression in function
@@ -672,7 +672,7 @@ fn validate_expression_profile(
                 mode,
                 scrutinee,
                 arms,
-            } if internal_copy_record::selects_copy_value(*mode, scrutinee, arms) => {
+            } if internal_copy_record::selects_copy_value(program, *mode, scrutinee, arms) => {
                 pending.push(scrutinee);
                 for arm in arms {
                     pending.extend(arm.guard.as_deref());
@@ -762,13 +762,25 @@ fn internal_scalar_type(ty: &ResolvedType) -> bool {
     scalar_type(ty).is_some() || *ty == ResolvedType::Usize
 }
 
+/// Keep by-value pattern selection and the aggregate emitter on the same
+/// internal variant profile. The public signature still uses scalar_type.
+pub(super) fn internal_copy_variant(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    hir::generic_result::copy_outcome(ty) || authored_copy_variant(program, ty)
+}
+
+fn authored_copy_variant(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, .. }
+            if program.declarations.variant_cases(declaration).is_some()
+                && internal_copy_record::admitted_type(program, ty))
+}
+
 /// A value inside a body, which may also be a Copy `Option` or `Result`.
 fn internal_value_type(ty: &ResolvedType) -> bool {
     internal_scalar_type(ty) || hir::generic_result::copy_outcome(ty)
 }
 
 /// What to write where a type that is no public scalar meets this profile.
-fn crossing_help(ty: &ResolvedType, parameter: bool) -> &'static str {
+fn crossing_help(program: &ResolvedProgram, ty: &ResolvedType, parameter: bool) -> &'static str {
     match ty {
         ResolvedType::Usize => {
             "a `usize` is as wide as its host: take and return an `i64`, and convert in the body \
@@ -778,6 +790,13 @@ fn crossing_help(ty: &ResolvedType, parameter: bool) -> &'static str {
             "no text crosses this boundary: export a function of scalars, whose body may use \
              texts with `--profile text-toolkit-v1`; a program that prints is built without \
              `--export`"
+        }
+        _ if authored_copy_variant(program, ty) => {
+            if parameter {
+                "take scalar parameters and construct the variant inside the body"
+            } else {
+                "match the variant inside the body and return a scalar"
+            }
         }
         ResolvedType::Nominal { declaration, .. }
             if parameter && !declaration.as_str().starts_with("core.") =>

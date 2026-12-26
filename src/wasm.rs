@@ -1230,7 +1230,7 @@ fn emit_for_runtime(
                 && (has_authored_aggregate || !concrete_variants.is_empty())
                 && concrete_variants
                     .layouts()
-                    .all(|layout| hir::generic_result::copy_outcome(&layout.instance))
+                    .all(|layout| scalar_exports::internal_copy_variant(program, &layout.instance))
             {
                 return aggregate::emit_scalar_exports_with_static_text(
                     program,

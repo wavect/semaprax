@@ -15,6 +15,8 @@ mod markers;
 mod methods;
 #[path = "editor_buffer/session.rs"]
 mod session;
+#[path = "../support/shadowed_calls.rs"]
+mod shadowed_calls;
 #[path = "editor_buffer/sketch.rs"]
 mod sketch;
 #[path = "editor_buffer/sketch_edits.rs"]
@@ -676,6 +678,25 @@ fn editor_buffer_suggest_call_typos_withholds_unsafe_or_incomplete_repairs() {
          @id(\"demo.read\") fn read() -> i64 { clipp(42) }\n\
          @id(\"app.main\") fn main() -> i64 { true }\n",
     );
+}
+
+#[test]
+fn editor_buffer_suggest_call_typos_refuses_shadowed_calls() {
+    for source in shadowed_calls::sources() {
+        let check = projection(&["check"], &source);
+        assert!(
+            check["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "SPX-T203"),
+            "{check}"
+        );
+        let report = projection(&["suggest", "4096"], &source);
+        assert_eq!(report["outcome"], "unsupported", "{source}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    }
 }
 
 #[test]

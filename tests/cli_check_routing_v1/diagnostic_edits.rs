@@ -3,6 +3,9 @@ use super::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "../support/shadowed_calls.rs"]
+mod shadowed_calls;
+
 fn digest(source: &str) -> String {
     let hex: String = Sha256::digest(source.as_bytes())
         .iter()
@@ -237,6 +240,23 @@ fn diagnostic_edits_are_withheld_when_not_certain() {
         assert!(output.status.success());
         assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), before);
     }
+}
+
+#[test]
+fn diagnostic_edits_refuse_shadowed_calls() {
+    let root = fixture();
+    for source in shadowed_calls::sources() {
+        let found = rows(&root, &source);
+        assert!(found.iter().any(|r| r["code"] == "SPX-T203"), "{found:?}");
+        assert!(found.iter().all(|r| r.get("fix").is_none()), "{found:?}");
+        let output = fix(&root, &[&digest(&source)]);
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["status"], "unchanged");
+        assert_eq!(report["applied"], json!([]));
+        assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), source);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

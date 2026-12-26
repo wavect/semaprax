@@ -876,3 +876,115 @@ console.log(String(instance.exports.semaprax_main()));
 "#;
     assert_eq!(node(root, script), "42\n");
 }
+
+/// The same declarations in two modules and one file (#3049). A command
+/// streams the line before the failed precondition. A Web call publishes
+/// output only on success, in either layout.
+#[test]
+fn two_modules_match_one_file_on_success_and_failure() {
+    const IMPORTS: &str = r#"use type @id("shop.row") from shop.core as Row;
+use function @id("shop.make") from shop.core as make;
+use function @id("shop.total") from shop.core as total;
+use function @id("shop.count") from shop.core as count;
+"#;
+    const PERMITS: &str = "permit { process.args.read, process.stdout.write }";
+    const MAIN: &str = r#"@id("shop.main")
+fn main() -> i64
+    uses { process.args.read, process.stdout.write }
+{
+    let line = make("tea", 3);
+    let numbers = vec_of<i64>(1, 2, 3);
+    let size = count<i64>(numbers, 0);
+    println("{}", size);
+    let whole = total(line, i64_from_usize(args_len()));
+    println("{}", whole);
+    7
+}
+"#;
+    let project = Fixture::new("program-parity-project");
+    let single = Fixture::new("program-parity-file");
+    // V1 requires one test module. The provider can also be the test module.
+    let manifest = replace_exactly_once(MANIFEST, r#", "src/tests.spx""#, "");
+    let manifest = replace_exactly_once(&manifest, "shop.tests", "shop.core");
+    fs::write(project.root.join("semaprax.toml"), manifest).unwrap();
+    fs::create_dir(project.root.join("src")).unwrap();
+    fs::write(project.root.join("src/core.spx"), CORE).unwrap();
+    fs::write(
+        project.root.join("src/app.spx"),
+        format!("module shop.app;\n{IMPORTS}\n{PERMITS}\n\n{MAIN}"),
+    )
+    .unwrap();
+    let declarations = CORE.strip_prefix("module shop.core;\n").unwrap();
+    fs::write(
+        single.root.join("single.spx"),
+        format!("module shop.app;\n\n{PERMITS}\n{declarations}\n{MAIN}"),
+    )
+    .unwrap();
+
+    let page = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes, semanticStatus } from "./web/semaprax.js";
+const bytes = readFileSync("web/app.wasm");
+for (const args of [["a", "b"], []]) {
+  const { instance, output } = await instantiateBytes(bytes, { args });
+  let result;
+  try {
+    result = String(instance.exports.semaprax_main());
+  } catch (error) {
+    const status = semanticStatus(error);
+    if (!status) throw error;
+    result = status.domain_id + "/" + status.code;
+  }
+  const { stdout, stderr } = output();
+  console.log(JSON.stringify([result, new TextDecoder().decode(stdout), new TextDecoder().decode(stderr)]));
+}
+"#;
+    for (root, input) in [
+        (project.root.path(), "."),
+        (single.root.path(), "single.spx"),
+    ] {
+        for command in ["fmt", "check"] {
+            let result = cli(root, &[command, input]);
+            assert!(
+                result.status.success(),
+                "{command} {input}: {}",
+                stderr(&result)
+            );
+        }
+        for native in [false, true] {
+            let mut command = vec!["run", input];
+            if native {
+                command.push("--native");
+            }
+            let failure = cli(root, &command);
+            let report = stderr(&failure);
+            assert_eq!(failure.status.code(), Some(1), "{command:?}: {report}");
+            assert_eq!(stdout(&failure), "3\n", "{command:?}: {report}");
+            assert!(
+                report.contains("contract: requires line != 0 in shop.total"),
+                "{command:?}: {report}"
+            );
+            if !native {
+                let path = if input == "." { "src/core.spx" } else { input };
+                assert!(report.contains(&format!("source: {path}:")), "{report}");
+            }
+
+            command.extend(["--", "a", "b"]);
+            let success = cli(root, &command);
+            assert_eq!(
+                success.status.code(),
+                Some(7),
+                "{command:?}: {}",
+                stderr(&success)
+            );
+            assert_eq!(stdout(&success), "3\n150\n", "{command:?}");
+            assert_eq!(stderr(&success), "", "{command:?}");
+        }
+        let build = cli(root, &["build", input, "--target", "web", "-o", "web"]);
+        assert!(build.status.success(), "{input}: {}", stderr(&build));
+        assert_eq!(
+            node(root, page),
+            "[\"7\",\"3\\n150\\n\",\"\"]\n[\"semaprax.contract.v1/1\",\"\",\"\"]\n",
+            "{input}"
+        );
+    }
+}

@@ -1,11 +1,39 @@
-# A fixed f64 subtraction export
+# A scalar f64 subtraction export
+
+[Machine.lean](Machine.lean) and [Exports.lean](Exports.lean) model an
+export with two f64 arguments and one f64 result. The admitted source
+has an explicitly identified function with a single subtraction, in
+either parameter order, and a separate explicitly identified integer
+`main` returning a nonnegative literal. They may occur in either order.
+The module name, identities, function name and parameter names vary.
+The rendered source must match the complete canonical bytes.
+
+`F64Difference.Projected.select` uses the real [scalar scanner](../codec/Entries.lean).
+The module must have just one export, named by the lowercase hexadecimal
+bytes of the selected identity after `spx_scalar_`. Its wrapper and the
+distinct worker it calls must both be defined functions with the two-f64
+signature. The call index must fit in one unsigned LEB byte. The wrapper
+has no locals beyond its parameters. The worker has one extra f64 local.
+The checker compares their code to the required instructions and the
+machine runs the actual body slices. No offset or digest of a captured
+file is used in this path. Nothing is proved about the other bodies or
+their agreement with the source of `main`.
+
+The two general files follow the scalar checker library through
+`codec/Entries.lean` in the same Lean compilation unit. To include the
+regressions, append [Difference.lean](Difference.lean) and
+[Examples.lean](Examples.lean) in that order. Keep the two regression
+files outside the checker. A per-file proof needs the actual source bytes,
+module bytes and export-name bytes. The axiom inventories for
+`Projected.agrees`, `Projected.conditional` and `Projected.certifies`
+are separate from the per-file theorem inventory.
+
+## Original capture
 
 [Difference.lean](Difference.lean) is a standalone witness for
 [difference.spx](difference.spx), part of [#3067](https://github.com/wavect/semaprax/issues/3067).
-The shipped checker does not load it. The receipt for this sample says
-`uncertified` because `app.diff` uses a type outside its profile.
-
-## Evidence and scope
+At the recorded revision the receipt says `uncertified` because
+`app.diff` uses a type outside that revision’s proof profile.
 
 The compiler at `1339664d64dd40893f6596de3a5f2ce5b24d347b` produced the
 291 bytes recorded as `sample`. The SHA-256 of that file is
@@ -26,7 +54,8 @@ the recorded invocation.
 cp difference.spx "$SCRATCH/case.spx"
 (cd "$SCRATCH" && "$SPX" build case.spx -o web --target wasm --certify --export app.diff)
 shasum -a 256 "$SCRATCH/web/app.wasm"
-lean -j1 Difference.lean
+cat Machine.lean Difference.lean > "$SCRATCH/FixedExample.lean"
+lean -j1 "$SCRATCH/FixedExample.lean"
 ```
 
 The Lean command checks the embedded bytes independently of a fresh build.
@@ -34,7 +63,7 @@ The witness recognizes one complete source and image. It cannot certify
 an arbitrary pair of inputs, validate the receipt graph or establish the
 correctness of the Rust compiler. A changed build needs a new comparison.
 
-## What to check
+## What to check in the fixed witness
 
 * `captured` checks the exact source and module. Changing subtraction to
   addition, swapping local reads, changing the signature, export index,

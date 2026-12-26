@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codec_replay as codec  # noqa: E402
 import entries  # noqa: E402
+import floating  # noqa: E402
 import statements  # noqa: E402
 
 r, need = codec.r, codec.need
@@ -275,22 +276,33 @@ def certify(args, data, raw):
     names = [name for name, _ in exports(raw)]
     tools = {}
 
-    def lean(wide):
-        if wide not in tools:
+    def lean(extra=()):
+        key = tuple(extra)
+        if key not in tools:
             root = tempfile.TemporaryDirectory(dir=args.scratch)
-            parts = [*PARTS, entries.PART, *(statements.PARTS if wide else [])]
-            tools[wide] = root, Lean(args, root.name, parts)
-        return tools[wide][1]
+            parts = [*PARTS, entries.PART, *key]
+            tools[key] = root, Lean(args, root.name, parts)
+        return tools[key][1]
 
     unread = set()
     try:
+        candidate = floating.candidate(data, raw, names)
+        if candidate:
+            row, judge, proof = candidate
+            tool = lean(floating.PARTS)
+            answers = tool.judge(judge)
+            need(len(answers) == 2, "unexpected Lean output")
+            if answers[0]:
+                need(answers[1], "the file does not have the code of the source")
+                checked = tool.prove(proof, [*codec.GENERAL, *floating.GENERAL], floating.CASES)
+                return [row], floating.CLAIM, checked
         try:
             chunk, judge = claim(data, raw)
         except ValueError:
             pass
         else:
-            if lean(False).judge(judge) == [True]:
-                proved = lean(False).prove(chunk, codec.GENERAL, CASE)
+            if lean().judge(judge) == [True]:
+                proved = lean().prove(chunk, codec.GENERAL, CASE)
                 return (
                     [dict(name=ENTRY, status="certified", ends="proved")],
                     CLAIM,
@@ -308,7 +320,7 @@ def certify(args, data, raw):
                 return rows, None, None
             if not plan.chunk:
                 return plan.rows, None, None
-            tool = lean(plan.wide)
+            tool = lean(statements.PARTS if plan.wide else ())
             answers = tool.judge(plan.judge)
             need(len(answers) == len(plan.asked), "unexpected Lean output")
             new = {ask for ask, fine in zip(plan.asked, answers) if not fine}

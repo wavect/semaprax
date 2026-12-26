@@ -28,6 +28,25 @@ module bytes and export-name bytes. The axiom inventories for
 `Projected.agrees`, `Projected.conditional` and `Projected.certifies`
 are separate from the per-file theorem inventory.
 
+## Checking a fresh receipt
+
+From this directory, choose a fresh output directory and absolute paths
+to the compiler, Lean 4.34.0 and an existing scratch directory.
+
+```sh
+"$SPX" build projected.spx --target wasm --certify --export geometry.shift -o "$OUT"
+python3 -I -B ../codec/certificate.py --source projected.spx \
+  --module "$OUT/app.wasm" --receipt "$OUT/app.wasm.receipt.json" \
+  --lean "$LEAN" --scratch "$SCRATCH" --replay "$LEANCHECKER"
+```
+
+[projected.spx](projected.spx) puts `main` first, changes the module and
+export identities and subtracts the first parameter from the second. The
+build receipt marks the export `uncertified`. The independent checker uses
+the receipt only to propose the operands, names and declarations. The Lean
+theorem binds the actual source, module and symbol before the checker can
+report a certified result.
+
 ## Original capture
 
 [Difference.lean](Difference.lean) is a standalone witness for

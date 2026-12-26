@@ -374,6 +374,16 @@ Starting one cell later leaves room for 8,191 cells and the next cons selects
 status 20. Both refusals preserve the entire heap. This standalone proof
 assumes the cell model and does not expand certificate admission.
 
+[ListGrowth.lean](../proofs/kernel-stack/memory/ListGrowth.lean) models a
+single growth decision. Length refusal wins even at a full cursor. With
+room, the result consumes one cell and no page. At the end of memory,
+denial leaves the heap unchanged. A grant extends by exactly one page,
+zeros its bytes, preserves every earlier root and makes room for the new
+cell. The grant theorem requires the enlarged heap to have fewer than
+65,536 pages. The model classifies a request using the fixed-capacity
+operation before retrying it on the enlarged heap. It assumes exclusive
+access and does not model a host that can mutate memory during growth.
+
 ### Two closed entry functions
 
 The [checker](../proofs/kernel-stack/codec/read_only.py) loads these models
@@ -409,6 +419,7 @@ lean -j1 LiteralExport.lean
 lean -j1 -o "$SCRATCH/ListCell.olean" ListCell.lean
 lean -j1 ListExport.lean
 lean -j1 ListSequence.lean
+lean -j1 ListGrowth.lean
 ```
 
 Run `node ../codec/list_capacity.mjs /path/to/app.wasm` on the singleton
@@ -419,6 +430,16 @@ probe supplies the cursor and page count as parameters to the emitted
 shift and comparison. It checks both sides of page boundaries and three
 full-memory inputs without allocating 4 GiB. Only the original module
 is submitted for positive certification.
+
+For the same 850-byte input, run
+`node ../codec/list_step.mjs /path/to/app.wasm`. The harness takes all
+113 bytes from the first length read through cursor publication and puts
+them in a worker block with the same local indices and branch depths.
+It supplies the head and tail as arguments, sets the discarded Nil length
+to 8,192 and allows at most three pages. It reads back 16,383 cells across
+both frontier examples and checks that the refused operation changes
+neither bytes nor cursor. This exercise runs the original fragment in a
+synthetic module. It cannot certify the module or prove general emission.
 
 ## Minimum acceptance matrix
 

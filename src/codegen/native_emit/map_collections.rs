@@ -57,6 +57,46 @@ fn tag(ty: &ResolvedType) -> Result<u32, Diagnostic> {
         _ => return Err(backend_error("invalid collection atom tag")),
     })
 }
+
+/// Only the exact hit arm of an i64 bracket lookup can reuse the position.
+/// Both reads use the same direct bindings and there is no intervening work
+/// that could change the map or key. The miss arm remains arbitrary.
+pub(super) fn same_i64_lookup(condition: &ResolvedExpr, hit: &ResolvedExpr) -> bool {
+    fn arguments(expr: &ResolvedExpr, op: MapOp) -> Option<&[ResolvedExpr]> {
+        let ResolvedExprKind::Call {
+            callee,
+            instance: None,
+            type_arguments,
+            args,
+        } = &expr.kind
+        else {
+            return None;
+        };
+        (callee.as_str() == op.id()
+            && type_arguments.as_slice() == [ResolvedType::I64, ResolvedType::I64])
+            .then_some(args.as_slice())
+    }
+
+    fn same_binding(a: &ResolvedExpr, b: &ResolvedExpr) -> bool {
+        matches!((&a.kind, &b.kind), (ResolvedExprKind::Place(x), ResolvedExprKind::Place(y))
+            if x.projections.is_empty() && y.projections.is_empty() && x.root == y.root)
+    }
+
+    let Some([map, key]) = arguments(condition, MapOp::Has) else {
+        return false;
+    };
+    let ResolvedExprKind::Block { statements, tail } = &hit.kind else {
+        return false;
+    };
+    let Some([source, index, fallback]) = arguments(tail, MapOp::GetOr) else {
+        return false;
+    };
+    statements.is_empty()
+        && matches!(fallback.kind, ResolvedExprKind::Int(0))
+        && same_binding(map, source)
+        && same_binding(key, index)
+}
+
 impl<O: COutput> CEmitter<'_, O> {
     pub(super) fn emit_typed_map_op(
         &mut self,
@@ -65,6 +105,7 @@ impl<O: COutput> CEmitter<'_, O> {
         args: &[ResolvedExpr],
         result_type: &ResolvedType,
         expression: &ExpressionId,
+        map_place: Option<usize>,
     ) -> Result<CValue, Diagnostic> {
         if let Some(legacy) = op.legacy(types) {
             return self.emit_string_op(legacy, args, result_type, expression);
@@ -121,8 +162,23 @@ impl<O: COutput> CEmitter<'_, O> {
                 Ok(arguments[1].code.clone())
             }
         };
-        match op {
-            MapOp::New | MapOp::SetNew => {
+        match (op, map_place) {
+            (MapOp::Has, Some(place)) => {
+                self.line(&format!("spx_map_place spx_hit_{place} = {{0}};"));
+                self.line(&format!(
+                    "{temporary} = spx_collection_search_v2({}, {}, NULL, &spx_hit_{place}, false);",
+                    owner(),
+                    key()?
+                ));
+            }
+            (MapOp::GetOr, Some(place)) => {
+                self.line(&format!(
+                    "{temporary} = spx_map_place_v2({}, spx_hit_{place})->value.i64;",
+                    owner()
+                ));
+            }
+            (_, Some(_)) => return Err(backend_error("unexpected shared map search")),
+            (MapOp::New | MapOp::SetNew, None) => {
                 let value_tag = if op.is_set() { 3 } else { tag(&types[1])? };
                 self.line(&format!(
                     "spx_status = spx_collection_new_v2(spx_ctx, {}, {}, {}, &{temporary});",
@@ -132,13 +188,15 @@ impl<O: COutput> CEmitter<'_, O> {
                 ));
                 self.emit_operation_failure_check()?;
             }
-            MapOp::Len | MapOp::SetLen => self.line(&format!("{temporary} = {}->len;", owner())),
-            MapOp::Has | MapOp::SetHas => self.line(&format!(
+            (MapOp::Len | MapOp::SetLen, None) => {
+                self.line(&format!("{temporary} = {}->len;", owner()))
+            }
+            (MapOp::Has | MapOp::SetHas, None) => self.line(&format!(
                 "{temporary} = spx_collection_find{text}_v2({}, {});",
                 owner(),
                 key()?
             )),
-            MapOp::GetOr | MapOp::KeyAt | MapOp::ValueAt | MapOp::SetKeyAt => {
+            (MapOp::GetOr | MapOp::KeyAt | MapOp::ValueAt | MapOp::SetKeyAt, None) => {
                 let out_atom = format!("{temporary}_atom");
                 self.line(&format!("spx_map_atom_v2 {out_atom} = {{0}};"));
                 if op == MapOp::GetOr {

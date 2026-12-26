@@ -780,3 +780,77 @@ fn map_chunks_split_and_join_the_same_on_the_interpreter_and_native() {
     let expected = format!("ok|{CHUNKS_ANSWER}");
     native_balances_owners(CHUNKS, &[("map.chunks", &expected)]);
 }
+
+/// Only the direct bracket read can reuse a position. Even on a hit,
+/// map_get_or evaluates both its key and its fallback (#3197).
+#[test]
+fn native_i64_map_hit_reuses_only_an_unchanged_direct_lookup() {
+    let source = r#"module test.map_hit;
+@id("hit.key") record Key { @id("hit.number") n: i64, }
+
+@id("hit.read")
+fn read(m: borrow Map<i64, i64>, k: i64) -> i64 {
+    m[k]
+}
+
+@id("hit.miss")
+fn miss() -> i64 {
+    let m: Map<i64, i64> = {};
+    read(m, 1)
+}
+
+@id("hit.controls")
+fn controls() -> i64 {
+    let mut m: Map<i64, i64> = {};
+    m[1] = 4;
+    m[2] = 7;
+    let mut other: Map<i64, i64> = {};
+    other[1] = 9;
+    let k = 1;
+    let j = 2;
+    let mut changed = 1;
+    let mut effects = 0;
+    let key = Key { n: 1 };
+    let a = if map_has(m, k) { map_get_or(m, j, 0) } else { 0 };
+    let b = if map_has(m, k) { map_get_or(other, k, 0) } else { 0 };
+    let c = if map_has(m, changed) {
+        changed = 2;
+        map_get_or(m, changed, 0)
+    } else { 0 };
+    let d = if map_has(m, k) { map_get_or(m, k, { effects += 1; 0 }) } else { 0 };
+    let e = if map_has(m, k) { map_get_or(m, { effects += 1; j }, 0) } else { 0 };
+    let f = if map_has(m, key.n) { map_get_or(m, key.n, 0) } else { 0 };
+    let g = if map_has(m, k) { map_get_or(m, k, 8) } else { 0 };
+    if a == 7 && b == 9 && c == 7 && d == 4 && e == 7 && f == 4 && g == 4
+        && changed == 2 && effects == 2 { 42 } else { -1 }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let mut m: Map<i64, i64> = {};
+    m[1] = 17;
+    read(m, 1)
+}
+"#;
+    let path = Path::new("map-hit.spx");
+    let program = parse(source, path).unwrap();
+    let canonical = format::canonical(&program);
+    let explicit = parse(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    let generated = codegen::emit_c(&program).unwrap();
+    assert_eq!(generated.matches("spx_map_place spx_hit_").count(), 1);
+    assert_eq!(generated.matches(" = spx_collection_find_v2(").count(), 7);
+    assert_eq!(generated.matches(" = spx_collection_get_v2(").count(), 7);
+    native_balances_owners(
+        source,
+        &[
+            ("app.main", "ok|17"),
+            ("hit.miss", "semaprax.map.v2|2"),
+            ("hit.controls", "ok|42"),
+        ],
+    );
+}

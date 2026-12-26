@@ -1,4 +1,4 @@
-use super::super::is_native_owned_vec_type;
+use super::super::{is_native_owned_vec_type, map_collections};
 use super::*;
 
 impl<'a, O: COutput> CEmitter<'a, O> {
@@ -21,7 +21,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             else {
                 unreachable!("non-If expression reached emit_if_expr")
             };
-            let condition = self.emit_expr(condition)?;
+            let map_place = map_collections::same_i64_lookup(condition, then_branch)
+                .then_some(self.next_local);
+            let condition = self.emit_with_map_place(condition, map_place)?;
             self.require_type(&condition.ty, &ResolvedType::Bool, "if condition")?;
             let temporary = if current.ty == ResolvedType::Never {
                 String::new()
@@ -48,7 +50,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             if matches!(then_branch.kind, ResolvedExprKind::If { .. }) {
                 current = then_branch;
             } else {
-                break self.emit_expr(then_branch)?;
+                break self.emit_with_map_place(then_branch, map_place)?;
             }
         };
 

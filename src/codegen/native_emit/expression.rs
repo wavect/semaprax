@@ -698,13 +698,27 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     pub(super) fn emit_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+        self.emit_with_map_place(expr, None)
+    }
+
+    // Only the two calls of a matched map lookup share a search result. Do
+    // not pass it on to operands, unrelated branches or nested expressions.
+    fn emit_with_map_place(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         let previous = self.active_expression.replace(expr.id.clone());
-        let result = self.emit_expr_in_context(expr);
+        let result = self.emit_expr_in_context(expr, map_place);
         self.active_expression = previous;
         result.map_err(|refusal| refusal.placed(expr.span))
     }
 
-    fn emit_expr_in_context(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    fn emit_expr_in_context(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         self.emit_lexical_step_label(&expr.id)?;
         match &expr.kind {
             ResolvedExprKind::LexicalExit {
@@ -744,7 +758,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ResolvedExprKind::LiteralFormat { template, args } => {
                 self.emit_literal_format(expr, template, args)
             }
-            ResolvedExprKind::Call { .. } => self.emit_call_expr(expr),
+            ResolvedExprKind::Call { .. } => self.emit_call_expr(expr, map_place),
             ResolvedExprKind::Closure { .. } if expr.ty.is_once_function() => {
                 super::once::construct(self, expr)
             }
@@ -769,7 +783,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             | ResolvedExprKind::VecConstructor { statements, .. }
                 if statements.is_empty() =>
             {
-                self.emit_empty_block_expr(expr)
+                self.emit_empty_block_expr(expr, map_place)
             }
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.emit_block_expr(expr)
@@ -834,7 +848,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         })
     }
 
-    fn emit_call_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    fn emit_call_expr(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         match &expr.kind {
             ResolvedExprKind::Call {
                 callee,
@@ -901,6 +919,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             args,
                             &expr.ty,
                             &expr.id,
+                            map_place,
                         );
                     }
                     if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
@@ -1197,7 +1216,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(result)
     }
 
-    fn emit_empty_block_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    fn emit_empty_block_expr(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         let mut blocks = Vec::new();
         let mut current = expr;
         loop {
@@ -1224,7 +1247,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             }
         }
 
-        let mut value = self.emit_expr(current)?;
+        let mut value = self.emit_with_map_place(current, map_place)?;
         if value.ty == ResolvedType::Never {
             return Ok(value);
         }

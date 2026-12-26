@@ -926,56 +926,6 @@ pub(super) fn emit_contains_body_at(body: &mut impl ByteOutput, kmp_table_base: 
     body.push(0x0b);
 }
 
-/// Internal packed-view contains helper for mixed aggregate/data modules.
-/// Those modules reserve their fixed memory for byte arenas and owned UTF-8
-/// literals, so this bounded scan uses locals only and preserves that ABI.
-pub(super) fn emit_contains_bounded_scan_body(body: &mut impl ByteOutput) {
-    // value_ptr, value_len, needle_ptr, needle_len, start, offset
-    write_u32(body, 1);
-    write_u32(body, 6);
-    body.push(I32);
-    unpack_view(body, 0, 2, 3);
-    unpack_view(body, 1, 4, 5);
-    local_get(body, 5);
-    body.push(0x45); // empty needle
-    if_return_i32(body, 1);
-    local_get(body, 5);
-    local_get(body, 3);
-    body.push(0x4b); // needle_len > value_len
-    if_return_i32(body, 0);
-    i32_const(body, 0);
-    local_set(body, 6);
-    body.extend_bytes(&[0x02, 0x40, 0x03, 0x40]); // outer block + loop
-    local_get(body, 6);
-    local_get(body, 5);
-    body.push(0x6a); // start + needle_len
-    local_get(body, 3);
-    body.push(0x4b); // beyond value_len
-    body.extend_bytes(&[0x0d, 0x01]); // break outer block
-    i32_const(body, 0);
-    local_set(body, 7);
-    body.extend_bytes(&[0x02, 0x40, 0x03, 0x40]); // inner block + loop
-    local_get(body, 7);
-    local_get(body, 5);
-    body.push(0x4f); // offset >= needle_len
-    if_return_i32(body, 1);
-    local_get(body, 2);
-    local_get(body, 6);
-    body.push(0x6a);
-    local_get(body, 7);
-    body.push(0x6a);
-    body.extend_bytes(&[0x2d, 0x00, 0x00]); // i32.load8_u
-    load8_indexed(body, 4, 7);
-    body.push(0x47); // ne
-    body.extend_bytes(&[0x0d, 0x01]); // break inner block
-    increment_local(body, 7);
-    body.extend_bytes(&[0x0c, 0x00, 0x0b, 0x0b]);
-    increment_local(body, 6);
-    body.extend_bytes(&[0x0c, 0x00, 0x0b, 0x0b]);
-    i32_const(body, 0);
-    body.push(0x0b);
-}
-
 fn emit_kmp_fallback(
     body: &mut impl ByteOutput,
     haystack_ptr: u32,

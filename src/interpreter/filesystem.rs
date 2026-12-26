@@ -117,6 +117,7 @@ impl Evaluator<'_> {
         for argument in &call.args {
             values.push(self.evaluate(argument, environment, depth)?);
         }
+        let read = (call.operation == Op::FileRead).then(effect_trace::pending_read);
         note_call(call.operation, &values);
         match call.operation {
             Op::FileRead => self.note_attempt(Attempt::FileRead),
@@ -175,10 +176,15 @@ impl Evaluator<'_> {
                     self.budget =
                         super::source_command::steps_after_input(self.budget, bytes.len());
                 }
-                Ok(Value::Bytes(OwnedBytesValue {
+                let empty = bytes.is_empty();
+                let result = Value::Bytes(OwnedBytesValue {
                     allocation: next,
                     bytes: Arc::<[u8]>::from(bytes).into(),
-                }))
+                });
+                if let Some(read) = read {
+                    read.answered(empty);
+                }
+                Ok(result)
             }
             (
                 Op::FileWriteAtomicChecked,

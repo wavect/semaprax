@@ -270,6 +270,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
+                    let read = effect_trace::pending_read();
                     self.note_attempt(command_journal::Attempt::StdinRead);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead, || {
                         command_journal::JournalCall::StdinRead
@@ -328,10 +329,12 @@ impl Evaluator<'_> {
                         .as_mut()
                         .expect("command input presence was checked")
                         .stdin_consumed = true;
-                    Ok(Value::Bytes(OwnedBytesValue {
+                    let result = Value::Bytes(OwnedBytesValue {
                         allocation: next_count,
                         bytes: bytes.into(),
-                    }))
+                    });
+                    read.answered(length == 0);
+                    Ok(result)
                 }
                 Operation::StderrWrite | Operation::StdoutAppend | Operation::StderrAppend => {
                     let [argument] = call.args.as_slice() else {

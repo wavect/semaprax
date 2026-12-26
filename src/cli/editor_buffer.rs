@@ -33,8 +33,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     if operation == "sketch-session" {
         return session::run(tail);
     }
-    if operation == "calls" {
-        return calls::run(tail);
+    if matches!(operation.as_str(), "calls" | "calls-at") {
+        return calls::run(operation, tail);
     }
     if operation == "hierarchy" {
         return hierarchy::run(tail);

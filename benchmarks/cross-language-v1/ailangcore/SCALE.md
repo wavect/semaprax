@@ -163,3 +163,15 @@ To reproduce, use a separate directory for each revision. Copy the unchanged
 `python3 -IB shift_times.py --baseline-dir "$BASE" --candidate-dir "$CANDIDATE"`
 from this directory. The [driver](shift_times.py) checks the source, process
 result and artifact stability. Record the compiler revisions separately.
+
+## Host map release work (#3148)
+
+Build the same [100,000-key source](scale.spx) as a Web package with each
+compiler. Pass the directories containing `app.wasm` and `semaprax.js` to
+`node drop_lookups.mjs BEFORE_WEB AFTER_WEB`. The counter checks identical
+Wasm hashes and the exact result `100000` for every run. It reports the original
+loader, a counted copy with ordinary routing, and a separate host fallback
+control that omits module arena initialization. The control forces both
+50,000-entry maps into the host. A run with no host drops has no measured
+savings. The counter measures rank lookups during host release only, excluding
+transfer work outside those lookups, garbage collection and elapsed time.

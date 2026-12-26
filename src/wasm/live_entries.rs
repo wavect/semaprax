@@ -30,7 +30,7 @@ const COLLECTION_LIMIT: &str =
 const COLLECTION_FULL: &str =
     "    if (!position.found && map.size === map.capacity) return failure(1);\n";
 const COLLECTION_INSERT: &str = "    else collectionInsert(map, position.index, entry);\n";
-const COLLECTION_REMOVE: &str = "collectionBytes -= collectionTextSize(removed); }";
+const COLLECTION_REMOVE: &str = "        collectionBytes -= released;\n";
 const COLLECTION_DROP: &str = "    collections.delete(token);\n";
 
 /// Entries that hold every `Vec` a program can have live, for the native table:
@@ -104,11 +104,7 @@ fn raise_collections(text: &mut String, limit: u32) {
         COLLECTION_INSERT,
         "    else { collectionInsert(map, position.index, entry); collectionEntries++; }\n",
     );
-    replace(
-        text,
-        COLLECTION_REMOVE,
-        "collectionBytes -= collectionTextSize(removed); collectionEntries--; }",
-    );
+    after(text, COLLECTION_REMOVE, "        collectionEntries--;\n");
     after(
         text,
         COLLECTION_DROP,

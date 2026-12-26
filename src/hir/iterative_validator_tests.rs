@@ -658,11 +658,12 @@ fn assigned_move(token: own Token) -> i64 {
 
 @id("pin.scalar_move")
 fn scalar_move(n: i64, token: own Token) -> i64 {
-    match n { 0 => consume(token), _ => consume(token), }
+    let spent = consume(token);
+    match n { 0 => spent, _ => spent, }
 }
 
 @id("pin.renew_vector")
-fn renew_vector(text: own string) -> usize {
+fn renew_vector(text: string) -> usize {
     let mut items = vec_with_capacity<string>(1usize);
     items = vec_push<string>(items, text);
     vec_len<string>(items)
@@ -788,7 +789,33 @@ fn validator_copies_keep_a_move_inside_an_assigned_value() {
 /// The arm scopes must feed the surrounding scope even for a Copy scrutinee.
 #[test]
 fn validator_copies_join_scalar_arm_moves() {
-    let scope = validate_body_agreeing(&pins(), "pin.scalar_move");
+    // Resolve a legal program first. The cleanup planner separately forbids
+    // liveness changes in refutable source matches. Move the resolved call
+    // into each arm here to exercise the validators before cleanup planning.
+    let mut program = pins();
+    let index = function_index(&program, "pin.scalar_move");
+    let function = &mut program.functions[index];
+    let execution = FunctionExecutionId::Monomorphic(function.id.clone());
+    let ResolvedExprKind::Block { statements, tail } = &mut function.body.kind else {
+        unreachable!()
+    };
+    let ResolvedStatement::Let { value, .. } = statements.remove(0) else {
+        unreachable!()
+    };
+    let ResolvedExprKind::Match { arms, .. } = &mut tail.kind else {
+        unreachable!()
+    };
+    assert_eq!(arms.len(), 2);
+    for (i, arm) in arms.iter_mut().enumerate() {
+        let path = format!("body.tail.arm.{i}.value");
+        arm.value = value.clone();
+        arm.value.id = ExpressionId::new(&execution, &path);
+        let ResolvedExprKind::Call { args, .. } = &mut arm.value.kind else {
+            unreachable!()
+        };
+        args[0].id = ExpressionId::new(&execution, &format!("{path}.arg.0"));
+    }
+    let scope = validate_body_agreeing(&program, "pin.scalar_move");
     assert_eq!(scope["token"], Availability::Moved);
     assert_eq!(scope["n"], Availability::Available);
 }

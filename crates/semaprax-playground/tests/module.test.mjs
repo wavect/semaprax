@@ -50,3 +50,31 @@ fn main() -> i64 {
   const answer = ask(exports, { command: "run", source });
   assert.match(answer.failure, /call-depth limit|call depth/);
 });
+
+test("failed commands withhold both streams and report their UTF-8 byte count", () => {
+  const source = `module app;
+permit { process.stdout.write, process.stderr.write }
+
+@id("app.positive")
+fn positive(n: i64) -> i64
+    requires n > 0
+{
+    n
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write, process.stderr.write }
+{
+    println("ready");
+    eprintln("é");
+    positive(0)
+}
+`;
+  const answer = ask(exports, { command: "run", source });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.stdout, "");
+  assert.equal(answer.stderr, "");
+  assert.match(answer.failure, /status semaprax\.contract\.v1\/1/);
+  assert.match(answer.failure, /not published: 2 lines \(9 bytes\)/);
+});

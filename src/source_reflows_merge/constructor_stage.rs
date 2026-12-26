@@ -1093,6 +1093,9 @@ fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
         "src/workspace_graph.rs" => {
             "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070"
         }
+        "src/source_reflows_merge.rs" => {
+            "7324e1f872ed2038b27b1a8548d6ecd0a50f6d8d68d0dac7ed7876ff29fbcddb"
+        }
         "src/source_reflows_merge/constructor_stage.rs" => {
             "95d8a11bbc04004287eb9228fe7b8fc36c542bc5b8187f00a5d280082be5cd71"
         }

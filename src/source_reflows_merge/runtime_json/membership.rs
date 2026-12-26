@@ -1110,6 +1110,9 @@ pub(super) fn selected_raw_predecessor(source: &str, raw: &str) -> Option<String
         "src/cleanup_plan/replay/selected_profile/paid.rs" => {
             Some("03f11956c2e39a3b58f429d48ad439fcaa1c1390520a5c1cd179ec148479596f")
         }
+        "src/cleanup_plan/replay/semantic_refusal/tests.rs" => {
+            Some("a3d350eb3b65bbd27691e861cc711b44501dc345b32395e9c70428fd7a09165e")
+        }
         _ => None,
     }?;
     let (_, compiled, _) = super::main043_raw_subject(source);

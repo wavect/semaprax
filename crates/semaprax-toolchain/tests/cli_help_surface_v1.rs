@@ -260,12 +260,36 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     let p106 = help_output(&["help", "diagnostic", "SPX-P106"]);
     assert!(p106.status.success());
     assert!(p106.stderr.is_empty());
+    // Pin each example and its fix in the order of the language reference.
     assert_eq!(
-        p106.stdout
-            .windows(b"\nwrote: ".len())
-            .filter(|window| *window == b"\nwrote: ")
-            .count(),
-        9
+        p106.stdout,
+        concat!(
+            "SPX-P106\n",
+            "wrote: return; without a value\n",
+            "fix: return 42; or the tail expression 42\n",
+            "\n",
+            "wrote: tuple of unknown element types\n",
+            "fix: let t: (i64, i64) = (x, y); nested or 5+: declare a record\n",
+            "\n",
+            "wrote: missing arm comma\n",
+            "fix: Arm commas; last field/case comma optional\n",
+            "\n",
+            "wrote: ternary expression\n",
+            "fix: if c { a } else { b }\n",
+            "\n",
+            "wrote: break / continue without semicolon\n",
+            "fix: Use break; or continue; in the nearest enclosing loop\n",
+            "\n",
+            "wrote: x as i32, or x of undeclared type\n",
+            "fix: Suffix literals; let n: i64 = …; n as f64\n",
+            "\n",
+            "wrote: fn f() { 1 }\n",
+            "fix: fn f() -> i64 { 1 }; omit the type only without a value\n",
+            "\n",
+            "wrote: a[0] on bytes or an undeclared list\n",
+            "fix: byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]\n",
+        )
+        .as_bytes()
     );
     assert!(p106.stdout.len() <= 1_024);
     let missing_diagnostic = help_output(&["help", "diagnostic", "spx-t208"]);

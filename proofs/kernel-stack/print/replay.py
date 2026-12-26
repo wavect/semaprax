@@ -328,32 +328,35 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
             (heard("plainCertified", *builds[1]), ["plainCertified"]),
             (checks, ["kernel", *DAMAGED * damage]),
         ]
-    # Only this exact source requires the guarded plain step. Other programs
-    # may still have optimizations outside the image theorem.
-    step = graph["module"] == "step" and source == read(HERE / "cases/step.spx")
-    if step:
+    # These fixtures require the plain image too. Other programs may
+    # still have optimizations outside the simulation.
+    fixture = graph["module"]
+    if fixture not in ("step", "tail", "quotients") or source != read(
+        HERE / "cases" / (fixture + ".spx")
+    ):
+        fixture = None
+    if fixture == "step":
         need(kind == "ending", "guarded loop needs the ending theorem")
         need(
             row["outcome"] == {"value": "0"} and not row["stderr"]
             and bytes(row["stdout"]) == b"items: 9223372036854775806\n2\n3\n4\n",
             "guarded loop result or output",
         )
-    tail = graph["module"] == "tail" and source == read(HERE / "cases/tail.spx")
-    if tail:
+    if fixture == "tail":
         need(kind == "ending" and tails == [0, 1], "expected two ranked restarts")
         need(
             row["outcome"] == {"value": "45150"} and not row["stderr"]
             and bytes(row["stdout"]) == b"21\n",
             "self-tail result or output",
         )
-    files.append(image(kind, main, builds, damage, spelled, start, judge, tails, step, tail))
+    files.append(image(kind, main, builds, damage, spelled, start, judge, tails, fixture))
     return [
         ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
         for text, names in files
     ]
 
 
-def image(kind, main, builds, damage, spelled, start, judge, tails, step, tail):
+def image(kind, main, builds, damage, spelled, start, judge, tails, fixture):
     """That the modules are the ones that Lean computes from the program. For the
     plain one Lean says whether it is, and proves what it says."""
     (raw, row), (plain, _) = builds
@@ -374,12 +377,12 @@ def plain : CoreBytes.Bytes := {array(plain)}
   {theorem} (by decide +kernel : {is_plain} = true)
 """
     else:
-        need(not (step or tail), "plain loop did not match the image")
+        need(not fixture, "plain build did not match the fixture image")
         names[1] = "plainDiffers"
         text += f"""theorem plainDiffers : {is_plain} = false := by decide +kernel
 """
     text += f"theorem text : {spelled} source = true := by decide +kernel\n"
-    if step:
+    if fixture == "step":
         # show has two parameters and a result local, then its counter at 3.
         # local.get 3, i64.const 1, i64.add, local.set 3. Change only add to sub.
         sequence = bytes.fromhex("20 03 42 01 7c 21 03")
@@ -390,7 +393,7 @@ def plain : CoreBytes.Bytes := {array(plain)}
 theorem alteredStep : isImage program {main} true {ranked} (plain.set {opcode} 125) {wide} = false := by
   decide +kernel
 """
-    if tail:
+    if fixture == "tail":
         for file, inline, module, prefix in (
             ("file", "false", raw, "certified"), ("plain", "true", plain, "plain")
         ):
@@ -402,6 +405,22 @@ theorem {prefix}NoTails : isImage program {main} {inline} true {file} true = fal
   decide +kernel
 theorem {prefix}AlteredLoop :
     isImage program {main} {inline} true ({file}.set {offset} 2) true{extra} = false := by
+  decide +kernel
+"""
+    if fixture == "quotients":
+        need(kind == "every", "expected a ranked straight-line fixture")
+        # Match local.get 0, i64.const k, i64.div_s or i64.rem_s. The
+        # final / 2 has a nontrivial left operand and will not match.
+        for name, divisor, opcode, other in (
+            ("swappedDivision", 2, 0x7F, 0x81),
+            ("swappedRemainder", 3, 0x81, 0x7F),
+        ):
+            pattern = bytes([0x20, 0, 0x42, divisor, opcode])
+            need(plain.count(pattern) == 1, "expected a unique raw operation")
+            at = plain.index(pattern) + len(pattern) - 1
+            names.append(name)
+            text += f"""
+theorem {name} : isImage program {main} true true (plain.set {at} {other}) = false := by
   decide +kernel
 """
     if damage and any(event[0] == 7 for event in row["events"]):

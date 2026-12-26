@@ -84,3 +84,31 @@ different boundary and covers only one selection per buffer.
 ```sh
 python3 -I -B benchmarks/cross-language-v1/kodo/site_cost/batch.py --compiler "$SPX"
 ```
+
+## Call neighborhoods from a byte offset (#3178)
+
+Run [calls_at.py](calls_at.py) with the same pinned tokenizers and an
+absolute path to a compiler that supports both commands.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/kodo/site_cost/calls_at.py --compiler "$SPX"
+```
+
+On each unchanged 1, 16 and 128 call fixture, ask for all incoming sites
+from the first helper call and all outgoing sites from the declaration
+of `main`. Each task starts with the buffer and offset only. The driver
+checks the entire `symbols` index against the fixture, selects the same
+function locally as `at`, and compares each `calls-at` reply byte for byte
+with `calls` using the ID from `at`. It also checks site order, counts,
+source digest, cursor checksum and exact coverage against the index.
+Each direction in these fixtures has one neighbor.
+
+Read the two budgets separately. At 2048 bytes every query fits one page.
+At 1024 bytes the largest fixture exercises cursor continuation. A client
+repeats its chosen command with the cursor until the last page. Costs
+include the normalized `semaprax editor-buffer …` command with LF, the
+entire buffer and the full reply as three frames per launch. The driver
+runs identical requests once per buffer and derives each route's total
+from those measured frames. `symbols` pays for the index per task.
+`symbols_shared` pays once per buffer to answer both tasks. Local selection,
+already known IDs, elapsed time and model reasoning are outside the counts.

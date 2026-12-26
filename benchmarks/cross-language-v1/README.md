@@ -1,5 +1,8 @@
 # Cross-language benchmark laboratory (v1)
 
+The [comparison inventory](landscape/README.md) lists 83 other projects,
+nine tasks and the evidence available for each comparison.
+
 This suite contains the harness, task and adapter inventories, provenance
 binding and comparison logic for issue #211. The separate [SPX validation
 bank](ailang/model-bank/README.md) records two model answers and local

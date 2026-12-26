@@ -294,12 +294,12 @@ pub(super) fn check_function_declarations<'p>(
             if transparent_box_wrapper.is_some() {
                 continue;
             }
-            if !(1..=2).contains(&function.payload().type_parameters.len()) {
+            if !generic_plain::admitted_arity(function.payload()) {
                 diagnostics.push(error(
                     program,
                     "SPX-T224",
                     format!(
-                        "generic function `{}` requires one or two type parameters",
+                        "generic function `{}` takes one or two type parameters, or up to eight for a plain signature with each type parameter used directly as an input",
                         function.name()
                     ),
                     function.payload().span,
@@ -1065,8 +1065,7 @@ pub(super) fn check_function_bodies<'p>(
                 template.payload().span,
             ));
         }
-        let generic_parameter_list_is_valid = (1..=2)
-            .contains(&template.payload().type_parameters.len())
+        let generic_parameter_list_is_valid = generic_plain::admitted_arity(template.payload())
             && template
                 .payload()
                 .type_parameters
@@ -1089,9 +1088,8 @@ pub(super) fn check_function_bodies<'p>(
             {
                 std::borrow::Cow::Borrowed(std::slice::from_ref(template.payload()))
             } else if generic_parameter_list_is_valid {
-                // These clones exist only to validate every admitted direct-scalar
-                // substitution. Executable HIR instances are discovered separately
-                // from reachable explicit calls and never originate here.
+                // These clones validate proof rows and requested substitutions.
+                // Executable HIR instances come only from reachable calls.
                 let substitutions =
                     generic_plain::substitutions(template.payload(), requested.as_ref(), types);
                 std::borrow::Cow::Owned(

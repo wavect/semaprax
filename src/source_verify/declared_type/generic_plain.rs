@@ -23,6 +23,21 @@ pub(crate) fn profile(function: &Function) -> bool {
         && generic_function_signature_slot(&function.return_type, &parameters)
 }
 
+/// Each extra type parameter must be independently inferable from a
+/// direct parameter. Other signature profiles keep their original arities.
+pub(in crate::source_verify) fn admitted_arity(function: &Function) -> bool {
+    let count = function.type_parameters.len();
+    (1..=2).contains(&count)
+        || ((3..=crate::hir::generic_plain::MAX_PARAMETERS).contains(&count)
+            && profile(function)
+            && function.type_parameters.iter().all(|slot| {
+                function.params.iter().any(|param| {
+                    matches!(&param.ty, Type::Named { name, arguments }
+                        if name == &slot.name && arguments.is_empty())
+                })
+            }))
+}
+
 /// Every scalar is checked with the template, unless its body has an operator
 /// that some scalars lack. `string` and a declared record or variant of plain
 /// data are always checked as an instance, which this call requests.
@@ -187,11 +202,28 @@ pub(in crate::source_verify) fn substitutions(
     if let Some(arguments) = requested {
         return vec![arguments.clone()];
     }
+    let count = function.type_parameters.len();
+    if count > 2 {
+        // Do not skip exact scalar requests, including transitive calls from
+        // narrower functions. Proof rows never become executable instances.
+        types.instances.partial.set(true);
+        let mut rows = vec![vec![Type::I64; count]];
+        for scalar in owned_record_function_substitutions(1) {
+            if scalar[0] == Type::I64 {
+                continue;
+            }
+            for position in 0..count {
+                let mut row = vec![Type::I64; count];
+                row[position] = scalar[0].clone();
+                rows.push(row);
+            }
+        }
+        return rows;
+    }
     if generic_result::profile(function) {
         return generic_result::substitutions(function);
     }
     let owned_record = |ty: &Type| generic_function_owned_record_slot(function, ty, types);
-    let count = function.type_parameters.len();
     if profile(function)
         || function.params.iter().any(|param| owned_record(&param.ty))
         || owned_record(&function.return_type)

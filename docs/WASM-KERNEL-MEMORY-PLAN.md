@@ -470,6 +470,15 @@ both frontier examples and checks that the refused operation changes
 neither bytes nor cursor. This exercise runs the original fragment in a
 synthetic module. It cannot certify the module or prove general emission.
 
+Run `node ../codec/list_uncons.mjs /path/to/app.wasm` on that same
+850-byte sample. The driver checks the module's SHA-256 and extracts the
+70-byte uncons fragment. It runs the instructions in a synthetic worker
+with stale result bytes, Nil and two roots sharing a nonempty tail.
+The comparison covers both pages, including padding outside the narrow
+stores. Changing the tail load from +12 to +8 returns the length instead.
+An overlapping frame destroys the source cell. These controls provide
+engine observations only and do not extend certificate admission.
+
 ## Minimum acceptance matrix
 
 Each row requires a named theorem, a checked source and exact emitted

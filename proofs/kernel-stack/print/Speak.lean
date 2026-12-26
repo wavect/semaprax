@@ -225,11 +225,17 @@ def meet : Option Ty → Option Ty → Option (Option Ty)
 /-- The value of a turn is dropped. -/
 def again (ty : Option Ty) : List Ins := (if ty.isSome then [.drop] else []) ++ [.jump 0]
 
+/-- The guarded increment in a plain build needs only i64.add. The
+    import-based draft still counts this operation for scratch allocation. -/
+def increment : Way → List Op
+  | none => arithCode none .add
+  | some _ => [.simple 0x7c]
+
 /-- One turn of a `for`: test, take the number, and count. -/
 def spin (way : Way) (c e i : Nat) : List Ins :=
   [.op (.get c), .op (.get e), .op (.simple (cmpByte .int .lt)), .op (.simple 69), .jumpIf 1,
     .op (.get c), .op (.setLocal i), .op (.get c), .op (.c64 1)] ++
-    (ups (arithCode way .add) ++ [.op (.setLocal c)])
+    (ups (increment way) ++ [.op (.setLocal c)])
 
 /-- The last arguments are on top. -/
 def restart : Nat → List Ins

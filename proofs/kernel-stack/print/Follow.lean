@@ -1265,6 +1265,29 @@ private theorem Comes.homeless {exits : Bool} {y : Piece (Option Ty)} {c : Fault
     | fail run status wrote => exact .fail (.block (run.sticky _) rfl) status wrote
     | limit may run hit => exact .limit may (.block (run.sticky _) rfl) hit
 
+-- The guard supplies the range proof. In the plain case the actual
+-- machine instruction changes only the two top operands.
+private theorem incrementRun {way : Way} (p : Int) (hp : fits p) (safe : fits (p + 1))
+    (frame : Frame slots Γ ρ s) (room : ∀ k, way = some k → Scratch slots Γ k) :
+    Gives bare (increment way) {s with stack := word (.i 1) :: word (.i p) :: s.stack}
+      (Post slots Γ ρ s .int) (.ok (.i (p + 1))) := by
+  cases way with
+  | none =>
+    have next : arith .add p 1 = .ok (.i (p + 1)) := by
+      simp [arith, CheckedArith.binary, CheckedArith.checked, ofHost,
+        Int.not_lt.mpr safe.1, Int.not_lt.mpr safe.2]
+    rw [← next]
+    exact arithRun .add p 1 hp (by unfold fits; decide) frame room
+  | some _ =>
+    refine .done (t := {s with stack := word (.i (p + 1)) :: s.stack})
+      ⟨1, ?_⟩ ⟨safe, rfl, rfl, frame⟩
+    rintro (_|n) h
+    · omega
+    have result : word (.i (p + 1)) = Word.i64 (BitVec.ofInt 64 p + BitVec.ofInt 64 1) :=
+      congrArg Word.i64 (BitVec.ofInt_add p 1)
+    rw [result]
+    rfl
+
 /-- The start of a turn of a `for`: the number is below the limit and the next one
     is counted, or the loop is left. -/
 private theorem spins {way : Way} {c n : Nat} {p q : Int} {tail : Env}
@@ -1302,17 +1325,17 @@ private theorem spins {way : Way} {c n : Nat} {p q : Int} {tail : Env}
   have shape : spin way c n (n + 1) = ([.op (.get c)] ++ ([.op (.get n)] ++
       [.op (.simple (cmpByte .int .lt))])) ++ ([.op (.simple 69), .jumpIf 1] ++
       ([.op (.get c)] ++ (.op (.setLocal (n + 1)) :: ([.op (.get c)] ++ ([.op (.c64 1)] ++
-      (ups (arithCode way .add) ++ [.op (.setLocal c)])))))) := rfl
+      (ups (increment way) ++ [.op (.setLocal c)])))))) := rfl
   rw [shape]
   split
   · rename_i lt
     rw [show evalCmp .lt p q = true from decide_eq_true lt] at test
-    have next : arith .add p 1 = .ok (.i (p + 1)) := by
+    have next : fits (p + 1) := by
       have ⟨_, high⟩ := ints.1
       have ⟨low, _⟩ := ints.2
-      have one : i64Min ≤ p + 1 := by omega
-      have two : p + 1 ≤ i64Max := by omega
-      simp [arith, CheckedArith.binary, CheckedArith.checked, ofHost, Int.not_lt.mpr one, Int.not_lt.mpr two]
+      unfold fits
+      omega
+    have quiet : calm (increment way) = true := by cases way <;> rfl
     refine Tells.then (w := []) (v := []) test fun t2 l2 => ?_
     refine Tells.after (w := []) (v := []) (tested l2.top) (.same rfl) ?_
     have at0 := l2.here.with []
@@ -1324,9 +1347,7 @@ private theorem spins {way : Way} {c n : Nat} {p q : Int} {tail : Env}
       (pushI bare _ 1 (by unfold fits; decide)) rfl) fun t6 l6 => ?_
     have sum := settle (M := M) (free := free) (st := []) l6.here
       (l6.top.trans (by rw [stack4]))
-      (arithRun .add p 1 ints.2 (by unfold fits; decide) (l6.here.with []).frame room)
-      (calmArith _ _)
-    rw [next] at sum
+      (incrementRun p ints.2 next (l6.here.with []).frame room) quiet
     refine Tells.then (w := []) (v := []) sum fun t7 l7 => ?_
     obtain ⟨t8, run8, silent8, h8, stack8, depth8⟩ := replaces (M := M) (j := 2) l7.here l7.good
       l7.top slot' rfl (by

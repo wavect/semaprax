@@ -10,6 +10,71 @@ fn canonical(source: &str, path: &str) -> String {
     semaprax::format::canonical(&semaprax::parse(source, Path::new(path)).unwrap())
 }
 
+/// Replay an authenticated v5 graph without invoking a compiler or publishing
+/// a package. The physical build below additionally executes a consumer.
+#[test]
+fn indexed_scalar_subject_replays_graph_v5_without_building() {
+    let source = canonical(SOURCE, "src/app.spx");
+    let tests = canonical(
+        "module interop.tests; @id(\"interop.tests.main\") fn main() -> i64 { 0 }",
+        "src/tests.spx",
+    );
+    let root = crate::test_temp_dir::TempDir::new_canonical("indexed-v5-subject");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/app.spx"), &source).unwrap();
+    std::fs::write(root.join("src/tests.spx"), tests).unwrap();
+    std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
+    let fixture = RustApiIndex::admit_extractor_output(include_bytes!(
+        "../../../semaprax-rust-api-index/fixtures/local-api-fixture-v2-envelope.json"
+    ))
+    .unwrap();
+    let crate_source = b"pub fn add(left:i64,right:i64)->i64{left+right}\n";
+    let index = index_for(crate_source, fixture.stable_rustc_version());
+    let replay = RustApiIndex::replay(&index).unwrap();
+    let bindings = prepare_project_bindings(&[IndexedProjectScalarSelection {
+        source_path: "src/app.spx",
+        source: &source,
+        selection: IndexedScalarSelection {
+            import_id: "host.add",
+            index_bytes: &index,
+            package_source_bytes: crate_source,
+            package: SelectedPackage {
+                cargo_alias: "fixture_math",
+                name: "fixture_math",
+                version: "0.0.1",
+                source_sha256: &replay.package().source_sha256,
+                target: replay.target(),
+                feature_digest: replay.feature_digest(),
+                stable_rustc_version: replay.stable_rustc_version(),
+            },
+        },
+    }])
+    .unwrap();
+    semaprax::project::with_authenticated_indexed_rust_project(
+        &root.join("semaprax.toml"),
+        &bindings,
+        |snapshot| {
+            let revision = snapshot.retain_revision();
+            let graph: Value = serde_json::from_str(revision.semantic_graph()).unwrap();
+            assert_eq!(graph["schema"], "semaprax.project-semantic-graph.v5");
+            snapshot.with_authenticated_native_rust_sdk_subject(|input| {
+                let subject = project::ProjectSdkSubject::from_authenticated(&input)?;
+                let wire: Value = serde_json::from_str(&subject.canonical).unwrap();
+                assert_eq!(wire["schema"], "semaprax.project-native-rust-subject.v2");
+                assert_eq!(wire["project_schema"], "semaprax.project.v1");
+                assert_eq!(wire["project_graph"]["schema"], graph["schema"]);
+                assert_eq!(
+                    wire["project_graph"]["digest"],
+                    revision.semantic_graph_digest()
+                );
+                project::verify_project_subject(subject.canonical.as_bytes(), &subject).unwrap();
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
+}
+
 #[test]
 fn indexed_project_rebinds_graph_and_executes_authenticated_package() {
     let rustc = std::env::var("RUSTC").expect("configure absolute RUSTC");

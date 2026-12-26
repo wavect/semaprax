@@ -29,6 +29,10 @@ use crate::lexer::{Token, TokenKind};
 const STAGES: [&str; 5] = ["map", "filter", "fold", "any", "all"];
 /// What reads a list as the list.
 const VIEWS: [&str; 5] = ["iter", "into_iter", "copied", "cloned", "collect"];
+/// What reads a list and gives a scalar or a text.
+const READS: [&str; 8] = [
+    "sum", "max", "min", "contains", "index_of", "join", "len", "is_empty",
+];
 const KEYWORDS: [&str; 13] = [
     "let", "mut", "if", "else", "match", "while", "for", "in", "loop", "return", "own", "borrow",
     "const",
@@ -611,7 +615,9 @@ fn statement(tokens: &[Token], start: usize) -> Option<usize> {
             TokenKind::String(_) if is(tokens, at + 1, &TokenKind::Comma) => 2,
             TokenKind::Ident(_) if name(tokens, at) => {
                 let member = matches!(tokens[at + 1].kind, TokenKind::Dot | TokenKind::ColonColon);
-                if opens(at + 1) || is(tokens, at + 1, &TokenKind::Comma) {
+                // A preceding argument can be a name that the loop changes.
+                // Its value must be read before the loop starts.
+                if opens(at + 1) {
                     2
                 } else if member && word(tokens, at + 2).is_some() && opens(at + 3) {
                     4
@@ -623,6 +629,22 @@ fn statement(tokens: &[Token], start: usize) -> Option<usize> {
         };
     }
     (at == start).then_some(first)
+}
+
+/// The token after a terminal list read such as `.sum()`. Leave further
+/// method chains, indexing and error propagation to their own rewrites.
+fn read_end(tokens: &[Token], dot: usize) -> Option<usize> {
+    if !is(tokens, dot, &TokenKind::Dot)
+        || !READS.contains(&word(tokens, dot + 1)?)
+        || !is(tokens, dot + 2, &TokenKind::LParen)
+    {
+        return None;
+    }
+    let next = closing(tokens, dot + 2)? + 1;
+    let continues = [TokenKind::Dot, TokenKind::Question, TokenKind::LBracket]
+        .iter()
+        .any(|kind| is(tokens, next, kind));
+    (!continues).then_some(next)
 }
 
 /// `tokens` without the stages of `chain`.
@@ -832,8 +854,14 @@ fn lowered(tokens: &[Token], chain: Chain) -> Vec<Token> {
             output.extend([TokenKind::LParen, TokenKind::LBrace].map(|kind| Token { kind, span }));
             output.append(&mut made.output);
             output.append(&mut value);
+            // `f(1, xs.filter(p).sum())` reads the list in the block that has it.
+            let read = match last {
+                End::List => read_end(tokens, end).unwrap_or(end),
+                _ => end,
+            };
+            output.extend_from_slice(&tokens[end..read]);
             output.extend(close);
-            output.extend_from_slice(&tokens[end..]);
+            output.extend_from_slice(&tokens[read..]);
         }
     }
     output

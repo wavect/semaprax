@@ -271,7 +271,14 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
                     2,
                 );
                 total = total.saturating_add(joined).saturating_add(rendered);
-                stack.push((receiver, 8));
+                let delimited = matches!(
+                    receiver.kind,
+                    ExprKind::Binary { .. } | ExprKind::If { .. } | ExprKind::Block { .. }
+                );
+                if delimited {
+                    total = total.saturating_add(cached_rendered(receiver, 0).saturating_add(2));
+                }
+                stack.push((receiver, if delimited { 0 } else { 8 }));
                 stack.extend(args.iter().rev().map(|argument| (argument, 0)));
             }
             ExprKind::Call {

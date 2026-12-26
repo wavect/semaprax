@@ -100,8 +100,39 @@ function with its contracts.
 | AiLangCore text_width | 29 | 18 | 48 | – | – |
 | AILANG calendar | 190 | 175 | 185 | – | – |
 
-Two recorded AiLangCore text programs, `astral` and `past`, are left out: they
-do not build at that revision. SEMAPRAX needs an imported module for them.
+The table excludes `astral` and `past`. The two AiLangCore programs
+failed to build at that revision. At the time SEMAPRAX used an imported
+module for those tasks.
+
+## Single-file Unicode operations (#3194)
+
+The [follow-up](ordinals.json) keeps the historical table intact.
+On `Aé🙂éé`, the fourth scalar starts at byte 7. The first `é` at or
+after scalar 2 is at scalar 5. The methods `.byte_offset(3)` and
+`.find_scalar('é', 2)` return those results directly. Counts cover
+the complete two source files, including the entry points.
+
+| Source revision | Bytes | cl100k_base | o200k_base |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX short at `cc42490d9` | 320 | 123 | 121 |
+| AiLangCore/AiLang at `4d7b14311` | 386 | 119 | 117 |
+| SEMAPRAX at `95ff47da4` | 116 | 47 | 45 |
+
+The [driver](ordinals.py) ran the four new programs in the interpreter.
+It also checked that `.scalar_at(2)` returned 128578 and
+`.scalar_at(6)` returned −1. Those two cases remain outside the
+matched totals. The driver recounts the historical sources against
+pinned records. No peer compiler ran again. These measurements cover
+source tokens only. They exclude helper expansion, graph size, runtime
+and any messages needed to write or repair the program.
+
+With tiktoken 0.12.0 and both vocabularies cached locally, use absolute
+paths to the compiler and a private scratch directory.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/source_tokens/ordinals.py \
+  --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/ordinals.json"
+```
 
 ## What the remaining tokens are
 

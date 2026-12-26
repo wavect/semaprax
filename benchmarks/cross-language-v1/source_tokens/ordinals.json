@@ -1,0 +1,131 @@
+{
+ "cases": {
+  "astral": {
+   "current": {
+    "bytes": 53,
+    "cl100k_base": 22,
+    "o200k_base": 21,
+    "sha256": "sha256:4d9441171335fec783dae687859f8b77959331624ca7c8b12c3c8df607a5a8b9"
+   },
+   "expected": 128578,
+   "interpreter_stdout": "128578\n",
+   "peer_build_exit_recorded": 2,
+   "peer_unbuilt_source_only": {
+    "bytes": 170,
+    "cl100k_base": 52,
+    "o200k_base": 51,
+    "sha256": "sha256:a3618b99333ad196ca29ea873ead110d8a422c0e9a519670e4670bf9a7413b72"
+   },
+   "source": "fn main() -> int {\n    \"A\u00e9\ud83d\ude42e\u0301\u00e9\".scalar_at(2)\n}\n"
+  },
+  "past": {
+   "current": {
+    "bytes": 53,
+    "cl100k_base": 22,
+    "o200k_base": 21,
+    "sha256": "sha256:e707a9e99e20b8bf1cea60687196df187a8f914be4c0dba654104ba3bd345e6c"
+   },
+   "expected": -1,
+   "interpreter_stdout": "-1\n",
+   "peer_build_exit_recorded": 2,
+   "peer_unbuilt_source_only": {
+    "bytes": 170,
+    "cl100k_base": 52,
+    "o200k_base": 51,
+    "sha256": "sha256:f52e009de8b6dc7c702af5fdaf618aa8794c7ed5ec0e7868d2405d94bf8b3165"
+   },
+   "source": "fn main() -> int {\n    \"A\u00e9\ud83d\ude42e\u0301\u00e9\".scalar_at(6)\n}\n"
+  },
+  "prefix": {
+   "current": {
+    "bytes": 55,
+    "cl100k_base": 22,
+    "o200k_base": 21,
+    "sha256": "sha256:fc7d3ac47d81210677203d9dd0601bc92ee125678b29d535131066d02145ed29"
+   },
+   "expected": 7,
+   "interpreter_stdout": "7\n",
+   "peer": {
+    "bytes": 204,
+    "cl100k_base": 63,
+    "o200k_base": 62,
+    "sha256": "sha256:63da7c1baeb40fb7c66bc24f2a76387a34706f225ada88783ef38d140334c251"
+   },
+   "peer_build_exit_recorded": 0,
+   "previous_short": {
+    "bytes": 176,
+    "cl100k_base": 65,
+    "o200k_base": 64,
+    "sha256": "sha256:c841e9285e7a1accc215689c9285cfdf8a0519627794f63f7fc20857839153cd"
+   },
+   "source": "fn main() -> int {\n    \"A\u00e9\ud83d\ude42e\u0301\u00e9\".byte_offset(3)\n}\n"
+  },
+  "repeat": {
+   "current": {
+    "bytes": 61,
+    "cl100k_base": 25,
+    "o200k_base": 24,
+    "sha256": "sha256:32ff95a91c8054ec4e626d531200f477df5a2ef97872f619e34738b7e03e9fd5"
+   },
+   "expected": 5,
+   "interpreter_stdout": "5\n",
+   "peer": {
+    "bytes": 182,
+    "cl100k_base": 56,
+    "o200k_base": 55,
+    "sha256": "sha256:3396836ef3db9bf546165f1c28beeb1c6f5d428928f368fc2aff58f9adffbd37"
+   },
+   "peer_build_exit_recorded": 0,
+   "previous_short": {
+    "bytes": 144,
+    "cl100k_base": 58,
+    "o200k_base": 57,
+    "sha256": "sha256:f0fea214995f334110e2f974eb7ec660518e771c2a8b2aa6ef29d6b18a038ddb"
+   },
+   "source": "fn main() -> int {\n    \"A\u00e9\ud83d\ude42e\u0301\u00e9\".find_scalar('\u00e9', 2)\n}\n"
+  }
+ },
+ "compiler_sha256": "sha256:dc4fd5c57f7db31d2c7af8cbdd8f4f357895a95b7e196c1efe425e72be4e8ed7",
+ "matched_cases": [
+  "prefix",
+  "repeat"
+ ],
+ "matched_totals": {
+  "current": {
+   "bytes": 116,
+   "cl100k_base": 47,
+   "o200k_base": 45
+  },
+  "peer": {
+   "bytes": 386,
+   "cl100k_base": 119,
+   "o200k_base": 117
+  },
+  "previous_short": {
+   "bytes": 320,
+   "cl100k_base": 123,
+   "o200k_base": 121
+  }
+ },
+ "peer_revision": "4d7b14311bff60a00511b48781fe965795a8fd64",
+ "previous_short_revision": "cc42490d98a263bd3e26b3b2aebcc5aa3453d31f",
+ "receipts": {
+  "../ailangcore/text.json": "sha256:81536d600c729bc5069519cfc94e02d133d51ac1b072d83dd9a644731ea97f1f",
+  "local.json": "sha256:ba7e81f23276555b427208565c49c89bd76a26716c5b33a11b6a9fd014ec8907"
+ },
+ "schema": "semaprax.ordinal-source-tokens.v1",
+ "tokenizers": [
+  {
+   "name": "cl100k_base",
+   "package_version": "0.12.0",
+   "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+   "vocabulary_size": 100277
+  },
+  {
+   "name": "o200k_base",
+   "package_version": "0.12.0",
+   "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+   "vocabulary_size": 200019
+  }
+ ]
+}

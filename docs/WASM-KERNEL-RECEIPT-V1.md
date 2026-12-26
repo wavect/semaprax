@@ -298,6 +298,17 @@ include erasing just the three letters of `mut` while keeping the tree
 and all offsets fixed (#3185). This check covers the selected
 declaration. It does not establish that the whole file type-checks.
 
+Prints depend on the names visible at the call site. The independent
+source reader scans the entire receipt source for declarations and
+aliases that could bind a print primitive or a formatting helper (#3195).
+It also checks the selected passage for local bindings. For example,
+adding a user function named `println` after the selected function
+prevents a proof that treats its `println` call as a built-in. A name
+inside a comment or literal does not declare a function. The check is
+conservative. A possible binding can exclude a print even outside its
+actual scope, and an unterminated literal can exclude all primitive
+prints. Other declarations need not belong to the certified subset.
+
 The [one-turn check](../proofs/kernel-stack/codec/README.md#a-loop-that-must-leave-on-its-first-turn)
 admits a `while` or `loop` body ending in
 `break` or `return`, optionally preceded by bindings, expression statements,

@@ -57,6 +57,31 @@ to the small difference for short strings. On 16 KiB strings the
 ratio of medians was 12.2 on this machine. Other sizes, key types,
 drivers and targets can change the trade.
 
+## Reusing a successful search (#3197)
+
+The [second study](scan-searches.json) keeps the source identical.
+Both compilers emit C for the key scan above with 16 cold bytes per
+row. On a hit, the new emitter can use the position found in the
+condition for the immediately following read. It requires the same
+direct map and key bindings, i64 keys and values, no intervening
+statements and a literal zero fallback. Misses retain the original
+branch. Reading a record by value can still require a fallible copy.
+
+| SEMAPRAX | Visits | Searches | Median per 128 passes | Range |
+| --- | ---: | ---: | ---: | ---: |
+| `d11dc5b2c` | 8,192 | 16,384 | 287 µs | 206–637 µs |
+| `95ff47da4` | 8,192 | 8,192 | 183 µs | 131–335 µs |
+
+The [driver](scan_searches.py) checks both phase results and the
+913915825 checksum. It counts calls inside the search helper and
+rejects any scan allocation. Separate Apple Clang 21 builds at
+`-O2` omit those counters and allocation hooks. On this arm64 Mac,
+the median fell by 36% across seven alternating pairs after one warmup
+each. In the second pair the new program took 296 µs against 206 µs.
+These short timings vary substantially. The halved search count applies
+to this all-hit workload. It gives no timing bound for misses or other
+maps.
+
 ## Signed sum near the depth boundary (#3189)
 
 The [seeded function](seeded_sum.spx) recurs to zero and adds on
@@ -109,4 +134,13 @@ Keep temporary files on the same volume.
 export TMPDIR="$SCRATCH"
 rustc --edition 2021 -L "dependency=$DEPS" --extern "semaprax=$RLIB" "$t/scan_capture.rs" -o "$SCRATCH/emit"
 python3 -IB "$t/scan_cost.py" --emit "$SCRATCH/emit" --scratch "$SCRATCH" > "$SCRATCH/scan-cost.json"
+```
+
+For #3197, link the same capture helper separately with each revision's
+library as above. Set `BEFORE` and `AFTER` to the absolute paths of the
+two resulting binaries.
+
+```sh
+python3 -IB "$t/scan_searches.py" --before "$BEFORE" --after "$AFTER" \
+  --scratch "$SCRATCH" > "$SCRATCH/scan-searches.json"
 ```

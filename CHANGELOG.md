@@ -1,3 +1,20 @@
+## Unicode positions, loop evaluation and map reads
+
+- Borrowed text supports `scalar_at`, `byte_offset` and `find_scalar` in
+  a single file. Positions count Unicode scalars, including combining
+  marks. Only `byte_offset` accepts the final boundary (#3194).
+  The guide oracle now checks the installed table and retains the nine
+  reviewed example digests after the project help update (#3198).
+- After loop warmup the interpreter could read the left operand too late
+  when a vector index changed it. The original example counted eight
+  matches out of twenty. It now counts all twenty (#3196).
+- Native code can reuse the position of a present i64 key for an
+  immediate read from the same i64 map. A miss still evaluates the
+  original fallback (#3197).
+- The independent Wasm statement checker now accounts for user functions
+  outside the selected source that change the meaning of print calls
+  (#3195).
+
 ## Weighted Wasm calls
 
 - A [fragment proof](proofs/kernel-stack/codec/README.md#weighted-scalar-call-frames-3192)

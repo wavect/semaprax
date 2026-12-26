@@ -434,3 +434,32 @@ fn main() -> i64 {
     let text = format::canonical(&parsed);
     assert!(text.contains("from lib.stock.rows as read"), "{text}");
 }
+
+/// A missing key must name the same row at lookup and insertion, even when
+/// the value changes the key to one that already owns a different row.
+#[test]
+fn row_insertion_captures_the_key_before_evaluating_the_value() {
+    let source = r#"module app.demo;
+permit { process.stdout.write }
+@id("app.row") record Row { @id("app.n") n: i64, }
+@id("app.main") fn main() -> i64 {
+    let mut m: Map<i64, Row> = {};
+    let mut k = 1;
+    m[k] = { k = 2; Row { n: 7 } };
+    let answer = if m.contains_key(1) { 10 + k } else { k };
+    m[(k)] = { k = 3; Row { n: 8 } };
+    m.insert(k, { k = 2; Row { n: 9 } });
+    println("{} {} {} {}", m.len(), m[1].n, m[2].n, m[3].n);
+    m.set(k, { k = 1; Row { n: 10 } });
+    println("{} {} {} {}", m.len(), m[1].n, m[2].n, m[3].n);
+    let mut flags: Map<bool, Row> = {};
+    let mut flag = false;
+    flags.put(flag, { flag = true; Row { n: 11 } });
+    println("{} {} {}", flag, flags.contains_key(true), flags[false].n);
+    answer
+}
+"#;
+    let text = canonical(source);
+    assert_eq!(text, canonical(&source.replace("m[k] =", "m[(k)] =")));
+    default_prints(source, 12, "3 7 8 9\n3 7 10 9\ntrue false 11\n");
+}

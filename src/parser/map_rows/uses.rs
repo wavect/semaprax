@@ -30,7 +30,13 @@ impl Rewrite<'_> {
         let spot = self.name(&spot);
         let find = "let $0 = $1 . get_or ( $2 , 0 - 1 ) ;";
         let text = place.rows.key == "string";
-        if !text && value.len() == 1 {
+        // Insertion uses the key again after evaluating the row. Only a
+        // literal is safe to repeat here, since the row can reassign a name.
+        if !text
+            && value.len() == 1
+            && (matches!(value[0].kind, TokenKind::Int(_))
+                || matches!(self.word(key.0), Some("true" | "false")))
+        {
             self.put(find, &[&spot, &at, &value]);
             return Ok((spot, copy(&value)));
         }

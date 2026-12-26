@@ -140,6 +140,39 @@ Prove preservation under a disjoint frame write, successful growth,
 fresh cons and sharing. At reset, retire the entire set and establish the
 entry relation again. Never infer membership from plausible bytes alone.
 
+## Standalone frame lemmas
+
+[`Frame.lean`](../proofs/kernel-stack/memory/Frame.lean) isolates the first
+memory obligations. It has no project imports. The shipped checker does
+not include it. To check the file by itself from the repository root,
+use Lean 4.34.0 with `lean -j1 proofs/kernel-stack/memory/Frame.lean`.
+Require a successful exit, no proof holes and all six printed axiom
+inventories within the allowance below.
+
+| Lemma | Obligation in this model |
+| --- | --- |
+| `byte_bounds` | Every one of the eight addressed bytes lies inside the designated frame, page extent and memory32 address space |
+| `refused` | A rejected access yields no word and a rejected store preserves the entire byte function |
+| `load_store` | Storing and reloading any 64-bit pattern succeeds at an admitted slot, for arbitrary prior bytes |
+| `byte_isolation` | Every byte outside the designated frame is preserved |
+| `load_other` | Loading a disjoint slot returns the same observation after a store |
+| `two_fields` | Writing two disjoint slots in order preserves both values |
+
+The model adds a 32-bit base and 32-bit immediate as natural numbers.
+It stores bytes from least to most significant. Independent byte probes
+pin the order. The examples include the final legal word at 4 GiB, an
+effective address that would wrap to zero in i32 arithmetic, and a
+one-byte overlap that silently changes the adjacent word. The overlap
+example explains why a proof of containment alone is insufficient.
+
+The caller supplies the frame, page count and slots. Their agreement with
+the decoded module and the source declaration remains to be proved. The
+backing byte function is total. Only checked accesses observe it. A
+failure of `Fits` includes the case where a slot is inside memory but
+outside its frame. Such a failure refuses a proof and does not imply a
+Wasm trap. These lemmas establish neither frame allocation nor a theorem
+about a compiler, byte decoder, source program or export.
+
 ## Step 3 implementation order
 
 1. Capture the ordinary compiler output for a two-`i64` record constructed

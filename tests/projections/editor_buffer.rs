@@ -609,6 +609,76 @@ fn editor_buffer_suggest_preserves_original_offsets_and_checked_graph() {
 }
 
 #[test]
+fn editor_buffer_suggest_call_typos_in_one_round_at_original_byte_offsets() {
+    let source = concat!(
+        "module demo;\r\n// 📚 clipp(3) and scle(4) stay here\r\n",
+        "@id(\"demo.clip\") fn clip(n: i64) -> i64 { n }\r\n",
+        "@id(\"demo.scale\") fn scale(n: i64) -> i64 { clipp(n) * 2 }\r\n",
+        "// 東京\r\n@id(\"app.main\") fn main() -> i64 { scle(21) }\r\n",
+    );
+    let expected = source
+        .replace("clipp(n)", "clip(n)")
+        .replace("scle(21)", "scale(21)");
+    let report = assert_checked_suggestion(source, &expected);
+    let first = source.rfind("clipp").unwrap();
+    let second = source.rfind("scle").unwrap();
+    assert_eq!(report["rounds"], 1);
+    assert_eq!(
+        report["edits"],
+        serde_json::json!([
+            [first, first + 5, "clip", "SPX-T203"],
+            [second, second + 4, "scale", "SPX-T203"]
+        ])
+    );
+}
+
+#[test]
+fn editor_buffer_suggest_call_typos_withholds_unsafe_or_incomplete_repairs() {
+    let withheld = |source: &str| {
+        let check = projection(&["check"], source);
+        assert!(
+            check["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "SPX-T203"),
+            "{source}: {check}"
+        );
+        let report = projection(&["suggest", "4096"], source);
+        assert_eq!(report["outcome"], "unsupported", "{source}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    };
+    for call in ["clipp(1, 2)", "car(1)", "row2(1)", "maim()"] {
+        withheld(&format!(
+            "module demo;\n\
+             @id(\"demo.clip\") fn clip(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.cap\") fn cap(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.cat\") fn cat(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.row\") fn row1(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.read\") fn read() -> i64 {{ {call} }}\n\
+             @id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+        ));
+    }
+    // Even an already permitted effect would change what the caller does.
+    let effect = "module demo;\npermit { clock.read }\n\
+                  @id(\"demo.tick\") fn tick() -> i64 uses { clock.read } { 1 }\n\
+                  @id(\"app.main\") fn main() -> i64 uses { clock.read } { tickk() }\n";
+    assert_eq!(
+        projection(&["check"], &effect.replace("tickk()", "tick()"))["status"],
+        "valid"
+    );
+    withheld(effect);
+    // A safe first edit must not escape when another function still fails.
+    withheld(
+        "module demo;\n\
+         @id(\"demo.clip\") fn clip(n: i64) -> i64 { n }\n\
+         @id(\"demo.read\") fn read() -> i64 { clipp(42) }\n\
+         @id(\"app.main\") fn main() -> i64 { true }\n",
+    );
+}
+
+#[test]
 fn editor_buffer_suggest_groups_literals_and_rechecks_warnings() {
     let original="module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { let a: u8 = 255; let b: usize = 0; let c: i32 = 2147483647; 42 }\n";
     // The annotated usize binding already accepts the bare zero.

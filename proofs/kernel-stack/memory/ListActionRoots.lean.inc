@@ -31,7 +31,6 @@ theorem action_preserves_roots (grant : Bool)
   rw [ListUncons.uncons, ite_eq_left (And.intro frame cell)] at step
   cases step
   rw [result_memory, ← initial]
-  rfl
 
 #print axioms memory_store
 #print axioms read_memory

@@ -24,7 +24,7 @@ private theorem uncons_action (grant : Bool)
   have localSlot (n : Nat) (fits : n < 12) : n < rest.length + 12 := by omega
   by_cases nil : p = 0 <;>
     simp (disch := omega) [uncons, chain, branch, linear, walk, push, binary,
-      accessMem, guard, List.set, resultLog, headLog, tagLog, emptyLog,
+      accessMem, guard, List.getElem?_cons_zero, List.set, resultLog, headLog, tagLog, emptyLog,
       Nat.add_assoc, addr, room, loads, localSlot, nil]
 
 end FrameMemory.ListExport

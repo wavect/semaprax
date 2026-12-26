@@ -28,8 +28,8 @@ private theorem memory_store (ws : List Write) (n p x : Nat) :
   change (if p ≤ i ∧ i < p + n then (x / 256 ^ (i - p)) % 256
           else byteAt ws i) % 256 = _
   by_cases inside : p ≤ i ∧ i < p + n
-  · rw [if_pos inside, Nat.mod_mod, written_byte n _ p x i inside]
-  · rw [if_neg inside]
+  · rw [ite_eq_left inside, Nat.mod_mod, written_byte n _ p x i inside]
+  · rw [ite_eq_right inside]
     exact congrArg Fin.val (ListUncons.untouched n (memory ws) p x i (by omega)).symm
 
 private theorem read_memory (ws : List Write) (n p : Nat) :
@@ -43,9 +43,9 @@ private theorem read_memory (ws : List Write) (n p : Nat) :
 private theorem result_memory (ws : List Write) (b p : Nat) :
     memory (resultLog ws b p) = ListUncons.resultBytes (memory ws) b p := by
   by_cases nil : p = 0
-  · simp only [resultLog, ListUncons.resultBytes, if_pos nil, emptyLog,
+  · simp only [resultLog, ListUncons.resultBytes, ite_eq_left nil, emptyLog,
       ListUncons.clearFrame, memory_store]
-  · simp only [resultLog, ListUncons.resultBytes, if_neg nil, headLog, tagLog,
+  · simp only [resultLog, ListUncons.resultBytes, ite_eq_right nil, headLog, tagLog,
       emptyLog, ListUncons.withHead, ListUncons.tagged, ListUncons.clearFrame,
       memory_store, read_memory]
 

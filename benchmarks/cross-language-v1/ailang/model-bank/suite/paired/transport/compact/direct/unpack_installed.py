@@ -1,5 +1,6 @@
 """Check the installed unpacker against the original independent Python codec."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -16,7 +17,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def compare(compiler):
+def compare(compiler, round_trip=False):
+    if round_trip:
+        sys.path.insert(0, str(HERE.parents[6] / "thera"))
+        import corpus
+        enc = corpus.encoders()
+
     # Keep prior execution claims tied to the measured compiler and source.
     evidence = (HERE / "results.json").read_bytes()
     if digest(evidence) != "1bd6acbefe56aca40a68ca1dc73874b38003621bd334a1f5735550e9de2590fe":
@@ -53,9 +59,28 @@ def compare(compiler):
             if (run.returncode or run.stderr or run.stdout != expected
                     or any(Path(working).iterdir())):
                 raise ValueError((row["model"], run.returncode, run.stderr[:160]))
+            if round_trip:
+                packed = subprocess.run(
+                    [compiler, "source-packet", "pack"], cwd=working, input=expected,
+                    capture_output=True, timeout=30, check=False,
+                )
+                if (packed.returncode or packed.stderr or any(Path(working).iterdir())
+                        or packed.stdout != codec.pack(files)
+                        or codec.wire(codec.unpack(packed.stdout)) != expected):
+                    raise ValueError("pack changed sources or order")
+                print(json.dumps(dict(
+                    model=row["model"], files=len(files), launches=2,
+                    sources=corpus.measure(expected, enc),
+                    packet=corpus.measure(packed.stdout, enc),
+                ), sort_keys=True))
+                continue
         print(row["model"], "input", len(raw), "output", len(expected),
               "files", len(files), "launches", 1)
 
 
 if __name__ == "__main__":
-    compare(Path(sys.argv[1]).resolve(strict=True))
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("compiler", type=Path)
+    parser.add_argument("--round-trip", action="store_true")
+    args = parser.parse_args()
+    compare(args.compiler.resolve(strict=True), args.round_trip)

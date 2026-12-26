@@ -1,6 +1,6 @@
 # Compact scalar source packets
 
-Status: Implemented for unpacking `i64v1` packets.
+Status: Implemented for packing and unpacking `i64v1` packets.
 
 Audience: Agent authors and developers of tools that exchange source files.
 
@@ -35,7 +35,36 @@ fn sample() -> i64
 }
 ```
 
-## Input contract
+## Send canonical files to an agent
+
+Use `semaprax source-packet pack` to encode the JSON object produced by
+`unpack`. Supply the object on stdin. The command accepts a nonempty
+ordered set of labels and canonical source strings with the same module
+name. It emits one compact `i64v1` array with the labels and declarations
+in their original order. JSON whitespace and escape choices may change.
+The decoded source strings must remain byte-identical.
+
+```sh
+semaprax source-packet pack <<'JSON'
+{"small":"module m;\n\n@id(\"m.f\")\nfn f(x: i64) -> i64\n{\n    x + 1\n}\n"}
+JSON
+```
+
+This returns `["i64v1","m",{"small":[["m.f","f","x","x + 1"]]}]`.
+An agent can edit the expression and return a packet for the receiver
+to unpack and check in its project. A change to a declaration body
+keeps the explicit ID unless the author edits it.
+
+The encoder extracts candidate rows, runs the same decoder described
+below and compares the entire ordered result with the input. It never
+strips comments, normalizes CRLF, invents an ID, or drops a declaration.
+An unsupported file, repeated decoded label, mixed module or invalid
+size rejects the batch with exit 1, empty stdout and
+`source-packet: invalid i64v1 sources` on stderr. The same per-file,
+input and output limits apply in both directions. Neither command
+reads files, resolves dependencies or runs a program.
+
+## Packet input contract
 
 Supply exactly three elements in a UTF-8 JSON array.
 

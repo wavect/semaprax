@@ -155,7 +155,7 @@ fn a_list_of_objects_knows_its_class() {
 
 #[test]
 fn the_canonical_text_is_the_same_program() {
-    for source in [PARTS, REMOVED, QUOTES, OBJECTS] {
+    for source in [PARTS, REMOVED, QUOTES, OBJECTS, OPERANDS] {
         let path = Path::new("parts.spx");
         let program = parse(source, path).unwrap();
         let text = format::canonical(&program);
@@ -224,4 +224,42 @@ fn what_has_no_part_is_refused() {
     }
     let fixed = "fn main() { let v = [1, 2]; v.remove(0); println(v.len()); }\n";
     assert!(!refusals(fixed).is_empty());
+}
+
+const OPERANDS: &str = r#"fn noisy(tag: i64, v: i64) -> i64 { println("{} {}", tag, v); v }
+fn f(v: Vec<i64>) -> i64 {
+    noisy(1, v[1..].sum()) + noisy(2, v.filter(|x| x > 4).max())
+}
+fn main() {
+    let v = [4, 5, 7];
+    if noisy(3, 2) > 1 && v[..2].contains(5) { println(f(v)); }
+    if false && v[..9].contains(7) { println("unreachable"); }
+    if true || v[..9].contains(7) { println("skipped"); }
+    let mut tag = 4;
+    println(noisy(tag, v.map(|x| { tag += 1; x }).sum()));
+    println(tag);
+}
+"#;
+
+/// Each loop runs where the argument is evaluated. Moving it before the
+/// statement would either index out of bounds or print 7 in place of 4.
+#[test]
+fn a_part_is_read_where_it_stands() {
+    default_prints(OPERANDS, 0, "3 2\n1 12\n2 7\n19\nskipped\n4 16\n16\n7\n");
+}
+
+#[test]
+fn delimited_method_receivers_print_even_when_the_method_is_unknown() {
+    let path = Path::new("method.spx");
+    for receiver in ["{ n }", "n + 1", "if n > 0 { n } else { 1 }"] {
+        let source = format!(
+            "fn f(n: i64) -> i64 {{ n + ({receiver}).missing(1) }}\nfn main() {{ println(f(1)); }}\n"
+        );
+        let program = parse(&source, path).unwrap();
+        let text = format::canonical(&program);
+        assert!(text.contains(").missing(1)"), "{text}");
+        assert_eq!(text, format::canonical(&parse(&text, path).unwrap()));
+        let errors = refusals(&source);
+        assert!(errors.iter().any(|e| e.code == "SPX-T203"), "{errors:?}");
+    }
 }

@@ -940,7 +940,9 @@ pub(super) fn oracle_call(
     }
     let target = functions.get(name.as_str()).copied();
     if target.is_none() {
-        diagnostics.push(hints::unknown_function(program, name, functions, expr.span));
+        diagnostics.push(hints::unknown_function(
+            program, name, functions, variables, expr.span,
+        ));
     }
     if target.is_some_and(|target| args.len() != target.payload().params.len()) {
         let target = target.expect("checked above");

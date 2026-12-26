@@ -818,6 +818,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             name,
                             self.functions,
+                            &self.scopes[scope].bindings,
                             expression.span,
                         ));
                     }

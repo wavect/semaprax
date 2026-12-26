@@ -1,5 +1,4 @@
 //! The `Enter` frame produces a value or schedules its operand frames.
-
 use crate::ast::{Expr, ExprKind, ImportResult, ParamMode, Statement, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::arguments::{
@@ -843,6 +842,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             name,
                             self.functions,
+                            &self.scopes[scope].bindings,
                             expression.span,
                         ));
                     }

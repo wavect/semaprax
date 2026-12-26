@@ -314,6 +314,7 @@ pub(super) fn unknown_function(
     program: &dyn ProgramSource,
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
+    bindings: &HashMap<String, super::binding::Binding>,
     span: Span,
 ) -> Diagnostic {
     let diagnostic = error(
@@ -379,6 +380,14 @@ pub(super) fn unknown_function(
     }
     match nearest_function_name(name, functions) {
         Nearest::Unique(candidate) => {
+            // Call resolution gives a local binding priority over a named
+            // function. A callback with the same signature can pass every
+            // type check while redirecting a proposed spelling edit.
+            if bindings.contains_key(&candidate) {
+                return diagnostic.with_help(format!(
+                    "a local binding hides `{candidate}` here. Check the intended call target"
+                ));
+            }
             let declared = functions.get(&candidate).map(|function| function.payload());
             return diagnostic
                 .with_help(crate::name_suggestions::function_help(&candidate, declared));

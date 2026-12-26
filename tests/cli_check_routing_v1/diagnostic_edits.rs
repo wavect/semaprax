@@ -247,7 +247,13 @@ fn diagnostic_edits_refuse_shadowed_calls() {
     let root = fixture();
     for source in shadowed_calls::sources() {
         let found = rows(&root, &source);
-        assert!(found.iter().any(|r| r["code"] == "SPX-T203"), "{found:?}");
+        assert!(
+            found.iter().any(|r| r["code"] == "SPX-T203"
+                && r["help"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("a local binding hides `clip`"))),
+            "{found:?}"
+        );
         assert!(found.iter().all(|r| r.get("fix").is_none()), "{found:?}");
         let output = fix(&root, &[&digest(&source)]);
         assert!(output.status.success(), "{output:?}");

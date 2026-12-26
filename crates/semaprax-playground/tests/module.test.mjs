@@ -49,10 +49,15 @@ fn main() -> i64 {
 `;
   const answer = ask(exports, { command: "run", source });
   assert.match(answer.failure, /call-depth limit|call depth/);
+  assert.match(answer.failure, /evaluation stack space at call depth 128, before the 256-frame limit/);
   assert.equal(answer.value, null);
   const retry = ask(exports, { command: "run", source: source.replace("down(100000)", "down(8)") });
   assert.equal(retry.value, "8", JSON.stringify(retry));
   assert.equal(retry.ok, true);
+  // Iterative scalar calls do not use one engine frame per source call.
+  const deep = ask(exports, { command: "run", source: source.replace("down(100000)", "down(192)") });
+  assert.equal(deep.value, "192", JSON.stringify(deep));
+  assert.equal(deep.ok, true);
 });
 
 test("failed commands withhold both streams and report their UTF-8 byte count", () => {

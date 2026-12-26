@@ -16,7 +16,7 @@ function output(exports) {
 export function describeTrap(error, exports) {
   if (error instanceof RangeError) {
     return "The run needs more stack than this browser gives a program. " +
-      "The command line gives a run 512 MiB.";
+      "Try a loop in place of deep recursion, or run the program on the command line.";
   }
   let message = "";
   try {

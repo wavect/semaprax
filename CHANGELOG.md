@@ -1,5 +1,9 @@
 ## Wasm statement proofs
 
+- The [simulation](proofs/kernel-stack/README.md#division-by-a-positive-literal-3187)
+  covers signed division and remainder by a positive literal in the
+  plain Wasm image, including a fault in the left operand (#3187).
+
 - The source reader checks assignment targets against `let mut`
   declarations, including inside range loops (#3185).
 - The whole-module [simulation](proofs/kernel-stack/README.md#self-tail-calls-in-a-complete-module-3186)
@@ -14,6 +18,10 @@
   covers 39 histories with unchanged source and edit frames (#3182, #3183).
 
 ## Quoted print templates
+
+- A comparison on each side of a captured field could move the field
+  to the end of the output. The parser now distinguishes the argument
+  separator from a comma inside type arguments (#3184).
 
 - A module named `println` could silently turn a
   captured value into literal text. Print calls and `string_format`

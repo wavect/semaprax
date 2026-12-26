@@ -271,6 +271,30 @@ fn main() -> i64 { 0 }
         "show both the receiver spelling and the caller binding: {advice}"
     );
 
+    // A parent and its subclasses retain immutable receivers with either spelling.
+    for inherited in [
+        typed.replace(
+            "@id(\"app.main\")",
+            "@id(\"fm.child\") class Child : SelfCounter { @id(\"fm.tag\") tag: bool, }\n@id(\"app.main\")",
+        ),
+        typed.replace(
+            "@id(\"fm.self_counter\")\nclass SelfCounter {",
+            "@id(\"fm.base\") class Base { @id(\"fm.tag\") tag: bool, }\n@id(\"fm.self_counter\")\nclass SelfCounter : Base {",
+        ),
+    ] {
+        let errors = hir::resolve(&parse(&inherited, Path::new("inherited.spx")).unwrap())
+            .expect_err("receivers in an inheritance chain remain immutable");
+        let help = errors
+            .iter()
+            .find(|item| item.code == "SPX-U107")
+            .and_then(|item| item.help.as_deref())
+            .unwrap_or_default();
+        assert!(
+            help.contains("inheritance") && !help.contains("bare"),
+            "{errors:?}"
+        );
+    }
+
     let corrected = typed.replace("self: SelfCounter", "self").replace(
         "fn main() -> i64 { 0 }",
         "fn main() -> i64 {

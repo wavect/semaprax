@@ -267,10 +267,11 @@ cache.n += 1;
 Cache_size(cache.n)
 ```
 
-For a class of scalar fields, an explicit `self: Counter` remains an
-immutable parameter. An assignment such as `self.n = self.n + 1` then
-reports `SPX-U107`. To change the caller's object, write `fn bump(self)`
-and call it on a mutable binding such as `let mut c = Counter { n: 0 };`.
+In a non-generic class of scalar fields outside an inheritance chain,
+an explicit `self: Counter` remains an immutable parameter. An assignment
+such as `self.n = self.n + 1` then reports `SPX-U107`. To change the caller's
+object, write `fn bump(self)` and call it on a mutable binding such as
+`let mut c = Counter { n: 0 };`.
 Changing the caller binding alone leaves the typed parameter immutable.
 
 - This holds for a class that owns a `string`, `Vec`, `Map` or `Set`, itself or in

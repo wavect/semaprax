@@ -38,20 +38,33 @@ impl Resolver<'_, '_> {
 
     // A free function can also name a parameter `self`. Restrict this
     // advice to the first parameter of a method on the actual class.
-    fn is_class_receiver(&self, binding: &Binding) -> bool {
-        let ResolvedType::Nominal { declaration, .. } = &binding.ty else {
-            return false;
+    fn class_receiver_help(&self, binding: &Binding) -> Option<&'static str> {
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = &binding.ty
+        else {
+            return None;
         };
-        self.declarations
-            .declaration(declaration)
-            .is_some_and(|ty| ty.kind == DeclarationKind::Class)
-            && self.declarations.declarations().any(|method| {
+        if self.declarations.declaration(declaration)?.kind != DeclarationKind::Class
+            || !self.declarations.declarations().any(|method| {
                 method.kind == DeclarationKind::Function
                     && method.owner.as_ref() == Some(declaration)
                     && binding
                         .id
                         .matches_parameter(&FunctionExecutionId::Monomorphic(method.id.clone()), 0)
             })
+        {
+            return None;
+        }
+        let parents = &self.declarations.class_parents;
+        if !arguments.is_empty()
+            || parents.contains_key(declaration)
+            || parents.values().any(|parent| parent == declaration)
+        {
+            return Some("A generic class or a class in an inheritance chain keeps an immutable receiver. Return an updated value and assign it to the caller's mutable binding.");
+        }
+        Some("To update the caller's object, use bare `self` in the method signature and bind the object with `let mut` at the call site.")
     }
 
     /// Resolve one assignment target against the enclosing scope. The target
@@ -73,16 +86,16 @@ impl Resolver<'_, '_> {
             self.error("SPX-H002", format!("unresolved value `{name}`"), name_span)
         })?;
         if !binding.mutable {
-            if immutable_code == "SPX-U107" && name == "self" && self.is_class_receiver(binding) {
-                return Err(self
-                    .error(
-                        immutable_code,
-                        "cannot assign to a field of the immutable receiver parameter `self`",
-                        name_span,
-                    )
-                    .with_help(
-                        "To update the caller's object, use bare `self` in the method signature and bind the object with `let mut` at the call site.",
-                    ));
+            if immutable_code == "SPX-U107" && name == "self" {
+                if let Some(help) = self.class_receiver_help(binding) {
+                    return Err(self
+                        .error(
+                            immutable_code,
+                            "cannot assign to a field of the immutable receiver parameter `self`",
+                            name_span,
+                        )
+                        .with_help(help));
+                }
             }
             return Err(self.error(
                 immutable_code,

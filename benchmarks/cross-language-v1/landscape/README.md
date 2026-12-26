@@ -95,7 +95,9 @@ Report compilation, cold process, warm calls and recursion limit separately.
 The [execution study](../../../docs/AILANGCORE-EXECUTION-REVIEW.md)
 provides the earlier timing conventions. Timing a new process per call
 cannot establish warm throughput. The [seeded sum](../ailangcore/SCANS-AND-DEPTH.md#signed-sum-near-the-depth-boundary-3189)
-checks depth against overflow and same-instance recovery. It has no timing claim.
+checks depth against overflow and same-instance recovery. A separate
+[Web timing study](../ailangcore/SCANS-AND-DEPTH.md#timing-the-direct-web-export-3200)
+measures a successful call near the limit in fresh and reused Node processes.
 
 ## Assurance
 
@@ -129,6 +131,47 @@ Also try removing three output operations with two waivers whose display
 labels collide. [Effect comparison](../../../tests/project_cli_v1/effect_comparison.rs)
 now rejects the ambiguous selector (#3136). Neither check authenticates a
 recording or gives permission to read the host.
+
+## Echo publication and resident memory (#3199)
+
+At compiler revision `95ff47da4`, the [hosted interpreter probe](echo_probe.rs)
+ran `line.run` from the [echo fixture](../../../tests/fixtures/command-policy/echo.spx)
+on binary input beginning with NUL. Each call charged one stdin read,
+two stdout writes and 24 of 50,000 steps. No argument reads or stderr
+writes were charged. Only the stdout publication limit varied within
+each pair. There were no operation, stderr or combined output limits.
+
+| Input bytes | Stdout limit | Outcome | Released stdout bytes | Median peak RSS in bytes |
+| ---: | ---: | --- | ---: | ---: |
+| 32 | 64 | `ReturnedBool(true)` | 64 | 29,556,736 |
+| 32 | 63 | `StdoutLimit` | 0 | 29,540,352 |
+| 16,384 | 32,768 | `ReturnedBool(true)` | 32,768 | 29,687,808 |
+| 16,384 | 32,767 | `StdoutLimit` | 0 | 29,671,424 |
+
+The [driver](echo_cost.py) checked both copies byte for byte. One byte
+over budget, the host withheld the entire output. The probe checked that
+both returned buffers had zero capacity on refusal. That check says
+nothing about memory already used to produce the output.
+
+The [record](echo-cost.json) gives five fresh children per case with
+alternating pair order on arm64 macOS 26.5.1. Each `wait4` peak covers
+the whole child, including parsing, validation, execution and reporting.
+The samples overlap within each pair. The stdout cap provides no bound
+on resident memory, and these observations cannot isolate transcript
+allocation or establish a memory saving. No X07 program ran.
+
+To reproduce from the repository root on macOS or Linux, set `SCRATCH`
+to a private absolute directory. Use the absolute debug dependencies
+directory `DEPS` and matching `libsemaprax-*.rlib` path `RLIB` from the
+chosen build. The recorded run used Python 3.15.2. The driver converts
+Linux peak RSS from KiB to bytes.
+
+```sh
+t=benchmarks/cross-language-v1/landscape
+export TMPDIR="$SCRATCH"
+rustc --edition 2021 -L "dependency=$DEPS" --extern "semaprax=$RLIB" "$t/echo_probe.rs" -o "$SCRATCH/echo_probe"
+python3 -IB "$t/echo_cost.py" --probe "$SCRATCH/echo_probe" --scratch "$SCRATCH" > "$SCRATCH/echo-cost.json"
+```
 
 ## Offline audit
 

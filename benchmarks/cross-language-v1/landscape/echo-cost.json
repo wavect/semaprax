@@ -1,0 +1,154 @@
+{
+  "cases": {
+    "16384-exact": {
+      "facts": {
+        "charged": {
+          "process.args.read": 0,
+          "process.stderr.write": 0,
+          "process.stdin.read": 1,
+          "process.stdout.write": 2
+        },
+        "completed": true,
+        "publication_failure": null,
+        "status": "ReturnedBool(true)",
+        "stderr_bytes": 0,
+        "stdin_bytes": 16384,
+        "stdin_sha256": "534b5f292577f0642e9ebf8a31e17052d7dc7ad4db0c52e8f49b8cb53b0336aa",
+        "stdout_bytes": 32768,
+        "stdout_limit": 32768,
+        "stdout_sha256": "326a5744191f19abacd399fa1f6f03621d1a1b59d34e52f594809000fb20b114",
+        "steps_used": 24
+      },
+      "median_peak_rss_bytes": 29687808,
+      "ru_maxrss": [
+        29687808,
+        29671424,
+        29720576,
+        29687808,
+        29638656
+      ]
+    },
+    "16384-short": {
+      "facts": {
+        "charged": {
+          "process.args.read": 0,
+          "process.stderr.write": 0,
+          "process.stdin.read": 1,
+          "process.stdout.write": 2
+        },
+        "completed": false,
+        "publication_failure": "StdoutLimit",
+        "status": "StdoutLimit",
+        "stderr_bytes": 0,
+        "stdin_bytes": 16384,
+        "stdin_sha256": "534b5f292577f0642e9ebf8a31e17052d7dc7ad4db0c52e8f49b8cb53b0336aa",
+        "stdout_bytes": 0,
+        "stdout_limit": 32767,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "steps_used": 24
+      },
+      "median_peak_rss_bytes": 29671424,
+      "ru_maxrss": [
+        29769728,
+        29671424,
+        29655040,
+        29704192,
+        29655040
+      ]
+    },
+    "32-exact": {
+      "facts": {
+        "charged": {
+          "process.args.read": 0,
+          "process.stderr.write": 0,
+          "process.stdin.read": 1,
+          "process.stdout.write": 2
+        },
+        "completed": true,
+        "publication_failure": null,
+        "status": "ReturnedBool(true)",
+        "stderr_bytes": 0,
+        "stdin_bytes": 32,
+        "stdin_sha256": "6b89d85f3db7154cf9bbf1127fd0e80525e17f783842fd6057439badeceeb798",
+        "stdout_bytes": 64,
+        "stdout_limit": 64,
+        "stdout_sha256": "c339b8fb4aae6566f099e2922538438c6cd27c0a4404f32ef62e2a64d78ad13a",
+        "steps_used": 24
+      },
+      "median_peak_rss_bytes": 29556736,
+      "ru_maxrss": [
+        29556736,
+        29638656,
+        29540352,
+        29556736,
+        29556736
+      ]
+    },
+    "32-short": {
+      "facts": {
+        "charged": {
+          "process.args.read": 0,
+          "process.stderr.write": 0,
+          "process.stdin.read": 1,
+          "process.stdout.write": 2
+        },
+        "completed": false,
+        "publication_failure": "StdoutLimit",
+        "status": "StdoutLimit",
+        "stderr_bytes": 0,
+        "stdin_bytes": 32,
+        "stdin_sha256": "6b89d85f3db7154cf9bbf1127fd0e80525e17f783842fd6057439badeceeb798",
+        "stdout_bytes": 0,
+        "stdout_limit": 63,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "steps_used": 24
+      },
+      "median_peak_rss_bytes": 29540352,
+      "ru_maxrss": [
+        29556736,
+        29523968,
+        29458432,
+        29540352,
+        29622272
+      ]
+    }
+  },
+  "entry": "line.run",
+  "max_steps": 50000,
+  "operation_limits": null,
+  "order": [
+    "32-exact",
+    "32-short",
+    "32-short",
+    "32-exact",
+    "32-exact",
+    "32-short",
+    "32-short",
+    "32-exact",
+    "32-exact",
+    "32-short",
+    "16384-exact",
+    "16384-short",
+    "16384-short",
+    "16384-exact",
+    "16384-exact",
+    "16384-short",
+    "16384-short",
+    "16384-exact",
+    "16384-exact",
+    "16384-short"
+  ],
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "python": "3.15.2",
+  "rss_scope": "whole fresh child process",
+  "ru_maxrss_bytes_per_unit": 1,
+  "schema": "semaprax.echo-publication.v1",
+  "sha256": {
+    "driver": "f0790ac2088aeb7110b9ed8342901b46959191529869de3f5cfc4c2f6cefb1df",
+    "executable": "e88aa2cf287fc601985f35c11a2a0cb5f62ca34b8f1f26d161eaab2eedcfbfc5",
+    "fixture": "81f2316e4b30bdd8783be55765bb7a9d43fa5bb3eeb4124b47f9ac4400f0a20b",
+    "rust": "2e2e523a5fd0877137b3d69a9513aadca33aaa3a143594fb3d2698ac94428c3f"
+  },
+  "stderr_limit": null,
+  "total_limit": null
+}

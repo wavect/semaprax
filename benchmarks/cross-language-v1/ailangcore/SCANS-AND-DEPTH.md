@@ -113,6 +113,42 @@ the entire ordered reply and both digests. Native executables exited
 71 for arithmetic failure and 73 for depth refusal, with empty
 stdout. No recursion speed or general termination claim follows.
 
+## Timing the direct Web export (#3200)
+
+The [timing record](seeded-time.json) uses the debug compiler from
+`95ff47da4` on arm64 macOS 26.5.1 with Python 3.15.2 and Node 24.15.0.
+The [driver](seeded_time.py) built a Web package exporting `lib.down`
+once in 460.040 ms, including the compiler process, file I/O and exit.
+The recorded compiler version reports a null commit. The record pins
+the executable, drivers, source and generated package by digest.
+
+Every timed call used 255 and M − 32,640 and returned M. Before timing
+the [Node driver](seeded_time.mjs) checked that result, arithmetic
+overflow with one more seed unit, depth refusal at 256 with seed M,
+and recovery to 32,640 on the same instance. Each series discarded
+one warmup and retained seven samples.
+
+| Timed work | Median elapsed |
+| --- | ---: |
+| New Node process, one successful call | 63.599 ms |
+| `WebAssembly.compile(bytes)` | 19.667 µs |
+| `WebAssembly.instantiate(module, imports)` | 7.500 µs |
+| 128 checked calls on one existing instance | 154.417 µs |
+
+The fresh process includes startup, request and package reads, binding
+load, package authentication, setup, one call, output and exit. The two
+WebAssembly API intervals use bytes the engine has already seen and
+may benefit from caching. Instantiation uses the generated runtime's
+imports captured outside the clocks. The direct export check runs
+after the instantiation timer stops. These intervals cannot be added
+to reconstruct startup.
+
+The reused batch includes JavaScript binding dispatch and every result
+check. Its median works out to about 1.21 µs per call, with whole batches
+ranging from 109.792 to 417.083 µs. This describes one successful input
+and runtime. It does not isolate recursion cost or time failing calls,
+native execution, the interpreter or another language.
+
 ## Reproduce
 
 From the repository root, set `SPX` to an absolute compiler path and
@@ -122,6 +158,14 @@ driver uses Python 3.11 or later, Node and the native toolchain.
 ```sh
 t=benchmarks/cross-language-v1/ailangcore
 python3 -IB "$t/seeded_sum.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/seeded-sum.json"
+```
+
+For the separate Web timings, use the same paths and a trusted Node
+installation on `PATH`. The timing driver also accepts `--node` with an
+absolute executable path.
+
+```sh
+python3 -IB "$t/seeded_time.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/seeded-time.json"
 ```
 
 For scans, use an existing matching debug library. Set `DEPS` to its

@@ -40,10 +40,10 @@ highlight = "all"
 # x509-cert/der/spki entries when sigstore-verify moves to x509-cert 0.3, and
 # the base64 entry when sigstore, pem and hyper-util move to base64 0.23.
 skip = [
+  # tests/standalone_lockfiles.rs pins both versions and all direct parents.
+  { crate = "windows-link@0.2.1", reason = "jiff, jni, libloading and windows-sys still use 0.2.1 while Tokio 1.55.0 uses 0.101.0" },
   { crate = "getrandom@0.2.17", reason = "ring/rustls retains the pre-0.4 getrandom line" },
-  { crate = "getrandom@0.3.4", reason = "sigstore-verify's cryptographic graph retains rand 0.9's getrandom line" },
   { crate = "const-oid@0.9.6", reason = "sigstore-verify's X.509 graph retains the der 0.7 OID line" },
-  { crate = "rand_core@0.9.5", reason = "sigstore-verify's cryptographic graph retains rand 0.9" },
   { crate = "syn@2.0.119", reason = "macro dependencies retain syn 2 while newer serde uses syn 3" },
   { crate = "untrusted@0.7.1", reason = "aws-lc-rs in sigstore-verify retains its compatibility untrusted line" },
   { crate = "x509-cert@0.2.5", reason = "sigstore-verify's X.509 graph retains x509-cert 0.2 while the direct dependency is 0.3" },

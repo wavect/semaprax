@@ -92,6 +92,13 @@ def read(text):
 
 def empty_and_left(productions):
     """The nullable rules, and the named rules that are left recursive."""
+    # All references must resolve, even in a suffix that consumes input
+    # before reaching the reference. Only nullable prefixes form left edges.
+    for name, options in productions.items():
+        for option in options:
+            for symbol in option:
+                if isinstance(symbol, str) and symbol not in productions:
+                    raise ValueError(f"`{name}` uses the undefined rule `{symbol}`")
     empty = set()
     while True:
         more = {n for n, o in productions.items() if any(all(s in empty for s in x) for x in o)}
@@ -103,8 +110,6 @@ def empty_and_left(productions):
         for option in options:
             for symbol in option:
                 if isinstance(symbol, str):
-                    if symbol not in productions:
-                        raise ValueError(f"`{name}` uses the undefined rule `{symbol}`")
                     first[name].add(symbol)
                 if symbol not in empty:
                     break

@@ -279,12 +279,12 @@ def certify(args, data, raw):
     names = [name for name, _ in exports(raw)]
     candidate = copy_export.candidate(data, raw, names)
     if candidate:
-        row, judge, proof = candidate
+        row, judge, proof, claim_text = candidate
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
             tool = Lean(args, root, copy_export.PARTS)
             need(tool.judge(judge) == [True], "the file does not have the code of the source")
             checked = tool.prove(proof, copy_export.GENERAL, copy_export.CASES)
-            return [row], copy_export.CLAIM, checked
+            return [row], claim_text, checked
     tools = {}
 
     def lean(extra=()):

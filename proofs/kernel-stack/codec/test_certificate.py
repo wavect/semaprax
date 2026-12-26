@@ -391,6 +391,121 @@ fn main() -> i64
         self.refused(b"Copy graph")
 
 
+class SumExport(Case):
+    """Three source constructors with a common scalar ABI and private layout."""
+
+    SOURCES = {
+        "option": """module aff.core;
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let item = Option<i64>::Some { value: value };
+    match item { Some(kept) => kept, _ => 0, }
+}
+
+@id("aff.main")
+fn main() -> i64
+{
+    0
+}
+""",
+        "result": """module aff.core;
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let item = Result<i64, i64>::Err { error: value };
+    match item { Err(kept) => kept, _ => 0, }
+}
+
+@id("aff.main")
+fn main() -> i64
+{
+    0
+}
+""",
+        "choice": """module aff.core;
+
+@id("aff.choice")
+variant Choice {
+    @id("aff.empty")
+    Empty,
+    @id("aff.full")
+    Full {
+        @id("aff.payload")
+        value: i64,
+    },
+}
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let item = Choice::Full { value: value };
+    match item { Choice::Full { value: kept } => kept, _ => 0, }
+}
+
+@id("aff.main")
+fn main() -> i64
+{
+    0
+}
+""",
+    }
+
+    def example(self, kind):
+        self.build(self.SOURCES[kind], "--export", "aff.first")
+        data = json.loads(self.receipt.read_text())
+        self.assertEqual(data["source"], self.SOURCES[kind])
+        self.assertEqual(data["exports"][0]["status"], "uncertified")
+        return data
+
+    def test_selected_payloads_share_code_but_use_distinct_source_proofs(self):
+        image = None
+        for kind, label in [("option", "Option::Some"), ("result", "Result::Err"),
+                            ("choice", "Choice::Full")]:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.work) as case:
+                previous = self.work
+                self.work = Path(case)
+                try:
+                    self.example(kind)
+                    raw = self.module.read_bytes()
+                    if image is None:
+                        image = raw
+                    self.assertEqual(raw, image)
+                    replay = ["--replay", os.environ["LEANCHECKER"]] if (
+                        kind == "option" and "LEANCHECKER" in os.environ
+                    ) else []
+                    result = self.check("--source", self.work / "case.spx", *replay)
+                    self.assertEqual(result.returncode, 0, result.stderr[-700:])
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["source"]["compared"], "matches")
+                    self.assertIn(label, report["claim"]["meaning"])
+                    self.assertIn("[65480, 65536)", report["claim"]["ends"])
+                    self.assertEqual(report["exports"], [dict(
+                        name=symbol("aff.first"), function="aff.first", status="certified",
+                        ends="proved", calls=[], host=[], depth_limit="not reached",
+                    )])
+                    self.assertEqual(report["lean"]["replayed"], bool(replay))
+                    self.assertLessEqual(set(report["lean"]["axioms"]),
+                                         {"propext", "Classical.choice", "Quot.sound"})
+                finally:
+                    self.work = previous
+
+    def test_changed_tag_with_a_fresh_digest_is_refused(self):
+        self.example("option")
+        raw = bytearray(self.module.read_bytes())
+        self.assertEqual(raw[327:332], bytes([0x41, 1, 0x36, 2, 0]))
+        raw[328] = 0
+        self.replace(bytes(raw))
+        self.refused(b"the file does not have the code of the source")
+
+    def test_identical_bytes_do_not_make_the_source_graph_interchangeable(self):
+        self.example("result")
+        self.rewrite(source=self.SOURCES["option"])
+        self.refused(b"Copy graph")
+
+
 class Entries(Case):
     """Single exports of a module that has other functions."""
 

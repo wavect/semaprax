@@ -94,6 +94,8 @@ const FILES: &[(&str, &[u8])] = embedded! {
     "kernel-stack/memory/CopyFrame.lean"
     "kernel-stack/memory/CopyWorker.lean"
     "kernel-stack/memory/Frame.lean"
+    "kernel-stack/memory/SumExport.lean"
+    "kernel-stack/memory/SumWorker.lean"
     "kernel-stack/print/Every.lean"
     "kernel-stack/print/Follow.lean"
     "kernel-stack/print/Heard.lean"

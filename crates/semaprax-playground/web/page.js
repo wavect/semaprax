@@ -1,5 +1,5 @@
 import { EXAMPLES } from "./examples.js";
-import { decode, encode } from "./link.js";
+import { decode, encode, readArguments, showArguments } from "./link.js";
 
 const at = (id) => document.getElementById(id);
 const source = at("source");
@@ -124,17 +124,17 @@ function run() {
 }
 
 function state() {
-  const text = at("arguments").value.replace(/\n$/, "");
   return {
     source: source.value,
-    arguments: text === "" ? [] : text.split("\n"),
+    arguments: readArguments(at("arguments").value),
     stdin: at("stdin").value,
   };
 }
 
 function open(program) {
+  const lines = showArguments(program.arguments ?? []);
   source.value = program.source;
-  at("arguments").value = (program.arguments ?? []).join("\n");
+  at("arguments").value = lines;
   at("stdin").value = program.stdin ?? "";
   at("input").open = Boolean(at("arguments").value || at("stdin").value);
 }

@@ -24,6 +24,18 @@ async function through(bytes, stream, limit) {
   return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
+// Each LF ends an argument. An unterminated final line also counts.
+export function readArguments(text) {
+  return text === "" ? [] : text.replace(/\n$/, "").split("\n");
+}
+
+export function showArguments(list) {
+  if (list.some((item) => /[\r\n]/.test(item))) {
+    throw new Error("an argument must fit on one line");
+  }
+  return list.join("\n") + (list.at(-1) === "" ? "\n" : "");
+}
+
 export async function encode({ source, arguments: list, stdin }) {
   const text = new TextEncoder().encode(JSON.stringify([source, list, stdin]));
   if (text.length > MAX_STATE_BYTES) throw new Error("the link holds too much text");

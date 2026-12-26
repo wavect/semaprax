@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { ask, describeTrap } from "../web/compiler.js";
 import { EXAMPLES } from "../web/examples.js";
-import { decode, encode } from "../web/link.js";
+import { decode, encode, readArguments, showArguments } from "../web/link.js";
 
 test("a link gives back its program", async () => {
   const program = { source: "module app;\n// é 😀 +/=\n", arguments: ["a b", ""], stdin: "x\n" };
@@ -12,6 +12,23 @@ test("a link gives back its program", async () => {
   assert.match(link, /^1\.[A-Za-z0-9_-]+$/);
   assert.deepEqual(await decode(`#${link}`), program);
   assert.equal(await decode(""), null);
+});
+
+test("opening a link gives Run the same arguments, including empty lines", async () => {
+  for (const [editor, expected] of [
+    ["", []], ["\n", [""]], ["\n\n", ["", ""]],
+    ["a b\n", ["a b"]], ["a b\n\n", ["a b", ""]],
+    ["é\n\n😀", ["é", "", "😀"]], ["a\n\n\n", ["a", "", ""]],
+  ]) {
+    const list = readArguments(editor);
+    assert.deepEqual(list, expected);
+    const link = await encode({ source: "", arguments: list, stdin: "" });
+    const reopened = showArguments((await decode(link)).arguments);
+    assert.deepEqual(readArguments(reopened), expected);
+  }
+  for (const value of ["a\nb", "a\rb", "a\r\nb"]) {
+    assert.throws(() => showArguments([value]), /one line/);
+  }
 });
 
 test("a link of another form is refused", async () => {

@@ -70,6 +70,11 @@ compressed bytes have a separate limit of 1 MiB plus 64 KiB for deflate overhead
 Copying and opening a link enforce both limits. Opening a link shows its program
 and does not run it.
 
+The arguments field has one argument per line. A final line break ends the
+last argument. A blank field means no arguments, and one blank line means
+one empty argument. An argument containing a line break cannot be shown in
+this editor, so the page refuses to open such a link.
+
 ## The module
 
 The module exports `memory` and four functions. `playground_input(length)`

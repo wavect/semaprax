@@ -64,11 +64,17 @@ or uncertainty blocks dependent rows. An unsupported translation marks
 that function's rows incomplete. The checker does not discard other
 functions because one failed.
 
-Before creating a solver, the checker recognizes a literal false conjunct
-or the negation of literal true as unsatisfiable, after validating all
-conjuncts' types and contexts. Other queries use the ordinary bounded
-solver, including domain witnesses and counterexamples. This shortcut does
-not reuse solver state or replace independent counterexample replay.
+Before creating a solver, the checker validates that every conjunct is
+Boolean and belongs to the main Z3 context. It can then discharge a search
+that includes literal false, the negation of literal true, or the direct
+negation of equality between structurally identical Boolean or 64-bit
+bit-vector terms. The equality check uses `z3.eq` on the two lowered operands.
+An equality such as `x == x + 0` still needs the ordinary bounded solver.
+
+Evaluation safety remains a separate obligation. For example, `0 / x` and
+`0` have identical lowered values, but evaluating the division still fails
+when `x` is zero. Domain witnesses, counterexamples and their independent
+replay follow the same checks as before. No solver state is reused.
 
 [Lowering](body_terms.py) uses 64-bit signed values and sign extension to
 128 bits to detect overflow of addition, subtraction and multiplication.

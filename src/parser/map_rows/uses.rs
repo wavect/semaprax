@@ -34,11 +34,7 @@ impl Rewrite<'_> {
     /// Capture the key before the row expression. A simple text place also
     /// needs a lookup on the original operand to enforce the map key type
     /// before `.to_string()` could turn a number into an accepted string.
-    fn capture_key(
-        &mut self,
-        place: &Place,
-        key: Range,
-    ) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
+    fn capture_key(&mut self, place: &Place, key: Range) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
         let value = self.value(key.0, key.1)?;
         let text = place.rows.key == "string";
         if !text

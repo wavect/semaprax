@@ -22,8 +22,10 @@
 //! misspelled name does not print itself. Every other text in braces stays what
 //! it is without this rewrite.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
+use super::lookahead::{generic_closes, GenericClose};
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{self, Token, TokenKind};
@@ -373,9 +375,24 @@ impl Written {
 
 /// Where the arguments that begin at `at` end: before each `,` and before the
 /// `)`. The `,` between type arguments ends none.
-fn argument_ends(tokens: &[Token], mut at: usize) -> Vec<usize> {
+fn argument_ends(
+    tokens: &[Token],
+    mut at: usize,
+    closes: &OnceCell<Vec<GenericClose>>,
+) -> Vec<usize> {
+    // In `x < a, b > (0)` the comma separates two comparisons. Only a
+    // name (possibly parenthesized) can take type arguments here. Use the
+    // parser's value names and lookahead once per outer type list.
+    let starts_types = |at: usize| {
+        if !matches!(tokens[at - 1].kind, TokenKind::Ident(_) | TokenKind::RParen) {
+            return false;
+        }
+        let kinds = closes.get_or_init(|| generic_closes(tokens));
+        super::assertions::type_arguments(tokens, kinds, at)
+    };
     let mut ends = Vec::new();
     let mut depth = 0usize;
+    let mut angles = 0usize;
     while let Some(token) = tokens.get(at) {
         match token.kind {
             TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
@@ -384,35 +401,14 @@ fn argument_ends(tokens: &[Token], mut at: usize) -> Vec<usize> {
                 break;
             }
             TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => depth -= 1,
-            TokenKind::Comma if depth == 0 => ends.push(at),
-            TokenKind::Lt => at = types_end(tokens, at).unwrap_or(at),
+            TokenKind::Comma if depth == 0 && angles == 0 => ends.push(at),
+            TokenKind::Lt if depth == 0 && (angles > 0 || starts_types(at)) => angles += 1,
+            TokenKind::Gt if depth == 0 => angles = angles.saturating_sub(1),
             _ => {}
         }
         at += 1;
     }
     ends
-}
-
-/// The `>` of the type arguments that open at the `<` at `open`.
-fn types_end(tokens: &[Token], open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (at, token) in tokens.iter().enumerate().skip(open) {
-        match token.kind {
-            TokenKind::Lt => depth += 1,
-            TokenKind::Gt if depth > 1 => depth -= 1,
-            TokenKind::Gt => {
-                let next = tokens.get(at + 1).map(|token| &token.kind);
-                let types = matches!(
-                    next,
-                    Some(TokenKind::LParen | TokenKind::ColonColon | TokenKind::LBrace)
-                );
-                return types.then_some(at);
-            }
-            TokenKind::Ident(_) | TokenKind::Dot | TokenKind::Comma => {}
-            _ => return None,
-        }
-    }
-    None
 }
 
 /// The call whose template is the literal at `at`, with its name.
@@ -571,7 +567,7 @@ pub(super) fn normalize(
     let tokens = prefixed(quoted::joined(tokens, source), &mut written);
     // A file is read for a name once, however many templates go to it.
     let found: Vec<usize> = {
-        let bindings = std::cell::OnceCell::new();
+        let bindings = OnceCell::new();
         let template =
             |at: &usize| matches!(&tokens[*at].kind, TokenKind::String(text) if text.contains('{'));
         (0..tokens.len())
@@ -599,6 +595,7 @@ pub(super) fn normalize(
     // The tokens that go in before the token at each index.
     let mut added: Vec<(usize, Vec<Token>)> = Vec::new();
     let mut texts = Vec::new();
+    let closes = OnceCell::new();
     for at in found {
         let TokenKind::String(text) = &tokens[at].kind else {
             continue;
@@ -643,7 +640,7 @@ pub(super) fn normalize(
             texts.push((at, "{}".to_owned()));
             continue;
         }
-        let ends = argument_ends(&tokens, at + 1);
+        let ends = argument_ends(&tokens, at + 1, &closes);
         let places = places(source, span);
         for (before, value, from) in read.values {
             let index = ends.get(before).or(ends.last()).copied().unwrap_or(at + 1);

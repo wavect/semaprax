@@ -1,4 +1,4 @@
-//! Expand independent i64v1 library modules from stdin. This checks the
+//! Pack or expand independent i64v1 library modules from stdin. This checks the
 //! packet's scalar projection, not linkage, execution or project admission.
 use semaprax::ast::{BinaryOp, Expr, ExprKind, Function, Type, UnaryOp};
 use semaprax::lexer::{lex, TokenKind};
@@ -12,19 +12,20 @@ const LIMIT: usize = 65_536;
 const FILE_LIMIT: usize = 8192;
 const LABEL: &str = "packet.spx";
 type Row = [String; 4];
-struct Files(Vec<(String, Vec<Row>)>);
+#[derive(PartialEq)]
+struct Files<T>(Vec<(String, T)>);
 
 // Collect in wire order and reject duplicate *decoded* keys, including
 // escaped spellings. A JSON Value or ordinary map would lose that evidence.
-impl<'de> Deserialize<'de> for Files {
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Files<T> {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-        struct Ordered;
-        impl<'de> Visitor<'de> for Ordered {
-            type Value = Files;
+        struct Ordered<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Ordered<T> {
+            type Value = Files<T>;
             fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-                out.write_str("a map of file labels to declaration lists")
+                out.write_str("a map of file labels to file contents")
             }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Files, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Files<T>, A::Error> {
                 let mut labels = HashSet::new();
                 let mut files = Vec::new();
                 while let Some(label) = map.next_key::<String>()? {
@@ -36,7 +37,7 @@ impl<'de> Deserialize<'de> for Files {
                 Ok(Files(files))
             }
         }
-        decoder.deserialize_map(Ordered)
+        decoder.deserialize_map(Ordered(std::marker::PhantomData))
     }
 }
 
@@ -195,7 +196,7 @@ fn unpack(input: &[u8]) -> Option<Vec<u8>> {
     if input.len() > LIMIT {
         return None;
     }
-    let (version, module, Files(files)): (String, String, Files) =
+    let (version, module, Files(files)): (String, String, Files<Vec<Row>>) =
         serde_json::from_slice(input).ok()?;
     if version != "i64v1" || !path(&module) || files.is_empty() {
         return None;
@@ -217,20 +218,98 @@ fn unpack(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub(crate) fn run(args: &[String]) -> Result<(), u8> {
-    if !matches!(args, [verb] if verb == "unpack") {
-        eprintln!("Usage: semaprax source-packet unpack");
-        return Err(1);
+// Recognize only the layout emitted by expand. This extracts candidate
+// rows without feeding arbitrary source to the parser. The acceptance
+// decision below belongs to unpack and a byte comparison of every file.
+fn rows(source: &str) -> Option<(&str, Vec<Row>)> {
+    if source.len() > FILE_LIMIT {
+        return None;
     }
+    let mut lines = source.lines();
+    let module = lines.next()?.strip_prefix("module ")?.strip_suffix(';')?;
+    let mut rows = Vec::new();
+    while let Some(separator) = lines.next() {
+        if !separator.is_empty() {
+            return None;
+        }
+        let id = lines.next()?.strip_prefix("@id(\"")?.strip_suffix("\")")?;
+        let (function, params) = lines
+            .next()?
+            .strip_prefix("fn ")?
+            .strip_suffix(") -> i64")?
+            .split_once('(')?;
+        let names = if params.is_empty() {
+            String::new()
+        } else {
+            params
+                .split(", ")
+                .map(|p| p.strip_suffix(": i64"))
+                .collect::<Option<Vec<_>>>()?
+                .join(" ")
+        };
+        if lines.next()? != "{" {
+            return None;
+        }
+        let body = lines.next()?.strip_prefix("    ")?;
+        if lines.next()? != "}" {
+            return None;
+        }
+        rows.push([id.to_owned(), function.to_owned(), names, body.to_owned()]);
+    }
+    Some((module, rows))
+}
+
+fn pack(input: &[u8]) -> Option<Vec<u8>> {
+    if input.len() > LIMIT {
+        return None;
+    }
+    let sources: Files<String> = serde_json::from_slice(input).ok()?;
+    let mut out = br#"["i64v1","#.to_vec();
+    let mut common = None;
+    for (label, source) in &sources.0 {
+        let (module, rows) = rows(source)?;
+        if let Some(first) = common {
+            if module != first {
+                return None;
+            }
+            out.push(b',');
+        } else {
+            common = Some(module);
+            serde_json::to_writer(&mut out, module).ok()?;
+            out.extend_from_slice(b",{");
+        }
+        serde_json::to_writer(&mut out, label).ok()?;
+        out.push(b':');
+        serde_json::to_writer(&mut out, &rows).ok()?;
+        if out.len() > LIMIT - 2 {
+            return None;
+        }
+    }
+    common?;
+    out.extend_from_slice(b"}]");
+    let restored: Files<String> = serde_json::from_slice(&unpack(&out)?).ok()?;
+    (restored == sources).then_some(out)
+}
+
+pub(crate) fn run(args: &[String]) -> Result<(), u8> {
+    let encode = match args {
+        [verb] if verb == "pack" => true,
+        [verb] if verb == "unpack" => false,
+        _ => {
+            eprintln!("Usage: semaprax source-packet pack|unpack");
+            return Err(1);
+        }
+    };
     let mut input = Vec::new();
     let output = io::stdin()
         .lock()
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut input)
         .ok()
-        .and_then(|_| unpack(&input))
+        .and_then(|_| if encode { pack(&input) } else { unpack(&input) })
         .ok_or_else(|| {
-            eprintln!("source-packet: invalid i64v1 packet");
+            let kind = if encode { "sources" } else { "packet" };
+            eprintln!("source-packet: invalid i64v1 {kind}");
             1u8
         })?;
     io::stdout().lock().write_all(&output).map_err(|_| 1)

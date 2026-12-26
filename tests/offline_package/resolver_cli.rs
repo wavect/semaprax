@@ -136,6 +136,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
+    const PACK: &str = "semaprax source-packet pack\n";
+    assert_eq!(stdout.matches(PACK).count(), 1);
+    assert!(stdout.contains("semaprax source-packet pack\nsemaprax source-packet unpack\n"));
+    stdout = stdout.replacen(PACK, "", 1);
     const PACKET: &str = "semaprax source-packet unpack\n";
     assert_eq!(stdout.matches(PACKET).count(), 1);
     assert!(stdout.contains("semaprax source-packet unpack\nsemaprax compact graph|"));

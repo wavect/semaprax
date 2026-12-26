@@ -4,9 +4,13 @@ use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 fn unpack(bytes: &[u8]) -> Output {
-    let root = TempDir::new("source-packet-unpack");
+    invoke("unpack", bytes)
+}
+
+fn invoke(verb: &str, bytes: &[u8]) -> Output {
+    let root = TempDir::new("source-packet");
     let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(["source-packet", "unpack"])
+        .args(["source-packet", verb])
         .current_dir(root.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -15,7 +19,8 @@ fn unpack(bytes: &[u8]) -> Output {
         .unwrap();
     child.stdin.take().unwrap().write_all(bytes).unwrap();
     let output = child.wait_with_output().unwrap();
-    root.close_empty().expect("unpack must leave no files");
+    root.close_empty()
+        .expect("source-packet must leave no files");
     output
 }
 
@@ -69,6 +74,11 @@ fn diff(x: i64, y: i64) -> i64
     let quoted = |source: &str| serde_json::to_string(source).unwrap();
     let expected = format!(r#"{{"z_aux":{},"A2":{}}}"#, quoted(first), quoted(second));
     accepted(packet, &expected);
+    let compact = invoke("pack", expected.as_bytes());
+    assert_eq!(compact.status.code(), Some(0), "{compact:?}");
+    assert!(compact.stderr.is_empty());
+    assert_eq!(compact.stdout, br#"["i64v1","garden.math",{"z_aux":[["old.delta","diff","x y","x - y"],["old.sample","sample","","diff(9, 2)"]],"A2":[["old.delta","diff","x y","if x > y { x - y } else { y - x }"]]}]"#);
+    accepted(&compact.stdout, &expected);
 }
 
 #[test]
@@ -135,4 +145,56 @@ fn source_and_encoded_output_have_separate_expansion_limits() {
     // Eight 8192-byte files fit the raw source cap exactly. JSON framing exceeds it.
     refused(packet(&module, 8).as_bytes());
     refused(packet(&module, 9).as_bytes());
+}
+
+#[track_caller]
+fn refuses_sources(input: &[u8]) {
+    let result = invoke("pack", input);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stdout.is_empty(), "partial packet: {result:?}");
+    assert_eq!(result.stderr, b"source-packet: invalid i64v1 sources\n");
+}
+
+#[test]
+fn packing_never_normalizes_or_drops_the_second_file() {
+    let file = "module m;\n\n@id(\"m.f\")\nfn f(x: i64) -> i64\n{\n    x + 1\n}\n";
+    let quoted = serde_json::to_string(file).unwrap();
+    for changed in [
+        file.replacen("module m;", "module n;", 1),
+        file.replace("x + 1", "x+1"),
+        file.replace("x + 1", "unknown(x)"),
+        file.replace("x + 1", "x == 1"),
+        file.replace("x + 1", "x + 1 // explanation"),
+        file.replace("x: i64", "x: bool"),
+        file.replace("@id(\"m.f\")\n", ""),
+        file.replace('\n', "\r\n"),
+        file.trim_end().to_owned(),
+        format!("{file}\n"),
+        format!("{}{}", " ".repeat(8192), file),
+    ] {
+        let other = serde_json::to_string(&changed).unwrap();
+        refuses_sources(format!(r#"{{"a":{quoted},"b":{other}}}"#).as_bytes());
+    }
+    refuses_sources(format!(r#"{{"a":{quoted},"\u0061":{quoted}}}"#).as_bytes());
+    for bytes in [b"{}".as_slice(), b"[]", b"{\"a\":1}", b"\xff", b""] {
+        refuses_sources(bytes);
+    }
+}
+
+#[test]
+fn packing_checks_the_wire_and_source_limits_separately() {
+    let template = "module ;\n\n@id(\"id\")\nfn f() -> i64\n{\n    1\n}\n";
+    let module = "a".repeat(8192 - template.len());
+    let input = |m: &str| {
+        serde_json::json!({"a": template.replace("module ;", &format!("module {m};"))}).to_string()
+    };
+    let expected = input(&module);
+    let mut padded = expected.as_bytes().to_vec();
+    padded.resize(65_536, b' ');
+    let out = invoke("pack", &padded);
+    assert!(out.status.success() && out.stderr.is_empty());
+    accepted(&out.stdout, &expected);
+    padded.push(b' ');
+    refuses_sources(&padded);
+    refuses_sources(input(&format!("{module}b")).as_bytes());
 }

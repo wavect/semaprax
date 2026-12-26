@@ -42,7 +42,7 @@ STATEMENTS = set(
 TAILS = ("ite", "letIn", "and", "or")
 COMMON = "PrintCommon"
 SCRIPT = HERE / "run.mjs"
-CASES = "pieces streams nested fault broken twice loops exits returns tail".split()
+CASES = "pieces streams nested fault broken twice loops exits returns tail step".split()
 # `semaprax.js` of a package with these two imports, with `@` for the module digest.
 RUNTIME_SHA256 = "522c585dd1b8dc040088e9d1967c0bfc28c92d4118952afed27b2d5c2dd1e4c1"
 # Each turn of a loop takes one, and so does each nested construct.
@@ -280,8 +280,18 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
             (heard("plainCertified", *builds[1]), ["plainCertified"]),
             (checks, ["kernel", *DAMAGED * damage]),
         ]
+    # Only this exact source requires the guarded plain step. Other programs
+    # may still have optimizations outside the image theorem.
+    step = graph["module"] == "step" and source == read(HERE / "cases/step.spx")
+    if step:
+        need(general(program) == "ending", "guarded loop needs the ending theorem")
+        need(
+            row["outcome"] == {"value": "0"} and not row["stderr"]
+            and bytes(row["stdout"]) == b"items: 9223372036854775806\n2\n3\n4\n",
+            "guarded loop result or output",
+        )
     if general(program):
-        files.append(image(program, main, builds, damage, spelled, start, judge))
+        files.append(image(program, main, builds, damage, spelled, start, judge, step))
     need(files, "no theorem about every such program")
     return [
         ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
@@ -289,7 +299,7 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
     ]
 
 
-def image(program, main, builds, damage, spelled, start, judge):
+def image(program, main, builds, damage, spelled, start, judge, step=False):
     """That the modules are the ones that Lean computes from the program. For the
     plain one Lean says whether it is, and proves what it says."""
     (raw, row), (plain, _) = builds
@@ -310,10 +320,22 @@ def plain : CoreBytes.Bytes := {array(plain)}
   {theorem} (by decide +kernel : {is_plain} = true)
 """
     else:
+        need(not step, "guarded plain loop did not match the image")
         names[1] = "plainDiffers"
         text += f"""theorem plainDiffers : {is_plain} = false := by decide +kernel
 """
     text += f"theorem text : {spelled} source = true := by decide +kernel\n"
+    if step:
+        # show has two parameters and a result local, then its counter at 3.
+        # local.get 3, i64.const 1, i64.add, local.set 3. Change only add to sub.
+        sequence = bytes.fromhex("20 03 42 01 7c 21 03")
+        need(plain.count(sequence) == 1, "expected one guarded plain step")
+        opcode = plain.index(sequence) + 4
+        names.append("alteredStep")
+        text += f"""
+theorem alteredStep : isImage program {main} true {ranked} (plain.set {opcode} 125) {wide} = false := by
+  decide +kernel
+"""
     if damage and any(event[0] == 7 for event in row["events"]):
         word, _ = literal(raw, row["events"])
         names.append("another")

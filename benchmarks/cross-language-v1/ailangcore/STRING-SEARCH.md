@@ -59,3 +59,27 @@ node benchmarks/cross-language-v1/ailangcore/string_search.mjs "$scratch/before.
 
 Compare template hashes, case counts and expected results with the receipt.
 Timing samples vary by machine, engine and load.
+
+## Text Toolkit replay (#3165)
+
+For `build --target web --profile text-toolkit-v1`, use the trusted
+`toolkit.mjs` and sibling `toolkit.wasm` captured by `search_capture.rs`
+from each compiler library in separate directories. The capture uses
+`emit_text_toolkit_module` for the same selected export on both revisions.
+
+```sh
+node benchmarks/cross-language-v1/ailangcore/string_search.mjs --toolkit \
+  "$scratch/before/toolkit.mjs" "$scratch/after/toolkit.mjs" > "$scratch/toolkit-search.json"
+```
+
+The driver authenticates each module through its own loader and checks that
+two calls to `app.main` return byte offset 2. A measurement copy exposes the
+private arena factory to the same byte oracle and timing loop as above.
+The host validates UTF-8 when it mints each literal. Dropped tokens must
+poison a later use, and every valid pair must settle without live owners.
+The recorded hashes identify the two loaders. This measurement excludes
+the frozen internal String v1 and Copy Variant hosts.
+
+See the [Toolkit results](TOOLKIT-SEARCH.md), [resident and packed
+Wasm measurements](WASM-SEARCH.md) and [native owner and view
+results](NATIVE-SEARCH.md) for the other routes, including regressions.

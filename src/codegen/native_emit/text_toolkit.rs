@@ -203,12 +203,8 @@ static __attribute__((unused)) spx_status_token spx_string_find_v1(
     const char *needle, uint64_t needle_length, int64_t from, int64_t *result_out
 ) {
     if (from < INT64_C(0) || (uint64_t)from > length) return spx_text_failure_v1(spx_ctx, UINT32_C(1));
-    int64_t found = INT64_C(-1);
-    if (needle_length == UINT64_C(0)) found = from;
-    else if (needle_length <= length)
-        for (uint64_t offset = (uint64_t)from; offset <= length - needle_length; ++offset)
-            if (value[offset] == needle[0] && memcmp(value + offset, needle, (size_t)needle_length) == 0) { found = (int64_t)offset; break; }
-    *result_out = found;
+    const uint64_t found = spx_text_search_v1(value, length, needle, needle_length, (uint64_t)from);
+    *result_out = found == UINT64_MAX ? INT64_C(-1) : (int64_t)found;
     return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) spx_status_token spx_string_byte_at_v1(

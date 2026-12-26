@@ -92,6 +92,15 @@ the causes `collection_owners`, `collection_bytes`, or `collection_tokens`.
 
 Slice checks signed byte ranges before UTF-8 boundaries. Find permits byte
 starts inside a code point and an empty needle matches exactly at `from`.
+For `build --target web --profile text-toolkit-v1`, Find and Contains share
+the ordinary Web two-way byte search. It returns the first matching offset
+in linear worst-case time with constant auxiliary space. Both operations
+borrow authenticated buffers. An invalid Find offset returns status 23 and
+leaves the result slot untouched. The frozen internal String v1 and Copy
+Variant hosts retain their previous Contains loop, which can rescan a long
+matching prefix at every position. The separate literal-format-v1 host
+also keeps its existing search code.
+
 ByteAt returns the unsigned byte as `i64`. Trim removes only the six specified
 ASCII whitespace bytes. Decimal parsing accepts an optional minus followed by
 one or more ASCII digits, rejects overflow and all trailing text, and permits

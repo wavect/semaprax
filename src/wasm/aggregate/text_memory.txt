@@ -550,22 +550,13 @@ fn starts_with carrier:i64 prefix:i64 = i32 | a:i32 b:i32
   if - i32.const 0 return end
   local.get a local.get b local.get prefix i32.wrap_i64 call same_bytes
 
-fn contains carrier:i64 needle:i64 = i32 | a:i32 b:i32 m:i32 last:i32 first:i32
+fn contains carrier:i64 needle:i64 = i32 | a:i32 b:i32 n:i32 m:i32
   local.get carrier call address local.tee a i32.eqz
   local.get needle call address local.tee b i32.eqz i32.or
   if - local.get carrier local.get needle call host.contains return end
-  local.get needle i32.wrap_i64 local.tee m i32.eqz
-  if - i32.const 1 return end
-  local.get m local.get carrier i32.wrap_i64 i32.gt_u
-  if - i32.const 0 return end
-  local.get a local.get carrier i32.wrap_i64 i32.add local.get m i32.sub local.set last
-  local.get b i32.load8_u 0 local.set first
-  loop -
-    local.get a i32.load8_u 0 local.get first i32.eq
-    if - local.get a local.get b local.get m call same_bytes if - i32.const 1 return end end
-    local.get a i32.const 1 i32.add local.tee a local.get last i32.le_u br_if 0
-  end
-  i32.const 0
+  local.get carrier i32.wrap_i64 local.set n
+  local.get needle i32.wrap_i64 local.set m
+  ;; The assembler appends text_search.txt here, after both addresses resolve.
 
 ;; Every byte but those from 128 to 191 starts a character. Eight bytes at a
 ;; time have a 1 in each such byte, and a product adds them up.

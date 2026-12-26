@@ -160,6 +160,11 @@ const missing = carrier(0, 3), live = carrier(b, 3);
 assert.equal(e(missing, live), 1);
 assert.deepEqual(trace, [missing, live, "fallback", missing, live]);
 assert.throws(() => s(a, bytes.length - 7, 8), WebAssembly.RuntimeError);
+// A mismatch in the first chunk stops before the out-of-range tail.
+bytes.copy(bytes, bytes.length - 8, a, a + 8);
+bytes[bytes.length - 1] ^= 1;
+assert.equal(s(a, bytes.length - 8, 9), 0);
+bytes[bytes.length - 1] ^= 1;
 assert.throws(() => s(a, bytes.length - 8, 9), WebAssembly.RuntimeError);
 
 function mutate(body, pattern, index, value) {

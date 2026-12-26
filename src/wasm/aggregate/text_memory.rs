@@ -500,6 +500,11 @@ impl TextMemory {
         let base = base(program, stack_bytes);
         let toolkit = text_toolkit::selected(program);
         let (mut functions, mut constants) = parse(SOURCE, base);
+        let contains = functions
+            .iter_mut()
+            .find(|f| f.name == "contains")
+            .expect("module text search");
+        contains.append_search();
         if let Some(bytes) = stack_bytes {
             let frames = frames(program, bytes);
             for (name, value) in [
@@ -783,7 +788,31 @@ fn parse(source: &'static str, base: u32) -> (Vec<Function>, HashMap<&'static st
     (functions, constants)
 }
 
+/// Mixed data modules have no KMP workspace. Their borrow ABI puts
+/// the pointer in the low word and the byte count in the high word.
+pub(super) fn packed_contains() -> Vec<u8> {
+    const PACKED: &str = "
+fn contains carrier:i64 needle:i64 = i32 | a:i32 b:i32 n:i32 m:i32
+  local.get carrier i32.wrap_i64 local.set a
+  local.get needle i32.wrap_i64 local.set b
+  local.get carrier i64.const 32 i64.shr_u i32.wrap_i64 local.set n
+  local.get needle i64.const 32 i64.shr_u i32.wrap_i64 local.set m
+";
+    let (mut functions, constants) = parse(PACKED, 0);
+    functions[0].append_search();
+    functions[0].assemble(&constants, &HashMap::new())
+}
+
 impl Function {
+    /// Inline the same read-only search after the profile-specific unpacking.
+    /// No new function index, imports, global state or scratch region.
+    fn append_search(&mut self) {
+        let (mut fragments, _) = parse(include_str!("text_search.txt"), 0);
+        let search = fragments.pop().expect("text search fragment");
+        self.locals.extend(search.locals);
+        self.body.extend(search.body);
+    }
+
     fn assemble(
         &self,
         constants: &HashMap<&'static str, i64>,

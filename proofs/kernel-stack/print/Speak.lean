@@ -98,6 +98,15 @@ def arithmeticCode (way : Way) (op : ArithOp) (rhs : Expr) : List Op :=
     | _ => arithCode way op
   else arithCode way op
 
+-- The plain build still needs the checks for zero, signed overflow
+-- and unknown divisors. A certified build always calls the import.
+example : arithmeticCode (some 0) .div (.intLit 0) = arithCode (some 0) .div ∧
+    arithmeticCode (some 0) .mod (.intLit (-1)) = arithCode (some 0) .mod ∧
+    arithmeticCode (some 0) .div (.var 0) = arithCode (some 0) .div ∧
+    arithmeticCode none .div (.intLit 2) = arithCode none .div ∧
+    arithmeticCode none .mod (.intLit 3) = arithCode none .mod := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 /- `Γ` has the bindings in scope and `Δ` the numbers of an unfinished print. -/
 mutual
 def expr (W : World) (S : Site) (Δ Γ : Context) (n : Nat) : Expr → Option (Piece Ty)

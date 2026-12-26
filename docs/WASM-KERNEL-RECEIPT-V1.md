@@ -264,6 +264,16 @@ What this needs from the rest of the file, and where it comes from:
 | The engine accepts the file | Assumed. The types inside uncertified functions are not checked |
 | No host function calls an export before it returns | Assumed |
 
+Both this profile and the statement profile below check the lexical
+boundaries of each unquoted passage in [Lean](../proofs/kernel-stack/codec/Entries.lean)
+(#3201). A line that looks like a complete function inside a multiline
+string cannot supply a certified declaration. The scanner follows
+escapes, character literals and line comments. It rejects a second
+module or a duplicate function name even when the name follows
+whitespace or a line comment. For safety, a passage ending inside a
+literal or between `fn` and its name is ineligible. A complete unrelated
+string containing a function name can remain outside the proof.
+
 The other source text is not proved to be a valid program. A changed byte in an
 uncertified function is refused by the digest. With a receipt for the changed module,
 the certified exports are certified again, because nothing is said about that function.

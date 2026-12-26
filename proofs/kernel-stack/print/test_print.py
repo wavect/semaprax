@@ -225,6 +225,28 @@ class Live(unittest.TestCase):
             unrun=False,
         )
 
+    def test_else_if_boundaries(self):
+        self.args.source = [HERE / "cases/chain.spx"]
+        self.args.unrun = True
+        common = b"\n".join(map(printing.read, printing.PARTS))
+        library = printing.COMMON
+        printing.check(
+            self.args.lean, self.work, library, common, printing.THEOREMS,
+            "-o", f"{library}.olean",
+        )
+        names = ["distinct", "statements", "returns", "operators"]
+        printing.check(
+            self.args.lean, self.work, "BranchChecks",
+            (HERE / "BranchChecks.lean").read_bytes(),
+            ["BranchChecks." + name for name in names],
+        )
+        files, row = printing.build(self.args, self.work, 0, self.args.source[0].read_bytes())
+        self.assertEqual(row["outcome"], {"value": "3"})
+        self.assertEqual((row["stdout"], row["stderr"]), ([], []))
+        ((content, wanted),) = files
+        self.assertEqual(wanted, ["PrintCase0." + n for n in ("ending", "plainEnding", "text")])
+        printing.check(self.args.lean, self.work, "Chain", content, wanted)
+
     def test_template_spelling(self):
         # Use the same library for competing source trees and actual images.
         self.args.source = [HERE / "cases/templates.spx"]

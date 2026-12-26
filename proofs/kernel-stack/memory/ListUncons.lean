@@ -112,6 +112,8 @@ private theorem cleared (m : Bytes) (b : Nat) :
     unfold clearFrame
     rw [round_trip 8 _ _ 0 (by decide)]
   rw [halves] at first last
+  change read 4 (clearFrame m b) (b + 16) +
+    4294967296 * read 4 (clearFrame m b) (b + 20) = 0 at last
   unfold lanes
   simp only [Prod.mk.injEq]
   omega
@@ -188,7 +190,7 @@ private theorem cell_bytes (ok : Valid h) (live : Live h p) :
       some (BitVec.ofNat 64 (read 8 h.bytes p)) := by
     rw [load, ite_eq_left ha, first] <;> rfl
   let w := BitVec.ofNat 64 (read 8 h.bytes (p + 8))
-  have meta : load h.pages (metaSlot p) h.bytes = some w := by
+  have packedRead : load h.pages (metaSlot p) h.bytes = some w := by
     rw [load, ite_eq_left hb, second] <;> rfl
   have bits : w.toNat = read 8 h.bytes (p + 8) :=
     Nat.mod_eq_of_lt (word_bound h.bytes (p + 8))
@@ -201,7 +203,7 @@ private theorem cell_bytes (ok : Valid h) (live : Live h p) :
   have tail : tailOfCell w = read 4 h.bytes (p + 12) := by
     unfold tailOfCell
     omega
-  simp [readCell, head, meta, size, tail]
+  simp [readCell, head, packedRead, size, tail]
 
 private theorem preserve (ok : Valid h) (frame : Writable h b) {m : Bytes}
     (same : Outside b h.bytes m) (old : ListAt h p xs) :
@@ -237,7 +239,8 @@ private theorem nonempty (frame : Writable h b) (live : Live h p) :
   simp only [resultBytes, ite_eq_right ne]
   rw [afterHead]
   simp only [withHead, afterTag]
-  exact populated h.bytes b _ _ (word_bound h.bytes p) (bounded h.bytes (p + 12))
+  exact populated h.bytes b (read 8 h.bytes p) (read 4 h.bytes (p + 12))
+    (word_bound h.bytes p) (bounded h.bytes (p + 12))
 
 theorem access_bounds (ok : Valid h) (frame : Writable h b) (root : ListAt h p xs) :
     b + 24 ≤ h.pages * 65536 ∧ h.pages * 65536 < 4294967296 ∧

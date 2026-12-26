@@ -87,6 +87,8 @@ pub enum Attempt {
     FileRead,
     FileReadText,
     FileStatus,
+    FileStat,
+    FileList,
 }
 
 impl super::Evaluator<'_> {

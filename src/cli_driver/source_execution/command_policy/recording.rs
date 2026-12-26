@@ -232,6 +232,13 @@ impl Recording {
             Attempt::StdoutWrite | Attempt::StdoutAppend => EFFECTS[2],
             Attempt::StderrWrite | Attempt::StderrAppend => EFFECTS[3],
             Attempt::FileRead | Attempt::FileReadText | Attempt::FileStatus => EFFECTS[4],
+            // The read allowlist always refuses metadata and listing before
+            // any journaled provider read, regardless of the read budget.
+            Attempt::FileStat | Attempt::FileList => {
+                return failure["effect"] == EFFECTS[4]
+                    && kind == Some("scope")
+                    && call == self.calls.len();
+            }
         };
         if failure["effect"] != effect {
             return false;

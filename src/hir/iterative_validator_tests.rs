@@ -911,9 +911,15 @@ fn validator_copies_refuse_a_right_operand_that_moves_a_compared_view_owner() {
         unreachable!("fixture argument is a place")
     };
     taken.root = viewed.root.clone();
-    let expression = hostile.functions[index].body.clone();
-    let scope = validate_expression_hostile(&hostile, "pin.compared_view", &expression, "body");
+    let expression = &hostile.functions[index].body;
+    let ResolvedExprKind::Block { tail, .. } = &expression.kind else {
+        unreachable!()
+    };
+    let scope = validate_expression_hostile(&hostile, "pin.compared_view", tail, "body.tail");
     assert_eq!(scope["names"], Availability::Moved);
+    // The failed block discards its child scope, including the move.
+    let outer = validate_expression_hostile(&hostile, "pin.compared_view", expression, "body");
+    assert_eq!(outer["names"], Availability::Available);
 }
 
 /// A built-in reads a lent map after its arguments have run, so every copy
@@ -942,9 +948,15 @@ fn validator_copies_refuse_an_argument_that_moves_a_lent_map() {
         unreachable!("fixture argument is a place")
     };
     taken.root = lent.root.clone();
-    let expression = hostile.functions[index].body.clone();
-    let scope = validate_expression_hostile(&hostile, "pin.lent_map", &expression, "body");
+    let expression = &hostile.functions[index].body;
+    let ResolvedExprKind::Block { tail, .. } = &expression.kind else {
+        unreachable!()
+    };
+    let scope = validate_expression_hostile(&hostile, "pin.lent_map", tail, "body.tail");
     assert_eq!(scope["m"], Availability::Moved);
+    // The failed block discards its child scope, including the move.
+    let outer = validate_expression_hostile(&hostile, "pin.lent_map", expression, "body");
+    assert_eq!(outer["m"], Availability::Available);
 }
 
 /// `file_stat(bytes_as_slice(path), takeb(path))`: the host operation reads
@@ -973,7 +985,13 @@ fn validator_copies_refuse_an_argument_that_moves_the_owner_of_a_host_view() {
         unreachable!("fixture argument is a place")
     };
     taken.root = viewed.root.clone();
-    let expression = hostile.functions[index].body.clone();
-    let scope = validate_expression_hostile(&hostile, "pin.host_view", &expression, "body");
+    let expression = &hostile.functions[index].body;
+    let ResolvedExprKind::Block { tail, .. } = &expression.kind else {
+        unreachable!()
+    };
+    let scope = validate_expression_hostile(&hostile, "pin.host_view", tail, "body.tail");
     assert_eq!(scope["path"], Availability::Moved);
+    // The failed block discards its child scope, including the move.
+    let outer = validate_expression_hostile(&hostile, "pin.host_view", expression, "body");
+    assert_eq!(outer["path"], Availability::Available);
 }

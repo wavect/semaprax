@@ -111,3 +111,16 @@ body. Compare the source, graph and proof digests separately from tool
 identity when repeating the measurement. A changed driver or checker
 changes its own binding even if every proof row matches. Solver counts
 alone establish neither elapsed time savings nor contract compatibility.
+
+The [four-way receipt](vera/literal-pair.json) uses the compiler built
+from `ac5778b19` with Z3 5.5.0.0. The ordered proof digests, source,
+graphs and both earlier counts matched the #3123 receipt in every case.
+
+| Nine functions | Fresh solver for every query | Literal only | Reflexive equality | With literal pair |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged | 44 | 36 | 27 | 9 |
+| Broken body | 44 | 36 | 28 | 10 |
+| Weakened contract | 44 | 34 | 26 | 9 |
+
+The nine domain witnesses remain in every case. The tenth query on the
+broken body still refuted `probe.score6` with the same nonzero argument.

@@ -243,7 +243,7 @@ private theorem nonempty (frame : Writable h b) (live : Live h p) :
     (word_bound h.bytes p) (bounded h.bytes (p + 12))
 
 theorem access_bounds (ok : Valid h) (frame : Writable h b) (root : ListAt h p xs) :
-    b + 24 ≤ h.pages * 65536 ∧ h.pages * 65536 < 4294967296 ∧
+    b + 24 ≤ h.pages * 65536 ∧ h.pages * 65536 ≤ 4294967296 ∧
       (p = 0 ∨ p + 16 ≤ h.pages * 65536) := by
   unfold Valid at ok
   refine ⟨frame.1, by omega, ?_⟩

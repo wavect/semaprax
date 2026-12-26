@@ -4,7 +4,7 @@ import ListCell
   Fixed-capacity refinement of the closed list_cons memory operations in
   src/wasm/aggregate/list_ops.rs. The head and tail have been evaluated,
   the cursor is exclusive, and growth is unavailable. The input tail must
-  be related by ListAt. The fixed heap has fewer than 65536 pages.
+  be related by ListAt. The fixed heap has at most 65536 pages.
   No claim about decoding, arbitrary outside pointers, growth success,
   a wrapper, an engine or a receipt.
 -/

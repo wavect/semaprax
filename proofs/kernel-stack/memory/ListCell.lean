@@ -7,7 +7,7 @@ import Frame
   published since reset. Only pointers related by ListAt may be supplied
   as tails. The counter alone cannot authenticate an arbitrary heap.
 
-  Fixed available capacity, fewer than 65536 pages. A capacity miss models
+  Fixed available capacity, up to 65536 pages. A capacity miss models
   the branch where no growth is available. The final 16 bytes of memory32
   are reserved independently. The two adjacent i32 stores are modeled by
   one private little-endian word before publication. No claim about the
@@ -26,8 +26,21 @@ structure Heap where
 def reset (m : Bytes) (pages top : Nat) : Heap := ⟨m, pages, top, top⟩
 
 abbrev Valid (h : Heap) : Prop :=
-  0 < h.pages ∧ h.pages < 65536 ∧ 0 < h.start ∧ h.start % 16 = 0 ∧
-  h.start ≤ h.next ∧ h.next % 16 = 0 ∧ h.next ≤ h.pages * 65536
+  0 < h.pages ∧ h.pages ≤ 65536 ∧ 0 < h.start ∧ h.start % 16 = 0 ∧
+  h.start ≤ h.next ∧ h.next % 16 = 0 ∧ h.next ≤ h.pages * 65536 ∧
+  h.next ≤ 4294967280
+
+/-- At the memory32 maximum, the last aligned cell cannot be published.
+    Its successor address would wrap the cursor to zero. -/
+def capacity (h : Heap) : Nat := min (h.pages * 65536) 4294967280
+
+/-- The previous domain retains its exact physical capacity. -/
+theorem smaller_heap (h : Heap) (small : h.pages < 65536) :
+    capacity h = h.pages * 65536 ∧
+    (Valid h ↔ 0 < h.pages ∧ 0 < h.start ∧ h.start % 16 = 0 ∧
+      h.start ≤ h.next ∧ h.next % 16 = 0 ∧ h.next ≤ h.pages * 65536) := by
+  unfold capacity Valid
+  omega
 
 abbrev Live (h : Heap) (p : Nat) : Prop :=
   0 < p ∧ h.start ≤ p ∧ p % 16 = 0 ∧ p + 16 ≤ h.next
@@ -252,14 +265,15 @@ theorem load_after_publish (ok : Valid h) (room : Room h) (tail : ListAt h q xs)
     simp only [Live, publish]
     omega
 
-theorem shared_tail (ok : Valid h) (room : Room h) (tail : ListAt h q xs)
-    (small : xs.length < 8192) (both : h.next + 32 ≤ h.pages * 65536) (x y : Word) :
+theorem shared_within_capacity (ok : Valid h) (room : Room h) (tail : ListAt h q xs)
+    (small : xs.length < 8192) (both : h.next + 32 ≤ capacity h) (x y : Word) :
     ∃ a b, cons h x q = (.allocated h.next, a) ∧ cons a y q = (.allocated a.next, b) ∧
       a.next = h.next + 16 ∧ ListAt b h.next (x :: xs) ∧ ListAt b a.next (y :: xs) ∧
       ListAt b q xs := by
   obtain ⟨a, first, va, step, _, pages, _, left, keep⟩ :=
     load_after_publish ok room tail small x
   have more : Room a := by
+    unfold capacity at both
     unfold Valid at ok
     unfold Room
     omega
@@ -267,6 +281,34 @@ theorem shared_tail (ok : Valid h) (room : Room h) (tail : ListAt h q xs)
     load_after_publish va more (keep q xs tail) small y
   exact ⟨a, b, first, second, step, keep' _ _ left, right, keep' _ _ (keep _ _ tail)⟩
 
+-- Recover the two allocations with the original physical-space premise
+-- on every smaller heap.
+theorem shared_tail (ok : Valid h) (room : Room h) (tail : ListAt h q xs)
+    (small : xs.length < 8192) (both : h.next + 32 ≤ h.pages * 65536)
+    (below : h.pages < 65536) (x y : Word) :
+    ∃ a b, cons h x q = (.allocated h.next, a) ∧ cons a y q = (.allocated a.next, b) ∧
+      a.next = h.next + 16 ∧ ListAt b h.next (x :: xs) ∧ ListAt b a.next (y :: xs) ∧
+      ListAt b q xs := by
+  rw [← (smaller_heap h below).1] at both
+  exact shared_within_capacity ok room tail small both x y
+
+/-- Precisely one more cell fits. A second allocation with a short tail
+    is refused before writing, even though its bytes would be addressable. -/
+theorem final_cell (ok : Valid h) (maximum : h.pages = 65536)
+    (last : h.next = 4294967264) (tail : ListAt h q xs) (short : xs.length < 8192)
+    (x y : Word) :
+    ∃ a, cons h x q = (.allocated h.next, a) ∧ Valid a ∧
+      a.next = 4294967280 ∧ ListAt a h.next (x :: xs) ∧
+      (∀ r ys, ListAt h r ys → ListAt a r ys) ∧ cons a y q = (.exhausted, a) := by
+  have room : Room h := by rw [Room, maximum, last]; decide
+  obtain ⟨a, first, va, step, _, _, _, left, keep⟩ :=
+    load_after_publish ok room tail short x
+  have stop : ¬ Room a := by unfold Room; omega
+  exact ⟨a, first, va, by omega, left, keep, exhaustion va (keep _ _ tail) short stop y⟩
+
+#print axioms smaller_heap
+#print axioms shared_within_capacity
+#print axioms final_cell
 #print axioms unpack
 #print axioms retired
 #print axioms nil_safe
@@ -299,7 +341,7 @@ example (x y z : Word) :
     rw [step, pages]
     decide
   obtain ⟨b, c, second, third, advance, left, right, kept⟩ :=
-    shared_tail va room tail (show 1 < 8192 by decide) both x y
+    shared_tail va room tail (show 1 < 8192 by decide) both (by omega) x y
   have cursor : b.next = 65536 := by omega
   rw [step] at second left
   rw [cursor] at third right
@@ -318,7 +360,16 @@ example : sizeOfCell (pack 7 65536) ≠ 65536 := by decide
 example : (cons initial 1 65504).1 = Outcome.invalid := by rfl
 example : (cons (reset blank 1 65536) 1 0).1 = Outcome.exhausted := by rfl
 example : (cons (reset blank 2 65535) 1 0).1 = Outcome.invalid := by rfl
-example : (cons (reset blank 65536 65536) 1 0).1 = Outcome.invalid := by rfl
+-- The old 65536-page refusal came from the restricted model. The emitted
+-- guard admits that page count and rejects out-of-range arenas.
+example : (cons (reset blank 65536 65536) 1 0).1 = Outcome.allocated 65536 := by rfl
+example : (cons (reset blank 65537 65536) 1 0).1 = Outcome.invalid := by rfl
+example : (cons (reset blank 65536 4294967296) 1 0).1 = Outcome.invalid := by rfl
+example : (cons (reset blank 65536 4294967264) 1 0).1 = Outcome.allocated 4294967264 := by rfl
+example : cons (reset blank 65536 4294967280) 1 0 =
+    (.exhausted, reset blank 65536 4294967280) := by rfl
+example : reserve (reset blank 65536 4294967280) 1 0 8192 =
+    (.lengthLimit, reset blank 65536 4294967280) := by rfl
 example : ¬ Room (reset blank 65536 4294967280) := by decide
 
 -- Isolate the pre-allocation decision without fabricating a related tail.

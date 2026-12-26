@@ -9,7 +9,7 @@ set_option maxHeartbeats 6000000 in
 private theorem uncons_action (grant : Bool)
     (a0 a1 base a3 a4 a5 p a7 a8 a9 a10 a11 : Nat) (rest stack globals : Raw)
     (pages : Nat) (ws : List Write) (grows : Nat)
-    (frame : base + 8 + 24 ≤ pages * 65536) (small : pages * 65536 < 4294967296)
+    (frame : base + 8 + 24 ≤ pages * 65536) (small : pages * 65536 ≤ 4294967296)
     (cell : p = 0 ∨ p + 16 ≤ pages * 65536) :
     uncons.act grant
       ⟨a0 :: a1 :: base :: a3 :: a4 :: a5 :: p :: a7 :: a8 :: a9 :: a10 :: a11 :: rest,

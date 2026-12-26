@@ -4,6 +4,10 @@
 use std::path::Path;
 use std::process::Command;
 
+#[expect(
+    dead_code,
+    reason = "std.text.ops uses only Vec imports. web_import_inventory tests the owner and Box extensions"
+)]
 #[path = "../../../src/wasm/owned_vec_web.rs"]
 mod runtime;
 

@@ -162,7 +162,7 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
         let mut commas = super::captured::argument_ends(&tokens, index + 2, &closes);
         let Some(end) = commas
             .pop()
-            .filter(|&end| !is(&tokens, end, &TokenKind::Comma))
+            .filter(|&end| is(&tokens, end, &TokenKind::RParen))
         else {
             output.push(token.clone());
             continue;

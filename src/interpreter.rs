@@ -3667,8 +3667,8 @@ fn execute_prepared_hosted_command(
     let mut stdout = evaluator.stdout_transcript.take().unwrap_or_default();
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
     if !matches!(outcome, CommandEvaluationOutcome::ReturnedBool(_)) {
-        stdout.clear();
-        stderr.clear();
+        stdout = Vec::new();
+        stderr = Vec::new();
     }
     Ok((
         CommandEvaluation {

@@ -6,6 +6,7 @@ intentional parse failures against the actual parser.
 
 import ast
 import hashlib
+import itertools
 import os
 import pathlib
 import re
@@ -66,6 +67,39 @@ def spellings():
                 + locals_ + "    " + (written if body else "") + "\n    0\n}\n"
             )
         yield f"SOURCE-SPELLINGS-V1.md:{number}", source
+
+
+class Spacing(unittest.TestCase):
+    def test_nested_value_before_punctuation_has_one_continuation(self):
+        def lit(text):
+            return ("lit", text)
+
+        rules, start = check.spaced({
+            "program": [["value", lit(";")]],
+            "value": [[lit("x")], [lit("("), "value", lit(")")]],
+        })
+        self.assertNotIn("|", rules[start])
+        self.assertEqual(len([name for name in rules if name.startswith("value-")]), 1)
+        self.assertEqual(check.factored([("x",), ("x", "y"), ("x", "z")]), 'x ("" | y | z)')
+
+    def test_nullable_separators_and_whitespace(self):
+        # A nullable suffix passes on the previous word boundary. A
+        # punctuation token, including one in a recursive call, resets it.
+        grammar = {
+            "program": ("alt", [("seq", [("ref", "value"), ("opt", ("lit", ";")),
+                                          ("opt", ("lit", "y")), ("lit", "z")])]),
+            "value": ("alt", [("seq", [("lit", "x")]),
+                              ("seq", [("lit", "("), ("ref", "value"), ("lit", ")")])]),
+        }
+        rules = gbnf_reader.read(check.gbnf(grammar))
+        empty, left = gbnf_reader.empty_and_left(rules)
+        self.assertEqual(left, [])
+        for parts in itertools.product(
+            ("x", "(x)", "((x))"), ("", ";"), ("", " ", "// gap\n"), ("", "y"), ("", " ")
+        ):
+            source = "".join(parts) + "z"
+            offset = gbnf_reader.recognize(rules, empty, source)
+            self.assertEqual(offset is None, not re.search("[xyz]{2}", source), source)
 
 
 class Grammar(unittest.TestCase):

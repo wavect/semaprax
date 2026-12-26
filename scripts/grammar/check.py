@@ -197,88 +197,117 @@ def glued(productions):
     return productions
 
 
+def factored(options):
+    """Emit a shared prefix once, including when one alternative ends there."""
+    groups = {}
+    for option in options:
+        head = option[0] if option else '""'
+        groups.setdefault(head, []).append(option[1:])
+    choices = []
+    for head, tails in groups.items():
+        if any(tails):
+            rest = factored(tails)
+            head += " " + (f"({rest})" if len(tails) > 1 else rest)
+        choices.append(head)
+    return " | ".join(choices)
+
+
 def spaced(productions):
-    """Productions that keep two words apart.
+    """Charge the separator to the next token, once its kind is known.
 
-    A nonterminal becomes (name, before, after): `W` when the last token is a
-    word with no whitespace behind it, so no word may start, else `O`.
+    W means the last token was a word, O otherwise. An empty production
+    preserves the state. Unlike guessing whether a word ends in a blank,
+    each token sequence has exactly one state path. A means either output
+    is welcome: no need to predict how a nested expression ends before a
+    closing delimiter, for instance.
     """
-    states = "OW"
+    nullable, starts_word = set(), set()
+    live = {name: set() for name in productions}
 
-    def ends(symbol, before):
-        if isinstance(symbol, str):
-            return [after for after in states if (symbol, before, after) in live]
-        if not wordlike(symbol):
-            return ["O"]
-        return ["O", "W"] if before == "O" else []
+    def starts(option):
+        for symbol in option:
+            if not isinstance(symbol, str):
+                return wordlike(symbol)
+            if symbol in starts_word:
+                return True
+            if symbol not in nullable:
+                break
+        return False
 
-    live = set()
+    def ends(option, before):
+        result = set()
+        for symbol in reversed(option):
+            if not isinstance(symbol, str):
+                result.add("W" if wordlike(symbol) else "O")
+                break
+            result.update(live[symbol])
+            if symbol not in nullable:
+                break
+        else:
+            result.add(before)
+        return result
+
     while True:
-        more = set()
+        size = len(nullable) + len(starts_word) + sum(map(len, live.values()))
         for name, options in productions.items():
             for option in options:
-                for before in states:
-                    reached = {before}
-                    for symbol in option:
-                        reached = {after for state in reached for after in ends(symbol, state)}
-                    more |= {(name, before, after) for after in reached}
-        if more <= live:
+                if starts(option):
+                    starts_word.add(name)
+                last = ends(option, None)
+                if None in last:
+                    nullable.add(name)
+                live[name].update(last - {None})
+        if size == len(nullable) + len(starts_word) + sum(map(len, live.values())):
             break
-        live |= more
 
-    rules, rests = {}, {}
-
-    def terminal(symbol, after):
-        text = symbol[1] if symbol[0] == "kind" else quote(symbol[1])
-        if not wordlike(symbol):
-            return f"{text} ws"
-        return f"{text} ws1" if after == "O" else text
+    rules, pending, rests = {}, {}, {}
 
     def step(symbol, before, after):
         if isinstance(symbol, str):
-            return identifier(symbol, before, after)
-        return terminal(symbol, after)
+            label = symbol.replace("#", "n").replace("_", "-")
+            name = f"{label}-{before.lower()}{after.lower()}"
+            if name not in rules:
+                pending[name] = (symbol, before, after)
+            return (name,)
+        text = symbol[1] if symbol[0] == "kind" else quote(symbol[1])
+        return ("ws1" if before == "W" and wordlike(symbol) else "ws", text)
 
     def sequence(option, before, after):
-        """The GBNF for `option`, or None where no words stay apart."""
         if not option:
-            return '""' if before == after else None
+            if after in ("A", before):
+                yield ()
+            return
         head, tail = option[0], tuple(option[1:])
-        found = []
-        for middle in ends(head, before):
-            if not tail:
-                if middle == after:
-                    found.append(step(head, before, middle))
+        if not tail:
+            if after == "A" or after in ends(option, before):
+                yield step(head, before, after)
+            return
+        # A punctuation-led suffix cannot distinguish incoming states,
+        # unless it vanishes and the caller needs the exact final state.
+        ignore = not starts(tail) and (after == "A" or not all(s in nullable for s in tail))
+        for middle in ["A"] if ignore else sorted(ends([head], before)):
+            incoming = "O" if ignore else middle
+            if after != "A" and after not in ends(tail, incoming):
                 continue
+            prefix = step(head, before, middle)
             if len(tail) == 1:
-                if after in ends(tail[0], middle):
-                    found.append(f"{step(head, before, middle)} {step(tail[0], middle, after)}")
+                yield prefix + step(tail[0], incoming, after)
                 continue
-            key = (tail, middle, after)
+            key = (tail, incoming, after)
             if key not in rests:
                 rest = f"r{len(rests)}"
-                rests[key] = None
-                body = sequence(tail, middle, after)
-                if body is not None:
-                    rests[key] = rest
-                    rules[rest] = body
-            if rests[key]:
-                found.append(f"{step(head, before, middle)} {rests[key]}")
-        if not found:
-            return None
-        return found[0] if len(found) == 1 else " | ".join(f"({one})" for one in found)
+                rests[key] = rest
+                rules[rest] = factored(sequence(tail, incoming, after))
+            yield prefix + (rests[key],)
 
-    def identifier(name, before, after):
-        label = name.replace("#", "n").replace("_", "-")
-        return f"{label}-{before.lower()}{after.lower()}"
-
-    for name, before, after in sorted(live):
-        bodies = (sequence(option, before, after) for option in productions[name])
-        rules[identifier(name, before, after)] = " | ".join(
-            dict.fromkeys(body for body in bodies if body is not None)
+    start, = step("program", "O", "A")
+    while pending:
+        label, (name, before, after) = pending.popitem()
+        rules[label] = ""  # A recursive reference now names an existing rule.
+        rules[label] = factored(
+            path for option in productions[name] for path in sequence(option, before, after)
         )
-    start = [identifier("program", "O", after) for after in ends("program", "O")]
-    return rules, " | ".join(start)
+    return rules, start
 
 
 def quote(text):
@@ -289,7 +318,7 @@ def gbnf(grammar):
     rules, start = spaced(glued(plain(grammar)))
     lines = [
         "# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.",
-        f'root ::= ws ({start}) ("//" [^\\n]*)?',
+        f'root ::= {start} ws ("//" [^\\n]*)?',
     ]
     lines += [f"{name} ::= {body}".rstrip() for name, body in rules.items()]
     lines += [

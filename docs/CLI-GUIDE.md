@@ -125,6 +125,7 @@ For development builds, choose the smallest response that answers your question.
 
 | Question | Read-only command | Important limit |
 | --- | --- | --- |
+| How do I expand a compact scalar answer? | `semaprax source-packet unpack < answer.json` | [Check the chosen file in its project](SOURCE-PACKET-V1.md). |
 | What would the formatter change? | `semaprax fmt examples/meaning.spx --check --edits` | [Verify the source before applying edits](RATTLE-FOURTH-REVIEW.md). |
 | Can I preview the project together? | `semaprax fmt examples/source-command-project --check --batch` | [Keep the whole input set](RATTLE-FIFTH-REVIEW.md). |
 | How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |

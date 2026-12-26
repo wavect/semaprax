@@ -123,12 +123,14 @@ private theorem full_at_reset (m : Bytes) (xs ys : List Word)
         (by simp only [Valid, reset]; decide) long (by simp only [capacity, reset]; decide)
     have physical := result.full_below_limit (by simp only [reset]; decide) full
     rw [result.pages] at physical
+    simp only [reset, Nat.reduceMul] at physical
     exact ⟨p, out, result, physical, refuse⟩
   · obtain ⟨p, out, result, full, _, refuse⟩ :=
       capacity_frontier (h := reset m 3 65552) (xs := ys)
         (by simp only [Valid, reset]; decide) short (by simp only [capacity, reset]; decide)
     have physical := result.full_below_limit (by simp only [reset]; decide) full
     rw [result.pages] at physical
+    simp only [reset, Nat.reduceMul] at physical
     exact ⟨p, out, result, physical, refuse⟩
 
 theorem reachable (m : Bytes) (w : Word) :

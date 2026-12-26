@@ -56,12 +56,13 @@ theorem last_page (m : Bytes) (x : Word) :
   let h := reset m 65535 4294901760
   have ok : Valid h := by simp only [Valid, h, reset]; decide
   have nil : ListAt h 0 [] := rfl
-  have frontier : h.next = h.pages * 65536 := rfl
+  have frontier : h.next = h.pages * 65536 := by simp only [h, reset, Nat.reduceMul]
   have bound : h.pages + 1 ≤ 65536 := by simp only [h, reset]; decide
   constructor
   · exact (agrees ok nil x false).trans (denied ok nil (by decide) frontier x)
   · obtain ⟨out, result, valid, next, pages, root, _⟩ :=
       allocated_across_page ok nil (by decide) frontier bound x
+    simp only [h, reset, Nat.reduceAdd] at pages next
     exact ⟨out, result, valid, pages, next, root⟩
 
 #print axioms last_page

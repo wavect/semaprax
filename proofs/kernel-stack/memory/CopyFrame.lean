@@ -27,6 +27,10 @@ abbrev Admitted (pages : Nat) (f : Frame) (p : Base) : Prop :=
 
 variable {pages : Nat} {f : Frame} {p : Base}
 
+-- Rewrite the entire guard. Simplifying with h alone splits its conjunction.
+private theorem admitted_true (h : Admitted pages f p) : Admitted pages f p = True :=
+  propext ⟨fun _ => trivial, fun _ => h⟩
+
 theorem layout (h : Admitted pages f p) :
     Fits pages (first p) ∧ Fits pages (second p) ∧ Apart (first p) (second p) := by
   obtain ⟨_, _, _, _⟩ := h
@@ -73,14 +77,14 @@ theorem record_round_trip (h : Admitted pages f p) (x y : Word) (m : Bytes) :
     project pages f p (record pages f p m (some x) (some y)) = some (x, y) := by
   obtain ⟨ha, hb, apart⟩ := layout h
   obtain ⟨hx, hy⟩ := two_fields ha hb apart x y m
-  simp [record, project, h, hx, hy]
+  simp [record, project, admitted_true h, hx, hy]
 
 theorem record_failure (h : Admitted pages f p) (x : Word) (y : Option Word) (m : Bytes) :
     record pages f p m none y = pending m ∧
     project pages f p (record pages f p m none y) = none ∧
     record pages f p m (some x) none = pending (store pages (first p) x m).2 ∧
     project pages f p (record pages f p m (some x) none) = none := by
-  simp [record, project, pending, h]
+  simp [record, project, pending, admitted_true h]
 
 theorem record_away (h : Admitted pages f p) (x y : Option Word) (m : Bytes) (i : Nat)
     (away : i < p.toNat ∨ p.toNat + 16 ≤ i) :
@@ -91,7 +95,7 @@ theorem record_away (h : Admitted pages f p) (x y : Option Word) (m : Bytes) (i 
   have b : i < (second p).frame.first ∨ (second p).frame.stop ≤ i := by
     simp only [second]; omega
   cases x <;> cases y <;>
-    simp [record, pending, h, byte_isolation ha _ _ i a, byte_isolation hb _ _ i b]
+    simp [record, pending, admitted_true h, byte_isolation ha _ _ i a, byte_isolation hb _ _ i b]
 
 /-- Unroll exactly the existing load's byte expression to reason about an
     unrelated four-byte store. Definitional equality is checked in load_view. -/
@@ -102,7 +106,7 @@ private def little : Nat → Bytes → Nat → Nat
 private theorem load_view {s : Slot} (ok : Fits pages s) (m : Bytes) :
     load pages s m = some (BitVec.ofNat 64 (little 8 m s.addr)) := by
   change (if Fits pages s then some (BitVec.ofNat 64 (little 8 m s.addr)) else none) = _
-  exact if_pos ok
+  exact ite_eq_left ok
 
 /-- Store the i32 representation of exactly 0 or 1. No padding write. -/
 def putTag (p : Base) (tag : Bool) (m : Bytes) : Bytes := fun i =>
@@ -117,7 +121,7 @@ theorem tag_round_trip (p : Base) (tag : Bool) (m : Bytes) :
     cases tag <;> simp [putTag]
   have high (i : Nat) (lo : p.toNat < i) (hi : i < p.toNat + 4) :
       putTag p tag m i = 0 := by
-    rw [putTag, if_neg (by omega), if_pos ⟨lo, hi⟩]
+    rw [putTag, ite_eq_right (by omega), ite_eq_left ⟨lo, hi⟩]
   simp only [tagAt, little, low,
     high (p.toNat + 1) (by omega) (by omega),
     high (p.toNat + 1 + 1) (by omega) (by omega),
@@ -131,7 +135,7 @@ private theorem little_after (n : Nat) (tag : Bool) (m : Bytes) (q : Nat)
   | zero => rfl
   | succ n ih =>
     rw [little, little, ih (q + 1) (by omega)]
-    rw [putTag, if_neg (by omega), if_neg (by omega)]
+    rw [putTag, ite_eq_right (by omega), ite_eq_right (by omega)]
 
 private theorem payload_after (ok : Fits pages (second p)) (tag : Bool) (m : Bytes) :
     load pages (second p) (putTag p tag m) = load pages (second p) m := by
@@ -195,7 +199,7 @@ def observe (pages : Nat) (f : Frame) (p : Base) (k : Family) (s : Image) : Opti
 theorem sum_round_trip (h : Admitted pages f p) (v : Value) (m : Bytes) :
     observe pages f p v.family (construct pages f p m (some v)) = some v := by
   have hb := (layout h).2.1
-  cases v <;> simp [construct, stage, pending, observe, h, Value.payload, Value.family,
+  cases v <;> simp [construct, stage, pending, observe, admitted_true h, Value.payload, Value.family,
     Value.tag, tag_round_trip, payload_after hb, (load_store hb _ _).2]
 
 theorem unpublished (k : Family) (v : Option Value) (m : Bytes) :
@@ -203,7 +207,7 @@ theorem unpublished (k : Family) (v : Option Value) (m : Bytes) :
     construct pages f p m none = pending m ∧
     observe pages f p k (construct pages f p m none) = none := by
   by_cases h : Admitted pages f p
-  · cases e : v.bind Value.payload <;> simp [stage, construct, pending, observe, h, e]
+  · cases e : v.bind Value.payload <;> simp [stage, construct, pending, observe, admitted_true h, e]
   · simp [stage, construct, pending, observe, h]
 
 theorem invalid_tag (k : Family) (s : Image) (bad : 2 ≤ tagAt p s.bytes) :
@@ -222,7 +226,7 @@ theorem inactive (h : Admitted pages f p) (m : Bytes) (i : Nat) (after : p.toNat
     observe pages f p .option (construct pages f p m (some .absent)) = some .absent ∧
     (construct pages f p m (some .absent)).bytes i = m i := by
   refine ⟨sum_round_trip h .absent m, ?_⟩
-  simp [construct, stage, pending, Value.payload, h, putTag, show i ≠ p.toNat by omega,
+  simp [construct, stage, pending, Value.payload, admitted_true h, putTag, show i ≠ p.toNat by omega,
     show ¬ i < p.toNat + 4 by omega]
 
 /-- The gap from +4 to +8 is preserved even for an active payload. -/
@@ -234,11 +238,11 @@ theorem sum_away (h : Admitted pages f p) (v : Option Value) (m : Bytes) (i : Na
     simp only [second]; omega
   have ht : ∀ t m, putTag p t m i = m i := by
     intro t bytes
-    rw [putTag, if_neg (by omega), if_neg (by omega)]
+    rw [putTag, ite_eq_right (by omega), ite_eq_right (by omega)]
   cases v with
-  | none => simp [construct, h, pending]
+  | none => simp [construct, pending]
   | some val =>
-    cases val <;> simp [construct, stage, h, Value.payload, pending, ht, byte_isolation hb _ _ i b]
+    cases val <;> simp [construct, stage, admitted_true h, Value.payload, pending, ht, byte_isolation hb _ _ i b]
 
 theorem out_of_bounds (bad : ¬Admitted pages f p) (x y : Option Word) (v : Option Value)
     (m : Bytes) (k : Family) (s : Image) :

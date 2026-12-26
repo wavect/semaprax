@@ -8,6 +8,14 @@
 use std::io::Read as _;
 use std::time::Duration;
 
+/// Construct a fresh provider without reading or installing a process default.
+/// Rustls 0.23.48 deprecated this constructor because ring lacks post-quantum
+/// algorithms. Changing the native TLS algorithm set needs a separate review.
+#[expect(deprecated, reason = "preserve the pinned ring TLS algorithm set")]
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 /// Largest response body accepted by the convenience client.
 pub const MAX_HTTPS_BODY_BYTES: usize = 1_048_576;
 /// Largest URL accepted by the side-effecting POST entry point.
@@ -221,13 +229,11 @@ impl HttpsClient {
                 let roots = rustls::RootCertStore::from_iter(
                     webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
                 );
-                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-                    rustls::crypto::ring::default_provider(),
-                ))
-                .with_safe_default_protocol_versions()
-                .map_err(|_| HttpsError::InvalidConfiguration)?
-                .with_root_certificates(roots)
-                .with_no_client_auth()
+                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(ring_provider()))
+                    .with_safe_default_protocol_versions()
+                    .map_err(|_| HttpsError::InvalidConfiguration)?
+                    .with_root_certificates(roots)
+                    .with_no_client_auth()
             }
         };
         let client = Self::build_transport_client(
@@ -349,7 +355,11 @@ impl HttpsClient {
         if url.scheme() != "https" {
             return Err(HttpsError::InsecureScheme);
         }
-        let response = self.post_client.get(url).send().map_err(|_| HttpsError::TransportFailed)?;
+        let response = self
+            .post_client
+            .get(url)
+            .send()
+            .map_err(|_| HttpsError::TransportFailed)?;
         Self::collect_response(response, max)
     }
 

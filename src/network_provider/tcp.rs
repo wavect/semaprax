@@ -126,7 +126,7 @@ impl Default for TcpNetworkProvider {
         let roots =
             rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let tls_config = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            crate::https_client::ring_provider(),
         ))
         .with_safe_default_protocol_versions()
         .expect("rustls ring provider has safe protocol versions")
@@ -382,14 +382,13 @@ pub fn server_tls_config_from_der(
 ) -> Result<Arc<rustls::ServerConfig>, ServerTlsConfigFailure> {
     let certificate = rustls::pki_types::CertificateDer::from(certificate_der);
     let key = rustls::pki_types::PrivatePkcs8KeyDer::from(private_key_der);
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("rustls ring provider has safe protocol versions")
-    .with_no_client_auth()
-    .with_single_cert(vec![certificate], key.into())
-    .map_err(|_| ServerTlsConfigFailure::InvalidCertificateOrKey)?;
+    let config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(crate::https_client::ring_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("rustls ring provider has safe protocol versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate], key.into())
+            .map_err(|_| ServerTlsConfigFailure::InvalidCertificateOrKey)?;
     Ok(Arc::new(config))
 }
 
@@ -414,13 +413,12 @@ pub fn client_tls_config_trusting(
             root_certificate_der,
         ))
         .map_err(|_| ClientTlsConfigFailure::InvalidCertificate)?;
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("rustls ring provider has safe protocol versions")
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let config =
+        rustls::ClientConfig::builder_with_provider(Arc::new(crate::https_client::ring_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("rustls ring provider has safe protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     Ok(Arc::new(config))
 }
 
@@ -818,7 +816,7 @@ mod tests {
         const LEAF_KEY: &str = "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDOom4F+ziQp+Z7D9Ax+Pe2QnbMUDdt4n6b92VljWyknGYuJOUdJ2aiW/2rKzmv74HPwJ+WAWHbB1f/UqhOwlcYYAo/rGKOltkX8g1fDxd387cYPtVWq65tEXCOA2mTdje36ncWT76SJf/959ydhuidnfdfWT2aaINGoapR4375iIdREnktlyLtU+HR5Qb1tZtwIKBZ3jWQxw0LPc4rirXuikob9iOqzsyEUgubxzOGLAwuuDQDW4XgFdC/fK3P+dQOoycc4ikLaRQ4QRxrwIWoNyZDlMiz+34iD4hwSNEMZoe9BAY9hIFKOTqldaTcrWx+Mwaypco0I/kdqPEXjaWPAgMBAAECggEAS9lKyq5HOq4vB8Aru5Q4lXH7Oo89cXwA3o5m7WqG1TvFtC193oA+h919lW3F/KNNgq2hxsXWHjipYAL+3f4vSzbBvFKyUMXlhYknyFt5UWIoNOGnnOtjGQ0cRDzTbbooxL1vnkSCXxJMz+5iyH4jd+vqyFixKLMxcOVZ6Do6OyzuFK2hq1dp2R+fk0TVyQAFTtqSVC5DR/dxzX+mIkkzJWJvfsTnlBZ19j9q8ft0XnOfEpHDSfxzoOXx1SdF+CvA15kjmWVUQbHTMgcPni90NhomPgdlhqXfHx+N+ar3GJO9+GJ8QGhwPXGRGpa81lkQZMTb0Q+rsbqws3Xvl1Nz4QKBgQDtKB7jWevWtakv6k8i6HVe4iGxBwYAHUKe8IrMZt5HQ0gs4iBU6kwZtgW9c02VeHYHnSf/oEF/2OnXpxyQjiHR5LkcZ87lnuivX0bZo8Ijt1dXfczQFZA/zCfpuoTHSQKD8Mw5MbrQ1XrRZaYZMlZ6f0OBPMN8P1657nVwCg3RIQKBgQDfDXj8HqC2blafwwb2dUvKQSH7J4biz7QFl/ZTCJyEu8SSLNJRnKyrIC5mewdJFM3CT9eqIklNkrxbIqd0URy0i512cVIjQmGTtaD0c3S361N9MStlKwsrCtj7Oy4qBdlq/lG03pMubWntRdXnm6e+l+KG6fZ+h+W5y6MEXLWwrwKBgHsfISoXPQEzPqrJklwlIwonjCZD5zGX/0ZUyzpjDXMh0w66Nt7e5LNUdJZujhDTgTNiu6lSoa6mBoEXGRVTNOurOw8sNZWwckzZwgarpda1EHszrGk7SLBWZUJKuzRbCxtEoEHxN3PD4QdlJl5ea9ccywcFbNfMbnlI+183WQUBAoGAVyqBrC0f6wsFiRuC/g9qldiMOgUBXmOC22i+V0aXO/vQ3rrrWf9bLui9mUjc2P9rRVNEWXVaphkAyLCrNfZ4vEmPOHkieyr2zO1+v+japQEuuE7dwYRnseNkVhGTgdKVW42VSpRseglCCvpulDss+3uJh+WocVwUN15QD2VXj3sCgYAyP2FCNPdfg1r2LcNMn06gwnLz+NHn4HK1PNjrRTQgrKYG9xf8gvM0HgoSdR1mfDjdPqgPMdLFG23jmpOG23waokgIsBl88SGdaCVJ/+Ti4WFHhKkhRwgmNX/4se+JsD5nSGaBwkrZ6uyLs+W39hFa0MQzDdRCQjsuuRWFsn7YpA==";
         let cert = rustls::pki_types::CertificateDer::from(decode64(LEAF));
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(decode64(LEAF_KEY));
-        let crypto = || Arc::new(rustls::crypto::ring::default_provider());
+        let crypto = || Arc::new(crate::https_client::ring_provider());
         let server_config = rustls::ServerConfig::builder_with_provider(crypto())
             .with_safe_default_protocol_versions()
             .unwrap()

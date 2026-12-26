@@ -49,7 +49,7 @@ fn decode64(input: &str) -> Vec<u8> {
 }
 
 fn crypto() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(crate::https_client::ring_provider())
 }
 
 /// A client that trusts exactly the private test CA and nothing else.

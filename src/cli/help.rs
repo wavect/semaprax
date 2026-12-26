@@ -8,12 +8,12 @@ mod reference_links;
 mod shapes;
 mod usages;
 pub(crate) use library::library_help;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
 pub(crate) enum CommandId {
     Dev,
     EditorBuffer,
+    SourcePacket,
     Lsp,
     Check,
     Graph,
@@ -155,7 +155,6 @@ pub(crate) enum CommandId {
     // Keep this final: the closed-catalog test uses its ordinal as the count.
     Help,
 }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Availability {
     Public,
@@ -175,6 +174,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Dev, canonical: "dev", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax dev <semaprax.toml> --jsonl|--human [--interpreter|--source-agent]"] },
     CommandSpec { id: CommandId::EditorBuffer, canonical: "editor-buffer", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax editor-buffer query|format-edits|check|create <max-bytes>|sketch|sketch-batch|sketch-check|sketch-review <max-bytes> [--brief|--compact|--edits]|sketch-session <max-bytes> [--incremental]|complete <offset> <max-bytes>|hints <start> <end> <max-bytes>|hierarchy <stable-id> <max-bytes>|calls <stable-id> <incoming|outgoing> <max-bytes> [<cursor>]|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|suggest-markers <max-bytes>|preview-markers <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|local-references <byte>|local-rename <byte> [name]|member-rename <byte> [name]|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>"] },
     CommandSpec { id: CommandId::Check, canonical: "check", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--json]", "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]", "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]", "semaprax check <project> --targets [--target <name>]", "semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]", "semaprax check --batch-json", "semaprax check <semaprax.toml> --overlay [--compare-cold] --json", "semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json", "semaprax check <semaprax.toml> --editor-project [--contracts] [--overlay|--if-revision <digest>] --json", "semaprax check <semaprax.toml> --editor-project [--contracts] --wide [--overlay] [--if-revision <revision>] --json", "semaprax check <semaprax.toml> --editor-project [--contracts] --session [--wide] --json", "semaprax check <file|project> --lint [--json]", "semaprax check <file|project> --lint --fatal-warnings [--json]", "semaprax check <file> --lint --fix-plan [--json]", "semaprax check <file> --lint --fix-preview <source-sha256>", "semaprax check <file> --lint --review [--brief] --json", "semaprax check <file> --lint --review <--summary|--lines>", "semaprax check <file> --lint --rename-plan --json", "semaprax check <file> --lint --rename-preview <source-sha256>", "semaprax check <file.md> --examples [--run] [--json]", "semaprax check <file|project> --type-detail [--json]", "semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--lint [--fatal-warnings]] --sarif", "semaprax check --verdict-json", "semaprax check --triage-json", "semaprax check --brief-json", "semaprax check --fs-readonly-json", "semaprax check --edits-json [--multi] [--full]", "semaprax check --session-json [--verdict-json|--triage-json|--editor-json]"] },
+    CommandSpec { id: CommandId::SourcePacket, canonical: "source-packet", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax source-packet unpack"] },
     CommandSpec { id: CommandId::Compact, canonical: "compact", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax compact graph|agent-definition <file> [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact context <file> <stable-id> [--max-bytes N] [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact task-context <file> <stable-id> [--goal text] [--priority N] [--reason text] [--seed stable-id [--priority N] [--reason text]]... [--revision digest] [--tokenizer byte-v1|lexical-v1] [--max-bytes N] [--max-tokens N] [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact api-surface <project> [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact candidate-diff <project> <capsule> [--encoding text|binary|model-text] [--replay <encoded>]"] },
     CommandSpec { id: CommandId::Graph, canonical: "graph", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax graph <file>", "semaprax graph --batch-json"] },
     CommandSpec { id: CommandId::Explore, canonical: "explore", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax explore <manifest> [--target <id> --depth <n>] [--candidate-capsule <path> --expect-candidate <digest>] --format html|json|markdown|svg --output <path>"] },
@@ -958,6 +958,7 @@ mod tests {
         "native-authority-check",
         "dev",
         "editor-buffer",
+        "source-packet",
         "lsp",
         "explore",
         "patch-receipt",

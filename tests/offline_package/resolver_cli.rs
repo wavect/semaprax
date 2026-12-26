@@ -136,9 +136,13 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
+    const PACKET: &str = "semaprax source-packet unpack\n";
+    assert_eq!(stdout.matches(PACKET).count(), 1);
+    assert!(stdout.contains("semaprax source-packet unpack\nsemaprax compact graph|"));
     // Authenticate the new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
+        (PACKET, ""),
         (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--fail-undecided] [--max-steps N] [--max-bytes N] [--target interpreter]\n",
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--target interpreter]\n",

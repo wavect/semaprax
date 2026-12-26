@@ -1,3 +1,11 @@
+## Assertions and conditional expressions
+
+- Test assertions accept comparisons such as `assert_eq(0 < A, A > (0));`.
+  Calls with multiple type arguments still count as one operand (#3191).
+- The [statement proof reader](proofs/kernel-stack/README.md#subtraction-after-two-valued-branches-3193)
+  no longer discards the zeroes in both arms of a conditional.
+  Doing so could turn a subtraction into a unary negation (#3193).
+
 ## Wasm statement proofs
 
 - The [source reader](proofs/kernel-stack/README.md#conditional-boundaries-in-quoted-source-3188)

@@ -754,6 +754,29 @@ Wasm builds returned 3 in Node and satisfied `every_ending`. This
 exercise covers the token relation for these cases. It does not
 prove that every source text has a unique reading.
 
+### Subtraction after two valued branches (#3193)
+
+Consider the body below with `x` set to 2⁶².
+
+```spx
+if true { 0 } else { let z = 1; 0 } - x * 2
+```
+
+Both branches have a value. The multiplication in `0 - (x * 2)`
+overflows before subtraction. If the two zeroes were omitted, the
+conditional would be a statement and the next expression would be
+`(-x) * 2`, which returns the signed minimum. The interpreter at
+`d11dc5b2c` reported status 3 for the first spelling and returned
+−9223372036854775808 for the second.
+
+At `b25a0d133` the [reader](print/Page.lean) accepted the second
+tree for the first spelling. It now consumes an optional unused zero
+only at the end of a loop body. The same focused command as in #3188
+checks [both spellings](print/BranchChecks.lean), the value and image
+of the statement tree, plus loop bodies with and without the legacy
+zero. This rules out that interpretation of the valued conditional.
+It does not certify the overflowing program.
+
 ### What it brings
 
 Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several

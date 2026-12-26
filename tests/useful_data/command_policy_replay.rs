@@ -467,10 +467,13 @@ fn command_policy_replay_denials_uses_the_position_before_a_provider_answer() {
     let policy = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
         "files":{"directories":["data"],"max_reads":4,"max_bytes":2}});
     std::fs::write(dir.join("policy.json"), policy.to_string()).unwrap();
-    let out = run(&dir, &["--record-denials", "v2", "--", "data/a.txt"], b"in:");
+    let out = run(
+        &dir,
+        &["--record-denials", "v2", "--", "data/a.txt"],
+        b"in:",
+    );
     refused(&out, "denied fs.read");
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
+    let record: Value = serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
     assert_eq!(record["calls"].as_array().unwrap().len(), 4);
     assert_eq!(
         record["terminal"],
@@ -505,7 +508,11 @@ fn command_policy_replay_denials_names_the_first_refused_charge() {
 #[test]
 fn command_policy_replay_denials_requires_explicit_absence_on_success() {
     let dir = workspace();
-    let live = run(&dir, &["--record-denials", "v2", "--", "data/a.txt"], b"in:");
+    let live = run(
+        &dir,
+        &["--record-denials", "v2", "--", "data/a.txt"],
+        b"in:",
+    );
     assert!(live.status.success(), "{live:?}");
     let mut record: Value =
         serde_json::from_slice(&std::fs::read(dir.join("v2")).unwrap()).unwrap();
@@ -542,8 +549,7 @@ fn command_policy_replay_denials_refuses_a_nonterminal_file_status() {
     // both channels, and v1 records the operations following the refusal.
     let old = run(&dir, &["--record", "v1", "--", "app.spx"], b"in:");
     refused(&old, "denied fs.read");
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("v1")).unwrap()).unwrap();
+    let record: Value = serde_json::from_slice(&std::fs::read(dir.join("v1")).unwrap()).unwrap();
     assert_eq!(record["result"]["failure"]["kind"], "scope");
     assert_eq!(
         record["calls"],

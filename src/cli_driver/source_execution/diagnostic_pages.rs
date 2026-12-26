@@ -396,7 +396,7 @@ pub(crate) fn check_project(manifest: &Path, json: bool, detail: bool) -> Result
                 Ok((
                     snapshot.manifest().name().to_owned(),
                     snapshot.project_revision().to_owned(),
-                    cli::project_lock::contract_warnings(snapshot),
+                    cli::project_lock::check_contracts(snapshot)?,
                 ))
             },
             |errors| {

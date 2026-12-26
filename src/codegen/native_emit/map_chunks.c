@@ -3,8 +3,7 @@
  * full chunk splits, so a change moves entries of one chunk at any size. Two
  * neighbours that together fill half a chunk or less are joined. Behind a
  * directory a chunk is full at `spx_rows_full` entries: a change moves entries
- * of one chunk and counts up the starts of the chunks after it, so few chunks
- * are short and many are long. */
+ * of one chunk and shifts the shorter side of the rank directory. */
 #define SPX_MAP_CHUNK UINT64_C(256)
 
 typedef struct spx_map_chunk {
@@ -15,7 +14,7 @@ typedef struct spx_map_chunk {
 typedef struct spx_map_rows {
     spx_map_chunk only;    /* the whole sequence while `count` is 0 */
     spx_map_chunk *chunks; /* `count` of `room` chunks, none of them empty */
-    uint64_t *starts;      /* the rank of the first entry of each chunk */
+    uint64_t *starts;      /* first ranks relative to starts[0], modulo 2^64 */
     uint64_t count, room;
 } spx_map_rows;
 
@@ -28,12 +27,30 @@ static uint64_t spx_rows_full(const spx_map_rows *rows) {
     return rows->count < 64 ? 64 : rows->count < 256 ? 128 : rows->count < 1024 ? 256 : 512;
 }
 
+/* Unsigned subtraction recovers the logical rank even across wraparound:
+ * all live ranks span at most 1,048,576 positions. */
+static uint64_t spx_rows_start(const spx_map_rows *rows, uint64_t chunk) {
+    return rows->starts[chunk] - rows->starts[0];
+}
+
+/* Changing one chunk's length by delta shifts all later ranks. Moving the
+ * prefix including the origin in the opposite direction has the same effect.
+ * A prepend touches just the origin and an append touches nothing. */
+static void spx_rows_shift(spx_map_rows *rows, uint64_t chunk, uint64_t delta) {
+    const uint64_t split = chunk + 1;
+    if (split < rows->count - split) {
+        for (uint64_t i = 0; i < split; ++i) rows->starts[i] -= delta;
+    } else {
+        for (uint64_t i = split; i < rows->count; ++i) rows->starts[i] += delta;
+    }
+}
+
 /* The chunk that holds `rank`, or the last one for the rank at the end. */
 static uint64_t spx_rows_chunk(const spx_map_rows *rows, uint64_t rank) {
     uint64_t low = 0, high = rows->count;
     while (high - low > 1) {
         uint64_t middle = low + (high - low) / 2;
-        if (rows->starts[middle] <= rank) low = middle; else high = middle;
+        if (spx_rows_start(rows, middle) <= rank) low = middle; else high = middle;
     }
     return low;
 }
@@ -52,7 +69,7 @@ static __attribute__((unused)) void *spx_rows_at(const spx_map_rows *rows, size_
     if (rows->count != 0) {
         uint64_t at = spx_rows_chunk(rows, rank);
         chunk = &rows->chunks[at];
-        rank -= rows->starts[at];
+        rank -= spx_rows_start(rows, at);
     }
     return chunk->ring.data + spx_ring_slot(&chunk->ring, rank) * width;
 }
@@ -126,7 +143,7 @@ static inline __attribute__((always_inline)) bool spx_rows_search(
 
 /* The prediction after an entry goes to `place`. */
 static int spx_rows_edge(const spx_map_rows *rows, uint64_t len, spx_map_place place) {
-    const uint64_t start = rows->count == 0 ? 0 : rows->starts[place.chunk];
+    const uint64_t start = rows->count == 0 ? 0 : spx_rows_start(rows, place.chunk);
     const uint64_t rank = start + place.at;
     return rank == len ? 1 : rank == 0 ? -1 : 0;
 }
@@ -207,7 +224,7 @@ static void *spx_rows_insert(spx_map_rows *rows, size_t width, uint64_t capacity
             /* At an end: the full chunk stays, so sorted input packs. */
             if (!spx_ring_insert(&added.ring, width, full, 0, 0)) return NULL;
             place = (spx_map_place){last ? rows->count : 0, 0};
-            spx_rows_open(rows, place.chunk, added, last ? len : 0);
+            spx_rows_open(rows, place.chunk, added, rows->starts[0] + (last ? len : 0));
         } else {
             const uint64_t half = held / 2;
             added.ring.data = malloc(held * width);
@@ -228,7 +245,7 @@ static void *spx_rows_insert(spx_map_rows *rows, size_t width, uint64_t capacity
     if (chunk->len != 0 && !spx_ring_insert(&chunk->ring, width, full, chunk->len, place.at))
         return NULL;
     ++chunk->len;
-    for (uint64_t next = place.chunk + 1; next < rows->count; ++next) ++rows->starts[next];
+    spx_rows_shift(rows, place.chunk, 1);
     return spx_rows_entry(rows, width, place);
 }
 
@@ -261,7 +278,7 @@ static __attribute__((unused)) void spx_rows_erase(spx_map_rows *rows, size_t wi
     spx_map_chunk *chunk = &rows->chunks[at];
     spx_ring_erase(&chunk->ring, width, chunk->len, place.at);
     --chunk->len;
-    for (uint64_t next = at + 1; next < rows->count; ++next) --rows->starts[next];
+    spx_rows_shift(rows, at, UINT64_MAX);
     if (chunk->len == 0 && rows->count > 1) {
         spx_rows_close(rows, at);
         return;

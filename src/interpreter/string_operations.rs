@@ -265,12 +265,14 @@ impl Evaluator<'_> {
         let [Value::BorrowedStr(path)] = values else {
             return Err(Flow::Guard("ill-typed Text Toolkit operand"));
         };
+        let read = effect_trace::pending_read();
         let bytes = self.read_file_text(path.bytes.as_ref())?;
         let text = String::from_utf8(bytes).map_err(|_| {
             effect_trace::note_not_utf8();
             text_failure(crate::string_ops::TEXT_INVALID_UTF8_CODE)
         })?;
         self.charge_utf8_materialization(text.len())?;
+        read.answered(text.is_empty());
         Ok(Value::String(text))
     }
 }

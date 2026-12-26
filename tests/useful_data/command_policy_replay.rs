@@ -557,3 +557,44 @@ fn command_policy_replay_denials_refuses_a_nonterminal_file_status() {
     refused(&strict, "terminal denial evidence unavailable");
     assert!(!dir.join("v2").exists());
 }
+
+#[test]
+fn command_policy_replay_denials_distinguishes_refused_metadata_and_listing() {
+    let dir = workspace();
+    let stat = COPY.replace(
+        "let owned = file_read(path, byte_len(path), 64usize);
+    first && emit(bytes_as_slice(owned))",
+        "let info = file_stat(path, byte_len(path));
+    first && info == 1usize",
+    );
+    let list = COPY.replace(
+        "file_read(path, byte_len(path), 64usize)",
+        "file_list(path, byte_len(path), 64usize)",
+    );
+    for (operation, source) in [("file_stat", &stat), ("file_list", &list)] {
+        std::fs::write(dir.join("app.spx"), source).unwrap();
+        let out = run(
+            &dir,
+            &["--record-denials", operation, "--", "data/a.txt"],
+            b"in:",
+        );
+        refused(&out, "denied fs.read");
+        let record: Value =
+            serde_json::from_slice(&std::fs::read(dir.join(operation)).unwrap()).unwrap();
+        assert_eq!(record["result"]["failure"]["kind"], "scope");
+        assert_eq!(record["calls"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            record["terminal"],
+            json!({"kind":"denied","call":3,"operation":operation})
+        );
+        let same = denied_replay(&dir, "--replay-denials", operation);
+        assert_eq!(same["outcome"], "budget_denied");
+        assert_eq!(same["replay"]["difference"], Value::Null);
+    }
+    let changed = denied_replay(&dir, "--replay-denials", "file_stat");
+    assert_eq!(changed["outcome"], "replay_differs");
+    assert_eq!(
+        changed["replay"]["difference"],
+        json!({"call":3,"recorded":"file_stat","actual":"file_list"})
+    );
+}

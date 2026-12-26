@@ -118,8 +118,11 @@ impl Evaluator<'_> {
             values.push(self.evaluate(argument, environment, depth)?);
         }
         note_call(call.operation, &values);
-        if call.operation == Op::FileRead {
-            self.note_attempt(Attempt::FileRead);
+        match call.operation {
+            Op::FileRead => self.note_attempt(Attempt::FileRead),
+            Op::FileStat => self.note_attempt(Attempt::FileStat),
+            Op::FileList => self.note_attempt(Attempt::FileList),
+            _ => {}
         }
         let state = self
             .command_input

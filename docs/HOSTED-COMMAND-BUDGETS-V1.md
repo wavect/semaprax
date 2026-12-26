@@ -307,8 +307,9 @@ The position counts journal entries **before** the attempt, starting at
 zero. A provider answer can itself cause a denial, so that entry may already
 occupy the indicated position. The operation is one of `args_len`, `arg_utf8`,
 `stdin_read`, `stdout_write`, `stdout_append`, `stderr_write`, `stderr_append`,
-`file_read`, `file_read_text` or `file_status`. Naming an operation grants
-nothing. The existing `result.failure` supplies the effect and reason. A
+`file_read`, `file_read_text`, `file_status`, `file_stat` or `file_list`.
+The last two always give a scope refusal under this policy. Naming an
+operation grants nothing. The existing `result.failure` supplies the effect and reason. A
 minimum checked at return or a publication limit denies no individual call.
 As on success, its witness is `{"kind":"none"}`.
 

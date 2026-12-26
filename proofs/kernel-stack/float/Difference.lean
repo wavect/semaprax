@@ -137,12 +137,30 @@ def run (e : Engine) (raw : Bytes) (x y : Bits) (prior : Depth) : Option Answer 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
+-- Separate the closed checks of the section offsets from the open
+-- computation on arbitrary operand bits and initial depth.
+private def instructions : Bytes :=
+  [0x23,0,0x41,1,0x6a,0x24,0,0x23,0,0x41,0x80,2,0x4b,0x04,0x40,0x41,
+   18,0x10,6,0,0x0b,0x20,0,0x20,1,0xa1,0x21,2,0x23,0,0x41,1,
+   0x6b,0x24,0,0x20,2,0x0b]
+
+private theorem worker_slice : (expected.drop 201).take 38 = instructions := by decide +kernel
+private theorem wrapper_slice : expected.drop 280 =
+    [0x41,0,0x24,0,0x20,0,0x20,1,0x10,7,0x0b] := by decide +kernel
+
+private theorem worker_result (e : Engine) (x y : Bits) :
+    walk e (fun _ _ _ _ => none) instructions ⟨[x,y,0], [], 0, [0]⟩ =
+      some ⟨[x,y,e.sub x y], [.f (e.sub x y)], 0, [0,1,0]⟩ := by
+  rfl
+
 theorem agrees {text : String} {raw : Bytes} (checked : accepts text raw = true)
     (e : Engine) (x y : Bits) (prior : Depth) :
     text = source ∧ run e raw x y prior = some ⟨meaning e x y, 0, [0,1,0]⟩ := by
   simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨spelled, rfl⟩ := checked
-  exact ⟨spelled, rfl⟩
+  refine ⟨spelled, ?_⟩
+  simp only [run, worker_slice, wrapper_slice]
+  simp [walk, worker_result, meaning]
 
 /-- Explicitly transfer a separately supplied engine specification. For
     example, it can require exact finite bits or the allowed set of NaNs.

@@ -96,9 +96,9 @@ def run (e : Engine) (raw name : Bytes) (x y : Bits) (prior : Depth) : Option An
   execute e b x y prior
 
 private theorem worker_reverse (e : Engine) (x y : Bits) :
-    walk e (fun _ _ _ _ _ => none) (compile true) ⟨[x,y,0], [], 0, [0]⟩ =
+    walk e (fun _ _ _ _ _ => none) (compile true) ⟨[x,y,0#64], [], 0#32, [0#32]⟩ =
       some ⟨[x,y,e.sub y x], [.f (e.sub y x)], 0, [0,1,0]⟩ := by
-  rfl
+  simp [compile, enter, leave, walk, guard]
 
 private theorem execution (e : Engine) (target : Nat) (rev : Bool) (x y : Bits) (prior : Depth) :
     execute e ⟨target, prologue target, compile rev⟩ x y prior =

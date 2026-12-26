@@ -105,3 +105,22 @@ constrained file because the formatter rejected its fixed array with
 `SPX-T268` instead of a parser code. Both refusal codes, `SPX-P203` and
 `SPX-T268`, are now reported. This reuses the saved prefixes, so it cannot
 recover any text that an earlier extractor had already discarded.
+
+## Casts and literal boundaries
+
+At `256a5709a` the generated grammar is 36,275 bytes. Both readers
+accepted 1,528 positives and rejected the four pinned negatives. Separate
+cases check cast targets, postfix grouping and literal boundaries against
+the compiler. They do not validate the operand types in a generated cast.
+
+A fresh task 2 pair used the same seed 3011, a 120-token cap and compiler
+`f61d89a9e`. Free decoding took 1.461 s and constrained decoding took
+4.108 s. Both closed the entry and both failed with SPX-P106. The latter
+produced `a > b ? as bool`. The grammar allows the target `bool` but
+cannot infer whether a postfix operation is meaningful in context.
+Neither output was executed. Replay a saved logged pair from this directory
+with the same selection and token cap.
+
+```sh
+python3 -B decode.py "$SPX" "$LLAMA_COMPLETION" - "$FRESH_DIR" --task-index 2
+```

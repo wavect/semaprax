@@ -21,44 +21,63 @@ impl Rewrite<'_> {
         })
     }
 
-    /// Put the place of `key` in a name, -1 for a missing one. Gives that name
-    /// and a name or literal for the key, which a list may take.
-    fn located(&mut self, place: &Place, key: Range) -> Read<(Vec<Token>, Vec<Token>)> {
-        let [at, ..] = self.three(place);
+    /// The map is owned by a local or by a record rooted at a local.
+    /// Without naming that owner the operand cannot relocate its rows.
+    fn mentions_owner(&self, place: &Place, (from, end): Range) -> bool {
+        let owner = match place.base.first().map(|token| &token.kind) {
+            Some(TokenKind::Ident(root)) => root,
+            _ => &place.name,
+        };
+        (from..end).any(|at| self.word(at) == Some(owner.as_str()))
+    }
+
+    /// Capture the key before the row expression. A simple text place also
+    /// needs a lookup on the original operand to enforce the map key type
+    /// before `.to_string()` could turn a number into an accepted string.
+    fn capture_key(
+        &mut self,
+        place: &Place,
+        key: Range,
+        required: bool,
+    ) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
         let value = self.value(key.0, key.1)?;
-        let spot = self.fresh(&format!("{}_spot", place.name));
-        let spot = self.name(&spot);
-        let find = "let $0 = $1 . get_or ( $2 , 0 - 1 ) ;";
         let text = place.rows.key == "string";
-        // Insertion uses the key again after evaluating the row. Only a
-        // literal is safe to repeat here, since the row can reassign a name.
         if !text
             && value.len() == 1
             && (matches!(value[0].kind, TokenKind::Int(_))
                 || matches!(self.word(key.0), Some("true" | "false")))
         {
-            self.put(find, &[&spot, &at, &value]);
-            return Ok((spot, copy(&value)));
+            return Ok((value, None));
         }
         let name = self.fresh(&format!("{}_key", place.name));
         let (name, ty) = (self.name(&name), self.name(&place.rows.key));
         let literal = value.len() == 1 && matches!(value[0].kind, TokenKind::String(_));
         if !text || literal {
             self.put("let $0 : $1 = $2 ;", &[&name, &ty, &value]);
-            self.put(find, &[&spot, &at, &name]);
         } else if self.simple(key) {
-            // The map reads the key itself, so a key of another type is refused
-            // as for any map; the copy leaves the text to its owner.
-            self.put(find, &[&spot, &at, &value]);
+            let spot = self.position(place, &value, required);
             self.put(
                 "let $0 : string = $1 . to_string ( ) ;",
                 &[&name, &copy(&value)],
             );
+            return Ok((name, Some(spot)));
         } else {
             self.put("let $0 : string = \"\" + ( $1 ) ;", &[&name, &value]);
-            self.put(find, &[&spot, &at, &name]);
         }
-        Ok((spot, name))
+        Ok((name, None))
+    }
+
+    fn position(&mut self, place: &Place, key: &[Token], required: bool) -> Vec<Token> {
+        let [at, ..] = self.three(place);
+        let spot = self.fresh(&format!("{}_spot", place.name));
+        let spot = self.name(&spot);
+        let find = if required {
+            "let $0 = $1 [ $2 ] as usize ;"
+        } else {
+            "let $0 = $1 . get_or ( $2 , 0 - 1 ) ;"
+        };
+        self.put(find, &[&spot, &at, key]);
+        spot
     }
 
     /// The row at the place `index`, as its list has it.
@@ -87,7 +106,8 @@ impl Rewrite<'_> {
 
     /// `m[k] = v;`
     pub(super) fn set(&mut self, place: &Place, key: Range, value: Range) -> Read<()> {
-        let (spot, key) = self.located(place, key)?;
+        let (key, initial) = self.capture_key(place, key, false)?;
+        let stable = initial.filter(|_| !self.mentions_owner(place, value));
         let mut value = self.value(value.0, value.1)?;
         let ty = self.row_type(&place.rows);
         if place.rows.wrapped() {
@@ -96,6 +116,9 @@ impl Rewrite<'_> {
         let row = self.fresh(&format!("{}_row", place.name));
         let row = self.name(&row);
         self.put("let $0 : $1 = $2 ;", &[&row, &ty, &value]);
+        // The value may have inserted, removed or moved this row.
+        let spot = stable.unwrap_or_else(|| self.position(place, &key, false));
+        let key = copy(&key);
         self.put("if $0 >= 0 {", &[&spot]);
         let index = self.code("$0 as usize", &[&spot]);
         self.store(place, &index, &row);
@@ -110,11 +133,13 @@ impl Rewrite<'_> {
     /// `m[k].points += 2;`, `m[k].push(x);`: the tokens in `change` stand
     /// behind `m[k]`.
     fn change(&mut self, place: &Place, key: Range, change: Range) -> Read<()> {
-        let [at, ..] = self.three(place);
-        let key = self.value(key.0, key.1)?;
-        let spot = self.fresh(&format!("{}_spot", place.name));
-        let spot = self.name(&spot);
-        self.put("let $0 = $1 [ $2 ] as usize ;", &[&spot, &at, &key]);
+        let refresh = self.mentions_owner(place, change);
+        let (key, initial) = if refresh {
+            self.capture_key(place, key, true)?
+        } else {
+            (self.value(key.0, key.1)?, None)
+        };
+        let spot = initial.unwrap_or_else(|| self.position(place, &key, true));
         let mut value = self.stored(place, &spot);
         if place.rows.wrapped() {
             let held = self.fresh(&format!("{}_held", place.name));
@@ -133,13 +158,22 @@ impl Rewrite<'_> {
             let ty = self.row_type(&place.rows);
             value = self.code("$0 { items : $1 }", &[&ty, &value]);
         }
+        // A change needs an existing row both at the initial read and
+        // at writeback. A removed key must not target its replacement.
+        let spot = if refresh {
+            self.position(place, &copy(&key), true)
+        } else {
+            spot
+        };
         self.store(place, &spot, &value);
         Ok(())
     }
 
     /// `m.remove(k);`
     fn remove(&mut self, place: &Place, key: Range) -> Read<()> {
-        let (spot, key) = self.located(place, key)?;
+        let (key, initial) = self.capture_key(place, key, false)?;
+        let spot = initial.unwrap_or_else(|| self.position(place, &key, false));
+        let key = copy(&key);
         let [at, keys, rows] = self.three(place);
         let [last, moved, row] = ["last", "moved", "row"].map(|part| {
             let name = self.fresh(&format!("{}_{part}", place.name));

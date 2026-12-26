@@ -142,6 +142,7 @@ namespace StackFile
 {LIMITS}
 def file : CoreBytes.Bytes := {r.array(raw)}
 def source : CoreBytes.Bytes := {r.array(source)}
+def blocked := KernelStack.printGlobals source
 end StackFile
 """
 
@@ -173,6 +174,7 @@ def program : List TalkFun := {r.array(map(words.function, program))}
 def labels : List Label := {r.array(labels)}
 """
     asks = [
+        f"((program[{i}]?).any fun f => printsFree StackFile.blocked f.body) && "
         f"(quotes {FUEL} {r.spelling(module)} labels program [] "
         f"[.quoted {i} {r.array(source[slice(*found[i]['place'])])}]).isSome"
         for i in members

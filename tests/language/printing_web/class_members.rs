@@ -229,6 +229,8 @@ class Counter {
         let digit = match old.shape { Shape::A { n } => n, Shape::B { n } => n + 4, };
         self.n = digit * 10 + after;
     }
+    fn alias(self, first: int, last: i64) { self.n = first * 10 + last; }
+    fn pair(self, t: (i64, i64), last: i64) { self.n = t.0 * 10 + last; }
     fn digits(self, first: i64, last: i64) { self.n = first * 10 + last; }
     fn read(self, items: borrow Vec<i64>, after: i64) { self.n = items[0] * 10 + after; }
 }
@@ -246,6 +248,12 @@ fn main() {
     let mut x = 4;
     dst.digits(x, { x = 5; x });
     println(dst.n);
+    x = 4;
+    dst.alias(x, { x = 5; x });
+    println(dst.n);
+    let mut p: (i64, i64) = (4, 0);
+    dst.pair(p, { p.0 = 5; p.0 });
+    println(dst.n);
     let items: Vec<i64> = [7];
     dst.read(items, c.next());
     println(dst.n);
@@ -255,9 +263,9 @@ fn main() {
 
 #[test]
 fn changing_method_copies_earlier_arguments_before_later_side_effects() {
-    // The earlier arguments keep 1, A(1), the wrapped B(2) worth 6, and 4.
+    // The earlier arguments keep 1, A(1), the wrapped B(2) worth 6, and three copies of 4.
     // The borrowed vector stays with its caller, and each next runs once.
-    default_prints(ARGUMENT_ORDER, 0, "12\n12\n63\n45\n73\n7\n");
+    default_prints(ARGUMENT_ORDER, 0, "12\n12\n63\n45\n45\n45\n73\n7\n");
 }
 
 #[test]

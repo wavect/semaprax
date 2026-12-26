@@ -273,7 +273,9 @@ Cache_size(cache.n)
 - `let b = a;` of an object that owns nothing copies it. One that owns data moves.
 - Arguments are evaluated left to right. In `dst.capture(c, c.next())`, the
   first argument keeps the Copy value of `c` from before `next` changes it.
-  A borrowed collection stays with its caller.
+  That also holds for a scalar spelled `int`, a tuple of scalars and a
+  non-owning variant passed directly or in a record. A borrowed collection
+  stays with its caller.
 - A method that changes `self` and returns it chains: `b.add(x).add(y);` changes
   `b`, and so does `b = b.add(x);`. `let c = b.add(x);` gives `b` away.
 - A method that changes `self` may give a value: `let x = stack.take();`, and

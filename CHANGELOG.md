@@ -1,5 +1,10 @@
 ## Quoted print templates
 
+- A module named `println` could silently turn a
+  captured value into literal text. Print calls and `string_format`
+  now distinguish those names from local bindings and declarations
+  (#3181).
+
 - The [Lean source checker](proofs/kernel-stack/README.md#standalone-quoted-prints-3180)
   distinguishes a named capture from literal text on the same tokens.
   A quoted format without fields can no longer change the meaning of

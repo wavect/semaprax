@@ -433,6 +433,13 @@ A test whose inputs have several answers is compared once for each combination.
 Its runs are named `<case-id>#1`, `<case-id>#2` and so on, also in `--allow`, and
 the report shows their answers.
 
+An authored identity can itself contain `#`. If `app.test_ann#1` names both a
+single test with that identity and the first run of `app.test_ann`, the
+selector is ambiguous. Both `--allow` and `--as-test` reject it with status 2
+before comparing runs. An unambiguous identity keeps its literal spelling.
+Without either option, inspect `stable_id` and `run` separately in `--json`.
+Each exception can accept at most one difference.
+
 A test is `incomplete` when the second file lacks it or declares other inputs, or
 when a run exceeds `--max-steps`, reads an undeclared file or makes more than
 4,096 calls, and when it has more than 64 combinations. The exit status is 0 only when every test agrees and every

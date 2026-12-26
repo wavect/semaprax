@@ -166,6 +166,58 @@ fn effect_comparison_runs_every_declared_answer() {
     assert_eq!(found["only_after"], json!([ANN]));
 }
 
+#[test]
+fn effect_comparison_rejects_an_ambiguous_run_selector() {
+    let program = |body: &str| {
+        source(body, &[("ann", "Ann"), ("literal", "Z")])
+            .replace("@given_stdin(\"Ann\")", "@given_stdin(\"\", \"Ann\")")
+            .replace("app.test_literal", "app.test_ann#1")
+    };
+    let before = program(&format!("{HELLO}{ECHO}"));
+    let after = program(HELLO);
+    let first = "app.test_ann#1:3:stdout_write:removed";
+    let second = "app.test_ann#2:3:stdout_write:removed";
+    // Without a selector each of the three differences can still be inspected.
+    let (code, found) = report(&before, &after, &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["counts"]["differs"], 3);
+    assert_eq!(found["cases"][0]["stable_id"], ANN);
+    assert_eq!(found["cases"][0]["run"], 1);
+    assert_eq!(found["cases"][2]["stable_id"], "app.test_ann#1");
+    assert!(found["cases"][2].get("run").is_none());
+    for more in [
+        &["--json", "--allow", first, "--allow", second][..],
+        &["--as-test", "app.test_ann#1"][..],
+    ] {
+        let (code, text) = against(&before, &after, more);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("ambiguous test selector"), "{text}");
+        assert!(text.contains("app.test_ann#1"), "{text}");
+    }
+    // A selector for the other run remains usable in this same file.
+    let (code, found) = report(&before, &after, &["--allow", second]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["counts"]["differs"], 2);
+    assert_eq!(found["cases"][1]["allowed"], 1);
+}
+
+#[test]
+fn effect_comparison_selects_a_literal_numbered_identity() {
+    let program = |body: &str| {
+        source(body, &[("literal", "Z")]).replace("app.test_literal", "app.test_ann#1")
+    };
+    let before = program(&format!("{HELLO}{ECHO}"));
+    let after = program(HELLO);
+    let waiver = "app.test_ann#1:3:stdout_write:removed";
+    let (code, found) = report(&before, &after, &["--allow", waiver]);
+    assert_eq!(code, Some(0), "{found}");
+    assert_eq!(found["cases"][0]["allowed"], 1);
+    let (code, case) = against(&before, &after, &["--as-test", "app.test_ann#1"]);
+    assert_eq!(code, Some(0), "{case}");
+    assert!(case.contains("test_literal()"), "{case}");
+    assert!(case.contains("@expect_stdout(\"hello Z\")"), "{case}");
+}
+
 /// Both features read one list, which has each file call under its own name and
 /// also one that is refused before it reaches the declared files.
 #[test]

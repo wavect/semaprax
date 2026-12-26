@@ -1,8 +1,7 @@
 # Browser playground v1
 
-Status: source complete. The WebAssembly module has not been built yet, and no
-page is hosted.
-Audience: maintainers who build or host the page.
+The static page has been built and run locally. This repository does not
+publish a hosted instance.
 
 The playground is one static page with a program, its output and its
 diagnostics. The checker, the formatter and the interpreter are the compiler's
@@ -39,6 +38,14 @@ The checks of the page and of the built module are:
 node --test crates/semaprax-playground/tests/link.test.mjs
 PLAYGROUND=dist/playground node --test crates/semaprax-playground/tests/module.test.mjs
 ```
+
+At `71738e09a`, all nine module tests passed on Node 24.15.0 with its
+default stack. The local browser verified the example, opened its fragment
+in a fresh tab without running it, then printed three lines and returned
+zero on Run. This used Rust 1.98.0 with the standard library built from
+source, LTO disabled, optimization level 1 for dependencies and level 0
+for the compiler library to limit build memory. The 31,116,527-byte module
+had no imports. This check measures behavior, not optimized download size.
 
 ## What a program can do there
 

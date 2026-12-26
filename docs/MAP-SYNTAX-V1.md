@@ -103,6 +103,11 @@ The key and the value are evaluated once, left to right. `map_set` takes the
 map first, so when an operand reads the same map the parser binds the operands
 to fresh names before the call. This admits `m[key] = m[key] + 1;`.
 
+Both `m.get_or(key, fallback)` and `m.get(key).unwrap_or(fallback)` evaluate
+the fallback once after the key, even when the map contains the key. This
+applies to maps of rows too. A separate `Option` value follows the
+[Option shorthand](PRELUDE-SHORTHAND-V1.md#an-option-with-a-fallback).
+
 Where a map takes a `string`, a `str` view is copied with `string_from_str`.
 A `char` there becomes the text of that one character, `string_from_char(c)`, so
 `counts[c] = counts.get_or(c, 0) + 1;` counts the characters of a text in a
@@ -227,6 +232,10 @@ of `m_at`) and the release of every owner are those of the map and of the lists.
 - `m[k]`, a row in a loop and `m.get(k)` copy the row. A change behind `m[k]`
   copies it, changes the copy and puts it back, as `teams[i].scores.push(3)` does
   in a `Vec<Team>`.
+- A row lookup with a fallback saves the position for the original key.
+  The fallback may read that map and change other maps. Changing the map
+  being read or replacing an enclosing record in the fallback gives
+  `SPX-T274`. Evaluate such a fallback in a separate `let` first.
 - A row assignment captures its key before evaluating the value. In
   `m[k] = { k = 2; Row { n: 7 } };` with `k` initially 1, the assignment
   still writes to key 1. Inserting or removing rows in the value expression
@@ -244,8 +253,8 @@ The forms are `{}`, `{"a": row}`, `m[k] = row;`, a change behind `m[k]`, `m[k]`,
 `m.insert(k, row);`, `m.remove(k);`, `m.len()`, `m.is_empty()`,
 `m.contains_key(k)`, `m.get(k)` with `match`, `if let`, `unwrap`, `unwrap_or`,
 `is_some` or `is_none`, `m.get_or(k, row)`, the loops above, and the map as an
-argument, a field, the value of a `let` and a result. The key of `match m.get(k)`
-and of `unwrap_or` is a name, a path or a literal. Every other use is `SPX-T274`
+argument, a field, the value of a `let` and a result. The key of `match m.get(k)`,
+`get_or` and `unwrap_or` is a name, a path or a literal. Every other use is `SPX-T274`
 with the form to write; so are such a map in a class, a variant or a `Vec`, rows of
 a record of another module, and `m = made();`, which has no form for a plain map
 either.

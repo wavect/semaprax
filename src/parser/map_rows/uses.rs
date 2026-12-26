@@ -209,8 +209,7 @@ impl Rewrite<'_> {
         Ok(self.code("$0 [ $1 [ $2 ] as usize ] $3", &[&rows, &at, &key, &items]))
     }
 
-    /// `if m_at.contains_key(k)`, where the key is read again.
-    pub(super) fn asked(&mut self, place: &Place, key: Range) -> Read<()> {
+    fn simple_key(&self, key: Range) -> Read<()> {
         if !self.simple(key) {
             return self.refuse(
                 key.0,
@@ -218,6 +217,12 @@ impl Rewrite<'_> {
                 "give the key a name first: `let key = …;`, then `m.get(key)`",
             );
         }
+        Ok(())
+    }
+
+    /// `if m_at.contains_key(k)`, where the key is read again.
+    pub(super) fn asked(&mut self, place: &Place, key: Range) -> Read<()> {
+        self.simple_key(key)?;
         let [at, ..] = self.three(place);
         let key = self.value(key.0, key.1)?;
         self.put("if $0 . contains_key ( $1 )", &[&at, &key]);
@@ -233,10 +238,50 @@ impl Rewrite<'_> {
                 "give it a name first: `let row = m.get(key).unwrap_or(other);`",
             );
         }
-        self.asked(place, key)?;
-        let row = copy(&self.row(place, key)?);
+        self.simple_key(key)?;
+        // A map fallback is an eager argument even on a hit. Bind it inside
+        // this expression so an enclosing lazy operand still skips both reads.
+        self.put("{", &[]);
+        let key = self.value(key.0, key.1)?;
+        let spot = self.position(place, &key, false);
+        let path = (place.end - place.base.len() - 1, place.end);
+        self.fallback_maps.push((path, self.scope.len()));
         let value = self.value(value.0, value.1)?;
-        self.put("{ $0 } else { $1 }", &[&row, &value]);
+        self.fallback_maps.pop();
+        let fallback = self.fresh(&format!("{}_fallback", place.name));
+        let fallback = self.name(&fallback);
+        let ty = self.name(&place.rows.row.join(" "));
+        self.put("let $0 : $1 = $2 ;", &[&fallback, &ty, &value]);
+        let [.., rows] = self.three(place);
+        let items = self.name(if place.rows.wrapped() { ". items" } else { "" });
+        self.put(
+            "if $0 >= 0 { $1 [ $0 as usize ] $2 } else { $3 } }",
+            &[&spot, &rows, &items, &fallback],
+        );
+        Ok(())
+    }
+
+    /// The saved position stays valid while the fallback runs. A write to
+    /// the map or any enclosing record would invalidate it. Other fields,
+    /// other roots and a shadowing local of the same name are independent.
+    pub(super) fn check_fallback_write(&self, at: usize, end: usize) -> Read<()> {
+        for &((from, behind), depth) in &self.fallback_maps {
+            let width = end - at;
+            if width <= behind - from
+                && (0..width).all(|i| self.tokens[at + i].kind == self.tokens[from + i].kind)
+                && !self
+                    .scope
+                    .iter()
+                    .skip(depth)
+                    .any(|bound| self.word(at) == Some(bound.name.as_str()))
+            {
+                return self.refuse(
+                    at,
+                    "a fallback changes the map whose row it is reading",
+                    "evaluate the fallback before reading the map: `let other = …;`",
+                );
+            }
+        }
         Ok(())
     }
 
@@ -261,7 +306,7 @@ impl Rewrite<'_> {
 
     fn changes(&self, at: usize, place: &Place) -> Read<()> {
         if place.mutable {
-            return Ok(());
+            return self.check_fallback_write(at, place.end);
         }
         self.refuse(
             at,

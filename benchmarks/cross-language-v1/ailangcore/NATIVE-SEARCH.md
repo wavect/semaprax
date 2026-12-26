@@ -93,3 +93,28 @@ TMPDIR="$scratch" python3 -IB native_search.py \
 Use Python 3.10+ and Clang on a POSIX host. Pass `--clang /absolute/path/to/clang`
 to select a compiler. Compare the five digests with the receipt before
 comparing timings. Timing samples vary with the machine and its load.
+
+## Short and immediate hits after #3170
+
+At `26a965b5c`, needles up to eight bytes use a bounded comparison at
+each position. Longer needles get one comparison at the starting offset
+before two-way preprocessing. An initial miss resumes at the next byte
+so an overlapping match remains eligible.
+
+The [second run](native-short-search.json) pairs this revision with the
+original `5b0b90a43` capture. It uses the same driver, harness, inputs
+and eleven alternating rounds as above. The baseline was timed again.
+All eight control medians improved relative to that paired baseline.
+
+| Operation | Short JSON, ns before → after | First position, ns before → after |
+|---|---:|---:|
+| find, owner | 18.13 → 7.20 | 7.08 → 2.38 |
+| find, view | 17.58 → 7.02 | 6.84 → 2.20 |
+| contains, owner | 32.35 → 7.57 | 3.30 → 2.44 |
+| contains, view | 34.55 → 7.39 | 2.93 → 2.44 |
+
+The repeated-prefix medians improved by 4.19–4.61× at 4 KiB, 10.11–10.94×
+at 8 KiB and 19.79–20.99× at 16 KiB. At 16 KiB the new times were
+28.25–29.50 µs, up from 25.875–27.125 µs in the earlier run. The two
+optimized revisions were measured in different runs and the baseline
+also moved, so this does not isolate a cost of the new branch.

@@ -363,11 +363,13 @@ fn total(shapes: Map<i64, Shape>) -> f64 {
 }
 fn main() -> i64 {
     let shapes = build(40);
-    let last = match shapes[39] {
+    let last: f64 = match shapes[39] {
         Shape::Circle { r } => r,
         Shape::Rect { w, h } => w + h,
     };
-    println("{} {} {}", shapes.len(), last, total(shapes));
+    let count = shapes.len();
+    let measured: f64 = total(shapes);
+    println("{} {} {}", count, last, measured);
     0
 }
 "#;
@@ -383,7 +385,7 @@ fn main() -> i64 {
 fn a_record_holds_a_map_of_trees_on_every_engine() {
     let source = r#"module app.trees;
 variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }
-record Forest { @id("app.forest.trees") trees: Map<string, Tree> }
+@id("app.forest") record Forest { @id("app.forest.trees") trees: Map<string, Tree> }
 fn sum(t: Tree) -> i64 {
     match t {
         Tree::Leaf { value } => value,
@@ -403,4 +405,32 @@ fn main() -> i64 {
     assert!(text.contains("app.forest.trees.rows"), "{text}");
     assert!(text.contains("_rows: Vec<Tree>"), "{text}");
     default_prints(source, 10, "");
+}
+
+/// Module paths have no receiver, even when the last words spell fields
+/// with different map types. Real field accesses still expand normally.
+#[test]
+fn a_module_path_is_not_a_map_field_access() {
+    let source = r#"module app.stock.rows;
+record Row { n: i64 }
+record Store { stock: Map<string, Row>, rows: Map<i64, Vec<i64>> }
+fn main() -> i64 {
+    let mut stock: Map<string, Row> = {};
+    stock["a"] = Row { n: 9 };
+    let rows: Map<i64, Vec<i64>> = {};
+    let store = Store { stock: stock, rows: rows };
+    store.stock["a"].n
+}
+"#;
+    let text = canonical(source);
+    assert!(text.contains("module app.stock.rows;"), "{text}");
+    assert!(text.contains("stock_rows: Vec<Row>"), "{text}");
+
+    let imported = source.replace(
+        "module app.stock.rows;",
+        "module app.stock.rows; use function @id(\"lib.read\") from lib.stock.rows as read;",
+    );
+    let parsed = parse(&imported, Path::new("paths.spx")).unwrap();
+    let text = format::canonical(&parsed);
+    assert!(text.contains("from lib.stock.rows as read"), "{text}");
 }

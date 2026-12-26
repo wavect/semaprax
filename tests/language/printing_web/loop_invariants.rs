@@ -347,7 +347,7 @@ fn a_quantifier_reads_a_list_that_is_the_result() {
     let unsorted = "  contract: ensures forall i in 1..result.len(): result[i - 1] <= result[i] \
                     in auto:main.two\n  arguments: i = 1usize, ";
     // Native argument values use decimal digits without the source type suffix.
-    let native = " in auto:main.two\n  arguments: i = 1usize, ";
+    let native = " in auto:main.two\n  arguments: i = 1, ";
     default_fails(&program("5"), [unsorted, native], "semaprax.contract.v1 2");
 }
 

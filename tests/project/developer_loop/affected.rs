@@ -521,7 +521,7 @@ fn compact_decisions_keep_the_complete_report_byte_boundary() {
     let mut source = TESTS.to_owned();
     for index in 0..24 {
         source.push_str(&format!(
-            "\n@id(\"aff.tests.extra{index}\")\nfn test_extra{index}() -> i64 {{ add(0, 0) }}\n"
+            "\n@id(\"aff.tests.extra{index}\")\nfn test_extra{index}() -> i64\n{{\n    add(0, 0)\n}}\n"
         ));
     }
     fs::write(fixture.root.join("src/tests.spx"), source).unwrap();

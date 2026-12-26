@@ -171,7 +171,7 @@ private theorem loaded {s : Slot} (a : Fits 1 s) (v : I64) (m : Bytes) :
     load 1 s (store 1 s v m).2 = some v := (load_store a v m).2
 
 private theorem initialized (m : Bytes) (x : I64) :
-    sequence constructValue (active m x 0) = some (active (freshBytes m x) x x) := by
+    sequence constructValue (active m x 0#64) = some (active (freshBytes m x) x x) := by
   have a : Fits 1 (slot 65480#32 0) := by decide
   have b : Fits 1 (slot 65480#32 8) := by decide
   have c : Fits 1 (slot 65488#32 0) := by decide
@@ -238,7 +238,7 @@ private theorem selected_case (m : Bytes) (x : I64) :
     List.set, binary, tag, payload, stored c]
 
 private theorem entered (m : Bytes) (x : I64) :
-    start m x 65528 65528 0 0 = some (0, active m x 0) := by
+    start m x 65528#32 65528#32 0#32 0#32 = some (0#32, active m x 0#64) := by
   simp [start, localTypes, zero, enter, admission, active, linear, walk, getGlobal, setGlobal,
     setLocal, binary, List.set, guard]
 

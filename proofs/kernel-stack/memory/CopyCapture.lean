@@ -61,7 +61,8 @@ def captured : Raw :=
 theorem checked : check capturedText captured capturedName = true := by decide +kernel
 
 theorem returns_first (m : Bytes) (x : BitVec 64) :
-    ∃ finalMem, run captured m x = some ⟨x,65536,0,0,finalMem⟩ :=
+    ∃ finalMem, run captured m x = some ⟨x,65536,0,0,finalMem⟩ ∧
+      Isolated m finalMem :=
   (agrees checked).2.2 m x
 
 -- Change memory minimum, initial stack, exported index, copy destination,

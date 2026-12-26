@@ -99,16 +99,20 @@ private def invoke (code : Raw) (m : Bytes) (x : BitVec 64)
       else none
   else none
 
+/-- Only the 16 worker bytes and 8 result bytes may have changed. -/
+def Isolated (m after : Bytes) : Prop :=
+  ∀ i, i < 65512 ∨ 65536 ≤ i → after i = m i
+
 private theorem invoke_first (m : Bytes) (x : BitVec 64) :
     ∃ finalMem, invoke CopyWorker.workerBody m x 65536 0 0 =
-      some ⟨x,65536,0,0,finalMem⟩ := by
+      some ⟨x,65536,0,0,finalMem⟩ ∧ Isolated m finalMem := by
   obtain ⟨t, reached, _, depth, sticky, status, loaded⟩ := CopyWorker.first m x
   have base : (65536 : BitVec 32) - 8 = 65528 := by decide
   have room : 8 ≤ (65536 : BitVec 32).toNat := by decide
   have slot : (⟨⟨(65528 : BitVec 32).toNat, (65536 : BitVec 32).toNat⟩,65528,0⟩ : Slot) =
       CopyWorker.resultSlot := by rfl
   have ok : fallsThrough 0 = true := by decide
-  refine ⟨t.mem, ?_⟩
+  refine ⟨t.mem, ?_, CopyWorker.isolation m x t reached⟩
   simp only [invoke, if_pos room, Option.bind_some, base, reached, status, if_pos ok,
     slot, loaded, depth, sticky]
 
@@ -175,7 +179,7 @@ def run (raw : Raw) (m : Bytes) (x : BitVec 64) : Option Answer := do
 theorem agrees {text raw name : Raw} (checked : check text raw name = true) :
     text = source ∧ name = symbol ∧
     ∀ (m : Bytes) (x : BitVec 64), ∃ finalMem, run raw m x =
-      some ⟨x,65536,0,0,finalMem⟩ := by
+      some ⟨x,65536,0,0,finalMem⟩ ∧ Isolated m finalMem := by
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at checked
   obtain ⟨⟨textEq, nameEq⟩, scanned⟩ := checked
   refine ⟨textEq, nameEq, ?_⟩

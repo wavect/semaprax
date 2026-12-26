@@ -261,6 +261,70 @@ def symbol(stable):
     return "spx_scalar_" + stable.encode().hex()
 
 
+class Floating(Case):
+    def example(self, file, stable):
+        self.build((HERE.parent / "float" / file).read_text(), "--export", stable)
+        receipt = json.loads(self.receipt.read_text())
+        self.assertEqual(receipt["exports"][0]["status"], "uncertified")
+        self.assertEqual(receipt["source"], (self.work / "case.spx").read_text())
+
+    def certified(self, stable, *extra):
+        result = self.check("--source", self.work / "case.spx", *extra)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["claim"], c.floating.CLAIM)
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertEqual(report["exports"], [dict(
+            name=symbol(stable), function=stable, status="certified", ends="proved",
+            calls=[], host=[], depth_limit="not reached",
+        )])
+        self.assertEqual(report["lean"]["replayed"], "--replay" in extra)
+        self.assertLessEqual(set(report["lean"]["axioms"]), {"propext", "Classical.choice", "Quot.sound"})
+
+    def test_default_export_keeps_the_integer_profile(self):
+        self.build((HERE.parent / "float" / "difference.spx").read_text())
+        raw = self.module.read_bytes()
+        data = c.receipt(self.receipt.read_bytes(), raw)
+        self.assertEqual(c.exports(raw), [(c.ENTRY, "function")])
+        self.assertIsNone(c.floating.candidate(data, raw, [c.ENTRY]))
+        plan = c.entries.plan(data, raw, c.exports(raw))
+        self.assertEqual(plan.rows[0]["function"], "main")
+        self.assertTrue(plan.chunk)
+
+    def test_subtraction_and_changed_operation(self):
+        self.example("difference.spx", "app.diff")
+        replay = ["--replay", os.environ["LEANCHECKER"]] if "LEANCHECKER" in os.environ else []
+        self.certified("app.diff", *replay)
+        raw = self.module.read_bytes()
+        sub = b"\x20\x00\x20\x01\xa1"
+        self.assertEqual(raw.count(sub), 1)
+        self.replace(raw.replace(sub, sub[:-1] + b"\xa0"))
+        self.refused(b"the file does not have the code of the source")
+
+    def test_reversed_operands_and_renamed_export(self):
+        self.example("projected.spx", "geometry.shift")
+        self.certified("geometry.shift")
+        raw = self.module.read_bytes()
+        body = b"\x20\x01\x20\x00\xa1"
+        self.assertEqual(raw.count(body), 1)
+        self.replace(raw.replace(body, b"\x20\x00\x20\x01\xa1"))
+        self.refused(b"the file does not have the code of the source")
+
+    def test_a_graph_cannot_supply_lean_text_or_change_operand_order(self):
+        self.example("difference.spx", "app.diff")
+        data = json.loads(self.receipt.read_text())
+        graph = data["graph"]
+        fn = next(node for node in graph["nodes"] if node["id"] == "app.diff")
+        expr = fn["body"]["tail"]
+        expr["left"], expr["right"] = expr["right"], expr["left"]
+        self.rewrite(graph=graph)
+        result = self.check()
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+        self.assertIsNone(json.loads(result.stdout)["claim"])
+        fn["name"] = 'a"\naxiom forged : False'
+        self.assertIsNone(c.floating.candidate(data, self.module.read_bytes(), [symbol("app.diff")]))
+
+
 class Entries(Case):
     """Single exports of a module that has other functions."""
 
@@ -586,7 +650,7 @@ class Shipped(unittest.TestCase):
     def test_the_compiler_has_the_files_of_this_checker(self):
         """`semaprax certificate export-checker` writes all that a check loads."""
         proofs = HERE.parents[1]
-        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS]
+        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS, *c.floating.PARTS]
         loaded = [getattr(m, "__file__", None) for m in sys.modules.values()]
         paths = [Path(name).resolve() for name in [*parts, *filter(None, loaded)]]
         needed = {

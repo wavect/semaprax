@@ -86,10 +86,35 @@ clauses. A function has `i64` and `bool`
 values, no effects, no recursion and at most 255 nested calls. The source has no
 comments. A file with one goes the next way.
 
+### One floating-point subtraction
+
+A module with one named scalar export can use the
+[subtraction profile](../proofs/kernel-stack/float/README.md). Its complete
+canonical source declares two functions with explicit identities, in either
+order. One returns the difference of its two `f64` parameters, in either
+order. The other is `main` returning a nonnegative `i64` literal. The build
+still reports the floating-point function as `uncertified`. Only the
+independent checker can change that verdict.
+
+Lean checks the rendered source and the hexadecimal export name, scans the
+actual module, and follows the wrapper's direct call to a distinct worker.
+Both signatures, local declarations and instruction sequences must match.
+For every pair of 64-bit inputs and every incoming depth the modeled call
+returns the engine's subtraction bits in source operand order. It writes
+depths 0, 1, 0 and reaches no host function. A changed arithmetic opcode
+or operand order fails the check even after the receipt digest is updated.
+
+The proof assumes the engine's WebAssembly `f64.sub` operation, including
+its permitted NaN choices. It does not derive IEEE arithmetic, guarantee
+identical NaN representations across runs, prove uncalled bodies, or
+cover JavaScript number conversions. The default `semaprax_main` export
+continues to use the integer profile.
+
 ### Single exports
 
-Any other file has a theorem for each export whose function, and all that it calls,
-are in the profile ([Entries.lean](../proofs/kernel-stack/codec/Entries.lean)):
+The integer and Boolean checker proves a theorem for each export whose
+function and all its callees are in the profile
+([Entries.lean](../proofs/kernel-stack/codec/Entries.lean)).
 
 | Theorem | Statement |
 | --- | --- |
@@ -205,6 +230,9 @@ assumes sufficient host resources.
   events in [Heard.lean](../proofs/kernel-stack/print/Heard.lean), and `callsExport`,
   `Agrees`, `Ends` and `quotes` in
   [Statements.lean](../proofs/kernel-stack/codec/Statements.lean).
+  The subtraction profile instead uses the scalar scanner, the
+  [instruction model](../proofs/kernel-stack/float/Machine.lean) and
+  [source renderer and execution relation](../proofs/kernel-stack/float/Exports.lean).
 - The host: its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.

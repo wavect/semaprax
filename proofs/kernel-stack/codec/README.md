@@ -84,6 +84,11 @@ semaprax build modules.spx --target wasm --certify -o web \
   --export app.distance --export app.mean --export app.near
 ```
 
+The [single subtraction profile](../float/README.md) has its own theorem
+and assumptions. It covers one exported two-parameter `f64` difference,
+alongside a literal integer `main`. Other floating-point functions still
+fall outside the integer and Boolean profiles.
+
 [modules.spx](modules.spx) has an `f64` in `sum`, so `mean`, which calls it, is
 `uncertified`. The other two are `certified`. A module with a memory, for example for a
 text or an `Option`, has no certified export. The document lists

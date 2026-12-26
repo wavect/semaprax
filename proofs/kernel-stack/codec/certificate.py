@@ -299,14 +299,14 @@ def certify(args, data, raw):
     try:
         candidate = floating.candidate(data, raw, names)
         if candidate:
-            row, judge, proof = candidate
+            row, judge, proof, claim_text = candidate
             tool = lean(floating.PARTS)
             answers = tool.judge(judge)
             need(len(answers) == 2, "unexpected Lean output")
             if answers[0]:
                 need(answers[1], "the file does not have the code of the source")
                 checked = tool.prove(proof, [*codec.GENERAL, *floating.GENERAL], floating.CASES)
-                return [row], floating.CLAIM, checked
+                return [row], claim_text, checked
         try:
             chunk, judge = claim(data, raw)
         except ValueError:

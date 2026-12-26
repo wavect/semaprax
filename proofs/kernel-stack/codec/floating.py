@@ -1,4 +1,4 @@
-"""One pure f64 subtraction export. Only Lean decides admission and execution."""
+"""One pure binary f64 export. Only Lean decides admission and execution."""
 
 import re
 
@@ -9,21 +9,35 @@ r, need = codec.r, codec.need
 PARTS = [codec.STACK / "float" / name for name in ("Machine.lean", "Exports.lean")]
 GENERAL = ["F64Difference.Projected." + name for name in ("agrees", "conditional", "certifies")]
 CASES = ["StackCase4.checked", "StackCase4.exported"]
-CLAIM = dict(
-    meaning="the canonical source spells a subtraction of two f64 parameters in the "
-    "order that the selected Wasm export reads them",
-    scope="the single named export, for every pair of 64-bit inputs and incoming call depth",
-    ends="the wrapper resets depth and returns the engine's f64.sub result bits at depth zero",
-    failures=[],
-    assumes=[
-        "the engine validates and instantiates the module and executes the modeled instructions "
-        "with enough memory and stack",
-        "the engine implements IEEE 754 subtraction with WebAssembly's permitted NaN choices",
-        "the Lean kernel, SHA-256 and this script are right",
-    ],
-    excluded="the implementation of floating-point arithmetic, uncalled function bodies, "
-    "and the origin of the receipt source unless compared with --source",
-)
+# Only these checker-owned constructor names can enter a Lean declaration.
+OPERATIONS = {
+    "+": ("add", "addition", 0xA0),
+    "-": ("sub", "subtraction", 0xA1),
+    "*": ("mul", "multiplication", 0xA2),
+    "/": ("div", "division", 0xA3),
+}
+
+
+def claim(operator):
+    name, operation, opcode = OPERATIONS[operator]
+    return dict(
+        meaning=f"the canonical source spells {operation} of two f64 parameters in the "
+        "order that the selected Wasm export reads them",
+        scope="the single named export, for every pair of 64-bit inputs and incoming call depth",
+        ends=f"the wrapper resets depth and returns the engine's f64.{name} (0x{opcode:02x}) "
+        "result bits at depth zero",
+        failures=[],
+        assumes=[
+            "the engine validates and instantiates the module and executes the modeled "
+            "instructions with enough memory and stack",
+            f"the engine implements WebAssembly f64.{name} with exact IEEE 754 {operation} "
+            "result bits for non-NaNs, including signed zeros, subnormals and infinities, "
+            "and WebAssembly's permitted NaN choices for this call",
+            "the Lean kernel, SHA-256 and this script are right",
+        ],
+        excluded="the implementation of floating-point arithmetic, uncalled function bodies, "
+        "and the origin of the receipt source unless compared with --source",
+    )
 
 
 def tail(node, ty):
@@ -60,8 +74,8 @@ def declaration(graph):
         first["type_id"] == second["type_id"] == "f64"
         and first["ownership_mode"] == second["ownership_mode"] == "value"
         and first["id"] != second["id"]
-        and expr["kind"] == "binary" and expr["op"] == "-",
-        "expected f64 subtraction",
+        and expr["kind"] == "binary" and expr["op"] in OPERATIONS,
+        "expected a supported binary f64 operation",
     )
 
     def parameter(operand):
@@ -76,16 +90,18 @@ def declaration(graph):
     pair = first["id"], second["id"]
     need((left, right) in (pair, pair[::-1]), "expected both parameters")
     names = [graph["module"], fn["id"], fn["name"], first["name"], second["name"]]
+    operator = expr["op"]
     fields = [*map(r.spelling, names), str(left == second["id"]).lower(),
-              r.spelling(main["id"]), str(int(result["value"])), str(main_first).lower()]
-    return fn["id"], "⟨" + ", ".join(fields) + "⟩"
+              r.spelling(main["id"]), str(int(result["value"])), str(main_first).lower(),
+              "." + OPERATIONS[operator][0]]
+    return fn["id"], "⟨" + ", ".join(fields) + "⟩", operator
 
 
 def candidate(data, raw, names):
     if len(names) != 1:
         return None
     try:
-        stable, decl = declaration(data["graph"])
+        stable, decl, operator = declaration(data["graph"])
     except (ValueError, KeyError, TypeError, IndexError):
         return None
     # The same source can export just main. Leave it on the scalar route.
@@ -112,4 +128,4 @@ end StackCase4
 """
     row = dict(name=names[0], status="certified", ends="proved", function=stable,
                calls=[], host=[], depth_limit="not reached")
-    return row, judge, proof
+    return row, judge, proof, claim(operator)

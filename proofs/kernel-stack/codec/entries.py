@@ -385,12 +385,20 @@ set_option maxHeartbeats 5000000
 def program : Prog := {r.array(map(r.function, program))}
 def labels : List Names := {r.array(names)}
 """
-    asks = [
-        f"(excerpt {r.FUEL} {r.spelling(module)} labels program [] [.declared {i}]).map "
-        f"(·.drop {line}) == some {r.array(source[slice(*found[i]['place'])])}"
-        for i in members
-    ]
-    judge = f"{given}#eval {r.array(asks)}\nend StackCase0\n"
+    # Include the surrounding bytes in each preliminary judgment. A
+    # declaration by itself can spell a function inside another string.
+    asks = []
+    for i in members:
+        first, last = found[i]["place"]
+        asks.append(
+            f"excerpt {r.FUEL} {r.spelling(module)} labels program (source.take {start}) "
+            f"[.other ((source.take {first}).drop {start + line}), .declared {i}, "
+            f".other (source.drop {last})] == some source"
+        )
+    judge = f"""{given}def source : Bytes := {r.array(source)}
+#eval {r.array(asks)}
+end StackCase0
+"""
     chunk = f"""{given}def file : Bytes := {r.array(raw)}
 def source : Bytes := {r.array(source)}
 def ranks : List Nat := {ranks}

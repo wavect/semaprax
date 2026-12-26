@@ -142,7 +142,6 @@ namespace StackFile
 {LIMITS}
 def file : CoreBytes.Bytes := {r.array(raw)}
 def source : CoreBytes.Bytes := {r.array(source)}
-def blocked := KernelStack.printGlobals source
 end StackFile
 """
 
@@ -173,12 +172,17 @@ open Kernel0 KernelStack StackFile
 def program : List TalkFun := {r.array(map(words.function, program))}
 def labels : List Label := {r.array(labels)}
 """
-    asks = [
-        f"((program[{i}]?).any fun f => printsFree StackFile.blocked f.body) && "
-        f"(quotes {FUEL} {r.spelling(module)} labels program [] "
-        f"[.quoted {i} {r.array(source[slice(*found[i]['place'])])}]).isSome"
-        for i in members
-    ]
+    # quotes checks global print bindings and the lexical boundaries
+    # around this entry, even when its neighbors are outside the profile.
+    asks = []
+    for i in members:
+        first, last = found[i]["place"]
+        asks.append(
+            f"quotes {FUEL} {r.spelling(module)} labels program (source.take {start}) "
+            f"[.other ((source.take {first}).drop {start + line}), "
+            f".quoted {i} ((source.take {last}).drop {first}), "
+            f".other (source.drop {last})] == some source"
+        )
     given += f"""def ranks : Option (List Nat) := {"none" if deep else f"some {ranks}"}
 def tails : List Nat := {[i for i in members if found[i]["again"]]}
 """

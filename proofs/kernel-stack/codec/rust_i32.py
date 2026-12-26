@@ -8,6 +8,7 @@ This does not validate the rest of the emitter or a compiled module.
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -67,16 +68,23 @@ def binding():
 
 
 def drift_controls(writer, sites):
-    for old, new in ((b"0x40", b"0x20"), (b">>= 7", b">>= 6"),
+    controls = ((b"0x40", b"0x20"), (b">>= 7", b">>= 6"),
+                     (b"value >>= 7", b"value = ((value as u32) >> 7) as i32"),
+                     (b"write_i32(output, offset as i32)", b"write_u32(output, offset)"),
+                     (b"write_i32(output, value.len() as i32)", b"write_u32(output, value.len() as u32)"),
                      (b"offset as i32", b"offset as i16 as i32"),
                      (b"value.len() as i32", b"offset as i32"),
                      (b"0x41); // i32.const offset", b"0x42); // i64.const offset"),
-                     (b"0x41); // i32.const len", b"0x42); // i64.const len")):
+                     (b"0x41); // i32.const len", b"0x42); // i64.const len"))
+    for old, new in controls:
+        if old not in writer and old not in sites:
+            raise AssertionError(f"missing control at {old!r}")
         try:
             _extract(writer.replace(old, new, 1), ARM.replace(sites, sites.replace(old, new, 1)))
         except ValueError:
             continue
         raise AssertionError(f"unnoticed Rust drift at {old!r}")
+    return len(controls)
 
 
 def immediate(value):
@@ -88,9 +96,37 @@ def immediate(value):
                            for i in range(width)])
 
 
+def lean_unit():
+    """Reuse the actual writer, reader and codec theorems with private names visible."""
+    here = Path(__file__).resolve().parent
+    stack = here.parent
+
+    def span(file, start, end):
+        text = (stack / file).read_bytes()
+        if text.count(start) != 1 or text.count(end) != 1:
+            raise ValueError(f"review the proof boundaries in {file}")
+        return text[text.index(start):text.index(end)]
+
+    return b"\n".join((
+        b"namespace KernelStack",
+        span("Encoding.lean", b"private def unsigned ", b"private def indexed "),
+        b"end KernelStack",
+        span("core/Wire.lean", b"namespace CoreBytes\n", b"inductive Op "),
+        span("core/Decode.lean", b"private abbrev Reader ", b"private def vector "),
+        b"end CoreBytes",
+        (here / "Immediate.lean").read_bytes(),
+        (here / "RustI32.lean").read_bytes(),
+    ))
+
+
 def main():
     writer, sites = binding()
-    drift_controls(writer, sites)
+    if sys.argv[1:] == ["--lean"]:
+        sys.stdout.buffer.write(lean_unit())
+        return
+    if len(sys.argv) != 1:
+        raise SystemExit("usage: rust_i32.py [--lean]")
+    rejected = drift_controls(writer, sites)
     values = [-(1 << 31), -16, -1, 0, 1, 65536, (1 << 31) - 1]
     for bit in (6, 13, 20, 27):
         edge = 1 << bit
@@ -127,7 +163,7 @@ fn main() {
     expected = [(immediate(a) + immediate(b)).hex().encode() for a, b in cases]
     if actual != expected:
         raise AssertionError(f"i32.const operands differ: {actual!r} vs {expected!r}")
-    print(f"Rust i32 writer passed {len(cases)} offset/length pairs and 6 drift controls")
+    print(f"Rust i32 writer passed {len(cases)} offset/length pairs and {rejected} drift controls")
 
 
 if __name__ == "__main__":

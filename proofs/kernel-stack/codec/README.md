@@ -270,6 +270,34 @@ records the positive cases, refusal and proof boundaries.
    and [lowering](../core/Build.lean). The file theorem derives decoder
    equality internally, then applies the [ranked execution theorem](../core/Total.lean).
 
+## The signed i32 loop in the Rust emitter (#3149)
+
+[The focused proof](RustI32.lean) starts with any 32-bit pattern and any
+prior output. It models the cast to eight bits, low seven-bit mask, signed
+shift, sign test and continuation bit of [`write_i32`](../../../src/wasm.rs).
+Each successful push appends one byte. Within five pushes the loop stops
+and leaves the prefix intact. The new bytes equal the signed recurrence
+and [the independent reader](../core/Decode.lean) recovers the original
+bits without consuming any part of an arbitrary suffix.
+
+[The driver](rust_i32.py) checks the source of the helper and the entire
+[string arm](../../../src/wasm/scalar_emit.rs) before either command. Run
+from this directory with Lean 4.34.0 and an empty scratch directory.
+
+```sh
+python3 -IB rust_i32.py
+python3 -IB rust_i32.py --lean > "$scratch/Writer.lean"
+(cd "$scratch" && lean -j1 Writer.lean)
+```
+
+The first command compiles the exact helper and operand lines with a
+`Vec` sink and a stand-in string length. The second emits one unit with
+the private encoder, reader, [codec lemmas](Immediate.lean) and loop
+model. Check the printed dependencies of `write_read`. This comparison
+assumes that the BitVec operations describe the reviewed Rust and that
+the sink appends successfully. It does not derive Rust semantics, check
+allocation failure or admit more programs to the receipt checker.
+
 ## Reproduce the pinned comparison
 
 ```sh

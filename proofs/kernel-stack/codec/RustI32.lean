@@ -61,18 +61,18 @@ private theorem emits (k : Nat) (out : Bytes) (x : BitVec 32)
   | zero =>
     have last : -64 ≤ x.toInt ∧ x.toInt < 64 := by simpa using fits
     rw [write, KernelStack.signed]
-    simp only [if_pos ((stops x).mpr last), if_pos last, low_value]
+    simp only [ite_eq_left ((stops x).mpr last), ite_eq_left last, low_value]
   | succ k ih =>
     rw [write, KernelStack.signed]
     by_cases last : -64 ≤ x.toInt ∧ x.toInt < 64
-    · simp only [if_pos ((stops x).mpr last), if_pos last, low_value]
+    · simp only [ite_eq_left ((stops x).mpr last), ite_eq_left last, low_value]
     · have more : ¬ done (x.sshiftRight 7) (low x) = true := mt (stops x).mp last
       have smaller : -(128 ^ k * 64) ≤ (x.sshiftRight 7).toInt ∧
           (x.sshiftRight 7).toInt < 128 ^ k * 64 := by
         rw [Int.pow_succ, Int.mul_right_comm _ 128 64] at fits
         rw [shifted]
         omega
-      simp only [if_neg more, if_neg last, continued]
+      simp only [ite_eq_right more, ite_eq_right last, continued]
       rw [ih _ _ smaller, shifted, List.append_assoc, List.singleton_append]
 
 /-- Every input bit pattern terminates. The old output is a prefix and the

@@ -84,17 +84,20 @@ semaprax build modules.spx --target wasm --certify -o web \
   --export app.distance --export app.mean --export app.near
 ```
 
-The [single subtraction profile](../float/README.md) has its own theorem
-and assumptions. It covers one exported two-parameter `f64` difference,
-alongside a literal integer `main`. Other floating-point functions still
-fall outside the integer and Boolean profiles.
+The [floating-point profile](../float/README.md) checks one exported
+binary operation on two `f64` parameters alongside a literal integer `main`.
+Its theorem assumes that the engine implements the selected operation.
 
-[modules.spx](modules.spx) has an `f64` in `sum`, so `mean`, which calls it, is
-`uncertified`. The other two are `certified`. A module with a memory, for example for a
-text or an `Option`, has no certified export. The document lists
-[what the theorem needs from the other functions](../../../docs/WASM-KERNEL-RECEIPT-V1.md#single-exports).
-A compiler that lists such an export as `uncertified` is too careful: the check decides
-for itself.
+[modules.spx](modules.spx) has an `f64` in `sum`, so `mean`, which calls it,
+is `uncertified`. The two other exports are `certified`. The receipt guide
+lists [what this theorem needs from the other functions](../../../docs/WASM-KERNEL-RECEIPT-V1.md#single-exports).
+
+The independent checker also covers [one record projection](../../../docs/WASM-KERNEL-RECEIPT-V1.md#one-copy-projection)
+and [three constructor matches](../../../docs/WASM-KERNEL-RECEIPT-V1.md#three-closed-matches)
+that use a private page of memory. Each requires an exact source, graph
+and instruction layout. The build leaves the receipt `uncertified` until
+an independent check establishes the result for a fresh call. These cases
+do not establish a general theorem about text, lists or memory reuse.
 
 [statements.spx](statements.spx) has the forms of the second profile: assignments,
 loops, early exits, recursion and self tail calls. Prints belong to it as well. Its theorem in

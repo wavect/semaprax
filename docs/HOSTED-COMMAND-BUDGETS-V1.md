@@ -176,8 +176,10 @@ missing file below an allowed directory is an ordinary language failure. The
 receipt adds `used.files` and `used.file_bytes`, and a preview adds `files`
 with the directory count and both limits.
 
-Only `file_read` and `file_read_text` are admitted. `file_stat`, `file_list`
-and every write stay refused, and `calls` cannot limit files per function.
+The policy admits `file_read`, `file_read_text` and the Text Toolkit's
+`file_status`, which uses the read provider and returns a status code.
+`file_stat`, `file_list` and every write stay refused, and `calls` cannot
+limit files per function.
 The allowlist decides by name: a hard link or a mount below an allowed
 directory belongs to that directory. Keep untrusted writers out of it.
 
@@ -309,6 +311,13 @@ occupy the indicated position. The operation is one of `args_len`, `arg_utf8`,
 nothing. The existing `result.failure` supplies the effect and reason. A
 minimum checked at return or a publication limit denies no individual call.
 As on success, its witness is `{"kind":"none"}`.
+
+Version 2 covers terminal denials only. A refused provider read through
+`file_status` can return a code and let the program continue before the
+host withholds its output. If another journaled call follows the refusal,
+or a later failure replaces it in the public receipt, `--record-denials`
+refuses with `terminal denial evidence unavailable`, releases no output
+and leaves no recording. The v1 flags retain their existing behavior.
 
 The first operation denial is retained. A different operation or position
 fails replay with `replay_differs` and no released output. Missing or

@@ -521,3 +521,39 @@ fn command_policy_replay_denials_requires_explicit_absence_on_success() {
         "invalid recording",
     );
 }
+
+#[test]
+fn command_policy_replay_denials_refuses_a_nonterminal_file_status() {
+    let dir = workspace();
+    let source = COPY.replace(
+        "    let input = stdin_read();
+    let first = emit(bytes_as_slice(input));
+    let name = arg_utf8(0usize);
+    let path = str_as_bytes(name);
+    let owned = file_read(path, byte_len(path), 64usize);
+    first && emit(bytes_as_slice(owned))",
+        "    let name = arg_utf8(0usize);
+    let code = file_status(name);
+    let input = stdin_read();
+    code != 0 && emit(bytes_as_slice(input))",
+    );
+    std::fs::write(dir.join("app.spx"), source).unwrap();
+    // The status value lets the command continue. Settlement still withholds
+    // both channels, and v1 records the operations following the refusal.
+    let old = run(&dir, &["--record", "v1", "--", "app.spx"], b"in:");
+    refused(&old, "denied fs.read");
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("v1")).unwrap()).unwrap();
+    assert_eq!(record["result"]["failure"]["kind"], "scope");
+    assert_eq!(
+        record["calls"],
+        json!([
+            {"arg_utf8":{"index":0}},
+            {"stdin_read":{}},
+            {"stdout_write":{"bytes":"696e3a"}}
+        ])
+    );
+    let strict = run(&dir, &["--record-denials", "v2", "--", "app.spx"], b"in:");
+    refused(&strict, "terminal denial evidence unavailable");
+    assert!(!dir.join("v2").exists());
+}

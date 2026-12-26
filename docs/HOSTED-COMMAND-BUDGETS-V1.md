@@ -527,8 +527,8 @@ The [capacity probe](../tests/useful_data/hosted_retention.rs) runs
 [echo](../tests/fixtures/command-policy/echo.spx) on 64 inputs of 16,384 bytes
 each. Each item reads once and writes twice, then misses a minimum of three
 stdout writes. At `e998ea3ae` the local library released zero bytes but the
-returned vectors retained **2,097,152 bytes** of capacity. The regression
-requires zero retained capacity. It sums `Vec<u8>::capacity()` by reference
+returned vectors retained **2,097,152 bytes** of capacity. At `5b0b90a43` the
+same probe measured **zero bytes**. It sums `Vec<u8>::capacity()` by reference
 because cloning an empty vector can discard its allocation. This measures
 neither peak memory nor resident process size.
 

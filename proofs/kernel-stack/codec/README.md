@@ -468,6 +468,14 @@ rustc --edition 2021 -L "dependency=$deps" --extern "semaprax=$rlib" \
 python3 -IB string_compare.py --emit "$scratch/emit" --node "$(command -v node)"
 ```
 
+Lean 4.34.0 checked `linked_comparison` at `360622c8b`. The printed
+dependencies were `propext`, `Classical.choice` and `Quot.sound`.
+Against the raw library built at `e998ea3ae`, 12 modules passed both
+calls under Node v24.15.0. They include leading U+FEFF, NUL, empty and
+duplicate strings, composed and combining forms, signed immediate widths
+and the transition from one page to two. The checker refused 15 damaged
+modules, five mismatched or malformed sources and five invalid escapes.
+
 The theorem uses the token, history and import assumptions above and
 models the two operations on immutable byte copies. The independent
 checks exercise production emission and one local engine. The checker

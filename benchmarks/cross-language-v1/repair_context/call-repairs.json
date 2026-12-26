@@ -1,0 +1,1139 @@
+{
+  "cases": [
+    {
+      "calls": 1,
+      "editor_rounds": 1,
+      "frames": [
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 482,
+            "cl100k_base": 181,
+            "o200k_base": 183
+          },
+          "reply_sha256": "sha256:480d7abf36aeb5f73688308164630a1b9635c72520fb70ba1d5cdd9408d89854",
+          "source": {
+            "bytes": 203,
+            "cl100k_base": 74,
+            "o200k_base": 74
+          },
+          "source_sha256": "sha256:709c326ee008e2f695cdd6b53166f66e28c7f05f5673b7d90cc07544fbdc40a9",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 54,
+            "o200k_base": 54
+          },
+          "reply_sha256": "sha256:342b4334ff03d3892fa3b21cb7846771a8f921261a39233c81cefaf848305ed1",
+          "source": {
+            "bytes": 204,
+            "cl100k_base": 74,
+            "o200k_base": 74
+          },
+          "source_sha256": "sha256:429da2eb448121c6fe65473e3c8aae21be25c4244508e1014fc6472880e46709",
+          "status": 0,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "editor-buffer",
+            "suggest",
+            "65536"
+          ],
+          "command": {
+            "bytes": 37,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 370,
+            "cl100k_base": 139,
+            "o200k_base": 143
+          },
+          "reply_sha256": "sha256:8a30f8480e477456b936dcf79c5ac569f6560928552b7a779d76bab9319ba31d",
+          "source": {
+            "bytes": 203,
+            "cl100k_base": 74,
+            "o200k_base": 74
+          },
+          "source_sha256": "sha256:709c326ee008e2f695cdd6b53166f66e28c7f05f5673b7d90cc07544fbdc40a9",
+          "status": 0,
+          "stdin": true
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 54,
+            "o200k_base": 54
+          },
+          "reply_sha256": "sha256:342b4334ff03d3892fa3b21cb7846771a8f921261a39233c81cefaf848305ed1",
+          "source": {
+            "bytes": 204,
+            "cl100k_base": 74,
+            "o200k_base": 74
+          },
+          "source_sha256": "sha256:429da2eb448121c6fe65473e3c8aae21be25c4244508e1014fc6472880e46709",
+          "status": 0,
+          "stdin": false
+        }
+      ],
+      "routes": {
+        "editor": {
+          "frames": [
+            2,
+            3
+          ],
+          "held_file_total": {
+            "bytes": 764,
+            "cl100k_base": 287,
+            "o200k_base": 291
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 494,
+            "cl100k_base": 193,
+            "o200k_base": 197
+          },
+          "requests": {
+            "bytes": 474,
+            "cl100k_base": 168,
+            "o200k_base": 168
+          },
+          "total": {
+            "bytes": 968,
+            "cl100k_base": 361,
+            "o200k_base": 365
+          }
+        },
+        "file_combined_estimate": {
+          "frames": [
+            0,
+            1
+          ],
+          "held_file_total": {
+            "bytes": 666,
+            "cl100k_base": 255,
+            "o200k_base": 257
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 606,
+            "cl100k_base": 235,
+            "o200k_base": 237
+          },
+          "requests": {
+            "bytes": 467,
+            "cl100k_base": 168,
+            "o200k_base": 168
+          },
+          "total": {
+            "bytes": 1073,
+            "cl100k_base": 403,
+            "o200k_base": 405
+          }
+        },
+        "file_sequential": {
+          "frames": [
+            0,
+            1
+          ],
+          "held_file_total": {
+            "bytes": 666,
+            "cl100k_base": 255,
+            "o200k_base": 257
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 606,
+            "cl100k_base": 235,
+            "o200k_base": 237
+          },
+          "requests": {
+            "bytes": 467,
+            "cl100k_base": 168,
+            "o200k_base": 168
+          },
+          "total": {
+            "bytes": 1073,
+            "cl100k_base": 403,
+            "o200k_base": 405
+          }
+        }
+      }
+    },
+    {
+      "calls": 6,
+      "editor_rounds": 1,
+      "frames": [
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 2898,
+            "cl100k_base": 1130,
+            "o200k_base": 1142
+          },
+          "reply_sha256": "sha256:d07fdf35c223ec2d99c16689ecb6270641237a2b905dcbc80a744d098c7693fa",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 217,
+            "o200k_base": 217
+          },
+          "source_sha256": "sha256:97149a3f584d006d0a1cfe6492fb8e135a28350c11d8fb8e5c5dd8a3906b3df2",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 2416,
+            "cl100k_base": 924,
+            "o200k_base": 933
+          },
+          "reply_sha256": "sha256:402541881291be632dc93b87b3740aff55021e7428bca2db5c8221f6dc0285ff",
+          "source": {
+            "bytes": 560,
+            "cl100k_base": 217,
+            "o200k_base": 217
+          },
+          "source_sha256": "sha256:4a1d9673b6d32075563d09fea56a9d918ddc0f5aa3184380c193a931e5bb1ece",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 1932,
+            "cl100k_base": 720,
+            "o200k_base": 724
+          },
+          "reply_sha256": "sha256:40e206745988b1cfbd8eb47f70307e1d252f003db1338e85edab5df15f4af5a6",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 216,
+            "o200k_base": 216
+          },
+          "source_sha256": "sha256:7b8933741501e2f22d240456783cb0a7096379ad2149f6d7177db97fd8180dab",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 1450,
+            "cl100k_base": 538,
+            "o200k_base": 545
+          },
+          "reply_sha256": "sha256:b9c49d06883bfd94e89306fdc0bc72d37264925ccbadc708600387a1ebc91faf",
+          "source": {
+            "bytes": 560,
+            "cl100k_base": 216,
+            "o200k_base": 216
+          },
+          "source_sha256": "sha256:e885932759954cb8efed73a983f44d86cbe1a3627ffa601d181b52353a3c5a5e",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 966,
+            "cl100k_base": 359,
+            "o200k_base": 363
+          },
+          "reply_sha256": "sha256:b8383eb7eb4ba4fc9e357bd9476b7eefb507f12c1a05d558d4c63c5646a58fc9",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 215,
+            "o200k_base": 215
+          },
+          "source_sha256": "sha256:644a2aef5ba00c05ed0752dd730ba27d839e643821b89cdcb3012c95344ec1b8",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 484,
+            "cl100k_base": 181,
+            "o200k_base": 183
+          },
+          "reply_sha256": "sha256:6c55b095ecebc3fda7f4be5075ec8dc4ce1bebc85e6cc054cba2af1587342b4f",
+          "source": {
+            "bytes": 560,
+            "cl100k_base": 215,
+            "o200k_base": 215
+          },
+          "source_sha256": "sha256:ce423d15ede24d284ee0d97ccfe86682fa86afea42469ead19fd0a69b119a9b6",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 58,
+            "o200k_base": 58
+          },
+          "reply_sha256": "sha256:5968cbb4c7c5c275989416c977f0e169d7dc5171e41c30691536d42c006a1fc7",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 214,
+            "o200k_base": 214
+          },
+          "source_sha256": "sha256:ab505742cecbdfbc86f9477641629f2a3cfdb75e0218e0013d6d4dd1466c7a82",
+          "status": 0,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "editor-buffer",
+            "suggest",
+            "65536"
+          ],
+          "command": {
+            "bytes": 37,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 505,
+            "cl100k_base": 206,
+            "o200k_base": 210
+          },
+          "reply_sha256": "sha256:d23427cd394dba6ba087ab7e32dfeb5dde948294012b9e41794575888edb2c23",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 217,
+            "o200k_base": 217
+          },
+          "source_sha256": "sha256:97149a3f584d006d0a1cfe6492fb8e135a28350c11d8fb8e5c5dd8a3906b3df2",
+          "status": 0,
+          "stdin": true
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 58,
+            "o200k_base": 58
+          },
+          "reply_sha256": "sha256:5968cbb4c7c5c275989416c977f0e169d7dc5171e41c30691536d42c006a1fc7",
+          "source": {
+            "bytes": 559,
+            "cl100k_base": 214,
+            "o200k_base": 214
+          },
+          "source_sha256": "sha256:ab505742cecbdfbc86f9477641629f2a3cfdb75e0218e0013d6d4dd1466c7a82",
+          "status": 0,
+          "stdin": false
+        }
+      ],
+      "routes": {
+        "editor": {
+          "frames": [
+            7,
+            8
+          ],
+          "held_file_total": {
+            "bytes": 1255,
+            "cl100k_base": 501,
+            "o200k_base": 505
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 629,
+            "cl100k_base": 264,
+            "o200k_base": 268
+          },
+          "requests": {
+            "bytes": 1185,
+            "cl100k_base": 451,
+            "o200k_base": 451
+          },
+          "total": {
+            "bytes": 1814,
+            "cl100k_base": 715,
+            "o200k_base": 719
+          }
+        },
+        "file_combined_estimate": {
+          "frames": [
+            0,
+            6
+          ],
+          "held_file_total": {
+            "bytes": 3082,
+            "cl100k_base": 1208,
+            "o200k_base": 1220
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 3022,
+            "cl100k_base": 1188,
+            "o200k_base": 1200
+          },
+          "requests": {
+            "bytes": 1178,
+            "cl100k_base": 451,
+            "o200k_base": 451
+          },
+          "total": {
+            "bytes": 4200,
+            "cl100k_base": 1639,
+            "o200k_base": 1651
+          }
+        },
+        "file_sequential": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "held_file_total": {
+            "bytes": 10480,
+            "cl100k_base": 3980,
+            "o200k_base": 4018
+          },
+          "launches": 7,
+          "replies": {
+            "bytes": 10270,
+            "cl100k_base": 3910,
+            "o200k_base": 3948
+          },
+          "requests": {
+            "bytes": 4126,
+            "cl100k_base": 1580,
+            "o200k_base": 1580
+          },
+          "total": {
+            "bytes": 14396,
+            "cl100k_base": 5490,
+            "o200k_base": 5528
+          }
+        }
+      }
+    },
+    {
+      "calls": 16,
+      "editor_rounds": 1,
+      "frames": [
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 7732,
+            "cl100k_base": 2925,
+            "o200k_base": 2941
+          },
+          "reply_sha256": "sha256:16a0c80f481eceb818562551df8fbfab4600b30a02b93b2f384ef0a66a1ae263",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 502,
+            "o200k_base": 502
+          },
+          "source_sha256": "sha256:3d0396c6541b09fccbc0574bca9dfeeeb61ebdddb1c1d3051da98218304d8331",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 7250,
+            "cl100k_base": 2771,
+            "o200k_base": 2802
+          },
+          "reply_sha256": "sha256:37e5c7dc32e7db3b8c4471604ee08f2359cd4c2c308aba13446e671bd181b46f",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 502,
+            "o200k_base": 502
+          },
+          "source_sha256": "sha256:1c81e9a974547ef7c5f3aa74284dcd5b2c5efede676f82cea830e7b604f4acd7",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 6766,
+            "cl100k_base": 2580,
+            "o200k_base": 2611
+          },
+          "reply_sha256": "sha256:833571920de0af9e2b5cff6f67a90e78c2e226fb44291ba9b9b36239a2035f63",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 501,
+            "o200k_base": 501
+          },
+          "source_sha256": "sha256:4e0d111fb143acd5ad89eddc1c43d07b9fcd74636938effd830e132459d0c8f2",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 6284,
+            "cl100k_base": 2425,
+            "o200k_base": 2455
+          },
+          "reply_sha256": "sha256:05cbeb508d16b9607c85db01e64011461331a277dfd3561bdc8f873ce30f3bc4",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 501,
+            "o200k_base": 501
+          },
+          "source_sha256": "sha256:03245ec6528275b0a9d78c9502a9f3e12d457c30f764c2de9d215ecf28e87ea4",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 5800,
+            "cl100k_base": 2176,
+            "o200k_base": 2217
+          },
+          "reply_sha256": "sha256:bad62a9d80ecd769437e11f52975d59517c4b1ae094e14bf4927e87553e19b87",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 500,
+            "o200k_base": 500
+          },
+          "source_sha256": "sha256:1e402daec2cbfc2fa5843a44fdfa45f7eafcbaacbc8caf3879ce6089af24f2ec",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 5318,
+            "cl100k_base": 2034,
+            "o200k_base": 2070
+          },
+          "reply_sha256": "sha256:08962e7894453d669264a9275510d6cc22662d569ce8971e477cffcb31aebb7f",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 500,
+            "o200k_base": 500
+          },
+          "source_sha256": "sha256:46a6690fbeeb8b7c8d5a0d4748d365958467f4008ab51101df4b9ac79b2862c7",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 4834,
+            "cl100k_base": 1811,
+            "o200k_base": 1830
+          },
+          "reply_sha256": "sha256:b03828bb69da97e8ce11fd5bd347ed4d74f9fe8f8d908f518b7679fb9d7928db",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 499,
+            "o200k_base": 499
+          },
+          "source_sha256": "sha256:aab4d17daa5227bdac86de94aec795e0bb08e80e5de43e6dd69fdf3f2dc83139",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 4352,
+            "cl100k_base": 1632,
+            "o200k_base": 1652
+          },
+          "reply_sha256": "sha256:7018a2ab806614b87e710ff42936b43ee5bd7defd7489012526151714cdf5d32",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 499,
+            "o200k_base": 499
+          },
+          "source_sha256": "sha256:12fac51e307090caff6543c116d0ab55d0b8e45c241f14ceb5b162eef5498dac",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 3868,
+            "cl100k_base": 1465,
+            "o200k_base": 1483
+          },
+          "reply_sha256": "sha256:4ba389da08cb170eb8073efbaab37e20d6b7e3216d661c95cb69e62f9d7a2f0c",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 498,
+            "o200k_base": 498
+          },
+          "source_sha256": "sha256:61915c18f5b05b295d64e8169b8dd8313b08785c3f078e1688702523e78d33ef",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 3386,
+            "cl100k_base": 1268,
+            "o200k_base": 1289
+          },
+          "reply_sha256": "sha256:55b6613b73e500f04ab30ba4b12ec9504206a505324208e8ecf33b9fca7434ed",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 498,
+            "o200k_base": 498
+          },
+          "source_sha256": "sha256:3da876926afc1156fd664c56804e723e4e210958acc0e3b1ea7e5702717475b1",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 2902,
+            "cl100k_base": 1105,
+            "o200k_base": 1118
+          },
+          "reply_sha256": "sha256:1560314695c93b2f07055ce3be4ebc8a17e43652028c317f61f84e3551df5a64",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 497,
+            "o200k_base": 497
+          },
+          "source_sha256": "sha256:d0bc7ff5290a8faab7f2921ec6504be56e6e95f76352272582f3a7a11768daac",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 2420,
+            "cl100k_base": 914,
+            "o200k_base": 926
+          },
+          "reply_sha256": "sha256:a1cf5c2f4fd290d85648779ab3876cfc6975030f6da01df6cdb3614c91f3c8e2",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 497,
+            "o200k_base": 497
+          },
+          "source_sha256": "sha256:721c5ec9af093daea0b6936cf2c1403f4f6def7147658d4419d2400dc1222183",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 1936,
+            "cl100k_base": 739,
+            "o200k_base": 752
+          },
+          "reply_sha256": "sha256:3489d85720518544ade992910692c7155d4a7794b5239be7155696e2824cf1d5",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 496,
+            "o200k_base": 496
+          },
+          "source_sha256": "sha256:b65254d314747efd19c9be8f6e0bab38212f0f9da3d75aaa32bdb4b0dd33f034",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 1454,
+            "cl100k_base": 564,
+            "o200k_base": 570
+          },
+          "reply_sha256": "sha256:2a25c8c92302a281cc0d64362e8ad6b543c672f1e84e2a092ed4acf2ee4956e2",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 496,
+            "o200k_base": 496
+          },
+          "source_sha256": "sha256:8830c4a1e656601ded98ae81e161e9507d64d686f79b1f9ee13744a79dc8d2ca",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 970,
+            "cl100k_base": 380,
+            "o200k_base": 385
+          },
+          "reply_sha256": "sha256:ab9ae0f5647c9358fb020f513469ed33d6aeacc497611b6c340ff07bd81ecc19",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 495,
+            "o200k_base": 495
+          },
+          "source_sha256": "sha256:f309b2aa017f8d7e210f1ae95d4ac9c497c35a6319afec0be99d0ef5e2d9630e",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 488,
+            "cl100k_base": 185,
+            "o200k_base": 188
+          },
+          "reply_sha256": "sha256:2082d2f5d3796eaf045999b21cc3c957bcfa99ccb98d62d273837645ef027096",
+          "source": {
+            "bytes": 1294,
+            "cl100k_base": 495,
+            "o200k_base": 495
+          },
+          "source_sha256": "sha256:e88bc6501dfa57cc3ec0d236498ca0781b93d7aa95a155dbe5bb23e7b302ad00",
+          "status": 1,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 50,
+            "o200k_base": 49
+          },
+          "reply_sha256": "sha256:2f87e6495a3d21ef5d5d08441f2400fef521ecd4a1ceb4bc710da0e64342452d",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 494,
+            "o200k_base": 494
+          },
+          "source_sha256": "sha256:29be2309b534395c0ce7ba9b9ad96cf47bd877f3318d05cc447d0f9efacfa4dc",
+          "status": 0,
+          "stdin": false
+        },
+        {
+          "argv": [
+            "editor-buffer",
+            "suggest",
+            "65536"
+          ],
+          "command": {
+            "bytes": 37,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 777,
+            "cl100k_base": 323,
+            "o200k_base": 326
+          },
+          "reply_sha256": "sha256:309ffb9e077010864f48ed7355e1cf467993757eb96cbfbccaa5f8cf830525a0",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 502,
+            "o200k_base": 502
+          },
+          "source_sha256": "sha256:3d0396c6541b09fccbc0574bca9dfeeeb61ebdddb1c1d3051da98218304d8331",
+          "status": 0,
+          "stdin": true
+        },
+        {
+          "argv": [
+            "check",
+            "app.spx",
+            "--json"
+          ],
+          "command": {
+            "bytes": 30,
+            "cl100k_base": 10,
+            "o200k_base": 10
+          },
+          "reply": {
+            "bytes": 124,
+            "cl100k_base": 50,
+            "o200k_base": 49
+          },
+          "reply_sha256": "sha256:2f87e6495a3d21ef5d5d08441f2400fef521ecd4a1ceb4bc710da0e64342452d",
+          "source": {
+            "bytes": 1293,
+            "cl100k_base": 494,
+            "o200k_base": 494
+          },
+          "source_sha256": "sha256:29be2309b534395c0ce7ba9b9ad96cf47bd877f3318d05cc447d0f9efacfa4dc",
+          "status": 0,
+          "stdin": false
+        }
+      ],
+      "routes": {
+        "editor": {
+          "frames": [
+            17,
+            18
+          ],
+          "held_file_total": {
+            "bytes": 2261,
+            "cl100k_base": 895,
+            "o200k_base": 897
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 901,
+            "cl100k_base": 373,
+            "o200k_base": 375
+          },
+          "requests": {
+            "bytes": 2653,
+            "cl100k_base": 1016,
+            "o200k_base": 1016
+          },
+          "total": {
+            "bytes": 3554,
+            "cl100k_base": 1389,
+            "o200k_base": 1391
+          }
+        },
+        "file_combined_estimate": {
+          "frames": [
+            0,
+            16
+          ],
+          "held_file_total": {
+            "bytes": 7916,
+            "cl100k_base": 2995,
+            "o200k_base": 3010
+          },
+          "launches": 2,
+          "replies": {
+            "bytes": 7856,
+            "cl100k_base": 2975,
+            "o200k_base": 2990
+          },
+          "requests": {
+            "bytes": 2646,
+            "cl100k_base": 1016,
+            "o200k_base": 1016
+          },
+          "total": {
+            "bytes": 10502,
+            "cl100k_base": 3991,
+            "o200k_base": 4006
+          }
+        },
+        "file_sequential": {
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "held_file_total": {
+            "bytes": 66394,
+            "cl100k_base": 25194,
+            "o200k_base": 25508
+          },
+          "launches": 17,
+          "replies": {
+            "bytes": 65884,
+            "cl100k_base": 25024,
+            "o200k_base": 25338
+          },
+          "requests": {
+            "bytes": 22499,
+            "cl100k_base": 8640,
+            "o200k_base": 8640
+          },
+          "total": {
+            "bytes": 88383,
+            "cl100k_base": 33664,
+            "o200k_base": 33978
+          }
+        }
+      }
+    }
+  ],
+  "compiler_sha256": "sha256:c5889057565d6ab96336902386e356000ff88053eaa4caaaf61e9877a4c70050",
+  "driver_sha256": "sha256:d2a621125797cd20d5abdfff7bdff601f7b8a6eb96d05bbabc4d0f2b64602c88",
+  "vocabularies": {
+    "cl100k_base": {
+      "name": "cl100k_base",
+      "package_version": "0.14.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    "o200k_base": {
+      "name": "o200k_base",
+      "package_version": "0.14.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  }
+}

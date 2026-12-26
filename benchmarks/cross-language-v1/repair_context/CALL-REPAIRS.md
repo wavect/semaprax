@@ -63,3 +63,29 @@ filesystem operations, envelope overhead beyond the recorded messages,
 runtime or internal verifier passes. Token counts are local estimates,
 not billed usage. Compare each size and vocabulary separately. One
 misspelling can cost more to batch than to fix individually.
+
+## Results at 5b0b90a43
+
+All three editor batches needed one proposal round and two CLI launches,
+including the clean recheck. Every candidate matched the independently
+authored clean module. The [receipt](call-repairs.json) includes the
+executable and driver digests, pinned vocabularies and every frame.
+
+Each cell gives o200k_base / cl100k_base tokens. The combined column uses
+the optimistic two-launch estimate described above.
+
+| Calls | File launches, sequential | File, sequential | File, combined | Editor |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 405 / 403 | 405 / 403 | 365 / 361 |
+| 6 | 7 | 5,528 / 5,490 | 1,651 / 1,639 | 719 / 715 |
+| 16 | 17 | 33,978 / 33,664 | 4,006 / 3,991 | 1,391 / 1,389 |
+
+With files already held locally, one file correction costs less than
+sending the buffer. At six and sixteen sites the shorter batch reply
+outweighs the cost of sending the source even with that assumption.
+
+| Calls | Held file, sequential | Held file, combined | Editor with held recheck file |
+| ---: | ---: | ---: | ---: |
+| 1 | 257 / 255 | 257 / 255 | 291 / 287 |
+| 6 | 4,018 / 3,980 | 1,220 / 1,208 | 505 / 501 |
+| 16 | 25,508 / 25,194 | 3,010 / 2,995 | 897 / 895 |

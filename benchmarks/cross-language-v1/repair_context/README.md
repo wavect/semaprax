@@ -7,6 +7,10 @@ no capability. Tokens are counted with local cached tiktoken
 [`local-token-measurements.json`](../../compact-semantic-projection-v2/local-token-measurements.json).
 Local counts are not billed usage.
 
+[Checked direct-call repairs](CALL-REPAIRS.md) compares complete file and
+editor exchanges for 1, 6 and 16 misspellings, with a second accounting
+for files already held by the client.
+
 ## `request_select.py`: JSON or model-text by measured request tokens
 
 For one selected view (`graph`, `context`, `task-context`), it runs

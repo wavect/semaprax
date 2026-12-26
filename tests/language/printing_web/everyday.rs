@@ -666,3 +666,93 @@ fn a_payload_of_an_option_prints() {
     canonical(&source);
     default_prints(&source, 0, "half 2.5\nmark x\nerr 0\nok y\n");
 }
+
+/// Only a name visible at the call can shadow a captured print (#3181).
+#[test]
+fn captured_print_names_outside_the_call_keep_the_field() {
+    for (module, unrelated) in [
+        ("println", ""),
+        ("scope.println", ""),
+        (
+            "scope",
+            "@id(\"other\") fn other() -> i64 { let println = 2; println }",
+        ),
+        (
+            "scope",
+            "@id(\"other\") fn other(println: i64) -> i64 { println }",
+        ),
+        (
+            "scope",
+            "@id(\"row\") record Row { @id(\"row.line\") println: i64, }",
+        ),
+    ] {
+        let source = format!(
+            "module {module};\n{unrelated}\n@id(\"main\") fn main() -> i64 {{
+    let n = 7;
+    println(\"{{n}}\");
+    0
+}}\n"
+        );
+        let explicit = canonical(&source);
+        let written = semaprax::formatted(&source, Path::new("everyday.spx")).unwrap();
+        assert_eq!(canonical(&written), explicit, "{written}");
+        let program = parse(&source, Path::new("everyday.spx")).unwrap();
+        let json = graph::to_json(&program).unwrap();
+        assert!(json.contains("\"template\":\"{}\""), "{source}\n{json}");
+        let expected = (Some(0), "7\n".to_owned(), String::new());
+        assert_eq!(run(&source, false), expected, "{source}");
+        assert_eq!(run(&explicit, false), expected, "{explicit}");
+    }
+    let missing = "module println; fn main() -> i64 { println(\"{missing}\"); 0 }";
+    assert_eq!(codes(missing), ["SPX-T204"]);
+}
+
+#[test]
+fn captured_print_names_in_module_paths_keep_each_output_channel() {
+    let source = r#"module print.eprint.eprintln.println.string_format;
+@id("main") fn main() -> i64 {
+    let n = 7;
+    print("a{n}");
+    println("b{n}");
+    eprint("c{n}");
+    eprintln("d{n}");
+    println(string_format("e{n}"));
+    0
+}
+"#;
+    canonical(source);
+    let expected = (Some(0), "a7b7\ne7\n".to_owned(), "c7d7\n".to_owned());
+    for native in engines() {
+        assert_eq!(run(source, native), expected);
+    }
+    if command_available("node") {
+        for outcome in main_calls(source) {
+            assert_eq!(outcome["kind"], "success", "{outcome}");
+            assert_eq!(outcome["value"], "0");
+            assert_eq!(outcome["stdout"], expected.1);
+            assert_eq!(outcome["stderr"], expected.2);
+        }
+    }
+}
+
+#[test]
+fn captured_print_names_declared_as_functions_keep_literal_arguments() {
+    for name in ["print", "println"] {
+        let source = format!(
+            "module test.{name};
+@id(\"user.line\") fn {name}(text: string) -> i64 {{ string_len_chars(text) }}
+@id(\"main\") fn main() -> i64 {{
+    let n = 7;
+    n + {name}(\"{{n}}\")
+}}
+"
+        );
+        canonical(&source);
+        let program = parse(&source, Path::new("everyday.spx")).unwrap();
+        assert!(program.permits.is_empty());
+        let json = graph::to_json(&program).unwrap();
+        assert!(!json.contains("\"kind\":\"literal_format\""), "{json}");
+        // The user function receives all three characters of "{n}".
+        assert_eq!(run(&source, false), (Some(0), "10\n".into(), String::new()));
+    }
+}

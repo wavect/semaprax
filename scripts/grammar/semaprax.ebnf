@@ -99,7 +99,8 @@ fpat: IDENT (':' pattern)? | '.' '.'
 
 expr: operand (binop operand)*
 binop: @BINOP
-operand: ('-' | '!' | '~')* primary postfix* ('as' type postfix*)*
+# A cast follows the postfix chain. Group a cast to start another chain.
+operand: ('-' | '!' | '~')* primary postfix* ('as' @CAST_TARGETS)*
 quantified: @QUANTIFIERS IDENT (':' IDENT)? 'in' (IDENT | expr '.' '.' '='? expr) (':' | '=>') expr
 primary: quantified | mapliteral | literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | valblock | valif | match | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING

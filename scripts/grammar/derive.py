@@ -24,6 +24,25 @@ def punctuation():
     return found
 
 
+def cast_targets():
+    """Parser::casts reads one scalar word after each 'as'."""
+    table = re.search(
+        r"const SCALARS:\s*\[\(&str, Type\);\s*(\d+)\]\s*=\s*\[(.*?)\];",
+        read("parser/casts.rs"), re.S,
+    )
+    if not table:
+        raise ValueError("missing parser cast table")
+    words = re.findall(r'\("(\w+)",\s*Type::\w+\)', table[2])
+    if len(set(words)) != int(table[1]):
+        raise ValueError("incomplete parser cast table")
+    # int_alias::normalize runs before casts. Whether a declaration shadows
+    # this shorthand and whether the operand converts are parser decisions.
+    alias = re.search(r'let is_int = [^\n]*word == "(\w+)"', read("parser/int_alias.rs"))
+    if not alias:
+        raise ValueError("missing integer cast alias")
+    return [*words, alias[1]]
+
+
 def tables():
     punct, parser = punctuation(), parser_sources()
     binary = re.findall(r"TokenKind::(\w+) => BinaryOp::", parser)
@@ -44,6 +63,7 @@ def tables():
     laws = read("native_law_source.rs")
     law_types = laws.split("impl ScalarType {", 1)[1].split("pub(crate) fn source", 1)[0]
     return {
+        "cast_targets": cast_targets(),
         "quantifiers": re.findall(r'"(\w+)"', quantifiers[1]),
         "refinement_bases": re.findall(r'"(\w+)"', bases[1]),
         "law_types": re.findall(r'"(\w+)" => Self::', law_types),

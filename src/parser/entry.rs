@@ -251,12 +251,7 @@ fn reject_token_nesting(
             TokenKind::Lt if closes[i] != GenericClose::Unmatched => open.push(i),
             TokenKind::Gt => {
                 if let Some(start) = open.pop() {
-                    closes[start] = match tokens.get(i + 1).map(|t| &t.kind) {
-                        Some(TokenKind::ColonColon) => GenericClose::Variant,
-                        Some(TokenKind::LBrace) => GenericClose::Record,
-                        Some(TokenKind::LParen) => GenericClose::Call,
-                        _ => GenericClose::Other,
-                    };
+                    closes[start] = GenericClose::at(tokens, i);
                 }
             }
             _ => {}

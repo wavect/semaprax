@@ -16,6 +16,17 @@ pub(super) enum GenericClose {
     Call,
 }
 
+impl GenericClose {
+    pub(super) fn at(tokens: &[Token], end: usize) -> Self {
+        match tokens.get(end + 1).map(|t| &t.kind) {
+            Some(TokenKind::ColonColon) => Self::Variant,
+            Some(TokenKind::LBrace) => Self::Record,
+            Some(TokenKind::LParen) => Self::Call,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Mark only matched openers in the generic fallback alphabet. Counting
 /// backwards needs one integer even for a million sibling comparisons.
 /// The forward depth check resolves the qualifier following each close

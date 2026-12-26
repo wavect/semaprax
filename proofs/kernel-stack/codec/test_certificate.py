@@ -947,6 +947,46 @@ class Statements(Case):
         self.assertIn("spx_print_literal_v1", row["host"])
         self.assertIn("spx_print_i64_v1", row["host"])
 
+    def test_an_automatic_entry_inside_a_multiline_string(self):
+        # The formatter adds an explicit id on build. Use the actual graph
+        # of the unformatted module to exercise the automatic declaration.
+        declaration = "fn main() -> i64\n{\n    let mut n = 1;\n    n = 3;\n    n\n}\n"
+        source = "module m;\n\n" + declaration
+        self.build(source)
+
+        def cli(verb, name):
+            return subprocess.run(
+                [os.environ["SPX"], verb, name], cwd=self.work,
+                check=True, capture_output=True,
+            ).stdout
+
+        graph = json.loads(cli("graph", "case.spx"))
+        self.assertEqual(graph["entrypoint"], "auto:m.main")
+        self.assertEqual(cli("run", "case.spx"), b"3\n")
+        mine = self.work / "mine.spx"
+        hidden = ('module m;\n\n fn main() -> i64 { let ignored = string_len_chars("\n'
+                  + declaration + '"); 7 }\n')
+        mine.write_text(hidden)
+        self.assertEqual(cli("run", mine), b"7\n")
+        self.rewrite(graph=graph, source=hidden)
+        result = self.check("--source", mine)
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertIsNone(report["claim"])
+        (row,) = report["exports"]
+        self.assertEqual(row["status"], "uncertified")
+        self.assertIn("another source text", row["reason"])
+
+        # Keep the same module, graph and declaration. A closed literal
+        # beside it cannot change the call, even if it mentions its name.
+        adjacent = source + '\nfn unrelated() -> i64 { string_len_chars("\nfn main\n") }\n'
+        mine.write_text(adjacent)
+        self.rewrite(source=adjacent)
+        (row,) = self.accepted("--source", mine)
+        self.assertEqual(row["function"], "auto:m.main")
+        self.assertEqual(row["status"], "certified")
+
     def test_a_user_print_outside_the_quoted_function(self):
         source = (HERE.parent / "print/cases/streams.spx").read_text()
         self.build(source)

@@ -275,6 +275,23 @@ class Live(unittest.TestCase):
             )
             self.assertEqual(len(names), 3)
 
+    def test_quotient_images(self):
+        self.args.unrun = True
+        self.args.source = [HERE / "cases/quotients.spx"]
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        names = {"every", "plainEvery", "text", "swappedDivision", "swappedRemainder"}
+        self.assertEqual(set(row["axioms"]), {"PrintCase0." + n for n in names})
+        # The host stages both signed results before n / d fails. No output
+        # reaches the caller, and the outer division by two is never reached.
+        prints = [args for slot, args, _ in row["events"] if slot == 8]
+        self.assertEqual(prints, [[-3, 0], [-1, 0]])
+        self.assertEqual(row["events"][-1], [3, [-7, 0], None])
+        self.assertEqual(row["outcome"], {"status": {
+            "schema": "semaprax.status.v1", "domain_id": "semaprax.arithmetic.v1", "code": 4,
+        }})
+        self.assertEqual(row["stdout"], [])
+        self.assertEqual(row["stderr"], [])
+
     def test_self_tail_images(self):
         self.args.unrun = True
         self.args.source = [HERE / "cases/tail.spx"]

@@ -357,18 +357,23 @@ disjoint frame leaves the read unchanged. This leaves data-segment decoding,
 interning, UTF-8 boundaries and the emitted comparison helper to verify.
 
 [ListCell.lean](../proofs/kernel-stack/memory/ListCell.lean) assumes an
-exclusive bump arena with fixed capacity below 65,536 pages. The `ListAt`
+fixed, exclusive bump arena of one to 65,536 pages. Its usable end is
+`min(pages * 65536, 4294967280)`. Below 65,536 pages this is the physical
+end. On the final page, publishing a cell at 4,294,967,264 advances the
+cursor to 4,294,967,280. The last 16 bytes remain unused because advancing
+once more would wrap the cursor. The `ListAt`
 relation requires live cells, strictly descending links and agreement between
 stored lengths and the remaining sequence. A successful cons preserves
 previous roots, so two lists can share a tail. Reset retires all prior cells.
 At 8,192 elements the length refusal precedes the capacity decision. The model
-combines two adjacent metadata stores in one little-endian word. It still
-needs instruction-level refinement, growth and wrapper status proofs.
+combines two adjacent metadata stores in one little-endian word. The
+split-store and instruction proofs below explain when that is valid.
 
 [ListSequence.lean](../proofs/kernel-stack/memory/ListSequence.lean) builds
 a list from up to 8,192 already evaluated words under the same fixed-capacity
-assumptions. With enough space, the cursor advances by exactly 16 bytes per
-word and every existing root stays readable. From reset with three pages,
+assumptions. Space is measured to the usable end, including when a
+sequence fills the last page. With enough space, the cursor advances by
+exactly 16 bytes per word and every existing root stays readable. From reset with three pages,
 8,192 cells starting at 65536 fill the heap. The next cons selects status 19.
 Starting one cell later leaves room for 8,191 cells and the next cons selects
 status 20. Both refusals preserve the entire heap. This standalone proof
@@ -379,8 +384,9 @@ single growth decision. Length refusal wins even at a full cursor. With
 room, the result consumes one cell and no page. At the end of memory,
 denial leaves the heap unchanged. A grant extends by exactly one page,
 zeros its bytes, preserves every earlier root and makes room for the new
-cell. The grant theorem requires the enlarged heap to have fewer than
-65,536 pages. The model classifies a request using the fixed-capacity
+cell. The grant from 65,535 to 65,536 pages is included. Once the cursor
+reaches the reserved slot, even a willing host cannot extend the arena.
+The model classifies a request using the fixed-capacity
 operation before retrying it on the enlarged heap. It assumes exclusive
 access and does not model a host that can mutate memory during growth.
 
@@ -479,7 +485,25 @@ stores. Changing the tail load from +12 to +8 returns the length instead.
 An overlapping frame destroys the source cell. These controls provide
 engine observations only and do not extend certificate admission.
 
-### Connecting uncons to the checked machine
+### Connecting allocation and extraction to the checked machine
+
+[Allocation](../proofs/kernel-stack/memory/ListConsAction.lean.inc) factors
+the closed worker after its two literal initializers. The remaining 113
+bytes and their action are the same fragment for every input. Assume an
+empty operand stack, an active worker, an exclusive valid arena, an
+evaluated head in local 7, a related tail in local 8 and the cursor in
+global 3. A length of 8,192 selects status 19 even at the last cursor.
+A shorter list there selects 20. Both exits change only the status local
+and exit flag.
+
+[The allocation theorem](../proofs/kernel-stack/memory/ListConsRoots.lean.inc)
+relates the action on a fitting cell to the complete heap after all three
+stores. Local 6 receives the old cursor, global 3 advances by 16 and all
+previous roots remain readable. Pages and growth count are unchanged.
+The decoded machine still restricts growth to the first request from one
+page. The more general growth and retry result above is a component proof.
+
+#### Extraction
 
 [The standalone action proof](../proofs/kernel-stack/memory/ListActionRoots.lean.inc)
 relates the `uncons.act` in the closed checker to the list model.
@@ -500,8 +524,8 @@ frame model. It retains all live roots, including shared tails.
 
 Run in `proofs/kernel-stack/memory` with Lean 4.34.0 and an empty scratch
 directory. [The driver](../proofs/kernel-stack/memory/list_action.py) puts
-both sets of private definitions in one module, including the complete
-checker file and omitting only the model's duplicate import.
+the private definitions in one module, including the complete checker
+file and omitting only the models’ duplicate imports.
 
 ```sh
 export LEAN_PATH="$scratch"
@@ -511,7 +535,7 @@ python3 -IB list_action.py > "$scratch/Action.lean"
 (cd "$scratch" && lean -j1 Action.lean)
 ```
 
-This checks one fragment at the local indices used by the closed worker.
+This checks both fragments at the local indices used by the closed worker.
 The compiler must still establish valid initial roots, the local layout,
 frame separation and agreement between source selection and these bytes.
 The proof does not admit any new certificate or prove the external engine.

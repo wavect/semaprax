@@ -67,6 +67,7 @@ private theorem pass_guard (test cont : Fragment) (status : Nat) (s : State)
     (active : s.exited = false) (passed : test.act grant s = some (push s 0)) :
     (test ⨟ failIf status ⨟ cont).act grant s = cont.act grant s := by
   simp [chain, passed, push, active, failIf, branch]
+  rw [← active]
 
 private theorem pass_length (loadable : q + 12 ≤ pages * 65536)
     (short : consLength ws q < 8192) :
@@ -82,11 +83,11 @@ private theorem pass_length (loadable : q + 12 ≤ pages * 65536)
   by_cases nil : q = 0
   · subst q
     simp [linear, lengthCode, walk, push, binary, accessMem, guard,
-      List.getElem?_cons_zero, show 12 ≤ pages * 65536 by omega]
+      show 12 ≤ pages * 65536 by omega]
   · have below : ¬ 8192 ≤ readLE ws 4 (q + 8) := by
       simpa [consLength, nil] using Nat.not_le.mpr short
     simp [linear, lengthCode, walk, push, binary, accessMem, guard,
-      List.getElem?_cons_zero, Nat.add_assoc, loadable, nil, below]
+      Nat.add_assoc, loadable, nil, below]
 
 private theorem cons_cursor_action (loadable : q + 12 ≤ pages * 65536)
     (short : consLength ws q < 8192) (limit : 4294967280 ≤ c) :
@@ -98,7 +99,7 @@ private theorem cons_cursor_action (loadable : q + 12 ≤ pages * 65536)
   rw [pass_length grant a0 a1 a2 a3 a4 a5 a6 x q rest g0 g1 g2 c more pages ws grows loadable short]
   have status : 3 < rest.length + 9 := by omega
   simp [consCursor, chain, failIf, stopBlock, branch, linear, walk, push, binary,
-    guard, List.getElem?_cons_zero, List.set, Nat.add_assoc, limit, status]
+    guard, List.set, Nat.add_assoc, limit, status]
 
 private theorem pass_cursor (safe : c < 4294967280) :
     consCursor.act grant
@@ -110,7 +111,7 @@ private theorem pass_cursor (safe : c < 4294967280) :
   unfold consCursor
   apply pass_guard
   · rfl
-  simp [linear, walk, push, binary, List.getElem?_cons_zero, Nat.not_le.mpr safe]
+  simp [linear, walk, push, binary, Nat.not_le.mpr safe]
 
 private theorem pass_capacity (aligned : c % 16 = 0) (room : c + 16 ≤ pages * 65536) :
     consCapacity.act grant

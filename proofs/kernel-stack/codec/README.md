@@ -532,6 +532,13 @@ ends and mutations of the stride, tail comparison and length gate.
 The original modules are never instantiated by this driver. These checks
 do not certify a complete package or change receipt admission.
 
+Lean 4.34.0 checked all five results at `7e6ea5511`, with dependencies
+limited to `propext`, `Classical.choice` and `Quot.sound`. On captures
+from `a76f3b88d`, Node v24.15.0 passed 104 comparisons, fallback dispatch,
+bounds and three mutation controls. For a ninth byte past the memory end,
+the helper returns false on an unequal initial word and traps on an equal
+initial word. Only the latter reaches the invalid byte.
+
 ## Shared output budget and Wasm publication (#3156)
 
 The writer proofs above assume every append succeeds. [RustBudget.lean](RustBudget.lean)

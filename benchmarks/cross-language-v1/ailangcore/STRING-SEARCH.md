@@ -79,3 +79,7 @@ The host validates UTF-8 when it mints each literal. Dropped tokens must
 poison a later use, and every valid pair must settle without live owners.
 The recorded hashes identify the two loaders. This measurement excludes
 the frozen internal String v1 and Copy Variant hosts.
+
+See the [Toolkit results](TOOLKIT-SEARCH.md), [resident and packed
+Wasm measurements](WASM-SEARCH.md) and [native owner and view
+results](NATIVE-SEARCH.md) for the other routes, including regressions.

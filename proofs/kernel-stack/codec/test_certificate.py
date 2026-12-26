@@ -450,6 +450,19 @@ class Statements(Case):
             },
         )
 
+    def test_while_exits_on_the_first_turn(self):
+        source = (HERE / "one-turn.spx").read_text()
+        self.build(source, "--export", "app.bump", "--export", "app.early")
+        self.raw = self.module.read_bytes()
+        rows = self.accepted("--source", self.work / "case.spx")
+        self.assertEqual(
+            {row["function"]: (row["ends"], row["depth_limit"]) for row in rows},
+            {"app.bump": ("proved", "not reached"), "app.early": ("proved", "not reached")},
+        )
+        # Replace the guard's i64.const 61 with 60 and refresh the digest.
+        self.changed(b"\x42\x3d\x53", b"\x42\x3c\x53")
+        self.refused(self.OTHER)
+
     def test_a_changed_byte_in_a_loop(self):
         self.module_of_exports("app.power")
         # The import of the multiplication becomes the one of the addition.

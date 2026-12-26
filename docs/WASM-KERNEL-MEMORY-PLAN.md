@@ -1,0 +1,235 @@
+# Memory for Wasm kernel certificates
+
+Design for [#3067](https://github.com/wavect/semaprax/issues/3067), steps 3 and 5.
+No memory-bearing module gains a certificate from this plan. Keep the
+[existing receipt](WASM-KERNEL-RECEIPT-V1.md), its refusal cases and both
+memory-free theorems intact. Start with one scalar result from a closed
+program. No public text, list, pointer or aggregate arguments or results.
+
+## Why Copy needs a frame first
+
+A scalar signature says little about storage inside the module.
+[Internal Copy record admission](../src/wasm/scalar_exports/internal_copy_record.rs)
+allows some records behind a scalar export. The [dispatcher](../src/wasm.rs)
+selects aggregate lowering for authored aggregates and concrete variants.
+In the [aggregate emitter](../src/wasm/aggregate.rs), `ConstructRecord`
+writes fields through an expression pointer. `ConstructVariant` writes a tag
+and the selected payload. `TryOption` reads aggregate storage and can stage
+a residual. Even `emit_scalar_export_wrapper` sets aside a result slot on
+the shadow stack, calls a status-returning function and retrieves the result.
+Check public selection separately for each form. An internal constructor
+does not entail a public export for its type.
+
+Thus the source relation can use a fixed tuple of words, but a theorem
+about these emitted bytes needs loads, stores and mutable globals. Erasing
+the memory section in a checker would prove a different program. A new
+scalarizing backend could avoid memory only by also replacing the call
+convention and proving its emitted code. The shorter path uses existing
+bytes and proves a frame before adding heap allocation.
+
+Today [Layout::read](../src/wasm_receipt.rs) excludes memory and data.
+[`CoreBytes.Codec.scanned`](../proofs/kernel-stack/codec/Statements.lean) reads sections 1, 2, 3, 6, 7 and 10 only, with one
+specific global. [`CoreBytes.Op`](../proofs/kernel-stack/core/Wire.lean) has
+no memory operations. [State](../proofs/kernel-stack/core/Machine.lean)
+and [perform](../proofs/kernel-stack/print/Heard.lean) carry neither
+page contents nor a heap cursor. The existing `callsExport` takes an
+arbitrary prior depth. That quantifier cannot stand for an arbitrary
+prior memory image.
+
+## Proposed claim and trust boundary
+
+Use a distinct checker profile with a named theorem and explicit host
+assumptions per export. Begin with a fresh, successfully instantiated
+instance and one call. Quantify over all admitted inputs, permitted host
+allocation decisions and source evaluations that end. For all sufficiently
+large evaluator fuel, execution of the **original module bytes** must
+produce the related scalar result or the same checked failure including
+its code. For a resource failure require a witness to the exact failed
+allocation or admission check reached in evaluation order. Give such a
+result a separate claim when the source evaluator has no corresponding
+resource event. Never use an unrestricted “or allocation failed” disjunct.
+A proof of termination, including any depth bound, is a separate theorem.
+
+* Keep evaluator fuel exhaustion and unsupported decoding distinct from
+  a WebAssembly trap, a returned status and an import that raises a
+  designated error. An unexpected trap on a related input falsifies the
+  claim. Prove the emitted bad-scalar guard traps on malformed Boolean
+  arguments when that ABI is added. Do not recover a numeric code from a
+  bare trap. In `emit_wrapper`, distinguish arithmetic import calls, the
+  invalid-tag trap, import 6 followed by `unreachable`, and the success
+  load. Prove which paths are reachable and what the host observes.
+* Assume the engine validates and implements the selected Core Wasm
+  instructions with sufficient engine stack. A failed instantiation is
+  outside the call theorem. Model guest `memory.grow` failure explicitly.
+  Restrict the first theorem to the exact existing scalar import types,
+  names and order, with the documented arithmetic and failure semantics,
+  no memory access, re-entry or asynchronous mutation. Refuse extra
+  imports, including unused providers, until individually specified.
+* If an emitted module exports memory, either refuse it or authenticate
+  that exact export and require an exclusive host lease from instantiation
+  through return. State this assumption in the claim. Even then the
+  observation covers the call result, status and specified output only.
+  It promises neither secret erasure nor indistinguishable memory contents.
+  Exclude printing initially. A later extension must preserve the stream
+  and budget conditions of `Tallies` and `Fitting`, including failure paths.
+
+## Byte and state obligations
+
+1. **Read the file.** Add a separate Lean scanner over bounded raw bytes.
+   Require exact section order and consumption, decodable immediates,
+   signatures, one defined unshared memory32 with verified limits, every
+   global's type, mutability, initializer and index, the precise wrapper
+   and all exports. Reject a start function, tables, indirect calls,
+   imported memory, extra state, passive segments and unknown opcodes.
+   Decode every reachable function and helper, including both arms of
+   branches. Compare with independently generated code, layouts and call
+   indices. Check the source tokens, declaration identities, field order
+   and case order in Lean. Receipt data, Python candidates, compiler
+   layouts and hashes supply no proof of those facts.
+2. **Instantiate and execute.** Use a byte-addressed store of
+   `pages × 65536` bytes, initially zero, indexed globals, locals, operand
+   and control stacks and a trace of allocation answers. Apply only the
+   checked active data image in order. Thread state through calls, returns,
+   branches, failures and traps. For each load or store add the unsigned
+   i32 address to the decoded offset in natural numbers, check the entire
+   width before access, and use little-endian bytes. Model actual wrapping
+   arithmetic used to compute operands separately. Validate alignment
+   immediates without assuming misaligned loads trap. A failed access traps
+   without a partial store. A successful grow appends zero pages and returns
+   the old size. Failure returns i32 `-1` and leaves the store unchanged.
+3. **Relate storage to values.** Partition the store into disjoint live
+   frame intervals, a literal interval if present, initialized list cells
+   and unallocated space. Derive their endpoints from the decoded program
+   and prove bounds and non-overlap. Track which fields are initialized.
+   Relate only active payloads and live fields, prove padding cannot affect
+   an observation, and preserve all unrelated live bytes across writes.
+   A copied reference grants read access to the same immutable object.
+   Mutable frame storage has a unique writer, with no escaping reference.
+   A stale pointer left in a dead slot establishes no right to read.
+4. **Compose calls.** Prove the prologue, depth charge, result slot,
+   postcondition checks, cleanup and wrapper separately. The first
+   selected failure stays selected. A failed call cannot publish a result.
+   Prove stack restoration on every recoverable exit against
+   [shadow_stack.rs](../src/wasm/aggregate/shadow_stack.rs) and
+   [call_admission.rs](../src/wasm/aggregate/call_admission.rs).
+   For repeated calls prove an entry invariant from the prior exit,
+   including cursor reset, preserved literal bytes, inaccessible old cells
+   and arbitrary stale frame bytes. Exclude reuse after traps unless
+   independently proved. A fresh-instance theorem cannot justify reuse.
+
+The induction invariant should relate the source environment and
+continuation in [`sayBody`](../proofs/kernel-stack/print/Say.lean) to a
+target frame, stack and heap at each expression boundary. For proposed
+memory values extend the source evaluator with mathematical pairs, tagged
+sums, sequences of UTF-8 bytes and finite lists of integers. Define their
+operations independently of addresses. Use a separate allocation trace
+for the resource theorem. For example, a list relation can be defined by
+structural recursion on the source list as follows.
+
+```text
+ListAt(M, live, p, [])       := p = 0
+ListAt(M, live, p, h :: xs)  :=
+  p ≠ 0 ∧ p ∈ live ∧ cellRange(p) ⊆ initialized(M)
+  ∧ read64le(M,p) = bits64(h) ∧ read32le(M,p+8) = length(xs)+1
+  ∧ (let q = read32le(M,p+12)
+     (q = 0 ∨ q < p) ∧ ListAt(M, live, q, xs))
+```
+
+Here `live` contains exactly this invocation's allocated cell starts.
+Prove preservation under a disjoint frame write, successful growth,
+fresh cons and sharing. At reset, retire the entire set and establish the
+entry relation again. Never infer membership from plausible bytes alone.
+
+## Step 3 implementation order
+
+1. Capture the ordinary compiler output for a two-`i64` record constructed
+   from scalar expressions and projected to one scalar in `main`. Include
+   a noncommutative use of the fields and a failing first initializer.
+   Inventory the actual wrapper, imports, locals, globals, alignment and
+   offsets. Refuse any additional helper until covered.
+2. Add the separate scanner and state transition relation above, initially
+   without data segments or growth. First prove a scalar constant through
+   the aggregate wrapper. Then prove construction and projection using an
+   independently computed [Wasm32 record layout](../src/aggregate_layout.rs).
+   Keep source evaluation left to right even if the storage order differs.
+   For [small copies](../src/wasm/aggregate/stored_copy.rs), prove that
+   loads precede stores even on overlap. Refuse `memory.copy` until the
+   proof has snapshot semantics for overlapping ranges.
+3. Add a two-case Copy variant, then monomorphic `Option<i64>` and
+   `Result<i64, i64>` one at a time. Derive discriminants, alignment,
+   payload offset and field positions from the declaration and compare to
+   the [variant layout](../src/variant_layout.rs). Prove the tag is valid
+   before projecting a field, that the inactive payload cannot be observed
+   and that a match executes only its selected arm. Prove propagation and
+   its residual destination separately before admitting `?`.
+4. Only after independent replay, extend admission in `wasm_receipt.rs`,
+   the [checker](../proofs/kernel-stack/codec/certificate.py), its exported
+   file inventory and the CLI report together. Keep the old profile's
+   scanner unchanged. A missing theorem or unsupported form must leave
+   the affected export uncertified.
+
+## Step 5 read-only values
+
+**Borrowed text.** Start with `BorrowedUtf8Literal` and
+`OwnedUtf8Literals::intern` in the aggregate emitter. Check the actual
+data segment against the canonical source's UTF-8 bytes after decoding
+escapes, with no normalization or terminator. Reproduce interning and
+empty-literal handling, the 65,536-byte pool cap and the selected base
+(default 196,608). The i64 carrier packs the offset high and the byte
+length low, both unsigned 32-bit fields. Require the complete half-open
+range inside the authenticated pool, including zero-length ranges.
+Prove all writes miss it. Compare by bytes, even for equal strings at
+different addresses. Prove the exact [predicate helper](../src/wasm/aggregate/str_helpers.rs)
+used by [equality](../src/wasm/aggregate/str_equality.rs), including both
+carrier checks before a length shortcut. Refuse a host-token route.
+A byte length is not a character count. Substrings require valid UTF-8
+boundaries before becoming texts. Owned strings, host handles, cloning,
+joining, reference counts and their allocation failures need another model.
+
+**Immutable lists.** Start with the [closed list emitter](../src/wasm/aggregate/list_ops.rs)
+and [source limit](../src/immutable_list.rs). Nil is zero. Each fresh
+16-byte cell holds an i64 head at +0, u32 length at +8 and i32 tail at
++12. Prove the heap starts at the selected shadow-stack top, cells are
+aligned, and every nonzero tail names an earlier cell of this invocation.
+Its length is one smaller. This permits shared tails and rules out cycles.
+Prove the actual Nil code safe, including the discarded load at address
+8 during cons. Uncons constructs a tagged aggregate in a frame and needs
+the step 3 proof. No cell is mutated or freed while a tail can name it.
+
+Evaluate head then tail. Check length 8,192 before allocating (internal
+status 19 on overflow), reserve the final 16-byte address, and check
+capacity before stores (status 20 on exhaustion or failed growth).
+Relate these internal codes to the actual wrapper and host observations.
+The emitter computes `memory.size << 16` in i32, which becomes zero at
+65,536 pages. Either prove that state unreachable for the admitted program
+or model the resulting growth attempt and possible refusal. A bound on
+one list's length does not bound the number of allocated cells. Start with
+a statically bounded number of cons operations and a fresh instance.
+Defer mixed [Web list blocks](../src/wasm/aggregate/list_memory.txt),
+mutable vectors, host fallback and externally supplied lists.
+
+## Minimum acceptance matrix
+
+Each row requires a named theorem, a checked source and exact emitted
+module, a rejected byte edit with refreshed receipt digest, and the printed
+axioms of every exported theorem. Allow only `propext`, `Classical.choice`
+and `Quot.sound`. Preserve existing hostile cases. Use focused compiler,
+independent Lean and engine checks on the same bytes. An engine trace can
+falsify a model but cannot discharge its proof obligations.
+
+| Stage | Positive witness | Must fail or remain outside the claim |
+| --- | --- | --- |
+| Frame | Constant through the real wrapper, then two fields with distinct values | Changed result offset, stack restore, memory minimum, import index or store width |
+| Copy cases | Both tags, distinct payloads, inactive arm would fail | Swapped tag, wrong field, skipped guard, residual before its proof |
+| Literal | Empty and repeated texts, embedded NUL, multibyte text, unequal lengths | Changed UTF-8 byte, forged length or base, write into the pool, unproved host helper |
+| Closed list | Nil, shared tail, head and tail extraction, page crossing | Tail at +8, wrong tag, stale pointer, changed heap reset |
+| Resources | Length exactly at limit, next cons refused, growth success and forced failure | Wrong status or order, cursor advanced on failure, partial cell published |
+| Reuse | Two successive calls after success and recoverable failure | Stale frame result, leaked depth, changed literal, post-trap reuse without proof |
+
+For a changed source or file, first demonstrate ordinary receipt drift
+rejection. Then refresh only the transport metadata and require the
+independent semantic or layout check to reject the altered witness.
+Use an explicit growth-answer trace for allocation failures when the
+engine cannot deterministically reproduce them. Label those cases as
+model evidence. None of these stages grants authority over other exports,
+general heap safety or native execution.

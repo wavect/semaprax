@@ -49,6 +49,7 @@ struct Writer<'f, 'a> {
     /// The calls that start at a token, the inner ones first.
     starts: BTreeMap<usize, Vec<usize>>,
     owning: &'f BTreeSet<String>,
+    copies: BTreeSet<&'a str>,
     path: &'f str,
     taken: BTreeSet<String>,
     /// The methods whose bodies are being written.
@@ -91,6 +92,36 @@ fn standing(methods: &[Method<'_>], calls: &[Call]) -> Vec<bool> {
     }
 }
 
+/// Only snapshot types known to copy. Binding an owner just to read it
+/// would move it away from the caller. Unknown types keep their old treatment.
+fn copies(ty: &[Token], records: &BTreeSet<&str>) -> bool {
+    !ty.is_empty()
+        && ty.iter().all(|token| match &token.kind {
+            TokenKind::Ident(name) => {
+                crate::parser::casts::scalar_word(name).is_some()
+                    || records.contains(name.as_str())
+                    || matches!(name.as_str(), "Option" | "Result")
+            }
+            TokenKind::Lt | TokenKind::Gt | TokenKind::Comma => true,
+            _ => false,
+        })
+}
+
+fn copy_records<'a>(file: &File<'a>) -> BTreeSet<&'a str> {
+    let mut known = BTreeSet::new();
+    loop {
+        let before = known.len();
+        for (&name, fields) in &file.records {
+            if fields.iter().all(|field| copies(field.ty, &known)) {
+                known.insert(name);
+            }
+        }
+        if known.len() == before {
+            return known;
+        }
+    }
+}
+
 pub(super) fn write(
     file: &File<'_>,
     methods: &[Method<'_>],
@@ -111,6 +142,7 @@ pub(super) fn write(
         calls,
         starts,
         owning,
+        copies: copy_records(file),
         path,
         taken,
         within: Vec::new(),
@@ -882,7 +914,12 @@ impl<'a> Writer<'_, 'a> {
         self.emit(receiver.0, receiver.1, names, &mut place)?;
         let span = before(file.tokens[name].span);
         let mut inner = Names::default();
+        // A later call or block may change a name before the method body
+        // reads it. Keep the earlier Copy value at its argument position.
+        let last_expression = arguments.iter().rfind(|&&(from, to)| to > from + 1);
+        let last_expression = last_expression.map_or(0, |&(from, _)| from);
         for (param, (from, to)) in method.params.iter().zip(arguments) {
+            let ty = &file.tokens[param.ty.0..param.ty.1];
             let mut argument = Vec::new();
             self.emit(from, to, names, &mut argument)?;
             if let [Token {
@@ -894,7 +931,8 @@ impl<'a> Writer<'_, 'a> {
                 let value = given.starts_with(|first: char| first.is_lowercase() || first == '_')
                     && given != "true"
                     && given != "false";
-                if value && !root && !param.changed {
+                let snapshot = from < last_expression && copies(ty, &self.copies);
+                if value && !root && !param.changed && !snapshot {
                     inner.renamed.insert(param.name, given.clone());
                     continue;
                 }
@@ -905,7 +943,6 @@ impl<'a> Writer<'_, 'a> {
                 ident("mut", span, output);
             }
             ident(&bound, span, output);
-            let ty = &file.tokens[param.ty.0..param.ty.1];
             if super::super::word(ty, 0).is_some_and(|word| word != "str") {
                 push(TokenKind::Colon, span, output);
                 for token in ty {

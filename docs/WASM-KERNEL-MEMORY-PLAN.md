@@ -337,11 +337,13 @@ Evaluate head then tail. Check length 8,192 before allocating (internal
 status 19 on overflow), reserve the final 16-byte address, and check
 capacity before stores (status 20 on exhaustion or failed growth).
 Relate these internal codes to the actual wrapper and host observations.
-The emitter computes `memory.size << 16` in i32, which becomes zero at
-65,536 pages. Either prove that state unreachable for the admitted program
-or model the resulting growth attempt and possible refusal. A bound on
-one list's length does not bound the number of allocated cells. Start with
-a statically bounded number of cons operations and a fresh instance.
+The closed-list emitter compares `cursor >>u 16` with `memory.size`.
+For a 16-byte aligned cursor, `ListExport.growth_exact` proves that this
+fragment requests growth exactly when the whole cell would exceed capacity.
+It covers 65,536 pages without forming a wrapping i32 byte count. The final
+address guard is separate. A bound on one list's length does not bound
+the number of allocated cells. The complete checked trace below starts
+with a fresh instance and makes one request.
 Defer mixed [Web list blocks](../src/wasm/aggregate/list_memory.txt),
 mutable vectors, host fallback and externally supplied lists.
 
@@ -363,6 +365,15 @@ At 8,192 elements the length refusal precedes the capacity decision. The model
 combines two adjacent metadata stores in one little-endian word. It still
 needs instruction-level refinement, growth and wrapper status proofs.
 
+[ListSequence.lean](../proofs/kernel-stack/memory/ListSequence.lean) builds
+a list from up to 8,192 already evaluated words under the same fixed-capacity
+assumptions. With enough space, the cursor advances by exactly 16 bytes per
+word and every existing root stays readable. From reset with three pages,
+8,192 cells starting at 65536 fill the heap. The next cons selects status 19.
+Starting one cell later leaves room for 8,191 cells and the next cons selects
+status 20. Both refusals preserve the entire heap. This standalone proof
+assumes the cell model and does not expand certificate admission.
+
 ### Two closed entry functions
 
 The [checker](../proofs/kernel-stack/codec/read_only.py) loads these models
@@ -377,14 +388,15 @@ distinguish the entry function from the literal module's memory export.
   pointer to 131072 and returns the result stored in `[131064, 131072)`.
   The hostile example changes é to è while preserving length and valid UTF-8.
 - [ListExport](../proofs/kernel-stack/memory/ListExport.lean) checks an
-  853-byte module and models both responses to its one growth request.
+  850-byte module and models both responses to its one growth request.
   Success adds a page to the initial zeroed page. The trace includes the
   head at 65536, length at 65544 and zero tail at 65548. The cursor advances
   to 65552 and the remaining globals are restored. Denial preserves the
   initial globals and memory and reaches the failure import with code 20.
-  The hostile example changes the head from 42 to 43.
+  Separate hostile examples change the head from 42 to 43 and replace
+  the unsigned greater-than-or-equal comparison with strict greater-than.
 
-Both negative cases recompute the receipt digest. The broader models above
+All three negative cases recompute the receipt digest. The broader models above
 still need refinement for other programs. To check the component proofs,
 run from `proofs/kernel-stack/memory` with Lean 4.34.0 and an empty absolute
 scratch directory.
@@ -396,7 +408,17 @@ lean -j1 -o "$SCRATCH/TextPool.olean" TextPool.lean
 lean -j1 LiteralExport.lean
 lean -j1 -o "$SCRATCH/ListCell.olean" ListCell.lean
 lean -j1 ListExport.lean
+lean -j1 ListSequence.lean
 ```
+
+Run `node ../codec/list_capacity.mjs /path/to/app.wasm` on the singleton
+built from the [receipt example](WASM-KERNEL-RECEIPT-V1.md#two-closed-entry-functions).
+The unmodified module must return 42. A separate copy capped at one page
+must call the failure import with 20 and then trap. A third, memory-free
+probe supplies the cursor and page count as parameters to the emitted
+shift and comparison. It checks both sides of page boundaries and three
+full-memory inputs without allocating 4 GiB. Only the original module
+is submitted for positive certification.
 
 ## Minimum acceptance matrix
 

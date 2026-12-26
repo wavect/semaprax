@@ -73,3 +73,35 @@ python3 -B decode.py "$SPX" "$LLAMA_COMPLETION" "$MODEL_GGUF" "$FRESH_DIR" --tas
 At `322d521e8` both readers accepted 1,528 positive files and rejected
 the four pinned negatives. Documented spellings, lexer whitespace and
 map literals passed with the revised grammar.
+
+## Replaying a pair and interpreting the score
+
+New trials reserve their destination before running the model. A populated
+attempt path, log or grammar is a refusal, even when running several pairs.
+Use a fresh directory, keep the same count or task index and token limit,
+and replace the model path with `-` to rescore. The compiler can change.
+The replay reads both arms before scoring, never loads the model and never
+runs a generated program.
+
+`attempts.jsonl` starts with the exact prompts, seeds, token and time limits,
+temperature, and SHA-256 digests of the grammar and model. Each subsequent
+row binds one saved prefix and records elapsed nanoseconds and timeout status.
+A timeout leaves an empty file. Its log distinguishes it from a completed
+empty response. A partial log or changed input aborts replay. The log detects
+drift against saved files. It cannot authenticate itself or identify the model
+independently during replay.
+
+For a capture from before this log existed, add `--legacy-replay` to the
+replay command. This reports unknown timeout counts and refuses any directory
+with a log. The historical table above used a text search for parser codes.
+The revised scorer checks each JSON verdict and its exit status. It separates
+lexical closure of the top-level entry, acceptance by `fmt` (including
+formatting drift), and verification by `check`. None implies task correctness.
+
+Replaying the saved eight pairs from #3009 with compiler `f61d89a9e` and
+the revised scorer gave 0 free and 2 constrained formatter acceptances,
+with 0 and 1 successful checks respectively. The old scorer counted a third
+constrained file because the formatter rejected its fixed array with
+`SPX-T268` instead of a parser code. Both refusal codes, `SPX-P203` and
+`SPX-T268`, are now reported. This reuses the saved prefixes, so it cannot
+recover any text that an earlier extractor had already discarded.

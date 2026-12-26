@@ -6,13 +6,14 @@
 Use --task-index 2 to repeat only the pair for seed 3011 in a fresh KEEP_DIR.
 The zero-based index selects one of the original twelve tasks, overriding COUNT.
 Elapsed seconds cover generation through finding the end of main. A timeout counts as an unclosed output.
+Use - as MODEL to replay the same selection, or add --legacy-replay for pre-log outputs.
 
 One local model writes a program for each of COUNT tasks twice, from the same
 prompt and seed: free, and with llama.cpp holding it to the grammar. Counted
 for both: the outputs that close a `fn main` before the limit of TOKENS, those
-of them that SEMAPRAX reads without a parse error, and those that pass
+of them with an accepted formatter result, and those that pass
 `check`. The outputs stay in KEEP_DIR. An output ends with the
-`}` that closes its `fn main`: the model goes on writing after it either way.
+closing delimiter of its top-level `fn main`: the model goes on writing after it either way.
 
 The grammar admits any run of blanks and comments between two tokens, and a
 small model then writes blank lines without end. For decoding, the copy here
@@ -22,11 +23,13 @@ blanks, and no comment: a subset of what `semaprax.gbnf` admits.
 
 import argparse
 import pathlib
-import re
 import subprocess
 import time
 
 import check
+from boundary import candidate, main_end
+import trials
+from verdict import refusal
 
 EXAMPLE = """fn double(n: i64) -> i64
 {
@@ -89,84 +92,70 @@ def decoding_grammar(directory):
     kept = [line.removesuffix(r' ("//" [^\n]*)?') if line.startswith("root ::=") else line
             for line in kept]
     path = pathlib.Path(directory) / "decode.gbnf"
-    path.write_text("\n".join(kept + BLANKS) + "\n")
+    with path.open("xb") as output:
+        output.write(("\n".join(kept + BLANKS) + "\n").encode())
     return path
 
 
-def main_end(text):
-    """Stop at the matching brace, even on one line or after a nested block."""
-    tokens = re.compile(
-        r"//[^\n]*|" + check.NAMED["STRING"] + "|" + check.NAMED["CHAR"]
-        + r"|(?P<main>^[ \t]*fn\s+main\s*\()|[{}]", re.M,
-    )
-    started, depth = False, 0
-    for part in tokens.finditer(text):
-        if part.lastgroup == "main":
-            started = True
-        elif started and part[0] == "{":
-            depth += 1
-        elif started and part[0] == "}" and depth:
-            depth -= 1
-            if depth == 0:
-                return part.end()
-    return None
-
-
 def written(llama, model, task, seed, tokens, grammar):
-    """The text the model adds, and whether it ended by itself."""
+    """Return the exact entry prefix and lexical closure, before checking."""
     command = [llama, "-m", model, "-p", prompt(task), "-n", str(tokens), "-s", str(seed)]
     command += ["--temp", "0.7", "-no-cnv", "--no-display-prompt"]
     if grammar:
         command += ["--grammar-file", str(grammar)]
-    run = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS)
+    run = subprocess.run(command, capture_output=True, timeout=SECONDS)
     run.check_returncode()
-    text = run.stdout.replace("[end of text]", "")
-    end = main_end(text)
-    return text[:end].strip() + "\n", end is not None
+    return candidate(run.stdout.decode("utf-8"))
 
 
-def refusal(compiler, command):
-    """The code of the first error that `command` reports, or None."""
-    run = subprocess.run([compiler, *command], capture_output=True, text=True, timeout=60)
-    found = re.search(r'error\[(SPX-[A-Z]\d+)\]|"code":\s*"(SPX-P\d+)"', run.stdout + run.stderr)
-    if not found and (run.returncode < 0 or (command[0] == "check" and run.returncode)):
-        run.check_returncode()
-    return (found[1] or found[2]) if found else None
-
-
-def main(compiler, llama, model, keep, count=12, tokens=120, task_index=None):
-    keep = pathlib.Path(keep).resolve()
-    keep.mkdir(parents=True, exist_ok=True)
-    indices = range(int(count)) if task_index is None else [task_index]
-    if task_index is not None and model != "-":
-        outputs = ("decode.gbnf", f"free-{task_index}.spx", f"grammar-{task_index}.spx")
-        if any((keep / name).exists() for name in outputs):
-            raise SystemExit("use a fresh KEEP_DIR to preserve earlier trials")
-    constrained = decoding_grammar(keep) if model != "-" else None
-    for kind, grammar in (("free", None), ("grammar", constrained)):
-        ended = parsed = checked = 0
-        codes = {}
-        for index in indices:
-            path = keep / f"{kind}-{index}.spx"
-            # Replay old outputs without assuming an empty file was a timeout.
-            if model == "-":
-                closed = main_end(path.read_text()) is not None
-            else:
-                seed, task = 3009 + index, TASKS[index % len(TASKS)]
-                start = time.monotonic()
+def generate(llama, model, keep, prompts, tokens):
+    with trials.reserve(keep, prompts) as log:
+        grammar = decoding_grammar(keep)
+        trials.append(log, trials.header(keep, prompts, tokens, SECONDS, trials.model_digest(model)))
+        for kind in trials.KINDS:
+            for index in prompts:
+                seed = 3009 + index
+                start = time.monotonic_ns()
                 try:
-                    text, closed = written(llama, model, task, seed, int(tokens), grammar)
+                    text, closed = written(
+                        llama, model, TASKS[index % len(TASKS)], seed, tokens,
+                        grammar if kind == "grammar" else None,
+                    )
                     timed_out = False
                 except subprocess.TimeoutExpired:
-                    text, closed, timed_out = "\n", False, True
-                elapsed = time.monotonic() - start
-                path.write_text(text)
+                    text, closed, timed_out = "", False, True
+                elapsed = time.monotonic_ns() - start
+                data = text.encode("utf-8")
+                with (keep / trials.filename(kind, index)).open("xb") as output:
+                    output.write(data)
+                trials.append(log, trials.attempt(kind, index, data, timed_out, elapsed))
                 print(
-                    f"{kind} seed={seed} elapsed_seconds={elapsed:.3f} "
+                    f"{kind} seed={seed} elapsed_seconds={elapsed / 1e9:.3f} "
                     f"timeout={timed_out} closed={closed}",
                     flush=True,
                 )
-            if not closed:
+
+
+def main(compiler, llama, model, keep, count=12, tokens=120, task_index=None, legacy_replay=False):
+    keep = pathlib.Path(keep).resolve()
+    if count < 1 or tokens < 1:
+        raise SystemExit("count and tokens must be positive")
+    indices = range(count) if task_index is None else [task_index]
+    prompts = {i: prompt(TASKS[i % len(TASKS)]) for i in indices}
+    if model != "-":
+        if legacy_replay:
+            raise SystemExit("--legacy-replay requires - instead of a model")
+        generate(llama, model, keep, prompts, tokens)
+    records = trials.replay(keep, prompts, tokens, SECONDS, legacy_replay)
+    for kind in trials.KINDS:
+        ended = parsed = checked = timeouts = 0
+        codes = {}
+        for index in indices:
+            path = keep / trials.filename(kind, index)
+            if records and records[kind, index]["timed_out"]:
+                timeouts += 1
+                continue
+            if main_end(path.read_bytes().decode("utf-8")) is None:
                 continue
             ended += 1
             code = refusal(compiler, ["fmt", str(path), "--check", "--json"])
@@ -177,8 +166,9 @@ def main(compiler, llama, model, keep, count=12, tokens=120, task_index=None):
             checked += refusal(compiler, ["check", str(path)]) is None
         label = "under the grammar" if kind == "grammar" else "free"
         print(
-            f"{label}: {len(indices)} outputs, {ended} close a main, {parsed} read by the parser, "
-            f"{checked} pass check, parse refusals {codes}"
+            f"{label}: {len(indices)} outputs, {ended} close a main, {parsed} accepted by fmt, "
+            f"{checked} pass check, formatter refusals {codes}, "
+            f"timeouts {timeouts if records else 'unknown'}"
         )
 
 
@@ -189,6 +179,7 @@ def cli(argv=None):
     parser.add_argument("count", nargs="?", type=int, default=12)
     parser.add_argument("tokens", nargs="?", type=int, default=120)
     parser.add_argument("--task-index", type=int, choices=range(len(TASKS)))
+    parser.add_argument("--legacy-replay", action="store_true")
     main(**vars(parser.parse_args(argv)))
 
 

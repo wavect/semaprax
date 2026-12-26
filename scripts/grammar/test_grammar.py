@@ -78,7 +78,9 @@ class Decoding(unittest.TestCase):
         with tempfile.TemporaryDirectory() as keep, mock.patch(
             "subprocess.run", side_effect=timeout
         ) as run, mock.patch("sys.stdout", new_callable=io.StringIO) as log:
-            decode.cli(["spx", "llama", "model", keep, "--task-index", "2"])
+            model = pathlib.Path(keep) / "model"
+            model.write_bytes(b"fixture")
+            decode.cli(["spx", "llama", str(model), keep, "--task-index", "2"])
             self.assertEqual(run.call_count, 2)
             for constrained, call in enumerate(run.call_args_list):
                 args = call.args[0]

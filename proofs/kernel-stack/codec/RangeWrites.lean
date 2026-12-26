@@ -37,6 +37,18 @@ inductive History (t : Span) (defs : Inventory) : Store → List Store → Prop 
       q ∈ updates → Eval t s q x →
       History t defs (assign s i x) (s :: past)
 
+  | beginLoop {s past i first limit x} : History t defs s past →
+      defs i = some (.counter first limit) → Eval t s first x →
+      History t defs (assign s i x) (s :: past)
+  | advance {s past i first limit x u} : History t defs s past →
+      defs i = some (.counter first limit) → s i = some x →
+      Eval t s limit u → x < u →
+      History t defs (assign s i (x+1)) (s :: past)
+  | capture {s past i j first limit x u} : History t defs s past →
+      defs i = some (.counter first limit) → defs j = some (.copy i) →
+      s i = some x → Eval t s limit u → x < u →
+      History t defs (assign s j x) (s :: past)
+
 variable {t : Span} {defs : Inventory} {s : Store} {past : List Store}
     {i : Nat} {q : Query} {x : Int}
 
@@ -72,6 +84,15 @@ private theorem extendReads (prior : Snapshots t defs s past)
     · exact prior.1
     · exact prior.2 r earlier
 
+private theorem binding_origin (h : Reach t defs (.binding i) x)
+    (site : defs i = some q) : Reach t defs q x := by
+  cases h with
+  | unbound absent _ => rw [site] at absent; contradiction
+  | read origin value =>
+    rw [site] at origin
+    cases origin
+    exact value
+
 theorem reads_reach (h : History t defs s past) : Snapshots t defs s past := by
   induction h with
   | empty =>
@@ -85,6 +106,13 @@ theorem reads_reach (h : History t defs s past) : Snapshots t defs s past := by
     exact extendReads ih (.read inventory (RangeBinding.member _ _ (.inl rfl) (eval_reach ih.1 rhs)))
   | update _ inventory _ site rhs ih =>
     exact extendReads ih (.read inventory (RangeBinding.member _ _ (.inr site) (eval_reach ih.1 rhs)))
+  | beginLoop _ site rhs ih => exact extendReads ih (.read site (.start (eval_reach ih.1 rhs)))
+  | advance _ site old limit guard ih =>
+    have prior := binding_origin (ih.1 _ _ old) site
+    exact extendReads ih (.read site (.step prior (eval_reach ih.1 limit) guard))
+  | capture _ site target old limit guard ih =>
+    have prior := binding_origin (ih.1 _ _ old) site
+    exact extendReads ih (.read target (.copy site prior (eval_reach ih.1 limit) guard))
 
 theorem successful (h : History t defs s past) {r : Store} (atRead : r ∈ s :: past)
     (rhs : Eval t r q x) : Reach t defs q x := by

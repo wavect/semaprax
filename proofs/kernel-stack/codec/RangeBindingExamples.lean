@@ -1,4 +1,4 @@
-import RangeBinding
+import RangeInference
 
 /- Executable model controls corresponding to range_bindings.rs.
    The inventories are supplied by hand. These examples do not establish
@@ -14,9 +14,7 @@ private def usize : Span := (0, 2^64 - 1)
 private def num (v : Int) : Query := .expr (.literal v)
 private def place (i : Nat) : Query := .expr (.binding i)
 private def elide (t : Span) (defs : Inventory) (op : Op) (a b : Query) : Bool :=
-  let left := infer t defs 128 a 1 (fun _ => none)
-  let right := infer t defs 128 b 1 left.2
-  RangeExpression.skip t left.1 right.1 op
+  direct t defs 128 (fun _ => none) op a b
 
 private def selfWrite (op : Op) (k : Int) : Inventory
   | 0 => some (writes (num 1) [.expr (.binary op (place 0) (num k))])

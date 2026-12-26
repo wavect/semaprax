@@ -762,6 +762,18 @@ pub(crate) fn compiled(source: &str) -> &'static str {
 "src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs")),
 "src/diagnostic/writer/tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/diagnostic/writer/tests.rs")),
 "src/semantic_workspace_operations.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/semantic_workspace_operations.rs")),
+"src/codegen/native_emit/expression/vec_ops.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_emit/expression/vec_ops.rs")),
+"src/codegen/native_emit/expression/vec_ops/owned_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_emit/expression/vec_ops/owned_payload.rs")),
+"src/codegen/native_emit/expression/vec_ops/record_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_emit/expression/vec_ops/record_payload.rs")),
+"src/codegen/native_vec.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_vec.rs")),
+"src/codegen/native_vec/owned_leaf.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_vec/owned_leaf.rs")),
+"src/hir/validation/iterative_while_admission_tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/validation/iterative_while_admission_tests.rs")),
+"src/iterator_ops/original_constructor.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/iterator_ops/original_constructor.rs")),
+"src/string_ops/replacement.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/string_ops/replacement.rs")),
+"src/wasm/aggregate/vec_field.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_field.rs")),
+"src/wasm/aggregate/vec_owned_leaf/field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_leaf/field_update.rs")),
+"src/wasm/aggregate/vec_owned_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_payload.rs")),
+"src/wasm/aggregate/vec_record_payload.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_record_payload.rs")),
 _ => panic!("unknown declared current source"), }
 }
 
@@ -997,6 +1009,19 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("tests/cli_check_routing_v1.rs", "a15139e0b1890af9bb9a52f1bdee2d36ffe61993a0d934ee5730f88b99b8a0eb") => Some((45, 210)),
         ("tests/documentation.rs", "304dd3d66aab6ae0ead5b4dfb2ef9280de0b19b9f7361d4cc35c215ca5ea97e9") => Some((45, 211)),
         ("src/diagnostic/writer/tests.rs", "51d408c050b17d610f9dce0fe0d3986137f2f749c6d1f3329a88e8a7cfe9a5df") => Some((45, 212)),
+        ("src/byte_ops.rs", "c676672b9cb97974cc94f63be965278a90ef5a514c40582cdd84368d13f4733e") => Some((44, 61)),
+        ("src/codegen/native_emit/expression/vec_ops.rs", "cdf0e9916412e3b0c1df93855ca25ff6c04c61f828a0671c147744317b35c7d9") => Some((44, 62)),
+        ("src/codegen/native_emit/expression/vec_ops/owned_payload.rs", "7465e28c83a80cb746e48f1acec9287afecc9244d3d1c1d71a1cf830d4af62ba") => Some((44, 63)),
+        ("src/codegen/native_emit/expression/vec_ops/record_payload.rs", "7714780bd056a501b523164bfd1fc24870fec935cb6b24156bc541b9d6c35837") => Some((44, 64)),
+        ("src/codegen/native_vec.rs", "73a53f410338679703623a8df8521111d7172be7a198bc0feec7bcd1ad843331") => Some((44, 65)),
+        ("src/codegen/native_vec/owned_leaf.rs", "f01a2c6ad9d91de959250588e130b29db1458fe601ab8795a70494b149ec778e") => Some((44, 66)),
+        ("src/hir/validation/iterative_while_admission_tests.rs", "6ae19431da3839495e725f661f6710417bc01c9651f982db8eeb36ffe1a833ad") => Some((44, 67)),
+        ("src/iterator_ops/original_constructor.rs", "106d9f8a281a66a26633811571f80fc81949c70202be235fa4bc67c7cda85636") => Some((44, 68)),
+        ("src/string_ops/replacement.rs", "bca5f0b2332dd961855eb46dab1f0d72b0c7915fc3bdfcdc568220ba83fa0589") => Some((44, 69)),
+        ("src/wasm/aggregate/vec_field.rs", "477309b95cbeb626ba2aadb0d4fdbb978f65092ae5eb5e25d0f045d89977f1fc") => Some((44, 70)),
+        ("src/wasm/aggregate/vec_owned_leaf/field_update.rs", "dd2ac350b0a6b57898a6070c4e4ed303d435e88ca8df02767391627d9a5720c8") => Some((44, 71)),
+        ("src/wasm/aggregate/vec_owned_payload.rs", "7656f8c0c25ea1fd8aa0e49bb2603ab13065e7eba061ed6b05023b3ad13cb71d") => Some((44, 72)),
+        ("src/wasm/aggregate/vec_record_payload.rs", "a531ee87a99f08580a160579ae3e4ea14b78e32cef52802a0ba862dc8645a027") => Some((44, 73)),
         _ => None,
     }
 }

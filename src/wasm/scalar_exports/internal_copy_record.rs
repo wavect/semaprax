@@ -1,10 +1,10 @@
-//! Records and classes of Copy scalars inside a body, behind the frozen scalar
+//! Copy records, classes and two-case variants behind the frozen scalar
 //! ABI. Their values stay in the module: every selected export still takes and
 //! returns scalars alone.
 use super::*;
 use crate::ast::Span;
 
-/// Whether every authored type is a Copy record or class. The whole program
+/// Whether every authored type fits the internal Copy profile. The whole program
 /// then uses this profile, and no generic owned record is present.
 pub(super) fn selected(program: &ResolvedProgram) -> bool {
     authored_types(program).all(|declaration| {
@@ -38,10 +38,19 @@ pub(super) fn admitted_type(program: &ResolvedProgram, ty: &ResolvedType) -> boo
     let index = &program.declarations;
     arguments.is_empty()
         && index.declaration(declaration).is_some_and(|item| {
-            matches!(
-                item.kind,
-                hir::DeclarationKind::Record | hir::DeclarationKind::Class
-            ) && item.identity_origin != IdentityOrigin::CompilerOwned
+            item.identity_origin != IdentityOrigin::CompilerOwned
+                && match item.kind {
+                    hir::DeclarationKind::Record | hir::DeclarationKind::Class => true,
+                    hir::DeclarationKind::Variant => {
+                        // An authored equivalent of Option<S>, in either declaration order.
+                        let Some([a, b]) = index.variant_cases(declaration) else {
+                            return false;
+                        };
+                        matches!((a.fields.as_slice(), b.fields.as_slice()),
+                            ([], [field]) | ([field], []) if internal_scalar_type(&field.ty))
+                    }
+                    _ => false,
+                }
         })
         && index
             .type_parameters(declaration)
@@ -51,21 +60,22 @@ pub(super) fn admitted_type(program: &ResolvedProgram, ty: &ResolvedType) -> boo
         })
 }
 
-/// A `match` on a scalar, a Copy record, or a Copy `Option` or `Result`.
+/// A by-value match on an admitted scalar, record or variant.
 pub(super) fn selects_copy_value(
+    program: &ResolvedProgram,
     mode: hir::ResolvedMatchMode,
     scrutinee: &ResolvedExpr,
     arms: &[hir::ResolvedMatchArm],
 ) -> bool {
     use hir::ResolvedMatchPattern as Pattern;
     let scalar = internal_scalar_type(&scrutinee.ty);
-    let outcome = hir::generic_result::copy_outcome(&scrutinee.ty);
+    let variant = internal_copy_variant(program, &scrutinee.ty);
     mode == hir::ResolvedMatchMode::Value
         && arms.iter().all(|arm| match &arm.pattern {
             Pattern::Literal(_) | Pattern::Binding(_) | Pattern::Or(_) => scalar,
             Pattern::Wildcard => true,
-            Pattern::Record { .. } => !scalar && !outcome,
-            Pattern::Variant { .. } => outcome,
+            Pattern::Record { .. } => !scalar && !variant,
+            Pattern::Variant { .. } => variant,
         })
 }
 
@@ -104,8 +114,8 @@ impl Body<'_> {
             span,
             format_args!("uses a value of type `{}`", words::type_text(self.program, ty)),
             "a web export may use Copy scalars, `Option` and `Result` of Copy scalars, and records \
-             and classes that hold only Copy scalars; \
-             keep other values in functions that no export and no `main` reaches",
+             and classes of Copy scalars, or a two-case variant with one empty case and one \
+             scalar field in the other; keep other values outside the export and `main`",
         ))
     }
 
@@ -116,12 +126,12 @@ impl Body<'_> {
         scrutinee: &ResolvedExpr,
         arms: &[hir::ResolvedMatchArm],
     ) -> Result<(), Diagnostic> {
-        if selects_copy_value(mode, scrutinee, arms) {
+        if selects_copy_value(self.program, mode, scrutinee, arms) {
             return Ok(());
         }
         Err(self.refuse(
             scrutinee.span,
-            "matches a value that is neither a scalar nor a Copy record, `Option` or `Result`",
+            "requires a by-value match on a scalar or an admitted Copy record or variant",
             "match on a scalar, for example on one field of the record",
         ))
     }
@@ -209,7 +219,12 @@ fn is_invariant_function(program: &ResolvedProgram, function: &ResolvedFunction)
     let id = function.id.as_str();
     id.strip_suffix("#invariant")
         .or_else(|| id.strip_suffix("#check"))
-        .is_some_and(|record| program.types.iter().any(|item| item.id.as_str() == record))
+        .is_some_and(|record| {
+            program.types.iter().any(|item| {
+                item.id.as_str() == record
+                    && !matches!(item.kind, hir::ResolvedTypeDeclarationKind::Variant { .. })
+            })
+        })
 }
 
 pub(super) fn validate_function(

@@ -70,9 +70,10 @@ The complete emitted program must satisfy all of these conditions:
   surface the reference interpreter, `semaprax.abi-report.v1`, and the schema
   projections admit. `usize` is deliberately excluded: its width is a host fact
   rather than a public fact of this profile;
-- no module permits, authored interfaces/imports, resources, authored variants,
-  borrowed/shared values, callbacks, or async; records remain excluded except
-  for internal Copy records and classes, and the exact reachable internal flat generic-owned-record composition below;
+- no module permits, authored interfaces/imports, resources, borrowed/shared
+  values, callbacks, or async. Authored aggregates are limited to the internal
+  Copy records, classes and two-case variants below, or the exact reachable
+  internal flat generic-owned-record composition below.
 - a generic function may be called inside the module, in a program without
   authored types and maps, when each instance takes and returns Copy scalars and
   its body fits this profile; an instance counts toward the 256 functions;
@@ -97,6 +98,19 @@ export itself may not. Neither appears in the manifest or the bindings. This hol
 with and without records in the program, but not beside a generic owned record. A
 body may also use `usize` values, alone or as such an argument; only the
 signature of a selected export excludes them.
+
+### Authored two-case variants inside a body
+
+An export or an internal function may construct and match a monomorphic Copy
+variant by value. Exactly one case is empty and the other has one internal
+scalar field. Either case may come first. The variant must be sized, contain no
+resource and require no drop. Aggregate and owned payloads are excluded.
+
+For example, a body can construct `Choice::Full { value: value }` and match it
+against `Choice::Full { value: kept }` and `Choice::Empty {}`. Internal functions
+can take and return `Choice`. A selected export still takes and returns only
+public scalars. The tag and payload layout stay private to the module. This
+profile does not combine with generic functions or generic owned records.
 
 ### Records and classes inside a body
 
@@ -128,8 +142,8 @@ Each refusal names the use and a rewrite in its help text:
 
 | Refused in an export or a function it reaches | Rewrite |
 | --- | --- |
-| record parameter or result of the selected export | take or return the fields |
-| authored variant | a scalar code, or a record of Copy scalars |
+| record or variant parameter or result of the selected export | pass scalars and construct or match the value inside the body |
+| authored variant outside the two-case profile | a scalar code, or a record of Copy scalars |
 | record with a `string`, `Bytes` or other owned member | Copy scalar members |
 | generic function, in a program with a record | concrete parameter types |
 
@@ -173,11 +187,9 @@ ABI already fixes a width for its own transport. `tests/backend_type_parity.rs`
 pins the exact per-profile answer, one probe shape per row, so a narrowing in
 any of these profiles fails a gate rather than passing unnoticed.
 
-The whole-program restriction, apart from that exact internal-body exception,
-is deliberate. The existing aggregate Wasm lane
-uses an out-pointer/status ABI and shadow-stack memory, while this profile uses
-direct scalar adapters. Supporting selected scalar declarations inside an
-aggregate/resource program would be a different, separately evidenced ABI.
+The whole program must fit an admitted profile. Aggregate lowering uses an
+out-pointer/status ABI and shadow-stack memory internally. The host sees
+only direct scalar adapters.
 
 ## Wasm and binding ABI
 

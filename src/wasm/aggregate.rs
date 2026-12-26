@@ -2090,8 +2090,7 @@ fn emit_byte_exports_profile(
         super::text_exports::emit_starts_with_body(&mut starts_with);
         write_u32(&mut code, starts_with.len() as u32);
         code.extend(starts_with);
-        let mut contains = Vec::new();
-        super::text_exports::emit_contains_bounded_scan_body(&mut contains);
+        let contains = text_memory::packed_contains();
         write_u32(&mut code, contains.len() as u32);
         code.extend(contains);
     }

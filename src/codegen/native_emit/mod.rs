@@ -356,9 +356,14 @@ fn emit_native_prelude_inner(
         };
         output.push_str(&text_allocation::constructors(strings, operations));
     }
-    if program_uses_string_ops_v2(program, strings.include_instances) {
-        // Breadth-v2 string operation helpers gate as their own group so
-        // first-wave programs keep their exact committed bytes.
+    let breadth = program_uses_string_ops_v2(program, strings.include_instances);
+    let toolkit = strings.length_delimited
+        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances);
+    let reads = string_reads::program_reads_views(program, strings.include_instances);
+    if (breadth && strings.length_delimited) || toolkit || reads {
+        output.push_str(include_str!("text_search.c"));
+    }
+    if breadth {
         output.push_str(if strings.length_delimited {
             NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C
         } else {
@@ -370,12 +375,10 @@ fn emit_native_prelude_inner(
     }
     float_functions::emit_runtime(output, program);
     literal_format::emit_runtime(output, program, strings);
-    if strings.length_delimited
-        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances)
-    {
+    if toolkit {
         text_toolkit::emit_runtime(output, strings);
     }
-    if string_reads::program_reads_views(program, strings.include_instances) {
+    if reads {
         output.push_str(string_reads::RUNTIME_C);
     }
     map_collections::emit_runtime(output, program, strings);
@@ -1379,11 +1382,7 @@ const NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C: &str = r#"static __attrib
 }
 static __attribute__((unused)) bool spx_string_contains(const char *value, const char *needle) {
     uint64_t value_len = spx_string_length_v10(value), needle_len = spx_string_length_v10(needle);
-    if (needle_len == UINT64_C(0)) return true;
-    if (needle_len > value_len) return false;
-    for (uint64_t offset = UINT64_C(0); offset <= value_len - needle_len; ++offset)
-        if (memcmp(value + offset, needle, (size_t)needle_len) == 0) return true;
-    return false;
+    return spx_text_search_v1(value, value_len, needle, needle_len, 0) != UINT64_MAX;
 }
 static __attribute__((unused)) int64_t spx_string_len_chars(const char *value) {
     uint64_t length = spx_string_length_v10(value), count = UINT64_C(0);

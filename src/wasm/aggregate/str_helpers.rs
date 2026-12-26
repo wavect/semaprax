@@ -53,8 +53,7 @@ pub(super) fn append_bodies(count: u32, code: &mut Vec<u8>) {
     super::super::text_exports::emit_starts_with_body(&mut body);
     write_u32(code, body.len() as u32);
     code.extend(body);
-    let mut body = Vec::new();
-    super::super::text_exports::emit_contains_bounded_scan_body(&mut body);
+    let body = text_memory::packed_contains();
     write_u32(code, body.len() as u32);
     code.extend(body);
 }

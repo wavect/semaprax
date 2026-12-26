@@ -90,6 +90,15 @@ fn bounded_topics_name_exact_single_detail_queries_and_keep_full_reference() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/AGENT-QUICK-REFERENCE.md"),
     )
     .unwrap();
+    // Current detail cards appear verbatim too, with their links inline.
+    for (slug, expected) in ORIGINAL {
+        assert!(
+            std::str::from_utf8(&output.stdout)
+                .unwrap()
+                .contains(expected),
+            "{slug}"
+        );
+    }
     assert_eq!(output.stdout, reference);
     // The full reference shares link definitions between sections. Expand
     // the three command links before matching the standalone detail bytes.

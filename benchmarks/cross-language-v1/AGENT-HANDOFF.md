@@ -91,3 +91,23 @@ lab=benchmarks/cross-language-v1
 "$PY" -I -B "$lab/ailang/model-bank/suite/paired/transport/compact/direct/unpack_installed.py" "$SPX" --round-trip
 "$PY" -I -B "$lab/vera/reflexive.py" --compiler "$SPX"
 ```
+
+## Replaying the two-literal safety comparison (#3150)
+
+The same `vera/reflexive.py --compiler "$SPX"` command now checks four
+passes on each cold graph. `fresh` uses a new solver for every query.
+`literal_only` and `reflexive` retain the predicates before and after
+#3123, respectively. `literal_pair` adds only the exact negated conjunction
+of two literal truths under the [body proof rules](../../scripts/graph_review/BODY_PROOF.md).
+The original [#3123 receipt](vera/reflexive.json) remains tied to its
+recorded compiler, driver and tool hashes.
+
+The driver requires byte-identical complete ordered proof rows across all
+four passes, including domain witnesses, the broken body's nonzero
+counterexample and the verdict under the weaker contract. It records one
+digest of those shared rows per case. The expected remaining queries are
+one domain witness per function and one counterexample for the broken
+body. Compare the source, graph and proof digests separately from tool
+identity when repeating the measurement. A changed driver or checker
+changes its own binding even if every proof row matches. Solver counts
+alone establish neither elapsed time savings nor contract compatibility.

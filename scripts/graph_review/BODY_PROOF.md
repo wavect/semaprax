@@ -66,10 +66,14 @@ functions because one failed.
 
 Before creating a solver, the checker validates that every conjunct is
 Boolean and belongs to the main Z3 context. It can then discharge a search
-that includes literal false, the negation of literal true, or the direct
-negation of equality between structurally identical Boolean or 64-bit
-bit-vector terms. The equality check uses `z3.eq` on the two lowered operands.
-An equality such as `x == x + 0` still needs the ordinary bounded solver.
+that includes literal false, the negation of literal true, the exact term
+`Not(And(True, True))`, or the direct negation of equality between structurally
+identical Boolean or 64-bit bit-vector terms. The equality check uses `z3.eq`
+on the two lowered operands. An equality such as `x == x + 0` still needs the
+ordinary bounded solver. The two-literal rule handles safety conditions for
+simple blocks and comparisons. A nested conjunction, a different arity or
+even one nonliteral child leaves that query with the solver unless a separate
+conjunct already discharges it.
 
 Evaluation safety remains a separate obligation. For example, `0 / x` and
 `0` have identical lowered values, but evaluating the division still fails

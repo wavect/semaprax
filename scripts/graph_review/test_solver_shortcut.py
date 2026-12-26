@@ -10,7 +10,7 @@ if importlib.util.find_spec("z3") is None:
 
 import z3  # noqa: E402
 import body_proof  # noqa: E402
-from test_body_terms import binary, function, integer, place  # noqa: E402
+from test_body_terms import binary, expr, function, integer, place  # noqa: E402
 
 
 class SolverShortcutTest(unittest.TestCase):
@@ -55,26 +55,87 @@ class SolverShortcutTest(unittest.TestCase):
                 body_proof._check([z3.BoolVal(False)], []), ("unsat", None)
             )
 
-    def test_negated_reflexive_scalar_equality_skips_only_the_final_query(self):
+    def test_exact_negated_pair_of_true_literals(self):
+        flag = z3.Bool("flag")
+        t, f = z3.BoolVal(True), z3.BoolVal(False)
+        impossible = z3.Not(z3.And(t, t))
+        with patch.object(body_proof, "_solve", side_effect=AssertionError):
+            for conditions in ([impossible], (flag, impossible), [impossible, flag]):
+                self.assertEqual(body_proof._check(conditions, [flag]), ("unsat", None))
+        ordinary = [
+            z3.And(t, t),
+            z3.Not(z3.And(t)),
+            z3.Not(z3.And(t, t, t)),
+            z3.Not(z3.And(f, t)),
+            z3.Not(z3.And(t, f)),
+            z3.Not(z3.And(t, flag)),
+            z3.Not(z3.And(flag, t)),
+            z3.Not(z3.And(t, flag == flag)),
+            z3.Not(z3.And(z3.And(t, t), t)),
+            z3.Not(z3.Or(t, t)),
+            z3.Not(impossible),
+        ]
+        for condition in ordinary:
+            with (
+                self.subTest(condition=condition),
+                patch.object(body_proof, "_solve", return_value=("unknown", None)) as solve,
+            ):
+                self.assertEqual(body_proof._check([condition], []), ("unknown", None))
+                solve.assert_called_once_with([condition], [])
+
+    def test_negated_pair_cannot_mask_an_invalid_conjunct(self):
+        t = z3.BoolVal(True)
+        impossible = z3.Not(z3.And(t, t))
+        foreign = z3.Context()
+        for bad in (object(), z3.BitVec("bad", 64), z3.BoolVal(True, foreign)):
+            for terms in ([impossible, bad], [bad, impossible]):
+                self.assertEqual(body_proof._check(terms, []), ("unknown", None))
+
+    def test_identity_keeps_domain_witness_after_both_shortcuts(self):
         for typ in ("bool", "i64"):
-            with self.subTest(typ=typ):
-                node = function(place("x", typ))
-                node["id"] = "identity"
-                node["params"][0]["type_id"] = typ
-                node["return_type_id"] = node["result"]["type_id"] = typ
-                node["ensures_graph"] = [
-                    binary("==", place("r", typ), place("x", typ), "bool")
-                ]
-                with patch.object(body_proof, "_check", body_proof._solve):
-                    expected = body_proof.prove(node)
-                with patch.object(
-                    body_proof, "_solve", wraps=body_proof._solve
-                ) as solve:
-                    actual = body_proof.prove(node)
-                self.assertEqual(actual, expected)
-                self.assertEqual(actual["status"], "proved")
-                # The domain witness and And(True, True) safety still use Z3.
-                self.assertEqual(solve.call_count, 2)
+            direct = place("x", typ)
+            block = expr("block", typ, statements=[], tail=direct)
+            for body in (direct, block):
+                with self.subTest(typ=typ, body=body["kind"]):
+                    self.check_identity(typ, body)
+
+    def check_identity(self, typ, body):
+        node = function(body)
+        node["id"] = "identity"
+        node["params"][0]["type_id"] = typ
+        node["return_type_id"] = node["result"]["type_id"] = typ
+        node["ensures_graph"] = [
+            binary("==", place("r", typ), place("x", typ), "bool")
+        ]
+        with patch.object(body_proof, "_check", body_proof._solve):
+            expected = body_proof.prove(node)
+        with patch.object(
+            body_proof, "_solve", wraps=body_proof._solve
+        ) as solve:
+            actual = body_proof.prove(node)
+        self.assertEqual(actual, expected)
+        self.assertEqual(actual["status"], "proved")
+        # Block and equality safety are both literal pairs. Only
+        # the satisfiable domain query should still need a model.
+        solve.assert_called_once()
+        domain = actual["obligations"][0]
+        self.assertEqual(domain["phase"], "domain")
+        self.assertEqual(domain["args"], ["false" if typ == "bool" else "0"])
+
+    def test_literal_pair_does_not_skip_a_false_postcondition_or_later_blocking(self):
+        t = z3.BoolVal(True)
+        pair = z3.And(t, t)
+        x = z3.BitVec("shortcut_x", 64)
+        post = [(x == 0, pair), (t, pair)]
+        expected = self.proof([(t, pair)], (x, pair), post, ordinary=True)
+        with patch.object(body_proof, "_solve", wraps=body_proof._solve) as solve:
+            actual = self.proof([(t, pair)], (x, pair), post)
+        self.assertEqual(actual, expected)
+        self.assertEqual(solve.call_count, 2)
+        failure, blocked = actual["obligations"][-2:]
+        self.assertEqual(failure["reason"], "postcondition")
+        self.assertNotEqual(int(failure["args"][0]), 0)
+        self.assertEqual(blocked["status"], "blocked")
 
     def test_equal_values_still_require_safe_evaluation(self):
         # Both zero and 0 / x lower to the same value, but x = 0 must fail.

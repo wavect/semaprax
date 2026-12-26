@@ -822,3 +822,54 @@ fn main() -> i64 uses { process.stdout.write } {
         )
     );
 }
+
+/// Scalar ordinals count combining marks separately and never index a byte
+/// inside a character. A caller can use the original owner after either form.
+#[test]
+fn scalar_ordinals_keep_byte_boundaries_and_borrow_the_text() {
+    let source = printing(
+        r#"    let s = "Aé🙂éé";
+    let view = string_as_str(s);
+    println("{} {} {} {}", s.scalar_at(2), view.scalar_at(4), string_scalar_at(s, 6), string_scalar_at(s, 0));
+    println("{} {} {} {}", view.byte_offset(3), s.byte_offset(6), s.byte_offset(7), string_byte_offset("aé€🙂", 4));
+    println("{} {} {} {}", s.find_scalar('é', 2), view.find_scalar('é', 1), string_find_scalar(s, 'é', 6), s.find_scalar('X', 0));
+    let end = 9223372036854775807;
+    println("{} {} {} {}", s.scalar_at(-1), s.byte_offset(-1), s.find_scalar('A', -1), s.scalar_at(end));
+    println("{} {} {} {}", s.byte_offset(end), s.find_scalar('é', end), "".byte_offset(0), "".scalar_at(0));
+    println(s);
+    0"#,
+    );
+    let full = canonical(&source);
+    let path = Path::new("everyday.spx");
+    let short = semaprax::formatted(&source, path).unwrap();
+    for op in [
+        "string_scalar_at",
+        "string_byte_offset",
+        "string_find_scalar",
+    ] {
+        assert_eq!(full.matches(&format!("fn {op}(")).count(), 1);
+        assert!(short.contains(&format!("{op}(")), "{short}");
+        assert!(!short.contains(&format!("fn {op}(")), "{short}");
+    }
+    assert_eq!(canonical(&short), full);
+    default_prints(
+        &source,
+        0,
+        "128578 769 -1 65\n7 12 -1 10\n5 1 -1 -1\n-1 -1 -1 -1\n-1 -1 0 -1\nAé🙂éé\n",
+    );
+}
+
+#[test]
+fn scalar_ordinals_reject_wrong_types_and_keep_local_declarations() {
+    let wrong = printing("    string_scalar_at(\"é\", false)");
+    assert_eq!(codes(&wrong), ["SPX-T205"]);
+    let own = r#"module custom;
+@id("custom.scalar")
+fn string_scalar_at(s: borrow str, index: i64) -> i64 { index + 10 }
+@id("custom.main")
+fn main() -> i64 { "A".scalar_at(2) }
+"#;
+    let full = canonical(own);
+    assert_eq!(full.matches("fn string_scalar_at(").count(), 1);
+    assert_eq!(run(own, false), (Some(0), "12\n".into(), String::new()));
+}

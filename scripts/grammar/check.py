@@ -37,7 +37,7 @@ def rules():
         for op in tables["binary"]
     )
     text = text.replace("@BINOP", binop)
-    for name in ("test_inputs", "quantifiers", "refinement_bases", "law_types", "evidence"):
+    for name in ("test_inputs", "quantifiers", "refinement_bases", "law_types", "evidence", "cast_targets"):
         values = tables[name]
         if not values:
             raise ValueError(f"empty parser table: {name}")

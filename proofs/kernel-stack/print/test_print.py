@@ -234,7 +234,7 @@ class Live(unittest.TestCase):
             self.args.lean, self.work, library, common, printing.THEOREMS,
             "-o", f"{library}.olean",
         )
-        names = ["distinct", "statements", "returns", "operators"]
+        names = ["distinct", "statements", "returns", "operators", "subtraction", "loopTails"]
         printing.check(
             self.args.lean, self.work, "BranchChecks",
             (HERE / "BranchChecks.lean").read_bytes(),

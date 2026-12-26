@@ -62,8 +62,39 @@ theorem operators :
     value wrong "if false { 2 } else { 3 } + 5" = false ∧
     value wrong "{ if false { 2 } else { 3 } + 5 }" = true := by decide +kernel
 
+private def readsMain (p : List TalkFun) (body : String) : Bool :=
+  spells 8 "m" [] [⟨"auto:m.main", "main", []⟩] p
+    (("module m; fn main() -> i64 { " ++ body ++ " }").toList.map Char.toNat)
+
+private def unary : List TalkFun :=
+  [⟨[], .int, .bind (.intLit 4611686018427387904)
+    (.when (.boolLit true) .close (.bind (.intLit 1) .close)
+      (.done (.arith .mul (.neg (.var 1)) (.intLit 2)))), [], []⟩]
+
+-- With two valued arms, the multiplication overflows before subtraction.
+-- Only the statement spelling evaluates the negation before multiplication.
+theorem subtraction :
+    readsMain unary
+      "let x = 4611686018427387904; if true { } else { let z = 1; } - x * 2" = true ∧
+    readsMain unary
+      "let x = 4611686018427387904; if true { 0 } else { let z = 1; 0 } - x * 2" = false ∧
+    say unary 32 [] (.call 0 []) = some (.ok (.i i64Min), []) ∧
+    (Bridge.Speak.image unary 0 false true true).isSome = true := by decide +kernel
+
+private def loops : List TalkFun :=
+  [⟨[], .int, .loop (.boolLit false) (.bind (.intLit 1) .close)
+    (.count (.intLit 0) (.intLit 1) (.bind (.var 0) .close) (.done (.intLit 7))), [], []⟩]
+
+theorem loopTails :
+    readsMain loops "while false { let z = 1; 0 } for i in 0..1 { let j = i; 0 } 7" = true ∧
+    readsMain loops "while false { let z = 1; } for i in 0..1 { let j = i; } 7" = true ∧
+    readsMain loops "while false { let z = 1; 1 } for i in 0..1 { let j = i; } 7" = false :=
+  by decide +kernel
+
 #print axioms distinct
 #print axioms statements
 #print axioms returns
 #print axioms operators
+#print axioms subtraction
+#print axioms loopTails
 end BranchChecks

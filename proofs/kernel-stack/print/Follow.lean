@@ -461,8 +461,83 @@ private theorem Site.scratch_iff {S : Site} (known : S.slots = some slots) {Γ :
   · exact Site.free_iff known b
   · exact Site.free_iff known c
 
-private theorem calmArith (way : Way) (op : ArithOp) : calm (arithCode way op) = true := by
-  cases way <;> cases op <;> rfl
+private theorem calmArith (way : Way) (op : ArithOp) (rhs : Expr) :
+    calm (arithmeticCode way op rhs) = true := by
+  unfold arithmeticCode
+  split <;> cases way <;> cases op <;> rfl
+
+private theorem positiveValue {P n ρ rhs y w}
+    (said : say P n ρ rhs = some (.ok (.i y), w)) (lit : positiveLiteral rhs = true) :
+    0 < y := by
+  cases rhs <;> simp only [positiveLiteral, Bool.false_eq_true, decide_eq_true_eq] at lit
+  cases n with
+  | zero => simp [say] at said
+  | succ n =>
+    simp only [say] at said
+    split at said
+    · cases said
+      exact lit
+    · contradiction
+
+-- Execute the single signed instruction on the actual operand stack.
+-- The same exclusion justifies the source status and rules out a Wasm trap.
+private theorem rawDivide (quotient : Bool) {a b : Int} (ha : fits a) (hb : fits b)
+    (positive : 0 < b) (frame : Frame slots Γ ρ s) :
+    Gives bare [.simple (if quotient then 0x7f else 0x81)]
+      {s with stack := word (.i b) :: word (.i a) :: s.stack}
+      (Post slots Γ ρ s .int) (arith (if quotient then .div else .mod) a b) := by
+  let x := BitVec.ofInt 64 a
+  let y := BitVec.ofInt 64 b
+  let z := if quotient then x.sdiv y else x.srem y
+  have ex : x.toInt = a := signed ha
+  have ey : y.toInt = b := signed hb
+  have safe : ¬(y = 0#64 ∨ (x = BitVec.intMin 64 ∧ y = -1#64)) := by
+    have pos : 0 < y.toInt := by rwa [ey]
+    rintro (zero | ⟨_, minus⟩)
+    · rw [zero] at pos
+      exact (by decide : ¬(0 < (0#64).toInt)) pos
+    · rw [minus] at pos
+      exact (by decide : ¬(0 < (-1#64).toInt)) pos
+  have ok : arith (if quotient then .div else .mod) a b = .ok (.i z.toInt) := by
+    have checked := Inline.checked (if quotient then .div else .mod) x y
+    have no : ¬Inline.faults (if quotient then .div else .mod) x y = true := by
+      cases quotient <;> exact mt (Inline.divTest x y).mp safe
+    rw [ex, ey, ite_eq_right no] at checked
+    unfold arith
+    rw [checked]
+    cases quotient <;> rfl
+  rw [ok]
+  refine .done (t := {s with stack := .i64 z :: s.stack}) ?_
+    ⟨inRange z, by rw [wordOf], rfl, frame⟩
+  have clear : ¬(y = 0 ∨ (quotient = true ∧ x = BitVec.intMin 64 ∧ y = -1)) :=
+    fun h => safe (h.imp_right And.right)
+  have opcode : ∀ t, scalar (if quotient then 0x7f else 0x81) t = divide quotient t := by
+    intro t
+    cases quotient <;> rfl
+  refine ⟨1, ?_⟩
+  rintro (_|n) h
+  · omega
+  change scalar (if quotient then 0x7f else 0x81)
+    {s with stack := .i64 y :: .i64 x :: s.stack} = _
+  rw [opcode]
+  simp only [divide, clear, ↓reduceIte]
+
+private theorem arithmeticRun {way : Way} {P n env rhs w} (op : ArithOp)
+    {a b : Int} (ha : fits a) (hb : fits b) (said : say P n env rhs = some (.ok (.i b), w))
+    (frame : Frame slots Γ ρ s) (room : ∀ k, way = some k → Scratch slots Γ k) :
+    Gives bare (arithmeticCode way op rhs) {s with stack := word (.i b) :: word (.i a) :: s.stack}
+      (Post slots Γ ρ s .int) (arith op a b) := by
+  have usual := arithRun (m := bare) op a b ha hb frame room
+  unfold arithmeticCode
+  split
+  · rename_i selected
+    simp only [Bool.and_eq_true] at selected
+    have positive := positiveValue said selected.2
+    cases op with
+    | div => exact rawDivide true ha hb positive frame
+    | mod => exact rawDivide false ha hb positive frame
+    | _ => exact usual
+  · exact usual
 
 private theorem calmNeg (way : Way) : calm (negCode way) = true := by cases way <;> rfl
 
@@ -2528,8 +2603,8 @@ private theorem step {W : World} (linked : Linked W M free) {n : Nat}
             obtain ⟨rfl, rfl⟩ := toldAll h
             have := settle (M := M) (free := free) (st := s.stack) l2.here
               (l2.top.trans (congrArg _ l1.top))
-              (arithRun op _ _ good.1 good.2 (l2.here.with s.stack).frame
-                (Site.scratch_iff known side.2.2)) (calmArith _ _)
+              (arithmeticRun op good.1 good.2 m (l2.here.with s.stack).frame
+                (Site.scratch_iff known side.2.2)) (calmArith _ _ _)
             rwa [l2.depth, l1.depth] at this
           · contradiction
         · contradiction

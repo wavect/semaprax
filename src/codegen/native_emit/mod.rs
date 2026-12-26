@@ -317,11 +317,11 @@ fn emit_native_prelude_inner(
     });
     native_list::emit_runtime(output, program);
     native_nodes::emit_runtime(output, program);
-    if closure::enabled(program) || program_uses_u8_arithmetic(program) {
+    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::U8) {
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
     }
-    if closure::enabled(program) || program_uses_usize_arithmetic(program) {
+    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::Usize) {
         // Gate portable u64 usize helpers so programs without usize retain exact bytes.
         output.push_str(NATIVE_USIZE_RUNTIME_C);
     }
@@ -697,9 +697,9 @@ fn program_uses_borrowed_str(program: &ResolvedProgram, include_instances: bool)
     false
 }
 
-/// Whether any resolved function body or contract contains checked u8
-/// arithmetic that lowers through the u8 runtime helpers.
-fn program_uses_u8_arithmetic(program: &ResolvedProgram) -> bool {
+/// Include checked arithmetic helpers for operations in bodies and contracts,
+/// including those of concrete generic instances.
+fn program_uses_arithmetic(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in program.functions.iter().chain(
         program
@@ -708,44 +708,11 @@ fn program_uses_u8_arithmetic(program: &ResolvedProgram) -> bool {
             .map(|instance| &instance.function),
     ) {
         pending.push(&function.body);
-        for contract in function.requires.iter().chain(&function.ensures) {
-            pending.push(contract);
-        }
+        pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
-            if matches!(left.ty, ResolvedType::U8)
-                && matches!(
-                    op,
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
-                )
-            {
-                return true;
-            }
-            pending.push(left);
-            pending.push(right);
-            continue;
-        }
-        pending.extend(resolved_expr_children(expression));
-    }
-    false
-}
-
-fn program_uses_usize_arithmetic(program: &ResolvedProgram) -> bool {
-    let mut pending: Vec<&ResolvedExpr> = Vec::new();
-    for function in program.functions.iter().chain(
-        program
-            .function_instances
-            .iter()
-            .map(|instance| &instance.function),
-    ) {
-        pending.push(&function.body);
-        pending.extend(function.requires.iter());
-        pending.extend(function.ensures.iter());
-    }
-    while let Some(expression) = pending.pop() {
-        if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
-            if matches!(left.ty, ResolvedType::Usize)
+            if &left.ty == ty
                 && matches!(
                     op,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem

@@ -2,9 +2,9 @@ import CopyExport
 import SumWorker
 
 /-!
-  Two closed spellings with distinct source meanings share the same emitted
-  worker. Check each spelling against its own constructor and pattern, then
-  prove the call using the actual body selected from the supplied module.
+  Each closed spelling requires the same worker bytes. Check the source
+  against its own constructor and pattern, then prove the call using the
+  actual body selected from the supplied module.
   The private memory, fresh globals and engine assumptions are those of
   CopyExport. No claim for a different constructor or an arbitrary match.
 -/
@@ -15,9 +15,22 @@ abbrev Raw := List Nat
 inductive Family where
   | option
   | result
+  | choice
 
-/-- The compiler's canonical spelling uses abbreviated match patterns. -/
+/-- The authored variant has its own constructors, independent of the
+    prelude types. Only Full carries a field. -/
+inductive Choice where
+  | empty
+  | full (value : BitVec 64)
+
+/-- The compiler abbreviates the match patterns for the prelude types. -/
 def source (kind : Family) : Raw :=
+  let declaration := match kind with
+    | .choice =>
+      "@id(\"aff.choice\")\nvariant Choice {\n    @id(\"aff.empty\")\n    Empty,\n" ++
+      "    @id(\"aff.full\")\n    Full {\n        @id(\"aff.payload\")\n" ++
+      "        value: i64,\n    },\n}\n\n"
+    | .option | .result => ""
   let body := match kind with
     | .option =>
       "    let item = Option<i64>::Some { value: value };\n" ++
@@ -25,7 +38,11 @@ def source (kind : Family) : Raw :=
     | .result =>
       "    let item = Result<i64, i64>::Err { error: value };\n" ++
       "    match item { Err(kept) => kept, _ => 0, }\n"
-  ("module aff.core;\n\n@id(\"aff.first\")\nfn first(value: i64) -> i64\n{\n" ++
+    | .choice =>
+      "    let item = Choice::Full { value: value };\n" ++
+      "    match item { Choice::Full { value: kept } => kept, _ => 0, }\n"
+  ("module aff.core;\n\n" ++ declaration ++
+    "@id(\"aff.first\")\nfn first(value: i64) -> i64\n{\n" ++
     body ++ "}\n\n@id(\"aff.main\")\nfn main() -> i64\n{\n    0\n}\n").toList.map Char.toNat
 
 /-- No Wasm tags, addresses or bit offsets appear in the source semantics. -/
@@ -41,6 +58,11 @@ def sourceFirst (kind : Family) (value : BitVec 64) : BitVec 64 :=
     match item with
     | .error kept => kept
     | .ok _ => 0
+  | .choice =>
+    let item := Choice.full value
+    match item with
+    | .full kept => kept
+    | .empty => 0
 
 /-- Three 16-byte sum carriers and the wrapper's 8-byte result. -/
 def Isolated (m after : Bytes) : Prop :=

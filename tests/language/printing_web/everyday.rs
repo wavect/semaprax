@@ -756,3 +756,30 @@ fn captured_print_names_declared_as_functions_keep_literal_arguments() {
         assert_eq!(run(&source, false), (Some(0), "10\n".into(), String::new()));
     }
 }
+
+/// A comma between comparisons belongs to the format call. A comma in
+/// actual type arguments stays inside the callee (#3184).
+#[test]
+fn captured_print_fields_between_comparisons_keep_their_order() {
+    let source = r#"module order;
+permit { process.stdout.write }
+@id("order.first") fn first<T, U>(left: T, right: U) -> T { left }
+@id("order.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let a = 1;
+    let b = 0;
+    let n = 7;
+    println("{} {n} {}", 0 < a, b > (0));
+    println("{} {n} {}", b < a, b > (0));
+    println("{} {n} {}", first<i64, bool>(a, true), b);
+    0
+}
+"#;
+    let spelled = source
+        .replace("{} {n} {}", "{} {} {}")
+        .replace("< a, b >", "< a, n, b >")
+        .replace("true), b", "true), n, b");
+    assert_eq!(canonical(source), canonical(&spelled));
+    default_prints(source, 0, "true 7 false\ntrue 7 false\n1 7 0\n");
+    assert_eq!(codes(&source.replacen("{n}", "{missing}", 1)), ["SPX-T204"]);
+}

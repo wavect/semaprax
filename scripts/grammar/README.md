@@ -42,3 +42,34 @@ Timeouts count as unsuccessful attempts. The constrained runs for seeds
 was refused with `SPX-P203`. The grammar helped the parser on this small
 sample but was expensive to run (#3094). No generated program was scored
 for solving its task.
+
+## Separator placement and decoding cost (#3094)
+
+The original generator branched at a word between a trailing separator
+and no separator. The revised generator places whitespace before each
+token and after the program. It requires a separator only when a word
+follows another word. Empty productions preserve the incoming state.
+When a mandatory punctuation mark follows a nested expression, the
+grammar no longer needs to predict whether the expression ends in a
+word. Common prefixes share one continuation until the first difference.
+
+The unrestricted grammar went from 62,043 to 36,705 bytes. On the local
+model and settings above, the request for the larger of two numbers
+(seed 3011, task index 2) timed out after 150 seconds on the earlier
+grammar. On `9e2c2e39f` the same call to `decode.written` including process
+startup and model loading took 6.009 seconds. It closed `main` but the
+compiler rejected the result with `SPX-P106`. This is a single timing
+with a censored baseline. It measures the cost of obtaining a completion,
+not a change in the model's success rate.
+
+To repeat only that pair in an empty directory, run the following command.
+The timing log includes one timeout flag per attempt. Substituting `-`
+for the model rechecks saved outputs without regenerating the grammar.
+
+```sh
+python3 -B decode.py "$SPX" "$LLAMA_COMPLETION" "$MODEL_GGUF" "$FRESH_DIR" --task-index 2
+```
+
+At `322d521e8` both readers accepted 1,528 positive files and rejected
+the four pinned negatives. Documented spellings, lexer whitespace and
+map literals passed with the revised grammar.

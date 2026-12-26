@@ -74,7 +74,7 @@ pub(super) fn same_i64_lookup(condition: &ResolvedExpr, hit: &ResolvedExpr) -> b
         };
         (callee.as_str() == op.id()
             && type_arguments.as_slice() == [ResolvedType::I64, ResolvedType::I64])
-            .then_some(args.as_slice())
+        .then_some(args.as_slice())
     }
 
     fn same_binding(a: &ResolvedExpr, b: &ResolvedExpr) -> bool {

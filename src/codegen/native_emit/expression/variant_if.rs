@@ -21,8 +21,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             else {
                 unreachable!("non-If expression reached emit_if_expr")
             };
-            let map_place = map_collections::same_i64_lookup(condition, then_branch)
-                .then_some(self.next_local);
+            let map_place =
+                map_collections::same_i64_lookup(condition, then_branch).then_some(self.next_local);
             let condition = self.emit_with_map_place(condition, map_place)?;
             self.require_type(&condition.ty, &ResolvedType::Bool, "if condition")?;
             let temporary = if current.ty == ResolvedType::Never {

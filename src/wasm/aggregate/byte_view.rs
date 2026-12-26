@@ -263,8 +263,28 @@ impl Emitter<'_> {
         {
             return Ok(None);
         }
-        let Some((binding, byte, none)) = arms_of_byte(arms) else {
-            return Ok(None);
+        let (binding, byte, none) = match arms {
+            // HIR validates this single Some arm only inside a frozen traversal.
+            // Restrict it to a loop with an open span and the usual checked fallback.
+            [arm]
+                if !self.standalone_strings
+                    && crate::hir::is_partial_byte_receiver(expr)
+                    && self.byte_view_of(scrutinee).is_some() =>
+            {
+                let ResolvedMatchPattern::Variant { fields, .. } = &arm.pattern else {
+                    return Ok(None);
+                };
+                let [field] = fields.as_slice() else {
+                    return Ok(None);
+                };
+                (Some(&field.binding.id), &arm.value, None)
+            }
+            _ => {
+                let Some((binding, byte, none)) = arms_of_byte(arms) else {
+                    return Ok(None);
+                };
+                (binding, byte, Some(none))
+            }
         };
         let destination = if expr.ty == ResolvedType::Never {
             Value::Bottom
@@ -296,6 +316,12 @@ impl Emitter<'_> {
                 .ok_or_else(|| error(format!("missing match binding `{binding}`")))?;
             self.output.push(0x20);
             write_u32(self.output, status);
+            if none.is_none() {
+                // Preserve the traversal's store8/load8_u even for a host result.
+                self.output.push(0x41);
+                write_i64(self.output, 255);
+                self.output.push(0x71); // i32.and
+            }
             self.output.push(0x21);
             write_u32(self.output, local);
             self.bindings.insert(
@@ -306,7 +332,12 @@ impl Emitter<'_> {
                 },
             );
         }
-        for (arm, last) in [(byte, false), (none, true)] {
+        for (arm, last) in [(Some(byte), false), (none, true)] {
+            let Some(arm) = arm else {
+                // Same impossible None as the generic match with no arms left.
+                self.output.extend([0x00, 0x0b]); // unreachable; end
+                break;
+            };
             self.output.extend([0x41, 0x00, 0x21]);
             write_u32(self.output, status);
             let value = self.emit_expr(arm)?;

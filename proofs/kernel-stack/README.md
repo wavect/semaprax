@@ -724,6 +724,36 @@ must be a positive literal for this rule. An interval inferred from a
 binding can justify other raw operations in Rust that still fail the
 plain image test.
 
+### Conditional boundaries in quoted source (#3188)
+
+In the [conditional fixture](print/cases/chain.spx), the statement
+`x = 3;` follows the entire `if … else if …` chain. The first
+branch sets `x` to 1. Moving the last assignment into the second
+branch would make the result 1. At `d11dc5b2c`, the interpreter
+returned 3 and the graph placed the assignment after the chain.
+The source reader accepted both trees for the same tokens.
+
+The [reader](print/Page.lean) now bounds each unbraced alternative
+to its conditional. An explicit block can hold further statements.
+If all earlier arms return, the final guard can still pass control
+to the remainder of the block. The same boundary keeps an operator
+following an unbraced conditional outside its final arm.
+
+The [kernel checks](print/BranchChecks.lean) show that both trees
+have images and their evaluations give 3 and 1. Each now requires
+its own spelling. Additional cases cover early returns and the
+scope of an addition. To repeat the focused check with the same
+tool variables as above, run
+
+```sh
+"$PY" -IB proofs/kernel-stack/print/test_print.py Live.test_else_if_boundaries
+```
+
+With compiler `d11dc5b2c` and the updated proof files on disk, both
+Wasm builds returned 3 in Node and satisfied `every_ending`. This
+exercise covers the token relation for these cases. It does not
+prove that every source text has a unique reading.
+
 ### What it brings
 
 Run with `semaprax-168a195c3` on 305 distinct valid files of the probe rounds; several

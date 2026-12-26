@@ -32,7 +32,7 @@ theorem statements :
     accepts normal grouped = false ∧ accepts swallowed grouped = true := by decide +kernel
 
 -- Early return guards may absorb the rest of their own block only.
-private def early (other : Talk) := .fork (.boolLit false) (.give (.intLit 2)) other
+private def early (other : Talk) : Talk := .fork (.boolLit false) (.give (.intLit 2)) other
 private def guarded := chain (early .close) (three last)
 private def moved := chain (early (.set 0 (.intLit 3) .close)) last
 

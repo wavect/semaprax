@@ -1,5 +1,9 @@
 ## Wasm statement proofs
 
+- The [source reader](proofs/kernel-stack/README.md#conditional-boundaries-in-quoted-source-3188)
+  rejects an alternative tree that could move a statement into
+  an unbraced `else if` and change the result (#3188).
+
 - The [simulation](proofs/kernel-stack/README.md#division-by-a-positive-literal-3187)
   covers signed division and remainder by a positive literal in the
   plain Wasm image, including a fault in the left operand (#3187).

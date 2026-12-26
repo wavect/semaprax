@@ -16,8 +16,9 @@ trust the binary compares them with `proofs/` in the repository.
 
 The [memory proof plan](WASM-KERNEL-MEMORY-PLAN.md) describes the additional
 obligations for Copy records, variants, borrowed texts and immutable lists.
-The linear-memory profiles cover [one Copy projection](#one-copy-projection)
-and [three closed matches](#three-closed-matches).
+The linear-memory profiles cover [one Copy projection](#one-copy-projection),
+[three closed matches](#three-closed-matches) and
+[two closed entry functions](#two-closed-entry-functions).
 
 ## Receipt
 
@@ -200,6 +201,38 @@ these constructor and pattern pairs only. It gives no guarantee for
 `None`, `Ok`, `Empty`, propagation with `?`, other variants, repeated
 calls or the JavaScript bindings.
 
+### Two closed entry functions
+
+The [ReadOnly examples](../proofs/kernel-stack/codec/test_certificate.py)
+use a fresh instance per call. Each proof checks the canonical source,
+`semaprax_main` and every module byte. Python separately compares the
+normalized graph. Both build receipts start with uncertified rows.
+
+| Fixture | Independent verdict | Boundary |
+| --- | --- | --- |
+| `literal` | `string_len(str"é\u{0}x")` returns 4 | The two-byte character, NUL and final byte all count. The exported memory remains uncertified, so the checker exits 3. |
+| `list` | The singleton head is 42 if the next page is granted | On denial, the wrapper reaches `env.spx_contract_fail(20)` without writing memory. The checker exits 0 for this one-export file. |
+
+Run from the codec directory with the Copy example's tool settings and
+a fresh scratch directory. Set `KIND=literal` for the partial verdict.
+
+```sh
+KIND=list
+python3 -B -c 'import sys; from test_certificate import ReadOnly; print(ReadOnly.SOURCES[sys.argv[1]], end="")' "$KIND" > "$SCRATCH/case.spx"
+semaprax build "$SCRATCH/case.spx" --target wasm --certify -o "$SCRATCH/web"
+python3 -I -B certificate.py --module "$SCRATCH/web/app.wasm" \
+  --receipt "$SCRATCH/web/app.wasm.receipt.json" --source "$SCRATCH/case.spx" \
+  --lean "$LEAN" --scratch "$SCRATCH" --replay "$LEANCHECKER"
+```
+
+Assume validation and successful instantiation with the declared imports,
+exclusive access from initialization through return or failure, sufficient
+engine stack and the modeled instructions and growth response. No host
+write through the memory export is allowed. The failure claim stops at the
+import. Neither proof covers later calls or arbitrary text and list programs.
+See the [memory plan](WASM-KERNEL-MEMORY-PLAN.md#two-closed-entry-functions)
+for the checked memory effects.
+
 ### Single exports
 
 The integer and Boolean checker proves a theorem for each export whose
@@ -329,7 +362,11 @@ assumes sufficient host resources.
   [closed source, scanner and wrapper semantics](../proofs/kernel-stack/memory/CopyExport.lean).
   The matches additionally use the [sum worker](../proofs/kernel-stack/memory/SumWorker.lean)
   and its [source and execution relation](../proofs/kernel-stack/memory/SumExport.lean).
-- The host: its seven imports do what the
+  The two entry functions use the [literal scanner and wrapper](../proofs/kernel-stack/memory/LiteralExport.lean)
+  with [borrowed byte ranges](../proofs/kernel-stack/memory/TextPool.lean),
+  or the [list instruction model](../proofs/kernel-stack/memory/ListExport.lean)
+  with [immutable cells](../proofs/kernel-stack/memory/ListCell.lean).
+- For the scalar host, its seven imports do what the
   [host model](../proofs/wasm-arithmetic/Host.lean) says, and the engine runs the file
   as the machine model says, with enough memory and stack.
 

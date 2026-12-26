@@ -4,7 +4,7 @@ Design for [#3067](https://github.com/wavect/semaprax/issues/3067), steps 3 and 
 The [receipt checker](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection) has
 separate routes for one closed Copy projection and
 [three closed matches](WASM-KERNEL-RECEIPT-V1.md#three-closed-matches)
-behind a scalar signature.
+behind a scalar signature. It also checks [two closed entry functions](#two-closed-entry-functions).
 The remaining steps below are proof obligations. No public text, list,
 pointer or aggregate arguments or results are covered.
 
@@ -359,15 +359,39 @@ At 8,192 elements the length refusal precedes the capacity decision. The model
 combines two adjacent metadata stores in one little-endian word. It still
 needs instruction-level refinement, growth and wrapper status proofs.
 
-Check these models individually from `proofs/kernel-stack/memory` with
-Lean 4.34.0 and an empty absolute scratch directory. The receipt checker
-does not load either model.
+### Two closed entry functions
+
+The [checker](../proofs/kernel-stack/codec/read_only.py) loads these models
+for two exact sources. Each uses a fresh instance without re-entry.
+The [examples and verdicts](WASM-KERNEL-RECEIPT-V1.md#two-closed-entry-functions)
+distinguish the entry function from the literal module's memory export.
+
+- [LiteralExport](../proofs/kernel-stack/memory/LiteralExport.lean) reads
+  the sections of the 718-byte module and decodes the worker's carrier.
+  The active segment initializes four bytes at 196608 in four pages.
+  The length comes from the low word. The wrapper restores the stack
+  pointer to 131072 and returns the result stored in `[131064, 131072)`.
+  The hostile example changes é to è while preserving length and valid UTF-8.
+- [ListExport](../proofs/kernel-stack/memory/ListExport.lean) checks an
+  853-byte module and models both responses to its one growth request.
+  Success adds a page to the initial zeroed page. The trace includes the
+  head at 65536, length at 65544 and zero tail at 65548. The cursor advances
+  to 65552 and the remaining globals are restored. Denial preserves the
+  initial globals and memory and reaches the failure import with code 20.
+  The hostile example changes the head from 42 to 43.
+
+Both negative cases recompute the receipt digest. The broader models above
+still need refinement for other programs. To check the component proofs,
+run from `proofs/kernel-stack/memory` with Lean 4.34.0 and an empty absolute
+scratch directory.
 
 ```sh
 export LEAN_PATH="$SCRATCH"
 lean -j1 -o "$SCRATCH/Frame.olean" Frame.lean
-lean -j1 TextPool.lean
-lean -j1 ListCell.lean
+lean -j1 -o "$SCRATCH/TextPool.olean" TextPool.lean
+lean -j1 LiteralExport.lean
+lean -j1 -o "$SCRATCH/ListCell.olean" ListCell.lean
+lean -j1 ListExport.lean
 ```
 
 ## Minimum acceptance matrix

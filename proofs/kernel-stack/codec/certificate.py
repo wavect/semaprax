@@ -15,6 +15,7 @@ import codec_replay as codec  # noqa: E402
 import copy_export  # noqa: E402
 import entries  # noqa: E402
 import floating  # noqa: E402
+import read_only  # noqa: E402
 import statements  # noqa: E402
 
 r, need = codec.r, codec.need
@@ -215,8 +216,12 @@ class Lean:
     def __init__(self, args, root, parts):
         self.args, self.work = args, Path(root)
         # Only the scalar library contains the mutual Eval block that needs ORDER.
-        self.scalar = parts != copy_export.PARTS
-        self.library = b"\n".join(map(r.read, parts)) if self.scalar else copy_export.library()
+        memory = next((p for p in (copy_export, read_only) if parts == p.PARTS), None)
+        self.scalar = memory is None
+        self.library = (
+            b"\n".join(map(r.read, parts)) if memory is None
+            else copy_export.library(parts, memory.IMPORTS)
+        )
         version = r.run(self.work, args.lean, "--version").decode().strip()
         need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
         self.version = version
@@ -277,14 +282,15 @@ def certify(args, data, raw):
     """The rows, the claim and what Lean says. A function whose text the source model
     does not spell is outside the profile, and not a reason to refuse the file."""
     names = [name for name, _ in exports(raw)]
-    candidate = copy_export.candidate(data, raw, names)
-    if candidate:
-        row, judge, proof, claim_text = candidate
-        with tempfile.TemporaryDirectory(dir=args.scratch) as root:
-            tool = Lean(args, root, copy_export.PARTS)
-            need(tool.judge(judge) == [True], "the file does not have the code of the source")
-            checked = tool.prove(proof, copy_export.GENERAL, copy_export.CASES)
-            return [row], claim_text, checked
+    for profile in (copy_export, read_only):
+        candidate = profile.candidate(data, raw, names)
+        if candidate:
+            rows, judge, proof, claim_text = candidate
+            with tempfile.TemporaryDirectory(dir=args.scratch) as root:
+                tool = Lean(args, root, profile.PARTS)
+                need(tool.judge(judge) == [True], "the file does not have the code of the source")
+                checked = tool.prove(proof, profile.GENERAL, profile.CASES)
+                return rows, claim_text, checked
     tools = {}
 
     def lean(extra=()):

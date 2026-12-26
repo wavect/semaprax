@@ -60,15 +60,21 @@ PROFILES = {
 }
 
 
-def library():
+def library(parts=PARTS, imports=IMPORTS):
     """Join the checked dependency chain and remove its local imports."""
     chunks = []
-    for path in PARTS:
-        prefix = "".join(f"import {name}\n" for name in IMPORTS[path.stem]).encode()
+    for path in parts:
+        prefix = "".join(f"import {name}\n" for name in imports[path.stem]).encode()
         code = r.read(path)
-        need(code.startswith(prefix), "unexpected Copy library dependency")
+        need(code.startswith(prefix), "unexpected memory library dependency")
         chunks.append(code[len(prefix):])
     return b"\n".join(chunks)
+
+
+def check_inputs(data, raw, reference, size, kind='Copy'):
+    graph = json.dumps(data["graph"], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    need(r.sha(graph.encode()) == reference, f"{kind} graph differs from the canonical projection")
+    need(len(raw) == size, "the file does not have the code of the source")
 
 
 def candidate(data, raw, names):
@@ -77,10 +83,8 @@ def candidate(data, raw, names):
     if names != ["spx_scalar_6166662e6669727374"] or profile is None:
         return None
     kind, label, reference = profile
-    graph = json.dumps(data["graph"], sort_keys=True, separators=(",", ":"), allow_nan=False)
-    need(r.sha(graph.encode()) == reference, "Copy graph differs from the canonical projection")
     record = kind == "copy"
-    need(len(raw) == (940 if record else 1052), "the file does not have the code of the source")
+    check_inputs(data, raw, reference, 940 if record else 1052)
     model = "CopyExport" if record else "SumExport"
     # Only the fixed table above can supply a constructor name to Lean.
     inputs = ("" if record else f".{kind} ") + "text file exportName"
@@ -109,4 +113,4 @@ end StackCase5
 """
     row = dict(name=names[0], status="certified", ends="proved", function="aff.first",
                calls=[], host=[], depth_limit="not reached")
-    return row, judge, proof, claim
+    return [row], judge, proof, claim

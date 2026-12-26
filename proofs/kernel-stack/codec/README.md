@@ -96,8 +96,13 @@ The independent checker also covers [one record projection](../../../docs/WASM-K
 and [three constructor matches](../../../docs/WASM-KERNEL-RECEIPT-V1.md#three-closed-matches)
 that use a private page of memory. Each requires an exact source, graph
 and instruction layout. The build leaves the receipt `uncertified` until
-an independent check establishes the result for a fresh call. These cases
-do not establish a general theorem about text, lists or memory reuse.
+an independent check establishes the result for a fresh call.
+
+The [two closed entry functions](../../../docs/WASM-KERNEL-RECEIPT-V1.md#two-closed-entry-functions)
+cover a four-byte literal and a singleton list. The literal verdict leaves
+the exported memory uncertified (exit 3). The list verdict covers growth
+and denial through the failure import. General text, list and memory reuse
+proofs remain open.
 
 [statements.spx](statements.spx) has the forms of the second profile: assignments,
 loops, early exits, recursion and self tail calls. Prints belong to it as well. Its theorem in

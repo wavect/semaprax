@@ -1,5 +1,9 @@
 # Vec Pop v1
 
+Status: Implemented under prelude contract `semaprax.prelude.v21`.
+
+Audience: Language users, compiler contributors and runtime implementers.
+
 `vec_pop<T>(v)` takes a vector and returns it without its last element. A stack
 is a `Vec<T>` with `push` and `pop`:
 

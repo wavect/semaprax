@@ -1,5 +1,9 @@
 # Wasm Kernel Receipt v1
 
+Status: Implemented for the profiles described below.
+
+Audience: Wasm users, compiler contributors and certificate reviewers.
+
 `semaprax build <file> --target wasm --certify` writes `app.wasm.receipt.json`
 beside the module. The receipt is a claim. [certificate.py](../proofs/kernel-stack/codec/certificate.py)
 checks it with Lean, without the compiler. This page states the two formats, what a

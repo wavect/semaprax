@@ -1,5 +1,9 @@
 # Browser playground v1
 
+Status: Built and run locally.
+
+Audience: Playground users and maintainers.
+
 The static page has been built and run locally. This repository does not
 publish a hosted instance.
 

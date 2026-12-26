@@ -1,5 +1,9 @@
 # Missing match arms in Almide and SEMAPRAX
 
+Status: Comparative review of missing match arms.
+
+Audience: Language designers and compiler contributors.
+
 When a variant gains a case with a payload, a compiler can identify the
 missing case without giving the author a pattern the parser accepts.
 For example, the SEMAPRAX witness `Choice::Number { .. }` describes a

@@ -1,5 +1,9 @@
 # Named scalar refinements v1
 
+Status: Implemented for scalar parameters and results of ordinary top-level, non-generic functions.
+
+Audience: Language users, agent authors and compiler contributors.
+
 A refinement puts a shared condition on function inputs and results.
 
 ```text

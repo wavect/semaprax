@@ -1,5 +1,9 @@
 # Memory for Wasm kernel certificates
 
+Status: Design with partial proof coverage.
+
+Audience: Compiler contributors and proof authors.
+
 Design for [#3067](https://github.com/wavect/semaprax/issues/3067), steps 3 and 5.
 The [receipt checker](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection) has
 separate routes for one closed Copy projection and

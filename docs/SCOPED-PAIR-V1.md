@@ -1,5 +1,9 @@
 # Scoped pair v1
 
+Status: Implemented for two independent scalar calls within the limits below.
+
+Audience: Language users and compiler contributors.
+
 Issue [#3078](https://github.com/wavect/semaprax/issues/3078) covers two
 independent calls in one expression. The focused gate is
 `language::printing_web::scoped_pair`. The order, failure, graph and

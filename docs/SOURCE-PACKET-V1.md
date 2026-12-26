@@ -1,5 +1,9 @@
 # Compact scalar source packets
 
+Status: Implemented for unpacking `i64v1` packets.
+
+Audience: Agent authors and developers of tools that exchange source files.
+
 Use `semaprax source-packet unpack` to turn a single JSON answer into
 one or more independent SEMAPRAX source files. Each file has the same
 module name and its own declarations. Labels select alternatives. They

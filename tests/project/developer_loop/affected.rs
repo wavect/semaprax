@@ -533,12 +533,32 @@ fn compact_decisions_keep_the_complete_report_byte_boundary() {
     };
     let full = run(&["--json"]);
     assert!(full.status.success(), "{full:?}");
-    let size = full.stdout.len();
-    assert!(size > 2048);
+    // The byte ledger charges every rendered string, including the
+    // individual fields, rows and undigested payload. Count these from
+    // the independent JSON run. All cases here return an integer.
+    let mut payload: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let digest = payload
+        .as_object_mut()
+        .unwrap()
+        .remove("payload_digest")
+        .unwrap();
+    let mut size = full.stdout.len() - 1 + payload.to_string().len() + digest.to_string().len();
+    for field in ["project_revision", "module", "main"] {
+        size += payload[field].to_string().len();
+    }
+    for case in payload["cases"].as_array().unwrap() {
+        assert_eq!(case["outcome"]["kind"], "returned");
+        size += case.to_string().len()
+            + case["stable_id"].to_string().len()
+            + case["name"].to_string().len()
+            + case["outcome"].to_string().len()
+            + case["outcome"]["value"].to_string().len();
+    }
+    assert!(full.stdout.len() > 2048);
     let exact = run(&["--decisions", "--max-bytes", &size.to_string()]);
     assert!(exact.status.success(), "{exact:?}");
     assert_eq!(stdout(&exact).lines().count(), 26);
-    assert!(exact.stdout.len() < size);
+    assert!(exact.stdout.len() < full.stdout.len());
     let short = run(&["--decisions", "--max-bytes", &(size - 1).to_string()]);
     assert_eq!(short.status.code(), Some(1), "{short:?}");
     assert!(short.stdout.is_empty());

@@ -156,8 +156,9 @@ space in both formats.
 `--max-steps` has a default of 10,000,000 and a range of
 1 through 160,000,000 per case. `--max-bytes` defaults to 65,536 and
 ranges from 2,048 through 16,777,216. Full report construction is
-bounded for every output mode. Oversized results fail without
-truncation.
+bounded for every output mode. The budget counts intermediate JSON
+strings as well as the final envelope, so the serialized length alone
+is a lower bound. Oversized results fail without truncation.
 
 | Exit | Meaning |
 | --- | --- |

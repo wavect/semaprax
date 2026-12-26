@@ -330,6 +330,24 @@ fn a_use_without_a_form_names_one() {
             "match teams.get(\"a\" + \"b\") { Some(t) => 1usize, None => 0usize }",
             "let key = ",
         ),
+        (
+            r#"let t = teams.get_or("a" + "b", teams["a"]); 0usize"#,
+            "let key = ",
+        ),
+        (
+            r#"let n = teams.get("a").unwrap_or(teams["b"]).points; 0usize"#,
+            "give it a name first",
+        ),
+        (
+            r#"let mut m = teams; let t = m.get_or("a", { m.remove("a"); m["b"] }); 0usize"#,
+            "evaluate the fallback before",
+        ),
+        (
+            r#"let mut o = Org { teams: teams }; let t = o.teams.get("a").unwrap_or({
+                o = Org { teams: {} }; teams["b"]
+            }); 0usize"#,
+            "evaluate the fallback before",
+        ),
         ("let o = Org { teams: made() }; 0usize", "stock: stock"),
     ] {
         let found = refused(body);
@@ -462,6 +480,58 @@ permit { process.stdout.write }
     let text = canonical(source);
     assert_eq!(text, canonical(&source.replace("m[k] =", "m[(k)] =")));
     default_prints(source, 12, "3 7 8 9\n3 7 10 9\ntrue false 11\n");
+}
+
+/// A map fallback is an argument even on a hit. Keep the key and evaluate
+/// the nested read once. A surrounding lazy boolean skips the entire call.
+#[test]
+fn row_fallback_runs_once_after_the_key() {
+    let source = r#"module eager;
+permit { process.stdout.write }
+record Row { n: i64 }
+fn main() -> i64 {
+    let mut m: Map<i64, Row> = {};
+    m[1] = Row { n: 7 };
+    m[2] = Row { n: 3 };
+    let mut seen = 0;
+    let r: Row = m.get_or(1, { seen += m[2].n; Row { n: 0 } });
+    println(r.n * 10 + seen);
+    let mut k = 1;
+    let s: Row = m.get(k).unwrap_or({ k = 2; seen += 4; Row { n: 0 } });
+    println("{} {} {}", s.n, k, seen);
+    let t: Row = m.get_or(9, { seen += 1; m[k] });
+    println("{} {}", t.n, seen);
+    let skipped = false && {
+        let u: Row = m.get_or(1, { seen += 100; Row { n: 0 } });
+        u.n == 7
+    };
+    println(skipped);
+    seen
+}
+"#;
+    canonical(source);
+    default_prints(source, 8, "73\n7 2 7\n3 8\nfalse\n");
+}
+
+#[test]
+fn row_fallback_releases_the_unselected_owner() {
+    let source = r#"module app.fallback;
+@id("app.row") record Row { @id("app.text") text: string }
+@id("app.main") fn main() -> i64 {
+    let mut m: Map<string, Row> = {};
+    let mut other: Map<string, Row> = {};
+    m["a"] = Row { text: "hit" };
+    let a: Row = m.get("a").unwrap_or({
+        other["a"] = Row { text: "saved" };
+        Row { text: "unused" }
+    });
+    let b: Row = m.get_or("b", other.get_or("a", m["a"]));
+    string_len(a.text) * 10 + string_len(b.text)
+}
+"#;
+    canonical(source);
+    default_prints(source, 35, "");
+    native_balances_owners(source, &[("app.main", "ok|35")]);
 }
 
 /// Removing the first key moves the second row to slot zero. A new third

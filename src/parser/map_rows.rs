@@ -113,6 +113,8 @@ struct Rewrite<'a> {
     wrappers: BTreeMap<Vec<String>, String>,
     added: Vec<Added>,
     scope: Vec<Binding>,
+    /// Source paths and scope depths of maps whose fallback is being read.
+    fallback_maps: Vec<(uses::Range, usize)>,
     /// The result of the function that is read.
     result: Option<Rows>,
     output: Vec<Token>,
@@ -160,6 +162,7 @@ fn rewritten(tokens: &[Token], path: &str) -> Read<Option<Vec<Token>>> {
         wrappers: BTreeMap::new(),
         added: Vec::new(),
         scope: Vec::new(),
+        fallback_maps: Vec::new(),
         result: None,
         output: Vec::new(),
         anchor: Span::default(),
@@ -592,6 +595,15 @@ impl<'a> Rewrite<'a> {
         let label = self.is(at + 1, &TokenKind::Colon)
             && (self.behind(at, &TokenKind::LBrace) || self.behind(at, &TokenKind::Comma));
         if !label {
+            if !self.fallback_maps.is_empty() && self.starts(at) {
+                let mut end = at + 1;
+                while self.is(end, &TokenKind::Dot) && self.word(end + 1).is_some() {
+                    end += 2;
+                }
+                if self.is(end, &TokenKind::Eq) {
+                    self.check_fallback_write(at, end)?;
+                }
+            }
             if let Some(place) = self.place(at)? {
                 return self.used(at, &place).map(Some);
             }

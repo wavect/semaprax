@@ -121,7 +121,7 @@ private def walk (grant : Bool) : Raw → State → Option State
   | 0x6a :: rest, s => (binary s fun a b => (a + b) % 4294967296).bind (walk grant rest)
   | 0x6b :: rest, s => (binary s fun a b => (a + 4294967296 - b) % 4294967296).bind (walk grant rest)
   | 0x72 :: rest, s => (binary s (· ||| ·)).bind (walk grant rest)
-  | 0x74 :: rest, s => (binary s fun a b => (a <<< (b % 32)) % 4294967296).bind (walk grant rest)
+  | 0x76 :: rest, s => (binary s fun a b => a >>> (b % 32)).bind (walk grant rest)
   | 0x1b :: rest, s => do
     let c :: y :: x :: tail := s.stack | none
     walk grant rest { s with stack := (if c = 0 then y else x) :: tail }
@@ -183,12 +183,39 @@ private def admission :=
   linear [0x23,1,0x41,1,0x6a,0x24,1,0x23,1,0x41,128,2,0x4b,0x20,2,0x20,1,0x4b,0x72] ⨟
   branch 0x40 (linear [0x41,1,0x24,2,0x41,18,0x21,3] ⨟ stopBlock)
 
+-- Compare the page index of the aligned cell with memory.size. Avoid
+-- converting 65536 pages to a byte count in a wrapping i32.
+private def growthCode : Raw := [0x23,3,0x41,16,0x76,0x3f,0,0x4f]
+
+/-- Run the allocator's actual straight-line fragment, with the heap cursor
+    in global 3. No pages are allocated by the probe. -/
+def growthProbe (cursor pages : Nat) : Option Raw := do
+  let s ← walk true growthCode ⟨[], [], [0,0,0,cursor], pages, [], 0, false⟩
+  return s.stack
+
+/-- After the separate final-address guard, growth is requested exactly
+    when the full cell will not fit, even at the memory32 maximum. -/
+theorem growth_exact (cursor pages : Nat) (aligned : cursor % 16 = 0) :
+    growthProbe cursor pages = some [if cursor + 16 > pages * 65536 then 1 else 0] := by
+  have step : growthProbe cursor pages = some [if cursor >>> 16 ≥ pages then 1 else 0] := by
+    rfl
+  rw [step, Nat.shiftRight_eq_div_pow]
+  have width : 2 ^ 16 = 65536 := by decide
+  rw [width]
+  split <;> split <;> first | rfl | omega
+
+example : growthProbe 65520 1 = some [0] := by decide
+example : growthProbe 65536 1 = some [1] := by decide
+example : growthProbe 4294967264 65536 = some [0] := by decide
+-- The former left shift loses the high bit at full capacity.
+example : (65536 * 65536) % 4294967296 = 0 := by decide
+
 private def lengthCode : Raw := [0x41,0,0x20,8,0x28,2,8,0x20,8,0x45,0x1b]
 private def allocate :=
   linear [0x42,42,0x21,7,0x41,0,0x21,8] ⨟
   linear (lengthCode ++ [0x41,128,192,0,0x4f]) ⨟ failIf 19 ⨟
   linear [0x23,3,0x41,112,0x4f] ⨟ failIf 20 ⨟
-  linear [0x23,3,0x41,16,0x6a,0x3f,0,0x41,16,0x74,0x4b] ⨟
+  linear growthCode ⨟
   branch 0x7f (linear [0x41,1,0x40,0,0x41,127,0x46]) (some (linear [0x41,0])) ⨟
   failIf 20 ⨟
   linear ([0x23,3,0x20,7,0x37,3,0, 0x23,3] ++ lengthCode ++
@@ -367,6 +394,7 @@ theorem certifies {text raw name : Raw} (checked : check text raw name = true) :
   · rw [run, ite_eq_left rfl, grow_success]
   · rw [run, ite_eq_left rfl, grow_denied]
 
+#print axioms growth_exact
 #print axioms grow_success
 #print axioms grow_denied
 #print axioms cell

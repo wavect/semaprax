@@ -620,6 +620,15 @@ fn main() -> i64
         self.assertEqual(memory["status"], "uncertified")
         self.assertTrue(memory["reason"])
 
+    def test_changed_list_capacity_comparison_with_fresh_digest_is_refused(self):
+        self.example("list")
+        raw = self.module.read_bytes()
+        # Changing ge_u to gt_u skips the first required growth at 65536.
+        growth = bytes.fromhex("23 03 41 10 76 3f 00 4f")
+        self.assertEqual(raw.count(growth), 1)
+        self.replace(raw.replace(growth, growth[:-1] + b"\x4b"))
+        self.refused(b"the file does not have the code of the source")
+
     def test_changed_list_head_with_fresh_digest_is_refused(self):
         self.example("list")
         raw = self.module.read_bytes()

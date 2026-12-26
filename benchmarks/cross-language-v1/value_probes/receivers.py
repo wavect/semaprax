@@ -17,7 +17,7 @@ class Counter {
     @id("probe.counter.n")
     n: i64,
     @id("probe.counter.push")
-    fn push(self: Counter, digit: i64) -> i64 {
+    fn push(self, digit: i64) -> i64 {
         self.n = 2 * self.n + digit;
         self.n
     }

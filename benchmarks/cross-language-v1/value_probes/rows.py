@@ -4,7 +4,7 @@ import random
 
 
 def fixture(seed: int) -> tuple[str, int]:
-    """Return one closed program and its expected nonzero process result."""
+    """Return one closed program and its expected nonzero calculated value."""
     rng = random.Random(seed)
     old, other, target, fresh = rng.sample(range(1, 50), 4)
     rows: dict[int, tuple[int, int]] = {}

@@ -159,6 +159,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]\n", ""),
         ("semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
         ("semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --record-denials <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --replay-denials <file> [--json]\n", ""),
         ("semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]\n", ""),
         ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
         (
@@ -185,6 +187,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax skills get language --text\n", ""),
         ("semaprax skills install [<dir>]\n", ""),
         ("semaprax mcp [root] [--all-tools]\n", ""),
+        ("semaprax check <semaprax.toml> --preview-import [--if-inputs <sha256>] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         (
@@ -227,7 +230,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check --fs-readonly-json\n", ""),
         ("semaprax check --edits-json [--multi] [--full]\n", ""),
         ("semaprax check --session-json [--verdict-json|--triage-json|--editor-json]\n", ""),
-        ("semaprax editor-buffer query|format-edits|check|create <max-bytes>|sketch|sketch-batch|sketch-check|sketch-review <max-bytes> [--brief|--compact|--edits]|sketch-session <max-bytes> [--incremental]|complete <offset> <max-bytes>|hints <start> <end> <max-bytes>|hierarchy <stable-id> <max-bytes>|calls <stable-id> <incoming|outgoing> <max-bytes> [<cursor>]|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|suggest-markers <max-bytes>|preview-markers <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|local-references <byte>|local-rename <byte> [name]|member-rename <byte> [name]|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n", ""),
+        ("semaprax editor-buffer query|format-edits|check|create <max-bytes>|sketch|sketch-batch|sketch-check|sketch-review <max-bytes> [--brief|--compact|--edits]|sketch-session <max-bytes> [--incremental]|complete <offset> <max-bytes>|hints <start> <end> <max-bytes>|hierarchy <stable-id> <max-bytes>|calls <stable-id> <incoming|outgoing> <max-bytes> [<cursor>]|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|suggest-markers <max-bytes>|preview-markers <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|at-batch <byte>...|local-references <byte>|local-rename <byte> [name]|member-rename <byte> [name]|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n", ""),
         ("semaprax check <project> --targets [--target <name>]\n", ""),
         (
             "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",

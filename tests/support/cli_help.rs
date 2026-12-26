@@ -9,7 +9,7 @@ use super::CLI_BINARY;
 
 const DEV_LINE: &str =
     "semaprax dev <semaprax.toml> --jsonl|--human [--interpreter|--source-agent]\n";
-const EDITOR_LINE: &str = "semaprax editor-buffer query|format-edits|check|create <max-bytes>|sketch|sketch-batch|sketch-check|sketch-review <max-bytes> [--brief|--compact|--edits]|sketch-session <max-bytes> [--incremental]|complete <offset> <max-bytes>|hints <start> <end> <max-bytes>|hierarchy <stable-id> <max-bytes>|calls <stable-id> <incoming|outgoing> <max-bytes> [<cursor>]|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|suggest-markers <max-bytes>|preview-markers <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|local-references <byte>|local-rename <byte> [name]|member-rename <byte> [name]|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n";
+const EDITOR_LINE: &str = "semaprax editor-buffer query|format-edits|check|create <max-bytes>|sketch|sketch-batch|sketch-check|sketch-review <max-bytes> [--brief|--compact|--edits]|sketch-session <max-bytes> [--incremental]|complete <offset> <max-bytes>|hints <start> <end> <max-bytes>|hierarchy <stable-id> <max-bytes>|calls <stable-id> <incoming|outgoing> <max-bytes> [<cursor>]|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|suggest-markers <max-bytes>|preview-markers <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|at-batch <byte>...|local-references <byte>|local-rename <byte> [name]|member-rename <byte> [name]|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n";
 const CHECK_LINES: &[&str] = &[
     "semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--json]\n",
     "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
@@ -17,6 +17,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <project> --targets [--target <name>]\n",
     "semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]\n",
     "semaprax check --batch-json\n",
+    "semaprax check <semaprax.toml> --preview-import [--if-inputs <sha256>] --json\n",
     "semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n",
     "semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n",
     "semaprax check <semaprax.toml> --editor-project [--contracts] [--overlay|--if-revision <digest>] --json\n",

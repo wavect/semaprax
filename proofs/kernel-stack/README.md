@@ -587,6 +587,39 @@ It refuses, among others:
 4. A source with parentheses that the order of the operators does not need, a function
    with `decreases`, and a permit that the compiler adds to an existing line.
 
+### Standalone quoted prints (#3180)
+
+With `let n = 7`, the shorthand `println("{n}")` prints 7. A tree
+that prints three literal characters would produce different output
+from the same source. The [token check](print/Page.lean) reserves
+standalone quoted fields for templates. A shorthand format must
+actually consume a value, so `println("{{}}")` remains four literal
+braces. In a join such as `"{n}" + string_from_i64(n)` the quoted
+part stays literal.
+
+The checker admits a conservative subset of standalone literals
+containing braces, including `{}`, `{1}`, `{n: 1}` and `{"a": 1}`.
+A doubled name alone in `println("{{n}}")` lowers to a string argument
+outside the integer profile. The language prints `{n}`. The checker
+refuses the competing trees. A doubled name beside an integer capture
+and an explicit `string_format("{{n}}")` are representable.
+
+The [focused test](print/test_print.py) checks [competing trees](print/TemplateChecks.lean)
+and uses the same Lean library for the [compiler case](print/cases/templates.spx).
+Run it with absolute paths to the compiler, Node and Lean.
+
+```sh
+SPX="$SPX" NODE="$NODE" LEAN="$LEAN" "$PY" -IB \
+  proofs/kernel-stack/print/test_print.py Live.test_template_spelling
+```
+
+On `9ae2e95f5` with the updated reader, Lean 4.34.0 checked all four
+sets of conflicting trees, the token match and both image theorems.
+The interpreter and the plain and certified Node runs returned zero
+and printed the same four lines, `7`, `{n} 7`, `{n}7` and `{} {n: 1} {1}`.
+The run checked the source and images on disk. It skipped the separate
+fuel-bounded execution in Lean.
+
 ### Guarded increments in the plain image (#3179)
 
 The [counter fixture](print/cases/step.spx) prints its loop variable

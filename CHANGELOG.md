@@ -1,3 +1,10 @@
+## Quoted print templates
+
+- The [Lean source checker](proofs/kernel-stack/README.md#standalone-quoted-prints-3180)
+  distinguishes a named capture from literal text on the same tokens.
+  A quoted format without fields can no longer change the meaning of
+  a line of literal braces (#3180).
+
 ## Call hierarchy at a cursor
 
 - [`editor-buffer calls-at`](docs/EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer)

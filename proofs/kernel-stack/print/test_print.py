@@ -200,6 +200,32 @@ class Live(unittest.TestCase):
             unrun=False,
         )
 
+    def test_template_spelling(self):
+        # Use the same library for competing source trees and actual images.
+        self.args.source = [HERE / "cases/templates.spx"]
+        self.args.unrun = True
+        source = self.args.source[0].read_bytes()
+        common = b"\n".join(map(printing.read, printing.PARTS))
+        library = printing.COMMON
+        printing.check(
+            self.args.lean, self.work, library, common, printing.THEOREMS,
+            "-o", f"{library}.olean",
+        )
+        names = ["named", "escaped", "joined", "positional"]
+        printing.check(
+            self.args.lean, self.work, "TemplateChecks",
+            (HERE / "TemplateChecks.lean").read_bytes(),
+            ["TemplateChecks." + name for name in names],
+        )
+        files, row = printing.build(self.args, self.work, 0, source)
+        self.assertEqual(row["outcome"], {"value": "0"})
+        self.assertEqual(bytes(row["stdout"]), b"7\n{n} 7\n{n}7\n{} {n: 1} {1}\n")
+        self.assertEqual(row["stderr"], [])
+        (image,) = files
+        content, wanted = image
+        self.assertEqual(wanted, ["PrintCase0." + n for n in ("every", "plainEvery", "text")])
+        printing.check(self.args.lean, self.work, "Templates", content, wanted)
+
     def test_one_file(self):
         (row,) = json.loads(printing.replay(self.args))["cases"]
         self.assertTrue(

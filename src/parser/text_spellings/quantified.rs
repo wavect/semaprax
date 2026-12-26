@@ -8,7 +8,11 @@ use crate::ast::quantifiers::{named, plain, respelled, Spelling, Written, AT};
 
 /// The identity that the parser gives a function of a quantifier, as a text
 /// with everything has it: no text of an author.
-const IDENTITY: &str = "@id(\"quantifier:";
+fn helper_id(line: &str) -> Option<&str> {
+    let id = line.strip_prefix("@id(\"")?.strip_suffix("\")")?;
+    crate::ast::quantifiers::check(id)?;
+    Some(id)
+}
 
 /// The spellings to try, the one nearest to the author's first: a list by its
 /// elements, a range without the type of its index, then each with the type.
@@ -54,6 +58,17 @@ fn parted(text: &str) -> Option<(Vec<&str>, Vec<Written>)> {
             at += 1;
             continue;
         };
+        // The name alone can belong to a declaration in the source.
+        let supplied = kept
+            .last()
+            .and_then(|line| helper_id(line))
+            .and_then(|id| id.rsplit_once('#'))
+            .is_some_and(|(_, helper)| helper == name);
+        if !supplied {
+            kept.push(line);
+            at += 1;
+            continue;
+        }
         let open = (at..lines.len()).find(|index| lines[*index] == "{")?;
         let close = (open..lines.len()).find(|index| lines[*index] == "}")?;
         if let Some(each) = name.strip_suffix(AT) {
@@ -82,9 +97,7 @@ fn parted(text: &str) -> Option<(Vec<&str>, Vec<Written>)> {
         }
         // Its identity, which the parser gives it, and the empty line in
         // front of it go with the function.
-        if kept.last().is_some_and(|line| line.starts_with(IDENTITY)) {
-            kept.pop();
-        }
+        kept.pop();
         if kept.last().is_some_and(|line| line.is_empty()) {
             kept.pop();
         }
@@ -113,7 +126,7 @@ pub(crate) fn clauses_written(
 pub(super) fn checked(lowered: String, fits: impl Fn(&str, &str) -> bool) -> Result<String, ()> {
     let Some((kept, clauses)) = parted(&lowered) else {
         // No quantifier, or functions that are not the parser's.
-        let made = lowered.lines().any(|line| line.starts_with(IDENTITY));
+        let made = lowered.lines().any(|line| helper_id(line).is_some());
         return if made { Err(()) } else { Ok(lowered) };
     };
     let mut tried: Vec<String> = Vec::new();

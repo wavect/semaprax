@@ -34,7 +34,7 @@ impl Parser {
         earlier: &super::text_spellings::split::Provided,
     ) -> Result<Self, Diagnostic> {
         let (tokens, refinements) = super::refinements::normalize(tokens, &path)?;
-        let tokens = super::quantifiers::normalize(tokens, &path)?;
+        let (tokens, quantifiers) = super::quantifiers::normalize(tokens, &path)?;
         let (tokens, returned) = given_back::normalize(tokens, &path)?;
         let tokens = super::loop_invariants::normalize(tokens);
         let tokens = super::result_names::normalize(super::known_forms::declarations(tokens));
@@ -70,6 +70,7 @@ impl Parser {
         strings.provided = provided;
         Ok(Self {
             refinements,
+            quantifiers,
             tokens,
             file,
             generic_closes,
@@ -100,9 +101,12 @@ impl Parser {
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let written = std::mem::take(&mut self.strings.written);
         let refinements = std::mem::take(&mut self.refinements);
+        // Later passes reparse the expanded tokens. Only the initial pass
+        // knows which declarations it added to the author's file.
+        let quantifiers = std::mem::take(&mut self.quantifiers);
         let (mut program, mut tokens) = self.parse_with_modes()?;
         refinements.attach(&mut program)?;
-        crate::ast::quantifiers::identify(&mut program);
+        crate::ast::quantifiers::identify(&mut program, &quantifiers);
         written.restore(&mut tokens);
         Ok((program, tokens))
     }

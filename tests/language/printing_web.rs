@@ -1100,10 +1100,10 @@ mod clash;
 mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
-#[path = "printing_web/everyday_classes.rs"]
-mod everyday_classes;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
+#[path = "printing_web/everyday_classes.rs"]
+mod everyday_classes;
 #[path = "printing_web/exponential.rs"]
 mod exponential;
 #[path = "printing_web/field_changes.rs"]
@@ -1126,8 +1126,6 @@ mod implied_output;
 mod joined;
 #[path = "printing_web/json_values.rs"]
 mod json_values;
-#[path = "printing_web/protocol_bounds.rs"]
-mod protocol_bounds;
 #[path = "printing_web/lent_rows.rs"]
 mod lent_rows;
 #[path = "printing_web/list_parts.rs"]
@@ -1136,10 +1134,6 @@ mod list_parts;
 mod list_values;
 #[path = "printing_web/loop_invariants.rs"]
 mod loop_invariants;
-#[path = "printing_web/quantifier_names.rs"]
-mod quantifier_names;
-#[path = "printing_web/refinements.rs"]
-mod refinements;
 #[path = "printing_web/loops.rs"]
 mod loops;
 #[path = "printing_web/map_rows.rs"]
@@ -1152,6 +1146,12 @@ mod old_values;
 mod open_lists;
 #[path = "printing_web/owning_outcomes.rs"]
 mod owning_outcomes;
+#[path = "printing_web/protocol_bounds.rs"]
+mod protocol_bounds;
+#[path = "printing_web/quantifier_names.rs"]
+mod quantifier_names;
+#[path = "printing_web/refinements.rs"]
+mod refinements;
 #[path = "printing_web/remainders.rs"]
 mod remainders;
 #[path = "printing_web/row_vectors.rs"]

@@ -15,7 +15,9 @@
 //! `&&` and `||` are untouched, so a quantifier behind a false `n > 0 &&` does
 //! not run.
 
-use crate::ast::quantifiers::{AT, RESULT, WORDS};
+use std::collections::BTreeSet;
+
+use crate::ast::quantifiers::{named, AT, RESULT, WORDS};
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind as K};
@@ -254,13 +256,41 @@ fn begins(tokens: &[Token], at: usize) -> bool {
             || is(tokens, at + 2, &K::Colon) && word(tokens, at + 4) == Some("in"))
 }
 
-pub(super) fn normalize(mut tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Diagnostic> {
-    for number in 1..=MOST {
+pub(super) fn normalize(
+    mut tokens: Vec<Token>,
+    path: &str,
+) -> Result<(Vec<Token>, BTreeSet<String>), Diagnostic> {
+    let mut generated = BTreeSet::new();
+    let mut reserved = None;
+    let mut number = 0;
+    for _ in 0..MOST {
         // The first one first: one inside it is then a quantifier in the
         // function of the outer one, whose index is a parameter there.
         let Some(at) = (0..tokens.len()).find(|at| begins(&tokens, *at)) else {
             break;
         };
+        // A source reference to either half of a pair must never bind to
+        // a supplied function, even when that reference was unresolved.
+        let occupied = reserved.get_or_insert_with(|| {
+            tokens
+                .iter()
+                .filter_map(|token| match &token.kind {
+                    K::Ident(name) => named(name),
+                    _ => None,
+                })
+                .collect::<BTreeSet<_>>()
+        });
+        let quantifier = WORDS
+            .into_iter()
+            .find(|word_at| word(&tokens, at) == Some(*word_at))
+            .expect("begins checked the quantifier");
+        number += 1;
+        while occupied.contains(&(quantifier, number)) {
+            number += 1;
+        }
+        let name = format!("{quantifier}_{number}");
+        generated.insert(format!("{name}{AT}"));
+        generated.insert(name);
         let (call, end, functions) = one(&tokens, at, number, path)?;
         tokens.splice(at..end, call);
         let end = tokens.len().saturating_sub(1);
@@ -271,7 +301,7 @@ pub(super) fn normalize(mut tokens: Vec<Token>, path: &str) -> Result<Vec<Token>
         };
         tokens.splice(last..last, functions);
     }
-    Ok(tokens)
+    Ok((tokens, generated))
 }
 
 /// The call that stands for the quantifier at `at`, where the quantifier

@@ -210,7 +210,7 @@ fn clauses_of(
                 // A quantifier is run, and no reasoning here shows it (#3076).
                 proof: decision
                     .filter(|decision| decision.witness.is_none())
-                    .filter(|_| !crate::ast::quantifiers::reads(clause))
+                    .filter(|_| !crate::ast::quantifiers::reads(program, clause))
                     .cloned(),
                 violated: refuted.map(|witness| format!("refuted from the body: {witness}")),
                 evaluated: Vec::new(),

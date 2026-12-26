@@ -23,8 +23,8 @@ mod byte_array_literal;
 mod captured;
 mod case_values;
 mod casts;
-mod class_functions;
 mod cell_writes;
+mod class_functions;
 mod closures;
 mod declaration_sugar;
 mod depth;
@@ -75,9 +75,8 @@ mod println;
 pub(crate) mod project_records;
 pub(crate) mod protocol_bounds;
 mod quantifiers;
-mod refinements;
 mod record_identities;
-mod scoped_pair;
+mod refinements;
 mod repeated_lists;
 mod repeated_writes;
 mod result_names;
@@ -87,6 +86,7 @@ mod row_vector_reads;
 mod row_vector_writes;
 mod row_vectors;
 mod row_writes;
+mod scoped_pair;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -110,6 +110,7 @@ use types::expression_path;
 mod yields;
 pub struct Parser {
     refinements: refinements::Declarations,
+    quantifiers: std::collections::BTreeSet<String>,
     tokens: Vec<Token>,
     /// The tokens before any rewrite, to parse again with chosen modes.
     file: Vec<Token>,

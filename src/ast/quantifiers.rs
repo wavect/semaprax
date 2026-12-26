@@ -19,6 +19,8 @@
 //! quantifier as the loop that it is, within the step limit of a loop, and a
 //! false `forall` is the false `requires` of `forall_1_at`, whose arguments
 //! name the index. `fmt` writes the clause back from the two functions.
+use std::collections::BTreeSet;
+
 use super::{Expr, ExprKind, Function, Program};
 
 /// The words that begin a quantifier, and the names of its functions.
@@ -91,10 +93,30 @@ pub fn is_minted(function: &Function) -> bool {
 }
 
 /// Whether `clause` has a quantifier, which a run shows and no proof does.
-pub fn reads(clause: &Expr) -> bool {
+pub fn reads(program: &Program, clause: &Expr) -> bool {
     let mut found = false;
-    clause.visit_calls(&mut |name, _| found |= named(name).is_some());
+    clause.visit_calls(&mut |name, _| {
+        if !found && named(name).is_some() {
+            found = program
+                .functions
+                .iter()
+                .any(|f| f.name == name && is_check(f));
+        }
+    });
     found
+}
+
+/// A provisional vector result may be lent to its own postcondition's
+/// loop. A similarly named predicate or per-index check has no such loan.
+pub(crate) fn lends_result(id: &str, name: &str, owner: &str) -> bool {
+    check(id).is_some_and(|site| {
+        !site.each
+            && site.phase == "ensures"
+            && site.function == owner
+            && id
+                .rsplit_once('#')
+                .is_some_and(|(_, helper)| helper == name)
+    })
 }
 
 /// The two bounds of the first call of `name` in `within`, as `text` prints
@@ -150,12 +172,15 @@ fn site(function: &Function, name: &str) -> Option<&'static str> {
 /// Give the functions of the quantifiers of `program` their identities, which
 /// say where each quantifier is written. A quantifier inside another is
 /// written where the outer one is.
-pub(crate) fn identify(program: &mut Program) {
+pub(crate) fn identify(program: &mut Program, generated: &BTreeSet<String>) {
+    if generated.is_empty() {
+        return;
+    }
     let mut identities: Vec<(usize, String)> = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        let Some(_) = named(&function.name) else {
+        if !generated.contains(&function.name) {
             continue;
-        };
+        }
         // The function with the loop is called where the quantifier stands,
         // and it alone calls the function for one index.
         let mut name = function
@@ -172,7 +197,7 @@ pub(crate) fn identify(program: &mut Program) {
             let Some((caller, phase)) = caller else {
                 break;
             };
-            if named(&caller.name).is_none() {
+            if !generated.contains(&caller.name) {
                 owner = Some((phase, caller.stable_id.clone()));
                 break;
             }
@@ -222,7 +247,7 @@ pub fn written(program: &Program, text: &impl Fn(&Expr) -> String) -> Vec<Writte
             condition: text(condition(function)),
         })
     };
-    let made = |function: &&Function| named(&function.name).is_some();
+    let made = |function: &&Function| is_check(function);
     (program.functions.iter().filter(made))
         .filter_map(each)
         .collect()

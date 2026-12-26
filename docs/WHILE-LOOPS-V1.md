@@ -360,14 +360,17 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
 - It is checked at run time on every engine and by `properties`, as a loop
   with the step limit of a loop: the parser adds two functions for each,
   `forall_1` with the loop and `forall_1_at` for one index, which `fmt`
-  leaves out again and `properties` does not list.
+  leaves out again and `properties` does not list. The parser skips numbers
+  that would reuse an authored name or capture a reference to either helper.
+  A function named `forall_1` in the source keeps its own identity.
 - A `forall` that is a whole clause or one side of its `&&` names the clause,
   the function and the index where it is false: `contract: requires forall i
   in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first
   argument is the index, the others are what the condition reads. The status
   is that of an `ensures` in a postcondition and a `requires` elsewhere. Behind
   `||` or `!`, in parentheses, and for `exists`, the clause that holds it is
-  false and no index is named.
+  false and no index is named. A comparison also reads the boolean value.
+  For example, `false == forall i in 0..1: i > 0` is true.
 - The condition reads parameters, `result`, and locals whose `let` says the
   type or begins with a literal. Any other local is refused (`SPX-P106`, with
   the `let` to write). `result` is a number or a list of numbers: `ensures
@@ -380,7 +383,10 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   `loop_invariant_violated`.
 - The two functions have identities of their own,
   `quantifier:requires:app.small#forall_1_at`, so `check` asks for no `@id`,
-  and `doc` and `query` leave them out.
+  and `doc` and `query` leave them out. An authored `@id` matching this
+  generated identity form is refused with `SPX-P103`. Only the generated
+  loop for the enclosing function’s postcondition can borrow its provisional
+  list result as a quantifier argument.
 - The condition has no effect: its function declares none, so a call that
   prints or reads is refused there.
 - `check --contract-verdict` reports a clause with a quantifier as sampled,

@@ -113,6 +113,14 @@ impl Parser {
 
     /// The identities of the checks are the compiler's own.
     pub(super) fn refuse_check_identity(&self, id: &str) -> Result<(), Diagnostic> {
+        if crate::ast::quantifiers::check(id).is_some() {
+            return Err(self
+                .error_previous(
+                    "SPX-P103",
+                    "this `@id` is reserved for a quantified expression",
+                )
+                .with_help("give the declaration a dotted identity, such as `app.sum`"));
+        }
         if !id.starts_with(PREFIX) {
             return Ok(());
         }

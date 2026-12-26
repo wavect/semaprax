@@ -139,7 +139,7 @@ description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, se
 \n\
 # SEMAPRAX\n\
 \n\
-Run `semaprax run <file>`, fix the first diagnostic and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`. Run `semaprax fmt <file>` only when a diagnostic asks for it: it also rewrites the body.\n\
+After `semaprax run <file>`, follow the first error’s `help:` or try `semaprax help diagnostic <code>`. Use `semaprax fmt <file>` only on request. It rewrites bodies.\n\
 \n\
 ## A complete file\n\
 \n\
@@ -167,30 +167,32 @@ fn main()\n\
 }\n\
 ```\n\
 \n\
-A single file may leave out the `module` line, the `@id` of a function and the effect lines of `println` and `eprintln`; `fmt` writes the header, the `@id` of `main` and the effects. A record in a `Vec`, and one that holds a list, needs its `@id`s; a project needs every one. Arguments, files, standard input and the clock need `permit { process.args.read }` once in the file; `fmt` writes the `uses` lines. `fn main()` exits 0; `return 2;` needs `-> i64` and a final value, the exit status. Only a file without effects has the value of `main` printed.\n\
+Single files can omit `module`, function `@id`s and `println`/`eprintln` effects. `fmt` adds the header, `main` ID, effects and `uses`. Records in lists or containing lists need `@id`s. Projects need all IDs. Declare each argument, file, stdin or clock effect once, e.g. `permit { process.args.read }`. `fn main()` exits 0. For `return 2;` use `-> i64` and a final value. Effects make it the exit status. Pure files print it.\n\
 \n\
 ## First hour\n\
 \n\
-- A `let` takes the type of its value: `let words = text.split(\",\");`, `let names = [\"a\", \"b\"];`. Spell it for `[]` and other lists: `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.\n\
-- Lists: `v.push(x);` grows it, `v.len()`, `a == b`, `v[i]` by `usize` or `i64`; `n as usize` and `v.len() as i64` convert. `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value. Sort: `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
-- Maps: `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Values are scalars or `string`; keep records in a `Vec` and their places in a `Map<string, i64>`: `v[m[k]].qty`.\n\
-- `semaprax run file.spx -- in.txt` passes arguments: `args_len()`, `arg_utf8(0)`, a `str`, and `arg_i64(0)`, an `Option<i64>`, under `process.args.read`; `file_read_text(str\"in.txt\")` under `fs.read`; `stdin_text()` under `process.stdin.read`.\n\
-- A `str` is copied where a `let`, field, parameter or `string_format` takes a `string`; elsewhere: `string_from_str(s)`.\n\
-- `for borrow row in rows` visits records; pass fields, not the row.\n\
-- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; its text is copied where a `string` is taken.\n\
-- A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.\n\
-- Text: `text.split(\",\")`, `string_lines(text)`, `text.words()`, `text.count(\",\")`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`; `string_to_f64(\"2.5e3\")` is an `Option<f64>`. Floats: `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.\n\
-- `Option` and `Result` hold scalars, `string` and records of them; with a `string` a parameter is `own Result<i64, string>`, read with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before the function owns a `string`.\n\
-- `let Some(n) = string_to_i64(text) else { return Err(\"bad number\"); };` exits early. In a loop write `match f(x) { Ok(n) => …, Err(e) => …, }`, not `?`.\n\
-- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter. `max(a, b)`, `min(a, b)`, `abs(x)` take numbers.\n\
-- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env(\"N\", \"v\")` answers `env_get_or(\"N\", \"none\")` in tests; `run f.spx --allow-env N` reads the real one.\n\
-- There is no shadowing: every `let` of a function has its own name. `decreases n` after `requires` names what shrinks in a recursion.\n\
+- Infer types in `let words = text.split(\",\");`, `let names = [\"a\", \"b\"];`. Type lists like `let mut v: Vec<i64> = [];`, `let w: Vec<f64> = [1.5];`.\n\
+- `v.push(x);`, `v.len()`, `a == b`, `v[i]` (`usize` or `i64`), `n as usize`, `v.len() as i64`. For `Vec<Vec<i64>>` use `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`. Rows cannot stand alone. Sort with `vec_sort_by<Row>(rows, \"price:asc\")`.\n\
+- `let mut m: Map<string, i64> = map_new<string, i64>(16usize);`, `m.insert(k, 1);`, `m = map_add(m, k, 1);`, `m.get_or(k, 0)`, `m.len()`, `for (k, n) in m { … }` in key order. Store scalars or `string`. Index records in a `Vec` via `v[m[k]].qty`.\n\
+- `semaprax run file.spx -- in.txt` needs `process.args.read` for `args_len()`, `arg_utf8(0)` (`str`), `arg_i64(0)` (`Option<i64>`). Use `fs.read` for `file_read_text(str\"in.txt\")`, `process.stdin.read` for `stdin_text()`.\n\
+- `str` copies into `string` in bindings, fields, arguments and `string_format`. Else use `string_from_str(s)`.\n\
+- In `for borrow row in rows`, pass fields only.\n\
+- Use `own` or `borrow` for records and lists, e.g. `fn show(user: borrow User)`. Text copies into `string`.\n\
+- Calls taking `string` consume it. To keep it, use `text: borrow str` and pass `string_as_str(text)`.\n\
+- `text.split(\",\")`, `string_lines(text)`, `text.words()`, `text.count(\",\")`, `parts.join(\"+\")`, `text.replace(\"a\", \"x\")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format(\"{:.2}|{:>6}|{:05}\", 19.987, 42, 7)`. `string_to_f64(\"2.5e3\")` is an `Option<f64>`. Floats offer `x.exp()`, `x.ln()`, `x.powf(2.0)`, `f64_pow(x, 3.0)`.\n\
+- `Option`/`Result` hold scalars, `string` or records of these. Read `own Result<i64, string>` with `match own r { Ok(v) => …, Err(e) => e, }`. Use `?` before owning text.\n\
+- Exit early with `let Some(n) = string_to_i64(text) else { return Err(\"bad number\"); };`. In loops use `match f(x) { Ok(n) => …, Err(e) => …, }` instead of `?`.\n\
+- Pass `T` through without operators or `Vec<T>` parameters. Numbers take `max(a, b)`, `min(a, b)`, `abs(x)`.\n\
+- `semaprax test file.spx` runs `fn test_<name>() -> i64` with `assert(c);` then `0`. Mock `env_get_or(\"N\", \"none\")` with `@given_env(\"N\", \"v\")`. Read it live with `run f.spx --allow-env N`.\n\
+- Use distinct `let` names per function. Put `decreases n` after `requires` for recursion.\n\
+- Replace `while let` with `loop { if let Some(v) = o { … } else { break; } }`. `if let` supports exits and `else if`. Give `0..=9` its own arm without `|`. Match text with `match name { \"a\" | \"b\" => 1, _ => 0, }`.\n\
+- Literals include `0xff`, `1_000`. Module `const LIMIT: i64 = 10;` forbids calls. `apply(|x| x * 3, 5)` infers types from `apply`. Methods accept bare `self`.\n\
 \n\
-Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.\n\
+Build with `semaprax build <file> --target native -o <path>`. See `semaprax help new`, `semaprax help language find:<word>:0`, `semaprax help language topics`, `semaprax help library <name>`.\n\
 \n\
 ## Contracts\n\
 \n\
-Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body once so it violates the contract, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.\n\
+Never weaken or delete contracts, tests or expected values to pass. Flag and correct faulty contracts explicitly. After `check`, violate the contract in code, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.\n\
 \n\
 ## Rules of a file\n\n";
 

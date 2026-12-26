@@ -249,12 +249,13 @@ impl Emitter<'_> {
         self.output.push(0x4f); // i32.ge_u
         self.emit_vec_failure_if(expr, STATUS_LIST_MEMORY_LIMIT)?;
 
-        self.output.push(0x23); // heap + cell bytes > memory.size * 65536
+        // The heap starts on a page boundary and advances by 16 bytes.
+        // Each cell fits in its starting page. Compare page numbers because
+        // converting 65,536 pages to an i32 byte count would wrap to zero.
+        self.output.push(0x23);
         write_u32(self.output, heap);
-        self.output.push(0x41);
-        write_i64(self.output, CELL_BYTES);
-        self.output.push(0x6a);
-        self.output.extend([0x3f, 0x00, 0x41, 0x10, 0x74, 0x4b]);
+        self.output.extend([0x41, 0x10, 0x76]); // i32.const 16, i32.shr_u
+        self.output.extend([0x3f, 0x00, 0x4f]); // memory.size 0, i32.ge_u
         self.output
             .extend([0x04, I32, 0x41, 0x01, 0x40, 0x00, 0x41]);
         write_i64(self.output, -1);

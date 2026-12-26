@@ -17,6 +17,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--tokenizer", choices=PINNED_TOKENIZERS, required=True)
+    parser.add_argument(
+        "--syntax-v1", action="store_true",
+        help="also consider the S encoding when the receiver supports it",
+    )
     args = parser.parse_args()
     try:
         base = check.resident.read_base(args.base)
@@ -26,7 +30,9 @@ def main():
             counter.identity(args.tokenizer)["package_version"] == "0.12.0",
             "tokenizer version",
         )
-        request = check.encode(base, plan, counter, args.tokenizer)
+        request = check.encode(
+            base, plan, counter, args.tokenizer, syntax_v1=args.syntax_v1
+        )
         check.require(check.resident.read_base(args.base) == base, "base changed")
         sys.stdout.buffer.write(request)
         return 0

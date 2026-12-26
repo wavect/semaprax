@@ -20,6 +20,7 @@ def module(name, path):
 resident = module("resident", HERE.parent / "check_edits/resident.py")
 packet = module("packet", HERE / "packet.py")
 literals = module("literals", HERE / "literals.py")
+syntax = module("syntax", HERE / "syntax.py")
 require = resident.require
 MAX_REQUEST = resident.MAX_INPUT + 1 + packet.MAX_PACKET
 
@@ -31,17 +32,19 @@ def split(request):
     plan = line + sep
     require(resident.encode(resident.decode(plan)) == plan, "noncanonical plan")
     tag = payload[:1]
-    require(tag in (b"R", b"P", b"D"), "invalid source tag")
+    require(tag in (b"R", b"P", b"D", b"S"), "invalid source tag")
     base = payload[1:]
     if tag == b"P":
         base = packet.unpack(base)
     elif tag == b"D":
         base = literals.unpack(base)
+    elif tag == b"S":
+        base = syntax.unpack(base)
     require(len(base) <= resident.MAX_SOURCE, "source limit")
     return base, plan
 
 
-def alternatives(base, plan, counter, tokenizer):
+def alternatives(base, plan, counter, tokenizer, *, syntax_v1=False):
     resident.prepare(base, plan)
     raw = plan + b"R" + base
     require(split(raw) == (base, plan), "invalid framing")
@@ -51,13 +54,17 @@ def alternatives(base, plan, counter, tokenizer):
     dictionary = literals.pack(base)
     if dictionary:
         choices["dictionary"] = plan + b"D" + dictionary
+    if syntax_v1:
+        compact = syntax.pack(base)
+        if compact is not None:
+            choices["syntax"] = plan + b"S" + compact
     for request in choices.values():
         require(split(request) == (base, plan), "packet mismatch")
     return choices
 
 
-def encode(base, plan, counter, tokenizer):
-    options = alternatives(base, plan, counter, tokenizer)
+def encode(base, plan, counter, tokenizer, *, syntax_v1=False):
+    options = alternatives(base, plan, counter, tokenizer, syntax_v1=syntax_v1)
     return min(options.values(), key=lambda value: counter.count(value, tokenizer))
 
 

@@ -1,16 +1,62 @@
-// Run only with trusted browser_runtime.js templates. This measures the
+// Run only with trusted browser_runtime.js templates or emitted Toolkit loaders. This measures the
 // Web host imports, excluding compilation, carrier setup and first validation.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-const [before, after] = process.argv.slice(2);
-if (!before || !after) throw Error('usage: node string_search.mjs BEFORE_JS AFTER_JS');
+const toolkit = process.argv[2] === '--toolkit';
+const [before, after] = process.argv.slice(toolkit ? 3 : 2);
+if (!before || !after) throw Error('usage: node string_search.mjs [--toolkit] BEFORE_JS AFTER_JS');
 const output = 65536;
 const stale = 0x123456789abcdefn;
 
+// Expose the private factory only in the measurement copy. Use the actual
+// generated imports and limits, reusing one memory but no tokens across pairs.
+async function toolkitHost(template, path) {
+  const source = template + '\nexport { createArena, DESCRIPTOR };\n';
+  const module = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  assert.equal(module.DESCRIPTOR.profile, 'text-toolkit-v1');
+  assert.deepEqual(module.DESCRIPTOR.capabilities, []);
+  const wasm = readFileSync(join(dirname(path), 'toolkit.wasm'));
+  const runtime = await module.instantiate(new Uint8Array(wasm));
+  for (let i = 0; i < 2; i++) assert.equal(runtime.call('app.main').value, 2n);
+  const memory = new WebAssembly.Memory({ initial: 4, maximum: 4 });
+  const slot = new DataView(memory.buffer, 0, 8);
+  function inputs(text, needle) {
+    let poisoned = false;
+    function fail() { poisoned = true; throw Error('poisoned arena'); }
+    const arena = module.createArena(fail, () => poisoned, {});
+    arena.bind(memory);
+    arena.begin();
+    const env = arena.imports;
+    assert.equal(typeof env.spx_string_find_v2, 'function');
+    assert.equal(env.spx_file_read_text_v2, undefined);
+    function own(bytes) {
+      new Uint8Array(memory.buffer, 196608).set(bytes);
+      const carrier = env.literal(196608, bytes.length);
+      assert.notEqual(carrier, 0n);
+      return carrier;
+    }
+    const a = own(text), b = own(needle);
+    return {
+      find: from => env.spx_string_find_v2(a, b, from, 0),
+      contains: () => env.contains(a, b),
+      drop() {
+        env.drop(b);
+        env.drop(a);
+        assert.equal(arena.settle(0), null);
+        arena.begin();
+        assert.throws(() => env.contains(a, b), /poisoned arena/);
+      },
+    };
+  }
+  return { inputs, slot, sha256: createHash('sha256').update(template).digest('hex') };
+}
+
 async function host(path) {
   const template = readFileSync(path, 'utf8');
+  if (toolkit) return toolkitHost(template, path);
   assert.equal(template.split('__SEMAPRAX_OWNED_EXPORTS__').length, 2);
   const source = template.replace('__SEMAPRAX_OWNED_EXPORTS__', '{}') +
     '\nexport { createByteDataRuntime };\n';
@@ -55,7 +101,7 @@ function compare(text, needle) {
         JSON.stringify({ text, needle, from }));
     }
     pair.drop();
-    assert.throws(pair.contains, /stale or malformed/);
+    if (!toolkit) assert.throws(pair.contains, /stale or malformed/);
   }
   pairs++;
   offsets += a.length + 3;
@@ -91,6 +137,11 @@ for (let i = 0; i < 1000; i++) {
 for (const { inputs, slot } of Object.values(hosts)) {
   const invalid = Buffer.from([0xc3]), empty = Buffer.alloc(0);
   for (const args of [[invalid, empty], [empty, invalid]]) {
+    if (toolkit) {
+      // The standalone host checks UTF-8 while minting the literal.
+      assert.throws(() => inputs(...args), /poisoned arena/);
+      continue;
+    }
     const pair = inputs(...args);
     slot.setBigInt64(0, stale, true);
     assert.throws(() => pair.find(-1n), /UTF-8 invariant/);

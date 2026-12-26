@@ -72,7 +72,9 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<(Vec<Token>, b
             continue;
         };
         if let Some(reference) = function.reference {
-            let name = word(&tokens, function.name).unwrap();
+            let Some(name) = word(&tokens, function.name) else {
+                return Err(pass.refuse(at, "a map writeback needs a named function"));
+            };
             if targets.insert(name, reference).is_some() {
                 return Err(pass.refuse(at, "a writeback function needs a unique name"));
             }
@@ -145,12 +147,20 @@ impl Rewrite<'_> {
         );
     }
 
+    /// Only advance from open delimiters. A closing delimiter's partner
+    /// points backwards and cannot be a range end.
+    fn close(&self, at: usize) -> Result<usize, Diagnostic> {
+        self.layout.partner[at]
+            .filter(|&end| end > at)
+            .ok_or_else(|| self.refuse(at, "expected a complete delimiter pair"))
+    }
+
     fn function(&mut self, at: usize) -> Result<Option<Function>, Diagnostic> {
         let t = self.tokens;
         if word(t, at + 1).is_none() || !is(t, at + 2, &K::LParen) {
             return Ok(None);
         }
-        let end = self.layout.partner[at + 2].unwrap();
+        let end = self.close(at + 2)?;
         let mut open = end + 1;
         while open < t.len() && !matches!(t[open].kind, K::LBrace | K::Semicolon | K::Eq | K::Eof) {
             open = self.layout.partner[open]
@@ -161,7 +171,7 @@ impl Rewrite<'_> {
         if !is(t, open, &K::LBrace) {
             return Ok(None);
         }
-        let close = self.layout.partner[open].unwrap();
+        let close = self.close(open)?;
         let mut reference = None;
         let mut position = 0;
         let mut start = at + 3;
@@ -258,9 +268,15 @@ impl Rewrite<'_> {
                 }
             }
             let Some(name) = word(t, at) else { continue };
-            if outer && name == "let" && word(t, at + 1) == Some("mut") {
+            if outer && at == tail && name == "let" && word(t, at + 1) == Some("mut") {
                 if let Some(bound) = word(t, at + 2) {
-                    locals.insert(bound);
+                    // A pattern or an if-let never proves caller mutability.
+                    if matches!(
+                        t.get(at + 3).map(|token| &token.kind),
+                        Some(K::Eq | K::Colon)
+                    ) {
+                        locals.insert(bound);
+                    }
                 }
             }
             if uses.remove(&at) {
@@ -270,7 +286,7 @@ impl Rewrite<'_> {
                         self.refuse(at, "a map writeback cannot be conditional or indirect")
                     );
                 }
-                let close = self.layout.partner[at + 1].unwrap();
+                let close = self.close(at + 1)?;
                 let start = if target.scalar
                     && at >= 3
                     && word(t, at - 3) == Some("let")
@@ -293,7 +309,10 @@ impl Rewrite<'_> {
                 let mut argument = at + 2;
                 for _ in 0..target.position {
                     while argument < close && !is(t, argument, &K::Comma) {
-                        argument = self.layout.partner[argument].unwrap_or(argument) + 1;
+                        argument = self.layout.partner[argument]
+                            .filter(|&i| i > argument)
+                            .unwrap_or(argument)
+                            + 1;
                     }
                     argument += 1;
                     if argument >= close {
@@ -314,6 +333,9 @@ impl Rewrite<'_> {
                             "expected `&mut` and a mutable local map or forwarded map parameter",
                         )
                     })?;
+                if target.scalar && word(t, at - 2) == Some(place) {
+                    return Err(self.refuse(at, "the scalar result cannot shadow its map"));
+                }
                 if (at + 2..close).any(|i| i != argument + 2 && word(t, i) == Some(place)) {
                     return Err(self.refuse(
                         at,
@@ -372,7 +394,7 @@ impl Rewrite<'_> {
                     if matches!(t[end].kind, K::RBrace | K::RParen | K::RBracket) {
                         break;
                     }
-                    end = self.layout.partner[end].unwrap_or(end) + 1;
+                    end = self.layout.partner[end].filter(|&i| i > end).unwrap_or(end) + 1;
                 }
                 if !is(t, end, &K::Semicolon) {
                     return Err(self.refuse(at, "end a scalar return with a semicolon"));
@@ -397,26 +419,35 @@ impl Rewrite<'_> {
             } else if let Some(latest) = current.get(name) {
                 // A member label is not a use of the local. Never rename an
                 // ambiguous binder or turn a shorthand field into another field.
-                if matches!(t[at - 1].kind, K::Dot | K::ColonColon) || is(t, at + 1, &K::Colon) {
+                if matches!(t[at - 1].kind, K::Dot | K::ColonColon) {
                     continue;
                 }
-                let argument = self.layout.enclosing[at]
-                    .is_some_and(|open| is(t, open, &K::LParen))
-                    && matches!(t[at - 1].kind, K::LParen | K::Comma);
+                let forwarded = at >= 2
+                    && is(t, at - 2, &K::Amp)
+                    && word(t, at - 1) == Some("mut")
+                    && self.edits.contains_key(&(at - 2));
+                // Parentheses can also introduce a tuple pattern. Admit a
+                // whole map only inside a named call, never in a binding.
+                let argument = self.layout.enclosing[at].is_some_and(|open| {
+                    is(t, open, &K::LParen)
+                        && open > 0
+                        && word(t, open - 1)
+                            .is_some_and(|callee| !matches!(callee, "let" | "for" | "fn" | "mut"))
+                        && !is(t, at + 1, &K::Colon)
+                }) && matches!(t[at - 1].kind, K::LParen | K::Comma);
                 if !matches!(t[at + 1].kind, K::LBracket | K::Dot)
                     && !argument
+                    && !forwarded
                     && !is(t, at - 1, &K::Eq)
-                    && word(t, at - 1) != Some("mut")
                 {
                     return Err(self.refuse(at, "bind the map access to a name after writeback"));
                 }
                 self.edit(at, at + 1, [ident(latest)]);
             }
         }
-        let Some(reference) = f.reference else {
+        let (Some(reference), Some(name)) = (f.reference, param) else {
             return Ok(());
         };
-        let name = param.unwrap();
         let owner = current.get(name).map_or(name, String::as_str);
         if reference.scalar {
             if tail >= f.close || self.edits.contains_key(&tail) {

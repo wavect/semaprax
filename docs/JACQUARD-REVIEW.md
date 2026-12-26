@@ -130,6 +130,21 @@ were run for these notes.
 * Item 5. [`test --from-recording`](PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
   converts supported recordings to a declared-input case.
 
+**Follow-up to item 4 ([#3169](https://github.com/wavect/semaprax/issues/3169)).**
+Jacquard’s [walkthrough at the reviewed revision](https://github.com/FriendMachine/jacquard-lang/blob/cc754690be8820869bc491d5c47bc159e1b05445/docs/skill/walkthrough.md)
+uses `OpAnswered` to condition a later call on a particular answer.
+The [later inventory](../benchmarks/cross-language-v1/landscape/projects.tsv)
+pins a separate [README snapshot](https://github.com/FriendMachine/jacquard-lang/blob/07add54c1eb7ad6a81a9c471009f12c427a6fc2c/README.md).
+
+SEMAPRAX’s four interpreter [call expectations](PROJECT-TEST-CASES-V1.md#select-reads-by-their-answer)
+can now select empty or nonempty answers from `stdin_read`, `file_read`
+and `file_read_text`. For example,
+`@expect_followed_by("stdin_read=empty", "stderr_write")` requires a
+stdin read, then a later stderr write for every empty answer. A nonempty
+answer alone needs no write. These filters expose neither arbitrary
+answer values nor failure predicates. Native and Wasm still refuse call
+expectations with `SPX-F118`.
+
 1. **[OPT] Compare two versions over declared inputs and report every condition where their effect calls differ**
    `--replay` compares one recording and stops at the first differing call.
    Add a command that runs both sources on a list of declared inputs and pairs the ordered calls.

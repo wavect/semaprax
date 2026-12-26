@@ -43,7 +43,7 @@ fn decode64(input: &str) -> Vec<u8> {
 }
 
 fn crypto() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(crate::https_client::ring_provider())
 }
 
 pub(super) fn trusted_configs() -> (rustls::ClientConfig, rustls::ServerConfig) {

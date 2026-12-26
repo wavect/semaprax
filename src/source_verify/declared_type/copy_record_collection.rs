@@ -221,11 +221,3 @@ pub(crate) fn source_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
         && program.types().iter().any(|declaration| declaration.name == *name && declaration_admitted(declaration)))
 }
-
-pub(crate) fn resolved_source_admitted(
-    program: &dyn ProgramSource,
-    ty: &crate::hir::ResolvedType,
-) -> bool {
-    matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
-        && program.types().iter().any(|item| item.stable_id == declaration.as_str() && declaration_admitted(item)))
-}

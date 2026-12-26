@@ -277,3 +277,22 @@ permit {{process.args.read,process.stderr.write,process.stdin.read,process.stdou
     crate::codegen::emit_hir_c_with_stdin_stream(&boolean, "command")
         .expect("the exact old Boolean root and permit inventory remain admitted");
 }
+
+/// A map beside a vector is an owner of the record. The closed Project selectors
+/// keep their fields.
+#[test]
+fn a_map_beside_a_vector_is_admitted_outside_the_closed_selectors() {
+    let program = checked(
+        "module t;@id(\"s\") record S{@id(\"s.v\") v:Vec<string>,@id(\"s.m\") m:Map<string,i64>,@id(\"s.t\") t:string,}@id(\"take\") fn take(value:own S)->i64{0}@id(\"app.main\") fn main()->i64{42}",
+    );
+    let ty = hir::ResolvedType::Nominal {
+        declaration: DeclarationId::new("s"),
+        arguments: Vec::new(),
+    };
+    assert!(admitted(&ty, &program.declarations));
+    assert!(!selector_admitted(&ty, &program.declarations));
+    hir::validate(&program).unwrap();
+    crate::codegen::emit_hir_c(&program).unwrap();
+    let wasm = crate::wasm::emit_resolved_module(&program).unwrap();
+    wasmparser::Validator::new().validate_all(&wasm).unwrap();
+}

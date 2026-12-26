@@ -45,10 +45,17 @@ The installed compiler prints this page verbatim with
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
    module, name or stable ID, or search with `semaprax help language
-   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Neither
+   find:<word>:0`, which also names the compiler-owned functions;
+   `author:find:<word>:0` searches authoring routes. Neither
    searches syntax: that is `help language <topic>`. Request
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
+
+`?name` in place of an expression is a hole: `check`
+reports its expected type and the bindings and functions that fit as `SPX-T235`,
+and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
+`check <file|project> --type-detail` adds, under a type mismatch, the steps that set the
+expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 The source-only `fused-construction-v1` opt-in is `run <file> --profile
 fused-construction-v1 --managed-bytes N`, or `build` with those flags and
@@ -67,12 +74,6 @@ improvement lowers use; splitting the same reachable source into more modules
 does not. Otherwise report the exact source, compiler revision and complete
 diagnostic. Requested/remaining bytes identify the first refusal, not the total
 needed.
-
-`?name` in place of an expression is a hole: `check`
-reports its expected type and the bindings and functions that fit as `SPX-T235`,
-and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
-`check <file> --type-detail` adds, under a type mismatch, the steps that set the
-expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## A complete file
 
@@ -95,37 +96,28 @@ it the compiler warns `SPX-S103`; a function rename then changes its identity.
 reports, Projects and exports need the explicit `@id`.
 
 The entry point is exactly `fn main() -> i64`. There is no other signature. `run` prints
-its value as a last line and exits 0; in a file that declares
-`process.stderr.write` or `process.args.read` the value is the exit status and
-is not printed.
+its value and exits 0 only in a file without effects; in a file with any
+effect, also the one of `println`, the value is the exit status (`0..=255`)
+and is not printed: end such a `main` with `0`. In a single file `println` and `eprintln` need no `permit`
+or `uses` line; `fmt` writes them out, and rewrites other short forms too.
 
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
   `own` and `borrow` qualify parameters; the result type determines ownership.
+- A parameter of a vector, map, record, variant, `Option` or `Result` that owns
+  data may omit the mode: `own` where the body gives the value or a part of it
+  away (returns, binds, stores, changes or passes it to an `own` parameter),
+  else `borrow`; `str` is `borrow str`. `fmt` writes it. Not for `Bytes`, `T`
+  or a signature without a body.
 - A function body is statements (`let`, assignment, `if`, `while`, `for`,
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
   `expr;`; other discarded results need a binding (`SPX-T315`).
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
-- A function may also end with `return value;`, guard with
-  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
-  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
-  [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
-  pending) admits `break;`, `continue;` and `return value;` as direct
-  function/loop/control-block tails, such as `if done { break; };`. An exit
-  guard is a statement boundary: with a normal arm use exact `else { 0 }`
-  (its `;` is optional before another statement or the tail). A final `;`
-  before `}` is `SPX-P106`; a next item starting with an operator is
-  `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
-  bool, owning or borrowed normal arm, or an exit through initializers,
-  arguments, aggregate fields, return operands, closures, unsafe or yields
-  functions is `SPX-T312`. A direct `match …;` statement may carry an exit when
-  its normal result is Copy scalar (qualification pending). Nothing follows an
-  unconditional exit. `continue` advances a source `for` exactly once; both
-  target the nearest loop (`SPX-T313`). `return` keeps the declared result type
-  and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
-  remain closed. See `help language author:lexical-exits`.
+- A function can end with `return value;` or guard with
+  `if condition { return value; }`. For `break`, `continue`, guard boundaries
+  and pending qualification, see `help language detail:exits`.
 
 Let `fmt` lay out the file. The canonical form also spells out the short
 forms below.
@@ -148,6 +140,17 @@ interpreter and native C11, with no public BigInt or Core Wasm ABI
 Give the call a base case and a decreasing argument; a precondition bounds the
 depth. `decreases n`, also after a `while` condition, names the `i64` that gets
 smaller: `check --lint` and `properties` report where it does not. This returns 55.
+
+`forall i in a..b: p` and `exists i in a..b: p` state `p` for every index of a
+range, or for one; `forall x in items: p` runs over a list. They stand in
+`requires`, `ensures`, `invariant` and `assert(…)`, run on every engine and in
+`properties` as a loop, and a false `forall` names the index: `contract:
+ensures forall i in 1..result.len(): result[i - 1] <= result[i] in app.sorted`,
+`arguments: i = 2, …`. An empty range is true for `forall`, false for
+`exists`; in front of `&&` or `||` write the quantifier in parentheses. The
+verdict reports such a clause as sampled, never as proved. `result` is a
+number or a list of numbers; a local that the condition reads has its type in
+its `let`. See [quantifiers](WHILE-LOOPS-V1.md#quantifiers).
 
 ```semaprax
 module demo.recursion;
@@ -190,11 +193,11 @@ fn main() -> i64
 
 Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
 `u8_from_i64`; `char_from_u8` takes any byte value (not code points);
-`char_from_i64` (`core.num.char_from_i64`) takes `0..=0x10FFFF` except
-`0xD800..=0xDFFF`, NUL included (qualification pending). Out of range:
-`semaprax.convert.v1` code 1. Conversions run on the interpreter, native and
-Core Wasm; public Wasm exports refuse float ones (`SPX-W116`). `%` supports i64, i32, u8 and usize; a
-zero divisor fails and signed `MIN % -1` is a remainder overflow.
+`char_from_i64` takes `0..=0x10FFFF` except `0xD800..=0xDFFF`, NUL included
+(qualification pending). Out of range: `semaprax.convert.v1` code 1. Every
+engine runs them; public Wasm exports refuse float ones (`SPX-W116`).
+`%` takes i64, i32, u8 and usize; a zero divisor fails, and so does signed
+`MIN % -1`.
 
 ```semaprax
 module app.convert;
@@ -259,22 +262,23 @@ fn main() -> i64
 - `for i in 0..n { total += i; }` counts in `i64`; write
   `0usize..vec_len<T>(v)` for `usize`. Bounds are evaluated once; `a..=b`
   includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign
-  ([Range For](RANGE-FOR-V1.md)).
+  ([Range For](RANGE-FOR-V1.md)). `for line in string_lines(text) { … }` reads
+  a call or a list literal whose type the file declares.
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
-  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`.
+  `let Some(n) = arg_i64(0) else { return 2; };` goes on with `n`, also with `Ok`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
-- Bindings and parameters are immutable unless `let mut`. Assignment is a
-  statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
-  the old owner after the RHS succeeds; active views prevent it
-  ([replacement](STRING-REPLACEMENT-V1.md)).
+- Bindings are immutable unless `let mut`. Assignment is a statement
+  (`x += 1;`, `point.x = 5;`). Scalar and `string` parameters and an `own` `Vec`,
+  `Map` or `Set` take it too: `v.push(x);`.
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
@@ -284,19 +288,20 @@ states a fact over calls; `semaprax test` and `properties` sample it
 ([File Laws](FILE-LAWS-V1.md)).
 
 Effects: the module lists `permit { … }`, and every function that performs
-or calls into an effect declares `uses { … }`. Missing `permit` is
-`SPX-E101`; a missing `uses` is `SPX-E102`.
+or calls into an effect declares `uses { … }`. In a single file a function
+without a `uses` gains the permitted effects it needs.
 
 - A statement `match` may have arms without a value:
   `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
   do nothing; a block arm needs no `,` ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
-- `match` on scalars needs a final catch-all arm (`_` or a binding) without a
-  guard, else `SPX-T257`.
+
+Replacing a `let mut` string releases the old owner after the RHS succeeds;
+active views prevent it ([replacement](STRING-REPLACEMENT-V1.md)).
 
 A by-value `match` on a scalar or Copy variant may yield a flat Copy record
 (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-`Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
+`Err`, `Some` or `None` may build a declared `Result<i64, string>`, or that
+each build one tuple or record of scalars and `string`; for other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
 yield `string`; only the selected one is built.
 
 Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
@@ -384,25 +389,23 @@ fn main() -> i64
   Patterns take `Some(v) =>` and `None =>`
   ([Prelude Shorthand](PRELUDE-SHORTHAND-V1.md)). Generic calls spell type
   arguments: `identity<i64>(4)`.
-- `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
-  pair with `string`. `match` and `if let` consume them (`match borrow` reads a
-  named value); parameters need `own` or `borrow`; `?` propagates the same error
-  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project
-  signatures, nor while an owned `string` made earlier or passed in is live
-  (`SPX-T218`): apply `?` first, or take `borrow str`
-  ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- Generic functions accept scalars and can forward strings or plain records.
-  For `SPX-T223` on `usize` or `u8`, convert through `i64`.
-- Construct every field (`SPX-T213`). Use `record … with { field: value }`
-  for immutable updates.
-- For owned records, record loops and vectors, check profile status with
-  `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
-- Import every named type with `use type`, including nested types, results,
-  annotations, patterns and constructors (`SPX-G172`). See `help language detail:imports`.
-- Call `fn name(self: Class, …)` as `value.name(args)`. In `class Dog : Animal`,
-  `super.method()` calls the parent. Replace Copy-scalar classes as a whole
-  (`c = c.bumped(1);`). Use a variant for records or classes in place of
-  `Option` or `Result` (`SPX-T223`).
+- `match` consumes `Option<string>` and `Result<i64, string>`. Use `match borrow`
+  to read a named value. For `?` and `SPX-T218`, see `help language detail:outcomes`.
+- Generic functions take every scalar for `T`, and `string` and plain records
+  when they only pass values on.
+- `record … with { field: value }` is immutable update.
+- Owned String/Bytes records, record loops and record Vecs have exact
+  admitting profiles, some pending: `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
+
+- Import every type you name with `use type`, also nested types, factory
+  results, patterns and constructors: `help language detail:imports`.
+
+- Classes hold fields and `fn name(self: Class, …)` methods, called as
+  `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
+  dispatches to the parent. A class of Copy scalars
+  is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
+  `Result` carry a record or class of scalars and texts; one with a text is
+  matched before a loop, and its arms yield `i64`, `bool` or nothing.
 
 ```semaprax
 module app.rules;
@@ -444,12 +447,13 @@ fn main() -> i64
 ```
 
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
+  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+  also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
-  records refuse them (`SPX-C103`), as do executable owned records
-  (`SPX-C104`).
+  records refuse them. For the single-file exception on flat records with
+  string fields, see [record invariants](RECORD-INVARIANTS-V1.md#record-invariants).
 
 ## Ownership and resources
 
@@ -493,6 +497,46 @@ fn main() -> i64
   `drop import "host.symbol";`.
 - `check` and plain `run` accept resource declarations; native lowering
   (`build`, `run --native`) rejects them with `SPX-B104`, Wasm with `SPX-W111`.
+
+### Byte buffers and borrowed traversal
+
+- `bytes_zeroed_bounded(requested, 131072usize)` allocates `requested` bytes.
+  Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
+  request fails before allocation: `semaprax.byte-buffer.v1` code 2
+  (`capacity_exceeded`). Bind before filling; allocate outside bounded loops.
+  A host without memory: `semaprax.allocation.v1` code 1.
+- Buffer chains: `bytes_zeroed` requires a literal `usize` capacity;
+  `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
+  freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
+  literal index >= capacity is `SPX-T272`; a computed one fails before writing
+  with `semaprax.byte-buffer.v1` code 1
+  ([rule](OWNED-BOUNDED-BYTE-BUFFER-V1.md)).
+- `buffer = bytes_set(buffer, index, value)` is same-owner replacement, the
+  only `bytes_set` in a bounded `while`. There `bytes_zeroed`, `bytes_copy` and
+  `vec_clone_at` on Bytes-bearing records are `SPX-T267`; borrowed views cannot
+  cross replacement (`SPX-T265`).
+
+`for byte in view { body }` visits an immutable named `Slice<u8>` (from
+`str_as_bytes`, `bytes_as_slice`, `array_as_slice` or `byte_range`), each `byte`
+a `u8`; the owner stays frozen, also through subrange aliases. `continue`
+advances; `break` and `return` leave. Nested byte loops may use views named
+before the outermost one. Computed or mutable views, views declared inside,
+item mutation/shadowing and mixed source-for nesting are refused. Executable
+qualification is pending
+([Byte Slice For v2](BORROWED-BYTE-SLICE-FOR-TRAVERSAL-V2.md)).
+
+### Consuming scalar iterators
+
+`vec_into_iter<T>(values)` moves a scalar vector into a non-Copy `Iter<T>`.
+`iter_next<T>(iterator)` consumes it and returns `IterStep<T>`: `match own` on
+`IterStep::Done {}` and `IterStep::Yield { item, rest }`, where `rest` owns the
+remaining iterator; reuse is an ownership error. Private helpers may consume and
+return iterators and steps, with one scoped generic `T` and scalar callbacks
+([Generic Iterator Helpers v1](GENERIC-ITERATORS-V1.md)). Explicit
+`IterStep<T>::Done {}` works without a vector. Owned items, lazy adapters and
+public iterator signatures are separate work. For `for own`, see
+[Owning Iterator Loops v1](OWNING-ITERATOR-LOOPS-V1.md),
+[Owning Iterators v1](OWNING-ITERATORS-V1.md) and [closures](CLOSURES-V2.md).
 
 ## Session protocols
 
@@ -584,15 +628,20 @@ author:static-utf8` and the
 
 ## Strings and bytes
 
+`string_from_f64(x)`, `x.to_string()` and `{}` print the shortest text that reads
+back, as Python's `repr` (`7.5`, `1e+20`); `{:.6}` prints `7.500000`. NaN is `NaN`.
+`string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+
 `str_byte_at(text,index)` returns `Option<u8>`; match `Some`, then `i64_from_u8`.
 `std.bytes.get_or`: `useful-data.v1` (`help library std.bytes.get_or`).
 
-`string_format("id={}", n)` fills literal templates:
+`f"id={n}"` and `string_format("id={}", n)` fill literal templates:
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
 `string_as_str(text)` to `text: borrow str` before consuming `text`. Reads
-(`string_len(text)`, `text == n`) may stand beside a live view; moves and
+(`string_len(text)`, `text < n`) may stand beside a live view; moves and
 changes may not.
 
 ```semaprax
@@ -646,21 +695,7 @@ fn main() -> i64
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
   Malformed input: `semaprax.convert.v1` code 1.
-- `bytes_zeroed_bounded(requested, 131072usize)` allocates `requested` bytes.
-  Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
-  request fails before allocation: `semaprax.byte-buffer.v1` code 2
-  (`capacity_exceeded`). Bind before filling; allocate outside bounded loops.
-  Physical exhaustion is fail-stop.
-- Buffer chains: `bytes_zeroed` requires a literal `usize` capacity;
-  `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
-  freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
-  literal index >= capacity is `SPX-T272`; a computed one fails before writing
-  with `semaprax.byte-buffer.v1` code 1
-  ([rule](OWNED-BOUNDED-BYTE-BUFFER-V1.md)).
-- `buffer = bytes_set(buffer, index, value)` is same-owner replacement, the
-  only `bytes_set` in a bounded `while`. There `bytes_zeroed`, `bytes_copy` and
-  `vec_clone_at` on Bytes-bearing records are `SPX-T267`; borrowed views cannot
-  cross replacement (`SPX-T265`).
+- For buffer allocation, replacement and failure codes see `help language ownership`.
 
 ```semaprax
 module app.buffer_loop;
@@ -686,12 +721,12 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes a line with the permit
   and effect of `stdout_write`; a file may omit both, `fmt` adds them.
-  Repeats, also in loops, to 65,536 bytes a run; a failed run writes
-  nothing. Web too.
+  Repeats, also in loops, to 65,536 bytes a run. Output appears when the
+  run ends; a failed run writes nothing. Web too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
-  `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
-  effects and `process.stdin.read` select the CLI route; any failed run exits 1.
+  A file with any effect is a command: `main` is its exit status. Arguments
+  follow `--`; any failed run exits 1.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
 - Recursion stops at 256 frames with a capacity report, except a direct
@@ -705,24 +740,26 @@ fn main() -> i64
 | `string_len`, `string_len_chars` | `(s: string) -> i64` bytes / scalars |
 | `string_is_empty` | `(s: string) -> bool` |
 | `string_concat` | `(a: string, b: string) -> string` consumes both |
-| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:08}` |
+| `string_format` | `(literal, fields...) -> string` with up to 32 fields |
 | `string_starts_with`, `string_contains` | `(s: string, other: string) -> bool` |
 | `string_from_char` | `(c: char) -> string` |
-| `string_from_i64` | `(value: i64) -> string` canonical decimal |
-| `string_from_usize` | `(value: usize) -> string` canonical decimal |
+| `string_from_i64`, `string_from_usize` | `(value) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
-| `string_split(s, sep)`, `string_lines(s)` | `Vec<string>`; `s.split(x)`, `s.lines()` |
+| `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
+| `string_scalar_at(s, i)`, `string_byte_offset(s, i)` | `i64` code point or UTF-8 byte offset at scalar ordinal `i`. Only the offset includes the end. Missing gives −1 |
+| `string_find_scalar(s, c, i)` | `i64` ordinal of `char` c at or after scalar ordinal i, or −1. Also `s.find_scalar(c, i)` |
+| `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
-| `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>` |
+| `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>`, also of `1.5e-7` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
+| `json_parse(text)` | `Result<Json, string>` |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |
 | `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 1 MiB; needs `fs.read` |
 | `string_compare` | `(a: string, b: string) -> i64` `-1`/`0`/`1` in bytewise order |
 | `map_*`, `set_*` | Owned `Map<K,V>` / `Set<K>`; see String-keyed maps |
 | `string_as_str` | `(binding: string) -> borrow str` |
-| `str_len_bytes` | `(s: borrow str) -> i64` |
-| `str_is_empty` | `(s: borrow str) -> bool` |
+| `str_len_bytes`, `str_is_empty` | `(s: borrow str) -> i64` / `bool` |
 | `str_starts_with`, `str_contains` | `(s: borrow str, other: borrow str) -> bool` |
 | `str_as_bytes` | `(s: borrow str) -> Slice<u8>` |
 | `byte_len` | `(v: borrow Slice<u8>) -> usize` |
@@ -752,132 +789,120 @@ fn main() -> i64
 `string_format("id={}", 3)` consumes String without JSON escaping.
 Exact grammar/gates: `help language author:literal-format`.
 
-Reserved `string_len`: `SPX-S113`.
-
-See `help language detail:boxes` for ownership and `help language detail:numeric`
-for bit operations, shifts, conversions and numeric functions.
-
-Integers print through `string_from_i64` or `string_from_usize`, a view and
-`stdout_write`.
+See `help language detail:numeric` for integer and float functions,
+`help language detail:value-examples` for formatting and JSON, and
+`help language detail:boxes` for Box constraints.
 
 Conditions admit String owners, temporaries and checked
 [borrowed predicates](BORROWED-STRING-PREDICATE-CONDITIONS-V1.md); a loop
 appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 
-`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
-`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
-ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
-
 ## Command-line programs
 
-Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
-`process.stdout.write`, `clock.read`. `run lines.spx -- data.txt` supplies `arg_utf8`;
-`--native`: native. `main`: `0..=255`, then output. `file_read_text`
-stays below cwd; failure: reason on stderr, exit 1.
-[Text Toolkit][toolkit].
+`eprintln` is `println` on stderr; `print`/`eprint` add no newline.
 
-`SPX-T269`: a loop condition or a call cycle cannot write.
-Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
-[Transcript rules][transcript],
-[Project v7][v7].
+A single file is a command when it has an effect: `semaprax run lines.spx -- data.txt
+< input.txt`, `--native` for C11. `println` and `eprintln` need no lines; every
+other effect is written once, as `permit { … }` below `module`; a function
+needs no `uses { … }`, and `fmt` leaves out the one it can derive:
 
-`env_get_or("NAME", "fallback")` is a `string` under `process.environment.read`.
-A single file answers it only in `semaprax test`, from `@given_env("NAME", "value")`;
-`run` refuses the permit (`SPX-F102`, `SPX-B103`).
-
-`check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
-output; `@audit("reason") println(x);` accepts one
-([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
-`SPX-LINT019`: an effect in `uses` or `permit` that nothing needs.
-`SPX-LINT020`: a literal argument that a `requires` refuses. `SPX-LINT021`: a
-value replaced before it is read, or an `if` with equal branches.
-
-For native Project profiles and ASCII patterns, see `help language detail:commands`.
-For fake inputs, effect assertions and comparing versions, see
-`help language detail:test-inputs`.
-
-Build `lines.spx`: fresh native `--output`, no `--profile`:
-`text-toolkit-v1`/`internal-strings-v1` are Wasm/web exports. `SPX-I307` needs
-fresh output or removing a confirmed own artifact; no overwrites.
-
-V23: `argv-utf8+stdin-stream.v1`, `language-command-io.stream.v1`; native reuses
-4096 bytes; `stdin_read()` stays snapshot. Open prefills; zero=EOF, short reads=chunks.
-Open/Next: `process.stdin.read`; Eof/Chunk: pure named-reader inspection.
-Open once/path outside loops. Readers: no constructor/generic/aggregate/public
-ABI escape. End chunk borrows before Next (`SPX-T265`); exact acyclic
-`own StdinReader -> StdinReader` helpers renew. [Stream][stream].
-
-Native v27 starter: `semaprax new <dir> --template stdin-stream-data`.
-
-Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
-`string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
-Retry JSON `schema`: `semaprax.interpret.internal-strings.v1`. Permit-selected
-command/stdout skip fallback. [Strings][internal-strings].
+| Effect | Gives |
+| --- | --- |
+| `process.args.read` | `args_len()`, a `usize`; `arg_utf8(i)`, a `str`; `arg_i64(i)`, an `Option<i64>` |
+| `process.stdin.read` | `stdin_text()`, all of standard input as `string`; `stdin_read()`, as `Bytes` |
+| `fs.read` | `file_read_text(path)`, a UTF-8 file as `string`; `file_status(path)`, 0 when it can be read; `file_read_text_or(path, fallback)` |
+| `clock.read` | `clock_read()`, milliseconds since 1970 |
 
 ```semaprax
 module app.lines;
 
-permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+permit { fs.read, process.args.read, process.stdin.read }
 
-@id("app.usage")
-fn usage() -> i64
-    uses { process.stderr.write }
+@id("app.lines.text")
+fn text() -> string
 {
-    let message = "usage: lines <file>\n";
-    let view = string_as_str(message);
-    let written = stderr_write(str_as_bytes(view));
-    2
-}
-
-@id("app.report")
-fn report() -> i64
-    uses { fs.read, process.args.read, process.stdout.write }
-{
-    let path = arg_utf8(0usize);
-    let text = file_read_text(path);
-    let size = string_len(text);
-    let mut start = 0;
-    let mut lines = 0;
-    let mut sum = 0;
-    while start < size {
-        let found = string_find(text, "\n", start);
-        let end = if found < 0 { size } else { found };
-        let line = string_trim(string_slice(text, start, end));
-        sum = sum + match string_to_i64(line) { Option::Some { value: n } => n, Option::None {} => 0, };
-        lines = lines + 1;
-        start = end + 1;
-        0
+    if args_len() == 1 {
+        return file_read_text(arg_utf8(0));
     }
-    let mut out = "lines: ";
-    out = string_concat(out, string_from_i64(lines));
-    out = string_concat(out, "\nsum: ");
-    out = string_concat(out, string_from_i64(sum));
-    out = string_concat(out, "\n");
-    let view = string_as_str(out);
-    let written = stdout_write(str_as_bytes(view));
-    0
+    stdin_text()
 }
 
-@id("app.main")
+@id("app.lines.main")
 fn main() -> i64
-    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
 {
-    if args_len() == 1usize { report() } else { usage() }
+    if args_len() > 1 {
+        eprintln("usage: lines [file]");
+        return 2;
+    }
+    let lines: Vec<string> = string_lines(text());
+    let mut sum = 0;
+    let mut bad = 0;
+    for line in lines {
+        match string_to_i64(string_trim(line)) {
+            Some(n) => { sum += n; }
+            None => bad += 1,
+        }
+    }
+    println(string_format("lines: {} sum: {}", lines.len(), sum));
+    if bad > 0 {
+        eprintln(string_format("{} lines are not numbers", bad));
+        return 1;
+    }
+    0
 }
 ```
 
-`nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
-`check FILE --lint` warns when environment text is output (`SPX-LINT010`) or
-unchecked input becomes a path, host, URL or command (`SPX-LINT013`; compare it
-with literals first). `@audit("reason")` before a one-call statement accepts it.
+`nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4 sum: 19`, `1 lines are not
+numbers` on stderr, exit 1; two arguments: usage, exit 2.
 
-no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
-`string_from_str` for flags. Loop `string_to_i64` cases:
-`Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.
+- The value of `main` is the exit status, `0..=255` (`SPX-F116` outside it); by
+  habit 2 is a usage error. `return 2;` leaves early.
+- A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
+  `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
+  `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
+  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
+  another value is `SPX-T312`: bind first.
+- Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
+  `1usize` (`SPX-T208`).
+- A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
+  `arg.starts_with("--")`.
+- Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
+  stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
+  the current directory. A failed run keeps what it printed, names the
+  reason on stderr and exits 1; a missing file is such a failure unless
+  `file_status(path)` was asked first (2: no such file).
+- `run f.spx --allow-write out --allow-env N`: with `fs.write`,
+  `file_write_atomic` writes below `out/` only; with
+  `process.environment.read`, `env_get_or("N", "none")` sees `N` only.
+  `--allow-read d` reads paths that begin with `d/`. No flag: exit 2.
+- `SPX-T269`: a loop condition cannot write.
+  [Text Toolkit](TEXT-TOOLKIT-V1.md),
+  [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).
 
-`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+For declared inputs and comparisons see `help language detail:test-inputs`.
+For web inputs and lint rules see `help language detail:command-checks`.
+
+Build: `semaprax build lines.spx --target native -o <fresh-path>`, no
+`--profile`; `SPX-I307` wants a fresh output. Projects: `semaprax new <dir>
+--template source-command-file-text` (`source-command.v1`, native by default;
+[V26](PROJECT-MANIFEST-V26.md), [V28](PROJECT-MANIFEST-V28.md),
+[Tests](PROJECT-NATIVE-TEST-V1.md)); stdin in chunks: `--template
+stdin-stream-data` ([Stream](BOUNDED-STDIN-STREAM-V1.md)); ASCII patterns:
+`semaprax help library std.pattern`.
+
+For native commands and patterns see `help language detail:commands`.
+
+Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
+`string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
+Retry JSON `schema`: `semaprax.interpret.internal-strings.v1`. Permit-selected
+command/stdout skip fallback. [Strings](INTERPRETER-INTERNAL-STRINGS-V1.md).
 
 ## String-keyed maps
+
+A local variant with at most seven Copy scalar fields across all cases also works as a map value.
+Write `let mut shapes: Map<string, Shape> = {};`, `shapes["a"] = Shape::Circle
+{ r: 1.0 };` and `match shapes["a"] { … }`. The [map syntax](MAP-SYNTAX-V1.md)
+expands to a map of positions and two vectors. A variant cannot be a key.
 
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
 = map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
@@ -890,7 +915,7 @@ body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
 
 | Function | Signature |
 | --- | --- |
-| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 65,536 entries |
+| `map_new` | `(capacity: usize) -> Map<string, i64>` at most 1,048,576 entries |
 | `map_add`, `map_set` | `(m: own Map<string, i64>, key: string, n: i64) -> Map<string, i64>` add to / replace |
 | `map_get_or` | `(m: Map<string, i64>, key: string, default: i64) -> i64` |
 | `map_has` | `(m: Map<string, i64>, key: string) -> bool` |
@@ -934,11 +959,14 @@ fn main() -> i64
   `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
   parameter or local declared as a map: `m = map_set(m,1,"one");`,
   `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
-  `map_add` needs `i64` values and checks overflow.
+  `map_add` needs `i64` values and checks overflow. A `char` key or value is its
+  text in a map of `string`: `counts[c] = counts.get_or(c, 0) + 1;`.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
-  reads borrow it. Missing removal and repeated set insertion succeed.
+  reads borrow it. Missing removal and repeated set insertion succeed. On a
+  set of a declared type, `s.add(key);`, `s.remove(key);`, `s.contains(key)`,
+  `s.len()` and `s.is_empty()` are these calls.
 - Key order is unsigned UTF-8 bytes, signed `i64`, or `false` before `true`.
   String keys/values are copied on insertion; String read results are fresh
   owners. Other typed maps/sets use `semaprax.map.v2` with the same codes.
@@ -946,16 +974,19 @@ fn main() -> i64
 - Keys are borrowed; the map copies a key when it inserts it. `while index <
   map_len(counts)` is a valid loop condition.
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
-  above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
-  codes 1-4.
+  above 1,048,576 (65,536 for a set or another map), and an overflowing
+  `map_add` fail with `semaprax.map.v1` or `.v2` codes 1-4.
 - Rank entries by repeated scans; the first of equal values has the smallest
   key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
 
 ## Lists and iterators
 
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
+
 `[19, 23]`, `v[i]` and `v[i] = 5;` work where the source declares the element
-type (`let v: Vec<f64> = [1.5];`); an index is a `usize` and `[1u8]` stays a
+type (`let v: Vec<f64> = [1.5];`); an index is a `usize` or an `i64`, which fails
+below zero, and `[1u8]` stays a
 byte array ([List Syntax](LIST-SYNTAX-V1.md)). `fmt` prints `vec_of<T>`,
 `vec_get<T>` and `vec_set<T>`. `vec_of<T>()` is empty; items run once left to
 right with exact capacity. `vec_of` is reserved (`SPX-P220`); generated owner
@@ -982,10 +1013,16 @@ A list of Copy scalars is a `Vec<T>`, and every `vec_*` call spells `T`.
 For `vec_len<T>(make())`, the parser [names the returned vector](DECLARATION-SUGAR-V1.md)
 for the duration of the call. Bind a conditional result to a local before
 borrowing it (`SPX-O118`). `v.push(x);` on a
-`let mut v` makes room, up to 8192 elements; `vec_push<T>`, `vec_set<T>` and
-`vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
+`let mut v` makes room, up to 16777216 scalars or 1048576 texts; `vec_push<T>`,
+`vec_set<T>` and `vec_clear<T>` return the next vector, and `vec_push<T>` beyond capacity fails
 (`vec_reserve_exact<T>(v, n)` grows). Move the finished vector into an
 immutable binding before traversing it.
+
+A stack: `v.push(x);`, `let x = v.pop();` or `v.pop();`, `v.last()` and
+`v.first()`, also of cases, trees and `Option<S>`: `while let Some(t) =
+stack.pop() { match t { … } }`.
+`v.pop()` is the element wherever a value stands and fails on an empty vector;
+`while let Some(x) = v.pop() { … }` ends there ([Vec Pop](VEC-POP-V1.md)).
 
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
@@ -1014,36 +1051,26 @@ consuming traversal are outside this form
 `break`/`continue` use the
 [lexical profile](LEXICAL-STRUCTURED-EXITS-V1.md); `continue` advances once.
 
-`for byte in view { body }` visits an immutable named `Slice<u8>` (from
-`str_as_bytes`, `bytes_as_slice`, `array_as_slice` or `byte_range`), each `byte`
-a `u8`; the owner stays frozen, also through subrange aliases. `continue`
-advances; `break` and `return` leave. Nested byte loops may use views named
-before the outermost one. Computed or mutable views, views declared inside,
-item mutation/shadowing and mixed source-for nesting are refused. Executable
-qualification is pending
-([Byte Slice For v2](BORROWED-BYTE-SLICE-FOR-TRAVERSAL-V2.md)).
+For traversal of a borrowed byte slice, see `help language ownership`.
 
 `for item in items { sum += item.price; }` reads a `Vec` of records in place;
 `item.name` of a `string` field is a `str` view. The record needs its own `@id`.
+
+A `Vec` stores a variant whose cases carry only Copy scalars, at most 7 values
+over all cases: `let shapes = [Shape::Circle { r: 1.0 }, Shape::Rect { w: 2.0,
+h: 3.5 }];`, `shapes.push(x);`, `shapes[i] = x;`, `match shapes[i] { … }`,
+`for s in shapes { … }`. It is not sorted or made unique. `Option` of a Copy
+scalar is stored too: `let mut memo: Vec<Option<i64>> = [None; 50];`,
+`memo[i] = Some(v);`, `match memo[i] { Some(v) => …, None => … }`. So is a
+recursive variant of scalars and nodes of itself: `let mut trees: Vec<Tree> =
+[];` for `variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }`.
+`[Dir::Up; n]` repeats a case.
 
 `for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and
 `help language author:record-traversal`.
 
-### Consuming scalar iterators
-
-`vec_into_iter<T>(values)` moves a scalar vector into a non-Copy `Iter<T>`.
-`iter_next<T>(iterator)` consumes it and returns `IterStep<T>`: `match own` on
-`IterStep::Done {}` and `IterStep::Yield { item, rest }`, where `rest` owns the
-remaining iterator; reuse is an ownership error. Private helpers may consume and
-return iterators and steps, with one scoped generic `T` and scalar callbacks
-([Generic Iterator Helpers v1](GENERIC-ITERATORS-V1.md)). Explicit
-`IterStep<T>::Done {}` works without a vector. Owned items, lazy adapters and
-public iterator signatures are separate work. For `for own`, see
-[Owning Iterator Loops v1](OWNING-ITERATOR-LOOPS-V1.md),
-[Owning Iterators v1](OWNING-ITERATORS-V1.md) and [closures](CLOSURES-V2.md).
-
-`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
+For `vec_into_iter` and `IterStep`, see `help language ownership`.
 
 ## Habits from other languages: diagnostic examples
 
@@ -1172,9 +1199,9 @@ clone or move; literal, temporary, call and constructor roots are refused
 (qualification pending,
 [Projected String Views v1](PROJECTED-STRING-VIEWS-V1.md)).
 
-Two borrowed `str` views compare with `==`/`!=` by exact UTF-8 bytes, without
-cloning or normalizing; mixed Str/String and Str ordering are refused
-(qualification pending,
+Two borrowed `str` views compare with `==`, `!=`, `<`, `<=`, `>`, `>=` by UTF-8
+bytes, without cloning or normalizing. A literal, a named `string` or a field
+`p.name` beside a `str` is lent (qualification pending,
 [Borrowed Str Equality v1](BORROWED-STR-EQUALITY-V1.md)).
 
 Convert bytes with `u8_from_i64` then `char_from_u8`, code points with
@@ -1193,7 +1220,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
-| local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
+| local named result|`SPX-S109`, `SPX-T201`|With `ensures`: rename binding/uses to outcome (fmt does so otherwise)|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|
 | tuple of unknown element types|SPX-P106|let t: (i64, i64) = (x, y); nested or 5+: declare a record|
 | Option::Some { value: 1 } with undeclared type|SPX-T221|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
@@ -1213,13 +1240,13 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | implicit helper ownership|SPX-O001|own/borrow; results move|
 | String/collection record|SPX-T309|IDs; acyclic monomorphic; own/borrow; no invariants|
 | record method|SPX-T203|get(point) or class; no record methods|
-| shadowed binding|SPX-T209|Fresh name; `_` is an ordinary binding|
+| shadowed binding|SPX-T209|Fresh name; `_` may repeat|
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|
 | plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
-| missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
+| missing arm comma|SPX-P106|Arm commas; last arm/field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|
@@ -1245,15 +1272,16 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
-| writes in a loop condition, a call cycle or a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
+| writes in a loop condition, or repeated in a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop or recursion; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
-| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
-| println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
-| read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") under semaprax test|
-| {:x}, {0}, {name}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
+| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a sequence is a Vec<T>, or a variant whose case names it again|
+| tree, linked list or expression; record that holds itself|`SPX-T217`, `SPX-T215`|variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: string, Copy scalars or records of them; an arm gets a string field as str. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)|
+| println(a, b)|SPX-T203|println("{} {}", a, b); one value alone is println(a)|
+| read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") with run --allow-env NAME|
+| {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
 | a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
-| Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|
+| Map<K, V> with V an Option, a variant with owned payloads or a record of another module|SPX-T274|For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
@@ -1264,7 +1292,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|
-| Vec capacity >8192|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
+| Vec capacity >16777216|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | lookalike Vec wrapper|SPX-T283|Exact std.collections.vec.* ID only [Vec](OWNED-BOUNDED-VEC-V1.md)|
 | function: >256 shared loans|SPX-H006|Fewer loans; fixed cap [Loans](SHARED-LOAN-PLAN-V1.md)|
 | function: >4096 loan points|SPX-H006|Simplify; admitted helpers|
@@ -1399,8 +1427,13 @@ Immediately after `module`: `use function @id("calculator.add") from calculator.
 Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Keep aggregates local unless the profile admits them.
+But without a `profile`, `check`, `run [--native] [-- <arg>...]`, `test`,
+native and web builds take effects, every type and generics between modules,
+also of `std.*`; `permit` in the entry module covers all
+([rules](PROJECT-PROGRAM-V1.md)).
 
-Test `main`: 0 passes. Each `@id` fn test_<name>() -> i64 runs alone.
+Test `main`: 0 passes. Each fn test_<name>() -> i64 runs alone.
+Only cases with declared inputs need an explicit `@id`.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
 false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
 Failures: ID/outcome, clause, both values. Projects interpret; v26/v28
@@ -1444,20 +1477,8 @@ V31: private records/admitted Vecs, scoped field reads; qualification pending.
 Details: `help language detail:field-views`;
 `help language author:record-field-views`.
 
-`vec_sort_by<Row>(rows,"priority:desc,arrival:asc")`: 1..8 unique literal keys,
-one admitted flat monomorphic record (SPX-T311). Consumes Vec; stable
-ties/payload owners. End loans first. Descending swaps operands (signed MIN safe).
-vec_sort_owned keeps declaration order. [Sort](EXPLICIT-RECORD-SORT-KEYS-V1.md).
-
-`vec_update_field<Row>(rows,index,value,"count")`: consume/renew Vec, write one
-exact Copy scalar. Last arg: literal field name. Invariant-free flat
-owned-leaf records only (SPX-T320); usize index, exact RHS type. End field loans. No leaf clone/capacity change. Gate pending:
-[contract](OWNED-RECORD-SCALAR-FIELD-UPDATE-V1.md), `help language author:update-field`.
-
-`vec_unique_by<Row>(rows,"id")` -> bool: duplicate check on one literal String or
-i64/i32/u8/usize/bool/char field; named own/borrow record Vec (SPX-T319).
-Borrows rows; preserves keys/order/generation. Floats, Bytes, paths
-and temporaries refuse. [Uniqueness](BORROWED-RECORD-FIELD-UNIQUENESS-V1.md).
+For `vec_sort_by`, `vec_update_field` and `vec_unique_by` see
+`help language detail:record-operations`.
 
 `lock semaprax.toml --write`: identity/source/interface/targets/capabilities;
 --verify checks; --compare <base.lock>: breaking interfaces (CI nonzero).
@@ -1554,54 +1575,6 @@ Exact topics name `help language detail:<slug>` to retrieve one complete section
 below. `help language all` retains this appendix and every compiler-checked
 example; lookup does not change admission or qualification status.
 
-### Numeric functions
-
-| Function | Signature |
-| --- | --- |
-| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
-| `i64_bit_not` | `(value: i64) -> i64` |
-| `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
-| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
-| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
-| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
-| `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
-
-### Native commands and patterns
-
-Source-library CLI (`source-command.v1`, v26): empty web exports, exact
-`[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
-Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target
-native`. V28 `source-command.resource-output.v1` keeps file quotas with 1 MiB
-Strings, authenticated text borrows and combined staged output ([V26][v26],
-[V28][v28], [Tests][native-tests]). Starter: `semaprax new <dir> --template
-source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
-`canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
-build with `--manifest-path semaprax.toml --target native --output app`.
-
-ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
-import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
-gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
-pass its returned owner to `full-match` on independent named inputs.
-Check `result-valid` before packets; captures are input byte offsets.
-Searches may refuse at the work limit; no general regex/Unicode.
-`std/packages.json` `api` is catalogue conformance only.
-
-### Test inputs and comparisons
-
-Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
-`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
-`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. More
-texts are more answers, one run each. Interpreter only:
-`@expect_called("file_read p")`, `@expect_not_called("c")`,
-`@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`;
-`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
-([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
-`test before.spx --against after.spx` runs the tests of the first file in both
-and reports the first effect call or result that differs; `test <file.spx>
---from-recording <recording.json>` prints a recorded run as a test
-([compare](PROJECT-TEST-CASES-V1.md#compare-two-versions)).
-
 ### JSON profile details
 
 One immutable authored revision per bundle. Project
@@ -1625,7 +1598,7 @@ Project profile controls runtime. Qualification pending.
 
 - Monomorphic acyclic records may own String/Bytes, Copy scalars and nested
   records. Pass with `own` or `borrow`; results own their leaves. Generic,
-  resource/view/class and invariant-bearing String records are `SPX-T309`;
+  resource/view/class and most invariant-bearing String records are `SPX-T309`;
   see [String records](OWNED-STRING-RECORDS-V1.md).
 - Whole-subtree binding (source implementation; qualification pending):
   `match own packet { Envelope { left, right, sequence } => sequence, }`
@@ -1644,8 +1617,9 @@ Project profile controls runtime. Qualification pending.
   still obey the existing 32-event/2 MiB limits. See
   [the exact admitted shape](FINITE-OWNED-RECORD-DISCARD-LOOPS-V1.md).
 - Copy-record Vec admits identified flat records with 1–8 Copy fields. Project
-  v30 adds `Vec<string>` and flat records with up to two direct owned
-  String/Bytes fields. User records need `@id`; ask
+  v30 adds `Vec<string>` and flat records with one or more direct owned
+  String/Bytes fields, or `Vec` of a Copy scalar or Copy record, `@id` on all; copy
+  such a row with `vec_clone_at` to read its vector. User records need `@id`; ask
   `help language author:copy-record-vec` or `help language author:owned-data`.
   See [Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md).
 
@@ -1659,7 +1633,9 @@ scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Class methods qualify alike when the class has
 only Copy scalar fields. Each iteration releases what it owns.
 Matches over Copy scalars or Copy-scalar-payload variants may yield strings
-or flat Copy variants, which may be constructed there.
+or flat Copy variants, which may be constructed there. A new `Result`, `Option`
+or variant with a `string` payload may be made, returned by a call and consumed
+by `match` there; one from before the loop may not.
 [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record
 construction, projection and private by-value helpers.
 [Any record of Copy scalars](WHILE-LOOPS-V1.md#copy-records-and-generic-calls)
@@ -1707,10 +1683,13 @@ is pending; see `help language author:record-traversal`,
 `for item in items` means the same for a parameter or local with a spelled type;
 `fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
 needs its own `@id`, its fields only for use by another module. One to eight
-fields are admitted, at most two of them `string` or `Bytes`.
+fields are admitted, each a Copy scalar, `string` or `Bytes`, or a `Vec` of a Copy
+scalar or record: a body that names `row.scores`, such a `Vec`, reads one copy of the row,
+`let copy: Row = vec_clone_at<Row>(rows, index);`, which `fmt` prints.
 
 ### Earlier-row field queries
 
+`rows[i].field` is that `vec_field` read where `Row` owns a text or bytes.
 An explicit `vec_field<Row>(rows,index-1usize,"field")` may read an earlier row
 inside the loop when guarded by `index > 0usize`; its usual bounds and loan
 rules apply. `row.field` always reads the current row snapshot.
@@ -1737,6 +1716,125 @@ gate pending: [scoped reads](SCOPED-VEC-FIELD-READS-V1.md).
   With `std.pattern.make`, add
   `use type @id("std.pattern.matcher") from std.pattern as Matcher;`
   `SPX-G172` names the missing type identity.
+
+### Numeric functions
+
+| Function | Signature |
+| --- | --- |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
+| `i64_bit_not` | `(value: i64) -> i64` |
+| `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
+| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
+| `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
+
+### Native commands and patterns
+
+Source-library CLI (`source-command.v1`, v26): empty web exports, exact
+`[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
+V26 also builds Web, Wasm and npm packages with
+`matrix = ["native64", "wasm32"]`. Test with `semaprax test . --target native`.
+For cases with declared inputs see `help language detail:test-inputs`. V28 `source-command.resource-output.v1` keeps file quotas with 1 MiB
+Strings, authenticated text borrows and combined staged output ([V26](PROJECT-MANIFEST-V26.md),
+[V28](PROJECT-MANIFEST-V28.md), [Tests](PROJECT-NATIVE-TEST-V1.md)). Starter: `semaprax new <dir> --template
+source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
+`canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
+build with `--manifest-path semaprax.toml --target native --output app`.
+
+ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
+import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
+gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
+pass its returned owner to `full-match` on independent named inputs.
+Check `result-valid` before packets; captures are input byte offsets.
+Searches may refuse at the work limit; no general regex/Unicode.
+`std/packages.json` `api` is catalogue conformance only.
+
+### Test inputs and comparisons
+
+Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
+`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. More
+answers run in combinations, up to 64 per test. Interpreter only:
+`@expect_called("file_read p")`, `@expect_not_called("c")`,
+`@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
+`semaprax test <file.spx|project> [--target native|wasm]`;
+`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
+([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
+`test before.spx --against after.spx` runs the tests of the first file in both
+and reports the first effect call or result that differs; `test <file.spx>
+--from-recording <recording.json>` prints a recorded run as a test
+([compare](PROJECT-TEST-CASES-V1.md#compare-two-versions)).
+
+### Guard returns and lexical exits
+
+- A function may also end with `return value;`, guard with
+  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
+  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
+  [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
+  pending) admits `break;`, `continue;` and `return value;` as direct
+  function/loop/control-block tails, such as `if done { break; };`. An exit
+  guard is a statement boundary: with a normal arm use exact `else { 0 }`
+  (its `;` is optional before another statement or the tail). A final `;`
+  before `}` is `SPX-P106`; a next item starting with an operator is
+  `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
+  bool, owning or borrowed normal arm, or an exit through general initializers,
+  arguments, aggregate fields, return operands, closures, unsafe or yields
+  functions is `SPX-T312`. A direct `match …;` statement may carry an exit when
+  its normal result is Copy scalar (qualification pending). Nothing follows an
+  unconditional exit. `continue` advances a source `for` exactly once; both
+  target the nearest loop (`SPX-T313`). `return` keeps the declared result type
+  and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
+  remain closed. See `help language author:lexical-exits`.
+- A `let` or assignment can use an `if` or `match` with exactly one arm giving a
+  value when the others exit. See [returning arms](ACYCLIC-GUARD-RETURNS-V1.md#a-let-whose-other-arms-leave).
+
+### String payloads and error propagation
+
+- `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
+  pair with `string`. `match` and `if let` consume them (`match borrow` reads a
+  named value); parameters take `own` or `borrow`, also chosen from the body; `?` propagates the same error
+  type, also inside `return Ok(f(n)?);`, but not in a loop. Not in fields or Project
+  signatures, nor `?` while an owned `string` made earlier or passed in is live
+  (`SPX-T218`): apply `?` first, or take `borrow str`. In a function that returns
+  `Result<string, i64>`, `let v = f(n)?;` of a `Result<i64, i64>` has neither limit
+  ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
+
+### Formatting fields and JSON values
+
+| Function | Signature |
+| --- | --- |
+| `string_format` | `(literal, fields...) -> string`; literal-only template, up to 32 fields; `{}`, `{:.2}`, `{:>8}`, `{:<8}`, `{:-^8}`, `{:08}` |
+| `json_parse(text)` | `Result<Json, string>`; `v["user"][0]`, `v["n"].as_i64()`, `v["n"] = 3;`, `v.push(x);`, `println(v)`, `let v: Json = {"a": [1]};` ([JSON Value](JSON-VALUE-V1.md)) |
+
+### Web command inputs and lint rules
+
+- On the web: with only argument, stdin, `fs.read`, environment, clock and output effects,
+  `--target web` builds; load it with `instantiateBytes(bytes,
+  { args: ["a"], stdin: "text", files: { "a.txt": "text" }, env: { NAME: "value" }, clockMs: Date.now() })`.
+
+`check FILE --lint`: `SPX-LINT010` environment text reaches an output,
+`SPX-LINT013` unchecked input becomes a path, host, URL or command
+(`@audit("reason")` before the one-call statement accepts it), `SPX-LINT019` an
+effect that nothing needs, `SPX-LINT020` a literal argument that a `requires`
+refuses, `SPX-LINT021` a value replaced before it is read ([rules](LINT-V1.md)).
+
+### Sorting, updating and checking record vectors
+
+`vec_sort_by<Row>(rows,"priority:desc,arrival:asc")`: 1..8 unique literal keys,
+one admitted flat monomorphic record (SPX-T311). Consumes Vec; stable
+ties/payload owners. End loans first. Descending swaps operands (signed MIN safe).
+vec_sort_owned keeps declaration order. [Sort](EXPLICIT-RECORD-SORT-KEYS-V1.md).
+
+`vec_update_field<Row>(rows,index,value,"count")`: consume/renew Vec, write one
+exact Copy scalar. Last arg: literal field name. Invariant-free flat
+owned-leaf records only (SPX-T320); usize index, exact RHS type. End field loans. No leaf clone/capacity change. Gate pending:
+[contract](OWNED-RECORD-SCALAR-FIELD-UPDATE-V1.md), `help language author:update-field`.
+
+`vec_unique_by<Row>(rows,"id")` -> bool: duplicate check on one literal String or
+i64/i32/u8/usize/bool/char field; named own/borrow record Vec (SPX-T319).
+Borrows rows; preserves keys/order/generation. Floats, Bytes, paths
+and temporaries refuse. [Uniqueness](BORROWED-RECORD-FIELD-UNIQUENESS-V1.md).
 
 ## Where the rules live
 

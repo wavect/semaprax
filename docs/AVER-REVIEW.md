@@ -6,13 +6,18 @@ Audience: language, compiler and agent tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/jasisz/aver/tree/fd090ae015c24b61814fe98d2a33ea5558f1e2ce) · [Release 0.40.0](https://github.com/jasisz/aver/releases/tag/v0.40.0) · [OPT #3005](https://github.com/wavect/semaprax/issues/3005)
 
+**Follow-up, 26 December 2026.** The [25 December survey](https://github.com/wavect/semaprax/issues/3079)
+ran SEMAPRAX at `00c562822`. A second manual check at `281ce0734` recorded the
+loop, effect, law and plain match examples below. The survey read help for
+`--boundary-answers` without executing that command. The original measurements
+remain attached to 0.13.0.
+
 Aver is a statically typed language "for AI to write and humans to review".
 Its strongest idea is that a compiled WebAssembly file can ship with a Lean
 proof of what its exports compute, checked against the delivered bytes by a
-separate verifier. SEMAPRAX has a comparable theorem, but only for a scalar
-profile and only through a repository driver. Aver is also ahead on source
-laws, termination measures and effect-list maintenance. SEMAPRAX is ahead on
-persistent identities, semantic change tooling, ownership, loops, the MCP
+separate verifier. SEMAPRAX can emit a receipt for a narrower scalar profile. The table
+distinguishes the proof attached to a module from the checks on its source.
+The original review found strengths in persistent identities, semantic change tooling, ownership, loops, the MCP
 server and the breadth of machine-readable evidence.
 
 This review read Aver at commit `fd090ae` (tag `v0.40.0`, committed
@@ -24,6 +29,15 @@ run.** Every statement about its behavior is its documentation's claim. The
 SEMAPRAX observations come from a local debug build that reports
 `semaprax 0.13.0`, on four small files kept outside the repository. No model
 was called and no timing was measured.
+
+**Correction, 25 December 2026.** The first version of the table compared the
+certificate under "Is the delivered binary what the source means?" and set it
+against our replay, which starts from the source and runs the compiler. A reader
+pointed out that the certificate answers another question: what these exact bytes
+compute. That is right. The table now separates the two questions and compares the
+certificate with our receipt, which `--certify` writes since #3012. For these rows
+the current [certification document](https://github.com/jasisz/aver/blob/main/docs/certification.md) was read again. Calling one of the two
+"more general" was wrong. Follow-ups: #3065, #3066, #3067.
 
 ## What Aver is
 
@@ -53,21 +67,31 @@ verify safeDivide
 
 | Question | Aver 0.40.0 (as documented) | SEMAPRAX (as observed or documented) | Verdict |
 | --- | --- | --- | --- |
-| Is the delivered binary what the source means? | [`aver compile --target wasm-gc --certify`](https://github.com/jasisz/aver/blob/fd090ae015c24b61814fe98d2a33ea5558f1e2ce/docs/certification.md) writes a certificate bound to the file's hash. `aver-cert verify` rebuilds the proof with pinned Lean 4.35 and replays it. Pure functions over Int, Bool, String, records, variants and lists are admitted; effectful functions and Float arithmetic are declined and listed as uncertified. | The [Kernel-0 theorem](../proofs/kernel-stack/README.md) covers every finite evaluation of checked `i64` and `bool` programs, and the [resource theorem](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md) matched 18 complete production Wasm files byte for byte. It runs through a Python driver in `proofs/`. `help all` lists no certificate command. | Aver ahead on product and on data types. SEMAPRAX's theorem is general over its profile and includes fault codes. |
+| What do these exact bytes compute? | [`aver compile --target wasm-gc --certify`](https://github.com/jasisz/aver/blob/main/docs/certification.md) writes a certificate with a plan, the meaning of each certified function. `aver-cert verify` lowers the plan to Wasm itself, requires the result to equal the code in the file, and Lean checks that this code computes what the plan means. It needs the file, the certificate and the checker; not the source, and not the compiler. Pure functions over Int, Bool, String, records, variants, Option, Result and lists are admitted. A module may also hold uncertified functions, which are listed with a reason. The basic statement is about calls that return; a second level also proves that they return. | `build --target wasm --certify` writes a receipt, and [certificate.py](../proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler) checks the module with the receipt and Lean, without the compiler. The profile is `i64` and `bool` functions, also with assignments, loops, early exits, prints and recursion (#3067). Each export whose callees are in the profile has its own theorem for every argument list, and the others get a reason (#3065). A module with a memory has no certified export. The statement includes the output, the arithmetic failure codes and those of contracts. It includes termination for functions without `while`, `loop` and recursion; for the others it is about each run that ends, and the report says which case it is. | Aver ahead on data types (#3067). Both certify single functions of a module. SEMAPRAX states more about failures, for a far smaller profile. |
+| Is that the function I wrote? | A separate proof, called a source bridge, that the plan computes the source function. Not every certified function has one, and it is relative to the source model that the compiler emits. Without a bridge the compiler is trusted for this link. | The receipt carries the canonical source text itself, and Lean checks that the certified functions render to that text. `--source` compares it with the copy of the reader, and the report says whether that was done (#3066). That the compiler reads the text as the model does remains an assumption. | Different designs. SEMAPRAX has no gap here inside its profile; Aver covers far more functions. |
+| Can the build be repeated and compared? | Not what the certificate claims; its documentation says that it is no attestation of a reproducible build. | The [Kernel-0 theorem](../proofs/kernel-stack/README.md) and the [resource theorem](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md) are replayed by a driver that starts from the source, runs the compiler and compared 18 complete Wasm files byte for byte. | Not comparable: the replay is about the compiler's output for given sources, a certificate is about a given file. |
 | What must a certificate reader trust? | The verifier, one Wasm validator check, Lean, SHA-256 and named runtime helper contracts, which are pinned but not proved. A `--paranoid` mode uses every kernel the Lean release ships. | The local receipt binds tool executables by hash; at most `propext`, `Classical.choice` and `Quot.sound`; arithmetic imports are a modeled host ABI. | Comparable honesty. Both name what is not proved. |
 | Examples beside the code | `verify fn` cases are required by `aver check` for every pure non-trivial function. | [`test_` cases](PROJECT-TEST-CASES-V1.md) in the same file ran with `semaprax test calc.spx`: 2 passed. They are optional. | Aver ahead on enforcement. |
-| Universal properties | `verify f law name` with `given` domains, `when` guards, `because` steps, `induction x`; `aver proof` exports to Lean and auto-proves some shapes, emitting `sorry` otherwise. | `requires`/`ensures` are runtime guards. [`properties`](PROPERTY-TESTS-V1.md) samples them; [verify_contracts.py](../scripts/graph_review/VERIFY-CONTRACTS.md) discharges a module with Z3; [list induction](LIST-INDUCTION-V1.md) covers five fixed laws. | Aver ahead in the source language. SEMAPRAX ahead on solver-backed counterexamples and replayable receipts. |
-| Termination | `shrinks` laws name a measure, are sampled by `verify` and proved by `aver proof`; mutual circles are allowed when something gets smaller. | A syntactic rank in the proof drivers. No source clause. | Aver ahead. See the paired run below. |
-| Adversarial inputs | `aver audit --hostile` adds type-boundary values to every law and hostile answers to classified effects. | `properties` includes boundary scalars; [alternate results](PROPERTY-MUTATIONS-V1.md) test contract strength. Effect answers in tests are the fixed `@given_…` texts. | Split. Aver ahead on hostile effect answers; SEMAPRAX ahead on mutation of results. |
-| Effect lists | Method-level, such as `Disk.readText`. `aver effects` reports missing and unused entries against the computed minimum and `--write` rewrites them. | `permit` and `uses` are checked; a missing entry is `SPX-E102`. A surplus entry was accepted without a warning. | Aver ahead on maintenance. SEMAPRAX enforces grants at run time under a [policy](HOSTED-COMMAND-BUDGETS-V1.md). |
-| Capabilities per target | `aver capabilities` prints one row per contract for each of four targets. | [`capability-manifest`](CAPABILITY-MANIFEST-V1.md) covers five ambient domains only. | Aver ahead on coverage of its own effects. |
+| Universal properties | `verify f law name` with `given` domains, `when` guards, `because` steps, `induction x`; `aver proof` exports to Lean and auto-proves some shapes, emitting `sorry` otherwise. | A [file law](FILE-LAWS-V1.md) relates calls directly. `properties` samples it. Since [#3072](https://github.com/wavect/semaprax/issues/3072), `test` can prove some laws whenever the calls return. The separate [list induction](LIST-INDUCTION-V1.md) route covers five fixed laws. | Aver has source induction steps. Our file laws do not feed the general Lean or Z3 routes. |
+| Termination | `shrinks` laws name a measure, are sampled by `verify` and proved by `aver proof`; mutual circles are allowed when something gets smaller. | A [`decreases` clause](PROPERTY-TESTS-V1.md#decreases-clauses) names a measure for a function or loop. Samples compare successive values and `SPX-LINT018` detects some failures statically. | The sample check alone cannot prove termination. |
+| Adversarial inputs | `aver audit --hostile` adds type-boundary values to every law and hostile answers to classified effects. | [Boundary answers](PROJECT-TEST-CASES-V1.md#boundary-answers) vary one declared input at a time. [Result mutations](PROPERTY-MUTATIONS-V1.md) probe contract strength. | The 25 December survey at `00c562822` inspected help only for `--boundary-answers`. No matched run. |
+| Effect lists | Method-level, such as `Disk.readText`. `aver effects` reports missing and unused entries against the computed minimum and `--write` rewrites them. | A missing effect is `SPX-E102`. A surplus declaration can trigger `SPX-LINT019` and a [fix plan](https://github.com/wavect/semaprax/issues/3014). | Both detect extra effects. Compare fixes separately from runtime grants. |
+| Capabilities per target | `aver capabilities` prints one row per contract for each of four targets. | [`capability-manifest`](CAPABILITY-MANIFEST-V1.md#language-effects-and-targets) keeps the five ambient domains and adds `language_effects` rows for interpreter, native and Wasm. | A row distinguishes provided, host-bound and unsupported effects. |
 | Record and replay | `aver run --record`, `aver replay --test --diff`; recordings are stated to be byte-compatible across three backends. | `run --caps --policy --record` and `--replay`. | Comparable; cross-backend equality not checked here. |
 | Context for an agent | `aver context --budget 10kb`, `--decisions-only`. | `context`, `doc --max-bytes`, `query`, `compact`, and the [MCP service](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md). | SEMAPRAX ahead in depth; Aver has decisions as data. |
-| Onboarding | `aver agent-connect` writes two skill files and a marked `AGENTS.md` section, idempotently; `llms.txt`; a browser playground. | [`llms.txt`](../llms.txt), a [skill file](../skills/semaprax/SKILL.md), `skills get`, generated project guides. No playground. | Aver ahead on one-command install and the playground. |
+| Onboarding | `aver agent-connect` writes two skill files and a marked `AGENTS.md` section, idempotently; `llms.txt`; a browser playground. | [`llms.txt`](../llms.txt), a [skill](../skills/semaprax/SKILL.md), `skills get` and generated guides. [Playground source](PLAYGROUND-V1.md) exists. | No hosted SEMAPRAX playground was verified in this survey. |
 | Editor and agent protocol | LSP and a VS Code extension. The README and CLI reference do not mention MCP. | LSP, VS Code extension, MCP. | SEMAPRAX ahead. |
 | Changing code safely | Text edits and `aver format`. | Stable `@id`s, semantic patches, `change preview`, `assurance-diff`, [contract lock](CONTRACT-LOCK-V1.md). | SEMAPRAX ahead. |
 
 ## Paired programs
+
+**26 December 2026, comparison with `00c562822` and `281ce0734`.** The three
+observations below record 0.13.0. A plain match on the owned `Result` of a call
+subsequently ran. This does not establish every `if let` form. A single file
+can declare a law comparing two calls. [#3013](https://github.com/wavect/semaprax/issues/3013)
+also records support for matches and `Result` in properties, two-sided input
+bounds and strict failure on deferred functions. The old 7-of-32 count was
+never remeasured for this review.
 
 **Calculator.** The Aver example above was ported with a `Result<i64, string>`
 function, an `add` with two bounded `requires` and `ensures result == b + a`,
@@ -89,18 +113,28 @@ things were learned on the way.
 - A law that relates two calls, such as `add(a, b) => add(b, a)`, has no
   single-file form here; the `ensures` above states it by rewriting the body.
 
-**Effects.** A function declared `uses { clock.read }` and performed nothing.
+**Effects in 0.13.0.** A function declared `uses { clock.read }` and performed nothing.
 `check` and `check --lint` reported no warning. `capability-manifest` on the
 same file answered `SPX-K202`: `clock.read`, the effect used in our own skill
 file, is outside the manifest's vocabulary. A stdout test with
 `@expect_stdout("Hello, Ada!\n")` passed.
 
-**Termination.** `spin(i)` calls itself with `i + 0 * i + 1 - 1`, which equals
+**25 December 2026, `281ce0734`.** The unused clock declaration drew
+`SPX-LINT019`. The manifest accepted `clock.read`. Its target row distinguishes
+a host binding on Wasm from provision on the interpreter and native target.
+
+**Termination in 0.13.0.** `spin(i)` calls itself with `i + 0 * i + 1 - 1`, which equals
 `i`. `check --lint` passed, since `SPX-LINT018` compares argument text.
 `properties` reported `call_depth_exceeded` as a runtime reason, no
 counterexample, and exit 0. In Aver the same function would need a `shrinks`
 law or an automatic structural case, and a failed sample names the call line
 and the measure before and after.
+
+**26 December 2026.** The `00c562822` survey revisited this case. With
+`decreases i`, the [documented rule](LINT-V1.md#a-loop-or-recursion-without-progress)
+at `322668b6b` recognizes the unchanged affine expression above. The manual
+check at `281ce0734` also flagged a growing loop measure. Neither observation
+proves that the original unannotated program terminates.
 
 ## What is not comparable
 
@@ -130,6 +164,13 @@ and the measure before and after.
   soundness fix, taken from the notes.
 
 ## Gaps
+
+These requests record the gaps seen in SEMAPRAX 0.13.0.
+
+**26 December 2026.** Read items 2–7 against the `00c562822` survey above
+and [#3013](https://github.com/wavect/semaprax/issues/3013) and
+[#3014](https://github.com/wavect/semaprax/issues/3014). The proposals preserve
+the original scope, including the outstanding solver request in item 3.
 
 1. **[OPT] Certify a Wasm build from the command line and verify it with a separate tool**
    Add `build --target wasm --certify` for the Kernel-0 profile, writing the receipt beside the module.

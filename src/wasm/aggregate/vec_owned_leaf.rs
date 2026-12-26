@@ -2,7 +2,7 @@
 //! The old tag-10 two-Bytes carrier remains byte-for-byte on its old routes.
 mod field_unique;
 mod field_update;
-mod sort_keys;
+pub(super) mod sort_keys;
 use super::*;
 use sha2::{Digest, Sha256};
 
@@ -34,11 +34,32 @@ pub(super) fn is_row(ty: &ResolvedType) -> bool {
 
 /// A field whose word is an owning handle rather than scalar bits.
 fn owns(ty: &ResolvedType) -> bool {
-    matches!(ty, ResolvedType::Bytes | ResolvedType::String) || is_row(ty)
+    matches!(ty, ResolvedType::Bytes | ResolvedType::String) || holds_words(ty)
+}
+
+/// The field of an admitted [`Descriptor`] that is a vector: of a scalar, of a
+/// text, or of records of those.
+fn holds_words(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, .. }
+        if declaration.as_str() == crate::prelude::VEC_ID)
+}
+
+/// The tag of the words of such a vector. Those of a record of scalars are kept
+/// as `i64`, and elements with texts as a leaf vector.
+fn words_tag(program: &ResolvedProgram, ty: &ResolvedType) -> Result<i32, Diagnostic> {
+    if is_row(ty) {
+        vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))
+    } else if crate::hir::owned_leaf_collection::owner_rows(&program.declarations, ty).is_some() {
+        Ok(NEW_TAG as i32)
+    } else {
+        Ok(1)
+    }
 }
 
 /// Each field byte is `(type_tag << 4) | physical_slot`. Type tags 1..8
-/// match scalar Vec, 9 is Bytes and 10 is String. Zero bytes terminate a
+/// match scalar Vec, 9 is Bytes and 10 is String. A scalar Vec in a field is
+/// 11 with the tag of its scalar, or 11 for elements with texts, in the low
+/// four bits, and its slot is its position; a whole row is 11 with slot 0. Zero bytes terminate a
 /// descriptor shorter than eight fields. The separate identity is a digest
 /// of the authored declaration and ordered field identities and types.
 pub(super) struct Descriptor {
@@ -84,7 +105,7 @@ pub(super) fn descriptor(
         let code = match ty {
             ResolvedType::Bytes => 9_u8,
             ResolvedType::String => 10,
-            _ if is_row(ty) => ROW_CODE,
+            _ if holds_words(ty) => ROW_CODE,
             _ => u8::try_from(vec_element_tag(ty)?).map_err(|_| error("invalid Vec field tag"))?,
         };
         let slot = if let (Some(legacy), Some(id)) = (&legacy_fields, id) {
@@ -98,8 +119,13 @@ pub(super) fn descriptor(
         } else {
             position
         };
+        let low = if id.is_some() && holds_words(ty) {
+            usize::try_from(words_tag(program, ty)?).map_err(|_| error("invalid Vec field tag"))?
+        } else {
+            slot
+        };
         let byte = (code << 4)
-            | u8::try_from(slot).map_err(|_| error("Vec field slot exceeds descriptor"))?;
+            | u8::try_from(low).map_err(|_| error("Vec field slot exceeds descriptor"))?;
         shape |= u64::from(byte) << (position * 8);
         if let Some(id) = id {
             digest.update(id.as_str().as_bytes());
@@ -265,6 +291,40 @@ pub(super) fn emit_imports(output: &mut Vec<u8>, types: &Imports) {
     }
 }
 
+/// The functions of `leaf_memory.txt` that take the place of an import, which is
+/// that far after [`import_base`].
+const MODULE_FUNCTIONS: [(&str, u32); 9] = [
+    ("leaf_new", NEW),
+    ("leaf_push", PUSH),
+    ("leaf_clone", CLONE_AT),
+    ("leaf_replace", REPLACE),
+    ("leaf_reserve", RESERVE),
+    ("leaf_sort", SORT),
+    ("leaf_into_iter", INTO_ITER),
+    ("leaf_iter_next", ITER_NEXT),
+    ("leaf_iter_drop", ITER_DROP),
+];
+
+/// The imports that the functions of `leaf_memory.txt` call.
+pub(super) fn module_imports(program: &ResolvedProgram) -> Vec<(&'static str, u32)> {
+    let base = import_base(program);
+    vec![
+        ("host.leaf_new", base + NEW),
+        ("host.leaf_push", base + PUSH),
+        ("host.leaf_clone", base + CLONE_AT),
+        ("host.leaf_replace", base + REPLACE),
+        ("host.leaf_reserve", base + RESERVE),
+        ("host.leaf_sort", base + SORT),
+        ("host.leaf_into_iter", base + INTO_ITER),
+        ("host.leaf_iter_next", base + ITER_NEXT),
+        ("host.leaf_iter_drop", base + ITER_DROP),
+        ("host.leaf_read", base + IMPORT_COUNT),
+        ("host.leaf_update", field_update::import_index(program)),
+        ("host.leaf_row_len", row_import(program, 0)),
+        ("host.leaf_cell", row_import(program, 1)),
+    ]
+}
+
 /// Nested-vector reads follow every older optional import.
 fn row_import(program: &ResolvedProgram, offset: u32) -> u32 {
     sort_keys::import_index(program)
@@ -306,8 +366,23 @@ impl Emitter<'_> {
     }
 
     fn leaf_call(&mut self, offset: u32) {
+        let function = self.leaf_import_function(offset);
         self.output.push(0x10);
-        write_u32(self.output, import_base(self.program) + offset);
+        write_u32(self.output, function);
+    }
+
+    /// What answers the call of the import that far after [`import_base`].
+    pub(in crate::wasm::aggregate) fn leaf_import_function(&self, offset: u32) -> u32 {
+        let import = import_base(self.program) + offset;
+        MODULE_FUNCTIONS
+            .iter()
+            .find(|(_, known)| *known == offset)
+            .map_or(import, |(name, _)| self.module_function(name, import))
+    }
+
+    /// Reads one field of one element.
+    pub(in crate::wasm::aggregate) fn leaf_read_function(&self) -> u32 {
+        self.module_function("leaf_read", import_base(self.program) + IMPORT_COUNT)
     }
 
     fn leaf_metadata(&mut self, descriptor: &Descriptor) {
@@ -400,17 +475,15 @@ impl Emitter<'_> {
                 local: scratch.local,
                 offset: scratch.offset + position as u32 * 8,
             };
-            if is_row(ty) {
+            if holds_words(ty) {
                 // The length query authenticates the handle and its scalar tag.
                 self.emit_pointer(pointer);
                 self.load_scalar(&ResolvedType::I64);
                 self.output.push(0x41);
-                write_i64(
-                    self.output,
-                    i64::from(vec_element_tag(&crate::vec_ops::nested::resolved_cell(ty))?),
-                );
+                write_i64(self.output, i64::from(words_tag(self.program, ty)?));
+                let length = self.vec_function(crate::vec_ops::VecOp::Len);
                 self.output.push(0x10);
-                write_u32(self.output, self.vec_function(crate::vec_ops::VecOp::Len));
+                write_u32(self.output, length);
                 self.output.push(0x1a);
             } else if matches!(ty, ResolvedType::Bytes | ResolvedType::String) {
                 owned_positions.push(position);
@@ -424,8 +497,9 @@ impl Emitter<'_> {
                 self.trap_if();
                 self.emit_pointer(pointer);
                 self.load_scalar(&ResolvedType::I64);
+                let view = self.byte_view_function();
                 self.output.push(0x10);
-                write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+                write_u32(self.output, view);
                 self.output.push(0x1a);
                 self.output.push(0x0b);
             } else {
@@ -494,7 +568,7 @@ impl Emitter<'_> {
                 ResolvedType::I32 | ResolvedType::U8 | ResolvedType::Char | ResolvedType::Bool => {
                     self.output.push(0xa7)
                 }
-                _ if is_row(ty) => {}
+                _ if holds_words(ty) => {}
                 _ => {
                     return Err(error(
                         "owned-leaf result field is outside admitted scalar profile",
@@ -512,6 +586,43 @@ impl Emitter<'_> {
                 }
                 Value::Aggregate { .. } => {
                     return Err(error("owned-leaf result field is aggregate"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A copied vector has no descriptor of its records yet, which a sort or a
+    /// uniqueness check of them asks for. Binding it changes no element.
+    fn leaf_bind_rows(
+        &mut self,
+        expr: &ResolvedExpr,
+        copy: &Value,
+        descriptor: &Descriptor,
+    ) -> Result<(), Diagnostic> {
+        if !binds_record_keys(self.program) {
+            return Ok(());
+        }
+        for (id, ty) in &descriptor.fields {
+            let rows =
+                crate::hir::owned_leaf_collection::record_rows(&self.program.declarations, ty);
+            let (Some(id), Some(record)) = (id, rows) else {
+                continue;
+            };
+            let field = self.project_value(copy, id)?;
+            match &field {
+                Value::ScalarMemory { pointer, .. } => {
+                    self.emit_pointer(*pointer);
+                    self.explicit_sort(expr, record, &field, true)?;
+                    self.store_scalar(ty);
+                }
+                Value::Scalar { local, .. } => {
+                    self.explicit_sort(expr, record, &field, true)?;
+                    self.output.push(0x21);
+                    write_u32(self.output, *local);
+                }
+                Value::Aggregate { .. } | Value::Bottom => {
+                    return Err(error("copied Vec field has no runtime storage"));
                 }
             }
         }
@@ -542,8 +653,9 @@ impl Emitter<'_> {
         self.get_scalar(owner);
         self.output.push(0x41);
         write_i64(self.output, tag);
+        let length = self.vec_function(crate::vec_ops::VecOp::Len);
         self.output.push(0x10);
-        write_u32(self.output, vec_import_base(self.program) + 2);
+        write_u32(self.output, length);
         self.output.push(0x5a); // i64.ge_u
         self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)
     }
@@ -554,13 +666,13 @@ impl Emitter<'_> {
         owner: &Value,
         tag: i64,
     ) -> Result<(), Diagnostic> {
-        let base = vec_import_base(self.program);
-        for offset in [2, 3] {
+        use crate::vec_ops::VecOp;
+        for function in [VecOp::Len, VecOp::Capacity].map(|op| self.vec_function(op)) {
             self.get_scalar(owner);
             self.output.push(0x41);
             write_i64(self.output, tag);
             self.output.push(0x10);
-            write_u32(self.output, base + offset);
+            write_u32(self.output, function);
         }
         self.output.push(0x5a); // len >= capacity
         self.emit_vec_failure_if(expr, STATUS_VEC_PUSH_FULL)
@@ -668,12 +780,7 @@ impl Emitter<'_> {
                         .get(&expr.id)
                         .ok_or_else(|| error("owned-leaf clone scratch is absent"))?,
                 };
-                self.emit_pointer(scratch);
-                self.output.push(0x41);
-                write_i64(self.output, 0xa5);
-                self.output.push(0x41);
-                write_i64(self.output, 64);
-                self.output.extend([0xfc, 0x0b, 0x00]);
+                self.fill(scratch, 0xa5, 64);
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&index);
@@ -689,8 +796,9 @@ impl Emitter<'_> {
                 self.trap_if();
                 self.leaf_validate_words(scratch, &descriptor)?;
                 self.leaf_store_words(&result, scratch, &descriptor)?;
+                self.leaf_bind_rows(expr, &result, &descriptor)?;
             }
-            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear => {
+            VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy | VecOp::Clear | VecOp::Pop => {
                 let _ = self.emit_expr(&args[0])?;
                 let additional = if op == VecOp::ReserveOwned {
                     let value = self.emit_expr(&args[1])?;
@@ -701,14 +809,16 @@ impl Emitter<'_> {
                 };
                 let owner = self.leaf_owner_epoch(expr, args)?;
                 self.get_scalar(&owner);
-                if op == VecOp::Clear {
+                if matches!(op, VecOp::Clear | VecOp::Pop) {
                     self.output.push(0x41);
                     write_i64(self.output, descriptor.tag);
+                    if op == VecOp::Pop {
+                        self.output.push(0x42);
+                        write_i64(self.output, 1);
+                    }
+                    let function = self.vec_function(op);
                     self.output.push(0x10);
-                    write_u32(
-                        self.output,
-                        vec_import_base(self.program) + VEC_IMPORT_COUNT + 2,
-                    );
+                    write_u32(self.output, function);
                 } else if op == VecOp::SortBy {
                     // owner was pushed above; explicit_sort emits it itself.
                     self.output.push(0x1a);
@@ -729,6 +839,8 @@ impl Emitter<'_> {
                 // allocation failure lane in the canonical cleanup plan.
                 if op == VecOp::ReserveOwned {
                     self.emit_vec_failure_if(expr, STATUS_VEC_ALLOCATION_FAILURE)?;
+                } else if op == VecOp::Pop {
+                    self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
                 } else {
                     self.trap_if();
                 }
@@ -740,11 +852,9 @@ impl Emitter<'_> {
                 self.get_scalar(&borrowed);
                 self.output.push(0x41);
                 write_i64(self.output, descriptor.tag);
+                let function = self.vec_function(op);
                 self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    vec_import_base(self.program) + if op == VecOp::Len { 2 } else { 3 },
-                );
+                write_u32(self.output, function);
                 self.output.push(0x21);
                 write_u32(self.output, scalar_local(&result)?);
             }
@@ -766,8 +876,9 @@ impl Emitter<'_> {
                 self.get_scalar(&borrowed);
                 self.leaf_metadata(&descriptor);
                 self.get_scalar(&row);
+                let length = self.module_function("leaf_row_len", row_import(self.program, 0));
                 self.output.push(0x10);
-                write_u32(self.output, row_import(self.program, 0));
+                write_u32(self.output, length);
                 if let Some(column) = &column {
                     self.output.push(0x5a); // column >= row length
                     self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -775,8 +886,9 @@ impl Emitter<'_> {
                     self.leaf_metadata(&descriptor);
                     self.get_scalar(&row);
                     self.get_scalar(column);
+                    let cell = self.module_function("leaf_cell", row_import(self.program, 1));
                     self.output.push(0x10);
-                    write_u32(self.output, row_import(self.program, 1));
+                    write_u32(self.output, cell);
                     self.store_vec_element_bits(&result, &expr.ty)?;
                 } else {
                     self.output.push(0x21);

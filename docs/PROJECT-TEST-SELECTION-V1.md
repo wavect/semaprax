@@ -120,13 +120,45 @@ This mode omits revisions, evidence digests, skipped declarations,
 fuel counts and clause details. Use JSON for an audit or to obtain a
 revision. Combining `--lines` with `--json` or `--brief` is a usage error.
 
+## Compact law decisions
+
+Run `semaprax test --case calculator.add.commutes --decisions` for one
+verdict per selected ID. The same flag works with `--affected-by`. Ordinary
+cases keep their `PASS` and `FAIL` lines. A law prints `PROVED`, `UNDECIDED`,
+`REFUTED` or `NOT_EVALUATED` followed by its stable ID. A failed law also
+prints its reason on that line. A proof covers returning inputs under the
+[law decision rules](FILE-LAWS-V1.md#decisions). A passing sample alone
+remains undecided. The flag changes neither exit status nor evaluation.
+
+This mode uses the complete selection's byte limit and stable ordering. It
+cannot be combined with discovery or another output mode. Where reachability
+requires the whole suite, the command still reports the fallback on stderr
+and prints the whole suite's ordinary decisions.
+
+At `057a62a95`, the two-law fixture in
+[`laws_are_listed_selected_and_followed_like_cases`](../tests/project/developer_loop/affected.rs)
+selected `--case aff.tests.keeps --case aff.add.commutes`. Both runs exited
+1 and reported the same ordered IDs, proof and counterexample. Counts
+include the final newline on stdout, using `tiktoken` 0.14.0 with
+`o200k_base`.
+
+| Output | UTF-8 bytes | Tokens |
+| --- | ---: | ---: |
+| `--json` | 685 | 229 |
+| `--decisions` | 108 | 36 |
+
+The shorter format omits the revision, payload digest and sample counts.
+These savings describe this pair of laws. A long counterexample takes
+space in both formats.
+
 ## Bounds and diagnostics
 
-`--max-steps` has the interpreter's default of 1,000,000 and range of
+`--max-steps` has a default of 10,000,000 and a range of
 1 through 160,000,000 per case. `--max-bytes` defaults to 65,536 and
 ranges from 2,048 through 16,777,216. Full report construction is
-bounded for every output mode. Oversized results fail without
-truncation.
+bounded for every output mode. The budget counts intermediate JSON
+strings as well as the final envelope, so the serialized length alone
+is a lower bound. Oversized results fail without truncation.
 
 | Exit | Meaning |
 | --- | --- |
@@ -175,5 +207,5 @@ cannot stand for it: the suite `main` reaches a target without going through a
 named case (including a module without cases), or the declaration kind is not
 tracked, such as a protocol or implementation. An identity that no
 declaration has is `SPX-F117` and names the nearest stable ID. The option does
-not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage` or a
-native target. The owning gate is `project::developer_loop::affected`.
+not combine with `--case`, `--list`, `--lines`, `--brief`, `--coverage`,
+`--fail-undecided` or a native target. The owning gate is `project::developer_loop::affected`.

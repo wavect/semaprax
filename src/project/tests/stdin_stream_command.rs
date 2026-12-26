@@ -129,7 +129,7 @@ fn table_layout_selects_the_explicit_v23_stream_profile() {
 }
 
 #[test]
-fn stream_profile_refuses_web_and_npm_before_artifact_creation() {
+fn stream_profile_refuses_inline_web_and_npm_builds() {
     let root = fixture();
     let before = file_inventory(&root);
     let web_error = with_authenticated_project(&root.join(MANIFEST_FILE), |snapshot| {
@@ -359,3 +359,5 @@ mod collection_records;
 mod owned_data;
 #[path = "stdin_stream_command/stream_records.rs"]
 mod stream_records;
+#[path = "stdin_stream_command/web_package.rs"]
+mod web_package;

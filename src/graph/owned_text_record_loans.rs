@@ -42,6 +42,7 @@ fn string_record_slot(
                         lifecycle.as_str(),
                         crate::cleanup::STRING_DROP_LIFECYCLE_ID
                             | crate::map_ops::DROP_ID
+                            | crate::cleanup::VARIANT_DROP_LIFECYCLE_ID
                             | crate::string_ops::MAP_DROP_LIFECYCLE_ID
                     ) =>
                 {

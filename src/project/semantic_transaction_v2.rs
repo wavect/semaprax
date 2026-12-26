@@ -272,22 +272,18 @@ impl SemanticTransactionV2 {
             ));
         }
         // Every source other than the edited one is unaffected by this
-        // transaction, so it retains the pre-existing exact canonical,
-        // comment-free requirement -- but only of the sources the candidate
-        // actually rewrites or drops (issue #277, porting #274's v1 fix):
-        // `canonical_sources::require_comment_free_canonical_rewrites` below
+        // transaction, so it retains the canonical requirement, with every
+        // comment kept -- but only of the sources the candidate actually
+        // rewrites or drops (issue #277, porting #274's v1 fix):
+        // `canonical_sources::require_canonical_rewrites` below
         // checks that differentially, after the candidate exists, rather
         // than across the whole base workspace up front. That is what lets
         // a project whose bundled dependency closure (`std.auth`,
         // `std.jobs`) carries comments still use this route: those sources
         // are untouched by this operation, so `materialize` preserves their
         // exact base bytes and the differential check has nothing to
-        // require of them. See CANONICAL-COMMENTS-V1's nonclaim for
-        // workspace-level routes: only the one authenticated edited source
-        // may now carry comments, and only in their canonical position (a
-        // file `fmt --check` already accepts). Non-canonical whitespace, and
-        // comments elsewhere in a source this operation actually rewrites,
-        // remain out of scope for this bounded route; see
+        // require of them. The edited source may carry comments in their
+        // canonical position only (a file `fmt --check` already accepts); see
         // docs/UNIVERSAL-SEMANTIC-TRANSACTION-V2.md.
         let target_source = base
             .sources()
@@ -318,10 +314,11 @@ impl SemanticTransactionV2 {
             }),
         )?;
         let candidate = initial.apply(initial.candidate_digest(), &change)?;
-        canonical_sources::require_comment_free_canonical_rewrites(
+        canonical_sources::require_canonical_rewrites(
             &base,
             candidate.revision(),
             Some(&old.path),
+            None,
         )?;
         let replacement = if target_comment_free_canonical {
             require_source_preserving_expression_replacement(
@@ -804,17 +801,16 @@ fn require_source_preserving_expression_replacement(
 /// — bytes outside the authenticated span are preserved exactly — for an
 /// edited source that admits comments in their canonical position rather
 /// than requiring it be comment-free. `materialize` (the shared candidate
-/// rebuild used by every intent kind) reprints every source through
-/// `format::canonical`, which has no comment representation, so the
-/// candidate's own edited-source text is always comment-free; this function
-/// never widens that. Instead it independently locates the new expression's
+/// rebuild used by every intent kind) reprints a rewritten source in canonical
+/// form and moves comments to their canonical position, or drops them when it
+/// cannot place them. This function does not depend on that. It locates the new expression's
 /// isolated canonical text (`candidate.expression_replacement_preview`,
 /// produced from the mutated AST node alone) and splices it into the
 /// authenticated span of the *original* comment-bearing bytes, so every
 /// comment and byte outside the span, and the run of legal formatting the
 /// comments sit in, survive untouched. The splice is then independently
 /// reparsed and its comment-free canonical projection is required to equal
-/// the already fully validated candidate text byte-for-byte, so any
+/// the one of the already fully validated candidate byte-for-byte, so any
 /// discrepancy (a missed comment, a misidentified span, an ambiguous
 /// reselection) fails the transaction closed rather than silently choosing.
 ///
@@ -884,12 +880,13 @@ fn require_comment_preserving_expression_replacement(
         crate::parse_with_comments(&preserved, path).map_err(|error| vec![error])?;
     // A replacement identical to the old text leaves the candidate's source
     // bytes untouched (comments included), so the exact splice must then be
-    // byte-identical to it; otherwise the candidate is the comment-free
-    // canonical rebuild the splice must reproduce.
+    // byte-identical to it; otherwise the splice must have the comment-free
+    // canonical text of the candidate's rebuild.
     let structurally_verified = if candidate_source.source() == raw {
         preserved == raw
     } else {
-        crate::format::canonical(&spliced_program) == candidate_source.source()
+        let rebuilt = crate::parse(candidate_source.source(), path).map_err(|error| vec![error])?;
+        crate::format::canonical(&spliced_program) == crate::format::canonical(&rebuilt)
     };
     if !structurally_verified {
         return Err(stale(
@@ -966,7 +963,7 @@ fn require_function_target(
 ) -> Result<(), Vec<Diagnostic>> {
     let mut matches = 0usize;
     let mut admitted = false;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {

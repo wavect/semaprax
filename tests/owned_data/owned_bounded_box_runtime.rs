@@ -191,7 +191,7 @@ fn owned_bounded_box_allocation_failure_is_exact_and_reentrant() {
             let newline = if cfg!(windows) { "\r\n" } else { "\n" };
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr),
-                format!("SEMAPRAX operation failure: semaprax.box.v1/1{newline}")
+                format!("error: box allocation failure{newline}SEMAPRAX operation failure: semaprax.box.v1/1{newline}")
             );
         }
     }
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
     if (spx_box_new(&ctx, UINT32_C(1), UINT64_C(9), &value) != SPX_STATUS_SUCCESS) return 3;
     if (argc == 1) { spx_box_drop(&ctx, &value); return 0; }
     if (strcmp(argv[1], "stale") == 0) {
-        spx_box_v1 stale = value; spx_box_v1 moved = spx_box_move(&ctx, &value); (void)moved;
+        spx_box_v1 stale = value; (void)spx_box_into_inner(&ctx, &value, UINT32_C(1));
         (void)spx_box_get(&ctx, &stale, UINT32_C(1));
     } else if (strcmp(argv[1], "pointer-read") == 0) {
         value.ptr = (uint64_t *)(uintptr_t)UINT64_C(1); (void)spx_box_get(&ctx, &value, UINT32_C(1));
@@ -268,19 +268,99 @@ int main(int argc, char **argv) {
             String::from_utf8_lossy(&compiled.stderr)
         );
         for attack in ["stale", "pointer-read", "pointer-free", "tag", "generation"] {
+            // The probe itself returns a small code when an attack passes.
+            let stopped = Command::new(&binary).arg(attack).output().unwrap();
             assert!(
-                !Command::new(&binary)
-                    .arg(attack)
-                    .output()
-                    .unwrap()
-                    .status
-                    .success(),
-                "{optimization}/{attack} did not fail-stop"
+                String::from_utf8_lossy(&stopped.stderr)
+                    .contains("SEMAPRAX native runtime invariant failure"),
+                "{optimization}/{attack} did not fail-stop: {}",
+                stopped.status
             );
             assert!(
                 Command::new(&binary).output().unwrap().status.success(),
                 "{optimization}/{attack} poisoned fresh reentry"
             );
+        }
+    }
+}
+
+/// The known gap of issue 3041, "Native carrier checks: a copy of a Vec or Box
+/// carrier taken before a move is not detected". A move does not renew the
+/// generation, so until the owner changes, the copy is a second name for it. The
+/// probe prints each step that ran. If a copy starts to stop at once, that issue
+/// is resolved and this test should say so.
+#[test]
+fn a_box_carrier_copied_before_a_move_is_not_detected_while_the_owner_lives() {
+    assert!(crate::backend_tools::command_available("clang"));
+    let ast = parse(SOURCE, "owned-box-native-copied-carrier.spx").unwrap();
+    let generated = codegen::emit_c(&ast).unwrap();
+    let probe = r#"
+#undef main
+#define STEP(name) do { (void)fputs(name " ", stdout); (void)fflush(stdout); } while (0)
+int main(int argc, char **argv) {
+    struct spx_status_entry entries[UINT32_C(4)]; struct spx_context ctx = {0};
+    if (argc != 2 || !spx_context_init(&ctx, UINT64_C(77), entries, UINT32_C(4), NULL, NULL, NULL)) return 2;
+    spx_box_v1 value = {0};
+    if (spx_box_new(&ctx, UINT32_C(1), UINT64_C(41), &value) != SPX_STATUS_SUCCESS) return 3;
+    spx_box_v1 copy = value, owner = spx_box_move(&ctx, &value);
+    if (strcmp(argv[1], "read") == 0) {
+        if (spx_box_get(&ctx, &copy, UINT32_C(1)) != UINT64_C(41)) return 5;
+        STEP("copy-read");
+    } else if (strcmp(argv[1], "drop") == 0) {
+        spx_box_drop(&ctx, &copy); STEP("copy-dropped");
+    } else if (strcmp(argv[1], "take") == 0) {
+        if (spx_box_into_inner(&ctx, &copy, UINT32_C(1)) != UINT64_C(41)) return 5;
+        STEP("copy-taken");
+    } else if (strcmp(argv[1], "read-after-drop") == 0) {
+        spx_box_drop(&ctx, &owner); STEP("owner-dropped");
+        (void)spx_box_get(&ctx, &copy, UINT32_C(1)); STEP("copy-read");
+    } else if (strcmp(argv[1], "drop-after-drop") == 0) {
+        spx_box_drop(&ctx, &owner); STEP("owner-dropped");
+        spx_box_drop(&ctx, &copy); STEP("copy-dropped");
+    } else return 4;
+    if (spx_box_get(&ctx, &owner, UINT32_C(1)) != UINT64_C(41)) return 6;
+    STEP("owner-read"); spx_box_drop(&ctx, &owner); STEP("owner-dropped"); return 0;
+}
+"#;
+    let root = crate::temp_dir::TempDir::new("owned-box-copied-carrier");
+    let c_path = root.join("probe.c");
+    std::fs::write(
+        &c_path,
+        format!("#define main spx_generated_main\n{generated}\n{probe}"),
+    )
+    .unwrap();
+    for optimization in ["-O0", "-O2"] {
+        let binary = root.join(format!("probe-{optimization}"));
+        let compiled = Command::new("clang")
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{optimization}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        for (case, steps, stops) in [
+            ("read", "copy-read owner-read owner-dropped ", false),
+            ("drop", "copy-dropped ", true),
+            ("take", "copy-taken ", true),
+            ("read-after-drop", "owner-dropped ", true),
+            ("drop-after-drop", "owner-dropped ", true),
+        ] {
+            let ran = Command::new(&binary).arg(case).output().unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&ran.stdout),
+                steps,
+                "{optimization}/{case}"
+            );
+            let stopped = String::from_utf8_lossy(&ran.stderr).contains(
+                "SEMAPRAX native runtime invariant failure: stale or forged owned bounded Box carrier",
+            );
+            assert_eq!(stopped, stops, "{optimization}/{case}: {}", ran.status);
+            assert_eq!(ran.status.success(), !stops, "{optimization}/{case}");
         }
     }
 }

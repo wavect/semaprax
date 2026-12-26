@@ -14,6 +14,8 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "wasm/build_wording.rs"]
+mod build_wording;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
 #[path = "wasm/cleanup_growth.rs"]
@@ -57,6 +59,8 @@ mod scalar_browser_ci_contract;
 mod scalar_exports_v1;
 #[path = "wasm/scalar_local_layout.rs"]
 mod scalar_local_layout;
+#[path = "wasm/target_gaps.rs"]
+mod target_gaps;
 #[path = "wasm/text_exports_v1.rs"]
 mod text_exports_v1;
 #[path = "wasm/usize_multiplication_v1.rs"]

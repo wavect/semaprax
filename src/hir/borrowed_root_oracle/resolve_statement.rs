@@ -302,7 +302,7 @@ impl Resolver<'_, '_> {
                                     || !matches!(args.as_slice(), [source, _] if matches!(source.kind, ExprKind::Var(_)))
                             } else {
                                 type_arguments.len() != 1
-                                    || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0]) || crate::source_verify::copy_record_source_admitted(self.program, &type_arguments[0]) || crate::source_verify::owned_leaf_source_admitted(self.program, &type_arguments[0]) || generic.is_some_and(|f| matches!(&type_arguments[0], Type::Named { name, arguments } if arguments.is_empty() && f.type_parameters.iter().any(|parameter| parameter.name == *name))))
+                                    || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0]) || crate::source_verify::copy_record_source_element(self.program, &type_arguments[0]) || crate::source_verify::owned_leaf_source_admitted(self.program, &type_arguments[0]) || generic.is_some_and(|f| matches!(&type_arguments[0], Type::Named { name, arguments } if arguments.is_empty() && f.type_parameters.iter().any(|parameter| parameter.name == *name))))
                             })
                             || args.len() != operation.arity()
                         {
@@ -436,10 +436,11 @@ impl Resolver<'_, '_> {
                     if !crate::loop_calls::resolved_match_scrutinee_admitted(
                         &self.declarations,
                         &resolved,
-                    ) {
+                    ) && !crate::loop_calls::resolved_text_variant(&self.declarations, &resolved)
+                    {
                         return Err(self.error(
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                     }

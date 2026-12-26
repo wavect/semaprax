@@ -125,7 +125,7 @@ fn core_wasm_refuses_loop_file_helpers_with_its_stable_profile_diagnostic() {
     assert_eq!(error.code, "SPX-W111");
     assert_eq!(
         error.message,
-        "standalone String internal signature is outside the closed profile"
+        "function `read_all` uses `fs.read`, which this String profile does not take"
     );
 }
 
@@ -371,14 +371,15 @@ fn argument_input_after_an_early_loop_exit_agrees_on_both_engines() {
     for &native in engines {
         let (code, stdout, stderr) = run_exits("0", native);
         assert_eq!(code, Some(0), "native={native}: {stderr}");
-        assert_eq!(stdout, "205\n23\n1000\n3\n", "native={native}");
-        // The failing read after the exits publishes nothing.
+        let lines = "205\n23\n1000\n3\n";
+        assert_eq!(stdout, lines, "native={native}");
+        // The failing read after the exits keeps the lines before it (#3039).
         let (code, stdout, stderr) = run_exits("leave(9usize) / (skip() - 205)", native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!((code, stdout.as_str()), (Some(1), lines), "native={native}");
         assert!(!stderr.contains("SPX-B103"), "{stderr}");
         let late = "    for i in 0usize..9usize {\n        if i < 3usize { continue; }\n        let v = arg_utf8(i);\n        println(v);\n    }\n    0";
         let (code, stdout, stderr) = run_exits(late, native);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert_eq!((code, stdout.as_str()), (Some(1), lines), "native={native}");
         assert!(
             stderr.contains("semaprax.command-input.v1"),
             "native={native}: {stderr}"

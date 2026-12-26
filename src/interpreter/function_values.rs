@@ -226,6 +226,8 @@ pub(super) struct EntryEvaluation {
     pub(super) transcript: Vec<u8>,
     utf8_usage: (u64, u64),
     pub(super) failure: Option<FailureDetail>,
+    #[cfg(test)]
+    pub(super) stage_work: u64,
 }
 
 pub(super) fn evaluate_with_detail<'a>(
@@ -246,6 +248,8 @@ pub(super) fn evaluate_with_detail<'a>(
                 transcript: Vec::new(),
                 utf8_usage: (0, 0),
                 failure: None,
+                #[cfg(test)]
+                stage_work: 0,
             };
         }
     };
@@ -277,6 +281,8 @@ pub(super) fn evaluate_with_detail<'a>(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
+        nodes: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
@@ -289,5 +295,7 @@ pub(super) fn evaluate_with_detail<'a>(
         transcript: evaluator.stdout_transcript.unwrap_or_default(),
         utf8_usage,
         failure: evaluator.failure_detail,
+        #[cfg(test)]
+        stage_work: evaluator.semantic.used(),
     }
 }

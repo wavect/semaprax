@@ -33,19 +33,28 @@ certain fix keeps its original bytes. Human output is unchanged.
 | `SPX-T202`, `SPX-T203` misspelled value or function | Replace it with the only name one slip away. | none |
 | `SPX-U101` assignment to an immutable `let` | Insert `mut`. | none |
 | `SPX-P106` after `break` or `continue` | Insert `;`. | none |
+| `SPX-P106` at one mismatched closer | Replace that byte with the expected closer. | none |
 | `SPX-P124` agent without `@id` | Insert `@id("module.name")`. | none |
 | `SPX-S103`, `SPX-S108` automatic identity | Insert `@id("module.name")`. | `identity` |
 | Diagnostics of the [checked suggestions](CANONICAL-COMMENTS-V1.md#checked-repair-suggestions) | The same edit. | none |
 
+A delimiter replacement stands alone. The parser and a fresh scan of the
+source must agree on one mismatched pair in an otherwise balanced stream.
+The replacement must pass checking with no errors and no further edits.
+Effect sets and stable IDs get no delimiter edit.
+
 A slip is one inserted, deleted, changed or swapped character. The new name has
 at least three characters. Names that differ only in digits, and ties between
-two near names, get no edit.
+two near names, get no edit. When a local binding hides the suggested
+function, the diagnostic explains the shadowing and offers no replacement.
+A callback can have exactly the declared signature and still invoke a
+different function.
 
-Every fix is checked before it is offered. The compiler checks the edited text;
-the diagnostic must be gone and no error may be added. An error that the edit
-exposes must itself have a certain edit, which joins the same fix. Otherwise the
-row has no `fix`. This says nothing about whether the program does what you
-intended.
+The compiler checks every proposed fix. The diagnostic must disappear and
+no new error may remain. For repairs other than a delimiter replacement,
+a newly exposed error can join the same fix if it has a certain edit.
+Otherwise the row has no `fix`. This says nothing about whether the program
+does what you intended.
 
 Files over 256 KiB, directories, projects and `--lint` get no `fix`. One `check`
 spends at most 32 candidate checks, so later rows of a file with many errors can

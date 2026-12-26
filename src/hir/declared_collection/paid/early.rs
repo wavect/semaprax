@@ -2,6 +2,7 @@
 //! Each replays its unchanged original receiver exactly; only constructors are paid.
 use super::{fund, reserve};
 use crate::diagnostic::Diagnostic;
+use crate::hir::owned_collection_record::{owned_field, payload_field, vector};
 use crate::hir::{DeclarationId, DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedType};
 use std::collections::BTreeSet;
 
@@ -48,12 +49,13 @@ fn shape<'a>(
     let mut inline = Some(Frame::Enter(root, depth0));
     while let Some(frame) = inline.take().or_else(|| pending.pop()) {
         match frame {
-            Frame::Enter(ty, _) if crate::hir::owned_collection_record::vector(index, ty) => {
+            // `strings_mark` is the payload of a nested outcome.
+            Frame::Enter(ty, _) if strings_mark && payload_field(index, ty) => {
                 marked = true;
                 leaves += 1;
             }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => {
-                marked |= strings_mark;
+            Frame::Enter(ty, _) if !strings_mark && owned_field(index, ty) => {
+                marked |= vector(index, ty);
                 leaves += 1;
             }
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(ty) => {}
@@ -125,6 +127,9 @@ pub(crate) fn record_admitted(
     index: &DeclarationIndex,
 ) -> Result<bool, Diagnostic> {
     fund(Some(0))?;
+    if crate::hir::owned_collection_record::vector_instance(index, root) {
+        return Ok(true);
+    }
     shape(index, root, 1, 0, false, true)
 }
 fn success(

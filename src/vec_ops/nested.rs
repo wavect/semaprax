@@ -37,11 +37,11 @@ fn ast_carrier(ty: &Type) -> bool {
             && matches!(arguments.as_slice(), [element] if super::ast_copy_vec(element)))
 }
 
-fn resolved_carrier(ty: &ResolvedType) -> bool {
+fn resolved_carrier(ty: &ResolvedType, stored: &dyn Fn(&ResolvedType) -> bool) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if matches!(declaration.as_str(), crate::prelude::VEC_PATTERN_ID
             | crate::iterator_ops::ITER_ID | crate::iterator_ops::STEP_ID)
-            && matches!(arguments.as_slice(), [element] if super::resolved_copy_vec(element)))
+            && matches!(arguments.as_slice(), [element] if stored(element)))
 }
 
 /// Source selection for the additive prelude contract. A nested vector value
@@ -77,6 +77,37 @@ pub(crate) fn source_uses(program: &dyn crate::ast::program_source::ProgramSourc
 }
 
 pub(crate) fn resolved_uses(program: &crate::hir::ResolvedProgram) -> bool {
+    resolved_uses_element(program, &super::resolved_copy_vec)
+}
+
+/// Whether `program` stores records that own a vector in a vector. They need
+/// the row storage of the engines, but neither read of this contract.
+pub(crate) fn resolved_uses_fields(program: &crate::hir::ResolvedProgram) -> bool {
+    resolved_uses_element(program, &|element| {
+        crate::hir::owned_leaf_collection::layout(&program.declarations, element)
+            .is_some_and(|layout| layout.holds_rows())
+    })
+}
+
+/// Whether one of these vectors owns texts (`owned_leaf_collection::owner_rows`).
+pub(crate) fn resolved_uses_owners(program: &crate::hir::ResolvedProgram) -> bool {
+    use crate::hir::owned_leaf_collection::{layout, owner_rows};
+    let index = &program.declarations;
+    resolved_uses_element(program, &|element| {
+        layout(index, element)
+            .and_then(|layout| layout.fields)
+            .is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|field| owner_rows(index, &field.ty).is_some())
+            })
+    })
+}
+
+fn resolved_uses_element(
+    program: &crate::hir::ResolvedProgram,
+    stored: &dyn Fn(&ResolvedType) -> bool,
+) -> bool {
     program
         .functions
         .iter()
@@ -87,11 +118,11 @@ pub(crate) fn resolved_uses(program: &crate::hir::ResolvedProgram) -> bool {
                 .map(|instance| &instance.function),
         )
         .any(|function| {
-            resolved_carrier(&function.return_type)
+            resolved_carrier(&function.return_type, stored)
                 || function
                     .params
                     .iter()
-                    .any(|param| resolved_carrier(&param.ty))
+                    .any(|param| resolved_carrier(&param.ty, stored))
                 || function
                     .requires
                     .iter()
@@ -103,13 +134,13 @@ pub(crate) fn resolved_uses(program: &crate::hir::ResolvedProgram) -> bool {
                             found |= (super::by_id(callee.as_str()).is_some()
                                 || crate::iterator_ops::by_id(callee.as_str()).is_some())
                                 && matches!(arguments, [element]
-                                    if super::resolved_copy_vec(element));
+                                    if stored(element));
                         });
                         found
                     })
         })
         || program.types.iter().any(|ty| {
             matches!(&ty.kind, crate::hir::ResolvedTypeDeclarationKind::Record { fields }
-                if fields.iter().any(|field| resolved_carrier(&field.ty)))
+                if fields.iter().any(|field| resolved_carrier(&field.ty, stored)))
         })
 }

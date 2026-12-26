@@ -19,10 +19,11 @@ use crate::map_ops::{by_name, MapOp};
 
 use super::{for_loop::binary, Parser};
 
+mod literals;
 mod methods;
 
 /// The key and value types of a `Map`.
-fn entry(ty: &Type) -> Option<[Type; 2]> {
+pub(super) fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
         Type::StringMap => Some([Type::String, Type::I64]),
         Type::Named { name, arguments } if name == "Map" => match arguments.as_slice() {
@@ -58,7 +59,11 @@ pub(super) fn read_type(mut value: &Expr) -> Option<&Type> {
     }
 }
 
-fn call(op: MapOp, entry: &[Type; 2], args: Vec<Expr>, span: Span) -> Expr {
+/// The keys that `map_new()` admits: the most of every map but a
+/// `Map<string, i64>`. A map takes storage as its entries come.
+pub(super) const ROOM: u64 = 65_536;
+
+fn call(op: MapOp, entry: &[Type], args: Vec<Expr>, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Call {
             name: op.name().to_owned(),
@@ -126,17 +131,37 @@ fn is_place(value: &Expr) -> bool {
 }
 
 impl Parser {
-    fn entry_of(&self, name: &str) -> Option<[Type; 2]> {
+    pub(super) fn entry_of(&self, name: &str) -> Option<[Type; 2]> {
         entry(self.strings.declared(name, self.cursor)?)
     }
 
-    /// `name.len()` on a name whose map type the source spells, as
-    /// `map_len<K, V>(name)`.
-    pub(super) fn map_length(&self, receiver: &Expr, span: Span) -> Option<Expr> {
-        let ExprKind::Var(name) = &receiver.kind else {
-            return None;
+    /// The types of the map that a name or a field of a record holds.
+    pub(super) fn held_entry(&mut self, map: &Expr) -> Option<[Type; 2]> {
+        match &map.kind {
+            ExprKind::Var(name) => self.entry_of(name),
+            _ => self.path_map(map).as_ref().and_then(entry),
+        }
+    }
+
+    /// The type of the keys in the set that a name or a field of a record holds.
+    fn held_key(&mut self, set: &Expr) -> Option<Type> {
+        let ty = match &set.kind {
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor)?.clone(),
+            _ => self.path_set(set)?,
         };
-        let entry = self.entry_of(name)?;
+        match ty {
+            Type::Named {
+                name,
+                mut arguments,
+            } if name == "Set" && arguments.len() == 1 => arguments.pop(),
+            _ => None,
+        }
+    }
+
+    /// `name.len()` on a name or a field whose map type the source spells, as
+    /// `map_len<K, V>(name)`.
+    pub(super) fn map_length(&mut self, receiver: &Expr, span: Span) -> Option<Expr> {
+        let entry = self.held_entry(receiver)?;
         Some(call(MapOp::Len, &entry, vec![receiver.clone()], span))
     }
 
@@ -146,6 +171,17 @@ impl Parser {
             ExprKind::Var(name) => {
                 let declared = self.strings.declared(name, self.cursor)?;
                 entry(declared).map(|_| declared.clone())
+            }
+            // `{"a": 1}`: the map that the block builds.
+            ExprKind::Block { statements, tail } => {
+                let ExprKind::Var(built) = &tail.kind else {
+                    return None;
+                };
+                let value = statements.iter().find_map(|statement| match statement {
+                    Statement::Let { name, value, .. } if name == built => Some(value),
+                    _ => None,
+                })?;
+                self.map_type(value)
             }
             ExprKind::Call {
                 name,
@@ -164,12 +200,12 @@ impl Parser {
     }
 
     /// A map call with the names other languages use, the type arguments its
-    /// map declares, and `str` operands copied into the `string` it takes.
+    /// map declares, and `str` and `char` operands as the `string` it takes.
     pub(super) fn map_call(
         &mut self,
         name: &mut String,
         type_arguments: &mut Vec<Type>,
-        args: &mut [Expr],
+        args: &mut Vec<Expr>,
         span: Span,
     ) -> Result<(), Diagnostic> {
         let known = match name.as_str() {
@@ -184,21 +220,15 @@ impl Parser {
             return Ok(());
         }
         known.name().clone_into(name);
-        if known == MapOp::New && args.is_empty() {
-            return Err(Diagnostic::error(
-                "SPX-T204",
-                "`map_new` expects 1 arguments, received 0",
+        if known == MapOp::New && args.is_empty() && self.in_function_body {
+            args.push(Expr {
+                kind: ExprKind::Usize(ROOM),
                 span,
-            )
-            .at_path(&self.path)
-            .with_help(
-                "pass the largest number of keys, at most 65536: \
-                 `let mut counts = map_new<string, i64>(256usize);`",
-            ));
+            });
         }
-        let declared = match args.first().map(|map| &map.kind) {
-            Some(ExprKind::Var(map)) => self.entry_of(map),
-            _ => None,
+        let declared = match args.first() {
+            Some(map) => self.held_entry(map),
+            None => None,
         };
         if let Some(entry) = &declared {
             if type_arguments.is_empty() && *entry != [Type::String, Type::I64] {
@@ -216,11 +246,22 @@ impl Parser {
         Ok(())
     }
 
-    /// Copy a `str` view that stands where the map takes a `string`.
-    fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
-        if *ty == Type::String {
-            self.own_text(operand);
+    /// Copy a `str` view that stands where the map takes a `string`, and make a
+    /// `char` there the text of that one character. A `+` is left alone: its
+    /// other side may be a text whose type is not read yet.
+    pub(super) fn own_entry(&mut self, operand: &mut Expr, ty: &Type) {
+        if *ty != Type::String {
+            return;
         }
+        if !matches!(operand.kind, ExprKind::Binary { .. })
+            && self.scalar_type(operand) == Some(Type::Char)
+        {
+            if let Some(text) = self.shown_scalar(operand, operand.span) {
+                *operand = text;
+                return;
+            }
+        }
+        self.own_text(operand);
     }
 
     /// `[key]` after a map name.
@@ -232,15 +273,14 @@ impl Parser {
         Ok((key, end))
     }
 
-    /// `name[key]` where `name` is a map of a declared type.
+    /// `name[key]` where `name` is a map of a declared type, or a field that is
+    /// one.
     pub(super) fn map_read(&mut self, base: &Expr) -> Result<Option<Expr>, Diagnostic> {
-        let ExprKind::Var(name) = &base.kind else {
-            return Ok(None);
-        };
-        let Some(entry) = self.entry_of(name) else {
+        let Some(entry) = self.held_entry(base) else {
             return Ok(None);
         };
         if !self.in_function_body {
+            let name = crate::format::expr(base, 0);
             return Err(self
                 .error_here("SPX-P106", "a contract does not read a map by key")
                 .with_help(format!(
@@ -279,7 +319,7 @@ impl Parser {
     }
 
     /// Whether tokens `from..` up to the cursor use `name`, or assign it.
-    fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
+    pub(super) fn uses(&self, from: usize, name: &str, assigned: bool) -> bool {
         (from..self.cursor).any(|index| {
             matches!(&self.tokens[index].kind, TokenKind::Ident(word) if word == name)
                 && (!assigned || self.tokens[index + 1].kind == TokenKind::Eq)
@@ -310,6 +350,11 @@ impl Parser {
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
         let mut value = self.expression(0)?;
+        let map = Expr {
+            kind: ExprKind::Var(name.clone()),
+            span: name_span,
+        };
+        self.fill_map(&map, &key, &value);
         self.own_entry(&mut value, &entry[1]);
         let value_reads = self.uses(second, &name, false);
         let end = self
@@ -336,10 +381,6 @@ impl Parser {
             value = self.bind(value, statements);
         }
         let span = name_span.merge(end);
-        let map = Expr {
-            kind: ExprKind::Var(name.clone()),
-            span: name_span,
-        };
         statements.push(Statement::Assign {
             value: call(MapOp::Set, &entry, vec![map, key, value], span),
             name,
@@ -399,6 +440,12 @@ impl Parser {
             ExprKind::Var(name) if crate::loop_calls::body_assigns(body, name) => {
                 Err(self.traversal_changed(name, "vector", list.span))
             }
+            ExprKind::Project { .. } => match super::field_vectors::root(list) {
+                Some(name) if crate::loop_calls::body_assigns(body, name) => {
+                    Err(self.traversal_changed(name, "record", list.span))
+                }
+                _ => Ok(()),
+            },
             _ => Ok(()),
         }
     }
@@ -418,16 +465,20 @@ impl Parser {
         ))
     }
 
-    /// `(key, value)`, or `key, value`, after `for`.
-    pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
+    /// `(key, value)` or `key, value` after `for`, and up to four names for the
+    /// parts of a tuple.
+    pub(super) fn entry_pattern(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
         let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
-        let value = self.ident("map value binding")?;
+        let mut names = vec![key, self.ident("map value binding")?];
+        while names.len() < 4 && self.take(&TokenKind::Comma) {
+            names.push(self.ident("tuple element binding")?);
+        }
         if closed {
             self.expect(&TokenKind::RParen, "`)` after map value binding")?;
         }
-        Ok([key, value])
+        Ok(names)
     }
 
     /// The map a `for` visits: a name whose map type the source declares.

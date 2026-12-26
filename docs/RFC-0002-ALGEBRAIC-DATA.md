@@ -68,8 +68,11 @@ payloads are Copy scalars or Copy records. A record that owns a `string`, `Bytes
 map or `Vec` also holds `Option` and `Result` of Copy scalars, and declared
 variants without type parameters whose payloads are Copy scalars
 (`tests/language/owned_record_outcomes.rs`). Beside an owner, a declared variant
-with a record payload or type arguments stays refused, and so does every field
-whose variant owns, such as `Option<string>`.
+with a record payload or type arguments stays refused. A declared variant that
+owns its payload also stays refused as a field. A record without type parameters
+can hold an owning prelude outcome such as `Option<string>`. The
+[owning outcome field rules](OWNED-STRING-RECORDS-V1.md#owning-outcomes-in-a-field)
+describe the admitted types and how to move or replace a field.
 The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,
@@ -281,10 +284,13 @@ profile/raw/DAG KATs are
 `79194fc88011ac060877e60293d0a4272429dd9e2d720674d0d54e804562deda`,
 `dec126293ece7ec0e48d3d85ccdb494f7c7cfe4c3d4a9b1a61b50f6f862ff038`,
 `d07fa51fc6f192a43318140264fa0e5964933ed90bc065cc8c74708e258ff92f`,
-`967b0c4aff16ad55042a1c856079e0b387558909fa857fcf3aabc9fc53f54283`,
+`1d00400694ef1c5ebf7c48147344d263ff3c1fa34c53df9e1e3b5d605cbe672c`,
 `f53a0c21638b5a360faa19ad4fdef68f6d861a5baffe39422847128686e82bef`,
-`741ff89e1ee67d1426ae12e576bc7c4187e065913baf5dea5507901bfa16f8db`,
-and `1cc90d12b135b79a64b14b04d5c1d9851767bcebfbc4311a2b0fe679c017897d`.
+`bc7b21cf2847b56e51b821edb5e84404e32fd62b7f9c624c1bbed60ce4bbb86d`,
+and `53be92610d59c360d0c7bd39f67fed1123a70d9b4b0861f7bcfed53e37a149e8`.
+The core, raw and DAG values date from 2026-12-24, when small results became
+cleared by stores instead of `memory.fill`; earlier hosted runs executed the
+previous bytes.
 Typed and raw evidence covers `Some`/`None`, contracts, checked arithmetic,
 sticky failure, status-first/tag-last publication, full poison, invalid
 input/output tags and booleans, unknown status, repeated/fresh instances, and
@@ -428,7 +434,9 @@ the complete existing facts computation and refusals. This projection is not an
 independent validation of cached facts and changes neither type admission nor the
 owned `layout_key` contract.
 
-Reject by-value recursive cycles. Safe source layout remains abstract until an explicit versioned ABI annotation such as future `@layout(c)` is present.
+Reject by-value recursive cycles. A case field that names a variant on a cycle of
+case fields refers to an immutable node instead
+([Recursive Variants v1](RECURSIVE-VARIANTS-V1.md)). Safe source layout remains abstract until an explicit versioned ABI annotation such as future `@layout(c)` is present.
 
 ## Ownership
 

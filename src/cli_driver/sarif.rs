@@ -107,9 +107,19 @@ fn file(path: &Path, lint: bool, fatal: bool) -> Report {
     let analysis = semaprax::verify::analyze(&program);
     report.diagnostics = analysis.diagnostics;
     errors_with_fixes(&mut report, &text, path);
-    let Some(resolved) = analysis.resolved.filter(|_| lint) else {
+    let Some(resolved) = analysis.resolved else {
         return report;
     };
+    // The refuted clauses that `check` and `check --lint` report.
+    if !report.failed {
+        for warning in lint::file_refutations(&program.path, &text, &resolved) {
+            report.fixes.push(None);
+            report.diagnostics.push(warning);
+        }
+    }
+    if !lint {
+        return report;
+    }
     let (warnings, _) = lint::file(&program, &resolved, &text, usize::MAX);
     let fixes: BTreeMap<_, _> = lint::file_fixes(&label, &text, 0..text.len())
         .iter()
@@ -176,39 +186,51 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
         .map_or_else(PathBuf::new, Path::to_path_buf);
     let root = root.canonicalize().unwrap_or(root);
     let only = only.and_then(|path| path.canonicalize().ok());
-    let checked = semaprax::project::with_authenticated_project_reporting(
-        manifest,
-        |snapshot| {
-            snapshot.check()?;
-            let sources: Vec<_> = snapshot
-                .sources()
-                .iter()
-                .map(|source| (source.path().to_owned(), source.source().to_owned()))
-                .collect();
-            let rows = if lint {
-                let chosen = |path: &str| {
-                    only.as_ref().is_none_or(|only| {
-                        snapshot.root().join(path).canonicalize().ok().as_ref() == Some(only)
-                    })
+    let chosen = {
+        let root = root.clone();
+        move |path: &str| {
+            only.as_ref()
+                .is_none_or(|only| root.join(path).canonicalize().ok().as_ref() == Some(only))
+        }
+    };
+    let linted = lint.then(|| (Box::new(chosen) as lint::Chosen, usize::MAX));
+    let (checked, observed) = lint::observing(linted, || {
+        semaprax::project::with_authenticated_project_reporting(
+            manifest,
+            |snapshot| {
+                snapshot.check()?;
+                let sources: Vec<_> = snapshot
+                    .sources()
+                    .iter()
+                    .map(|source| (source.path().to_owned(), source.source().to_owned()))
+                    .collect();
+                let rows = if lint {
+                    Vec::new()
+                } else {
+                    cli::project_lock::check_contracts(snapshot)?
                 };
-                let revision = snapshot.retain_revision();
-                lint::project_warnings(&revision, chosen, usize::MAX)?.0
-            } else {
-                cli::project_lock::contract_warnings(snapshot)
-            };
+                Ok((sources, rows))
+            },
+            |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
+        )
+    });
+    let checked = checked
+        .map_err(|failure| failure.into_legacy_unfunded())
+        .and_then(|(sources, mut rows)| {
+            if let Some(read) = observed {
+                rows.extend(read?.rows);
+            }
             Ok((sources, rows))
-        },
-        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
-    );
+        });
     let mut report = Report::default();
     let (mut sources, mut rows) = match checked {
         Ok((sources, rows)) => {
             report.failed = fatal && !rows.is_empty();
             (sources.into_iter().collect::<BTreeMap<_, _>>(), rows)
         }
-        Err(failure) => {
+        Err(errors) => {
             report.failed = true;
-            (BTreeMap::new(), failure.into_legacy_unfunded())
+            (BTreeMap::new(), errors)
         }
     };
     // Only the sources that a row names, so that other files cannot change the

@@ -1,13 +1,16 @@
 //! Single-file command-line programs on the reference interpreter
 //! (`docs/TEXT-TOOLKIT-V1.md`): an ordinary `fn main() -> i64` with argv, two
-//! staged output channels, and an optional injected read-only file provider.
-//! The provider settles once, on every outcome, before anything is published.
+//! output channels, and an optional injected read-only file provider that
+//! settles once, on every outcome. With a [`ProgramSink`] each completed write
+//! is published at once; without one the caller gets both channels, empty after
+//! a failure.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::*;
 use crate::filesystem_provider::FileProvider;
+use crate::source_command::ProgramSink;
 
 /// The settled result of one command-line invocation. Both transcripts are
 /// empty unless `main` returned.
@@ -15,8 +18,61 @@ pub(crate) struct SourceCommandEvaluation {
     pub(crate) evaluation: ResolvedEvaluation,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
+    /// How much a failed run had written, as one line for a person.
+    pub(crate) output_note: Option<String>,
 }
 
+/// The step budget of one command-line program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommandSteps {
+    /// This many, whatever the program reads.
+    Exactly(usize),
+    /// [`RUN_MAX_STEPS`], and [`STEPS_FOR_AN_INPUT_BYTE`] more for each byte
+    /// of the arguments, of standard input, of a declared environment and of
+    /// each file when the program reads it, up to [`MAX_STEPS_FOR_INPUT`].
+    ForInput,
+}
+
+impl CommandSteps {
+    /// The number a caller named, or the default that grows.
+    pub fn named(steps: Option<usize>) -> Self {
+        steps.map_or(Self::ForInput, Self::Exactly)
+    }
+
+    /// The budget at the start of a program given `bytes` of input.
+    fn at_start(self, bytes: usize) -> usize {
+        match self {
+            Self::Exactly(steps) => steps,
+            Self::ForInput => steps_after_input(RUN_MAX_STEPS, bytes),
+        }
+    }
+
+    fn is_admitted(self) -> bool {
+        !matches!(self, Self::Exactly(steps) if !(1..=MAX_STEPS_LIMIT).contains(&steps))
+    }
+}
+
+/// A pass over a text that looks at every character takes 20 to 50 steps a byte.
+const STEPS_FOR_AN_INPUT_BYTE: usize = 200;
+
+/// The largest budget a run gets without asking for it.
+const MAX_STEPS_FOR_INPUT: usize = 50_000_000;
+
+/// `budget` after the program was given `bytes` more to read.
+pub(super) fn steps_after_input(budget: usize, bytes: usize) -> usize {
+    budget
+        .saturating_add(bytes.saturating_mul(STEPS_FOR_AN_INPUT_BYTE))
+        .min(MAX_STEPS_FOR_INPUT)
+}
+
+/// What the flags of one run grant (`source_grants`): the text of each
+/// directory, whose files the provider of the run answers, and the variables.
+pub(crate) struct Granted {
+    pub(crate) directories: Vec<Vec<u8>>,
+    pub(crate) environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
@@ -24,10 +80,30 @@ pub(crate) fn evaluate_resolved_source_command(
     stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
+    output: Option<ProgramSink<'_>>,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    evaluate_granted_source_command(
+        program, entry_id, arguments, stdin, files, None, clock_ms, steps, output,
+    )
+}
+
+/// [`evaluate_resolved_source_command`], and with `granted` a run whose
+/// flags the caller has checked against the permits of the module.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evaluate_granted_source_command(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn FileProvider>,
+    granted: Option<Granted>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+    output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
-    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+    if !steps.is_admitted() {
         return Err(vec![option_error(format!(
             "hosted evaluation max_steps must be between 1 and {MAX_STEPS_LIMIT}"
         ))]);
@@ -47,17 +123,17 @@ pub(crate) fn evaluate_resolved_source_command(
         }
         input_bytes = input_bytes.saturating_add(argument.len());
     }
-    if input_bytes > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+    // The single-file profile's own limit, not the one of the Project commands.
+    let input_limit = crate::source_command::INPUT_BYTES;
+    if input_bytes > input_limit {
         return Err(vec![argument_error(format!(
-            "command-line program arguments exceed {} bytes",
-            crate::command_io_ops::MAX_INPUT_BYTES
+            "command-line program arguments exceed {input_limit} bytes"
         ))]);
     }
     // The snapshot shares the argument budget, as in the native adapter.
-    if input_bytes.saturating_add(stdin.len()) > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+    if input_bytes.saturating_add(stdin.len()) > input_limit {
         return Err(vec![argument_error(format!(
-            "command-line program arguments and stdin exceed {} bytes",
-            crate::command_io_ops::MAX_INPUT_BYTES
+            "command-line program arguments and stdin exceed {input_limit} bytes"
         ))]);
     }
     if !stdin.is_empty() && !crate::source_command::reads_stdin(&program.permits) {
@@ -66,8 +142,18 @@ pub(crate) fn evaluate_resolved_source_command(
                 .to_owned(),
         )]);
     }
-    crate::source_command::validate_single_file_authority(program)
-        .map_err(|diagnostic| vec![diagnostic])?;
+    let authority = if granted.is_some() {
+        crate::source_command::validate_granted_authority(program)
+    } else {
+        crate::source_command::validate_single_file_authority(program)
+    };
+    authority.map_err(|diagnostic| vec![diagnostic])?;
+    let (directories, environment) = match granted {
+        Some(granted) => (granted.directories, granted.environment),
+        None => (Vec::new(), None),
+    };
+    let granted_bytes = environment.as_ref().map_or(0, |entries| entries.byte_len());
+    let environment = environment.map(|entries| environment::EnvironmentState::new(Some(entries)));
     let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
         .map_err(|message| vec![option_error(message)])?;
     if program.entrypoint.as_str() != entry_id {
@@ -81,10 +167,15 @@ pub(crate) fn evaluate_resolved_source_command(
         entry_id,
         arguments.iter().map(String::as_bytes),
         stdin,
-        None,
+        environment,
         files,
+        directories,
         clock_ms,
-        max_steps,
+        steps.at_start(input_bytes + stdin.len() + granted_bytes),
+        steps == CommandSteps::ForInput,
+        true,
+        None,
+        output,
     )
 }
 
@@ -98,14 +189,17 @@ pub(crate) fn evaluate_declared_inputs(
     environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
     files: &mut dyn FileProvider,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
-    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+    if !steps.is_admitted() {
         return Err(vec![option_error(format!(
             "test max_steps must be between 1 and {MAX_STEPS_LIMIT}"
         ))]);
     }
+    let input_bytes = arguments.iter().map(Vec::len).sum::<usize>()
+        + stdin.len()
+        + environment.as_ref().map_or(0, |entries| entries.byte_len());
     evaluate_admitted(
         program,
         entry_id,
@@ -113,12 +207,37 @@ pub(crate) fn evaluate_declared_inputs(
         stdin,
         Some(environment::EnvironmentState::new(environment)),
         Some(files),
+        Vec::new(),
         clock_ms,
-        max_steps,
+        steps.at_start(input_bytes),
+        steps == CommandSteps::ForInput,
+        false,
+        None,
+        None,
+    )
+}
+
+/// Run a GET-only source command using the invocation's explicit provider.
+pub(crate) fn evaluate_https_get(
+    program: &hir::ResolvedProgram,
+    provider: &mut dyn crate::network_provider::NetworkProvider,
+    steps: CommandSteps,
+    output: Option<ProgramSink<'_>>,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    hir::validate(program).map_err(|error| vec![error])?;
+    crate::source_command::validate_https_get(program).map_err(|error| vec![error])?;
+    if !steps.is_admitted() {
+        return Err(vec![option_error("invalid HTTPS command step limit".to_owned())]);
+    }
+    evaluate_admitted(
+        program, program.entrypoint.as_str(), std::iter::empty(), &[], None, None,
+        Vec::new(), None, steps.at_start(0), false, true, Some(provider), output,
     )
 }
 
 /// Evaluate an entry whose authority and inputs the caller has checked.
+/// `grows_steps`: each file the program reads adds to `max_steps`.
+#[allow(clippy::too_many_arguments)]
 fn evaluate_admitted<'a>(
     program: &hir::ResolvedProgram,
     entry_id: &str,
@@ -126,16 +245,34 @@ fn evaluate_admitted<'a>(
     stdin: &[u8],
     environment: Option<environment::EnvironmentState>,
     files: Option<&mut dyn FileProvider>,
+    directories: Vec<Vec<u8>>,
     clock_ms: Option<i64>,
     max_steps: usize,
+    grows_steps: bool,
+    single_file: bool,
+    provider: Option<&mut dyn crate::network_provider::NetworkProvider>,
+    output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
         .iter()
-        .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
+        .filter(|function| {
+            super::source_entry::identity_is_admitted(program, function, entry_id)
+                // A test may have an automatic identity, as its report shows.
+                || (!single_file && function.id.as_str() == entry_id)
+        })
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
         .chain(super::admitted_instances(program))
+        // Only a command can lend its output to an effectful instance.
+        // Pure interpreter profiles keep the effect-free selection above.
+        .chain(program.function_instances.iter().filter_map(|instance| {
+            let function = &instance.function;
+            (function.effects == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+                && program.permits.contains(&function.effects[0])
+                && internal_strings::signature_is_admitted(function, &program.declarations))
+            .then_some((instance.id.as_str(), function))
+        }))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -152,12 +289,17 @@ fn evaluate_admitted<'a>(
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
 
+    let streams = output.is_some();
     let command_input = CommandInputState {
-        network: None,
+        network: provider.map(|provider| network::NetworkState::new(provider)),
         // A closure, not the bare constructor path: the provider's trait-object
         // lifetime shortens to the evaluator's only at this call.
-        #[allow(clippy::redundant_closure)]
-        filesystem: files.map(|provider| filesystem::FileState::new(provider)),
+        filesystem: files.map(|provider| {
+            let mut state = filesystem::FileState::new(provider);
+            state.grows_steps = grows_steps;
+            state.grants = directories;
+            state
+        }),
         environment,
         process: None,
         arguments: arguments.map(Arc::from).collect(),
@@ -165,6 +307,8 @@ fn evaluate_admitted<'a>(
         stdin_consumed: false,
         clock_ms,
         hosted_budget: None,
+        single_file,
+        output,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -194,11 +338,16 @@ fn evaluate_admitted<'a>(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
+        nodes: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    if let Some(network) = evaluator.command_input.as_mut().and_then(|input| input.network.take()) {
+        network.settle();
+    }
     if let Some(files) = evaluator
         .command_input
         .as_mut()
@@ -229,7 +378,13 @@ fn evaluate_admitted<'a>(
     };
     let mut stdout = evaluator.stdout_transcript.take().unwrap_or_default();
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
+    let mut output_note = None;
     if !matches!(outcome, ResolvedEvaluationOutcome::ReturnedI64(_)) {
+        output_note = if streams {
+            crate::source_command::published_output(&stdout, &stderr)
+        } else {
+            crate::source_command::unpublished_output(&stdout, &stderr)
+        };
         stdout.clear();
         stderr.clear();
     }
@@ -237,11 +392,27 @@ fn evaluate_admitted<'a>(
         evaluation: ResolvedEvaluation {
             outcome,
             steps_used: evaluator.steps,
-            max_steps,
+            max_steps: evaluator.budget,
             failure: evaluator.failure_detail.take(),
             decision: None,
         },
         stdout,
         stderr,
+        output_note,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_budget_grows_with_the_input_and_stays_finite() {
+        assert_eq!(steps_after_input(RUN_MAX_STEPS, 0), 10_000_000);
+        assert_eq!(steps_after_input(RUN_MAX_STEPS, 65_536), 23_107_200);
+        assert_eq!(steps_after_input(23_107_200, 10), 23_109_200);
+        assert_eq!(steps_after_input(23_109_200, 1 << 20), MAX_STEPS_FOR_INPUT);
+        assert_eq!(steps_after_input(1, usize::MAX), MAX_STEPS_FOR_INPUT);
+        assert!(MAX_STEPS_FOR_INPUT < MAX_STEPS_LIMIT);
+    }
 }

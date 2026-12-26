@@ -199,6 +199,61 @@ fn removed() -> i64
     check
 }
 
+// A map finds its keys by their hash. The multiples of a large Fibonacci number all
+// have nearly the same one, so that no search may rely on it.
+@id("text.hashed")
+fn hashed() -> i64
+{
+    let mut check = 7;
+    for step in [1, 1548008755920, 4294967296] {
+        let mut counts = map_new<i64, i64>(3000usize);
+        let mut seed = 7;
+        for i in 0..4000 {
+            seed = (seed * 1103 + 12345) % 1000003;
+            counts = map_set<i64, i64>(counts, (seed % 900 - 450) * step, i);
+            if i % 3 == 0 { counts = map_remove<i64, i64>(counts, (seed % 700 - 350) * step); }
+            0
+        }
+        check = (check * 31 + i64_from_usize(map_len<i64, i64>(counts))) % 1000003;
+        for i in 0 - 460..460 {
+            check = (check * 31 + map_get_or<i64, i64>(counts, i * step, 5000)) % 1000003;
+            check = check + if map_has<i64, i64>(counts, i * step) { 1 } else { 0 };
+            0
+        }
+        for i in 0usize..map_len<i64, i64>(counts) {
+            check = (check * 31 + map_value_at<i64, i64>(counts, i)) % 1000003;
+            0
+        }
+        0
+    }
+    check
+}
+
+// Text keys of every short length and of some long ones that differ in one byte.
+@id("text.lengths")
+fn lengths() -> i64
+{
+    let mut counts = map_new<string, i64>(3000usize);
+    let mut key = "";
+    for i in 0..40 {
+        for d in 0..10 {
+            let start = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(start, string_from_i64(d)), i * d + 1);
+            let end = string_slice(key, 0, i);
+            counts = map_add(counts, string_concat(string_from_i64(d), end), i + d);
+            0
+        }
+        key = string_concat(key, "x");
+        0
+    }
+    let mut check = i64_from_usize(map_len(counts));
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i) + hash(string_as_str(map_key_at(counts, i)))) % 1000003;
+        0
+    }
+    check * 1000 + map_get_or(counts, "xxxxxxxxxxxx7", 0) + map_get_or(counts, "xxxxxxxxxxxy7", 0)
+}
+
 @id("text.full")
 fn full() -> i64
 {
@@ -244,6 +299,123 @@ fn words() -> i64
     check
 }
 
+// The first and last scalar of each length, one text each and all joined.
+@id("text.characters")
+fn characters() -> i64
+{
+    let mut text = "";
+    let mut total = 0;
+    for i in 0..60 {
+        for c in "\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}" {
+            let one = string_from_char(c);
+            total = (total * 7 + hash(string_as_str(one)) + i) % 1000003;
+            text = string_concat(text, string_from_char(c));
+            0
+        }
+        0
+    }
+    total * 10000000 + hash(string_as_str(text))
+}
+
+// Each pair differs at its start, past the first eight bytes, at its end or not.
+@id("text.reads")
+fn reads() -> i64
+{
+    let texts: Vec<string> = [
+        "", "a", "é€\u{1F600}", " \t\u{b}abcdefgh\n ", "abcdefgh", "abcdefghi", "abcdefgé",
+        "abcdefghabcdefghabcdefghi", "abcdefghabcdefghabcdefghj", "bcdefgh", " \r\n ",
+    ];
+    let mut check = 7;
+    for item in texts {
+        let left = string_from_str(item);
+        let trimmed = string_trim(left);
+        check = (check * 31 + string_len_chars(left) * 100 + string_len(trimmed)) % 1000003;
+        for at in 0..string_len(left) {
+            check = (check * 31 + string_byte_at(left, at)) % 1000003;
+        }
+        for other in texts {
+            let right = string_from_str(other);
+            let starts = if string_starts_with(left, right) { 1 } else { 0 };
+            let holds = if string_contains(left, right) { 2 } else { 0 };
+            let same = if left == right { 4 } else { 0 };
+            check = (check * 31 + starts + holds + same + 10 * string_compare(left, right)) % 1000003;
+        }
+    }
+    check
+}
+
+@id("text.past")
+fn past() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, 3) + string_byte_at(text, 4)
+}
+
+@id("text.before")
+fn before() -> i64
+{
+    let text = string_concat("abc", string_from_i64(1));
+    string_byte_at(text, string_find(text, "z", 0))
+}
+
+// A join ends both texts. One that ends its block grows there, and a text that
+// shares the block keeps its own bytes.
+@id("text.joined")
+fn joined() -> i64
+{
+    let mut text = "";
+    let mut check = 0;
+    for i in 0..60 {
+        text = string_concat(text, "");
+        let same = string_slice(text, 0, string_len(text));
+        text = string_concat(text, "é, ");
+        text = string_concat(text, string_from_i64(i));
+        let other = string_concat(same, "other");
+        let start = if i % 7 == 0 { "0123456789" } else { "<" };
+        let twice = string_concat(start, string_slice(text, 0, string_len(text)));
+        check = (check * 31 + hash(string_as_str(other)) + hash(string_as_str(twice))) % 1000003;
+        text = string_concat(text, string_concat(twice, ">"));
+        if string_len(text) > 3000 { text = string_slice(text, string_len(text) - 9, string_len(text)); }
+        0
+    }
+    check * 1000 + string_len(string_concat(string_concat("", ""), string_concat("a", "")))
+}
+
+@id("text.pairs")
+fn pairs(left: borrow str, right: borrow str) -> i64
+{
+    let mut same = 0;
+    let mut i = 0usize;
+    while i64_from_usize(i) < str_len_bytes(left) + 2 {
+        let mut j = 0usize;
+        while i64_from_usize(j) < str_len_bytes(right) + 1 {
+            let a = match str_byte_at(left, i) { Option::None {} => 1u8, Option::Some { value } => value, };
+            let b = match str_byte_at(right, j) { Option::Some { value } => value, _ => 2u8, };
+            if a == b { same = same + i64_from_usize(i * 3usize + j) + 1; }
+            j = j + 1usize;
+            0
+        }
+        i = i + 1usize;
+        0
+    }
+    same
+}
+
+// Views that a loop looks up: of a module text, of a literal, of a part, and one
+// that is another in every pass.
+@id("text.viewed")
+fn viewed() -> i64
+{
+    let text = string_concat("the cat, ", string_from_i64(987654321));
+    let mut check = pairs(string_as_str(text), "a tea, 9") * 7 + pairs("literal", string_as_str(text));
+    for i in 0..9 {
+        let part = string_slice(text, i, string_len(text) - i);
+        check = (check * 31 + hash(string_as_str(part)) + pairs(string_as_str(part), string_as_str(text))) % 1000003;
+        0
+    }
+    check
+}
+
 "#;
 
 /// Function, observation, and the most host calls for texts and maps one call may make.
@@ -259,10 +431,19 @@ const CASES: &[Case] = &[
     ("grown", "ok|1203671048576", 20),
     ("counted", "ok|209436", 0),
     ("removed", "ok|670871", 0),
+    ("hashed", "ok|509256", 0),
+    ("lengths", "ok|731800085", 0),
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),
     ("words", "ok|626734", 0),
+    ("characters", "ok|8598070809801", 0),
+    ("reads", "ok|235303", 0),
+    ("past", "semaprax.text.v1|1", 0),
+    ("before", "semaprax.text.v1|1", 0),
+    ("joined", "ok|504118001", 0),
+    // The host answers for the bytes past the end of a literal.
+    ("viewed", "ok|869994", 191),
 ];
 
 pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
@@ -276,9 +457,13 @@ pub(super) fn program(source: &str, name: &str) -> (String, semaprax::ast::Progr
 /// Builds the case and returns what `script` prints beside the package.
 pub(super) fn node(source: &str, name: &str, script: &str) -> String {
     let (source, program) = program(source, name);
-    let fixture = Fixture::new(&source);
+    node_beside(&source, &program, name, script)
+}
+
+fn node_beside(source: &str, program: &semaprax::ast::Program, name: &str, script: &str) -> String {
+    let fixture = Fixture::new(source);
     let root = fixture.root.join("web");
-    wasm::build_web(&program, &root).unwrap();
+    wasm::build_web(program, &root).unwrap();
     let bytes = std::fs::read(root.join("app.wasm")).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
     std::fs::write(root.join("probe.mjs"), script).unwrap();
@@ -424,6 +609,146 @@ const once = pages();
 instance.exports.semaprax_main();
 console.log(before, once, pages() === once);
 "#;
-    assert_eq!(node(SOURCE, "numbers", script), "9 9 true\n");
-    assert_eq!(node(SOURCE, "grown", script), "9 73 true\n");
+    assert_eq!(node(SOURCE, "numbers", script), "10 10 true\n");
+    assert_eq!(node(SOURCE, "grown", script), "10 74 true\n");
+}
+
+/// A program that prints keeps its texts, maps and vectors like any other. Only
+/// the lines it writes reach the host.
+#[test]
+fn a_printing_package_keeps_its_values_in_its_memory() {
+    let source = r#"module test.printed_words;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut text = "";
+    for i in 0..300 {
+        text = string_concat(text, "the cat and the dog ");
+        text = string_concat(text, string_from_i64(i % 3));
+        text = string_concat(text, " ");
+        0
+    }
+    let mut counts = map_new<string, i64>(100usize);
+    let mut lengths = vec_with_capacity<i64>(2000usize);
+    let parts = text.split(" ");
+    for word in parts {
+        counts = map_add(counts, word, 1);
+        lengths = vec_push<i64>(lengths, str_len_bytes(word));
+        0
+    }
+    for (k, v) in counts {
+        println(k + ": " + string_from_i64(v));
+        0
+    }
+    println(string_from_i64(i64_from_usize(vec_len<i64>(lengths))));
+    0
+}
+"#;
+    let path = Path::new("printed-words.spx");
+    let program = parse(source, path).unwrap();
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const calls = {};
+const instantiate = WebAssembly.instantiate;
+WebAssembly.instantiate = (source, imports) => {
+  const env = {};
+  for (const [name, call] of Object.entries(imports.env)) {
+    env[name] = (...values) => { calls[name] = (calls[name] ?? 0) + 1; return call(...values); };
+  }
+  return instantiate.call(WebAssembly, source, { env });
+};
+const { instance, output } = await instantiateBytes(await readFile('./app.wasm'));
+instance.exports.semaprax_main();
+process.stdout.write(Buffer.from(output().stdout));
+console.log(JSON.stringify(calls));
+"#;
+    assert_eq!(
+        node_beside(source, &program, "printed", script),
+        ": 1\n0: 100\n1: 100\n2: 100\nand: 300\ncat: 300\ndog: 300\nthe: 600\n1801\n{}\n"
+    );
+}
+
+/// An engine may call out for `memory.fill`, which cost more than the read of a
+/// byte that it prepared. Stores clear so few bytes.
+#[test]
+fn a_byte_read_clears_its_result_with_stores() {
+    let source = r#"module test.byte_reads;
+@id("reads.commas")
+fn commas(text: borrow str) -> i64
+{
+    let view = str_as_bytes(text);
+    let mut count = 0;
+    for byte in view {
+        if byte == 44u8 { count = count + 1; }
+        0
+    }
+    count
+}
+@id("app.main")
+fn main() -> i64
+{
+    let text = "a,b,c";
+    commas(string_as_str(text))
+}
+"#;
+    let program = semaprax::check(source, "byte-reads.spx").unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    let mut stores = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&module) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for operator in body.get_operators_reader().unwrap() {
+                match operator.unwrap() {
+                    wasmparser::Operator::MemoryFill { .. } => panic!("a small memory.fill"),
+                    wasmparser::Operator::I64Store { .. } => stores += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(stores > 0);
+}
+
+/// A loop that reads bytes looks their view up once: the read itself loads the byte,
+/// and only an index past the end or bytes of the host need a call.
+#[test]
+fn a_loop_reads_bytes_without_a_call() {
+    use wasmparser::Operator;
+    let (source, program) = program(SOURCE, "viewed");
+    let fixture = Fixture::new(&source);
+    let web = fixture.root.join("web");
+    wasm::build_web(&program, &web).unwrap();
+    let bytes = std::fs::read(web.join("app.wasm")).unwrap();
+    std::fs::remove_dir_all(&web).unwrap();
+    fixture.cleanup();
+    let mut reads = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
+        let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() else {
+            continue;
+        };
+        let operators = body
+            .get_operators_reader()
+            .unwrap()
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        // The other case starts with the check of the view.
+        reads += operators
+            .windows(3)
+            .filter(|window| {
+                matches!(window[0], Operator::I32Load8U { .. })
+                    && matches!(window[1], Operator::Else)
+                    && matches!(window[2], Operator::LocalGet { .. })
+            })
+            .count();
+    }
+    assert!(reads >= 3, "{reads}");
 }

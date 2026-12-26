@@ -34,6 +34,11 @@
 //!
 //! A `match` on string literals is an `if` chain; with an arm without a value
 //! it is discarded like the value chain followed by `;`, its canonical form.
+//! With an arm that leaves, `"stop" => { break; }`, that text is read as a
+//! statement `if` without the `;`, and the `match` is that statement
+//! (`statement_if::exit_chain`). As the last item of an `if` branch it is the
+//! value that ends the branch, and a value that is not a name is bound in
+//! `if true { … }` first (`statement_if::scoped_chain`).
 
 use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -106,10 +111,41 @@ impl Parser {
         &mut self,
         value: Expr,
         optional_tail: bool,
+        branch: bool,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
         self.statement_match.at = None;
         let value_end = self.statement_match.value_end.take();
-        let Some(end) = self.statement_match.unit_end.take() else {
+        let unit_end = self.statement_match.unit_end.take();
+        let scoped = scoped(&value);
+        if value_end.or(unit_end) == Some(self.cursor) && (scoped || leaves(&value)) {
+            // The canonical text is the `if` chain, and a chain that leaves
+            // is read as a statement where an item or the end of a loop body
+            // or arm follows, and as the value that ends a branch. The
+            // `match` is what its text is read as, so that the text is the
+            // program. A value that is not a name is bound in a scope first.
+            let terminated = usize::from(self.at(&TokenKind::Semicolon));
+            let next = self.cursor + terminated;
+            let ends = self.kind_at(next) == Some(&TokenKind::RBrace)
+                && (terminated == 1 || (optional_tail && unit_end.is_some()));
+            let item = terminated == 1 || self.begins_item(next);
+            let follows = item && self.separate_from(next);
+            if ends && branch && !scoped {
+                self.cursor = next;
+                return Ok(Err(value));
+            }
+            if ends || follows {
+                let end = (terminated == 1).then(|| self.bump().span);
+                if !scoped {
+                    return Ok(Ok(self.exit_chain(value, end)));
+                }
+                let span = value.span;
+                let ExprKind::Block { statements, tail } = value.kind else {
+                    unreachable!("a scoped chain is a block");
+                };
+                return Ok(Ok(self.scoped_chain(statements, *tail, span, end)));
+            }
+        }
+        let Some(end) = unit_end else {
             // Every arm has a value and the next block item begins directly
             // after the `}`: the value is discarded, as with the `;` that
             // canonical text prints. Before, this was `SPX-P106`.
@@ -176,12 +212,31 @@ impl Parser {
     /// Whether a block arm may end before the token at `index` without its
     /// `,`: the next arm begins there or the `match` closes.
     fn ends_block_arm(&self, index: usize) -> bool {
-        self.kind_at(index) == Some(&TokenKind::RBrace) || self.begins_item(index)
+        matches!(
+            self.kind_at(index),
+            Some(TokenKind::RBrace | TokenKind::LParen)
+        ) || self.begins_item(index)
     }
 
-    /// The `;` that ends an assignment, or nothing before the `,` of an arm.
+    /// Whether the `(` at the cursor begins the next row of a `match` over a
+    /// tuple, `(1, _) => { … } (_, 1) => …`, and not a call of the block `value`.
+    pub(super) fn at_row_after_block(&self, value: &Expr) -> bool {
+        matches!(value.kind, ExprKind::Block { .. })
+            && self.at(&TokenKind::LParen)
+            && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace)
+            && self.closing_bracket(self.cursor).is_some_and(|close| {
+                matches!(
+                    self.kind_at(close + 1),
+                    Some(TokenKind::FatArrow | TokenKind::Pipe)
+                ) || self.word_at(close + 1) == "if"
+            })
+    }
+
+    /// The `;` that ends an assignment, or nothing where an arm ends.
     pub(super) fn assignment_end(&mut self) -> Result<Span, Diagnostic> {
-        if std::mem::take(&mut self.statement_match.arm_assignment) && self.at(&TokenKind::Comma) {
+        if std::mem::take(&mut self.statement_match.arm_assignment)
+            && (self.at(&TokenKind::Comma) || self.at(&TokenKind::RBrace))
+        {
             return Ok(self.previous_span());
         }
         Ok(self
@@ -205,17 +260,12 @@ impl Parser {
             });
         }
         if self.at_assign_statement() {
-            let start = self.current().span;
-            let mut statements = Vec::new();
-            self.statement_match.arm_assignment = true;
-            let assign = self.assign_statement();
-            self.statement_match.arm_assignment = false;
-            let mut assign = assign?;
-            self.bind_own_reads(&mut assign, &mut statements);
-            statements.push(assign);
+            return self.assignment_arm(arms);
+        }
+        if self.statement_item_arm(self.cursor).is_some() {
+            let value = self.item_arm()?;
             self.valueless_arm(arms)?;
-            let span = start.merge(self.previous_span());
-            return Ok(block(statements, zero(span), span));
+            return Ok(value);
         }
         if !self.at(&TokenKind::LBrace) {
             let value = self.expression(0)?;
@@ -230,6 +280,23 @@ impl Parser {
             (value, true) => self.value_arm(value, arms),
             (value, false) => Ok(value),
         }
+    }
+
+    /// An arm that is one assignment. Block arms nest, so its statement stays
+    /// out of their frame.
+    #[inline(never)]
+    fn assignment_arm(&mut self, arms: &mut Arms) -> Result<Expr, Diagnostic> {
+        let start = self.current().span;
+        let mut statements = Vec::new();
+        self.statement_match.arm_assignment = true;
+        let assign = self.assign_statement();
+        self.statement_match.arm_assignment = false;
+        let mut assign = assign?;
+        self.bind_own_reads(&mut assign, &mut statements);
+        statements.push(assign);
+        self.valueless_arm(arms)?;
+        let span = start.merge(self.previous_span());
+        Ok(block(statements, zero(span), span))
     }
 
     /// A block arm, and whether it ends with a value; then its continuation
@@ -270,7 +337,7 @@ impl Parser {
         }
         if !arms.statement {
             arms.valued.get_or_insert(value.span);
-            return Ok(value);
+            return Ok(self.popped_arm(value));
         }
         let span = value.span;
         let statement = match self.push_statement(value, span) {
@@ -283,8 +350,12 @@ impl Parser {
         Ok(block(vec![statement], zero(span), span))
     }
 
-    /// The `,` that ends a match arm. An arm that is a block may leave it out.
+    /// The `,` that ends a match arm. The last arm may leave it out, and so may
+    /// an arm that is a block.
     pub(super) fn arm_comma(&mut self, value: Option<&Expr>) -> Result<(), Diagnostic> {
+        if self.at(&TokenKind::RBrace) {
+            return Ok(());
+        }
         let block = value.is_some_and(|value| matches!(value.kind, ExprKind::Block { .. }))
             && self.kind_at(self.cursor.saturating_sub(1)) == Some(&TokenKind::RBrace);
         if block && !self.at(&TokenKind::Comma) && self.ends_block_arm(self.cursor) {
@@ -298,7 +369,7 @@ impl Parser {
         let kind = |offset: usize| self.tokens.get(index + offset).map(|token| &token.kind);
         kind(0) == Some(&TokenKind::LParen)
             && kind(1) == Some(&TokenKind::RParen)
-            && kind(2) == Some(&TokenKind::Comma)
+            && matches!(kind(2), Some(TokenKind::Comma | TokenKind::RBrace))
     }
 
     /// Whether an arm from the cursor on, which stands after the first `=>`,
@@ -319,7 +390,8 @@ impl Parser {
                 && depth == 0
                 && (self.at_unit_literal(index)
                     || self.assignment_at(index)
-                    || self.valueless_block_arm(index))
+                    || self.valueless_block_arm(index)
+                    || self.statement_item_arm(index).is_some())
             {
                 return true;
             }
@@ -360,7 +432,7 @@ impl Parser {
     }
 
     /// The bracket that closes the one at `open`.
-    fn closing_bracket(&self, open: usize) -> Option<usize> {
+    pub(super) fn closing_bracket(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
         let mut index = open;
         loop {
@@ -401,6 +473,62 @@ impl Parser {
                     || self.ends_block_arm(close + 1))
                     && self.valueless_block(open)
             })
+    }
+
+    /// The token after an arm at `index` that is a statement `if`, or a `match`
+    /// with an arm without a value, and no block around it.
+    fn statement_item_arm(&mut self, index: usize) -> Option<usize> {
+        if !matches!(self.word_at(index), "if" | "match") {
+            return None;
+        }
+        let (end, statement) = self.braced_item(index, self.tokens.len())?;
+        let ends = matches!(
+            self.kind_at(end),
+            Some(TokenKind::Comma | TokenKind::RBrace)
+        );
+        (statement && ends).then_some(end)
+    }
+
+    /// `'F' => match facing { North => y += 1, … },` as the block
+    /// `{ match facing { … } }`, and the same with a statement `if`.
+    fn item_arm(&mut self) -> Result<Expr, Diagnostic> {
+        let start = self.current().span;
+        let statement = if self.at_keyword("if") {
+            let start = self.bump().span;
+            let test = self.if_test()?;
+            match self.statement_if_after_test(start, test)? {
+                super::statement_if::IfItem::Statement(statement) => statement,
+                super::statement_if::IfItem::Value(value) => {
+                    self.discard(start, value, None, LetSyntax::ExpressionStatement)
+                }
+            }
+        } else {
+            self.mark_statement_match();
+            let value = self.expression(0)?;
+            let mut statement = match self.unit_match_statement(value, true, true)? {
+                Ok(statement) => statement,
+                Err(value) => self.discard(start, value, None, LetSyntax::ExpressionStatement),
+            };
+            // A `match` over texts with an arm that leaves: in the block of
+            // this arm it is the statement `if` that its text is read as,
+            // under the name it has (`unit_match_statement`).
+            if let Statement::Let {
+                syntax,
+                value,
+                name_span,
+                span,
+                ..
+            } = &mut statement
+            {
+                if *syntax == LetSyntax::ExpressionStatement && leaves(value) {
+                    *syntax = super::statement_if::exit_chain_syntax();
+                    (*name_span, *span) = (value.span, value.span);
+                }
+            }
+            statement
+        };
+        let span = start.merge(self.previous_span());
+        Ok(block(vec![statement], zero(span), span))
     }
 
     /// Whether the block at `open` is empty or its last item is a statement:
@@ -532,6 +660,33 @@ impl Parser {
             }
         }
     }
+}
+
+/// Whether `value` is an `if` chain with a lexical exit that may also
+/// complete: what a `match` over texts with an arm such as `{ break; }` is.
+fn leaves(value: &Expr) -> bool {
+    let block = |branch: &Expr| matches!(branch.kind, ExprKind::Block { .. });
+    matches!(&value.kind, ExprKind::If { then_branch, else_branch, .. }
+        if block(then_branch) && block(else_branch))
+        && value.contains_lexical_exit()
+        && !crate::ast::has_no_normal_completion(value)
+}
+
+/// Whether `value` is `{ let _if1 = …; chain }` with a chain that `leaves`:
+/// a `match` over the texts of a value that is not a name, or over a tuple.
+fn scoped(value: &Expr) -> bool {
+    let ExprKind::Block { statements, tail } = &value.kind else {
+        return false;
+    };
+    let generated = |statement: &Statement| {
+        matches!(statement, Statement::Let {
+            syntax: LetSyntax::Authored,
+            name,
+            mutable: false,
+            ..
+        } if crate::ast::expression_statement::is_generated_name(name))
+    };
+    !statements.is_empty() && statements.iter().all(generated) && leaves(tail)
 }
 
 fn block(statements: Vec<Statement>, tail: Expr, span: Span) -> Expr {

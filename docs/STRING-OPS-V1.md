@@ -213,32 +213,55 @@ promote the broader cross-backend or standard-library completion rows.
 ## A host without memory
 
 A native program ends with `semaprax.allocation.v1` code 1 when the host has no
-memory for a `string` (#2993). Before, the process aborted. The status is
-reported like any other, so an executable without `permit` exits with 73, and
-every live owner is released first.
+memory for a `string`, a `Bytes`, a map or a set (#2993). Before, the process
+aborted. The status is reported like any other, so an executable without
+`permit` exits with 73, and every live owner is released first.
 
-- It is a **host status**. It says nothing about the program, so engines need
-  not agree on it, and the interpreter and Wasm do not report it.
+- It is a **host status**. It says nothing about the program.
+- The **default Web package** gives the same status when the JavaScript engine
+  has no memory for the storage of a value (#3037). The module releases every live
+  owner of the call in the order of its cleanup plan, so the next call on the same
+  instance works as before. Memory that the module cannot grow is no failure: the
+  loader holds the value instead. As in a native program, a failed allocation inside
+  `string_format`, a vector operation or `stdin_read` gives the status of that
+  operation. A module with these checks has the custom section
+  `semaprax.host-memory.v1`; its loader refuses a module without it by that name.
+- The **interpreter** gives the same status when it has no memory for a `string`
+  or for one more entry of a map or set. The same applies to the temporary
+  zero-filled buffer in `bytes_zeroed` and `bytes_zeroed_bounded`. The final
+  shared allocation for `Bytes` (including `bytes_copy`) and the interpreter's
+  own small structures can still end the process on allocation failure.
 - It covers literals, copies of a `string`, `string_concat`, `+=`,
   `string_from_char`, `string_from_i64`, `string_from_usize`, `string_from_str`,
   `string_from_utf8`, `string_trim`, `string_slice` and `file_read_text`.
-- `string_format` keeps its own `semaprax.string-format.v1` code 1.
-- Copies that a map or set makes, and the storage of `Bytes`, maps and lists,
-  still abort. So do the library providers and the stdin-stream commands.
+- It covers `bytes_copy`, `bytes_zeroed` and `bytes_zeroed_bounded`, and the
+  storage of maps and sets with every copy that they make. An operation of a
+  map leaves the map as it was.
+- Operations with an own status for missing memory keep it: `string_format`
+  (`semaprax.string-format.v1` code 1), vectors (`semaprax.vec.v1` code 3),
+  `Box` (`semaprax.box.v1` code 1), lists, and host input such as files.
+- `str_contains` needs memory only to be fast, and compares without it.
+- Native Project commands in the stdin-stream text and data profiles report
+  the allocation status when the emitter can release every live owner. A
+  constructor with no cleanup order for that exit still aborts. The two
+  older stdin-stream profiles with terminated strings, library providers and
+  older Project command profiles retain their original allocation policy.
 
-The points of one function share one exit, `spx_text_memory`, which releases
-each owner whose live flag is set. No cleanup plan names it. A refused
-`bytes_copy` or single write leaves through the same releases.
-`tests/useful_data/text_memory.rs` fails each allocation of a run once.
+An operation that can also fail in the language, such as `map_add` or
+`bytes_zeroed_bounded`, takes its own planned exit. The other points of one
+function share one exit, `spx_text_memory`, which releases each owner whose live
+flag is set. No cleanup plan names it. A refused `bytes_copy` or single write
+leaves through the same releases. `tests/useful_data/text_memory.rs` fails each allocation of a run once.
 
-The plan has no exit for these points, so it states no order for them. Native C
-and Wasm share one that is derived from the plan, in
-`src/cleanup_plan/unplanned_release.rs`: every finalizer vector keeps its exact
-order, and owners that no vector relates follow the rule of those vectors, latest
-acquisition first and variants last. A join sorts live variants, so two vectors of
-one function can contradict each other. Such a function has no common order: each
-refusal releases on its own, in the order of the nearest complete exit vector,
-counted in joins and then in blocks. The interpreter unwinds
+The plan has no exit for these points, so it states no order for them. The order
+is still that of the plan builder. Native C and Wasm run it again
+(`src/cleanup_plan/unplanned_release.rs`): it must rebuild the plan of the
+function exactly, and at each such point it notes its live owners in the order
+that an exit there would have. If one order holds all those notes and every
+finalizer vector of the plan, the function has the shared exit. A join sorts live
+variants, and an assignment gives an owner away and takes it back, so there can be
+no such order. Each refusal then releases what the builder noted for it. A point
+without a note is refused at compile time. The interpreter unwinds
 such a failure without cleanup actions, so it shows no order. A join over the
 length limit can fail in the language; it takes its own planned exit.
 

@@ -18,10 +18,10 @@ authority and introduces no new source syntax, graph schema or request fields.
 
 `target` is the declaration's persistent ID; `name` is one ordinary identifier
 of at most 128 bytes and must differ from the current display name. Only an
-explicit record or variant owner is admitted by the nominal route. The additive
+explicit record, variant or class is admitted by the nominal route. The additive
 [Member Rename v1](PROJECT-MEMBER-RENAME-V1.md) route selects explicit source
-fields and cases through the same adapter and planner. Compiler prelude
-identities, resources, classes, protocols and implicit declarations remain
+fields and cases through the same adapter and planner. Fields and methods of a
+class follow the same [member rename](PROJECT-MEMBER-RENAME-V1.md). Compiler prelude identities, resources, protocols and implicit declarations remain
 unsupported. Existing function rename behavior is unchanged.
 
 This route does not impose a new Copy-only or monomorphic type restriction.
@@ -30,8 +30,15 @@ determine which source shapes can be proven. Unsupported AST/HIR pairs are rejec
 reference inventory. Renaming a display name does not widen language, target,
 or generic-import support.
 
-The collector operates over the complete source set. Unsupported class/method,
-upcast, native-import or command-expression joins can therefore reject a rename
+The names in the invariant clauses of a record are uses of its fields and of the
+functions they call. A clause that binds a name or selects a member refuses.
+
+A class rename changes its name in the head of each direct subclass, in the types
+of its methods, and at its constructions and annotations. The collector joins
+method and `super` calls and the implicit conversion to an ancestor.
+
+The collector operates over the complete source set. Unsupported
+native-import joins can therefore reject a rename
 even when they occur outside its selected declaration. No omitted-reference
 fallback is used to make those projects appear supported.
 
@@ -51,14 +58,20 @@ the generated canonical source diff, not a second graph source of truth.
 `candidate/type_rename.rs` delegates to a crate-private owned-source entry point
 in `semantic_workspace_operations`. The entry point reuses the existing
 Operations AST/HIR occurrence collector, namespace checks, source-token planner,
-canonical rendering and independent candidate replay. It infers one nominal
+canonical rendering with comments and independent candidate replay. It infers one nominal
 declaration operation from the retained source and returns canonical sources.
 It does not call managed-workspace publication or open paths and locks.
+The declarations, modules and edges of the base are those that the checked
+Project retains (`workspace_graph/retained_operation_facts.rs`); no second base
+graph is built.
 
 The collector joins checked type and expression facts instead of guessing by
 spelling. Additional pairings cover built-in scalar/byte/borrow types and
 literals, typed local annotations, guards and refutable patterns, and byte
-view/range lowering, retaining failure on missing or ambiguous joins. Full replay checks stable IDs,
+view/range lowering, `for` and `for borrow` loops with their rows, and the field
+names inside the literal keys of `vec_sort_by`, `vec_unique_by`,
+`vec_update_field` and `vec_field`. A rename changes such a name inside its
+literal. A missing or ambiguous join still fails. Full replay checks stable IDs,
 normalized declaration meaning, source occurrence ownership and cross-file
 edges. No downstream code sorts, repairs or reinterprets cleanup vectors.
 
@@ -104,10 +117,13 @@ rebase or static test planning.
 ## Bounds and evidence
 
 Existing Project, source, history and target bounds remain active. The reused
-Operations engine caps its graph builder, aggregate builder work, occurrences
-and rendered source using its existing limits; the new entry point does not
-raise those caps. Capacity failures return diagnostics rather than truncating
-the reference inventory. Candidate request errors retain `SPX-G225`, stale
+Operations engine caps occurrences and rendered source using its existing
+limits. The files and graph bytes of a rename have the limits of a Project
+(32 files with those of its dependencies, 128 MiB for one graph). A rename
+builds two of them, before and after, and its total is four times the limit of
+one. These bounds count what the builders charge, not memory in use at one time.
+A manifest cannot change them. Capacity failures return diagnostics rather than
+truncating the reference inventory. Candidate request errors retain `SPX-G225`, stale
 candidate/Project bindings `SPX-G224`, and rebase conflicts `SPX-G235`; lower
 Operations, Graph, parser and verifier diagnostics propagate unchanged.
 

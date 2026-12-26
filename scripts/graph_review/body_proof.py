@@ -12,17 +12,35 @@ def _item(phase, index, status, reason, args=None):
     return dict(phase=phase, index=index, status=status, reason=reason, args=args)
 
 
+def _obviously_false(term):
+    if not z3.is_not(term):
+        return z3.is_false(term)
+    inner = term.arg(0)
+    # A block or binary expression with two trivially safe parts. Inspect
+    # only these direct children, never simplify an arithmetic condition.
+    if z3.is_and(inner):
+        return (
+            inner.num_args() == 2
+            and z3.is_true(inner.arg(0))
+            and z3.is_true(inner.arg(1))
+        )
+    if not z3.is_eq(inner):
+        return z3.is_true(inner)
+    # Equality of lowered values says nothing about evaluation safety.
+    # Those obligations are checked separately, in source order.
+    left, right = inner.arg(0), inner.arg(1)
+    scalar = z3.is_bool(left) or (z3.is_bv(left) and left.size() == 64)
+    return scalar and z3.eq(left, right)
+
+
 def _check(conditions, args):
     try:
-        # Only discharge an explicitly false conjunct. Validate the entire
-        # input first so malformed or foreign-context terms still fail closed.
+        # Validate the entire input before considering any shortcut so
+        # malformed or foreign-context terms still fail closed.
         if isinstance(conditions, (tuple, list)) and all(
             z3.is_bool(c) and c.ctx == z3.main_ctx() for c in conditions
         ):
-            if any(
-                z3.is_false(c) or (z3.is_not(c) and z3.is_true(c.arg(0)))
-                for c in conditions
-            ):
+            if any(_obviously_false(c) for c in conditions):
                 return "unsat", None
         return _solve(conditions, args)
     except (z3.Z3Exception, TypeError, ValueError):

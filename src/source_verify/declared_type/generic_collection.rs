@@ -31,6 +31,24 @@ pub(in crate::source_verify) fn slot(function: &Function, ty: &Type) -> bool {
         })
 }
 
+/// A vector of a type parameter: the one carrier that a parameter may also
+/// borrow. Each instance is checked as a function over that `borrow Vec<…>`.
+fn vector(function: &Function, ty: &Type) -> bool {
+    slot(function, ty) && matches!(ty, Type::Named { name, .. } if name == "Vec")
+}
+
+/// Whether a parameter passes a carrier in a mode of the profile.
+pub(in crate::source_verify) fn carrier_parameter(
+    function: &Function,
+    param: &crate::ast::Param,
+) -> bool {
+    match param.mode {
+        ParamMode::Own => slot(function, &param.ty),
+        ParamMode::Borrow => vector(function, &param.ty),
+        ParamMode::Value | ParamMode::Shared => false,
+    }
+}
+
 pub(in crate::source_verify) fn callback(function: &Function, ty: &Type) -> bool {
     if !(1..=2).contains(&function.type_parameters.len()) {
         return false;
@@ -67,7 +85,7 @@ fn bounded_profile(function: &Function) -> bool {
     });
     uses && (slot(function, &function.return_type) || copy(&function.return_type))
         && function.params.iter().all(|parameter| {
-            (slot(function, &parameter.ty) && parameter.mode == ParamMode::Own)
+            carrier_parameter(function, parameter)
                 || ((copy(&parameter.ty) || callback(function, &parameter.ty))
                     && parameter.mode == ParamMode::Value)
         })
@@ -106,10 +124,35 @@ pub(crate) fn body_takes_collections(program: &dyn ProgramSource, function: &Fun
                 .all(|param| param.mode != ParamMode::Own || record(&param.ty)))
 }
 
-pub(in crate::source_verify) fn arguments(function: &Function, arguments: &[Type]) -> bool {
-    profile(function)
-        && arguments.len() == function.type_parameters.len()
-        && arguments
+/// A helper whose signature keeps T inside a vector. Other collection
+/// signatures (including callbacks and direct element results) stay scalar.
+pub(crate) fn vector_signature(function: &Function) -> bool {
+    function.type_parameters.len() == 1
+        && !function.params.is_empty()
+        && function
+            .params
             .iter()
-            .all(crate::vec_ops::ast_element_is_admitted)
+            .all(|param| vector(function, &param.ty))
+        && (vector(function, &function.return_type)
+            || crate::vec_ops::ast_element_is_admitted(&function.return_type))
+}
+
+pub(in crate::source_verify) fn arguments(
+    function: &Function,
+    arguments: &[Type],
+    types: &TypeTable<'_>,
+) -> bool {
+    if !profile(function) || arguments.len() != function.type_parameters.len() {
+        return false;
+    }
+    if arguments
+        .iter()
+        .all(crate::vec_ops::ast_element_is_admitted)
+    {
+        return true;
+    }
+    // Ask for a concrete body check as well as the eight scalar checks.
+    vector_signature(function)
+        && matches!(arguments, [ty] if *ty == Type::String || copy_record_collection::element(types, ty))
+        && generic_plain::arguments(function, arguments, types)
 }

@@ -33,6 +33,11 @@ pub(super) fn text(
             Frame::Enter(ResolvedType::Bytes, _) => {
                 leaves += 1;
             }
+            // An owning `Option` or `Result` in a field is one sealed leaf.
+            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(ty).is_some() => {
+                text = true;
+                leaves += 1;
+            }
             Frame::Enter(ty, _) if copy_field(declarations, ty, function, budget)? => {}
             Frame::Enter(
                 ResolvedType::I64
@@ -56,7 +61,7 @@ pub(super) fn text(
                 else {
                     unreachable!()
                 };
-                if declarations.has_record_invariant(declaration)
+                if declarations.has_unchecked_record_invariant(declaration, depth)
                     || !arguments.is_empty()
                     || declarations
                         .type_parameters(declaration)

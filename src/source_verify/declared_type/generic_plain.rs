@@ -3,7 +3,7 @@
 //! ones that no template check covers.
 use super::*;
 use crate::ast::program_source::{FunctionCell, FunctionRef};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// The resolver refuses a program with more instances.
 const MAX_INSTANCES: usize = 256;
@@ -23,8 +23,24 @@ pub(crate) fn profile(function: &Function) -> bool {
         && generic_function_signature_slot(&function.return_type, &parameters)
 }
 
-/// Every scalar is checked with the template. `string` and a declared record or
-/// variant of plain data are checked as an instance, which this call requests.
+/// Each extra type parameter must be independently inferable from a
+/// direct parameter. Other signature profiles keep their original arities.
+pub(in crate::source_verify) fn admitted_arity(function: &Function) -> bool {
+    let count = function.type_parameters.len();
+    (1..=2).contains(&count)
+        || ((3..=crate::hir::generic_plain::MAX_PARAMETERS).contains(&count)
+            && profile(function)
+            && function.type_parameters.iter().all(|slot| {
+                function.params.iter().any(|param| {
+                    matches!(&param.ty, Type::Named { name, arguments }
+                        if name == &slot.name && arguments.is_empty())
+                })
+            }))
+}
+
+/// Every scalar is checked with the template, unless its body has an operator
+/// that some scalars lack. `string` and a declared record or variant of plain
+/// data are always checked as an instance, which this call requests.
 pub(in crate::source_verify) fn arguments(
     function: &Function,
     arguments: &[Type],
@@ -41,7 +57,7 @@ pub(in crate::source_verify) fn arguments(
         return false;
     }
     if !arguments.iter().all(scalar) {
-        types.instances.request(&function.stable_id, arguments);
+        types.instances.request(function, arguments);
     }
     true
 }
@@ -60,15 +76,73 @@ fn plain_data(ty: &Type, types: &TypeTable<'_>) -> bool {
         })
         && !types.contains_resource(ty)
         && !types.needs_drop(ty)
+        && !types.is_recursive_variant(ty)
 }
 
 /// Instances that calls have asked for, in the order of the calls.
 #[derive(Default)]
-pub(in crate::source_verify) struct Instances(RefCell<Vec<(String, Vec<Type>)>>);
+pub(in crate::source_verify) struct Instances {
+    requests: RefCell<Vec<(String, Vec<Type>)>>,
+    /// The body under check stands for every scalar: its calls reach nothing.
+    universal: Cell<bool>,
+    /// A template is valid for some scalars only, so scalar instances count.
+    partial: Cell<bool>,
+}
 
 impl Instances {
-    fn request(&self, function: &str, arguments: &[Type]) {
-        let mut requests = self.0.borrow_mut();
+    pub(in crate::source_verify) fn enter_body(&self, universal: bool) {
+        self.universal.set(universal);
+    }
+
+    /// The rows of a template, one list per substitution it was checked with.
+    /// An operator that some scalars lack (`a > b` for `bool`) is no error: each
+    /// requested instance is checked again. `i64` and `i32` lack no arithmetic or
+    /// ordering, so a row for one of them means that the operands do not have the
+    /// same type (`a > 0`), and then every row stays.
+    pub(in crate::source_verify) fn settle(
+        &self,
+        function: &Function,
+        requested: bool,
+        types: &TypeTable<'_>,
+        mut rows: Vec<Vec<Diagnostic>>,
+    ) -> Vec<Diagnostic> {
+        let lacks = |rows: &Vec<Diagnostic>| {
+            rows.iter()
+                .any(|row| matches!(row.code, "SPX-T206" | "SPX-T208"))
+        };
+        if !requested
+            && (profile(function) || generic_collection::profile(function))
+            && rows.iter().any(lacks)
+        {
+            let checked = substitutions(function, None, types);
+            let whole = |arguments: &Vec<Type>| {
+                arguments
+                    .iter()
+                    .all(|ty| matches!(ty, Type::I64 | Type::I32))
+            };
+            if checked.len() == rows.len()
+                && !checked
+                    .iter()
+                    .zip(&rows)
+                    .any(|(arguments, rows)| whole(arguments) && lacks(rows))
+            {
+                self.partial.set(true);
+                rows.retain(|rows| !lacks(rows));
+            }
+        }
+        rows.into_iter().flatten().collect()
+    }
+
+    pub(in crate::source_verify) fn request(&self, function: &Function, arguments: &[Type]) {
+        if self.universal.get()
+            && arguments
+                .iter()
+                .all(crate::vec_ops::ast_element_is_admitted)
+        {
+            return;
+        }
+        let function = function.stable_id.as_str();
+        let mut requests = self.requests.borrow_mut();
         if requests.len() < MAX_INSTANCES
             && !requests
                 .iter()
@@ -84,11 +158,12 @@ impl Instances {
 /// body with its own errors, so it waits until the declared ones have none.
 pub(in crate::source_verify) fn next<'p>(
     declared: &'p [FunctionCell<'p>],
-    at: usize,
+    at: &mut usize,
     types: &TypeTable<'_>,
     diagnostics: &[Diagnostic],
 ) -> Option<(&'p FunctionRef<'p>, Option<Vec<Type>>)> {
-    if let Some((_, function)) = declared.get(at) {
+    if let Some((_, function)) = declared.get(*at) {
+        *at += 1;
         return Some((function, None));
     }
     if diagnostics
@@ -97,8 +172,21 @@ pub(in crate::source_verify) fn next<'p>(
     {
         return None;
     }
-    let requests = types.instances.0.borrow();
-    let (id, arguments) = requests.get(at - declared.len())?;
+    let requests = types.instances.requests.borrow();
+    // Without a partial template every scalar instance is already checked.
+    let checked = |arguments: &[Type]| {
+        !types.instances.partial.get()
+            && arguments
+                .iter()
+                .all(crate::vec_ops::ast_element_is_admitted)
+    };
+    let (id, arguments) = loop {
+        let (id, arguments) = requests.get(*at - declared.len())?;
+        *at += 1;
+        if !checked(arguments) {
+            break (id, arguments);
+        }
+    };
     let (_, function) = declared
         .iter()
         .find(|(_, function)| function.payload().stable_id == *id)?;
@@ -114,11 +202,28 @@ pub(in crate::source_verify) fn substitutions(
     if let Some(arguments) = requested {
         return vec![arguments.clone()];
     }
+    let count = function.type_parameters.len();
+    if count > 2 {
+        // Do not skip exact scalar requests, including transitive calls from
+        // narrower functions. Proof rows never become executable instances.
+        types.instances.partial.set(true);
+        let mut rows = vec![vec![Type::I64; count]];
+        for scalar in owned_record_function_substitutions(1) {
+            if scalar[0] == Type::I64 {
+                continue;
+            }
+            for position in 0..count {
+                let mut row = vec![Type::I64; count];
+                row[position] = scalar[0].clone();
+                rows.push(row);
+            }
+        }
+        return rows;
+    }
     if generic_result::profile(function) {
         return generic_result::substitutions(function);
     }
     let owned_record = |ty: &Type| generic_function_owned_record_slot(function, ty, types);
-    let count = function.type_parameters.len();
     if profile(function)
         || function.params.iter().any(|param| owned_record(&param.ty))
         || owned_record(&function.return_type)

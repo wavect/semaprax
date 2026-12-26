@@ -45,9 +45,25 @@ pub(super) struct DiscardNames {
     /// Only provisional names from a selective legacy-first parse attempt.
     provisional: Vec<usize>,
     recording: bool,
+    /// The file is read: only rewrites build statements now.
+    read: bool,
+    /// A rewrite built a statement whose name no text shows.
+    late: bool,
 }
 
 impl DiscardNames {
+    /// Whether a rewrite built a statement after the file was read, so that
+    /// the names of the statements are those of the printed text no longer.
+    pub(super) fn built_later(&self) -> bool {
+        self.late
+    }
+    /// A rewrite gave names in another order than the printed text has them.
+    pub(super) fn rewritten(&mut self) {
+        self.late = true;
+    }
+    pub(super) fn file_is_read(&mut self) {
+        self.read = true;
+    }
     pub(super) fn needs_inventory(&self) -> bool {
         self.taken.is_none()
     }
@@ -274,11 +290,15 @@ impl Parser {
     /// text omits the `;`, so an item that could continue this value `if`
     /// (`-x;`, `(x);`) keeps the generic discard rather than change meaning.
     fn at_exit_guard_terminator(&mut self, expression: &Expr) -> bool {
-        if !self.at(&TokenKind::Semicolon) {
-            return false;
-        }
-        let terminator = self.cursor;
-        self.cursor += 1;
+        self.at(&TokenKind::Semicolon)
+            && self.separate_from(self.cursor + 1)
+            && expression.contains_lexical_exit()
+    }
+
+    /// Whether the token at `index` begins a block item of its own: it neither
+    /// closes the block nor continues a value before it.
+    pub(super) fn separate_from(&mut self, index: usize) -> bool {
+        let here = std::mem::replace(&mut self.cursor, index);
         let separate = !matches!(
             self.current().kind,
             TokenKind::RBrace
@@ -289,8 +309,42 @@ impl Parser {
                 | TokenKind::ColonColon
         ) && self.binary_op().is_none()
             && !self.at_keyword("with");
-        self.cursor = terminator;
-        separate && expression.contains_lexical_exit()
+        self.cursor = here;
+        separate
+    }
+
+    /// `if true { bindings; chain }`: the scope of a `match` over the texts of
+    /// a value that is not a name, or over a tuple, with an arm that leaves. The chain ends
+    /// the branch, as its text is read. `end` is the `;` of the `match`.
+    pub(super) fn scoped_chain(
+        &mut self,
+        bindings: Vec<Statement>,
+        chain: Expr,
+        span: Span,
+        end: Option<Span>,
+    ) -> Statement {
+        let condition = Expr {
+            kind: ExprKind::Bool(true),
+            span: Span {
+                end: span.start,
+                ..span
+            },
+        };
+        let body = Branch {
+            statements: bindings,
+            tail: Some(chain),
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, end, syntax)
+    }
+
+    /// The value chain `if … { … } else { … }` of a discarded `match` over
+    /// texts with an arm that leaves, as the statement `if` that its canonical
+    /// text is read as: every branch keeps its value. `end` is its `;`.
+    pub(super) fn exit_chain(&mut self, value: Expr, end: Option<Span>) -> Statement {
+        self.discard(value.span, value, end, exit_chain_syntax())
     }
 
     fn open_branch(&mut self, description: &str) -> Result<Span, Diagnostic> {
@@ -318,6 +372,17 @@ impl Parser {
         mut otherwise: Option<Branch>,
         valued: bool,
     ) -> (Expr, LetSyntax) {
+        for arm in &mut arms {
+            // `Some(x)` on `v.pop()` is a condition (`method_calls::taken`).
+            let IfTest::Let(pattern, scrutinee) = &arm.test else {
+                continue;
+            };
+            if let Some((condition, mut first)) = self.popped_test(pattern, scrutinee) {
+                arm.test = IfTest::Condition(condition);
+                first.append(&mut arm.body.statements);
+                arm.body.statements = first;
+            }
+        }
         // The conditions after the nearest `if let`, last one first.
         let mut run: Vec<(Span, Expr, Branch)> = Vec::new();
         // The `match` built so far, while no condition precedes it.
@@ -483,6 +548,25 @@ impl Parser {
         self.conditional(condition, statements, span)
     }
 
+    /// `if condition { …; return … }` around parser-generated statements:
+    /// `exit` leaves, so it stays the last item of the branch.
+    pub(super) fn leaving(
+        &mut self,
+        condition: Expr,
+        statements: Vec<Statement>,
+        exit: Expr,
+        span: Span,
+    ) -> Statement {
+        let body = Branch {
+            statements,
+            tail: Some(exit),
+            ends_with_value: false,
+            span,
+        };
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
+        self.discard(span, expression, None, syntax)
+    }
+
     /// `if condition { … }` around parser-generated statements.
     pub(super) fn conditional(
         &mut self,
@@ -507,6 +591,9 @@ impl Parser {
         end: Option<Span>,
         syntax: LetSyntax,
     ) -> Statement {
+        if self.discards.read && syntax != LetSyntax::Authored {
+            self.discards.late = true;
+        }
         let mut span = start.merge(end.unwrap_or(value.span));
         let mut name_span = start;
         if syntax == LetSyntax::ExpressionStatement {
@@ -579,6 +666,15 @@ fn zero(span: Span) -> Expr {
     }
 }
 
+/// How `Parser::exit_chain` is written: a statement `if` with one `else`,
+/// each branch with its value.
+pub(super) fn exit_chain_syntax() -> LetSyntax {
+    LetSyntax::StatementIf(StatementIfSyntax {
+        branches: vec![BranchTail::Retained],
+        alternative: Some(BranchTail::Retained),
+    })
+}
+
 /// The `0` of a loop body that ends without a value.
 pub(super) fn zero_at_end(body: Span) -> Expr {
     zero(point(body))
@@ -599,6 +695,21 @@ pub(super) struct DiscardCheckpoint {
     recording: bool,
 }
 impl DiscardNames {
+    /// Give back the name that was taken last, so that the next one gets it.
+    pub(super) fn release(&mut self, name: &str) -> bool {
+        if self.next == 0 || name != format!("_if{}", self.next) {
+            return false;
+        }
+        if let Some(taken) = &mut self.taken {
+            taken.remove(name);
+        }
+        if self.recording {
+            self.provisional.pop();
+        }
+        self.next -= 1;
+        true
+    }
+
     pub(super) fn checkpoint(&mut self) -> DiscardCheckpoint {
         let checkpoint = DiscardCheckpoint {
             next: self.next,

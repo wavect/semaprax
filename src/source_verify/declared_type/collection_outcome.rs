@@ -48,7 +48,7 @@ pub(in crate::source_verify) fn runtime_declaration_admitted(
 }
 
 pub(in crate::source_verify) fn vec_admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
-    matches!(ty, Type::Named{name,arguments} if name=="Vec" && matches!(arguments.as_slice(),[element] if super::copy_record_collection::admitted(types,element)))
+    matches!(ty, Type::Named{name,arguments} if name=="Vec" && matches!(arguments.as_slice(),[element] if super::copy_record_collection::element(types,element)))
 }
 pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
     let Type::Named { name, arguments } = ty else {

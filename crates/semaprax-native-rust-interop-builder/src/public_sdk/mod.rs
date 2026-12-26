@@ -19,6 +19,8 @@ const DESCRIPTOR_SCHEMA: &str = "semaprax.native-rust-interop-descriptor.v1";
 const SDK_SCHEMA: &str = "semaprax.native-rust-sdk.v1";
 pub const NATIVE_RUST_OWNED_DATA_SDK_SCHEMA: &str = "semaprax.native-rust-owned-data-sdk.v1";
 pub const PROJECT_NATIVE_RUST_SUBJECT_SCHEMA: &str = "semaprax.project-native-rust-subject.v1";
+/// The subject of a Project whose schema or whose graph schema is not v1.
+pub const PROJECT_NATIVE_RUST_SUBJECT_SCHEMA_V2: &str = "semaprax.project-native-rust-subject.v2";
 pub const PROJECT_NATIVE_RUST_SDK_SCHEMA: &str = "semaprax.project-native-rust-sdk.v1";
 const PROJECT_DESCRIPTOR_SCHEMA: &str = "semaprax.project-native-rust-interop-descriptor.v1";
 const SOURCE_DOMAIN: &[u8] = b"semaprax.native-rust-interop.source-revision.v1\0";
@@ -30,6 +32,7 @@ const PROJECT_INNER_BUNDLE_DOMAIN: &[u8] =
     b"semaprax.project-native-rust-interop.bundle-digest.v1\0";
 const SDK_MANIFEST_DOMAIN: &[u8] = b"semaprax.native-rust-sdk.manifest.v1\0";
 const PROJECT_SUBJECT_DOMAIN: &[u8] = b"semaprax.project-native-rust-interop.subject.v1\0";
+const PROJECT_SUBJECT_DOMAIN_V2: &[u8] = b"semaprax.project-native-rust-interop.subject.v2\0";
 const PROJECT_SDK_MANIFEST_DOMAIN: &[u8] = b"semaprax.project-native-rust-sdk.manifest.v1\0";
 const MAX_SOURCE_BYTES: usize = 16_777_216;
 const MAX_SPEC_BYTES: usize = 1_048_576;

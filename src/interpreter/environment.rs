@@ -212,6 +212,8 @@ pub(crate) fn evaluate_profile(
         stdin_consumed: false,
         clock_ms: None,
         hosted_budget: None,
+        single_file: false,
+        output: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
@@ -242,6 +244,8 @@ pub(crate) fn evaluate_profile(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
+        nodes: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),

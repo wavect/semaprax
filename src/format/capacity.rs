@@ -271,7 +271,14 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
                     2,
                 );
                 total = total.saturating_add(joined).saturating_add(rendered);
-                stack.push((receiver, 8));
+                let delimited = matches!(
+                    receiver.kind,
+                    ExprKind::Binary { .. } | ExprKind::If { .. } | ExprKind::Block { .. }
+                );
+                if delimited {
+                    total = total.saturating_add(cached_rendered(receiver, 0).saturating_add(2));
+                }
+                stack.push((receiver, if delimited { 0 } else { 8 }));
                 stack.extend(args.iter().rev().map(|argument| (argument, 0)));
             }
             ExprKind::Call {
@@ -344,6 +351,10 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
             ExprKind::Block { statements, tail } => {
                 let mut parts = Vec::with_capacity(statements.len() + 1);
                 for statement in statements {
+                    // The head of its loop prints an invariant.
+                    if crate::ast::loop_invariants::is_minted(statement) {
+                        continue;
+                    }
                     let part = match statement {
                         Statement::Let {
                             name,
@@ -370,8 +381,32 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
                         // `while ` + condition + one separator space; the body
                         // block renders through the shared expression budget
                         // below.
-                        Statement::While { condition, .. } => {
-                            cached_rendered(condition, 0).saturating_add(7)
+                        Statement::While {
+                            condition, body, ..
+                        } => {
+                            let (clauses, written) =
+                                crate::ast::loop_invariants::of_loop(condition, body);
+                            let head = clauses
+                                .iter()
+                                .map(|clause| cached_rendered(clause, 0).saturating_add(13))
+                                .fold(cached_rendered(written, 0), usize::saturating_add)
+                                .saturating_add(7);
+                            if !clauses.is_empty() {
+                                total = total.saturating_add(head);
+                                parts.push(head);
+                                for clause in clauses {
+                                    if contains_record_construction(clause) {
+                                        total = total.saturating_add(
+                                            cached_rendered(clause, 0).saturating_add(2),
+                                        );
+                                    }
+                                    stack.push((clause, 0));
+                                }
+                                stack.push((written, 0));
+                                stack.push((body, 0));
+                                continue;
+                            }
+                            head
                         }
                         Statement::For { item, values, .. } => item
                             .len()
@@ -692,4 +727,19 @@ pub(super) fn write_expr_measured(
         ExprFormatFrame::Expr(value, parent_precedence),
         lengths,
     );
+}
+
+pub(super) fn rendered_expr_lengths(
+    value: &Expr,
+    parent_precedence: u8,
+) -> HashMap<(usize, u8), usize> {
+    struct Sink;
+    impl std::fmt::Write for Sink {
+        fn write_str(&mut self, _: &str) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    let mut lengths = HashMap::new();
+    write_expr_measured(&mut Sink, value, parent_precedence, Some(&mut lengths));
+    lengths
 }

@@ -19,6 +19,7 @@ mod import_validation;
 use checked_value_retention::retained_signature_type_facts;
 mod constructor_failure;
 mod dependency_pruning;
+pub(crate) use dependency_pruning::keeping_all;
 pub(crate) mod diagnostics;
 mod expected_projection;
 #[cfg(test)]
@@ -45,6 +46,7 @@ mod project_render;
 mod record_traversal;
 mod related;
 mod retain_module;
+mod retained_operation_facts;
 mod retained_validation;
 mod retained_vectors;
 mod session_protocol_decl;
@@ -72,8 +74,9 @@ use expected_projection::{
 #[cfg(test)]
 use expected_projection::{dependency_depths, synthetic_builder_bytes};
 use operation_sidecar::build_operation_sidecar;
-pub(crate) use operation_sidecar::project_operation_sidecar;
+pub(crate) use operation_sidecar::{is_language_operation, project_operation_sidecar};
 use project_render::render_project_graph_json;
+pub(crate) use retained_operation_facts::{retained_operation_facts, RetainedOperationFacts};
 #[cfg(test)]
 use retained_validation::validate_effect_and_capability_edges;
 #[cfg(test)]
@@ -463,6 +466,8 @@ pub(crate) struct WorkspaceGraphProjectionModule {
     interfaces: Vec<hir::ResolvedInterface>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
+    /// The checked clauses of each record with invariants, as `requires`.
+    invariants: Vec<hir::ResolvedFunction>,
     /// Canonical facts of this module's own declared session protocols
     /// (issue #297) and endpoint typestate `follows` bindings (issue #297
     /// follow-on, R21), in that order. A declaration fact starts
@@ -559,6 +564,9 @@ struct WorkspaceResolvedModule {
     native_law: bool,
     static_text: Option<Box<static_text::Inventory>>,
     scalar_helpers: Option<Box<static_text::scalar_helpers::Inventory>>,
+    /// The capture of `scalar_helpers` ran out of work, so its absence says
+    /// nothing about the functions. It grants no authority; it names a refusal.
+    helper_work_exhausted: bool,
     record_closure: Option<Box<static_text::record_closure::Inventory>>,
     record_source_revision: Option<[u8; 32]>,
     // Live-reconstructed on every retention; never serialized or trusted alone.
@@ -706,6 +714,16 @@ impl WorkspaceGraphProjectionModule {
     }
     pub(crate) fn function_instances(&self) -> &[hir::ResolvedFunctionInstance] {
         &self.function_instances
+    }
+    /// The identity of each record with invariants and the function that holds
+    /// its checked clauses.
+    pub(crate) fn record_invariants(
+        &self,
+    ) -> impl Iterator<Item = (&str, &hir::ResolvedFunction)> {
+        self.invariants.iter().filter_map(|function| {
+            let record = function.id.as_str().strip_suffix("#invariant")?;
+            Some((record, function))
+        })
     }
 }
 impl WorkspaceGraphProjectionDeclaration {
@@ -1005,6 +1023,31 @@ impl WorkspaceSemanticGraphBudget {
 }
 
 impl WorkspaceEdge {
+    /// A call between two functions of one source. The graph has no such edge.
+    pub(crate) fn local_call(
+        path: &str,
+        caller: &str,
+        target: &str,
+        site: &'static str,
+        expression: &str,
+        ordinal: usize,
+    ) -> Self {
+        use crate::bounded_output::budgeted_clone;
+        let ast_path = expression.rsplit(':').next().unwrap_or(expression);
+        Self {
+            caller_path: budgeted_clone(path),
+            caller: budgeted_clone(caller),
+            target_path: budgeted_clone(path),
+            target: budgeted_clone(target),
+            kind: "call",
+            site,
+            expression: budgeted_clone(expression),
+            ast_path: budgeted_clone(ast_path),
+            alias: String::new(),
+            ordinal,
+        }
+    }
+
     pub(crate) fn caller_path(&self) -> &str {
         &self.caller_path
     }
@@ -1273,7 +1316,7 @@ impl WorkspaceGraphBuild {
         );
         if profile.is_owned_api() {
             let mut linked = self.linked_owned_data_api_program_with_roots(entry_module, &[])?;
-            self.attach_project_agents(&mut linked)?;
+            self.attach_agents_to_checked(&mut linked)?;
             return Ok(linked);
         }
         if let Some(linked) = retained_validation::owned_stream_entry(self, profile, entry_module)?
@@ -1614,25 +1657,21 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        if profile == crate::project::ProjectProfile::ScalarV1 {
-            // Both scalar linker variants returned a validated program. Still
-            // perform the paid selection, then reuse that validation only if
-            // attaching the selected inventory cannot change the program.
-            let selected = retained_vectors::project_agents(&self.hir.modules, &linked)?;
-            if !linked.agents.is_empty() || !selected.is_empty() {
-                linked.agents = selected;
-                hir::validate(&linked).map_err(|error| vec![error])?;
-            }
-        } else {
-            self.attach_project_agents(&mut linked)?;
-        }
+        self.attach_agents_to_checked(&mut linked)?;
         Ok(linked)
     }
-    fn attach_project_agents(
+    /// Attach to a program that its linker returned validated, as every linker
+    /// does, with nothing changed since. The paid selection always runs; that
+    /// validation is repeated only when the selected inventory changes the program.
+    fn attach_agents_to_checked(
         &self,
         linked: &mut hir::ResolvedProgram,
     ) -> Result<(), Vec<Diagnostic>> {
-        linked.agents = retained_vectors::project_agents(&self.hir.modules, linked)?;
+        let selected = retained_vectors::project_agents(&self.hir.modules, linked)?;
+        if linked.agents.is_empty() && selected.is_empty() {
+            return Ok(());
+        }
+        linked.agents = selected;
         hir::validate(linked).map_err(|error| vec![error])
     }
     /// Standalone projection for tests which do not build a Project entry first.
@@ -2015,7 +2054,7 @@ impl WorkspaceGraphBuild {
             web_roots.dependency_anchors,
             Some(&entry_program),
         )?;
-        self.attach_project_agents(&mut web_program)?;
+        self.attach_agents_to_checked(&mut web_program)?;
         let test_program = retained_validation::stream_test_program(
             &self,
             web_roots.profile,
@@ -2083,6 +2122,7 @@ impl WorkspaceGraphBuild {
                 interfaces: module.interfaces,
                 function_instances: module.function_instances,
                 signature_types: module.signature_types,
+                invariants: invariant_functions::clauses(module.link_facts),
                 session_protocol_facts: module.session_protocol_facts,
             });
         }
@@ -2820,6 +2860,7 @@ impl WorkspaceGraphChangeView {
                 interfaces: Vec::new(),
                 function_instances: Vec::new(),
                 signature_types: BTreeMap::new(),
+                invariants: Vec::new(),
                 session_protocol_facts: Vec::new(),
             });
         }
@@ -3350,6 +3391,7 @@ impl AuthenticatedWorkspaceGraphBuild {
                 interfaces: module.interfaces,
                 function_instances: module.function_instances,
                 signature_types: module.signature_types,
+                invariants: invariant_functions::clauses(module.link_facts),
                 session_protocol_facts: module.session_protocol_facts,
             });
         }
@@ -3994,7 +4036,7 @@ pub(crate) fn build_owned_retaining_sources_for_operations(
     operations_builder_limit: usize,
 ) -> Result<(WorkspaceGraphBuild, current_source::SourceFacts), Vec<Diagnostic>> {
     assert!(
-        operations_builder_limit <= 67_108_864,
+        operations_builder_limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES,
         "private Semantic Workspace Operations builder limit cannot exceed the production maximum"
     );
     build_owned_retaining_sources_with_builder_limit(
@@ -4074,7 +4116,7 @@ pub(crate) fn build_owned_retaining_sources_with_report_controls<E: initial_repo
     );
     if let Some(limit) = change_builder_limit {
         if retain_operation_programs {
-            assert!(limit <= 67_108_864, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
+            assert!(limit <= crate::semantic_workspace_operations::MAX_RENAME_BYTES, "private Semantic Workspace Operations builder limit cannot exceed the production maximum");
         } else {
             assert!(limit <= MAX_CHANGE_BUILDER_BYTES);
         }
@@ -5295,7 +5337,7 @@ fn exposed_types_are_directly_imported(
     if !visiting.insert(crate::bounded_output::budgeted_clone(
         &declaration.stable_id,
     )) {
-        return false;
+        return crate::recursive_variants::ast_ends_first(declaration);
     }
     let admitted = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,
@@ -5381,12 +5423,13 @@ fn type_is_admitted(
     programs: &[Program],
     visiting: &mut BTreeSet<String>,
 ) -> bool {
-    if !declaration.explicit_id
-        || !visiting.insert(crate::bounded_output::budgeted_clone(
-            &declaration.stable_id,
-        ))
-    {
+    if !declaration.explicit_id {
         return false;
+    }
+    if !visiting.insert(crate::bounded_output::budgeted_clone(
+        &declaration.stable_id,
+    )) {
+        return crate::recursive_variants::ast_ends_first(declaration);
     }
     let valid = match &declaration.kind {
         TypeDeclarationKind::Resource { .. } => return false,

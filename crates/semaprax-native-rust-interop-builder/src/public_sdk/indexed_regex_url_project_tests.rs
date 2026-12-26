@@ -247,7 +247,24 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
             selected,
             ["regex.match", "regex.new", "url.new", "url.view"]
         );
-        Ok(())
+        let graph_schema = graph["schema"].as_str().unwrap();
+        assert_eq!(graph_schema, "semaprax.project-semantic-graph.v7");
+        let revision = snapshot.retain_revision();
+        snapshot.with_authenticated_native_rust_sdk_subject(|input| {
+            let subject = project::ProjectSdkSubject::from_authenticated(&input)?;
+            assert_eq!(subject.project_schema, "semaprax.project.v22");
+            assert_eq!(subject.graph_schema, graph_schema);
+            let wire: serde_json::Value = serde_json::from_str(&subject.canonical).unwrap();
+            assert_eq!(wire["schema"], "semaprax.project-native-rust-subject.v2");
+            assert_eq!(wire["project_schema"], "semaprax.project.v22");
+            assert_eq!(wire["project_graph"]["schema"], graph_schema);
+            assert_eq!(
+                wire["project_graph"]["digest"],
+                revision.semantic_graph_digest()
+            );
+            project::verify_project_subject(subject.canonical.as_bytes(), &subject).unwrap();
+            Ok(())
+        })
     })
     .unwrap();
 

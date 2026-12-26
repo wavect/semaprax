@@ -65,11 +65,10 @@ fn admitted(
     let mut has_vector = false;
     while let Some(frame) = pending.pop() {
         match frame {
-            Frame::Enter(ty, _) if crate::hir::owned_collection_record::vector(index, ty) => {
-                has_vector = true;
+            Frame::Enter(ty, _) if crate::hir::owned_collection_record::owned_field(index, ty) => {
+                has_vector |= crate::hir::owned_collection_record::vector(index, ty);
                 leaves += 1;
             }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(ty) => {}
             Frame::Enter(ty, _) if crate::hir::generic_result::copy_field(index, ty) => {}
             Frame::Enter(
@@ -170,6 +169,9 @@ pub(super) fn borrowed_vec_argument(
         return Ok(false);
     };
     let index = program.declarations();
+    if crate::hir::owned_collection_record::vector_projection(index, place, &argument.ty) {
+        return Ok(true);
+    }
     let Some(root) = index
         .declaration(first)
         .and_then(|field| field.owner.as_ref())

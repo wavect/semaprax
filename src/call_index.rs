@@ -70,17 +70,29 @@ pub(crate) struct PersistentCallIndex {
 /// It carries no allocation or publication authority.
 pub(crate) struct OrdinaryValidatedProgram<'a> {
     program: &'a ResolvedProgram,
+    static_text: Option<bool>,
 }
 impl<'a> OrdinaryValidatedProgram<'a> {
     pub(crate) fn validate(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
         hir::validate(program)?;
-        Ok(Self { program })
+        Ok(Self {
+            program,
+            static_text: None,
+        })
     }
     /// Complete validation for an explicit compiler stage. Replay scratch has
     /// its existing bounded owner; the returned borrow grants no output bytes.
     pub(crate) fn validate_staged(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
-        hir::validate_with_static_text(program)?;
-        Ok(Self { program })
+        let static_text = hir::validate_with_static_text(program)?;
+        Ok(Self {
+            program,
+            static_text: Some(static_text),
+        })
+    }
+    /// Whether the staged validation of this program selected borrowed text
+    /// from literals. A receipt of `validate` does not hold the answer.
+    pub(crate) fn static_text(&self) -> Option<bool> {
+        self.static_text
     }
     pub(crate) fn program(&self) -> &'a ResolvedProgram {
         self.program
@@ -274,6 +286,7 @@ impl PersistentCallIndex {
             Enter(&'a ResolvedExpr),
             Children(&'a ResolvedExpr, usize),
         }
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 16) };
         fn child(expression: &ResolvedExpr, index: usize) -> Option<&ResolvedExpr> {
             match &expression.kind {

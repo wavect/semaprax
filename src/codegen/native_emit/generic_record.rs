@@ -93,6 +93,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         anchors: &BTreeSet<crate::cleanup_plan::StorageId>,
         value: &mut CValue,
     ) -> Result<(), Diagnostic> {
+        // As after a variant match: the transfers name the tag of the result.
+        if super::sealed_outcome::is_sealed(&expression.ty) {
+            return self.finish_variant_join(expression, &value.code);
+        }
         let plan = self
             .bytes_plan
             .ok_or_else(|| backend_error("owned match has no cleanup plan"))?;
@@ -166,6 +170,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 .to_owned();
             return Ok(());
         }
+        // The arm has moved its owner into the leaves of this result, as an arm
+        // of a variant match does. The carrier names the case and holds the
+        // Copy payload; it owns nothing.
+        if super::sealed_outcome::is_sealed(&expression.ty) {
+            let result = self.temporary(&expression.ty)?;
+            self.copy_variant_join_carrier(&result, &value.code, &expression.ty)?;
+            value.code = result;
+            return Ok(());
+        }
         let layout = self.record_layout(&expression.ty)?.clone();
         let destination = self.temporary(&expression.ty)?;
         self.initialize_record_carrier(&destination, &layout);
@@ -202,9 +215,19 @@ pub(super) fn is_admitted(
     let mut pending = vec![Frame::Enter(root.clone(), 1)];
     let mut active = BTreeSet::new();
     let mut visited_fields = 0usize;
+    let vector_root = hir::owned_collection_record::vector_instance(&program.declarations, root);
     let mut owned_leaves = 0usize;
     while let Some(frame) = pending.pop() {
         match frame {
+            Frame::Enter(ref ty, 2)
+                if vector_root
+                    && hir::owned_collection_record::vector(&program.declarations, ty) =>
+            {
+                owned_leaves += 1;
+                if owned_leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {
+                    return Ok(false);
+                }
+            }
             Frame::Enter(ResolvedType::Bytes, _) => {
                 owned_leaves = owned_leaves
                     .checked_add(1)

@@ -12,7 +12,8 @@ pub(super) fn everywhere(source: &str, stdout: &str) {
     for native in engines() {
         assert_eq!(
             run(source, native),
-            (Some(0), format!("{stdout}0\n"), String::new()),
+            // A file that prints is a command: its value, 0, is the status.
+            (Some(0), stdout.to_owned(), String::new()),
             "native={native}\n{source}"
         );
     }
@@ -78,7 +79,7 @@ fn vectors_sort_reverse_search_and_sum() {
         assert_eq!(text.matches(one).count(), 1, "{one}\n{text}");
     }
     assert!(!text.contains("fn f64_min("), "{text}");
-    everywhere(&source, "1 7 2 -1\n14 4.500000 2\n,Z,b,b,é\n7 1 é,b,b,Z,\n");
+    everywhere(&source, "1 7 2 -1\n14 4.5 2\n,Z,b,b,é\n7 1 é,b,b,Z,\n");
 }
 
 #[test]
@@ -94,8 +95,30 @@ fn numbers_have_their_methods_where_the_type_is_shown() {
     );
     everywhere(
         &source,
-        "3 -3 2 0\n-27 -9223372036854775808 1\n1.500000 2.000000 1.000000\n3.375000 0.250000 1.000000\n",
+        "3 -3 2 0\n-27 -9223372036854775808 1\n1.5 2.0 1.0\n3.375 0.25 1.0\n",
     );
+}
+
+/// Trimming looks at the ends only, a whole character at a time.
+#[test]
+fn trimming_takes_characters_of_every_length() {
+    let rows = [
+        ("", "a", "||"),
+        ("a", "", "a|a|a"),
+        ("ééé", "é", "||"),
+        ("é😀a€é", "€é😀", "a|a€é|é😀a"),
+        ("a é b", "ab ", "é|é b|a é"),
+        ("--a-b--", "-", "a-b|a-b--|--a-b"),
+    ];
+    let mut body = String::new();
+    let mut stdout = String::new();
+    for (text, set, trimmed) in rows {
+        body += &format!(
+            "    println(string_trim_chars(\"{text}\", \"{set}\") + \"|\" + string_trim_start(\"{text}\", \"{set}\") + \"|\" + string_trim_end(\"{text}\", \"{set}\"));\n"
+        );
+        stdout += &format!("{trimmed}\n");
+    }
+    everywhere(&printing(&format!("{body}    0")), &stdout);
 }
 
 #[test]
@@ -138,6 +161,8 @@ fn a_radix_reads_every_i64_and_no_other_text() {
         ("", 10, "none"),
         ("-", 10, "none"),
         ("--1", 10, "none"),
+        ("1-", 36, "none"),
+        ("é-1", 36, "none"),
         ("+1", 10, "none"),
         ("1é", 16, "none"),
         ("-99999999999999999999999", 10, "none"),
@@ -182,7 +207,7 @@ fn a_refused_spelling_names_the_form() {
         ("let a = v.sort();", "the statement `v.sort();`"),
         ("let a = vec_sum(v);", "vec_sum_i64(v)"),
         ("let a = vec_contains(v, 1);", "`v.contains(x)`"),
-        ("let a = min(n, 1);", "i64_min(a, b)"),
+        ("let a = min('a', 'b');", "i64_min(a, b)"),
         ("let a = pow(n, 2);", "i64_pow(base, exponent)"),
         (
             "let a = string_index_of(\"a\", \"b\");",
@@ -192,7 +217,7 @@ fn a_refused_spelling_names_the_form() {
             "let a = i64_from_str_radix(\"a\", 16);",
             "string_to_i64_radix(text, 16)",
         ),
-        ("let a = 'a'.to_string();", "string_from_char(x)"),
+        ("let a = 'a'.toString();", "string_from_char(x)"),
     ] {
         let help = help(line);
         assert!(help.contains(form), "{line}: {help}");

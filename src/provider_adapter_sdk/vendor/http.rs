@@ -239,7 +239,7 @@ impl HttpsBufferedTransport {
                     webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
                 );
                 rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-                    rustls::crypto::ring::default_provider(),
+                    crate::https_client::ring_provider(),
                 ))
                 .with_safe_default_protocol_versions()
                 .map_err(|_| ProviderHttpsTransportConfigError::InvalidOrigin)?
@@ -475,7 +475,7 @@ mod tests {
     }
 
     fn crypto() -> Arc<rustls::crypto::CryptoProvider> {
-        Arc::new(rustls::crypto::ring::default_provider())
+        Arc::new(crate::https_client::ring_provider())
     }
 
     fn tls_fixture(name: &str) -> &'static str {

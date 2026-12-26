@@ -116,6 +116,17 @@ pub(super) fn run_cli(source: &str, stem: &str, native: bool) -> Output {
     output
 }
 
+/// A failed run keeps what it had printed, and its report says so after
+/// anything was printed (#3039). The program prints to stdout only.
+pub(super) fn keeps_output(stdout: &str, stderr: &str) {
+    let note = semaprax::source_command::published_output(stdout.as_bytes(), b"");
+    let line = note
+        .as_deref()
+        .unwrap_or("  published before the failure: ");
+    let expected = usize::from(note.is_some());
+    assert_eq!(stderr.matches(line).count(), expected, "{stderr}");
+}
+
 /// A failure report without the lines that quote the source and its position:
 /// two spellings of one operation differ only there.
 pub(super) fn failure_meaning(report: &str) -> Vec<&str> {
@@ -174,7 +185,7 @@ const renew = (token, tag, values) => {
   vectors.delete(token);
   return alloc(tag, capacity, values);
 };
-const { instance } = await WebAssembly.instantiate(bytes, { env: {
+const env = {
   spx_add: (a, b) => bounded(a + b, "addition"),
   spx_sub: (a, b) => bounded(a - b, "subtraction"),
   spx_mul: (a, b) => bounded(a * b, "multiplication"),
@@ -210,7 +221,17 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
     return alloc(tag, Math.max(capacity, values.length + Number(additional)), values);
   },
   spx_vec_drop: (token) => { if (!vectors.delete(token)) throw new Error("vector drop"); },
-}});
+};
+// A module that knows texts or owned elements imports the second generation of
+// the vector operations, which means the same for scalars. Operations on texts
+// and owned elements are linked, and any call of them is an error.
+const module = new WebAssembly.Module(bytes);
+for (const { name } of WebAssembly.Module.imports(module)) {
+  if (name in env) continue;
+  if (/^spx_vec_[a-z_]+_v2$/.test(name) && name.slice(0, -3) in env) env[name] = env[name.slice(0, -3)];
+  else if (/^spx_(string|vec_leaf)_/.test(name)) env[name] = () => { throw new Error("unexpected owner operation: " + name); };
+}
+const instance = new WebAssembly.Instance(module, { env });
 const result = instance.exports.semaprax_main();
 if (vectors.size !== 0) throw new Error("vector leak");
 checkOwners();

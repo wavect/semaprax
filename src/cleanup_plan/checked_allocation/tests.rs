@@ -207,7 +207,7 @@ fn independent_allocation_status_replay_keeps_take_total_and_length_borrowed() {
                 assert_eq!(
                     operations,
                     vec![AllocationOperation::StringLiteral],
-                    "length borrows the carrier and take forwards it without another allocation"
+                    "take forwards the original carrier; `string_len` reads the named text in place"
                 );
             },
         )

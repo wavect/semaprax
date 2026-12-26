@@ -324,8 +324,167 @@ fn a_let_type_may_touch_its_equals_sign() {
     }
 }
 
-/// An operator on `T` is refused in the body with the scalar types that lack
-/// it and the form to write; `==` on `T` stays admitted.
+/// Operators on `T`: each body is valid for the types that calls use.
+const OPERATORS: &str = r#"module test.generic_operators;
+
+@id("op.largest") fn largest<T>(a: T, b: T) -> T { if a > b { a } else { b } }
+@id("op.total") fn total<T>(a: T, b: T, c: T) -> T { let mut sum = a + b; sum = sum + c; sum }
+@id("op.rest") fn rest<T>(a: T, b: T) -> T { a % b }
+@id("op.minus") fn minus<T>(a: T) -> T { -a }
+@id("op.spread") fn spread<T>(a: T, b: T) -> T { if a <= b { b - a } else { a - b } }
+@id("op.relay") fn relay<T>(a: T, b: T) -> T { largest<T>(a, b) }
+@id("op.unused") fn unused<T>(a: T, b: T) -> T { a * b / a }
+@id("op.sum") fn sum_of<T>(items: own Vec<T>, zero: T) -> T
+{
+    let mut sum = zero;
+    for i in 0..vec_len<T>(items) { sum = sum + items[i]; }
+    sum
+}
+
+@id("run.integers") fn run_integers() -> i64
+{
+    let items: Vec<i64> = [5, 6, 7];
+    largest<i64>(3, 9) * 1000 + total<i64>(1, 2, 3) * 100 + rest<i64>(17, 5) * 10
+        + minus<i64>(-4) + sum_of<i64>(items, 0)
+}
+@id("run.floats") fn run_floats() -> i64
+{
+    let mut good = 0;
+    if largest<f64>(1.5, 2.5) == 2.5 { good += 1; }
+    if total<f64>(0.5, 0.25, 0.25) == 1.0 { good += 1; }
+    if minus<f64>(1.5) == -1.5 { good += 1; }
+    if spread<f64>(1.0, 3.5) == 2.5 { good += 1; }
+    let items: Vec<f64> = [0.5, 1.5];
+    if sum_of<f64>(items, 0.0) == 2.0 { good += 1; }
+    good
+}
+@id("run.others") fn run_others() -> i64
+{
+    let mut good = 0;
+    if relay<char>('a', 'c') == 'c' { good += 1; }
+    if largest<u8>(7u8, 200u8) == 200u8 { good += 1; }
+    if spread<i32>(9i32, 4i32) == 5i32 { good += 1; }
+    if rest<usize>(9usize, 4usize) == 1usize { good += 1; }
+    good
+}
+@id("run.overflow") fn run_overflow() -> i64 { total<i64>(9223372036854775807, 1, 0) }
+"#;
+
+const OPERATORS_MAIN: &str = r#"
+@id("app.main") fn main() -> i64 { run_integers() * 100 + run_floats() * 10 + run_others() }
+"#;
+
+const OPERATOR_CASES: &[(&str, &str, bool)] = &[
+    ("run.integers", "ok|9642", false),
+    ("run.floats", "ok|5", false),
+    ("run.others", "ok|4", false),
+    ("run.overflow", "semaprax.arithmetic.v1|1", false),
+];
+
+fn operators() -> String {
+    [OPERATORS, OPERATORS_MAIN].concat()
+}
+
+#[test]
+fn generic_operators_interpreter() {
+    assert_roundtrip(&operators());
+    assert_interpreter(&operators(), OPERATOR_CASES);
+}
+
+#[test]
+fn generic_operators_native() {
+    assert_native_settlement(&operators(), OPERATOR_CASES);
+}
+
+#[test]
+fn generic_operators_core_wasm() {
+    if let Some(result) = run_wasm(&operators(), "generic-operators") {
+        assert_eq!(result.trim().trim_end_matches('n'), "964254");
+    }
+}
+
+/// The type that lacks the operator is refused at the operator, whichever
+/// generic function passes it on, and the help names the call.
+#[test]
+fn generic_operators_refuse_the_types_without_them() {
+    let refused = |main: &str| {
+        let source = format!("{OPERATORS}\n@id(\"main\") fn main() -> i64 {{ {main} }}\n");
+        semaprax::check(&source, "refused.spx").unwrap_err()
+    };
+    for (main, code, call) in [
+        (
+            "if largest<bool>(true, false) { 1 } else { 0 }",
+            "SPX-T208",
+            "`largest<bool>`",
+        ),
+        (
+            "if relay<bool>(true, false) { 1 } else { 0 }",
+            "SPX-T208",
+            "`largest<bool>`",
+        ),
+        (
+            "if total<char>('a', 'b', 'c') == 'a' { 1 } else { 0 }",
+            "SPX-T208",
+            "`total<char>`",
+        ),
+        (
+            "if rest<f64>(1.5, 1.0) == 0.5 { 1 } else { 0 }",
+            "SPX-T208",
+            "`rest<f64>`",
+        ),
+        (
+            "if minus<u8>(1u8) == 1u8 { 1 } else { 0 }",
+            "SPX-T206",
+            "`minus<u8>`",
+        ),
+    ] {
+        let rows = refused(main);
+        assert!(!rows.is_empty(), "{main}");
+        for row in &rows {
+            assert_eq!(row.code, code, "{main}: {rows:?}");
+            assert!(
+                row.help.as_deref().unwrap().contains(call),
+                "{main}: {rows:?}"
+            );
+        }
+    }
+}
+
+/// The HIR validator leaves out only the types that no instance has: an
+/// instance for `bool` that nothing checked is refused.
+#[test]
+fn a_forged_instance_without_the_operator_is_refused() {
+    let source = "module test.forged;\n@id(\"f\") fn f<T>(a: T, b: T) -> bool { a > b }\n@id(\"g\") fn g<T>(a: T, b: T) -> bool { a == b }\n@id(\"main\") fn main() -> i64 { if f<i64>(1, 2) || g<bool>(true, false) { 1 } else { 0 } }\n";
+    let resolved = hir::resolve(&program(source)).unwrap();
+    hir::validate(&resolved).unwrap();
+    let mut hostile = resolved.clone();
+    let instance = hostile
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.type_arguments == [ResolvedType::I64])
+        .unwrap();
+    instance.type_arguments = vec![ResolvedType::Bool];
+    assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+    // The body of an instance that is valid for `bool` in place of one that is not.
+    let mut hostile = resolved.clone();
+    let template = hostile
+        .function_instances
+        .iter()
+        .find(|instance| instance.type_arguments == [ResolvedType::I64])
+        .unwrap()
+        .template
+        .clone();
+    let instance = hostile
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.type_arguments == [ResolvedType::Bool])
+        .unwrap();
+    instance.template = template;
+    assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+}
+
+/// Both operands have the type `T`: a literal on one side is refused whatever
+/// the calls use, with the form to write.
 #[test]
 fn generic_type_arguments_operator_help() {
     let source = |body: &str| {
@@ -335,41 +494,36 @@ fn generic_type_arguments_operator_help() {
         )
     };
     semaprax::check(&source("if a == b { a } else { b }"), "ok.spx").unwrap();
-    for (body, operator, lacking, example) in [
-        (
-            "if a > b { a } else { b }",
-            ">",
-            "`bool` has",
-            "fn larger(a: i64, b: i64) -> i64 { if a > b { a } else { b } }",
-        ),
-        (
-            "a + b",
-            "+",
-            "`bool` and `char` have",
-            "fn combine(a: i64, b: i64) -> i64 { a + b }",
-        ),
-        (
-            "a % b",
-            "%",
-            "`bool`, `char`, `f32` and `f64` have",
-            "fn combine(a: i64, b: i64) -> i64 { a % b }",
-        ),
-    ] {
+    semaprax::check(&source("if a > b { a } else { a % b }"), "ok.spx").unwrap();
+    for (body, operator) in [("if a > 0 { a } else { b }", ">"), ("a + 1", "+")] {
         let refused = semaprax::check(&source(body), "refused.spx").unwrap_err();
+        // The body is checked for eight scalars and refused once, for `T`.
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].code, "SPX-T208", "{refused:?}");
+        assert_eq!(
+            refused[0].message,
+            format!("operator `{operator}` expects `T` operands")
+        );
         assert_eq!(
             refused[0].help.as_deref(),
             Some(
                 format!(
-                    "`a` has the generic type `T`, and this body is checked for every scalar \
-                     type, of which {lacking} no `{operator}`: `==` and `!=` work on `T`; for \
-                     `{operator}` write the function once per type, as in `{example}`"
+                    "`a` has the generic type `T`, and `{operator}` needs a `T` on both sides: a \
+                     literal or an `i64` is not one, so take the other value as a parameter, as in \
+                     `fn above<T>(value: T, limit: T)`"
                 )
                 .as_str()
             )
         );
     }
+    let element = "module test.elements;\n@id(\"of\") fn of<T>(items: borrow Vec<T>) -> bool { items[0] > 0 }\n@id(\"main\") fn main() -> i64 { 1 }\n";
+    let refused = semaprax::check(element, "refused.spx").unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    let help = refused[0].help.as_deref().unwrap();
+    assert!(
+        help.starts_with("an element of `items` has the generic type `T`"),
+        "{help}"
+    );
     // The same refusal outside a generic body keeps its row without this help.
     let plain =
         "module test.plain;\n@id(\"main\") fn main() -> i64 { if true < false { 1 } else { 0 } }\n";
@@ -378,8 +532,8 @@ fn generic_type_arguments_operator_help() {
     assert_eq!(refused[0].help, None);
 }
 
-/// A vector of `T` that is not passed by ownership is one row with the form to
-/// write; the owned form verifies.
+/// A vector of `T` without a mode is one row with the forms to write; both
+/// forms verify.
 #[test]
 fn generic_type_arguments_vector_help() {
     let source = |items: &str| {
@@ -390,19 +544,18 @@ fn generic_type_arguments_vector_help() {
         )
     };
     semaprax::check(&source("own Vec<T>"), "ok.spx").unwrap();
-    for items in ["Vec<T>", "borrow Vec<T>"] {
-        let refused = semaprax::check(&source(items), "refused.spx").unwrap_err();
-        assert_eq!(refused.len(), 1, "{refused:?}");
-        assert_eq!(refused[0].code, "SPX-T224", "{refused:?}");
-        assert_eq!(
-            refused[0].help.as_deref(),
-            Some(
-                "a vector of `T` is passed by ownership and holds Copy scalars: write `items: \
-                 own Vec<T>`; to read the vector of the caller in place, write the function for \
-                 one element type, as in `items: borrow Vec<i64>`"
-            )
-        );
-    }
+    semaprax::check(&source("borrow Vec<T>"), "ok.spx").unwrap();
+    let refused = semaprax::check(&source("Vec<T>"), "refused.spx").unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].code, "SPX-T224", "{refused:?}");
+    assert_eq!(
+        refused[0].help.as_deref(),
+        Some(
+            "a vector of `T` holds Copy scalars and is lent or handed over: write `items: \
+             borrow Vec<T>` to read the vector of the caller in place, or `items: own Vec<T>` \
+             to take it"
+        )
+    );
 }
 
 /// The result of `pick<f64>(…)` is the `f64` the call spells, so
@@ -427,4 +580,72 @@ fn generic_type_arguments_spelled_result() {
     ] {
         semaprax::check(&source(main), "ok.spx").unwrap();
     }
+}
+
+/// Width eight would require 16,777,216 scalar combinations if eagerly
+/// expanded. Only calls, including the forwarded permutation, create instances.
+const WIDE: &str = r#"module test.wide;
+@id("wide.third") fn third<A, B, C>(a: A, b: B, c: C) -> C { c }
+@id("wide.rotate") fn rotate<X, Y, Z>(x: X, y: Y, z: Z) -> X {
+    third<Y, Z, X>(y, z, x)
+}
+@id("wide.final") fn eighth<A, B, C, D, E, F, G, H>(
+    a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H
+) -> H { h }
+@id("wide.unused") fn unused<X, Y, Z>(x: X, y: Y, z: Z) -> Y { y }
+@id("app.main") fn main() -> i64 {
+    let a = rotate(20, true, 3u8);
+    let b = rotate<i64, bool, u8>(21, false, 4u8);
+    a + b + eighth(0, 1i32, 2u8, 3usize, 'a', 1.5f32, 2.5, 1)
+}
+"#;
+
+#[test]
+fn wide_generic_calls_only_materialize_the_ordered_demand() {
+    assert_roundtrip(WIDE);
+    let mut resolved = hir::resolve(&program(WIDE)).unwrap();
+    assert_eq!(resolved.function_templates.len(), 4);
+    assert_eq!(resolved.function_instances.len(), 3);
+    let third = resolved
+        .function_instances
+        .iter_mut()
+        .find(|instance| instance.template.as_str() == "wide.third")
+        .unwrap();
+    assert_eq!(
+        third.type_arguments,
+        [ResolvedType::Bool, ResolvedType::U8, ResolvedType::I64]
+    );
+    third.type_arguments.swap(0, 1);
+    assert_eq!(hir::validate(&resolved).unwrap_err().code, "SPX-H006");
+    super::printing_web::default_prints(WIDE, 42, "");
+}
+
+#[test]
+fn wide_generic_calls_check_unused_templates_and_actual_transitive_operands() {
+    // All-i64 alone would miss the mixup between X and Y in an unused body.
+    let mixed = WIDE.replace("-> Y { y }", "-> Y { x }");
+    assert!(semaprax::check(&mixed, "mixed.spx").is_err());
+    let missing = WIDE.replace("-> Y { y }", "-> Y { missing }");
+    let rows = semaprax::check(&missing, "missing.spx").unwrap_err();
+    assert!(rows.iter().any(|d| d.code == "SPX-T202"), "{rows:?}");
+
+    let invalid = r#"module test.bad;
+@id("wide.cmp") fn greater<A, B, C>(a: A, b: B, c: C, d: C) -> bool { c > d }
+@id("wide.relay") fn relay<T>(value: T) -> bool { greater(1u8, 'a', value, value) }
+@id("main") fn main() -> i64 { if relay(true) { 1 } else { 0 } }
+"#;
+    let rows = semaprax::check(invalid, "operator.spx").unwrap_err();
+    assert!(
+        rows.iter().any(|d| d.code == "SPX-T208"
+            && d.help
+                .as_deref()
+                .is_some_and(|h| h.contains("greater<u8, char, bool>"))),
+        "{rows:?}"
+    );
+
+    let too_many = WIDE
+        .replace("G, H>", "G, H, I>")
+        .replace("g: G, h: H", "g: G, h: H, i: I");
+    let rows = semaprax::check(&too_many, "arity.spx").unwrap_err();
+    assert!(rows.iter().any(|d| d.code == "SPX-T224"), "{rows:?}");
 }

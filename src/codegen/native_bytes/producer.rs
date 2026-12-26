@@ -72,12 +72,15 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         }
         Ok(output)
     }
-    fn apply_variant_case_at(
+    /// A constructor may put its value straight into a record field.
+    fn apply_constructed_variant_at(
         &self,
         at: &ExpressionId,
         case: &DeclarationId,
+        carrier: &str,
+        layout: &VariantLayout,
     ) -> Result<String, Diagnostic> {
-        self.apply_variant_case_at_inner(at, case, true)
+        nested_owned::apply_variant_case_at(self, at, case, true, None, Some((carrier, layout)))
     }
     fn apply_try_variant_case_at(
         &self,
@@ -93,7 +96,7 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         case: &DeclarationId,
         include_variant_transfer: bool,
     ) -> Result<String, Diagnostic> {
-        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer, None)
+        nested_owned::apply_variant_case_at(self, at, case, include_variant_transfer, None, None)
     }
     fn authenticate_variant_case_at(
         &self,
@@ -263,37 +266,55 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         &self,
         match_id: &ExpressionId,
         arm_value_id: &ExpressionId,
+        source_value: &str,
     ) -> Result<String, Diagnostic> {
         let source_storage = crate::cleanup_plan::StorageId::Temporary(arm_value_id.clone());
         let dest_storage = crate::cleanup_plan::StorageId::Temporary(match_id.clone());
-        let mut matches = self
-            .transitions()
-            .get(match_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|transition| match transition {
-                CleanupTransition::Transfer {
-                    source,
-                    destination,
-                    ..
+        let into_match = || {
+            self.transitions()
+                .get(match_id)
+                .into_iter()
+                .flatten()
+                .filter_map(|transition| match transition {
+                    CleanupTransition::Transfer {
+                        source,
+                        destination,
+                        ..
+                    }
+                    | CleanupTransition::Renew {
+                        source,
+                        destination,
+                        ..
+                    } if destination.storage == dest_storage => Some((source, destination)),
+                    _ => None,
+                })
+        };
+        let mut found = into_match().filter(|(source, _)| source.storage == source_storage);
+        let (source, destination) = match found.next() {
+            Some(first) => {
+                if found.next().is_some() {
+                    return Err(error("scalar match arm transfer is ambiguous"));
                 }
-                | CleanupTransition::Renew {
-                    source,
-                    destination,
-                    ..
-                } if source.storage == source_storage && destination.storage == dest_storage => {
-                    Some((source, destination))
+                first
+            }
+            // An arm that only names an owner moves it from its own storage,
+            // which its value tells, as a branch of an `if` does. Two arms may
+            // name the same one.
+            None => {
+                let mut named = into_match().filter(|(source, _)| {
+                    (self.base().slots.get(source)).is_some_and(|slot| slot.value == source_value)
+                });
+                let first = named.next().ok_or_else(|| {
+                    error(format!(
+                        "scalar match arm `{arm_value_id}` has no canonical transfer to match `{match_id}`"
+                    ))
+                })?;
+                if named.any(|other| other != first) {
+                    return Err(error("scalar match arm transfer is ambiguous"));
                 }
-                _ => None,
-            });
-        let (source, destination) = matches.next().ok_or_else(|| {
-            error(format!(
-                "scalar match arm `{arm_value_id}` has no canonical transfer to match `{match_id}`"
-            ))
-        })?;
-        if matches.next().is_some() {
-            return Err(error("scalar match arm transfer is ambiguous"));
-        }
+                first
+            }
+        };
         let source_slot = self
             .base()
             .slots
@@ -472,7 +493,7 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         // transfer of the match result into a payload field is a continuation
         // too, also when that field belongs to the same case.
         let result = StorageId::Temporary(expression.clone());
-        nested_owned::apply_variant_case_at(self, expression, case, false, Some(&result))
+        nested_owned::apply_variant_case_at(self, expression, case, false, Some(&result), None)
     }
 
     fn apply_variant_join_continuation(
@@ -621,9 +642,19 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         if authenticate_only {
             return nested_owned::authenticate_transfers_at(self, at, Some((bindings, entering)));
         }
-        self.apply_transitions(self.transitions().get(at).into_iter().flatten().filter(
-            |transition| nested_owned::record_match_entry(transition, bindings) == entering,
-        ))
+        let phase = || {
+            self.transitions()
+                .get(at)
+                .into_iter()
+                .flatten()
+                .filter(move |row| nested_owned::record_match_entry(row, bindings) == entering)
+        };
+        let opened = if entering {
+            self.base().open_all(phase())?
+        } else {
+            String::new()
+        };
+        Ok(opened + &self.apply_transitions(phase())?)
     }
     /// Where the last transfer after the arm of a record match put its result.
     fn record_match_consumer_at(
@@ -670,34 +701,8 @@ pub(in crate::codegen) trait NativeBytesProducer: Sized {
         if destinations.next().is_some() {
             return Err(error("owned variant result initialization is ambiguous"));
         }
-        let mut output = format!(
-            "if (({carrier}).spx_tag >= UINT32_C({})) spx_runtime_invariant_failure(\"invalid owned variant result tag\");\n",
-            layout.cases.len()
-        );
-        for place in self.base().leaves_under(destination)? {
-            let [case_id, field_id, ..] = place.projections.as_slice() else {
-                return Err(error(
-                    "owned variant result Bytes leaf is not case-qualified",
-                ));
-            };
-            let case = layout
-                .case(case_id)
-                .ok_or_else(|| error("owned variant result case disagrees with layout"))?;
-            if case.field(field_id).is_none() {
-                return Err(error("owned variant result field disagrees with layout"));
-            }
-            let slot = &self.base().slots[place];
-            output.push_str(&format!(
-                "if (({carrier}).spx_tag == UINT32_C({})) {{\n    if ({}) spx_runtime_invariant_failure(\"owned variant result leaf already live\");\n    {} = {};\n    {} = true;\n}} else if ({}) spx_runtime_invariant_failure(\"inactive owned variant result leaf is live\");\n",
-                case.tag,
-                slot.flag,
-                slot.value,
-                slot.kind.move_call(&format!("(({carrier}).spx_payload.{}.{})",c_case_symbol(case_id),nested_owned::variant_field_path(case, &place.projections[1..])?)),
-                slot.flag,
-                slot.flag,
-            ));
-        }
-        Ok(output)
+        self.base()
+            .initialize_variant_leaves(destination, carrier, layout)
     }
 }
 pub(super) fn result_at<'a>(

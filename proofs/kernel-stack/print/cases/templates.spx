@@ -1,0 +1,15 @@
+module templates;
+
+permit { process.stdout.write }
+
+@id("templates.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let n = 7;
+    println("{n}");
+    println("{{n}} {n}");
+    println("{n}" + string_from_i64(n));
+    println("{} {n: 1} {1}");
+    0
+}

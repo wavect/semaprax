@@ -335,7 +335,15 @@ pub(super) fn type_refusal(
         &mut BTreeSet::new(),
     ) {
         Some(help) => diagnostic.with_help(help),
-        None => diagnostic,
+        None => match &declaration.kind {
+            TypeDeclarationKind::Record { fields } => {
+                match crate::source_verify::sealed_import_help(fields) {
+                    Some(help) => diagnostic.with_help(help),
+                    None => diagnostic,
+                }
+            }
+            _ => diagnostic,
+        },
     };
     Err(vec![diagnostic])
 }
@@ -455,7 +463,7 @@ pub(super) fn validate_imported_function_with_registry<'a>(
         } else if scalar_help {
             diagnostic.with_help(PROJECT_SIGNATURE_HELP)
         } else {
-            diagnostic
+            diagnostic.with_help(package::import_help())
         }
     };
     if !function.type_parameters.is_empty()
@@ -467,7 +475,25 @@ pub(super) fn validate_imported_function_with_registry<'a>(
         })
         || (has_byte_parameter && !scalar_return)
     {
-        return Err(vec![refusal(package::import_profile_refusal(), false)]);
+        let reason = if !function.type_parameters.is_empty() {
+            "it is generic".to_owned()
+        } else if let Some(param) = function.params.iter().find(|param| {
+            param.mode != ParamMode::Value
+                && !byte_parameter(param)
+                && !borrowed_copy_vec_parameter(param)
+                && !(param.mode == ParamMode::Borrow && param.ty == Type::Str)
+        }) {
+            format!("its parameter is `{}`", parameter_text(param))
+        } else {
+            "it takes bytes and does not return a scalar".to_owned()
+        };
+        return Err(vec![refusal(
+            &format!(
+                "function `{}` cannot be imported here: {reason}",
+                function.name
+            ),
+            false,
+        )]);
     }
     for param in &function.params {
         if byte_parameter(param) || borrowed_copy_vec_parameter(param) {
@@ -482,7 +508,11 @@ pub(super) fn validate_imported_function_with_registry<'a>(
             &mut BTreeSet::new(),
         ) {
             return Err(vec![refusal(
-                "function signature leaves the admitted scalar/Copy workspace domain",
+                &format!(
+                    "function `{}` cannot be imported here: its parameter is `{}`",
+                    function.name,
+                    parameter_text(param)
+                ),
                 true,
             )]);
         }
@@ -497,13 +527,25 @@ pub(super) fn validate_imported_function_with_registry<'a>(
             programs,
             &mut BTreeSet::new(),
         ) {
+            let mut returned = String::new();
+            crate::format::write_type(&mut returned, ty);
             return Err(vec![refusal(
-                "function signature leaves the admitted scalar/Copy workspace domain",
+                &format!(
+                    "function `{}` cannot be imported here: it returns `{returned}`",
+                    function.name
+                ),
                 true,
             )]);
         }
     }
     Ok(())
+}
+
+/// `x: own Bytes`, as the source writes it.
+fn parameter_text(param: &crate::ast::Param) -> String {
+    let mut text = format!("{}: {}", param.name, param.mode.source_prefix());
+    crate::format::write_type(&mut text, &param.ty);
+    text
 }
 
 #[cfg(test)]

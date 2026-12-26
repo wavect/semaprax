@@ -1,7 +1,8 @@
 use super::{
     backend_error, c_case_symbol, c_field_symbol, c_i32, c_i64, c_pattern_literal, c_string,
-    c_value_type, is_aggregate_type, is_direct_plan_owned, record_declaration_id,
-    variant_declaration_id, CBinding, CEmitter, COutput, CValue,
+    c_value_type, c_variant_symbol, is_aggregate_type, is_direct_plan_owned, is_field_leaf,
+    record_declaration_id, sealed_outcome, variant_declaration_id, CBinding, CEmitter, COutput,
+    CValue,
 };
 use crate::aggregate_layout::AggregateLayout;
 use crate::ast::{BinaryOp, UnaryOp};
@@ -33,6 +34,7 @@ mod record_iterator_item;
 mod resource_text;
 pub(super) mod row_loan;
 mod scalar_match;
+pub(super) mod scoped_pair;
 mod stdin_stream;
 mod str_equality;
 mod unary;
@@ -141,7 +143,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     /// The condition of a loop has a region of its own only when it makes a
-    /// `string` temporary. Without one there is no exit to replay here.
+    /// text or a map. Without one there is no exit to replay here.
     fn emit_loop_condition_scope_exit(
         &mut self,
         condition: &ResolvedExpr,
@@ -348,6 +350,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         "{temporary} = {allocator}({context}{});",
                         arguments[0].code
                     ));
+                    self.emit_byte_allocation_check(&temporary)?;
                 }
             }
             crate::byte_ops::ByteOp::Set => {
@@ -579,8 +582,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             crate::cleanup_plan::AllocationOperation::StringClone,
                             &format!("spx_checked_string_adapter_clone_v1(spx_checked_native_adapter_v1(spx_ctx), {}, &{temporary})", value.code), false)?;
                     } else {
-                        self.line(&format!("{temporary} = spx_string_clone({});", value.code));
-                        self.emit_text_allocation_check(&temporary)?;
+                        self.emit_owned_text_read(&expr.id, &temporary, &value.code)?;
                     }
                     self.apply_owned_plan_at_value(
                         &expr.id,
@@ -696,13 +698,27 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     pub(super) fn emit_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
-        let previous = self.active_expression.replace(expr.id.clone());
-        let result = self.emit_expr_in_context(expr);
-        self.active_expression = previous;
-        result
+        self.emit_with_map_place(expr, None)
     }
 
-    fn emit_expr_in_context(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    // Only the two calls of a matched map lookup share a search result. Do
+    // not pass it on to operands, unrelated branches or nested expressions.
+    fn emit_with_map_place(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
+        let previous = self.active_expression.replace(expr.id.clone());
+        let result = self.emit_expr_in_context(expr, map_place);
+        self.active_expression = previous;
+        result.map_err(|refusal| refusal.placed(expr.span))
+    }
+
+    fn emit_expr_in_context(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         self.emit_lexical_step_label(&expr.id)?;
         match &expr.kind {
             ResolvedExprKind::LexicalExit {
@@ -742,7 +758,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ResolvedExprKind::LiteralFormat { template, args } => {
                 self.emit_literal_format(expr, template, args)
             }
-            ResolvedExprKind::Call { .. } => self.emit_call_expr(expr),
+            ResolvedExprKind::Call { .. } => self.emit_call_expr(expr, map_place),
             ResolvedExprKind::Closure { .. } if expr.ty.is_once_function() => {
                 super::once::construct(self, expr)
             }
@@ -767,7 +783,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             | ResolvedExprKind::VecConstructor { statements, .. }
                 if statements.is_empty() =>
             {
-                self.emit_empty_block_expr(expr)
+                self.emit_empty_block_expr(expr, map_place)
             }
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.emit_block_expr(expr)
@@ -787,10 +803,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             // backend has no such control-transfer mechanism, so a
             // `yields`-declaring function is not admitted for this target
             // at all -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-            ResolvedExprKind::Yield { .. } => Err(Diagnostic::io(
-                "SPX-B116",
-                "`yield` is not yet lowered by the native backend; a `yields`-declaring \
-                 function is not admitted for this target",
+            ResolvedExprKind::Yield { .. } => Err(crate::build_refusal::no_yield(
+                "SPX-B116", "native", expr.span,
             )),
         }
     }
@@ -834,7 +848,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         })
     }
 
-    fn emit_call_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    fn emit_call_expr(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         match &expr.kind {
             ResolvedExprKind::Call {
                 callee,
@@ -862,7 +880,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !self.output_profile.supports_stdout_transcript() {
                             return Err(backend_error(
                                 "host stdout write requires the native stdout-transcript profile",
-                            ));
+                            )
+                            .with_help(crate::source_command::PROFILE_HELP));
                         }
                         if args.len() != 1 {
                             return Err(backend_error(
@@ -900,6 +919,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             args,
                             &expr.ty,
                             &expr.id,
+                            map_place,
                         );
                     }
                     if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
@@ -1196,7 +1216,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(result)
     }
 
-    fn emit_empty_block_expr(&mut self, expr: &ResolvedExpr) -> Result<CValue, Diagnostic> {
+    fn emit_empty_block_expr(
+        &mut self,
+        expr: &ResolvedExpr,
+        map_place: Option<usize>,
+    ) -> Result<CValue, Diagnostic> {
         let mut blocks = Vec::new();
         let mut current = expr;
         loop {
@@ -1223,13 +1247,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             }
         }
 
-        let mut value = self.emit_expr(current)?;
+        let mut value = self.emit_with_map_place(current, map_place)?;
         if value.ty == ResolvedType::Never {
             return Ok(value);
         }
         while let Some(block) = blocks.pop() {
             self.require_flow_type(&value.ty, &block.ty, "block result")?;
-            if is_direct_plan_owned(self.program, &value.ty) {
+            if self.selects_borrowed_owner(block) {
+                // `{ a }` over a borrowed owner yields that owner's carrier.
+            } else if is_direct_plan_owned(self.program, &value.ty) {
                 let plan = self.bytes_plan.ok_or_else(|| {
                     backend_error("owned Bytes block has no canonical cleanup plan")
                 })?;
@@ -1273,6 +1299,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 if self.record_contains_owned_bytes(&expr.ty)? {
                     self.zero_owned_record_bytes(&temporary, &expr.ty)?;
                 }
+                if self.emit_pair(record, fields, &temporary)? {
+                    return Ok(CValue {
+                        code: temporary,
+                        ty: expr.ty.clone(),
+                    });
+                }
                 for initializer in fields {
                     let field = layout.field(&initializer.field).cloned().ok_or_else(|| {
                         backend_error(format!(
@@ -1307,7 +1339,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     if field.size != 0 && self.record_contains_owned_bytes(&field.ty)? {
                         let destination = format!("{temporary}.{}", c_field_symbol(&field.field));
                         self.move_owned_record_fields(&destination, &value.code, &field.ty)?;
-                    } else if field.size != 0 && !is_direct_plan_owned(self.program, &field.ty) {
+                    } else if field.size != 0
+                        && !is_direct_plan_owned(self.program, &field.ty)
+                        && !sealed_outcome::is_sealed(&field.ty)
+                    {
                         self.line(&format!(
                             "{temporary}.{} = {};",
                             c_field_symbol(&field.field),
@@ -1403,7 +1438,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         self.line(&format!(
                             "{temporary}.spx_payload.{case_symbol}.{} = {};",
                             c_field_symbol(&field.field),
-                            if crate::iterator_ops::is_step(&expr.ty) {
+                            if field.value_kind
+                                == crate::variant_layout::VariantFieldValueKind::Node
+                            {
+                                format!("&{}", value.code)
+                            } else if crate::iterator_ops::is_step(&expr.ty) {
                                 super::super::native_iter::item_bits(&value.code, &value.ty)
                             } else {
                                 value.code
@@ -1416,7 +1455,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     case_layout.tag
                 ));
                 if let Some(plan) = self.bytes_plan {
-                    let transitions = plan.apply_variant_case_at(&expr.id, case)?;
+                    let transitions =
+                        plan.apply_constructed_variant_at(&expr.id, case, &temporary, &layout)?;
                     for line in transitions.lines() {
                         self.line(line);
                     }
@@ -1708,10 +1748,45 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,
-                                        ) if matches!(field.ty, ResolvedType::String) => format!(
-                                            "({staged}).spx_payload.{case_symbol}.{}",
-                                            c_field_symbol(&field.field)
-                                        ),
+                                        ) if matches!(field.ty, ResolvedType::String) => {
+                                            // The text of a payload lives in its plan
+                                            // slot or behind the alias of a borrowed
+                                            // parameter. A constructor leaves the inline
+                                            // field empty, so that field is read only
+                                            // when neither exists.
+                                            source_storage
+                                                .as_ref()
+                                                .and_then(|storage| {
+                                                    self.bytes_plan.and_then(|plan| {
+                                                        plan.variant_value_if_present(
+                                                            storage,
+                                                            case,
+                                                            &field.field,
+                                                        )
+                                                    })
+                                                })
+                                                .map(str::to_owned)
+                                                .or_else(|| {
+                                                    let crate::cleanup_plan::StorageId::Value(
+                                                        root,
+                                                    ) = source_storage.as_ref()?
+                                                    else {
+                                                        return None;
+                                                    };
+                                                    self.borrowed_aggregate_bytes
+                                                        .get(&(
+                                                            root.clone(),
+                                                            vec![case.clone(), field.field.clone()],
+                                                        ))
+                                                        .cloned()
+                                                })
+                                                .unwrap_or_else(|| {
+                                                    format!(
+                                                        "({staged}).spx_payload.{case_symbol}.{}",
+                                                        c_field_symbol(&field.field)
+                                                    )
+                                                })
+                                        }
                                         (
                                             hir::ResolvedMatchMode::Borrow,
                                             hir::OwnershipMode::Borrow,
@@ -1757,6 +1832,22 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                     && crate::iterator_ops::is_step(&scrutinee.ty)
                                 {
                                     super::super::native_iter::item_read(&staged, &field.ty)
+                                } else if field.value_kind
+                                    == crate::variant_layout::VariantFieldValueKind::Text
+                                {
+                                    // The node store owns the bytes of this view.
+                                    format!(
+                                        "({staged}).spx_payload.{case_symbol}.{}",
+                                        c_field_symbol(&field.field)
+                                    )
+                                } else if field.value_kind
+                                    == crate::variant_layout::VariantFieldValueKind::Node
+                                {
+                                    // Nothing writes to a node: the binding reads it.
+                                    format!(
+                                        "(*({staged}).spx_payload.{case_symbol}.{})",
+                                        c_field_symbol(&field.field)
+                                    )
                                 } else if pattern_field.binding.ownership
                                     == hir::OwnershipMode::Value
                                 {
@@ -1806,12 +1897,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     normal |= value.ty != ResolvedType::Never;
                     if value.ty != ResolvedType::Never {
                         if is_direct_plan_owned(self.program, &expr.ty) {
-                            if expr.ty == ResolvedType::String
-                                && matches!(
-                                    arm.value.kind,
-                                    ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
-                                )
-                            {
+                            if matches!(
+                                arm.value.kind,
+                                ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
+                            ) {
                                 // The If or the nested match settled its selected
                                 // branch into its own result slot. Replay only that
                                 // slot's handoff to this match, not the already
@@ -2192,6 +2281,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let left = self.emit_expr(left)?;
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne) && left.ty == ResolvedType::Str {
             return self.emit_str_equality(op, left, right, result_type);
+        }
+        if matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) && left.ty == ResolvedType::Str
+        {
+            return self.emit_str_ordering(op, left, right, result_type);
         }
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && self.program.is_payload_free_variant(&left.ty)

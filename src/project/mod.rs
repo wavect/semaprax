@@ -1,7 +1,7 @@
 //! Bounded, invocation-local Project v1 input authority.
 //!
 //! A project names every source explicitly. Loading authenticates those exact
-//! files, runs the existing Semantic Workspace Phase-A build once in memory,
+//! files, runs the existing Semantic Workspace Phase-A build in memory,
 //! and retains held identities for a final caller-boundary recheck. It creates
 //! no managed workspace and grants no publication authority.
 
@@ -65,6 +65,8 @@ mod image_protocols;
 mod image_reference;
 mod image_store;
 mod image_targets;
+mod import_preview;
+pub use import_preview::preview_import;
 pub(crate) mod incremental;
 pub(crate) mod indexed_rust;
 pub use indexed_rust::{with_authenticated_indexed_rust_project, ProjectIndexedRustImport};
@@ -86,6 +88,8 @@ mod program_root;
 mod project_lock;
 mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
+mod program_link;
+pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
 mod public_utf8_api;
 #[cfg(test)]
 mod publication_tests;
@@ -118,6 +122,7 @@ mod target_cache;
 mod test_fixture;
 #[cfg(test)]
 mod tests;
+pub mod type_detail;
 mod v8_promotion;
 mod workspace_execution;
 
@@ -359,7 +364,9 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
-pub use checked_modules::{operation_effects, CheckedModule, CheckedModules};
+pub use checked_modules::{
+    observing_checked_modules, operation_effects, CheckedModule, CheckedModules,
+};
 pub use contract_lock::{
     compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
     CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,
@@ -380,12 +387,12 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
-    ProjectContractVerdict, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
-    ProjectExecutionRole, ProjectLockStatus, ProjectProvedClauses, ProjectRuntimeFault,
-    ProjectTestCase, ProjectTestComparison, ProjectTestDecision, SkippedTestCase,
-    DEFAULT_COVERAGE_BYTES, PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA,
-    TEST_CASE_PREFIX,
+    sampled_counterexamples, source_contract_verdict, verify_execution_envelope, AffectedTests,
+    ProjectContractArgument, ProjectContractFailure, ProjectContractVerdict, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome,
+    ProjectExecutionRole, ProjectLockStatus, ProjectRuntimeFault, ProjectTestCase,
+    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
+    PROJECT_CONTRACT_VERDICT_SCHEMA, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,
@@ -459,8 +466,9 @@ pub use manifest::{
     PROJECT_SCHEMA_V5, PROJECT_SCHEMA_V6, PROJECT_SCHEMA_V7, PROJECT_SCHEMA_V8, PROJECT_SCHEMA_V9,
 };
 pub use native_sdk::{
-    with_native_owned_data_sdk_subject, ProjectNativeRustPackage, ProjectNativeRustPackageMode,
-    ProjectNativeSdkExport, ProjectNativeSdkSubject, ProjectOwnedDataNativeSdkSubject,
+    native_sdk_subject_version, with_native_owned_data_sdk_subject, ProjectNativeRustPackage,
+    ProjectNativeRustPackageMode, ProjectNativeSdkExport, ProjectNativeSdkSubject,
+    ProjectNativeSdkSubjectVersion, ProjectOwnedDataNativeSdkSubject,
 };
 pub use nested_owned_record::{
     derive_nested_owned_record_api_descriptor, render_nested_owned_record_c_header,
@@ -505,8 +513,9 @@ pub use scalar_wit_compare::{
     classify_scalar_wit_change, ScalarWitCompatibility, SCALAR_WIT_COMPATIBILITY_SCHEMA,
 };
 pub use semantic_explorer::{
-    ExplorerDirection, ExplorerMode, ExplorerPageOptions, ExplorerQuery, ExplorerSide,
-    ExplorerView, EXPLORER_VIEW_SCHEMA, MAX_EXPLORER_PAGE_BYTES, MAX_EXPLORER_SUMMARY_BYTES,
+    ExplorerDirection, ExplorerInventory, ExplorerMode, ExplorerPageOptions, ExplorerQuery,
+    ExplorerSide, ExplorerView, EXPLORER_VIEW_SCHEMA, MAX_EXPLORER_PAGE_BYTES,
+    MAX_EXPLORER_SUMMARY_BYTES,
 };
 pub use semantic_query::{
     AgentDefinitionsQuery, AgentDefinitionsQueryResult, SemanticQuery, SemanticQueryResult,
@@ -679,7 +688,8 @@ pub(crate) fn validate_owned_utf8_closure_function(
 pub(crate) use rename::{PreparedProjectRename, ProjectRenameDerivation};
 pub use revision::{ForeignCallerCertificate, ProjectRevision};
 pub use semantic::{
-    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_IMPACT_SCHEMA,
+    PROJECT_SEMANTIC_CONTEXT_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMA, PROJECT_SEMANTIC_GRAPH_SCHEMAS,
+    PROJECT_SEMANTIC_IMPACT_SCHEMA,
 };
 
 #[cfg(any(
@@ -1000,8 +1010,11 @@ impl ProjectSnapshot {
         if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
-                "public-generic-wasm-provider.v1 has no Core Wasm provider emitter yet",
+                "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet",
             )]);
+        }
+        if self.manifest.has_command_package() {
+            return self.build_command_package(output, WEB_PUBLICATION_SUBJECT);
         }
         // Project v2-v7 each have one public JavaScript product: their exact
         // schema-selected npm/Web package. Keeping `web` and the default route as
@@ -1038,36 +1051,6 @@ impl ProjectSnapshot {
         self.recheck()?;
         prepared.publish(output).map_err(|error| vec![error])?;
         self.published_subject = Some(WEB_PUBLICATION_SUBJECT);
-        self.recheck()
-            .map_err(|drift| self.publication_uncertainty(drift))
-    }
-
-    /// Build and publish the exact installable schema-selected npm package.
-    pub fn build_npm(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
-        if self.manifest.project_profile().is_source_local_future() {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "source-local-future.v1 has no npm emitter",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "public-generic-wasm-provider.v1 has no npm/package provider route yet",
-            )]);
-        }
-        let prepared = npm::prepare(
-            &self.manifest,
-            &self.public_api_program,
-            &self.project_revision,
-            &self.workspace_revision,
-            self.semantic.graph_digest(),
-            MAX_PROJECT_NPM_BUILD_BYTES,
-        )
-        .map_err(|error| vec![error])?;
-        self.recheck()?;
-        prepared.publish(output).map_err(|error| vec![error])?;
-        self.published_subject = Some(NPM_PUBLICATION_SUBJECT);
         self.recheck()
             .map_err(|drift| self.publication_uncertainty(drift))
     }
@@ -1155,31 +1138,9 @@ impl ProjectSnapshot {
                 "public-generic-wasm-provider.v1 does not admit native executable publication",
             )]);
         }
-        if self.manifest.project_profile() == ProjectProfile::OwnedDataApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-I308",
-                "Project v8 owned-data-api.v1 does not admit native executable publication",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::FlatOwnedRecordApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-B104",
-                "Project v9 does not expose a native executable aggregate ABI",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::OwnedUtf8ApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-I308",
-                "Project v10 owned-utf8-api.v1 does not admit native executable publication",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::NestedOwnedRecordApiV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-B104",
-                "Project v11 does not expose a native executable aggregate ABI",
-            )]);
-        }
-        if self.manifest.project_profile().is_filesystem() {
+        if self.manifest.project_profile().is_filesystem()
+            && (cfg!(windows) || self.manifest.project_profile() != ProjectProfile::FilesystemIoV3)
+        {
             return Err(vec![Diagnostic::io(
                 "SPX-I308",
                 "filesystem execution requires an explicitly injected provider",
@@ -1272,6 +1233,12 @@ impl ProjectSnapshot {
             ProjectProfile::UsefulDataCommandV1 => {
                 crate::hir::LinkedCommandGenerics::native_main(&self.entry_program)
                     .and_then(|main| crate::codegen::emit_hir_c(&main))
+            }
+            ProjectProfile::FilesystemIoV3 => {
+                crate::codegen::emit_hir_c_with_filesystem_process_v3(
+                    &self.public_api_program,
+                    self.manifest.command().unwrap_or(""),
+                )
             }
             _ => crate::codegen::emit_hir_c(&self.entry_program),
         }

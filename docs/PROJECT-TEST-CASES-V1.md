@@ -28,8 +28,13 @@ In addition, every function of that module that satisfies all of the following
 is a *case* and is executed on its own:
 
 - its display name starts with `test_` (`TEST_CASE_PREFIX`);
-- it takes no parameters and returns `i64`;
-- it carries an explicit `@id`.
+- it takes no parameters and returns `i64`. `fn test_<name>() { … }` returns
+  `0` at its end.
+
+An explicit `@id` is not needed. Without one the case has the automatic
+identity `auto:<module>.<name>`, which `--list`, `--case` and the reports show;
+it changes when the test is renamed. Attributes for
+[declared inputs](#declared-inputs) need the `@id`.
 
 A `test_`-prefixed function of any other shape, such as `fn test_helper(value:
 i64) -> i64`, is an ordinary function and is not a case. Functions in other modules are never cases, regardless of name. Cases use
@@ -144,7 +149,7 @@ fn main() -> i64
 | `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
 | `@expect_called("call")` | the test made this call | the call's effect |
 | `@expect_not_called("call")` | the test did not make this call | the call's effect |
-| `@expect_followed_by("first", "second")` | the test made the first call, and each time a second one later | both effects |
+| `@expect_followed_by("first", "second")` | the first operation and path occurred, and each matching first call had a later matching second call | both effects |
 | `@expect_call_count("call", "2")` | the test made this call so many times | the call's effect |
 
 Design and rules:
@@ -194,6 +199,12 @@ permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
 
+Without `--max-steps`, a run on declared inputs has 10,000,000 steps and 200 more
+for each byte of the arguments, standard input, the environment and each file it
+reads, up to 50,000,000
+([Steps and input](TEXT-TOOLKIT-V1.md#steps-and-input)). Boundary answers and the
+comparison of two versions have the same budget. `--max-steps N` is exactly `N`.
+
 ### Several answers
 
 An input with more than one text has several answers, and the test runs once for
@@ -240,9 +251,11 @@ the chosen answers in `given`; `incomplete` lists each such test with `ran` and
 
 ### Expected calls
 
-A call is written as its operation, which means every call of it, or as a file
-operation, one space and the path: `"file_read_text"` or
-`"file_read_text in/a.txt"`. The operations are `args_len`, `arg_utf8`,
+An operation name matches every call of that operation. For a file operation,
+add a space and a path to select only that file. For example, `"file_read_text"`
+matches any path and `"file_read_text in/a.txt"` matches only `in/a.txt`.
+
+The operations are `args_len`, `arg_utf8`,
 `stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
 `file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
 `stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
@@ -279,14 +292,42 @@ fn main() -> i64
 }
 ```
 
-`@expect_followed_by` fails when the first call is missing, or when no second
-call comes after its last one. A failure lists the calls:
-`` `stdin_read` was not called; the calls were args_len ``. They are compared
-after the test returned `0`, like the other expectations. Only the interpreter
-keeps the calls, so `--target native` and `--target wasm` refuse such a test
-with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
-A test that expects calls fails when it makes more than 4,096 of them, or passes
-more than 2 MiB to them, because the rest is not kept.
+### Select reads by their answer
+
+For `stdin_read`, `file_read` and `file_read_text`, append `=empty` or
+`=nonempty` to the operation name to select answers with zero bytes or at
+least one byte. Put any file path after the qualifier, separated by one
+space. An unknown qualifier or one on another operation is `SPX-P131`.
+Unqualified names continue to match both kinds of answer.
+
+| Expectation | What it checks |
+| --- | --- |
+| `@expect_called("stdin_read=empty")` | At least one read returned empty stdin. |
+| `@expect_not_called("file_read=nonempty in/a.txt")` | No read of that file returned any bytes. This also passes if the test never read that file. |
+| `@expect_call_count("file_read_text=empty", "2")` | Exactly two text reads returned empty answers, across all paths. |
+| `@expect_followed_by("file_read_text=empty a.txt", "file_read=nonempty b.txt")` | The test read `a.txt` as text. Every empty answer had a later nonempty byte read of `b.txt`. |
+
+For `@expect_followed_by`, the first operation must occur at the specified
+path, if any. In the last example, skipping the read of `a.txt` fails.
+Reading only nonempty text from it passes without a read of `b.txt`.
+If several answers match the first selector, one matching second call
+after the last of them suffices. Without a first answer filter, every
+first call needs a later match.
+
+The interpreter checks these expectations after the test returns `0`.
+A failure lists the calls, for example
+`` `stdin_read` was not called; the calls were args_len ``.
+In `--json`, the `calls` list shows the actual answer qualifier only for
+read operations and paths queried with an answer filter. For example,
+asking about `"file_read_text=empty a.txt"` can show
+`"file_read_text=nonempty a.txt"`, while a read of `b.txt` remains
+`"file_read_text b.txt"` unless separately selected. The list exposes no
+returned bytes.
+
+Only the interpreter keeps the calls. Both `--target native` and
+`--target wasm` refuse call expectations with `SPX-F118`. A test that
+expects calls fails when it makes more than 4,096 of them or passes more
+than 2 MiB to them, because the rest is not kept.
 
 ### Boundary answers
 
@@ -422,6 +463,13 @@ A test whose inputs have several answers is compared once for each combination.
 Its runs are named `<case-id>#1`, `<case-id>#2` and so on, also in `--allow`, and
 the report shows their answers.
 
+An authored identity can itself contain `#`. If `app.test_ann#1` names both a
+single test with that identity and the first run of `app.test_ann`, the
+selector is ambiguous. Both `--allow` and `--as-test` reject it with status 2
+before comparing runs. An unambiguous identity keeps its literal spelling.
+Without either option, inspect `stable_id` and `run` separately in `--json`.
+Each exception can accept at most one difference.
+
 A test is `incomplete` when the second file lacks it or declares other inputs, or
 when a run exceeds `--max-steps`, reads an undeclared file or makes more than
 4,096 calls, and when it has more than 64 combinations. The exit status is 0 only when every test agrees and every
@@ -462,6 +510,26 @@ The comparison uses the interpreter.
 Agreement covers the declared inputs only. A file operation counts as a call also
 when it is refused, such as one with an invalid path.
 
+### Keep a witness as a test
+
+```sh
+semaprax test before.spx --against after.spx --as-test app.test_ann
+semaprax test before.spx --against after.spx --as-test 'app.test_ann#2' --name test_order
+```
+
+This prints a test that repeats one differing run on its declared inputs and
+states one thing that the first version did and the second does not: the result,
+the output, a written file, the order of two calls (`@expect_followed_by`) or
+their number. `#2` names the second run of a test whose inputs have several
+answers. The new test calls the old one, so append it to a file that has both.
+
+The command runs the new test first: it must pass in the first version and fail
+in the second. Otherwise nothing is printed and the status is 1, also when the
+versions agree in this run, when the first version did not return, and when they
+differ only in what no attribute names, such as the limit of a read. No file is
+changed. The option works on two source files; `--allow` and `--json` do not go
+with it.
+
 ### Keep a change inside its scope
 
 ```sh
@@ -498,7 +566,8 @@ first version, every other one in the second.
 | A `main` without `@id`, as `main:<module name>` | yes |
 
 A name stands for an `@id` when exactly one function, record, class, variant, law
-or constant of that version declares it. The comparison reads tokens, not types:
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
 two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
 with `semaprax fmt` first.
 
@@ -555,7 +624,9 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.
@@ -687,5 +758,5 @@ keeps working, while one that pins whole test-envelope bytes observes the new
 - A `test_` function of a non-admitted shape is not a case. The human report
   of `semaprax test` prints one stderr line per such function, `` note: `<name>`
   is not a test case: <rule>; … ``, naming the first rule it misses (parameters,
-  a non-`i64` result, or a missing explicit `@id`); the JSON envelope is
+  or a non-`i64` result); the JSON envelope is
   unchanged and no compiler diagnostic is emitted.

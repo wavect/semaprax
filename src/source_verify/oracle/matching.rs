@@ -257,6 +257,18 @@ pub(super) fn oracle_match(
                         guard.span,
                     ));
                 }
+                if !crate::source_verify::variant_guards::ownership_unchanged(&baseline, variables)
+                {
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T254",
+                            "match guard changes surrounding ownership",
+                            guard.span,
+                        )
+                        .with_help(crate::source_verify::variant_guards::GUARD_HELP),
+                    );
+                }
             }
             let arm_value = check_expr(
                 program,
@@ -271,7 +283,7 @@ pub(super) fn oracle_match(
             );
             if let Some(value) = &arm_value {
                 reject_native_unit_value(program, &arm.value, value, diagnostics);
-                reject_aggregate_match_result(program, &arm.value, value, diagnostics);
+                reject_aggregate_match_result(program, &arm.value, value, true, diagnostics);
             }
             if !crate::ast::returns_only(&arm.value) {
                 merge_moved(&mut joined, variables, &outer_names);
@@ -282,14 +294,20 @@ pub(super) fn oracle_match(
                         && arm_value.ty != Type::Never
                         && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                     {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-T259",
-                            format!(
-                                "match arms return incompatible values: {} and {}",
-                                expected.ty, arm_value.ty
+                        diagnostics.push(crate::source_verify::hints::with_optional_help(
+                            error(
+                                program,
+                                "SPX-T259",
+                                format!(
+                                    "match arms return incompatible values: {} and {}",
+                                    expected.ty, arm_value.ty
+                                ),
+                                arm.value.span,
                             ),
-                            arm.value.span,
+                            crate::source_verify::hints::text_values::branch_help(
+                                &expected.ty,
+                                &arm_value.ty,
+                            ),
                         ));
                     }
                 }
@@ -906,7 +924,13 @@ pub(super) fn oracle_match(
                     value.mode,
                 )
             {
-                reject_aggregate_match_result(program, &arm.value, value, diagnostics);
+                reject_aggregate_match_result(
+                    program,
+                    &arm.value,
+                    value,
+                    *mode == MatchMode::Value,
+                    diagnostics,
+                );
             }
         }
         let exits = crate::ast::returns_only(&arm.value);
@@ -977,8 +1001,13 @@ pub(super) fn oracle_match(
                     program,
                     types,
                     variant_name,
-                    &missing.name,
-                    !missing.fields.is_empty(),
+                    missing,
+                    crate::source_verify::private_names::PatternCoverage {
+                        cases,
+                        covered: &covered,
+                        bindings: variables,
+                        functions,
+                    },
                     expr.span,
                 ));
             }

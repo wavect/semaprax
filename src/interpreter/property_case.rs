@@ -22,7 +22,8 @@ pub(crate) enum CaseOutcome {
         clause: usize,
         result: String,
     },
-    CalleeRequires,
+    /// The `requires` of this callee was false.
+    CalleeRequires(String),
     CalleeEnsures {
         function: String,
         clause: usize,
@@ -55,12 +56,12 @@ impl Cases {
             })
     }
 
-    /// The functions of a Project program, where imports are resolved. Its
-    /// places belong to several files, so no `decreases` measure is compared.
-    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+    /// The functions of a Project program, where imports are resolved. The
+    /// `decreases` measures are those that `sources` declare.
+    pub(crate) fn linked(program: &hir::ResolvedProgram, sources: &[Program]) -> Self {
         Self {
             program: program.clone(),
-            measures: Sites::new(),
+            measures: measures::linked_sites(sources, program),
         }
     }
 
@@ -141,7 +142,7 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
     };
     match (detail.phase, detail.entry) {
         (ContractPhase::Requires, true) => CaseOutcome::Filtered,
-        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires,
+        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires(detail.function_id.clone()),
         (ContractPhase::Ensures, true) => CaseOutcome::Failed {
             clause: detail.clause_index,
             result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),

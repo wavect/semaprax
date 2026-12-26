@@ -160,8 +160,10 @@ Native code keeps only the kind of a failure. After such a failure,
 text it compiled and within the default step budget, and prints the location
 as found by that replay. The status of `run --native` is then 1, as on the
 interpreter ([rule](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)). Programs with
-effects are never replayed. Command-line programs, native Project tests and
-executables made by `build` print the kind only.
+effects are never replayed: the program itself says, after the kind, that
+`semaprax run <file>` with the same arguments and input reports the place, and
+that this performs its effects again. Native Project tests and executables made
+by `build` print the kind only.
 
 A contract failure needs no replay for its clause: every native executable
 prints the clause of the function or class method and the arguments. For a
@@ -228,6 +230,89 @@ the option. A run that fails or exhausts its budget still prints the profile of
 the steps it used; a program that never starts prints none. Steps are not time
 on any backend. `--native`, `--caps` and `--profile` are refused.
 
+## Provided text functions
+
+`string_split`, `string_lines`, `string_words`, `string_chars`, `string_count`,
+`string_replace`, `string_join`, `string_ends_with`, `string_repeat`,
+`string_pad_left`, `string_pad_right`, `string_trim_start`, `string_trim_end`,
+`string_trim_chars`, `vec_index_of_string`, `vec_reverse_string`, `vec_sum_i64`
+and `vec_sum_f64` are SEMAPRAX source that the compiler adds to a file. The
+interpreter runs a call of one as a single operation and charges the steps and
+the stage semantic work that the source would use.
+
+The source stays the authority. A call that would fail, or that the remaining
+step budget or stage work does not cover, runs the source from its first step,
+so the status, its position and `steps_used` are those of the source. So does
+every call while something watches single steps: a trace, a contract trace, a
+step profile, cancellation, or a materialization budget. Before the first use in
+an evaluation, the operation and the source run on fixed arguments, uncounted;
+if value, steps or work differ, that function keeps its source.
+
+`f64_shortest_text`, the text of an `f64`, and `string_to_f64` have a fixed
+charge instead. Their sources take up to several thousand steps for one long
+number, and how many depends on its digits.
+
+| Call | Steps |
+| --- | --- |
+| `f64_shortest_text(value)` | 100 |
+| `string_to_f64(text)` | 100, and one for each byte of `text` |
+
+These are the steps on every route, watched or not. The value is that of the
+source: where a text budget or reported stage work counts what happens inside,
+the source gives it, and its steps are left out. Everywhere else the operation
+is compared with the source at its first use, and
+[`check_f64_text.py`](../scripts/check_f64_text.py) compares both with Python on
+millions of values. Neither takes call depth below its own frame. A file that
+declares one of these functions itself runs, and pays for, what it declares.
+
+`string_to_i64_radix`, the generic `vec_reverse<T>`, `vec_copied_i64` and its kind, and the other decimal,
+statistics and mathematics functions always run their source.
+
+## Scalar functions
+
+A function whose parameters, result, bindings and calls are all `i64`, `i32`,
+`u8`, `usize`, `char`, `f64` or `bool` runs in a second form: instructions over
+registers, lowered once in an evaluation. It covers arithmetic, comparisons,
+`&&`, `||`, `!`, `if`, `while`, `for` over a range, `break`, `continue`,
+`return`, calls of such functions, `requires` and `ensures`, the bit operators
+`&`, `|` and `^`, and checked conversions. A function with anything else keeps
+the walk over its resolved source, and so do all functions that call it.
+
+The form gives the value, `steps_used` and stage semantic work of the source. It
+answers only calls that succeed. Where the source would fail, find a clause
+false, or pass the step budget, the stage work or the call-depth limit, the form
+gives up and the source runs from the first step of that call; such a function
+has no effect, so nothing has to be undone. Every status, position and operand is
+therefore that of the source. A trace, a contract trace, a step profile,
+cancellation, a `decreases` check, a decision of a test, or a metered command
+keeps every function on its source.
+
+One outcome can differ, and only in one direction. The form needs no machine
+stack for calls. Where the source would end with `call_depth_exceeded` because
+the machine stack ran out before 256 frames, the form can succeed. It never
+refuses a call that the source admits. The 256-frame limit is the same.
+
+### Scalar loops
+
+A loop of any other function runs in the same form when everything that it
+evaluates is one of these scalars. It may also read
+
+- the length and the elements of a vector, `xs[i]`, and `for x in xs`;
+- the cells and row lengths of a `Vec<Vec<T>>`;
+- the scalar fields of the rows of a vector and of a record.
+
+A loop that makes or changes a text, a map, a vector or a record, calls a
+function that is not scalar, matches a variant or uses `?` keeps its source.
+Loops inside it are tried by themselves.
+
+The first eight iterations run from the source. Before the next test the form
+takes the scalar variables of the loop, and it stores back those that it
+assigns when the loop has ended. Until then it has changed nothing. An overflow,
+an index out of range or a limit therefore makes the form give up, and the
+source runs from that test with the status, position, operands and steps that it
+always had. A `return` in the loop ends the form, which stores its variables;
+then the source of the `return` runs, whatever it returns.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)
@@ -273,8 +358,13 @@ work. Supported uses include construction, named field reads, direct scalar
 field stores and immutable `with` updates. Internal calls can pass Copy
 records under their own signature checks. The selected entry remains scalar.
 
-Scalar field reads on temporary values, including function and method results
-such as `f(p).x`, require a flat Copy record or class, with or without `@id`.
+A direct constructor of a flat record with one to eight scalar or `string`
+fields can also project a field when the record owns text. This includes
+`(2, "a").1`. The interpreter evaluates every initializer in order, moves the
+selected value out of the fresh record and drops its siblings.
+
+Other temporary reads, including function and method results such as
+`f(p).x`, require a flat Copy record or class, with or without `@id`.
 The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and
 by-value ownership of the base and result. The selected field identity
 and type must match the declaration. Even one nested sibling excludes the
@@ -377,11 +467,12 @@ Outcomes:
   backends report;
 - `{"kind":"fuel_exhausted"}` when the step budget is consumed before the
   evaluation finishes; each expression node, statement, and contract clause
-  consumes exactly one step (library default 1,000,000), exhaustion pins
+  consumes exactly one step (library default 1,000,000; `run` has
+  160,000,000 and a case of `test` 10,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
   facts, never language statuses. For a person, `run` without `--json` repeats
   an effect-free evaluation with a larger budget (20,000,000 steps, or four
-  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  times a given one of at least that, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
   SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a

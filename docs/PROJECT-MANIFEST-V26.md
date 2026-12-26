@@ -2,9 +2,10 @@
 
 Audience: language users and compiler contributors.
 
-Status: bounded native-only profile authored for OPT #667. Owning regression
+Status: bounded profile authored for OPT #667, with a native executable and an
+optional [Web package](#web-package). Owning regression
 `cargo test --locked -p semaprax --test project source_command` is pending
-current-compiler verification. No interpreter, Wasm, Web, npm, Windows or hosted
+current-compiler verification. No interpreter, Windows or hosted
 qualification is claimed by this addition.
 
 `source-command.v1` lets an ordinary native CLI import bundled source packages,
@@ -86,6 +87,29 @@ discards staged transcripts, emits the existing status line to stderr, and exits
 with 1. The decimal library uses checked contracts for malformed digits,
 unsigned subtraction underflow and divisor zero.
 
+## Web package
+
+With `matrix = ["native64", "wasm32"]`, `build --target web`, `wasm` and `npm` write
+a package for programs that load it:
+
+```js
+const { instance, output } = await instantiateBytes(bytes, {
+  args: ['digits'],
+  files: { digits: '000999' },
+});
+const status = instance.exports.semaprax_main();
+```
+
+The limits are those of the native executable: 16 arguments with 65,536 bytes,
+65,536 bytes of output, and 64 file operations of 1,048,576 bytes each. The
+program reads only what `files` holds, so the package has no command for Node.js.
+[Text Toolkit v1](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package)
+describes the options. Nothing checks the range of the status.
+
+The profiles `source-command.resource-output.v1` and
+`source-command.selected-file.*` keep `native64` as their only target: their String
+limit, argument limit and file selection have no Web equivalent.
+
 ## Projections, targets and publication
 
 The canonical manifest, Project graph, subject digest and lock retain the exact
@@ -93,9 +117,9 @@ v26/profile/command/input/capability/native64 facts. The lock labels this route
 `source-command.v1` with no public-interface digest. It grants no reusable
 invocation authority. Public Wasm or owned-data descriptors are not constructed.
 
-`native64` is the only target matrix. Other matrices fail manifest admission;
-CLI target selection retains `SPX-J122`. Direct Web/npm/test-Wasm routes refuse
-with `SPX-W120`, and Project interpreter entry/test/cancellable execution retains
+The target matrix is `["native64"]` or `["native64", "wasm32"]`. Other matrices
+fail manifest admission; without `wasm32`, CLI target selection retains
+`SPX-J122`. Inline Web/npm and test-Wasm routes refuse with `SPX-W120`, and Project interpreter entry/test/cancellable execution retains
 `SPX-F102`: those routes have no v26 invocation-owned argv/file provider.
 The opt-in native test route is separately specified by
 [Project Native Tests v1](PROJECT-NATIVE-TEST-V1.md).

@@ -250,10 +250,19 @@ fn main() -> i64 { 0 }
     hir::validate(&program).unwrap();
     let native_hir = codegen::emit_hir_c(&program).unwrap_err();
     assert_eq!(native_hir.code, "SPX-B104");
-    assert!(native_hir.message.contains("verified cleanup ABI"));
+    assert_eq!(
+        native_hir.message,
+        "resource `Buffer` cannot be in a native build"
+    );
+    // A declaration starts at its keyword, behind its `@id`.
+    assert_eq!(native_hir.span.map(|span| span.line), Some(4));
     let wasm_hir = wasm::emit_resolved_module(&program).unwrap_err();
     assert_eq!(wasm_hir.code, "SPX-W111");
-    assert!(wasm_hir.message.contains("verified cleanup ABI"));
+    assert_eq!(
+        wasm_hir.message,
+        "a Web build cannot compile function `passthrough`, which takes or returns a resource"
+    );
+    assert_eq!(wasm_hir.span.map(|span| span.line), Some(9));
 
     assert_eq!(codegen::emit_c(&ast).unwrap_err().code, "SPX-B104");
     assert_eq!(wasm::emit_module(&ast).unwrap_err().code, "SPX-W111");

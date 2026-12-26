@@ -40,6 +40,13 @@ pub(crate) fn admitted(root: &ResolvedType, declarations: &DeclarationIndex) -> 
             Frame::Enter(ResolvedType::Bytes, _) => {
                 leaves += 1;
             }
+            // An owning `Option` or `Result` in a field is one sealed leaf. As
+            // the root it is the result of a record match (native
+            // `finish_generic_owned_match_result`).
+            Frame::Enter(ty, _) if crate::cleanup::sealed_outcome_lifecycle(ty).is_some() => {
+                text = true;
+                leaves += 1;
+            }
             Frame::Enter(ty, _) if crate::hir::generic_result::copy_field(declarations, ty) => {}
             Frame::Enter(
                 ResolvedType::I64
@@ -63,7 +70,7 @@ pub(crate) fn admitted(root: &ResolvedType, declarations: &DeclarationIndex) -> 
                 else {
                     unreachable!()
                 };
-                if declarations.has_record_invariant(declaration)
+                if declarations.has_unchecked_record_invariant(declaration, depth)
                     || !arguments.is_empty()
                     || declarations
                         .type_parameters(declaration)
@@ -119,7 +126,10 @@ pub(crate) fn contains_string(root: &ResolvedType, declarations: &DeclarationInd
     let mut pending = vec![Cow::Borrowed(root)];
     let mut visited = BTreeSet::new();
     while let Some(ty) = pending.pop() {
-        if ty.as_ref() == &ResolvedType::String || crate::map_ops::is_collection(&ty) {
+        if ty.as_ref() == &ResolvedType::String
+            || crate::map_ops::is_collection(&ty)
+            || crate::cleanup::sealed_outcome_lifecycle(&ty).is_some()
+        {
             return true;
         }
         if visited.contains(&ty) {

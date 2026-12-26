@@ -6,13 +6,18 @@ Audience: language, compiler and package tooling contributors.
 
 23 December 2026 · [Source snapshot](https://github.com/finiteloop/truss/tree/281b9611f459b8e43b5934046649de40edeff162) · [Aver review](AVER-REVIEW.md) · [Jacquard review](JACQUARD-REVIEW.md)
 
+**Follow-up, 26 December 2026.** The [25 December survey](https://github.com/wavect/semaprax/issues/3079)
+at `00c562822` revisited the proof and replay rows below. The manual check
+at `281ce0734` proved the bounded `twice` example. The
+[#3017 record](https://github.com/wavect/semaprax/issues/3017) reports seven
+focused checks at `c79f4497a`. These revisions supersede the 0.13.0 observations
+only where noted.
+
 In Truss a package is a contract, and an implementation of it ships a
 `package.proof` file beside its source. A consumer's lock pins that file. An
 ordinary build replays it and fails when it is missing or altered, so the
-search for a proof is paid once by the author. SEMAPRAX pins a Project's
-contracts and its dependencies' sources, and it has a self-contained SMT
-certificate format, but no package carries evidence that a consumer's `check`
-replays.
+search for a proof is paid once by the author. In SEMAPRAX the consumer can keep and pin a proof file in its own Project.
+The dependency subject itself carries no such file.
 
 This review read Truss at commit `281b961` (4 December 2026; the repository
 has no tagged release): the README, `AGENTS.md`, the package-authoring skill
@@ -46,14 +51,14 @@ contract ReplaceElement {
 
 | Question | Truss at `281b961` (as documented) | SEMAPRAX (observed or documented) | Verdict |
 | --- | --- | --- | --- |
-| Who proves a dependency's contract? | The provider's author, once. [`truss proof update`](https://github.com/finiteloop/truss/blob/281b9611f459b8e43b5934046649de40edeff162/docs/language/13-reusing-proofs.md) writes `package.proof`; consumers replay it "with a cold cache and dependency proof search disabled". | Contracts are runtime guards. `check --contract-verdict` on the starter library reported `0 proved statically, 2 sampled, not proved`. The [SMT certificate](SMT-PROOF-CERTIFICATE-V1.md) embeds a script any solver can re-check, but it is a separate document, not part of a package. | Truss ahead. |
-| What does the consumer check? | The pinned proof, then its own calls against the contract's claims only. A missing or invalid pinned proof fails `check`, `build` and `test`. | [Dependencies](PROJECT-DEPENDENCIES-V1.md) are replayed and resolved from pinned subjects. [Package reports](PACKAGE-REPORT-V2.md) state that contract facts are "structural identities, not implication proofs". | Truss ahead on evidence; both pin exact bytes. |
-| Can the implementation be swapped? | A manifest requires a contract and binds a provider. The caller's proof and the contract snapshots stay fixed when another conforming provider is bound. | Not examined beyond imports by `@id`. No provider binding was found in the manifest reference. | Truss ahead, pending a closer look at our interfaces. |
-| What is a proof made of? | Canonical text, `truss-proof-v1`: claims with subject digests and witnesses of two rule families, a small logic and affine integer arithmetic with 128-bit checked replay. Bounds are stated: 128 steps per logic derivation, 16,641 per affine certificate. No external solver. | Z3 through a script or `project-proof-check`, and Lean for selected laws. | Different. Truss's calculus is small and replayable everywhere; ours reaches more through external tools. |
-| Can a build refuse to search? | `truss build --replay-only` and `truss check --replay-only` fail when a certificate is missing. | No equivalent mode; there is no proof search in an ordinary build to forbid. | Not comparable yet. |
+| Who proves a dependency's contract? | The provider's author, once. [`truss proof update`](https://github.com/finiteloop/truss/blob/281b9611f459b8e43b5934046649de40edeff162/docs/language/13-reusing-proofs.md) writes `package.proof`; consumers replay it "with a cold cache and dependency proof search disabled". | The consumer can use `check --emit-certificate` over checked sources including dependencies. Its [Project proof file](CONTRACTS-AND-TESTS-FACTS-V1.md#in-a-package) is optional. | Truss ships the proof with the provider. SEMAPRAX stores it with the consumer. |
+| What does the consumer check? | The pinned proof, then its own calls against the contract's claims only. A missing or invalid pinned proof fails `check`, `build` and `test`. | When `semaprax.lock` pins `semaprax.proof.json`, `check` requires the lock and evidence to verify. Missing, changed, stale or failing evidence gives `SPX-J123`. | Both pin evidence. The unit of distribution differs. |
+| Can the implementation be swapped? | A manifest requires a contract and binds a provider. The caller's proof and the contract snapshots stay fixed when another conforming provider is bound. | A manifest can bind `[interfaces]`. A weaker or unestablished implementation contract is refused with `SPX-J146` ([#3017](https://github.com/wavect/semaprax/issues/3017)). | No matched measurement of caller rechecking. |
+| What is a proof made of? | Canonical text, `truss-proof-v1`: claims with subject digests and witnesses of two rule families, a small logic and affine integer arithmetic with 128-bit checked replay. Bounds are stated: 128 steps per logic derivation, 16,641 per affine certificate. No external solver. | The compiler replays `semaprax.contract-certificate.v1` for supported clauses. Separate routes use Z3 or Lean. | Compare the certificate rules separately from the external tools. |
+| Can a build refuse to search? | `truss build --replay-only` and `truss check --replay-only` fail when a certificate is missing. | `check --replay-only` runs no prover and exits 1 on missing, stale or failed evidence for an `ensures` clause. | Both provide replay-only checking. This comparison establishes no equivalent SEMAPRAX build flag. |
 | Can a contract be weakened to pass? | Not addressed in the pages read. `AGENTS.md` says to "record unfinished proof obligations beside the relevant source". The proof is regenerated by the author's own command. | [Contract lock](CONTRACT-LOCK-V1.md): after `ensures result == value * 2` was replaced by a clause that holds for every value, `check` and `test` passed and `lock --contracts --verify` failed with `SPX-J132`, printing both texts. | SEMAPRAX ahead. |
 | Is a young or unknown dependency refused? | Git tags resolved to full commits and content pins; `--locked` and `--offline` modes. No age policy was found. | [Cooldown](DEPENDENCY-COOLDOWN-V1.md), registry trust and mirrors, refusal of unknown packages. | SEMAPRAX ahead. |
-| Does the binary match the source? | `truss-bootstrap verify --image` checks a linked function against approved source and prints its scope and premises: valid call, aligned stack, readable slice. | The [Kernel-0 theorem](../proofs/kernel-stack/README.md) for Wasm, through a repository driver. | Both partial; see the first gap of the [Aver review](AVER-REVIEW.md#gaps). |
+| Does the binary match the source? | `truss-bootstrap verify --image` checks a linked function against approved source and prints its scope and premises: valid call, aligned stack, readable slice. | The [Wasm receipt](../proofs/kernel-stack/codec/README.md) for admitted exports and the separate [Kernel-0 theorem](../proofs/kernel-stack/README.md). | Both partial; see the first gap of the [Aver review](AVER-REVIEW.md#gaps). |
 | Agent tooling | `AGENTS.md`, one skill, JSON diagnostics with the failed goal's text, `test --affected`. No LSP or MCP path in the file tree. | LSP, MCP, skills, fix plans, `test --affected-by`. | SEMAPRAX ahead. |
 | Targets | Three native targets. No Wasm. | Interpreter, native C, Wasm, web, npm. | SEMAPRAX ahead on reach. |
 
@@ -65,11 +70,14 @@ function, `twice`. `lock lib --contracts --write` recorded one declaration and
 1 with the locked and current texts and the advice to restore the contract.
 This is the intent protection Truss's documents do not describe.
 
-The same run shows the other side. `twice` requires a bounded `value` and
+The same 0.13.0 run shows the other side. `twice` requires a bounded `value` and
 ensures `result == value * 2`: a linear fact that Truss's affine checker is
 built for. Our verdict was "sampled, not proved … held on 32 sampled inputs".
-A consumer of this library receives the source and a runtime guard, and no
-proof.
+That run supplied the consumer with source and a runtime guard.
+
+**25 December 2026, `281ce0734`.** The same bounded postcondition was proved
+statically. The separate replay-only command can require stored evidence.
+A proof of one clause does not establish that every clause has a certificate.
 
 ## Truss claims not verified
 
@@ -86,6 +94,14 @@ proof.
   catalogue, recorded under translation on ARM64. Not checked here.
 
 ## Gaps
+
+These requests record the gaps seen in SEMAPRAX 0.13.0.
+
+**26 December 2026.** The `00c562822` survey and the focused results at
+`c79f4497a` change the status of items 1–5. See the table for the consumer-side
+scope of item 1, the paired run for item 2 and [#3017](https://github.com/wavect/semaprax/issues/3017)
+for replay, interface binding and reporting premises. The proposed write
+frames in item 6 were declined because a borrowed parameter cannot be written.
 
 1. **[OPT] Ship proof certificates inside a package and replay them when a consumer checks**
    A package subject carries sources and contract identities, never evidence.

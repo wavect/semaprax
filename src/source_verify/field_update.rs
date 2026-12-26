@@ -52,6 +52,28 @@ pub(super) fn prepare(
             span,
         ));
     }
+    // A write in place would not be checked, so it is refused by the clause.
+    if let [element @ Type::Named { name, .. }] = type_arguments.as_slice() {
+        let stated = types
+            .declaration(name)
+            .and_then(|declaration| declaration.invariants().first());
+        if let Some(clause) = stated {
+            return Err(super::diagnostics::error(
+                program,
+                "SPX-T320",
+                format!(
+                    "record `{element}` states `requires {}`, so no field of it is written in \
+                     place: the write would not be checked",
+                    crate::format::expr(clause, 0)
+                ),
+                span,
+            )
+            .with_help(format!(
+                "build the new record, `{element} {{ … }}`, which is checked, and put it in \
+                 the vector, or remove the `requires`"
+            )));
+        }
+    }
     field_type(types, type_arguments, args)
         .map(Some)
         .ok_or_else(|| {
@@ -61,6 +83,14 @@ pub(super) fn prepare(
                 crate::vec_ops::field_update::SHAPE,
                 span,
             )
+            .with_help(match type_arguments.as_slice() {
+                [element] => format!(
+                    "record `{element}` and each of its fields need an `@id`, at most 8 fields and \
+                     no invariant, and the field holds a scalar"
+                ),
+                _ => "name the record: `vec_update_field<Sale>(sales, index, value, \"count\")`"
+                    .to_owned(),
+            })
         })
 }
 pub(super) fn params(

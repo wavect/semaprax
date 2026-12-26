@@ -97,6 +97,11 @@ fn global_index() -> Option<u32> {
     GLOBAL_INDEX.with(Cell::get)
 }
 
+/// Whether [`Emitter::call_depth_admission`] refuses a frame without room.
+pub(super) fn is_active() -> bool {
+    global_index().is_some()
+}
+
 /// Append the always-on live-frame counter and sticky exceeded-flag globals,
 /// both mutable `i32`, both initialized zero.
 pub(super) fn append_globals(globals: &mut Vec<u8>) {
@@ -125,6 +130,11 @@ impl Emitter<'_> {
     /// native C11 backend enforce, before this function's own semantic
     /// charge and before its preconditions. A no-op when admission is not
     /// active for this build.
+    ///
+    /// A frame for which the shadow stack has no room is refused the same way.
+    /// Counted from the floor of the stack, its base wrapped around below zero, so
+    /// it is above the old stack pointer. Nothing before this writes to the frame, and the refused exit
+    /// only releases what the caller handed over, which is outside the frame.
     pub(super) fn call_depth_admission(&mut self) -> Result<(), Diagnostic> {
         let Some(depth_global) = global_index() else {
             return Ok(());
@@ -144,6 +154,19 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, MAX_CALL_DEPTH);
         self.output.push(0x4b); // i32.gt_u
+        if self.plan.frame_size != 0 {
+            // || frame_base - floor > old_stack
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.frame_base);
+            if shadow_stack::floor() != 0 {
+                self.output.push(0x41);
+                write_i64(self.output, i64::from(shadow_stack::floor()));
+                self.output.push(0x6b);
+            }
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.old_stack);
+            self.output.extend([0x4b, 0x72]); // i32.gt_u; i32.or
+        }
         self.output.extend([0x04, 0x40]); // if (void)
         self.output.extend([0x41, 0x01, 0x24]);
         write_u32(self.output, exceeded_global);

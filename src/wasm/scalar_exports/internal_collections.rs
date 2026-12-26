@@ -18,10 +18,16 @@ pub(super) fn validate_expression(
     expression: &ResolvedExpr,
     function: &DeclarationId,
 ) -> Result<(), Diagnostic> {
-    let refuse = || {
+    let refuse = |expression: &ResolvedExpr| {
         admission(format!(
-        "Public Scalar Export Profile v1 function `{function}` contains an unsupported collection body"
-    ))
+            "function `{function}` contains {}, which a web export with a map does not take",
+            words::form(program, expression)
+        ))
+        .with_help(
+            "beside a map, a body behind `--export` uses scalars, texts and variants of scalars; \
+             build a program that does more from `main`, without `--export`",
+        )
+        .placed(expression.span)
     };
     // HIR is independently validated before this profile check. Owning locals
     // settle through that exact replayed CleanupPlan; no owner crosses a wrapper.
@@ -35,10 +41,10 @@ pub(super) fn validate_expression(
             ));
         }
         if !internal_type(program, &expression.ty, expression.ownership) {
-            return Err(refuse());
+            return Err(refuse(expression));
         }
         match &expression.kind {
-            ResolvedExprKind::VecConstructor { .. } => return Err(refuse()),
+            ResolvedExprKind::VecConstructor { .. } => return Err(refuse(expression)),
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
@@ -62,7 +68,7 @@ pub(super) fn validate_expression(
                 args,
             } => {
                 if instance.is_some() {
-                    return Err(refuse());
+                    return Err(refuse(expression));
                 }
                 let signature = if let Some(operation) = crate::map_ops::by_id(callee.as_str()) {
                     operation.type_signature(type_arguments)
@@ -81,13 +87,13 @@ pub(super) fn validate_expression(
                     })
                 };
                 let Some((params, result)) = signature else {
-                    return Err(refuse());
+                    return Err(refuse(expression));
                 };
                 if expression.ty != result
                     || params.len() != args.len()
                     || params.iter().zip(args).any(|(ty, arg)| ty != &arg.ty)
                 {
-                    return Err(refuse());
+                    return Err(refuse(expression));
                 }
             }
             ResolvedExprKind::Block { statements, .. } => {
@@ -101,7 +107,7 @@ pub(super) fn validate_expression(
                         } if internal_type(program, &binding.ty, binding.ownership) => {}
                         ResolvedStatement::While { .. }
                         | ResolvedStatement::LexicalWhile { .. } => {}
-                        _ => return Err(refuse()),
+                        _ => return Err(refuse(expression)),
                     }
                 }
             }
@@ -115,7 +121,7 @@ pub(super) fn validate_expression(
                 &program.declarations,
                 &scrutinee.ty,
             ) => {}
-            _ => return Err(refuse()),
+            _ => return Err(refuse(expression)),
         }
         hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }

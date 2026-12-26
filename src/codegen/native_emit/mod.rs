@@ -57,6 +57,7 @@ mod literals;
 mod map_collections;
 mod narrow_remainder;
 mod native_list;
+mod native_nodes;
 mod nested_owned;
 mod network_io;
 mod output_profile;
@@ -82,6 +83,7 @@ pub(super) use compiler::{
 };
 pub use filesystem_io::{emit_c_with_filesystem_io, emit_hir_c_with_filesystem_io};
 pub use filesystem_io_v2::{emit_c_with_filesystem_io_v2, emit_hir_c_with_filesystem_io_v2};
+pub(crate) use filesystem_io_v3::emit_hir_c_with_filesystem_process_v3;
 pub use filesystem_io_v3::{emit_c_with_filesystem_io_v3, emit_hir_c_with_filesystem_io_v3};
 pub use http_io::{emit_c_with_https_io, emit_hir_c_with_https_io};
 pub(super) use literals::{c_string, uncapped_c_string};
@@ -113,8 +115,10 @@ pub(in crate::codegen) fn emit_partition_iterator_bindings(output: &mut impl COu
 }
 
 mod owned_carrier;
-use owned_carrier::is_direct_plan_owned;
+mod sealed_outcome;
 pub(in crate::codegen) use owned_carrier::is_native_owned_vec_type;
+use owned_carrier::{is_direct_plan_owned, is_field_leaf};
+pub(in crate::codegen) use sealed_outcome::outcome_drop;
 #[path = "../../native_scratch.rs"]
 mod native_scratch;
 #[cfg(all(test, any(unix, windows)))]
@@ -300,6 +304,7 @@ fn emit_native_prelude_inner(
         box_authority: native_box::program_uses_box(program),
         owned_iterator: native_iter::program_uses_owned_runtime(program),
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
+        nodes: crate::recursive_variants::program_uses(program),
         selected_final_utf8: strings.selected_final_utf8,
     }
     .emit(output);
@@ -311,15 +316,16 @@ fn emit_native_prelude_inner(
         NATIVE_SCALAR_RUNTIME_C
     });
     native_list::emit_runtime(output, program);
-    if closure::enabled(program) || program_uses_u8_arithmetic(program) {
+    native_nodes::emit_runtime(output, program);
+    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::U8) {
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
     }
-    if closure::enabled(program) || program_uses_usize_arithmetic(program) {
+    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::Usize) {
         // Gate portable u64 usize helpers so programs without usize retain exact bytes.
         output.push_str(NATIVE_USIZE_RUNTIME_C);
     }
-    if owned_carrier::needs_string_runtime(program, strings.include_instances) {
+    if owned_carrier::needs_string_runtime(program, strings) {
         if strings.selected_final_utf8 {
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);
@@ -335,8 +341,8 @@ fn emit_native_prelude_inner(
                 output.push_str(NATIVE_STRING_RUNTIME_C);
             }
         }
-        text_allocation::emit_runtime(output, strings);
     }
+    text_allocation::emit_runtime(output, program, strings);
     string_ordering::emit_runtime(output, program, strings);
     if program_uses_string_ops(program, strings.include_instances) {
         // String operation helpers stay out of programs that cannot reach
@@ -350,9 +356,14 @@ fn emit_native_prelude_inner(
         };
         output.push_str(&text_allocation::constructors(strings, operations));
     }
-    if program_uses_string_ops_v2(program, strings.include_instances) {
-        // Breadth-v2 string operation helpers gate as their own group so
-        // first-wave programs keep their exact committed bytes.
+    let breadth = program_uses_string_ops_v2(program, strings.include_instances);
+    let toolkit = strings.length_delimited
+        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances);
+    let reads = string_reads::program_reads_views(program, strings.include_instances);
+    if (breadth && strings.length_delimited) || toolkit || reads {
+        output.push_str(include_str!("text_search.c"));
+    }
+    if breadth {
         output.push_str(if strings.length_delimited {
             NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C
         } else {
@@ -364,12 +375,10 @@ fn emit_native_prelude_inner(
     }
     float_functions::emit_runtime(output, program);
     literal_format::emit_runtime(output, program, strings);
-    if strings.length_delimited
-        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances)
-    {
+    if toolkit {
         text_toolkit::emit_runtime(output, strings);
     }
-    if string_reads::program_reads_views(program, strings.include_instances) {
+    if reads {
         output.push_str(string_reads::RUNTIME_C);
     }
     map_collections::emit_runtime(output, program, strings);
@@ -394,16 +403,17 @@ fn emit_native_prelude_inner(
     }
     if owned_carrier::uses_bytes(program) || strings.provider_carriers || strings.command_carriers {
         if strings.stream_epochs {
-            native_byte_data::emit_stream_epoch_runtime(output);
+            native_byte_data::emit_stream_epoch_runtime(output, strings.allocation_status);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
-        } else if owned_str_views {
-            native_byte_data::emit_text_view_runtime(output);
         } else {
-            native_byte_data::emit_runtime(output);
+            native_byte_data::emit_owned(output, owned_str_views, strings.allocation_status);
         }
         if program_uses_bounded_byte_allocation(program)
-            || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))
+            || (program_copies_bytes(program)
+                && (owned_str_views
+                    || strings.resource_strings
+                    || program_reads_stdin_snapshot(program)))
         {
             native_byte_data::emit_bounded_allocation_check(output);
         }
@@ -478,6 +488,24 @@ fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
 fn program_copies_bytes(program: &ResolvedProgram) -> bool {
     program_calls_byte_op(program, crate::byte_ops::ByteOp::Copy)
 }
+/// The bytes of standard input are a value the host made. In a single-file
+/// program they may be longer than an owned `Bytes` the program makes, so a
+/// copy of a view in a program that reads them is checked as a copy of a
+/// view of text is.
+fn program_reads_stdin_snapshot(program: &ResolvedProgram) -> bool {
+    let mut found = false;
+    for function in program
+        .functions
+        .iter()
+        .chain(program.function_instances.iter().map(|i| &i.function))
+    {
+        hir::function_value::walk(function, |expression| {
+            found |= matches!(&expression.kind, ResolvedExprKind::HostCommandCall(call)
+                if call.operation == hir::ResolvedHostCommandOperation::StdinRead);
+        });
+    }
+    found
+}
 fn program_calls_byte_op(program: &ResolvedProgram, op: crate::byte_ops::ByteOp) -> bool {
     let mut found = false;
     for function in program
@@ -536,12 +564,7 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
     }) || string_runtime_functions(program, include_instances).any(|function| {
-        // An outcome names its text in no declaration of the program.
-        function
-            .params
-            .iter()
-            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
-            || function_uses_strings(function)
+        function_uses_strings(function) || owned_carrier::outcome_owns_text(program, function)
     })
 }
 
@@ -677,9 +700,9 @@ fn program_uses_borrowed_str(program: &ResolvedProgram, include_instances: bool)
     false
 }
 
-/// Whether any resolved function body or contract contains checked u8
-/// arithmetic that lowers through the u8 runtime helpers.
-fn program_uses_u8_arithmetic(program: &ResolvedProgram) -> bool {
+/// Include checked arithmetic helpers for operations in bodies and contracts,
+/// including those of concrete generic instances.
+fn program_uses_arithmetic(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in program.functions.iter().chain(
         program
@@ -688,44 +711,11 @@ fn program_uses_u8_arithmetic(program: &ResolvedProgram) -> bool {
             .map(|instance| &instance.function),
     ) {
         pending.push(&function.body);
-        for contract in function.requires.iter().chain(&function.ensures) {
-            pending.push(contract);
-        }
+        pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
-            if matches!(left.ty, ResolvedType::U8)
-                && matches!(
-                    op,
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
-                )
-            {
-                return true;
-            }
-            pending.push(left);
-            pending.push(right);
-            continue;
-        }
-        pending.extend(resolved_expr_children(expression));
-    }
-    false
-}
-
-fn program_uses_usize_arithmetic(program: &ResolvedProgram) -> bool {
-    let mut pending: Vec<&ResolvedExpr> = Vec::new();
-    for function in program.functions.iter().chain(
-        program
-            .function_instances
-            .iter()
-            .map(|instance| &instance.function),
-    ) {
-        pending.push(&function.body);
-        pending.extend(function.requires.iter());
-        pending.extend(function.ensures.iter());
-    }
-    while let Some(expression) = pending.pop() {
-        if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
-            if matches!(left.ty, ResolvedType::Usize)
+            if &left.ty == ty
                 && matches!(
                     op,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
@@ -846,9 +836,11 @@ fn emit_record_declaration(
     let layout = layouts.0.layout(instance)?.clone();
     layout.validate(program)?;
     for field in &layout.fields {
-        let carrier = (field.value_kind
-            == crate::aggregate_layout::AggregateFieldValueKind::Aggregate
-            && variant_declaration_id(program, &field.ty)?.is_some()
+        let carrier = (matches!(
+            field.value_kind,
+            crate::aggregate_layout::AggregateFieldValueKind::Aggregate
+                | crate::aggregate_layout::AggregateFieldValueKind::OwnedOutcome
+        ) && variant_declaration_id(program, &field.ty)?.is_some()
             && !emitted.contains(&field.ty))
         .then(|| layouts.1.layout(&field.ty))
         .transpose()?;
@@ -956,13 +948,13 @@ fn emit_variant_declaration(
             output.push_str("            uint8_t spx_empty_variant_payload;\n");
         } else {
             for field in case.fields.iter().filter(|field| field.size != 0) {
-                writeln!(
-                    output,
-                    "            {} {};",
-                    c_value_type(program, resource_abi, &field.ty)?,
-                    c_field_symbol(&field.field)
-                )
-                .expect("writing to a string cannot fail");
+                let ty = if field.value_kind == crate::variant_layout::VariantFieldValueKind::Node {
+                    native_nodes::field_c_type(&field.ty)
+                } else {
+                    c_value_type(program, resource_abi, &field.ty)?
+                };
+                writeln!(output, "            {ty} {};", c_field_symbol(&field.field))
+                    .expect("writing to a string cannot fail");
             }
         }
         writeln!(output, "        }} {};", c_case_symbol(&case.case))
@@ -1044,7 +1036,10 @@ pub(super) fn emit_function_prototypes(
             )
         }))
     {
-        let bytes_plan = native_bytes::NativeBytesPlan::build(function)?;
+        let bytes_plan = native_bytes::NativeBytesPlan::build_in(
+            function,
+            Some((&program.declarations, &variant_layouts)),
+        )?;
         let metadata = functions
             .get(&execution)
             .ok_or_else(|| backend_error(format!("function `{}` is not indexed", function.id)))?;
@@ -1387,11 +1382,7 @@ const NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C: &str = r#"static __attrib
 }
 static __attribute__((unused)) bool spx_string_contains(const char *value, const char *needle) {
     uint64_t value_len = spx_string_length_v10(value), needle_len = spx_string_length_v10(needle);
-    if (needle_len == UINT64_C(0)) return true;
-    if (needle_len > value_len) return false;
-    for (uint64_t offset = UINT64_C(0); offset <= value_len - needle_len; ++offset)
-        if (memcmp(value + offset, needle, (size_t)needle_len) == 0) return true;
-    return false;
+    return spx_text_search_v1(value, value_len, needle, needle_len, 0) != UINT64_MAX;
 }
 static __attribute__((unused)) int64_t spx_string_len_chars(const char *value) {
     uint64_t length = spx_string_length_v10(value), count = UINT64_C(0);
@@ -1444,15 +1435,17 @@ typedef struct {
 #define SPX_BORROWED_STR_MAX_BYTES UINT64_C(65536)
 
 static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
-    if (value.len != UINT64_C(0) && value.data == NULL) {
-        spx_runtime_invariant_failure("borrowed str has null data with nonzero length");
-    }
+    if (value.len != UINT64_C(0) && value.data == NULL) { spx_runtime_invariant_failure("borrowed str has null data with nonzero length"); }
     if (value.len > SPX_BORROWED_STR_MAX_BYTES
-        || value.len > (uint64_t)SIZE_MAX
-        || value.len > (uint64_t)INT64_MAX) {
+        || value.len > (uint64_t)SIZE_MAX || value.len > (uint64_t)INT64_MAX) {
         spx_runtime_invariant_failure("borrowed str length exceeds native profile");
     }
     uint64_t offset = UINT64_C(0);
+    /* Eight ASCII bytes at a time from the start; the rest byte by byte. */
+    for (uint64_t word; value.len - offset >= sizeof(word); offset += sizeof(word)) {
+        memcpy(&word, value.data + offset, sizeof(word));
+        if ((word & UINT64_C(0x8080808080808080)) != UINT64_C(0)) break;
+    }
     while (offset < value.len) {
         const uint8_t first = value.data[offset];
         uint64_t width = UINT64_C(0);
@@ -1467,9 +1460,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
         } else {
             spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
         }
-        if (width > value.len - offset) {
-            spx_runtime_invariant_failure("borrowed str has truncated UTF-8");
-        }
+        if (width > value.len - offset) { spx_runtime_invariant_failure("borrowed str has truncated UTF-8"); }
         if (width >= UINT64_C(2)) {
             const uint8_t second = value.data[offset + UINT64_C(1)];
             if ((second & UINT8_C(0xc0)) != UINT8_C(0x80)
@@ -1481,9 +1472,7 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
             }
         }
         for (uint64_t tail = UINT64_C(2); tail < width; ++tail) {
-            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) {
-                spx_runtime_invariant_failure("borrowed str is not canonical UTF-8");
-            }
+            if ((value.data[offset + tail] & UINT8_C(0xc0)) != UINT8_C(0x80)) { spx_runtime_invariant_failure("borrowed str is not canonical UTF-8"); }
         }
         offset += width;
     }
@@ -1691,8 +1680,11 @@ fn emit_function_with_limits(
     let owned = |ty: &ResolvedType| is_direct_plan_owned(program, ty);
     let has_try = expression_has_try(&function.body);
     let semantic_ordinal = emission.semantic.and_then(|meter| meter.ordinal(execution));
-    let bytes_plan = native_bytes::NativeBytesPlan::build(function)?
-        .map(|plan| plan.with_semantic_function(semantic_ordinal));
+    let bytes_plan = native_bytes::NativeBytesPlan::build_in(
+        function,
+        Some((&program.declarations, emission.variant_layouts)),
+    )?
+    .map(|plan| plan.with_semantic_function(semantic_ordinal));
     let metadata = functions
         .get(execution)
         .ok_or_else(|| backend_error(format!("function `{}` is not indexed", function.id)))?;
@@ -2079,6 +2071,9 @@ fn emit_function_with_limits(
     if crate::list_ops::resolved_program_uses_list(program) {
         output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_list_release(spx_ctx);\n");
     }
+    if crate::recursive_variants::program_uses(program) {
+        output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_node_release(spx_ctx);\n");
+    }
     if !borrowed_params.is_empty() || !borrowed_byte_params.is_empty() {
         output.push_str("    if (spx_ctx->borrowed_str_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"borrowed str call depth underflow\");\n");
         output.push_str("    --spx_ctx->borrowed_str_depth;\n");
@@ -2413,8 +2408,8 @@ struct CEmitter<'a, O: COutput> {
     text_memory_used: bool,
     /// The body has a jump to the exit for a refusal that the plan does not name.
     unplanned_exit_used: bool,
-    /// Whether the plan admits one release order for that exit, once asked.
-    shared_unplanned_exit: Option<bool>,
+    /// The release orders for that exit, once asked.
+    refusal_orders: Option<std::rc::Rc<crate::cleanup_plan::RefusalOrders>>,
     next_local: usize,
     indent: usize,
 }

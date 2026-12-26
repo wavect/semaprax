@@ -29,6 +29,8 @@ mod iterative_tests;
 mod kernel_zero_tokens;
 #[path = "format/literals.rs"]
 mod literals;
+#[path = "format/node_text.rs"]
+mod node_text;
 pub(crate) use literals::{canonical_borrowed_utf8_literal, write_test_input};
 #[path = "format/range_for.rs"]
 mod range_for;
@@ -38,9 +40,11 @@ mod session_protocol;
 mod statement_if;
 #[path = "format/vec_for.rs"]
 mod vec_for;
-use block_statement::write_block_items;
+use crate::ast::loop_invariants;
+use block_statement::{statement_span, write_block_items};
 use capacity::{
-    legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
+    legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, rendered_expr_lengths,
+    write_expr_measured,
 };
 use closure::contains_record_construction;
 use kernel_zero_tokens::{canonical_binary_op, canonical_unary_op};
@@ -58,6 +62,7 @@ enum ExprFormatFrame<'a> {
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
     WhileBody(&'a Expr),
+    WhileClauses(&'a Expr, &'a Expr, usize),
     MeasuredBody(&'a Expr),
     RangeBody(&'a Expr),
     BlockNextAfterWhile(&'a [Statement], Option<&'a Expr>, usize),
@@ -299,6 +304,9 @@ pub(crate) fn write_canonical_commented(
         writeln!(output, " }}").unwrap();
     }
     for declaration in &program.types {
+        if declaration.name == crate::ast::SCOPED_PAIR {
+            continue;
+        }
         writeln!(output).unwrap();
         placement.leading(output, declaration.span.start, 0);
         if declaration.explicit_id {
@@ -388,7 +396,7 @@ pub(crate) fn write_canonical_commented(
                             writeln!(output, "\")").unwrap();
                         }
                         write!(output, "        {}: ", field.name).unwrap();
-                        write_type(output, &field.ty);
+                        write_type(output, node_text::spelled(program, declaration, &field.ty));
                         writeln!(output, ",").unwrap();
                         placement.trailing(output, field.span.start, 2);
                     }
@@ -589,7 +597,7 @@ pub(crate) fn write_canonical_commented(
     session_protocol::write_session_protocols(&program.session_protocols, placement, output);
     agents::write_agents(program, placement, output);
     for (index, function) in program.functions.iter().enumerate() {
-        if agents::is_embedded(program, index) {
+        if agents::is_embedded(program, index) || loop_invariants::is_check(function) {
             continue;
         }
         writeln!(output).unwrap();
@@ -627,18 +635,6 @@ pub fn expr(value: &Expr, parent_precedence: u8) -> String {
 
 fn write_expr(output: &mut impl std::fmt::Write, value: &Expr, parent_precedence: u8) {
     write_expr_measured(output, value, parent_precedence, None);
-}
-
-fn rendered_expr_lengths(value: &Expr, parent_precedence: u8) -> HashMap<(usize, u8), usize> {
-    struct Sink;
-    impl std::fmt::Write for Sink {
-        fn write_str(&mut self, _: &str) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    let mut lengths = HashMap::new();
-    write_expr_measured(&mut Sink, value, parent_precedence, Some(&mut lengths));
-    lengths
 }
 
 fn write_format_frames(
@@ -825,6 +821,16 @@ fn write_format_frames(
                         frames.push(Frame::Expr(condition, 0));
                     }
                     ExprKind::ConstructRecord {
+                        type_name, fields, ..
+                    } if type_name == crate::ast::SCOPED_PAIR && fields.len() == 2 => {
+                        output.write_str("parallel(").unwrap();
+                        frames.push(Frame::Close(')'));
+                        frames.push(Frame::Expr(&fields[1].value, 0));
+                        frames.push(Frame::Close(' '));
+                        frames.push(Frame::Close(','));
+                        frames.push(Frame::Expr(&fields[0].value, 0));
+                    }
+                    ExprKind::ConstructRecord {
                         type_name,
                         type_arguments,
                         fields,
@@ -992,6 +998,10 @@ fn write_format_frames(
             }
             Frame::Block(statements, tail, index) => {
                 if let Some(statement) = statements.get(index) {
+                    if loop_invariants::is_minted(statement) {
+                        frames.push(Frame::Block(statements, tail, index + 1));
+                        continue;
+                    }
                     if let Some(range) = range_for::prepare(&statements[index..]) {
                         write!(output, "for {} in ", range.item).unwrap();
                         let next = index + range.width;
@@ -1040,7 +1050,8 @@ fn write_format_frames(
                         } => {
                             write!(output, "while ").unwrap();
                             frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
-                            frames.push(Frame::WhileBody(body));
+                            frames.push(Frame::WhileClauses(condition, body, 0));
+                            let (_, condition) = loop_invariants::of_loop(condition, body);
                             frames.push(Frame::Expr(condition, 0));
                         }
                         Statement::For {
@@ -1084,6 +1095,10 @@ fn write_format_frames(
                     output.write_char(' ').unwrap();
                 }
                 frames.push(Frame::Block(statements, tail, index));
+            }
+            Frame::WhileClauses(condition, body, index) => {
+                let place = (body, index);
+                block_statement::write_while_clause(&mut output, &mut frames, condition, place);
             }
             Frame::WhileBody(body) => {
                 if let Some(measure) = crate::ast::measure::of(body) {
@@ -1479,17 +1494,5 @@ fn write_indented_function_body(
 fn write_indent(output: &mut impl std::fmt::Write, depth: usize) {
     for _ in 0..depth {
         output.write_str("    ").unwrap();
-    }
-}
-
-fn statement_span(statement: &Statement) -> crate::ast::Span {
-    match statement {
-        Statement::Let { span, .. }
-        | Statement::Assign { span, .. }
-        | Statement::Unsafe { span, .. }
-        | Statement::While { span, .. }
-        | Statement::For { span, .. }
-        | Statement::ForBorrow { span, .. }
-        | Statement::ForOwn { span, .. } => *span,
     }
 }

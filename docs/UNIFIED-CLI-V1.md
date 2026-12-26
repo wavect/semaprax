@@ -24,11 +24,11 @@ semaprax review <project> <transaction.json> [--evidence]
 
 The first form remains the byte-preserved Bounded Semantic Review v1 workflow.
 The additive Project form authenticates the selected Project for the complete
-invocation, opens one process-local `SemanticWorkspaceService`, and passes the
+invocation, derives one process-local `SemanticWorkspaceSnapshot`, and passes the
 transaction file's exact bytes to `validate_transaction`. The transaction must
 therefore be the canonical, revision-bound closed Universal Semantic
 Transaction v1 envelope; stale, malformed, noncanonical, unsupported, and
-oversize inputs retain the transaction kernel diagnostics, while the service's
+oversize inputs retain the transaction kernel diagnostics, while the snapshot's
 active-generation precheck owns stale revision `SPX-G530`.
 
 Ordinary success prints the exact `SemanticTransactionArtifacts::review()`
@@ -45,7 +45,7 @@ commit, publish, pivot `ACTIVE`, approve a change, or grant reusable authority.
 The evidence is proof data, not permission. It is not a daemon, shared service,
 transport, editor session, behavioral-equivalence proof, runtime execution, or
 general transaction algebra; Universal Semantic Transaction v1's operation and
-comment-free canonical-source limits remain unchanged.
+canonical-source limits remain unchanged.
 
 ## `semaprax verify`
 
@@ -188,9 +188,9 @@ binds the exact Project and semantic-graph revisions. Filters are a conjunction:
 
 Call relations come from the persistent call index that `impact` and the
 use, so `--calls` is "semantic references" by stable identity, not a text
-search. Project queries use the already authenticated cross-file graph, so a
-library declaration can name callers in entry and test modules without reading
-the full graph. Without `--json`, a file query prints kind, identity, and
+search. Project queries use the already authenticated cross-file graph and the
+checked modules, so a library declaration can name callers in its own, entry and
+test modules without reading the full graph. Without `--json`, a file query prints kind, identity, and
 canonical header; a Project query prepends the owning path. `--json` prints
 `semaprax.query.v1` for a file or `semaprax.project-query.v1` for a Project.
 The Project result includes its revisions and each match's path, module, source

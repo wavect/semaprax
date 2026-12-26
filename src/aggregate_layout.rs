@@ -54,6 +54,8 @@ pub(crate) enum AggregateFieldValueKind {
     OwnedString,
     OwnedCollection,
     OwnedVec,
+    /// An owning `Option` or `Result`: one owner that its tag describes.
+    OwnedOutcome,
     Resource,
     Aggregate,
 }
@@ -240,6 +242,7 @@ struct ValueLayout {
 enum ValueLayoutKind {
     Scalar,
     Variant,
+    OwnedOutcome,
     OwnedBytes,
     OwnedString,
     OwnedCollection,
@@ -256,6 +259,7 @@ impl ValueLayoutKind {
             Self::OwnedString => AggregateFieldValueKind::OwnedString,
             Self::OwnedCollection => AggregateFieldValueKind::OwnedCollection,
             Self::OwnedVec => AggregateFieldValueKind::OwnedVec,
+            Self::OwnedOutcome => AggregateFieldValueKind::OwnedOutcome,
             Self::Resource => AggregateFieldValueKind::Resource,
             Self::Record { .. } | Self::Variant => AggregateFieldValueKind::Aggregate,
         }
@@ -468,23 +472,30 @@ fn layout_nominal(
             visiting.remove(&instance_key);
             result
         }
-        ResolvedTypeDeclarationKind::Variant { .. }
-            if crate::hir::generic_result::copy_carrier(&program.declarations, &ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: arguments.to_vec(),
-            }) =>
-        {
+        ResolvedTypeDeclarationKind::Variant { .. } => {
             let instance = ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: arguments.to_vec(),
+                declaration: declaration.clone(),
+                arguments: arguments.to_vec(),
             };
-            let layout = crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
+            let kind = if crate::hir::generic_result::copy_carrier(&program.declarations, &instance)
+            {
+                ValueLayoutKind::Variant
+            } else if crate::cleanup::sealed_outcome_lifecycle(&instance).is_some() {
+                ValueLayoutKind::OwnedOutcome
+            } else {
+                return Err(layout_error(format!(
+                    "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy and an owning `Option` or `Result`"
+                )));
+            };
+            let layout =
+                crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
             Ok(ValueLayout {
-                size: layout.size, align: layout.align, digest: layout.digest(),
-                kind: ValueLayoutKind::Variant,
+                size: layout.size,
+                align: layout.align,
+                digest: layout.digest(),
+                kind,
             })
         }
-        ResolvedTypeDeclarationKind::Variant { .. } => Err(layout_error(format!(
-            "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy"
-        ))),
     }
 }
 
@@ -599,7 +610,9 @@ fn bounded_layout_instance_is_admitted(
             }
             Frame::Type(ty, _)
                 if owned_text
-                    && (ty == ResolvedType::String || crate::map_ops::is_collection(&ty)) =>
+                    && (ty == ResolvedType::String
+                        || crate::map_ops::is_collection(&ty)
+                        || crate::cleanup::sealed_outcome_lifecycle(&ty).is_some()) =>
             {
                 owned_leaves += 1;
                 if owned_leaves > crate::cleanup::MAX_CLEANUP_OWNED_LEAVES {
@@ -653,11 +666,18 @@ fn bounded_layout_instance_is_admitted(
                 let ResolvedTypeDeclarationKind::Record { fields } = &item.kind else {
                     return false;
                 };
+                let vector_root = owned_vectors
+                    && depth == 1
+                    && matches!(
+                        arguments.as_slice(),
+                        [ResolvedType::I64 | ResolvedType::Bool]
+                    );
                 if arguments.len() != item.type_parameters.len()
                     || (owned_text
-                        && (!arguments.is_empty()
-                            || !item.type_parameters.is_empty()
-                            || program.declarations.has_record_invariant(&declaration)))
+                        && ((!arguments.is_empty() && !vector_root)
+                            || program
+                                .declarations
+                                .has_unchecked_record_invariant(&declaration, depth)))
                 {
                     return false;
                 }
@@ -846,16 +866,31 @@ fn collect_record_type(
         }
     } else if let ResolvedTypeDeclarationKind::Variant { cases } = &item.kind {
         // Signature-only carriers still require every possible payload record
-        // layout, even when no executable body constructs that payload. No
-        // variant holds a variant, so this ends.
+        // layout, even when no executable body constructs that payload. The
+        // walk leaves a node field to the complete list of its variants.
         let authored = program
             .declarations
             .declaration(declaration)
             .is_some_and(|item| item.identity_origin != crate::hir::IdentityOrigin::CompilerOwned);
         if authored || crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
+            let index = &program.declarations;
             for field in cases.iter().flat_map(|case| &case.fields) {
-                let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
-                collect_record_type(program, &field_ty, instances)?;
+                if !crate::recursive_variants::is_recursive(index, &field.ty) {
+                    let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
+                    collect_record_type(program, &field_ty, instances)?;
+                    continue;
+                }
+                for node in crate::recursive_variants::reachable(index, &field.ty) {
+                    let ResolvedType::Nominal { declaration, .. } = &node else {
+                        continue;
+                    };
+                    let cases = index.variant_cases(declaration).unwrap_or_default();
+                    for field in cases.iter().flat_map(|case| &case.fields) {
+                        if !crate::recursive_variants::is_recursive(index, &field.ty) {
+                            collect_record_type(program, &field.ty, instances)?;
+                        }
+                    }
+                }
             }
         }
     }

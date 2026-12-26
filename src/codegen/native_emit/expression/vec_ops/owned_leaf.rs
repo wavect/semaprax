@@ -2,6 +2,7 @@
 use super::super::super::c_field_symbol;
 use super::*;
 use crate::codegen::native_bytes::NativeBytesProducer as _;
+use crate::codegen::native_vec::owned_leaf::ROW_KIND;
 
 impl<O: COutput> CEmitter<'_, O> {
     pub(super) fn emit_owned_leaf_vec(
@@ -102,6 +103,12 @@ impl<O: COutput> CEmitter<'_, O> {
                     values[0].code, values[1].code
                 ));
                 self.emit_operation_failure_check()?;
+                if layout.kinds.iter().any(|kind| *kind > ROW_KIND) {
+                    self.line(&format!(
+                        "spx_status = spx_leaf_fields_room(spx_ctx, {descriptor}, {row});"
+                    ));
+                    self.emit_operation_failure_check()?;
+                }
                 for (k, kind) in layout.kinds.iter().enumerate() {
                     let (code, ty) = if let Some(fields) = &fields {
                         (
@@ -112,7 +119,11 @@ impl<O: COutput> CEmitter<'_, O> {
                         (out.clone(), ResolvedType::String)
                     };
                     let offset = layout.offsets[k];
-                    if *kind >= 9 {
+                    if *kind > ROW_KIND {
+                        self.line(&format!(
+                            "spx_leaf_field_load(spx_ctx, {row}, {descriptor}, UINT32_C({k}), &({code}));"
+                        ));
+                    } else if *kind >= 9 {
                         self.line(&format!(
                             "memcpy(&({code}), {row} + {offset}, sizeof({code}));"
                         ));
@@ -165,6 +176,10 @@ impl<O: COutput> CEmitter<'_, O> {
                         self.line(&format!(
                             "spx_leaf_row_store(spx_ctx, &({code}), {descriptor}, {row});"
                         ));
+                    } else if *kind > ROW_KIND {
+                        self.line(&format!(
+                            "spx_leaf_field_store(spx_ctx, &({code}), {descriptor}, UINT32_C({k}), {row});"
+                        ));
                     } else if *kind >= 9 {
                         self.line(&format!(
                             "memcpy({row} + {offset}, &({code}), sizeof({code}));"
@@ -187,11 +202,12 @@ impl<O: COutput> CEmitter<'_, O> {
                 self.line(&format!("spx_leaf_write(spx_ctx, &{source}, {descriptor}, {index}, {push}, {row}, &{out});"));
                 self.line(&format!("{flag} = false;"));
             }
-            VecOp::Clear | VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy => {
+            VecOp::Clear | VecOp::Pop | VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy => {
                 let (source, flag, _) = plan.call_argument(&expr.id, 0)?;
                 let (source, flag) = (source.to_owned(), flag.to_owned());
                 let helper = match op {
                     VecOp::Clear => "spx_leaf_clear",
+                    VecOp::Pop => "spx_leaf_pop",
                     VecOp::ReserveOwned => "spx_leaf_reserve",
                     VecOp::SortBy => "spx_leaf_sort_keys",
                     _ => "spx_leaf_sort",
@@ -216,7 +232,7 @@ impl<O: COutput> CEmitter<'_, O> {
         // retain the outer check after their distinct packing/unpacking work.
         if !matches!(
             op,
-            VecOp::Clear | VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy
+            VecOp::Clear | VecOp::Pop | VecOp::ReserveOwned | VecOp::SortOwned | VecOp::SortBy
         ) {
             self.emit_vec_operation_status(expr, op)?;
         }

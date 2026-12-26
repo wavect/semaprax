@@ -5,7 +5,7 @@ use super::text;
 use semaprax::ast::{ModuleUse, Program, Span, Type, TypeDeclarationKind};
 use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
-use semaprax::lexer::{self, Token};
+use semaprax::lexer::{self, Token, TokenKind};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -252,8 +252,15 @@ impl<'a> Module<'a> {
             return self.identity(file, &import.persistent_id);
         }
         let entry = super::super::help::library::library_entry(&import.persistent_id);
+        // A package has no file here; the name comes from its import.
+        let mut names = self.tokens.iter().rev().filter(|token| {
+            import.span.start <= token.span.start
+                && token.span.end <= import.span.end
+                && matches!(&token.kind, TokenKind::Ident(name) if *name == import.alias)
+        });
+        let alias = names.next().filter(|_| entry.is_ok());
         Some(Target {
-            location: None,
+            location: alias.map(|token| self.files[0].at(token.span.start, token.span.end)),
             hover: fenced(&entry.unwrap_or_else(|_| {
                 format!(
                     "@id(\"{}\") from {}",

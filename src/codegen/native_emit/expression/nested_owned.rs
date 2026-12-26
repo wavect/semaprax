@@ -9,7 +9,8 @@ use crate::hir::{
 };
 
 use super::{
-    backend_error, c_field_symbol, CBinding, CEmitter, COutput, CValue, RecordMatchBindingMode,
+    backend_error, c_field_symbol, c_variant_symbol, is_field_leaf, sealed_outcome, CBinding,
+    CEmitter, COutput, CValue, RecordMatchBindingMode,
 };
 
 pub(super) fn owned_record_pattern_anchors(
@@ -49,7 +50,8 @@ pub(super) fn owned_record_pattern_anchors(
                     || crate::hir::owned_collection_record::vector(
                         &program.declarations,
                         &binding.ty,
-                    ) =>
+                    )
+                    || sealed_outcome::is_sealed(&binding.ty) =>
             {
                 anchors.insert(crate::cleanup_plan::StorageId::Value(binding.id.clone()));
             }
@@ -143,12 +145,33 @@ pub(super) fn bind_record_match_pattern<O: COutput>(
         match &field.pattern {
             hir::ResolvedRecordMatchFieldPattern::Binding(binding) => {
                 emitter.require_type(&binding.ty, &layout_field.ty, "record pattern binding")?;
-                let name = if matches!(layout_field.ty, ResolvedType::Bytes | ResolvedType::String)
+                let name = if sealed_outcome::is_sealed(&layout_field.ty) {
+                    if frame.binding_mode.mode != hir::ResolvedMatchMode::Own
+                        || binding.ownership != hir::OwnershipMode::Own
+                    {
+                        return Err(backend_error(
+                            "an owning outcome leaves its record field by a move only",
+                        ));
+                    }
+                    let opened = emitter
+                        .bytes_plan
+                        .and_then(|plan| {
+                            plan.opened_outcome(&crate::cleanup_plan::StorageId::Value(
+                                binding.id.clone(),
+                            ))
+                        })
+                        .ok_or_else(|| backend_error("an outcome field has no cleanup transfer"))?
+                        .to_owned();
+                    let name = emitter.temporary(&binding.ty)?;
+                    emitter.copy_variant_join_carrier(&name, &opened, &binding.ty)?;
+                    name
+                } else if matches!(layout_field.ty, ResolvedType::Bytes | ResolvedType::String)
                     || crate::map_ops::is_collection(&layout_field.ty)
                     || crate::hir::owned_collection_record::vector(
                         &emitter.program.declarations,
                         &layout_field.ty,
-                    ) {
+                    )
+                {
                     match frame.binding_mode.mode {
                         hir::ResolvedMatchMode::Own
                             if binding.ownership == hir::OwnershipMode::Own =>
@@ -249,12 +272,7 @@ pub(super) fn bind_record_match_pattern<O: COutput>(
             }
             hir::ResolvedRecordMatchFieldPattern::Wildcard => {
                 let nested = emitter.record_contains_owned_bytes(&layout_field.ty)?;
-                let direct = matches!(layout_field.ty, ResolvedType::Bytes | ResolvedType::String)
-                    || crate::map_ops::is_collection(&layout_field.ty)
-                    || crate::hir::owned_collection_record::vector(
-                        &emitter.program.declarations,
-                        &layout_field.ty,
-                    );
+                let direct = is_field_leaf(emitter.program, &layout_field.ty);
                 // The resolver admits a wildcard over a direct droppable leaf
                 // under a borrow and rejects a nested owning subtree in either
                 // mode. Match it exactly, so a program the front end admits is
@@ -408,6 +426,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             if field.size == 0 {
                 continue;
             }
+            if sealed_outcome::is_sealed(&field.ty) {
+                // Every producer of an outcome has moved it into the field.
+                continue;
+            }
             if matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
                 || crate::map_ops::is_collection(&field.ty)
             {
@@ -448,6 +470,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 || field.size == 0
                 || matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
                 || crate::map_ops::is_collection(&field.ty)
+                || sealed_outcome::is_sealed(&field.ty)
             {
                 continue;
             }
@@ -566,14 +589,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let mut contains = false;
         while let Some(frame) = pending.pop() {
             match frame {
-                Frame::Enter(ty, _)
-                    if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
-                        || crate::map_ops::is_collection(&ty)
-                        || crate::hir::owned_collection_record::vector(
-                            &self.program.declarations,
-                            &ty,
-                        ) =>
-                {
+                Frame::Enter(ty, _) if is_field_leaf(self.program, &ty) => {
                     contains = true;
                     leaves = leaves
                         .checked_add(1)
@@ -669,14 +685,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             };
             let layout = self.record_layout(&ty)?;
             for field in layout.fields.into_iter().rev() {
-                if field.size == 0
-                    || matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
-                    || crate::map_ops::is_collection(&field.ty)
-                    || crate::hir::owned_collection_record::vector(
-                        &self.program.declarations,
-                        &field.ty,
-                    )
-                {
+                if field.size == 0 || is_field_leaf(self.program, &field.ty) {
                     continue;
                 }
                 let symbol = c_field_symbol(&field.field);
@@ -707,6 +716,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             Bytes(String),
             String(String),
             Vec(String),
+            Outcome(String, String),
         }
         let mut pending = vec![Action::Record(destination.to_owned(), ty.clone())];
         while let Some(action) = pending.pop() {
@@ -724,6 +734,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     self.line(&format!("{destination} = (spx_vec_v1) {{0}};"));
                     continue;
                 }
+                Action::Outcome(destination, symbol) => {
+                    self.line(&format!("{destination} = (struct {symbol}) {{0}};"));
+                    continue;
+                }
             };
             let layout = self.record_layout(&ty)?;
             for field in layout.fields.into_iter().rev() {
@@ -734,6 +748,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     &field.ty,
                 ) {
                     pending.push(Action::Vec(target));
+                } else if sealed_outcome::is_sealed(&field.ty) {
+                    pending.push(Action::Outcome(target, c_variant_symbol(&field.ty)));
                 } else if field.ty == ResolvedType::String
                     || crate::map_ops::is_collection(&field.ty)
                 {

@@ -38,6 +38,7 @@ earlier program's projection changes.
 | `string_trim` | `core.string.trim` | `(s: string) -> string` |
 | `string_byte_at` | `core.string.byte_at` | `(s: string, index: i64) -> i64` |
 | `file_read_text` | `core.host.file-read-text` | `(path: borrow str) -> string`, effect `fs.read` |
+| `file_status` | `core.host.file-status` | `(path: borrow str) -> i64`, effect `fs.read`; see [`file_status`](#file_status) |
 
 Offsets and indexes are **byte** offsets into the UTF-8 encoding.
 
@@ -87,7 +88,8 @@ let rows = text.lines();
   one. The separator is any text of one byte or more.
 - `string_lines` gives every line without its `\n` or `\r\n`. A final line
   needs no terminator and a terminator at the end opens no further line:
-  `"a\nb\n"` has two lines and `""` has none.
+  `"a\nb\n"` has two lines and `""` has none. A `\r` at the end of the text is
+  left out as before a `\n`; any other `\r` stays in its line.
 - Both take `borrow str` values. A `string` name or literal is lent, so the
   call consumes nothing.
 
@@ -105,7 +107,7 @@ operations they use:
 | Case | Outcome |
 | --- | --- |
 | empty separator | `semaprax.contract.v1` code 1, the `requires` of `string_split` |
-| more than 8,192 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
+| more than 1,048,576 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
 | text over the [longest text](#longest-text) | the status of the copy the function makes |
 
 Each call copies the text once and reads it twice, so the work grows with the
@@ -150,6 +152,20 @@ verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
 
+The file's meaning holds for the file's own calls only. A provided function that
+is offered to programs is never called by another one, so a file may declare its
+name freely: `vec_variance_f64` does not use a `vec_mean_f64` of the file. What
+provided functions share are helpers such as `f64_exp_sum`. A file that declares a
+helper with another text and also calls a provided function that needs it is
+refused with `SPX-S113` at its declaration, and the help proposes another name.
+Without such a call the name is free.
+
+The names inside a provided function are its own. A function of the file may
+have the name of one of its locals: `string_to_f64` holds a local `first`, and
+`first("ab").unwrap_or(-1)` of a file with `fn first(…) -> Option<i64>` and a
+call of `string_to_f64` keeps its meaning. It was `SPX-T203` "method
+`unwrap_or` on generic class `Option` is not supported in this slice".
+
 Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.
@@ -166,13 +182,16 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
 | `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
 | `string_repeat(text, count)` | `text` `count` times | 308 |
-| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,465, and 5,744 for `f64_near_decimal`, `f64_text_rounds_up` and `f64_long_product` |
 | `string_to_i64_radix(text, radix: i64)` | the `Option<i64>` that digits of a radix from 2 to 36 spell | 950 |
 | `string_trim_chars(text, set)` | `text` without the characters of `set` at both ends | 504 |
 | `string_trim_start(text, set)`, `string_trim_end(text, set)` | the same at one end | 463, 415 |
 | `string_chars(text)` | every Unicode scalar as a `Vec<char>` | 268 |
 | `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
 | `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
+| `vec_string_at(values, index)` | a copy of one text of a borrowed `Vec<string>`; `day.names[i]` means it | 151 |
+| `vec_copied_i64(values)`, also `_f64`, `_bool`, `_char` and `_string` | a second vector with the same elements; `values.clone()` means it | 247 to 370 |
+| `vec_equal_i64(values, others)`, also `_usize`, `_u8`, `_f64`, `_bool`, `_char` and `_string` | whether both have the same length and equal elements; `values == others` means it | 387 to 411 |
 | `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
@@ -198,11 +217,24 @@ module name adds its length once.
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
   The help for `text.parse()`, `parse_int(text)` and their kin names it.
-- `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
-  with 1 to 54 digits. The digits before the point are an `i64`. The value is
-  the nearest `f64`, the even one of two equally near, which is what the same
-  digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
-  `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
+- `i64(text)` and `f64(text)`, also `int(text)` and `float(text)`, are the number
+  itself, as `string_to_i64(text).unwrap()` is. They mean the provided functions
+  `i64_from_text` and `f64_from_text`. A text without a number fails with
+  `semaprax.contract.v1` code 1 in `text_is_number`; use
+  `string_to_i64(text).unwrap_or(0)` or a `match` where one may come. Given a
+  number whose type the source shows, the same words convert it as `x as i64`
+  does. A function of the file with one of these names is called instead.
+- `string_to_f64(text)` reads an optional `-`, digits, optionally a point with
+  digits, and optionally an `e` or `E` with an optional `+` or `-` and digits:
+  `12`, `-0.5`, `1e+16`, `1E-5`, `2.5e3`. Every text that `string_from_f64`
+  writes for a finite value reads back as the same bits. The value is the
+  nearest `f64` to the whole text, however long it is, and the even one of two
+  equally near, also below `2.2250738585072014e-308`. As Python's `float` does,
+  it gives `inf` from `1.7976931348623159e308` on, where the nearest `f64` would
+  need a larger exponent, and `0.0` for `1e-400`; both keep the sign.
+- `None` answers every other text: `""`, `.5`, `5.`, `1.e5`, `1e`, `+1`, `inf`,
+  `NaN`, `0x10`, `1_000`, and a text with a space anywhere. `f64(text)` and
+  `float(text)` fail for these.
 - `string_to_i64_radix(text, radix)` reads an optional `-` and digits in either
   case, without a `0x`. It reads every `i64`; `None` answers a larger number and
   every other text. Another `radix` is a contract failure.
@@ -211,12 +243,22 @@ module name adds its length once.
   whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
   `text.trim_end(set)` are the same calls.
 - `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
-  `for c in text`, which makes no vector. A vector holds at most 8,192
-  characters; visit a longer text.
+  `for c in text`, which makes no vector. A vector holds at most
+  16,777,216 characters.
 - The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
   `v.sort();` is there. They take a borrowed vector, except the two that
   reverse. The numeric ones are in
   [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `f64_shortest_text(value)` is what `string_from_f64(x)` and an `f64` in a `{}`
+  mean ([case and float text](STRING-PLUS-V1.md#case-and-float-text)); a file that
+  prints one so gets it with `f64_exact_text`, `f64_limb_order`, `f64_placed_text`
+  and the functions behind `f64_fixed_text`.
+- `f64_fixed_text(value, scale)` is what a field such as `{:.2}` means; a
+  file that prints an `f64` so gets it with `f64_large_text`, `f64_point_text`,
+  `f64_whole_text`, `f64_limb_text`, `f64_scaled_round` and `f64_product_error`.
+  A file that declares `f64_fixed_text` keeps its own meaning, and its float texts
+  then call that function; one that declares another of these names with another
+  text is refused with `SPX-S113`.
 
 ### Replace and character classes
 
@@ -251,6 +293,50 @@ the source of the ones it calls and does not declare.
   `char` literal or a name declared `char` are the same calls
   ([method spellings](METHOD-CALLS-V1.md)). The item of `for c in text` over a
   spelled text is such a name.
+
+### Words and occurrences
+
+Provided by the same rule as [split and lines](#split-and-lines).
+
+| Function | Result |
+| --- | --- |
+| `string_words(text)` | a `Vec<string>` of the parts between runs of whitespace, none of them empty: `" a\tb\n"` has two and `" "` has none |
+| `string_count(text, part)` | how often `part` stands in `text`, as an `i64`, left to right without overlap: `"aaaa"` holds `"aa"` twice |
+
+- Whitespace is what `char_is_whitespace` names: a space, or tab to carriage
+  return. A no-break space separates nothing.
+- Both take `borrow str` values and consume nothing. An empty `part` fails with
+  `semaprax.contract.v1` code 1.
+- `text.words()` and `text.split_whitespace()` are the first call and
+  `text.count(part)` is the second, on a text the source spells.
+  `text.count("\n")` counts the line ends, as `wc -l` does.
+
+### Unicode scalar positions
+
+A scalar ordinal starts at zero. Each combining mark counts separately.
+The functions borrow `text` as `str`, scan from the start and return an
+`i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
+`string` or `str`. No import or vector of characters is needed.
+
+| Call | Result |
+| --- | --- |
+| `string_scalar_at(text, ordinal)` | Unicode scalar value at the given ordinal, or −1 if absent |
+| `string_byte_offset(text, ordinal)` | UTF-8 byte offset of the scalar, or the byte length for the boundary just after the last scalar |
+| `string_find_scalar(text, needle, from)` | Ordinal of the first matching `char` at or after `from`, or −1 if absent |
+
+Both position arguments have type `i64`. A negative position or one
+beyond the end returns −1. At the end, only the byte offset exists.
+For example, `"".byte_offset(0)` returns 0 and `"".scalar_at(0)`
+returns −1. In `"Aé🙂éé"`, ordinal 2 holds the scalar 128578, ordinal
+3 starts at byte 7, and searching for `'é'` from ordinal 2 returns 5.
+The decomposed accent at ordinal 4 does not form a match with the
+preceding letter.
+
+The compiler [provides these functions as source](#split-and-lines).
+Each uses a text loop and can return early. For a complete traversal,
+use `for c in text` once. Repeating an ordinal lookup for each position
+can cost quadratic time. `str_char_at` and `string_find` continue to
+take byte offsets.
 
 ### Longest text
 
@@ -321,25 +407,24 @@ A single `.spx` file whose `permit` set is a nonempty subset of
 `process.stdout.write` is a command-line program. It may also permit
 [`clock.read`](#read-the-clock) and
 [`process.stdin.read`](#read-standard-input). A file that permits exactly
-`process.stdout.write` runs in the same profile on both engines, but takes no
-arguments, prints the value of `main` after its output and exits with 0
-([Println](PRINTLN-V1.md#engines)). For the others:
+`process.stdout.write`, written or implied by a `println`, is such a program
+too ([Println](PRINTLN-V1.md#engines)):
 
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
-  arguments of strict UTF-8, 65,536 bytes in total.
-- `stdout_write` and `stderr_write` stage at most one write per channel and
+  arguments of strict UTF-8, within the [input limit](#limits-of-one-run).
+- `stdout_write` and `stderr_write` make at most one write per channel and
   path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
-  `stdout_append` and `stderr_append`, with 65,536 bytes for both channels
-  together. Both are published, stderr first, only after `main` returns and its
-  cleanup settles.
+  `stdout_append` and `stderr_append`, within the
+  [output limit](#limits-of-one-run) for both channels together. Each
+  completed write is [published at once](PRINTLN-V1.md#when-output-appears).
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
   interpreter) and exits with 1.
 - A checked failure (`semaprax.text.v1`, `semaprax.filesystem.v1`,
-  arithmetic, contract) discards both channels, prints one line naming the
-  status to stderr, and exits with 1. The interpreter then
+  arithmetic, contract) keeps what was printed before it, prints one line naming
+  the status to stderr, and exits with 1. The interpreter then
   [locates the failure](INTERPRETER-V1.md#locate-a-run-time-fault).
 - With `fs.read` permitted, `file_read_text` reads regular files **below the
   directory the program was started in**: relative paths only, no `.` or
@@ -363,9 +448,114 @@ signatures. The same closure-wide authority check precedes evaluation; this
 adds no host operation, selected-entry signature or ambient authority.
 Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 
-The interpreter reports a failure as
-`single-file execution failed with language status {…} (meaning)`; native C
-prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+Both engines print one plain sentence first, `error: <meaning>`, for every
+status that has a meaning: `error: file not found`. The interpreter knows the
+place and adds it, `error: file not found at count.spx:20:16`; generated code
+keeps only the kind. The lines that follow are unchanged: the interpreter
+reports `single-file execution failed with language status {…} (meaning)` and
+the failing expression, native C prints
+`SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1. A file
+without effects keeps its short status line, which has no JSON.
+
+### Provided command-line functions
+
+Four functions are provided as source by the rule of
+[more provided functions](#more-provided-functions): a file gets the source of
+the one it calls and `fmt` leaves it out again.
+
+| Function | Result | Effect |
+| --- | --- | --- |
+| `stdin_text()` | all of standard input as a `string`; input that is not UTF-8 fails the run as `string_from_utf8` does | `process.stdin.read` |
+| `arg_i64(index: usize)` | the argument as an `Option<i64>`: `None` where there is no such argument or it is not an optional `-` and digits | `process.args.read` |
+| `file_read_text_or(path: borrow str, fallback: borrow str)` | the text of the file, or `fallback` where `file_status(path)` is not 0 | `fs.read` |
+| `file_read_text_result(path: borrow str)` | a `Result<string, i64>`: `Ok` with the text, or `Err` with the code `file_status(path)` answered | `fs.read` |
+
+They grant nothing. Each declares the effect of the operation it calls, so
+the file writes `permit { … }`, and `fmt` prints the
+[`uses` line](PRINTLN-V1.md#a-permit-once) of every caller; without the `permit`,
+`SPX-E102` names the whole set to write.
+
+### `file_status`
+
+`file_status(path: borrow str) -> i64` (`core.host.file-status`, effect
+`fs.read`) answers what `file_read_text(path)` would meet, as a value. It
+never ends the run:
+
+| Answer | Meaning |
+| --- | --- |
+| 0 | a regular file that opens for reading and is at most 1 MiB |
+| 1 | the path is not a relative path below the current directory |
+| 2 | no such file |
+| 4 | the file is larger than 1 MiB, or the run has no file operation left for the read |
+| 5 | the host could not answer |
+| 6 | reading is refused |
+| 7 | not a regular file, or a link on the way |
+
+The codes are those of `semaprax.filesystem.v1`, the ones a failed
+`file_read_text` ends the run with. A program prints its own message with
+them:
+
+```text
+let path = arg_utf8(0usize);
+if file_status(path) != 0 {
+    eprintln("cannot read the input file");
+    return 2;
+}
+let text = file_read_text(path);
+```
+
+`file_read_text_or` and `file_read_text_result` are that check and that read
+in one call.
+
+- **The check and the read are two operations.** A file that is removed,
+  replaced or grows past 1 MiB between them still ends the run at the read
+  with status 1, exactly as without the check. Nothing holds the file open
+  from one to the other.
+- **The answer says nothing about the bytes.** A file that is not UTF-8
+  answers 0 and ends the run at the read with `semaprax.text.v1/3`.
+- **It is one of the 64 file operations of a run**, so a check and a read are
+  two of them, and it answers 4 where the read after it would be the 65th.
+  In a recording and in an `@expect` call rule it is a `file_read` call.
+- The reference interpreter opens and reads the file to answer; native C11
+  opens it and reads its size (`fstat`), without following links, exactly as
+  the first half of its `file_read_text`. The default Web package asks for the
+  [supplied files](#input-files-and-environment-of-a-web-package); every
+  other WebAssembly module refuses a program that calls it (`SPX-W116`).
+
+### Limits of one run
+
+A single file has its own input and output limits. They are not the 65,536
+bytes of the Project command profiles, which stay as they are.
+
+| What | Limit | Over it |
+| --- | --- | --- |
+| Arguments and standard input together | 16,777,216 bytes, 16 arguments | status 2 before `main` runs; the refusal names the limit |
+| Stdout and stderr together | 16,777,216 bytes | `semaprax.command-output.v1` code 1: status 1, nothing of the write over the limit published, and `error: one run may write at most 16777216 bytes to stdout and stderr together` |
+| One file of `file_read_text` | 1,048,576 bytes, 64 file operations a run | `semaprax.filesystem.v1` code 4 |
+| A `Bytes` value the program makes (`bytes_copy`, `bytes_zeroed`) | 131,072 bytes | `semaprax.byte-buffer.v1` code 2 for a copy of a longer view |
+
+- The limits hold on the reference interpreter and in native C11. A native
+  program holds its standard input in a static buffer of that size, whose
+  unused pages are never touched, and at most 65,536 bytes of its output.
+- The default Web package has the same output limit and sentence
+  ([Println](PRINTLN-V1.md#engines)); the host holds the bytes. The
+  `text-toolkit-v1` package keeps 65,536 bytes. The default package also has
+  the input limits, with the same sentences.
+- `semaprax test` answers a test from its declared inputs and keeps 65,536
+  bytes for both.
+- The standard input of a single file is one `Bytes` value of up to the input
+  limit. It is no part of the 2 MiB of owned bytes that the program's own
+  copies share.
+- `semaprax run --json` prints one envelope
+  (`semaprax.single-file-command.v1`) that holds both channels as arrays of
+  byte values, two to four bytes of JSON for each byte written. The envelope
+  is bounded by `--max-bytes`, 65,536 by default and at most 16,777,216. An
+  envelope over it is refused whole with `SPX-F104`; nothing is truncated. A
+  transcript of about 16 KiB fits the default and one of about 4 MiB the
+  largest budget. Without `--json`, `--max-bytes` does not bound what the
+  program writes.
+- The list limit and the interpreter's step budget are separate: a long
+  input that is split into lines meets them first.
 
 ### Exit status and the value of `main`
 
@@ -374,21 +564,23 @@ This is the rule for `semaprax run <file>` on the interpreter and with
 
 | Single file | `main` returns | A run-time failure |
 | --- | --- | --- |
-| no `permit` | the output, then the value on its own line; status 0 | status 1 |
-| only `process.stdout.write` | the output, then the value on its own line; status 0 | status 1 |
-| command-line program | both channels, then the value as the status | status 1 |
+| no `permit`: a calculation | the value on its own line; status 0 | status 1 |
+| any `permit`, written or implied by a `println`: a command | both channels, then the value as the status | status 1 |
 
 - A run-time failure is a false contract, an overflow, a division by zero, an
   index, key or slice out of range, a push over capacity, a refused
   conversion, a failed host operation, or recursion past the frame limit. It
-  writes nothing to stdout, names the failure on stderr and ends with status 1
-  on both engines.
+  names the failure on stderr and ends with status 1 on both engines. What was
+  printed before it stays, and stderr also says
+  [how much that is](PRINTLN-V1.md#when-output-appears).
 - A printed value has no range: `main` returning 300 prints `300` and the
   status is 0, because the value is not the status there.
 - The value of a command-line program must be in `0..=255`. Any other value
-  is a failure of its own: both channels are discarded, the value is named on
+  is a failure of its own: the output stays, the value is named on
   stderr with the position of `main` (`SPX-F116` on the interpreter) and the
-  status is 1. It is never cut to its low byte.
+  status is 1. It is never cut to its low byte. A help line names the way
+  out for a `main` that returned its answer: end `main` with `0`, and print
+  the result with `println(string_from_i64(value));`.
 - `run <file> --profile fused-construction-v1 --native` follows the same
   rule for a failure.
 - Status 2 is a refused invocation: arguments for a program that takes none,
@@ -399,6 +591,10 @@ is not a `run`: it keeps the statuses of the generated C `main`, 70 for a
 contract, 71 for arithmetic and 73 for any other failure. One built from a
 printing or command-line program follows the table.
 [Tests](../tests/language/command_exit_status_v1.rs) compare the engines.
+
+The same holds for a Project whose manifest selects no command profile:
+`semaprax run <dir>` ends a failure with status 1, and the executable that
+`build <dir> --target native` makes ends the same failure with 70, 71 or 73.
 
 ### Read standard input
 
@@ -411,14 +607,161 @@ printf 'hello\n' | semaprax run count.spx
 printf 'hello\n' | semaprax run count.spx --native
 ```
 
-- Standard input is read whole before `main` starts. It shares 65,536 bytes
-  with the arguments; a longer input is refused with status 2 before the
-  program runs.
+- Standard input is read whole before `main` starts. It shares 16,777,216
+  bytes with the arguments ([limits](#limits-of-one-run)); a longer input is
+  refused with status 2 before the program runs, with `SEMAPRAX single-file
+  command: stdin and arguments must be at most 16777216 bytes together`.
+  The `Bytes` value of `stdin_read()` is as long as the input, and its view
+  is read, ranged and turned into text at that length. A `bytes_copy` of a
+  view over 131,072 bytes is refused as a copy of a long text is.
 - One path calls `stdin_read` at most once (`SPX-T267`).
 - `println` may repeat, also in loops, as in any
   [printing program](PRINTLN-V1.md#repeated-writes).
 - A Project reads standard input through its manifest's command profile; this
   section is about a single file.
+- `stdin_stream_open` and `stdin_stream_next` need such a Project. A single file
+  that permits `process.stdin.read` is refused with `SPX-T273` if any function
+  calls them, even one that `main` does not reach.
+
+### Input, files and environment of a Web package
+
+`semaprax build app.spx --target web -o web` builds a single file that permits
+nothing beyond `process.args.read`, `process.stdin.read`, `fs.read`,
+`process.environment.read`, `clock.read`, `process.stdout.write` and
+`process.stderr.write`. The program that loads the package supplies the input:
+
+```js
+const { instance, output } = await instantiateBytes(bytes, {
+  args: ['--upper', 'word'],
+  stdin: 'one\ntwo\n',
+  files: { 'data/words.txt': 'one\n' },
+  env: { LANG: 'en' },
+  clockMs: Date.now(),
+});
+const status = instance.exports.semaprax_main();
+```
+
+- `args` is an array of strings and `stdin` a `Uint8Array` or a string; an absent
+  option is empty. `instantiate(url, options)` takes the same options.
+- The checks are those of `run`: at most 16 arguments without a NUL, and at most
+  16,777,216 bytes together with standard input. Loading fails with the sentence
+  that `run` prints. A string that is not well-formed Unicode is refused too.
+- `args_len`, `arg_utf8`, `arg_i64`, `stdin_read` and `stdin_text` answer as in the
+  other engines. Every call of `semaprax_main` reads the same input again.
+- The value of `semaprax_main` is what `run` would take as the exit status. Nothing
+  checks its range, and the program does not end the process.
+- The page of the package supplies the time of its load and no other input.
+- `files` is an object with the contents of each file, a `Uint8Array` or a string,
+  by its path. The package copies them when it loads and reads nothing else: no
+  request, no disk. A path that `file_read_text` refuses, such as `./a` or `/a`,
+  fails the load.
+- `file_read_text` and `file_status` answer as in the other engines: 2 for a path
+  that is not in `files`, 7 for a directory of a supplied file, 4 for a file over
+  1 MiB or an operation past the 64 of one call of `semaprax_main`. Paths are
+  compared byte by byte, also where the disk of `run` ignores case.
+- Without `files` the program may read nothing, and each read fails with 6. The
+  option [`fileReadText`](WASM-TEXT-TOOLKIT-V1.md) supplies a function instead; the
+  two exclude each other.
+- `env` is an object of strings by name; an absent one is empty. `env_len`,
+  `env_name_utf8`, `env_value_utf8` and `env_get_or` read it, in the
+  [order and with the limits](BOUNDED-ENVIRONMENT-IO-V1.md#snapshot-contract) of
+  the other engines: 256 variables, 65,536 bytes of names and values. The runtime
+  never looks at the environment of the process. `semaprax run` still refuses such
+  a file; `semaprax test` answers it from `@given_env`.
+- `clockMs` is the time that `clock_read` returns, an integer of milliseconds since
+  1970. Every call on one instance reads the same time; load the package again for
+  another. A program that reads the clock does not load without a time, or with one
+  outside the [bounds](#read-the-clock).
+- A file with any other permit is refused, with `SPX-W116` if it prints and
+  `SPX-W114` otherwise. Other Web packages take no arguments, no standard
+  input and no environment.
+
+### Steps and input
+
+The interpreter stops a run at its step budget; native C11 and the Web have none.
+Without `--max-steps`, `semaprax run` has 160,000,000 steps, the largest budget;
+`--max-steps N` lowers it to exactly `N`. A case of `semaprax test` has
+10,000,000, and with declared inputs 200 more for each byte of the arguments, of
+standard input, and of each file that `file_read_text` has read, up to 50,000,000.
+The `max_steps` of `--json` is the budget the run had at its end.
+
+One pass that looks at every character costs this much:
+
+| Work | Steps |
+| --- | --- |
+| `for c in text` | 21 for each byte of ASCII |
+| `string_to_upper`, `string_to_lower` | 39 for each byte of ASCII |
+| `string_chars` | 22 for each character |
+| `string_split`, `string_lines` | 47 for each field, 52 for each line |
+| `string_join`, `string_replace` | 29 for each part, 30 for each occurrence |
+| `string_words`, `string_count` | 73 for each word, about 90 where tabs or returns separate, 16 for each occurrence |
+| `string_repeat`, `string_pad_left`, `string_pad_right` | 15 for each copy |
+| `string_trim_chars`, `string_trim_start`, `string_trim_end` | 35 for each byte removed, none for the others |
+| `string_trim`, `string_find`, `string_contains`, `string_len_chars`, `string_ends_with` | the same for every length |
+
+So the default suffices for five passes over any input of up to 250,000 bytes in
+all, and for one `string_to_upper` of a file of the largest size, 1 MiB.
+
+A test with [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) has the
+same budget for the answers it declares, so input that `run` handles does not
+exhaust the steps of `semaprax test`. A run under `--policy` has a
+[fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
+names another.
+
+### Flags that grant
+
+A single file reads below the current directory and nothing else. Three flags
+of `semaprax run <file>`, on the interpreter and with `--native`, grant more
+for one run. Each may be given more than once: at most 8 directories and 64
+variables.
+
+| Flag | The module permits | What the program gains |
+| --- | --- | --- |
+| `--allow-read <dir>` | `fs.read` | `file_read_text` and `file_status` take a path that begins with `<dir>/` |
+| `--allow-write <dir>` | `fs.write` | `file_write_new` and `file_write_atomic` take a path that begins with `<dir>/`, and no other path |
+| `--allow-env NAME` | `process.environment.read` | the snapshot that `env_get_or` walks holds `NAME` when it is set |
+
+```text
+semaprax run report.spx --allow-write out --allow-env HOME -- q3
+```
+
+The module still declares the permit. A flag never adds one: a flag whose
+permit the module lacks is refused. A module that permits `fs.write` or
+`process.environment.read` does not start without the flag, and the refusal
+names it. Each refusal is one line on stderr, before `main` starts, with
+status 2.
+
+A path names a file in such a directory by beginning with the directory as the
+flag writes it (a `/` at the end of the flag does not count), then `/`: with
+`--allow-read /srv/data` the path is `/srv/data/a.csv`, with `--allow-write
+out` it is `out/a.txt`. What follows has the grammar of every path of a single
+file: no `.`, `..` or empty part, no `\`, `:` or NUL; otherwise the status is
+`semaprax.filesystem.v1` 1. A write to any other path has status 6.
+Reading below the current directory is unchanged, and a directory to write in
+is not one to read.
+
+The directory is opened once, before `main` starts, as a shell resolves its
+path, links included; from then on the open directory is the scope, so
+renaming it or a parent changes nothing. Below it each part of a path is opened
+without following a symbolic link (status 7). `file_write_new` never opens a
+name that exists (status 3, also for a link); `file_write_atomic` writes a
+temporary file beside the name and renames it over a regular file or a free
+name, so a second name of a file outside the directory is replaced and that
+file is unchanged. One write takes at most 65,536 bytes, the writes of one run
+1,048,576 bytes, and every read, question and write is one of its 64 file
+operations. The interpreter measures the steps of a run that ran out of them
+by running it again; a program that permits `fs.write` is not run twice.
+
+Not confined: a file that already has a second name in a directory to read is
+read, and a directory that another process moves out of the scope while one
+operation walks through it still receives that operation. The flags give no
+protection against another process that may write in the directory.
+
+An executable built from a file that permits `fs.write` or
+`process.environment.read` takes the same flags before its own arguments, with
+`--` after the last flag. An executable built from any other file does not take
+`--allow-read`; `run --native` does. A Web package and a Project do not take
+the flags, and Windows has none of them.
 
 ### Read the clock
 
@@ -454,7 +797,9 @@ clock. A test fixes the time: with
 command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
 with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
 [declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
-`declared_inputs::tests_at`. The web profiles do not admit `clock.read`.
+`declared_inputs::tests_at`. A default Web package
+takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
+profiles do not admit `clock.read`.
 
 #### Time in a Project
 

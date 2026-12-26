@@ -46,7 +46,7 @@ const IMPORTS: (&str, &str) = (
 const LAYOUT: [(&str, &str); 2] = [
     (
         "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES)) {",
-        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && !(candidate.buffer.byteLength > OWNED_UTF8_MEMORY_BYTES && candidate.buffer.byteLength <= 17367040))) {",
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && !(candidate.buffer.byteLength > OWNED_UTF8_MEMORY_BYTES && candidate.buffer.byteLength <= 555417600))) {",
     ),
     (
         "    return new Uint8Array(candidate.buffer);",
@@ -94,12 +94,16 @@ pub(super) fn reads_bytes(program: &ResolvedProgram) -> bool {
 /// Adds the host side of the windows and of the module texts to the runtime text
 /// of a Web package. A module without either gets the text unchanged.
 pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> String {
-    let mut text = text_memory::splice(runtime, program);
+    let stack_bytes = shadow_stack::needed(program);
+    let mut text = text_memory::splice(runtime, program, stack_bytes);
     let texts = text.contains(text_memory::RUNTIME_START);
     let windows = reads_bytes(program);
     if texts || windows {
         for (marker, replacement) in LAYOUT {
             text_memory::replace(&mut text, marker, replacement);
+        }
+        if let Some(bytes) = stack_bytes {
+            shadow_stack::splice(&mut text, text_memory::frames(program, bytes));
         }
     }
     if windows {
@@ -113,8 +117,8 @@ pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> Str
 impl Windows {
     /// `types` are those of `spx_bytes_get` and `spx_bytes_as_slice` in a module
     /// with byte data. `memory_is_taken` holds for an output transcript, whose
-    /// host fixes the memory and has no windows, and for lists, which grow the
-    /// memory and build only without bytes.
+    /// host fixes the memory and has no windows, and for the heap of a module
+    /// with nothing beside its lists.
     pub(super) fn select(
         program: &ResolvedProgram,
         types: Option<[u32; 2]>,

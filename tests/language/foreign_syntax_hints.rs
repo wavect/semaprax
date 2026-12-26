@@ -91,6 +91,7 @@ fn main() -> i64
             .iter()
             .find(|d| d.code == "SPX-T312")
             .expect("value boundary stays closed");
+        assert!(help(diagnostic).contains("`let parsed = match"));
         assert!(help(diagnostic).contains(
             "initializer, argument, aggregate, return-operand, yield and closure crossings"
         ));
@@ -321,16 +322,13 @@ fn missing_else_names_the_expression_rule() {
 }
 
 #[test]
-fn call_shaped_pattern_shows_the_field_spelling() {
+fn literal_in_a_case_names_the_missing_row() {
     let diagnostic = rejection(
         "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(1u8) => 1, None => 0, }\n}\n",
     );
-    assert_eq!(diagnostic.code, "SPX-P106");
-    assert_eq!(diagnostic.message, "expected `=>` after match pattern");
-    assert!(
-        help(&diagnostic).contains("Option::Some { value: v }"),
-        "{diagnostic}"
-    );
+    assert_eq!(diagnostic.code, "SPX-P206");
+    assert_eq!(diagnostic.message, "the `match` has no row for `Some(_)`");
+    assert!(help(&diagnostic).contains("Some(_) =>"), "{diagnostic}");
 }
 
 #[test]
@@ -355,11 +353,6 @@ fn unrelated_parser_errors_carry_no_hint() {
 #[test]
 fn foreign_declaration_keywords_name_the_local_form() {
     let cases = [
-        (
-            "struct P {\n    @id(\"m.p.x\")\n    x: i64,\n}\n",
-            "record Name",
-        ),
-        ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
         (
             "export fn f() -> i64\n{\n    1\n}\n",
             "no visibility keyword",
@@ -407,12 +400,12 @@ fn missing_trailing_comma_names_the_rule_for_fields_and_arms() {
     );
 
     let arm = rejection(
-        "module habit.comma;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 1;\n    match x { 0 => 0, _ => 1 }\n}\n",
+        "module habit.comma;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 1;\n    match x { 0 => 0 _ => 1, }\n}\n",
     );
     assert_eq!(arm.code, "SPX-P106");
     assert_eq!(arm.message, "expected `,` after match arm");
     assert!(
-        help(&arm).contains("every match arm ends with `,`, including the last"),
+        help(&arm).contains("every match arm ends with `,`; the last one"),
         "{arm}"
     );
 }
@@ -539,7 +532,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
+        ("    let a = [1.5, 2];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",
@@ -566,7 +559,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "every match arm ends with `,`",
         ),
         (
-            "    print(\"hi\");\n    0",
+            "    puts(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
         ),
@@ -604,7 +597,7 @@ fn path_imports_show_the_declaration_import_form() {
 #[test]
 fn tuple_variant_cases_show_the_named_field_form() {
     let diagnostic = rejection(
-        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.variant;\n@id(\"habit.shape\")\nvariant Shape {\n    @id(\"habit.shape.circle\")\n    Circle(radius: i64),\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert!(

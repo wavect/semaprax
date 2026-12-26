@@ -32,6 +32,56 @@ pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
     output.push_str(SOURCE_WRITE_RUNTIME_C);
 }
 
+/// [`emit_source_command_runtime`] for a process that says after a failure
+/// report how much output it had staged: the text of
+/// `source_command::unpublished_output`. `run --native` defines
+/// `SPX_FAILURE_HELP`, a line that only its reader can use; an executable of
+/// `build` has none.
+pub(super) fn emit_reporting_source_command_runtime(output: &mut impl COutput) {
+    emit_language_command_runtime(output);
+    output.push_str(&unpublished_report());
+    output.push_str(HELP_C);
+    output.push_str(&SOURCE_WRITE_RUNTIME_C.replacen(
+        "        exit(1);\n",
+        "        spx_source_command_unpublished_v1(\n            (const struct spx_command_output_staging_v1 *)spx_ctx->target_state);\n        spx_source_command_help_v1();\n        exit(1);\n",
+        1,
+    ));
+}
+
+/// The report of a failed run about the output it had staged.
+pub(super) fn unpublished_report() -> String {
+    UNPUBLISHED_C.replace("{reason}", crate::source_command::UNPUBLISHED_REASON)
+}
+
+const UNPUBLISHED_C: &str = r#"static __attribute__((unused)) uint64_t spx_source_command_lines_v1(const uint8_t *bytes, uint64_t length) {
+    uint64_t lines = UINT64_C(0);
+    for (uint64_t at = UINT64_C(0); at < length; ++at) {
+        if (bytes[at] == (uint8_t)'\n' || at + UINT64_C(1) == length) ++lines;
+    }
+    return lines;
+}
+
+static __attribute__((unused)) void spx_source_command_unpublished_v1(const struct spx_command_output_staging_v1 *staged) {
+    uint64_t bytes = staged->stdout_length + staged->stderr_length;
+    if (bytes == UINT64_C(0)) return;
+    uint64_t lines = spx_source_command_lines_v1(staged->stdout_bytes, staged->stdout_length) +
+        spx_source_command_lines_v1(staged->stderr_bytes, staged->stderr_length);
+    fprintf(stderr, "  not published: %llu line%s (%llu byte%s) of output; {reason}\n",
+        (unsigned long long)lines, lines == UINT64_C(1) ? "" : "s",
+        (unsigned long long)bytes, bytes == UINT64_C(1) ? "" : "s");
+}
+
+"#;
+
+/// Apart from [`unpublished_report`], whose whole text streaming replaces.
+const HELP_C: &str = r#"static __attribute__((unused)) void spx_source_command_help_v1(void) {
+#ifdef SPX_FAILURE_HELP
+    fputs(SPX_FAILURE_HELP, stderr);
+#endif
+}
+
+"#;
+
 const SHAPE_C: &str = "spx_slice_u8_require_shape(value);";
 const EPOCH_C: &str = "spx_slice_u8_require_text_view_valid(value);";
 const CAPACITY_C: &str = "#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n";
@@ -67,7 +117,7 @@ static uint64_t spx_host_command_stderr_write_v1(
 
 "#;
 
-const STAGING_C: &str = r#"struct spx_command_output_staging_v1 {
+pub(super) const STAGING_C: &str = r#"struct spx_command_output_staging_v1 {
     uint64_t stdout_length;
     uint64_t stderr_length;
     uint8_t stdout_bytes[SPX_COMMAND_OUTPUT_CAPACITY_V1];

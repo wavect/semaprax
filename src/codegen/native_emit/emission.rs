@@ -1,4 +1,5 @@
 //! Ordinary native emission, plus a sealed selected closure view.
+use super::expression::scoped_pair;
 use super::*;
 /// Ordinary prelude only, for the private selected fused-row unit. Full HIR
 /// validation runs first; no function, entry wrapper or public carrier is emitted.
@@ -15,7 +16,7 @@ pub(in crate::codegen) fn emit_selected_fused_row_prelude(
     hir::validate(program)?;
     let resource_abi = native_resource::build_resource_abi(program)?;
     if !resource_abi.resources.is_empty() {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let mut output = crate::bounded_output::CappedString::new();
     emit_native_prelude_profile(
@@ -37,7 +38,7 @@ pub(in crate::codegen) fn emit_validated_fused_row_prelude(
     let resource_abi = native_resource::build_selected_resource_abi(owner)?;
     let program = owner.program();
     if !resource_abi.resources.is_empty() {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let mut output = crate::bounded_output::CappedString::new();
     emit_native_prelude_profile(
@@ -135,6 +136,11 @@ impl<'a> CandidateNative<'a> {
         Ok(Self {
             validated: native_resource::OrdinaryValidatedProgram::validate_staged(program)?,
         })
+    }
+    /// The validation that this value holds, for another target of the same
+    /// program.
+    pub(crate) fn receipt(&self) -> &crate::call_index::OrdinaryValidatedProgram<'a> {
+        self.validated.proof()
     }
     pub(crate) fn emit(self) -> Result<String, Diagnostic> {
         let result = emit_hir_c_with_validated_kind(
@@ -348,9 +354,7 @@ fn emit_hir_c_with_validated_kind(
     }
     if !output_profile.is_stdin_stream() && crate::stdin_stream_ops::resolved_program_uses(program)
     {
-        return Err(backend_error(
-            "stdin reader requires the explicit native streaming-command profile",
-        ));
+        return Err(crate::build_refusal::no_stdin_reader(program));
     }
     if program.types.iter().any(|declaration| {
         matches!(
@@ -358,7 +362,7 @@ fn emit_hir_c_with_validated_kind(
             ResolvedTypeDeclarationKind::Resource { .. }
         )
     }) {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let resource_abi = if let Some(projection) = allocation {
         native_resource::build_checked_allocation_resource_abi(projection.owner())?
@@ -464,6 +468,17 @@ fn emit_hir_c_with_validated_kind(
     if let Some(metering) = semantic {
         semantic_work::emit_runtime(&mut output, metering);
     }
+    if scoped_pair::available(output_profile)
+        && program
+            .types
+            .iter()
+            .any(|ty| ty.name == crate::ast::SCOPED_PAIR)
+    {
+        if semantic.is_none() {
+            output.push_str("#define SPX_SCOPED_WORKER 1\n");
+        }
+        output.push_str(scoped_pair::RUNTIME);
+    }
     emit_fixed_byte_array_declarations(&mut output, program)?;
     emit_aggregate_declarations_for_profile(
         &mut output,
@@ -473,6 +488,13 @@ fn emit_hir_c_with_validated_kind(
         &variant_layouts,
         output_profile,
     )?;
+    if selected.is_some() && sealed_outcome::program_seals(program, &ResolvedType::String) {
+        // The entry of a selection releases a text through its own function.
+        return Err(backend_error(
+            "a selected entry admits no record with an owning outcome",
+        ));
+    }
+    sealed_outcome::emit_drops(&mut output, &record_layouts, &variant_layouts)?;
     if hir::closure::requires_runtime_closures(program) {
         closure::emit_carrier_declarations(&mut output, program, &resource_abi)?;
     }

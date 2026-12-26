@@ -130,7 +130,7 @@ fn capture_with_identity<const LEGACY: bool, const OWN_ID: bool>(
     for function in &program.functions {
         work = work
             .checked_sub(function.params.len().checked_add(1).ok_or_else(fail)?)
-            .ok_or_else(fail)?;
+            .ok_or_else(exhausted)?;
         // Named-type lookups scan the bounded local declaration inventory.
         work = work
             .checked_sub(
@@ -141,7 +141,7 @@ fn capture_with_identity<const LEGACY: bool, const OWN_ID: bool>(
                     .and_then(|n| n.checked_mul(program.types.len()))
                     .ok_or_else(fail)?,
             )
-            .ok_or_else(fail)?;
+            .ok_or_else(exhausted)?;
         if !function.type_parameters.is_empty()
             || !function.effects.is_empty()
             || function.yields.is_some()
@@ -167,7 +167,7 @@ fn capture_with_identity<const LEGACY: bool, const OWN_ID: bool>(
     let Some(sources) = authenticated_sources else {
         return Ok(None);
     };
-    work.checked_sub(sources.len()).ok_or_else(fail)?;
+    work.checked_sub(sources.len()).ok_or_else(exhausted)?;
     let mut current_sources = sources.iter().filter(|source| source.path == program.path);
     let source = current_sources.next().ok_or_else(fail)?;
     if current_sources.next().is_some() {
@@ -216,7 +216,7 @@ fn capture_with_identity<const LEGACY: bool, const OWN_ID: bool>(
                     .and_then(|n| n.checked_mul(program.types.len()))
                     .ok_or_else(fail)?,
             )
-            .ok_or_else(fail)?;
+            .ok_or_else(exhausted)?;
         if !records::source_type_matches(
             program,
             &source.return_type,

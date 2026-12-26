@@ -59,7 +59,7 @@ fn literal_format_status_is_bound_once_and_does_not_reclassify_conversion_failur
     let program = crate::hir::resolve(&ast).unwrap();
     let closure = super::super::Closure::authored([crate::hir::DeclarationId::new("render")]);
     for enabled in [false, true] {
-        let runtime = super::render_toolkit("{}", "digest", 0, &program, &closure, enabled);
+        let runtime = super::render_toolkit("{}", "digest", 0, &program, &closure, enabled, true);
         assert_eq!(runtime.contains("status===34"), enabled);
         assert!(runtime.contains("status<=22?\"semaprax.convert.v1\""));
         assert!(runtime.contains("status<=22?status-20"));
@@ -72,6 +72,10 @@ fn literal_format_status_is_bound_once_and_does_not_reclassify_conversion_failur
         }
     }
     let legacy = super::render("{}", "digest", 0, true);
+    assert!(legacy.contains(include_str!("arena.js")));
+    let separate = super::render_toolkit("{}", "digest", 0, &program, &closure, true, false);
+    assert!(separate.contains(include_str!("toolkit.js")));
+    assert!(!separate.contains("findBytes"));
     assert!(!legacy.contains("status===34"));
     assert!(legacy.contains("status===21)result=Object.freeze({kind:\"failure\",domain:\"semaprax.convert.v1\",code:1})"));
 }
@@ -135,8 +139,8 @@ fn borrowed_toolkit_selection_preserves_artifacts_and_excludes_unselected_hir() 
         assert_eq!(collections, map_collections::uses(&filtered));
         let all = super::super::Closure::authored(filtered.functions.iter().map(|f| f.id.clone()));
         assert_eq!(
-            super::render_toolkit("{}", "digest", 0, &program, &closure, false),
-            super::render_toolkit("{}", "digest", 0, &filtered, &all, false),
+            super::render_toolkit("{}", "digest", 0, &program, &closure, false, true),
+            super::render_toolkit("{}", "digest", 0, &filtered, &all, false, true),
         );
     }
     assert_eq!(crate::cache_codec::encode(&program).unwrap(), before);

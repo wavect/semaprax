@@ -49,6 +49,7 @@ pub(crate) use declared_type::owned_leaf_collection::{
     resolved_source_admitted as owned_leaf_resolved_source_admitted,
     source_admitted as owned_leaf_source_admitted,
 };
+pub(crate) use declared_type::sealed_outcome::import_help as sealed_import_help;
 mod diagnostics;
 mod expression_statement;
 mod field_unique;
@@ -65,6 +66,7 @@ mod iterative;
 mod lexical_exit;
 pub(crate) use lexical_exit::guard_completion;
 mod loans;
+mod loop_invariants;
 mod mutable_closure;
 mod owned_buffer;
 mod owning_closure;
@@ -82,6 +84,7 @@ pub(crate) mod static_text;
 mod stdin_stream;
 mod string_slot;
 mod type_table;
+pub(crate) use type_table::owned_string_prelude_instance_is_admitted as text_outcome_admitted;
 mod variant_guards;
 mod variant_or;
 mod vec_field;
@@ -97,11 +100,64 @@ use type_table::{resolve_class_method, TypeTable};
 
 pub(crate) use declaration::{verify, verify_partition, verify_presenting};
 pub(crate) use declared_type::copy_record_collection::{
-    resolved_source_admitted as copy_record_resolved_source_admitted,
-    source_admitted as copy_record_source_admitted,
+    resolved_source_element as copy_record_resolved_source_element,
+    source_admitted as copy_record_source_admitted, source_element as copy_record_source_element,
 };
 pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;
+
+/// A bounded template is replaced by private instances before the ordinary
+/// declaration pass. Its authored name still cannot shadow a built-in.
+pub(crate) fn check_bound_name(
+    program: &dyn ProgramSource,
+    function: &Function,
+) -> Result<(), Diagnostic> {
+    let name = &function.name;
+    if !diagnostics::source_identifier(name)
+        || function
+            .type_parameters
+            .iter()
+            .any(|p| !diagnostics::source_identifier(&p.name))
+    {
+        return Err(diagnostics::error(
+            program,
+            "SPX-S104",
+            "invalid bounded function or type parameter name",
+            function.name_span,
+        ));
+    }
+    if name == crate::literal_format::NAME
+        || crate::string_ops::reserves(function)
+        || crate::map_ops::by_name(name).is_some()
+        || crate::str_ops::by_name(name).is_some()
+        || crate::byte_ops::by_name(name).is_some()
+        || vec_field::reserved_function_ref(&FunctionRef::ordinary(function))
+        || crate::box_ops::by_name(name).is_some()
+        || crate::iterator_ops::by_name(name).is_some()
+        || crate::list_ops::by_name(name).is_some()
+        || crate::host_io_ops::by_name(name).is_some()
+        || crate::command_io_ops::by_name(name).is_some()
+        || crate::stdin_stream_ops::pure_by_name(name).is_some()
+    {
+        return Err(diagnostics::error(
+            program,
+            "SPX-S113",
+            format!("function name `{name}` is reserved"),
+            function.name_span,
+        ));
+    }
+    let mut errors = Vec::new();
+    diagnostics::reject_reserved_host_id(
+        program,
+        &function.stable_id,
+        "function",
+        function.span,
+        &mut errors,
+    );
+    errors.pop().map_or(Ok(()), Err)
+}
+
+pub(crate) use generic_inference::operation_result as inferred_operation_result;
 pub(crate) use record_traversal::row_loan::field_reader_proof as row_loan_field_reader_proof;
 
 pub(crate) fn program_uses_record_iterator(program: &dyn ProgramSource) -> bool {
@@ -288,7 +344,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         allow_moves: bool,
         diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<VerifierFrame<'static>>() == 320) };
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<VariantMatchState<'static>>() == 312) };
         let local_borrow_count = variables
             .values()
@@ -365,7 +423,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 mod iterative_verifier_tests;
 
 pub(crate) use declared_type::generic_collection::{
-    body_takes_collections as generic_body_takes_collections, profile as generic_collection_profile,
+    body_takes_collections as generic_body_takes_collections,
+    profile as generic_collection_profile, vector_signature as generic_vector_signature,
 };
 pub(crate) use declared_type::generic_plain::profile as generic_plain_profile;
 

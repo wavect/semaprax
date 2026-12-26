@@ -1,0 +1,12 @@
+module app;
+
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+{
+    for n in 1..4 {
+        println("line {n}: hello");
+    }
+    0
+}

@@ -92,6 +92,7 @@ pub(super) fn oracle_call(
                 None => diagnostic,
             });
         }
+        let mut views = Vec::new();
         for (index, argument) in args.iter().enumerate() {
             if let Some(actual) = check_expr(
                 program,
@@ -116,8 +117,18 @@ pub(super) fn oracle_call(
                         hints::view_argument_help(name, &actual.ty),
                     ));
                 }
+                if index + 1 < args.len() {
+                    views.extend(crate::source_verify::loans::hold_argument_view(
+                        program,
+                        argument,
+                        Some(&actual),
+                        variables,
+                        types,
+                    ));
+                }
             }
         }
+        release_borrowed_bytes_call_loans(variables, &views);
         return Some(CheckedValue::returned(op.ast_return_type(), false));
     }
     if crate::stdin_stream_ops::pure_by_name(name).is_some()
@@ -316,7 +327,7 @@ pub(super) fn oracle_call(
             ));
         }
         if op.capacity_argument().is_some_and(|index| {
-            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+            matches!(args.get(index).map(|arg| &arg.kind), Some(crate::ast::ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
         })
         {
             diagnostics.push(error(
@@ -324,7 +335,7 @@ pub(super) fn oracle_call(
                 "SPX-T282",
                 format!(
                     "`{name}` literal capacity must be no greater than {}",
-                    crate::vec_ops::MAX_CAPACITY
+                    crate::vec_ops::literal_limit(type_arguments.first())
                 ),
                 expr.span,
             ));
@@ -451,14 +462,12 @@ pub(super) fn oracle_call(
     }
     if let Some(op) = crate::iterator_ops::by_name(name) {
         let element = type_arguments.first();
-        if type_arguments.len() != 1
-            || element.is_none_or(|ty| {
-                !crate::iterator_ops::ast_element_is_admitted(ty)
-                    && !crate::source_verify::declared_type::owned_leaf_collection::runtime_element(
-                        types, ty,
-                    )
-            })
-        {
+        if type_arguments.len() != 1 || element.is_none_or(|ty| {
+            !crate::iterator_ops::ast_element_is_admitted(ty)
+                && !crate::source_verify::declared_type::owned_leaf_collection::iterator_element(
+                    types, ty,
+                )
+        }) {
             diagnostics.push(error(
                 program,
                 "SPX-T290",
@@ -721,18 +730,13 @@ pub(super) fn oracle_call(
             if let Some(actual) = actual {
                 reject_native_unit_value(program, arg, &actual, diagnostics);
                 if !actual.native_unit && !crate::literal_format::accepts_ast_type(&actual.ty) {
-                    diagnostics.push(
-                        error(
-                            program,
-                            "SPX-T205",
-                            format!(
-                            "string_format value {} must be i64, u8, usize, bool, or own string",
-                            index - 1
-                        ),
-                            arg.span,
-                        )
-                        .with_help(hints::FORMAT_VALUE_HELP),
-                    );
+                    diagnostics.push(hints::text_values::format_value(
+                        program,
+                        types,
+                        index - 1,
+                        arg,
+                        &actual.ty,
+                    ));
                 }
                 let parameter = Param {
                     name: format!("value{}", index - 1),
@@ -936,7 +940,9 @@ pub(super) fn oracle_call(
     }
     let target = functions.get(name.as_str()).copied();
     if target.is_none() {
-        diagnostics.push(hints::unknown_function(program, name, functions, expr.span));
+        diagnostics.push(hints::unknown_function(
+            program, name, functions, variables, expr.span,
+        ));
     }
     if target.is_some_and(|target| args.len() != target.payload().params.len()) {
         let target = target.expect("checked above");
@@ -971,6 +977,18 @@ pub(super) fn oracle_call(
             inferred_arguments = crate::source_verify::generic_inference::arguments(
                 program, current, target.payload(), args, variables, functions, types,
             );
+            if super::matching::in_loop_scope()
+                && inferred_arguments.as_deref().is_some_and(|inferred| {
+                    !crate::loop_calls::ast_generic_call_admitted(target.payload(), inferred)
+                })
+            {
+                diagnostics.push(error(
+                    program,
+                    "SPX-T252",
+                    "generic calls are not yet admitted in while bodies",
+                    expr.span,
+                ));
+            }
             inferred_arguments.as_deref().unwrap_or(type_arguments)
         } else {
             type_arguments
@@ -1036,12 +1054,15 @@ pub(super) fn oracle_call(
                     target.payload(),
                     index,
                 ) {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T284",
-                        super::super::record_traversal::row_loan::HELPER_REFUSAL,
-                        arg.span,
-                    ));
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T284",
+                            super::super::record_traversal::row_loan::HELPER_REFUSAL,
+                            arg.span,
+                        )
+                        .with_help(super::super::record_traversal::row_loan::HELPER_HELP),
+                    );
                 }
             })
         });
@@ -1266,16 +1287,21 @@ pub(super) fn oracle_method_call(
             .as_ref()
             .is_some_and(|actual| !actual.native_unit && actual.ty != param.ty)
         {
-            diagnostics.push(error(
-                program,
-                "SPX-T205",
-                format!(
-                    "argument `{}` to `{method}` expects {}, received {}",
-                    param.name,
-                    param.ty,
-                    actual.as_ref().expect("type checked above").ty
+            diagnostics.push(hints::with_optional_help(
+                error(
+                    program,
+                    "SPX-T205",
+                    format!(
+                        "argument `{}` to `{method}` expects {}, received {}",
+                        param.name,
+                        param.ty,
+                        actual.as_ref().expect("type checked above").ty
+                    ),
+                    argument.span,
                 ),
-                argument.span,
+                actual.as_ref().and_then(|actual| {
+                    hints::text_values::copy_help(&param.ty, &actual.ty, argument)
+                }),
             ));
         }
         check_argument_ownership(

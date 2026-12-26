@@ -250,6 +250,71 @@ fn refused(declarations: &str, statements: &str) -> semaprax::diagnostic::Diagno
 }
 
 #[test]
+fn nested_literal_names_stage_each_leaf_before_binding() {
+    let source = r#"module test.nested;
+
+permit { process.stdout.write }
+
+@id("app.mark")
+fn mark(n: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(n);
+    n
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let (a, (b, c)) = (1, (2, 3));
+    let ((x, _), (mut y, t)) = ((mark(a), mark(b)), (mark(c), "ok"));
+    y += x;
+    println("{} {}", t, y);
+    a * 100 + b * 10 + c
+}
+"#;
+    let text = canonical(source);
+    assert!(!text.contains("record Tuple"), "{text}");
+    super::printing_web::default_prints(source, 123, "1\n2\n3\nok 4\n");
+    for (body, code) in [
+        ("let (a, (b, c)) = (1, (2, 3, 4)); a", "SPX-P106"),
+        ("let (a, (b, c)) = (1, 2); a", "SPX-P105"),
+        ("let (a, (b, c)) = (1, (a, 3)); b", "SPX-T202"),
+    ] {
+        assert_eq!(refused("", body).code, code, "{body}");
+    }
+}
+
+#[test]
+fn a_fresh_tuple_or_record_gives_up_its_text_once() {
+    let source = r#"module test.fresh;
+
+permit { process.stdout.write }
+
+@id("app.note")
+record Note {
+    @id("app.note.n")
+    n: i64,
+    @id("app.note.text")
+    text: string,
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println((2, "a").1);
+    println(Note { n: 3, text: "b" }.text);
+    println(("unused", "c").1);
+    Note { n: 4, text: "unused" }.n
+}
+"#;
+    canonical(source);
+    super::printing_web::default_prints(source, 4, "a\nb\nc\n");
+}
+
+#[test]
 fn other_tuple_shapes_are_refused() {
     for (declarations, statements, code, help) in [
         // Element counts and element types.
@@ -279,7 +344,7 @@ fn other_tuple_shapes_are_refused() {
     assert_eq!(refused("", "let t = pair(); t.2").code, "SPX-T214");
     let typed = refused("", "let t: (i64, bool) = (1, 2); t.0");
     assert!(typed.code.starts_with("SPX-T"), "{typed}");
-    refused("", "match pair() { (a, b) => a, }");
+    // `match pair() { (a, b) => a, }` is a match on a tuple now (#3054).
 }
 
 /// An imported record of the same name is the tuple type of this module.
@@ -292,6 +357,81 @@ fn an_imported_tuple_record_is_not_declared_again() {
         text.contains("let t: TupleI64I64 = TupleI64I64 {"),
         "{text}"
     );
+}
+
+/// The files of a Project as `fmt` prints them.
+fn printed(sources: &[&str]) -> Vec<String> {
+    let records = semaprax::ProjectRecords::of(sources.iter().copied());
+    sources
+        .iter()
+        .map(|source| semaprax::formatted_among(source, "file.spx", &records).unwrap())
+        .collect()
+}
+
+const SHARED_CORE: &str =
+    "module t.core;\n@id(\"t.pair\")\nfn pair(n: i64) -> (i64, string)\n{\n    (n, \"abc\")\n}\n";
+const SHARED_MORE: &str = "module t.more;\n@id(\"t.other\")\nfn other(n: i64) -> (i64, string)\n{\n    (n + 1, \"de\")\n}\n";
+const SHARED_APP: &str = "module t.app;\nuse function @id(\"t.pair\") from t.core as pair;\nuse function @id(\"t.other\") from t.more as other;\n// starts here\n@id(\"t.main\")\nfn main() -> i64\n{\n    let (a, t) = pair(3);\n    let (b, u): (i64, string) = other(a);\n    b + string_len(t) + string_len(u)\n}\n";
+
+/// Functions of two files that return the same tuple share one record with
+/// their caller: the first file declares it and the others import it (#3057).
+#[test]
+fn a_tuple_between_files_of_a_project_is_one_record() {
+    let import = "use type @id(\"t.core.tuple_i64_string\") from t.core as TupleI64String;\n";
+    let texts = printed(&[SHARED_APP, SHARED_CORE, SHARED_MORE]);
+    let [app, core, more] = texts.as_slice() else {
+        panic!("three files");
+    };
+    assert!(core.contains("record TupleI64String {"), "{core}");
+    for text in [app, more] {
+        assert_eq!(text.matches(import).count(), 1, "{text}");
+        assert!(!text.contains("record "), "{text}");
+    }
+    assert!(app.contains("let _if1 = pair(3);"), "{app}");
+    assert_eq!(app.matches("// starts here").count(), 1, "{app}");
+    // What it prints stays, and is the canonical text of each file alone.
+    assert_eq!(printed(&[app, core, more]), texts);
+    for text in &texts {
+        assert_eq!(
+            &format::canonical(&program(text)),
+            &text.replace("// starts here\n", "")
+        );
+    }
+
+    // Files that were formatted alone each declare the record.
+    let alone = |source: &str| semaprax::formatted_in_project(source, "file.spx").unwrap();
+    let typed = SHARED_APP.replace("(a, t) =", "(a, t): (i64, string) =");
+    let apart = [alone(&typed), alone(SHARED_CORE), alone(SHARED_MORE)];
+    assert!(apart
+        .iter()
+        .all(|text| text.contains("record TupleI64String {")));
+    let joined = printed(&[&apart[0], &apart[1], &apart[2]]);
+    assert_eq!(joined[1..], texts[1..]);
+    assert_eq!(
+        joined[0],
+        app.replace("let _if1 =", "let _if1: TupleI64String =")
+    );
+}
+
+/// Without the other file the type has to stand there, and a record that a
+/// person wrote stays theirs.
+#[test]
+fn a_tuple_between_files_changes_no_authored_record() {
+    let refused = parse(SHARED_APP, Path::new("file.spx")).unwrap_err();
+    assert_eq!(refused.code, "SPX-P106");
+    let help = refused.help.as_deref().unwrap_or_default();
+    assert!(help.contains("semaprax fmt"), "{help}");
+
+    let own = "module t.core;\n@id(\"t.entry\")\nrecord TupleI64String {\n    @id(\"t.entry.first\")\n    first: i64,\n    @id(\"t.entry.second\")\n    second: string,\n}\n@id(\"t.pair\")\nfn pair(n: i64) -> (i64, string)\n{\n    (n, \"abc\")\n}\n";
+    let texts = printed(&[SHARED_APP, own, SHARED_MORE]);
+    assert!(texts[1].contains("@id(\"t.entry\")\nrecord TupleI64String {"));
+    assert!(texts.iter().all(|text| !text.contains("use type")));
+
+    // Two files that share no function keep their own records.
+    let apart = printed(&[SHARED_CORE, SHARED_MORE]);
+    assert!(apart
+        .iter()
+        .all(|text| text.contains("record TupleI64String {")));
 }
 
 /// `return (…)` returns, unless the file has its own function of that name.
@@ -364,17 +504,11 @@ fn strings_can_be_swapped() {
     ] {
         owned_engines_return(&split_main(statements), expected);
     }
-    let moved = split_main("let mut a = \"ab\"; let t = a + \"x\"; a = t; string_len(a)");
-    let errors = verify::verify(&program(&moved));
-    let refusal = errors
-        .iter()
-        .find(|error| error.code == "SPX-O101")
-        .unwrap();
-    assert!(refusal
-        .help
-        .as_deref()
-        .unwrap_or_default()
-        .contains("string_as_str(a)"));
+    // A name that is taken and then assigned gives a copy away.
+    owned_engines_return(
+        &split_main("let mut a = string_from_i64(12); let t = a + \"x\"; a = t; string_len(a)"),
+        "3",
+    );
 }
 
 #[test]
@@ -391,5 +525,43 @@ fn a_parenthesized_return_leaves_a_loop() {
         );
         canonical(&source);
         engines_return(&source, body, expected + 200);
+    }
+}
+
+const MEMO: &str = "fn fib(n: i64, memo: Vec<Option<i64>>) -> (i64, Vec<Option<i64>>) {\n    let mut m = memo;\n    if n < 2 { return (n, m); }\n    if let Some(v) = m[n] { return (v, m); }\n    let (a, m1) = fib(n - 1, m);\n    let (b, m2) = fib(n - 2, m1);\n    let mut out = m2;\n    out[n] = Some(a + b);\n    (a + b, out)\n}\n\nfn make(n: i64) -> (Vec<i64>, Map<string, i64>, string) {\n    let mut xs: Vec<i64> = [];\n    let mut m: Map<string, i64> = Map::new();\n    for i in 0..n { xs.push(i); }\n    m[\"n\"] = n;\n    (xs, m, \"made\")\n}\n\nfn main() {\n    let memo: Vec<Option<i64>> = [None; 60];\n    let (v, m) = fib(50, memo);\n    println(v);\n    println(m[10].unwrap_or(-1));\n    println(m[59].is_none());\n    let (xs, counts, name) = make(3);\n    println(\"{} {} {}\", xs.len(), counts[\"n\"], name);\n}\n";
+
+/// A tuple holds a list, a map, a set or an `Option` (#3055): the record of
+/// the tuple has that field, and the destructuring moves it out once.
+#[test]
+fn a_tuple_holds_a_list_and_a_map() {
+    let text = canonical(MEMO);
+    for explicit in [
+        "record TupleI64InVec1_InOption1_I64 {",
+        "second: Vec<Option<i64>>,",
+        "record TupleInVec1_I64InMap2_StringI64String {",
+        "second: Map<string, i64>,",
+    ] {
+        assert!(text.contains(explicit), "{explicit}\n{text}");
+    }
+    assert_eq!(canonical(&text), text);
+    let printed = semaprax::formatted(MEMO, "tuples.spx").unwrap();
+    assert!(printed.contains("-> (i64, Vec<Option<i64>>)"), "{printed}");
+    assert!(!printed.contains("record Tuple"), "{printed}");
+    // `fmt` gives a `main` without `@id` the identity of its module, so the
+    // graphs agree for the source with that identity.
+    let named = MEMO.replace("fn main()", "@id(\"tuples.main\")\nfn main()");
+    assert_eq!(
+        graph::to_json(&program(&named)).unwrap(),
+        graph::to_json(&program(&printed)).unwrap()
+    );
+    let expected = "12586269025\n55\ntrue\n3 3 made";
+    let output = run_cli(MEMO, "memo tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(MEMO, "memo tuples");
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, expected);
     }
 }

@@ -12,9 +12,20 @@ use super::binding::{Availability, Binding};
 use super::diagnostics::{error, require_bool};
 use super::type_table::TypeTable;
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Expr, ExprKind, Function, ParamMode, Type, TypeDeclarationKind};
+use crate::ast::{
+    Expr, ExprKind, FieldDeclaration, Function, ParamMode, Type, TypeDeclarationKind,
+};
 use crate::diagnostic::Diagnostic;
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// Only direct string owners retain the graph/webapp-only exception. A record
+/// that owns another value cannot carry a clause without a production check
+/// (`SPX-C104` at its first clause).
+pub(super) fn owns_beyond_text(fields: &[FieldDeclaration], types: &TypeTable<'_>) -> bool {
+    fields
+        .iter()
+        .any(|field| field.ty != Type::String && types.needs_drop(&field.ty))
+}
 
 pub(super) fn check_record_invariants(
     program: &dyn ProgramSource,
@@ -45,15 +56,10 @@ pub(super) fn check_record_invariants(
             );
             continue;
         }
-        // Only direct string owners retain the graph/webapp-only exception.
-        // Executable owners cannot carry a clause without a production check.
-        if fields
-            .iter()
-            .any(|field| field.ty != Type::String && types.needs_drop(&field.ty))
-        {
+        if owns_beyond_text(fields, types) {
             diagnostics.push(error(program, "SPX-C104",
                 format!("invariants on owned record `{}` have no ownership-preserving executable check", declaration.name),
-                first.span).with_help("use a Copy record for executable invariants, or check scalar observations in a function"));
+                first.span).with_help(format!("remove the `requires` of `{}` and state the rule on the functions that take its values; a `requires` is checked on a record of scalars, or of scalars and `string`", declaration.name)));
             continue;
         }
         // The clauses check as preconditions of a function whose parameters

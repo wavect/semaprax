@@ -75,10 +75,17 @@ pub(super) fn is_low(depth: usize) -> bool {
     let marker = 0_u8;
     let here = std::ptr::from_ref(&marker) as usize;
     let bytes = evaluation_stack_bytes();
-    let low = BASE.with(|base| {
-        base.set(base.get().max(here));
-        base.get() - here > bytes - bytes / 16
-    });
+    // A Wasm pointer tracks the linear-memory stack, but the engine
+    // also keeps a separate, smaller stack of host calls. Recursive
+    // evaluation can exhaust that stack while the marker is still high.
+    // Count physical evaluator frames only. The iterative scalar machine
+    // can still use the full language depth without nesting host calls.
+    let host_limit = cfg!(target_family = "wasm") && depth >= 48;
+    let low = host_limit
+        || BASE.with(|base| {
+            base.set(base.get().max(here));
+            base.get() - here > bytes - bytes / 16
+        });
     if low {
         REFUSED.with_borrow(|refused| refused.store(depth, Ordering::Relaxed));
     }

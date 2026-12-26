@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
-    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
-    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
-    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
-    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, ModuleUse,
+    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
+    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
+    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
+    VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -15,16 +15,24 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod ambiguous_forms;
 mod assertions;
 mod bit_operators;
+mod branch_texts;
 mod byte_array_literal;
+mod captured;
+mod case_values;
 mod casts;
+mod cell_writes;
+mod class_functions;
 mod closures;
 mod declaration_sugar;
 mod depth;
 mod entry;
 mod env_text;
 mod expression_statement;
+mod field_changes;
+mod field_vectors;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
@@ -36,25 +44,49 @@ mod implied_output;
 mod inferred;
 mod int_alias;
 mod interface;
+mod json_values;
+mod known_forms;
 mod law;
 mod lazy_run;
 mod let_exit;
 mod lexical_exit;
+mod list_chains;
 mod list_syntax;
+mod list_values;
 mod lookahead;
+mod loop_invariants;
+mod map_rows;
 mod map_syntax;
+mod match_expression;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod node_texts;
+mod open_lists;
+mod own_reads;
 mod owned_arms;
 mod owned_match;
+pub(crate) mod param_modes;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+pub(crate) mod project_records;
+pub(crate) mod protocol_bounds;
+mod quantifiers;
+mod record_identities;
+mod refinements;
+mod repeated_lists;
 mod repeated_writes;
+mod result_names;
 mod return_flow;
+mod row_fields;
+mod row_vector_reads;
+mod row_vector_writes;
+mod row_vectors;
+mod row_writes;
+mod scoped_pair;
 pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
@@ -66,7 +98,9 @@ mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+pub(crate) use text_operands::braced_names;
 mod text_spellings;
+mod tuple_match;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -75,7 +109,11 @@ use bit_operators::Compound;
 use types::expression_path;
 mod yields;
 pub struct Parser {
+    refinements: refinements::Declarations,
+    quantifiers: std::collections::BTreeSet<String>,
     tokens: Vec<Token>,
+    /// The tokens before any rewrite, to parse again with chosen modes.
+    file: Vec<Token>,
     generic_closes: Vec<lookahead::GenericClose>,
     type_depth: usize,
     levels: depth::Levels,
@@ -99,10 +137,13 @@ pub struct Parser {
     strings: string_plus::Strings,
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
+    /// The type parameters of the function being parsed.
+    type_names: Vec<String>,
     lists: list_syntax::Lists,
     /// Tuple shapes this file uses.
     tuples: tuples::Tuples,
-    /// Whether `let_exit` moved tokens out of their source order.
+    /// Whether `let_exit` moved tokens out of their source order, or
+    /// `field_changes` put some in.
     reordered: bool,
 }
 
@@ -198,11 +239,17 @@ impl Parser {
             agents,
             functions,
         })?;
+        self.declare_invariants(&mut program);
         implied_output::declare(&mut program);
+        self.discards.file_is_read();
         self.repeated_writes(&mut program);
-        self.inferred_spellings(&mut program);
+        node_texts::declare(&mut program);
+        self.inferred_spellings(&mut program)?;
+        record_identities::write(&mut program);
+        self.settle_statements(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
-        let program = depth::validate_program(program)?;
+        let mut program = depth::validate_program(program)?;
+        scoped_pair::lower(&mut program, &self.tokens)?;
         if self.reordered {
             // Editor tools search these tokens by source offset.
             self.tokens.sort_by_key(|token| token.span.start);
@@ -351,6 +398,7 @@ impl Parser {
             TokenKind::String(value) => value.clone(),
             _ => return Err(self.error_previous("SPX-P103", "@id expects a string literal")),
         };
+        self.refuse_check_identity(&id)?;
         self.expect(&TokenKind::RParen, "`)` after stable id")?;
         Ok(Some(id))
     }
@@ -787,7 +835,11 @@ impl Parser {
         let start = self.current().span;
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, bound) = self.function_type_parameters()?;
+        self.type_names = type_parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect();
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:{module}.{name}"));
         self.expect(&TokenKind::LParen, "`(` after function name")?;
@@ -862,6 +914,15 @@ impl Parser {
         let follows = self
             .session_protocol_follows_clause()?
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
+        let follows = match bound {
+            Some(_) if follows.is_some() || self.class_self.is_some() => {
+                return Err(
+                    self.error_here("SPX-P106", "a protocol bound needs an ordinary function")
+                );
+            }
+            Some(name) => Some(Box::new(FunctionAnnex::ProtocolBound(name))),
+            None => follows,
+        };
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         let mut measure = None;
@@ -890,7 +951,9 @@ impl Parser {
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
+        self.settle_open_lists(&body, &return_type)?;
         self.return_type = None;
+        self.copy_try_paths(&mut body, &return_type);
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
         Self::measure_body(&mut body, measure);
@@ -963,6 +1026,7 @@ impl Parser {
             let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
+            self.chained_comparison(&left, op, &right)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
                 self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {
@@ -995,6 +1059,8 @@ impl Parser {
                 self.unary_atom(token, allow_record_literals)
             }
             TokenKind::LParen => self.parenthesized_atom(token.span),
+            TokenKind::LBrace if self.at_map_literal() => self.map_literal(token.span),
+            TokenKind::LBrace if self.at_empty_map() => Ok(self.empty_map(token.span)),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
             TokenKind::Question => Ok(self.hole_atom(token.span)),
@@ -1020,6 +1086,7 @@ impl Parser {
                     expression = read;
                     continue;
                 }
+                self.text_index(&expression)?;
             }
             let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
@@ -1041,7 +1108,7 @@ impl Parser {
                 // A payload-free case may omit `{}`; `fmt` writes it back. A
                 // `{` opens a payload only before `}` or `field:`, so
                 // `if x == E::A { 1 } else { 2 }` keeps its block.
-                let (fields, end) = if self.at_variant_payload() {
+                let (fields, end) = if self.at_variant_payload(&type_name, &case_name) {
                     self.bump();
                     let fields = self.field_initializers("variant payload field")?;
                     let end = self
@@ -1077,6 +1144,7 @@ impl Parser {
             if self.at_keyword("with") {
                 let start = expression.span;
                 self.bump();
+                let row = self.named_row(&mut expression);
                 self.expect(&TokenKind::LBrace, "`{` after `with`")?;
                 let mut fields = Vec::new();
                 while !self.at(&TokenKind::RBrace) {
@@ -1107,6 +1175,7 @@ impl Parser {
                     },
                     span: start.merge(end),
                 };
+                expression = row_vector_reads::block(row, expression);
                 continue;
             }
 
@@ -1121,7 +1190,7 @@ impl Parser {
                 while !self.at(&TokenKind::RBrace) {
                     let (name, name_span) = self.ident("record initializer field name")?;
                     let value = if self.take(&TokenKind::Colon) {
-                        self.expression(0)?
+                        self.field_value(&type_name, &type_arguments, &name)?
                     } else {
                         Expr {
                             kind: ExprKind::Var(name.clone()),
@@ -1157,7 +1226,7 @@ impl Parser {
                 continue;
             }
 
-            if self.take(&TokenKind::LParen) {
+            if !self.at_row_after_block(&expression) && self.take(&TokenKind::LParen) {
                 let mut name = match expression.kind {
                     ExprKind::Var(name) => name,
                     callee => return Err(self.callee_refusal(&callee)),
@@ -1165,7 +1234,8 @@ impl Parser {
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {
                     loop {
-                        args.push(self.expression(0)?);
+                        let argument = self.expression(0)?;
+                        args.push(self.list_argument(&name, args.len(), argument)?);
                         if !self.take(&TokenKind::Comma) {
                             break;
                         }
@@ -1174,7 +1244,16 @@ impl Parser {
                 let end = self
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
-                let span = expression.span.merge(end);
+                let (at, span) = (expression.span, expression.span.merge(end));
+                if let Some(record) =
+                    self.positional_record(&name, &type_arguments, &mut args, at, span)?
+                {
+                    expression = record;
+                    continue;
+                }
+                self.open_call(&name, &type_arguments, &args, span);
+                self.vec_call(&name, &mut type_arguments, &args);
+                self.sorted_texts(&mut name, &type_arguments);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
@@ -1277,14 +1356,7 @@ impl Parser {
                 "generic arguments require a call; use `.method::<T>(...)`",
             ));
         }
-        Ok(Expr {
-            kind: ExprKind::Project {
-                base: Box::new(expression),
-                field,
-                field_span,
-            },
-            span: start.merge(field_span),
-        })
+        Ok(self.field_read(expression, field, field_span))
     }
 
     fn block(&mut self, description: &str) -> Result<Expr, Diagnostic> {
@@ -1337,10 +1409,14 @@ impl Parser {
         if let Some(declared) = &declared {
             self.expect_constructors(&mut value, declared)?;
         }
+        let declared = declared.or_else(|| self.branched_text(&value));
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
         self.declare_local(&name, declared.as_ref(), &value);
+        if declared.is_none() {
+            self.open_list(&name, name_span, &value);
+        }
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1350,35 +1426,6 @@ impl Parser {
             value,
             span: statement_start.merge(end),
         })
-    }
-
-    fn at_assign_statement(&self) -> bool {
-        if !matches!(&self.current().kind, TokenKind::Ident(_)) {
-            return false;
-        }
-        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
-            || self.compound_operator(self.cursor + 1).is_some()
-            || self.at_index_assignment()
-        {
-            return true;
-        }
-        // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
-        // enter the assignment statement so they can be rejected there.
-        let mut index = self.cursor + 1;
-        while matches!(
-            self.tokens.get(index).map(|token| &token.kind),
-            Some(TokenKind::Dot)
-        ) && matches!(
-            self.tokens.get(index + 1).map(|token| &token.kind),
-            Some(TokenKind::Ident(_))
-        ) {
-            match self.tokens.get(index + 2).map(|token| &token.kind) {
-                Some(TokenKind::Eq) => return true,
-                Some(TokenKind::Dot) => index += 2,
-                _ => return self.compound_operator(index + 2).is_some(),
-            }
-        }
-        false
     }
 
     /// Explicit Mutation v1 admits no mutable parameters: parameters are
@@ -1408,6 +1455,9 @@ impl Parser {
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
             let (field_name, field_span) = self.ident("assignment field name")?;
+            if self.at(&TokenKind::LBracket) {
+                return Err(self.path_index_assignment(&name, &field_name));
+            }
             if self.at(&TokenKind::Dot) {
                 return Err(self.error_here(
                     "SPX-U111",
@@ -1429,7 +1479,8 @@ impl Parser {
         } else {
             self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        let mut value = self.expression(0)?;
+        let list = field.is_none() && compound.is_none();
+        let mut value = self.assigned_value(list.then_some(name.as_str()))?;
         if let Some(op) = compound {
             let target = Expr {
                 kind: ExprKind::Var(name.clone()),
@@ -1529,28 +1580,6 @@ impl Parser {
         })
     }
 
-    /// Resumable Effects v1 (issue #204): `yield <expr>`. The operand parses
-    /// at the lowest precedence (record literals admitted) so `yield Prompt
-    /// { seed }` parses the whole construction, matching how a `let` value
-    /// or tail expression is parsed. Whether this appears in a `yields`-
-    /// declaring function, at most once, and only at statement/tail
-    /// position, is a resolver/verifier concern (`SPX-T297`/`SPX-T298`), not
-    /// a parse-time one -- see `docs/RESUMABLE-EFFECTS-V1.md`.
-    fn yield_expression(
-        &mut self,
-        start: Span,
-        allow_record_literals: bool,
-    ) -> Result<Expr, Diagnostic> {
-        let request = self.expression_with_record_literals(0, allow_record_literals)?;
-        let span = start.merge(request.span);
-        Ok(Expr {
-            kind: ExprKind::Yield {
-                request: Box::new(request),
-            },
-            span,
-        })
-    }
-
     fn if_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         if self.at_keyword("let") {
             return self.if_let_expression(start);
@@ -1586,72 +1615,6 @@ impl Parser {
         })
     }
 
-    fn match_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        self.match_expression_with_arm(start, |parser| parser.expression(0))
-    }
-
-    fn match_expression_with_arm(
-        &mut self,
-        start: Span,
-        mut arm_value: impl FnMut(&mut Self) -> Result<Expr, Diagnostic>,
-    ) -> Result<Expr, Diagnostic> {
-        let mode = self.contextual_match_mode()?;
-        let scrutinee = self.expression_with_record_literals(0, false)?;
-        self.expect(&TokenKind::LBrace, "`{` before match arms")?;
-        if self.at_text_arm() {
-            return self.text_match(start, mode, scrutinee, arm_value);
-        }
-        let mut arms = Vec::new();
-        while !self.at(&TokenKind::RBrace) {
-            if self.at(&TokenKind::Eof) {
-                return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
-            }
-            let pattern = self.match_pattern()?;
-            let (pattern, range) = self.range_pattern(pattern)?;
-            // Refutable Match v1: `pattern if guard => value`. The guard
-            // expression ends at `=>` because no operator consumes FatArrow.
-            let guard = if self.at_keyword("if") {
-                self.bump();
-                let guard = self.expression(0)?;
-                Some(Box::new(match range {
-                    Some(range) => for_loop::binary(BinaryOp::And, range, guard),
-                    None => guard,
-                }))
-            } else {
-                range.map(Box::new)
-            };
-            if let Some(diagnostic) = self.call_pattern(&pattern) {
-                return Err(diagnostic);
-            }
-            self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self).map_err(Self::match_arm_help)?;
-            let pattern_end = guard
-                .as_ref()
-                .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));
-            let arm_span = pattern_end.merge(value.span);
-            arms.push(MatchArm {
-                pattern,
-                guard,
-                value,
-                span: arm_span,
-            });
-            self.arm_comma(arms.last().map(|arm| &arm.value))?;
-        }
-        self.settle_none_arms(&mut arms);
-        let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
-        let end = self
-            .expect(&TokenKind::RBrace, "`}` after match arms")?
-            .span;
-        Ok(Expr {
-            kind: ExprKind::Match {
-                mode,
-                scrutinee: Box::new(scrutinee),
-                arms,
-            },
-            span: start.merge(end),
-        })
-    }
-
     fn field_initializers(
         &mut self,
         description: &str,
@@ -1659,8 +1622,17 @@ impl Parser {
         let mut fields = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             let (name, name_span) = self.ident(description)?;
-            self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
-            let value = self.expression(0)?;
+            // `Tree::Node { left, key: k }`: a name alone is its own value,
+            // as in a record.
+            let value = if self.at(&TokenKind::Comma) || self.at(&TokenKind::RBrace) {
+                Expr {
+                    kind: ExprKind::Var(name.clone()),
+                    span: name_span,
+                }
+            } else {
+                self.expect(&TokenKind::Colon, "`:` after variant payload field")?;
+                self.expression(0)?
+            };
             fields.push(FieldInitializer {
                 name,
                 name_span,

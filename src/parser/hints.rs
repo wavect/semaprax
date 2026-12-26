@@ -17,18 +17,22 @@ use crate::lexer::TokenKind;
 
 use super::Parser;
 
+mod delimiters;
+
 const RETURN_MESSAGE: &str =
     "`return` is not admitted in this context; a block's value is its final expression";
 const RETURN_HELP: &str =
-    "delete `return` and the trailing `;` so the value is the block's last expression";
+    "delete `return` and the trailing `;` so the value is the block's last expression; to leave \
+     the function from inside a value that is assigned or passed, bind the value with `let` \
+     first, where an arm may leave: `let parsed = match text_number { Some(n) => n, None => { \
+     return 2; }, };` then `limit = parsed;`";
 const LOOP_MESSAGE: &str = "only `while` loops are admitted";
 const LOOP_HELP: &str =
     "write `while <condition> { <statements>; <tail> }`; the condition controls repetition and \
                          the required body tail is discarded";
 const EXPRESSION_STATEMENT_HELP: &str = "a block is statements followed by exactly one final value \
                                          expression; an intermediate Copy scalar may use `expr;`, but the final value has no `;`; use an explicit binding for other values \
-                                         or move it to the end of the block; `_` is an ordinary binding, \
-                                         so use fresh names for repeated discards";
+                                         or move it to the end of the block";
 const IF_STATEMENT_HELP: &str = "a final value expression has no trailing `;`; an intermediate Copy scalar `if ... else ...` may use `;` before another item. Keep break/continue/return in statement guards, never in a `let` initializer";
 /// `println("…");` as a statement: the habit is printing, not the statement.
 const PRINT_NAMES: [&str; 6] = ["print", "println", "printf", "puts", "console_log", "echo"];
@@ -69,6 +73,16 @@ const BREAK_HELP: &str =
 pub(super) const CLOSURE_HELP: &str = "`|x| …` is read only as an argument of a function declared once \
     at the top level of this file, with no `<`, `>` or `|` in an earlier argument; elsewhere, such as for \
     a method, write `fn(x: i64) -> i64 { x + 1 }` with its parameter and result types";
+/// `v.sort_by(|a, b| …)`: the parser does not know the record.
+pub(super) const SORT_HELP: &str = "a sort takes no comparison function, only the fields to sort by: \
+    `v.sort_by(\"field:asc\");` on a `let mut` vector of a flat record, with `:desc` for the other \
+    order and a comma without a space between keys, as in `\"price:desc,name:asc\"`; scalars and texts \
+    sort with `v.sort();`";
+/// `v.iter().map(|x| …)`, `v.filter(|x| …)` and `[x * 2 for x in v]`.
+pub(super) const STAGE_HELP: &str = "the stages of a list are `map`, `filter`, `fold`, `any` and `all`, each with a closure \
+    `|x| value` that has no `return` and no `?`; a loop does the rest: \
+    `let mut out: Vec<i64> = []; for x in v { if x > 1 { out.push(x * 2); } }`, and a count or a sum is \
+    `total += x;` in one";
 const USE_HELP: &str = "`use` imports one declaration of a project module: `use function \
                         @id(\"stable.id\") from other.module as name;`; compiler-owned functions such \
                         as `string_concat` need no import";
@@ -252,7 +266,7 @@ impl Parser {
             "trait" => {
                 "`class Child : Parent` inherits methods and `protocol` declares method requirements"
             }
-            "type" | "typedef" => "type aliases are not admitted; write the type at each use",
+            "type" | "typedef" => "type aliases are not admitted; write the type at each use or define a refinement with `type Percent = i64 where self >= 0 && self <= 100;`",
             _ => return None,
         };
         Some(self.error_here("SPX-P104", "expected `fn`").with_help(help))
@@ -391,7 +405,13 @@ impl Parser {
             if noun == "variant case" && self.at(&TokenKind::LParen) {
                 return diagnostic.with_help(
                     "variant cases name their fields: `Circle { @id(\"shape.circle.radius\") \
-                     radius: i64, },`; a case without data is `Empty {},`",
+                     radius: i64, },`; `Circle(i64),` has 1 to 4 types and no names, and a case \
+                     without data is `Empty {},`",
+                );
+            }
+            if noun == "match arm" {
+                return diagnostic.with_help(
+                    "every match arm ends with `,`; the last one and a block may leave it out",
                 );
             }
             if self.at(&TokenKind::RBrace) {
@@ -420,7 +440,7 @@ impl Parser {
             "`{` before `if` condition" | "`{` before `while` body" if self.at(&TokenKind::Eq) => {
                 diagnostic.with_help(CONDITION_ASSIGN_HELP)
             }
-            _ => diagnostic,
+            _ => self.explain_closer(diagnostic),
         }
     }
 

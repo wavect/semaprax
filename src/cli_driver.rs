@@ -162,6 +162,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Dev => hot_reload::run(&args[1..], host.and_then(|host| host.source_agent_dev)),
         CommandId::Lsp => cli::lsp::run(&args[1..]),
         CommandId::EditorBuffer => cli::editor_buffer::run(&args[1..]),
+        CommandId::SourcePacket => cli::source_packet::run(&args[1..]),
         CommandId::SourceLive => {
             let host = require_private_host(host, "source-live")?;
             let output = (host.source_live)(&args[1..]).map_err(|(error, code)| {
@@ -198,41 +199,26 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let path = match options.input {
                 cli::project::CheckInput::Source(path) => path,
                 cli::project::CheckInput::Project(manifest_path) => {
-                    let (name, revision, warnings) = project::with_authenticated_project_reporting(
-                        &manifest_path,
-                        |snapshot| {
-                            snapshot.check()?;
-                            Ok((
-                                snapshot.manifest().name().to_owned(),
-                                snapshot.project_revision().to_owned(),
-                                cli::project_lock::contract_warnings(snapshot),
-                            ))
-                        },
-                        |errors| cli::manifest_hint::hint_missing_manifest(errors, &manifest_path),
-                    )
-                    .map_err(|failure| report_workspace(&failure, json))?;
-                    report_all(&warnings, json);
-                    if json {
-                        println!(
-                            "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
-                            semaprax::diagnostic::quote_json(&name),
-                            semaprax::diagnostic::quote_json(&revision)
-                        );
-                    } else {
-                        println!("verified project {name} ({revision})");
-                    }
-                    return Ok(());
+                    return diagnostic_pages::check_project(&manifest_path, json, false);
                 }
             };
             let (program, source) = load_checked(&path, json)?;
-            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
-            let failed = diagnostics
+            let analysis = semaprax::verify::analyze(&program);
+            let failed = analysis
+                .diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_fixable(&source, &path, &diagnostics, json);
+            report_fixable(&source, &path, &analysis.diagnostics, json);
             if failed {
                 Err(1)
             } else {
+                // `verified` alone would read as if no clause were known false.
+                if let Some(resolved) = &analysis.resolved {
+                    report_all(
+                        &lint::file_refutations(&program.path, &source, resolved),
+                        json,
+                    );
+                }
                 if json {
                     println!(
                         "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",
@@ -452,6 +438,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let options = cli::explain::parse(&args[1..])?;
             cli::explain::run(options, |errors| report(errors, false))
         }
+        CommandId::Certificate => cli::certificate::run(cli::certificate::parse(&args[1..])?),
         CommandId::Fix => {
             let command = cli::fix::parse(&args[1..])?;
             cli::fix::run(command, |errors| report(errors, false))
@@ -701,8 +688,20 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         }
                         Ok((output, snapshot.manifest().project_profile()))
                     };
-                    let hints =
-                        |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
+                    let joins = matches!(options.target.as_str(), "native" | "web" | "wasm");
+                    let hints = |errors| {
+                        let mut errors =
+                            cli::manifest_hint::hint_missing_manifest(errors, manifest_path);
+                        // A place without its file says nothing in a Project.
+                        for error in errors.iter_mut().filter(|error| error.path.is_none()) {
+                            error.span = None;
+                        }
+                        if joins {
+                            errors
+                        } else {
+                            project_program::explain_refusal(manifest_path, errors)
+                        }
+                    };
                     // Package descriptors bind the ordinary Project graph. Its
                     // digest covers the builder bill, including transport costs.
                     let output = if options.target == "native" {
@@ -710,8 +709,22 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     } else {
                         project::with_authenticated_project(manifest_path, build)
                             .map_err(|errors| hints(errors).into())
-                    }
-                    .map_err(|failure| report_workspace(&failure, options.json))?;
+                    };
+                    let output = match output {
+                        Ok(output) => output,
+                        Err(failure)
+                            if joins
+                                && failure.reported().is_some_and(project_program::may_join) =>
+                        {
+                            let build = if options.target == "native" {
+                                project_program::build_native_after_refusal
+                            } else {
+                                project_program::build_web_after_refusal
+                            };
+                            return build(manifest_path, failure.into_legacy_unfunded(), &options);
+                        }
+                        Err(failure) => return Err(report_workspace(&failure, options.json)),
+                    };
                     cli::project_runtime::report_build_success(
                         &options.target,
                         output.1,

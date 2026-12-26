@@ -78,8 +78,8 @@ pub(super) struct StringRuntimeSelection {
     pub(super) command_carriers: bool,
     pub(super) resource_strings: bool,
     pub(super) selected_final_utf8: bool,
-    /// A `string` constructor without memory returns `NULL`, and its call site
-    /// ends the call with `semaprax.allocation.v1` code 1.
+    /// A `string` constructor without memory returns `NULL`, a `Bytes` one a
+    /// value without storage, and the call site ends the call with `semaprax.allocation.v1` code 1.
     pub(super) allocation_status: bool,
 }
 
@@ -196,6 +196,7 @@ impl NativeOutputProfile {
                     include_instances: true,
                     stream_epochs: true,
                     command_carriers: true,
+                    allocation_status: true,
                     ..StringRuntimeSelection::FROZEN
                 }
             }
@@ -217,6 +218,17 @@ impl NativeOutputProfile {
             | Self::EnvironmentCommandIo
             | Self::ProcessCommandIo => StringRuntimeSelection::FROZEN,
         }
+    }
+
+    /// A profile that gained the allocation status after programs were built
+    /// with it. Where the plan of a function has no release for a constructor
+    /// site, such a profile keeps the abort there, so that every program that
+    /// was built before is still built.
+    pub(super) const fn aborts_without_release_slots(self) -> bool {
+        matches!(
+            self,
+            Self::StdinStreamTextCommandIo | Self::StdinStreamDataCommandIo
+        )
     }
 
     pub(super) const fn is_stdin_stream(self) -> bool {
@@ -373,6 +385,8 @@ mod tests {
             assert!(!profile.tracks_present_strings());
         }
         let selected = NativeOutputProfile::StdinStreamTextCommandIo;
+        // A `string` or `Bytes` without memory ends the command with
+        // `semaprax.allocation.v1` code 1, as in a single-file command.
         assert_eq!(
             selected.string_runtime(),
             StringRuntimeSelection {
@@ -380,9 +394,19 @@ mod tests {
                 include_instances: true,
                 stream_epochs: true,
                 command_carriers: true,
+                allocation_status: true,
                 ..StringRuntimeSelection::FROZEN
             }
         );
+        assert_eq!(
+            selected.string_runtime(),
+            StringRuntimeSelection {
+                stream_epochs: true,
+                ..NativeOutputProfile::SourceCommand.string_runtime()
+            }
+        );
+        assert!(selected.aborts_without_release_slots());
+        assert!(!NativeOutputProfile::SourceCommand.aborts_without_release_slots());
         assert!(
             selected.tracks_present_strings()
                 && selected.is_command()

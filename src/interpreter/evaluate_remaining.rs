@@ -91,17 +91,19 @@ impl Evaluator<'_> {
                                 "owned byte view has an invalid logical allocation",
                             ));
                         }
-                        Ok(Value::BorrowedSlice(
+                        Ok(Value::BorrowedSlice(Arc::new(
                             self.fused.slice(&value, place.root.clone())?,
-                        ))
+                        )))
                     }
-                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => Ok(
-                        Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
-                    ),
+                    (crate::byte_ops::ByteOp::ArrayAsSlice, Value::ArrayU8(bytes)) => {
+                        Ok(Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                            place.root.clone(),
+                            bytes,
+                        ))))
+                    }
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
-                            value.invocation_root,
-                            value.bytes,
+                        Ok(Value::BorrowedSlice(Arc::new(
+                            BorrowedSliceValue::from_view(value.invocation_root, value.bytes),
                         )))
                     }
                     _ => Err(Flow::Guard("ill-typed compiler-owned byte view")),
@@ -143,7 +145,7 @@ impl Evaluator<'_> {
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
                 }
-                Ok(Value::BorrowedSlice(source.range(start, end)))
+                Ok(Value::BorrowedSlice(Arc::new(source.range(start, end))))
             }
             ResolvedExprKind::Unary { op, value } => {
                 let inner = self.evaluate(value, environment, depth)?;
@@ -195,6 +197,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid args_len arity"));
                     }
+                    self.note_attempt(command_journal::Attempt::ArgsLen);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
                         command_journal::JournalCall::ArgsLen
                     })?;
@@ -232,6 +235,7 @@ impl Evaluator<'_> {
                         _ => return Err(Flow::Guard("ill-typed arg_utf8 index")),
                     };
                     let requested = index.map_or(u64::MAX, |index| index as u64);
+                    self.note_attempt(command_journal::Attempt::ArgUtf8);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
                         command_journal::JournalCall::ArgUtf8 { index: requested }
                     })?;
@@ -266,6 +270,8 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
+                    let read = effect_trace::pending_read();
+                    self.note_attempt(command_journal::Attempt::StdinRead);
                     self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead, || {
                         command_journal::JournalCall::StdinRead
                     })?;
@@ -282,7 +288,16 @@ impl Evaluator<'_> {
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         ))
                     })?;
-                    if length > crate::command_io_ops::MAX_INPUT_BYTES {
+                    // A single file has its own input limit, and its snapshot is
+                    // bounded by that limit alone: it is no part of the owned
+                    // byte payload that the program's own copies share.
+                    let single_file = input.single_file;
+                    let input_limit = if single_file {
+                        crate::source_command::INPUT_BYTES as u64
+                    } else {
+                        crate::command_io_ops::MAX_INPUT_BYTES
+                    };
+                    if length > input_limit {
                         return Err(Flow::Failure(normalize_command_input(
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         )));
@@ -292,14 +307,14 @@ impl Evaluator<'_> {
                             crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
                         ))
                     })?;
-                    let next_payload =
-                        self.allocated_byte_payload
-                            .checked_add(length)
-                            .ok_or_else(|| {
-                                Flow::Failure(normalize_command_input(
-                                    crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
-                                ))
-                            })?;
+                    let next_payload = self
+                        .allocated_byte_payload
+                        .checked_add(if single_file { 0 } else { length })
+                        .ok_or_else(|| {
+                            Flow::Failure(normalize_command_input(
+                                crate::command_io_ops::INPUT_CAPACITY_EXCEEDED,
+                            ))
+                        })?;
                     if next_count > crate::byte_data_capacity::MAX_BYTES_COPY_SITES
                         || next_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES
                     {
@@ -314,10 +329,12 @@ impl Evaluator<'_> {
                         .as_mut()
                         .expect("command input presence was checked")
                         .stdin_consumed = true;
-                    Ok(Value::Bytes(OwnedBytesValue {
+                    let result = Value::Bytes(OwnedBytesValue {
                         allocation: next_count,
                         bytes: bytes.into(),
-                    }))
+                    });
+                    read.answered(length == 0);
+                    Ok(result)
                 }
                 Operation::StderrWrite | Operation::StdoutAppend | Operation::StderrAppend => {
                     let [argument] = call.args.as_slice() else {
@@ -328,6 +345,11 @@ impl Evaluator<'_> {
                         return Err(Flow::Guard("ill-typed command output operand"));
                     };
                     let to_stdout = matches!(call.operation, Operation::StdoutAppend);
+                    self.note_attempt(match call.operation {
+                        Operation::StdoutAppend => command_journal::Attempt::StdoutAppend,
+                        Operation::StderrWrite => command_journal::Attempt::StderrWrite,
+                        _ => command_journal::Attempt::StderrAppend,
+                    });
                     self.charge_hosted_effect(
                         if to_stdout {
                             hosted_budget::CommandEffect::StdoutWrite
@@ -350,7 +372,11 @@ impl Evaluator<'_> {
                         .checked_add(stderr_length)
                         .and_then(|length| length.checked_add(bytes.len()))
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
-                    if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
+                    let output_limit = match &self.command_input {
+                        Some(input) if input.single_file => crate::source_command::OUTPUT_BYTES,
+                        _ => crate::command_io_ops::MAX_OUTPUT_BYTES as usize,
+                    };
+                    if combined > output_limit {
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));
@@ -372,12 +398,13 @@ impl Evaluator<'_> {
                             .extend_from_slice(bytes),
                         _ => unreachable!("command output operation was matched above"),
                     }
+                    self.publish_write(!to_stdout, bytes)?;
                     Ok(Value::Usize(bytes.len() as u64))
                 }
                 _ => Err(Flow::Guard("unknown host operation")),
             },
             ResolvedExprKind::ConstructRecord { record, fields } => {
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let value = self.evaluate(&field.value, environment, depth)?;
                     if values.insert(field.field.clone(), value).is_some() {
@@ -422,7 +449,7 @@ impl Evaluator<'_> {
                         "variant constructor field inventory is incomplete",
                     ));
                 }
-                let mut values = BTreeMap::new();
+                let mut values = FieldMap::with_capacity(fields.len());
                 for field in fields {
                     let declared_ty = declared_fields.type_of(&field.field).ok_or(Flow::Guard(
                         "variant constructor references an unauthenticated field",
@@ -452,7 +479,7 @@ impl Evaluator<'_> {
                 field,
                 bytes,
                 args,
-            } => self.evaluate_vec_field(element, field, *bytes, args, environment, depth),
+            } => self.evaluate_vec_field(element, field, *bytes, false, args, environment, depth),
             // Only the call boundary stages a row loan, against its parameter.
             ResolvedExprKind::RowLoan { .. } => Err(Flow::Guard(
                 "row loan reached evaluation outside its call argument slot",
@@ -534,6 +561,10 @@ impl Evaluator<'_> {
                                 fields,
                                 &mut bindings,
                             )?;
+                            // The names hold what the arm reads. An exit from
+                            // the arm finalizes the owner, which no staged
+                            // alias may share then.
+                            drop(record);
                         }
                         hir::ResolvedMatchMode::Value => {
                             nested_owned::bind_copy_record_pattern(
@@ -682,6 +713,9 @@ impl Evaluator<'_> {
                                 }
                                 bindings.push((field.binding.id.clone(), self.clone_value(value)?));
                             }
+                            // As for a record: an exit from the arm finalizes
+                            // the owner itself.
+                            drop(variant);
                         }
                         hir::ResolvedMatchMode::Value if agg => {
                             bindings = nested_owned::bc_bind_fields(

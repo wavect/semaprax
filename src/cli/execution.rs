@@ -16,8 +16,8 @@ pub(crate) enum ExecutionInput {
 /// The recording of a policy run: a file to create, or one to follow.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum CommandJournalFile {
-    Record(PathBuf),
-    Replay(PathBuf),
+    Record { path: PathBuf, denials: bool },
+    Replay { path: PathBuf, denials: bool },
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -35,6 +35,8 @@ pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
+    /// `test --fail-undecided`: a law that is neither proved nor refuted fails.
+    pub(crate) fail_undecided: bool,
     /// Report unreached functions and branches after the test result.
     pub(crate) coverage: bool,
     /// Print this many functions by interpreter steps after a run.
@@ -49,6 +51,16 @@ pub(crate) struct ExecutionOptions {
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
+    /// What `--allow-read`, `--allow-write` and `--allow-env` grant a
+    /// single-file command-line program (`semaprax::source_grants`).
+    pub(crate) grants: semaprax::source_grants::Grants,
+    pub(crate) https: HttpsOptions,
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(crate) struct HttpsOptions {
+    pub(crate) hosts: Vec<String>,
+    pub(crate) fixture: Option<PathBuf>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -57,6 +69,7 @@ pub(crate) struct TestSelection {
     pub(crate) affected_by: Vec<String>,
     pub(crate) brief: bool,
     pub(crate) lines: bool,
+    pub(crate) decisions: bool,
     pub(crate) cases: Vec<String>,
     pub(crate) revision: Option<String>,
 }
@@ -184,6 +197,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut manifest = None::<PathBuf>;
     let mut json = false;
     let mut summary = false;
+    let mut fail_undecided = false;
     let mut coverage = false;
     let mut step_profile = None;
     let mut max_steps = None;
@@ -200,6 +214,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut list = false;
     let mut brief = false;
     let mut lines = false;
+    let mut decisions = false;
     let mut cases = Vec::new();
     let mut affected_by: Vec<String> = Vec::new();
     let mut revision = None;
@@ -207,6 +222,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
     let mut arguments = Vec::new();
+    let mut grants = semaprax::source_grants::Grants::default();
+    let mut https = HttpsOptions::default();
     let mut index = 0;
     while index < args.len() {
         let argument = args[index].as_str();
@@ -214,6 +231,25 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--" if allow_source => {
                 arguments = args[index + 1..].to_vec();
                 break;
+            }
+            "--allow-https" if command == "run" && https.hosts.len() < 8 => {
+                https
+                    .hosts
+                    .push(option_value(args, index, command, argument)?.to_owned());
+                index += 2;
+            }
+            "--https-fixture" if command == "run" && https.fixture.is_none() => {
+                https.fixture = Some(PathBuf::from(option_value(args, index, command, argument)?));
+                index += 2;
+            }
+            "--allow-read" | "--allow-write" | "--allow-env" if allow_source => {
+                let value = option_value(args, index, command, argument)?.to_owned();
+                match argument {
+                    "--allow-read" => grants.read.push(value),
+                    "--allow-write" => grants.write.push(value),
+                    _ => grants.env.push(value),
+                }
+                index += 2;
             }
             "--json" if !json => {
                 json = true;
@@ -259,6 +295,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 summary = true;
                 index += 1;
             }
+            "--fail-undecided" if command == "test" && !fail_undecided => {
+                fail_undecided = true;
+                index += 1;
+            }
             "--step-profile" if allow_source && step_profile.is_none() => {
                 let rows = positive_number(
                     command,
@@ -280,6 +320,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             "--brief" if command == "test" && !brief => {
                 brief = true;
+                index += 1;
+            }
+            "--decisions" if command == "test" && !decisions => {
+                decisions = true;
                 index += 1;
             }
             "--lines" if command == "test" && !lines => {
@@ -376,14 +420,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 preview = true;
                 index += 1;
             }
-            "--record" if allow_source && journal.is_none() => {
+            "--record" | "--record-denials" if allow_source && journal.is_none() => {
                 let path = PathBuf::from(option_value(args, index, command, argument)?);
-                journal = Some(CommandJournalFile::Record(path));
+                journal = Some(CommandJournalFile::Record {
+                    path,
+                    denials: argument == "--record-denials",
+                });
                 index += 2;
             }
-            "--replay" if allow_source && journal.is_none() => {
+            "--replay" | "--replay-denials" if allow_source && journal.is_none() => {
                 let path = PathBuf::from(option_value(args, index, command, argument)?);
-                journal = Some(CommandJournalFile::Replay(path));
+                journal = Some(CommandJournalFile::Replay {
+                    path,
+                    denials: argument == "--replay-denials",
+                });
                 index += 2;
             }
             "--wasm" if allow_source && !wasm => {
@@ -454,8 +504,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 // A replay takes its arguments and its fuel from the file.
                 && match &journal {
                     None => true,
-                    Some(CommandJournalFile::Record(_)) => !(native || wasm || preview),
-                    Some(CommandJournalFile::Replay(_)) => {
+                    Some(CommandJournalFile::Record { .. }) => !(native || wasm || preview),
+                    Some(CommandJournalFile::Replay { .. }) => {
                         !(native || wasm || preview || max_steps.is_some())
                             && arguments.is_empty()
                     }
@@ -470,7 +520,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             })
         }
         _ => {
-            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--replay <file>] [--native|--wasm|[--json] [--max-steps N]]; --record and --replay use the interpreter, and --replay takes no arguments or --max-steps");
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--record-denials <new-file>|--replay <file>|--replay-denials <file>] [--native|--wasm|[--json] [--max-steps N]]. Recording and replay use the interpreter. Replay takes no arguments or --max-steps");
             return Err(2);
         }
     };
@@ -523,19 +573,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         }
         None => (None, None),
     };
-    if native && !matches!(input, ExecutionInput::Source(_)) {
-        eprintln!("run option `--native` requires a single .spx source file");
-        return Err(2);
-    }
-    if !arguments.is_empty() && !matches!(input, ExecutionInput::Source(_)) {
-        eprintln!(
-            "{command} passes program arguments after `--` only to a single .spx source file"
-        );
-        return Err(2);
-    }
     if native && ((json && fused_account.is_none()) || max_steps.is_some() || max_bytes.is_some()) {
         eprintln!(
-            "native single-file run cannot combine `--native` with interpreter output or capacity options"
+            "native run cannot combine `--native` with interpreter output or capacity options"
         );
         return Err(2);
     }
@@ -603,9 +643,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
         return Err(2);
     }
+    if decisions
+        && (json
+            || lines
+            || list
+            || brief
+            || summary
+            || (cases.is_empty() && affected_by.is_empty()))
+    {
+        eprintln!("test --decisions requires --case or --affected-by and no other report mode");
+        return Err(2);
+    }
     let test_selection = if !affected_by.is_empty() {
         if list || !cases.is_empty() || brief || lines || native_test.is_some() {
-            eprintln!("test --affected-by combines only with --summary or --json, --if-revision, --max-steps and --max-bytes, without a native target");
+            eprintln!("test --affected-by combines only with --summary, --decisions or --json, --if-revision, --max-steps and --max-bytes, without a native target");
             return Err(2);
         }
         Some(TestSelection {
@@ -614,9 +665,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             revision,
             brief,
             lines: !summary && !json,
+            decisions,
         })
     } else if list || !cases.is_empty() || revision.is_some() || brief || lines {
-        if (!summary && json == lines)
+        if (!summary && !decisions && json == lines)
             || (lines && brief)
             || list != cases.is_empty()
             || native_test.is_some()
@@ -629,7 +681,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             cases,
             revision,
             brief,
-            lines,
+            lines: lines || decisions,
+            decisions,
         })
     } else {
         None
@@ -644,12 +697,36 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
         return Err(2);
     }
+    if fail_undecided && (native_test.is_some() || test_selection.is_some() || coverage) {
+        eprintln!("test --fail-undecided judges the laws of a whole suite on the interpreter; it does not combine with --target, --list, --case, --affected-by or --coverage");
+        return Err(2);
+    }
+    if !grants.is_empty() && command != "run" {
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run`; a test declares its inputs");
+        return Err(2);
+    }
+    if !grants.is_empty() && (command_policy.is_some() || profile.is_some()) {
+        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run`; they do not combine with --caps, --policy or --profile");
+        return Err(2);
+    }
+    if (!https.hosts.is_empty() || https.fixture.is_some())
+        && (https.hosts.is_empty()
+            || !matches!(input, ExecutionInput::Source(_))
+            || command_policy.is_some()
+            || profile.is_some()
+            || !arguments.is_empty()
+            || !grants.is_empty())
+    {
+        eprintln!("use run <file> --allow-https HOST[:PORT] [--https-fixture FILE] without other grants, profiles or program arguments");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
         input,
         json,
         summary,
+        fail_undecided,
         coverage,
         step_profile,
         max_steps,
@@ -659,6 +736,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         partition_account,
         native_test,
         arguments,
+        grants,
+        https,
     })
 }
 
@@ -729,6 +808,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: None,
@@ -739,6 +819,8 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -748,6 +830,7 @@ mod tests {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: None,
@@ -758,6 +841,8 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -778,6 +863,7 @@ mod tests {
                 ))),
                 json: true,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(4096),
@@ -788,6 +874,8 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -805,6 +893,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(4096),
@@ -815,6 +904,8 @@ mod tests {
                 native_test: None,
                 test_selection: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert!(parse_run(&strings(&["legacy.spx", "--native", "--json"])).is_err());
@@ -852,6 +943,7 @@ mod tests {
                 ))),
                 json: false,
                 summary: false,
+                fail_undecided: false,
                 coverage: false,
                 step_profile: None,
                 max_steps: Some(1),
@@ -862,6 +954,8 @@ mod tests {
                 test_selection: None,
                 max_bytes: None,
                 arguments: Vec::new(),
+                grants: Default::default(),
+                https: Default::default(),
             }
         );
         assert_eq!(
@@ -1053,6 +1147,40 @@ mod tests {
             assert!(parse_test(&strings(&args)).is_err(), "{other:?}");
         }
         assert!(parse_run(&strings(&["a.spx", "--coverage"])).is_err());
+    }
+
+    #[test]
+    fn flags_that_grant_belong_to_a_plain_run() {
+        let granted = parse_run(&strings(&["f.spx", "--allow-env", "HOME", "--", "x"])).unwrap();
+        assert_eq!(granted.grants.env, ["HOME"]);
+        assert_eq!(granted.arguments, ["x"]);
+        let policy = "f.spx --allow-write out --caps none --policy p.json";
+        for refused in [
+            policy,
+            "f.spx --allow-read in --profile fused-construction-v1",
+            "f.spx --allow-env HOME --profile byte-partition-v1",
+        ] {
+            let words: Vec<&str> = refused.split(' ').collect();
+            assert_eq!(parse_run(&strings(&words)).unwrap_err(), 2, "{refused}");
+        }
+        // Whether the Project is such a program shows only when it is linked.
+        let project = parse_run(&strings(&[
+            "--manifest-path",
+            "semaprax.toml",
+            "--native",
+            "--allow-env",
+            "HOME",
+            "--",
+            "x",
+        ]))
+        .unwrap();
+        assert!(project.native);
+        assert_eq!(project.grants.env, ["HOME"]);
+        assert_eq!(project.arguments, ["x"]);
+        assert_eq!(
+            parse_test(&strings(&["--allow-env", "HOME"])).unwrap_err(),
+            2
+        );
     }
 
     #[test]

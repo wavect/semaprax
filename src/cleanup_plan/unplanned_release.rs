@@ -2,30 +2,31 @@
 //!
 //! A clone, a literal, `bytes_copy` and a single write cannot fail in the
 //! language, so the plan names no failure exit for them. A host or a budget can
-//! still refuse them. The order used then is derived here, once for all
-//! backends, and only from the plan:
+//! still refuse them. The order used then is not derived from the plan's shape.
+//! It is the state that the plan builder has at that operation, in the finalizer
+//! order of an exit there (`build/refusal_states.rs`). The builder runs again for
+//! it and must rebuild exactly the plan of the function.
 //!
-//! 1. Every finalizer vector of the plan keeps its exact relative order.
-//! 2. Owners that no vector relates follow the rule by which the plan builds
-//!    its vectors: the latest acquisition along the control flow goes first,
-//!    and owners inside a variant go after all others.
+//! One exit serves all refusals of a function if one order holds every vector of
+//! the plan and every noted state. Joins and assignments that give an owner away
+//! and take it back reorder owners, so a function can have no such order. Each
+//! refusal then releases the state noted for it.
 //!
-//! Slot and flag numbers are inventory. They only order the leaves of one
-//! acquisition, where they are the declaration order that the plan uses too.
-//!
-//! Two vectors can contradict each other: a join sorts the variants that are
-//! live there, so the same two owners go the other way behind it. Such a
-//! function has no common order and none is chosen for it. Each refusal then
-//! has its own, in which the nearest complete exit vector decides.
+//! Two owners that no vector and no state relates are never live together at a
+//! refusal. Their place in the shared order follows acquisition, latest first.
+use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::build::lexical_control::build_noting_refusals;
+use super::build::refusal_states::RefusalStates;
 use super::{
     BlockId, CleanupPlace, CleanupPlan, CleanupTerminator, CleanupTransition, EdgeId,
     ExitContinuation, ExitTarget, FinalizeAction, StatusLane, StorageId,
 };
 use crate::cleanup::{FieldLivenessShape, LivenessFlagId};
-use crate::hir::{DeclarationId, ExpressionId};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{DeclarationId, ExpressionId, ResolvedFunction, ResolvedProgram};
 
 struct Leaf {
     action: FinalizeAction,
@@ -34,6 +35,80 @@ struct Leaf {
 
 /// Smallest first. The last member is the index of the leaf.
 type Priority = (bool, Reverse<usize>, Reverse<LivenessFlagId>, usize);
+
+/// The release orders of a function for refusals without a planned exit.
+pub(crate) struct RefusalOrders {
+    shared: Option<Vec<FinalizeAction>>,
+    actions: BTreeMap<LivenessFlagId, FinalizeAction>,
+    notes: BTreeMap<ExpressionId, Vec<(BlockId, Vec<LivenessFlagId>)>>,
+}
+
+impl RefusalOrders {
+    pub(crate) fn of(
+        program: &ResolvedProgram,
+        function: &ResolvedFunction,
+    ) -> Result<Self, Diagnostic> {
+        let states = RefusalStates::default();
+        let plan = &function.cleanup_plan;
+        // A plan with allocation branches is rebuilt with them, or no rebuild
+        // would equal it and no refusal in such a function had an order.
+        let rebuilt = if plan.schema == super::CLEANUP_PLAN_SCHEMA_V20 {
+            let current = super::checked_allocation::Function::for_comparison(program, function);
+            super::build::checked_allocation::candidate_noting_refusals(current, &states)?
+        } else {
+            build_noting_refusals(program, function, &states)?
+        };
+        if rebuilt != *plan {
+            return Err(Diagnostic::io(
+                "SPX-H006",
+                format!(
+                    "cleanup plan: the owners at a refusal in `{}` belong to another plan",
+                    function.id
+                ),
+            ));
+        }
+        let notes = states.into_notes();
+        let orders = notes.values().flatten().map(|(_, order)| order);
+        Ok(Self {
+            shared: plan.release_order(orders),
+            actions: (plan.owned_leaves().into_iter())
+                .map(|leaf| (leaf.action.guard_flag, leaf.action))
+                .collect(),
+            notes,
+        })
+    }
+
+    /// Every owned leaf once, for the exit that all such refusals share. The
+    /// liveness flags skip those that are not live.
+    pub(crate) fn shared(&self) -> Option<&[FinalizeAction]> {
+        self.shared.as_deref()
+    }
+
+    /// Whether the shared order was made with the owners at `site`.
+    pub(crate) fn shares(&self, site: &ExpressionId) -> bool {
+        self.shared.is_some() && self.notes.contains_key(site)
+    }
+
+    /// The owners at the operation `site`. `None` if the builder noted nothing
+    /// there, or two different states in the selected context.
+    pub(crate) fn at(
+        &self,
+        plan: &CleanupPlan,
+        site: &ExpressionId,
+        resume: Option<BlockId>,
+    ) -> Option<Vec<FinalizeAction>> {
+        let mut orders = (self.notes.get(site)?.iter())
+            .filter(|(block, _)| plan.lexical_block_in_context(resume, *block))
+            .map(|(_, order)| order);
+        let order = orders.next()?;
+        if orders.any(|other| other != order) {
+            return None;
+        }
+        (order.iter())
+            .map(|flag| self.actions.get(flag).cloned())
+            .collect()
+    }
+}
 
 impl CleanupPlan {
     /// The plan's own exit for a failure of the operation at `site`.
@@ -49,79 +124,18 @@ impl CleanupPlan {
         })
     }
 
-    /// Every owned leaf once, in the order in which such a refusal releases the
-    /// live ones; the liveness flags skip the others. `None` if vectors of the
-    /// plan contradict each other, see `unplanned_release_order_at`.
-    pub(crate) fn unplanned_release_order(&self) -> Option<Vec<FinalizeAction>> {
+    /// Every owned leaf once, so that the order holds each vector of the plan and
+    /// each of `states`. `None` if they contradict each other.
+    fn release_order<'a>(
+        &self,
+        states: impl Iterator<Item = &'a Vec<LivenessFlagId>>,
+    ) -> Option<Vec<FinalizeAction>> {
         let boundaries = (self.lexical_control.iter())
             .flat_map(|control| &control.execution_boundaries)
             .map(|boundary| &boundary.finalize_in_order);
         let exits = self.exits.iter().map(|exit| &exit.finalize_in_order);
-        self.release_order(exits.chain(boundaries))
-    }
-
-    /// The same for a refusal of the expression `site` alone, where the plan
-    /// has no common order. `None` if no transition of the plan names `site`.
-    pub(crate) fn unplanned_release_order_at(
-        &self,
-        site: &ExpressionId,
-        resume: Option<BlockId>,
-    ) -> Option<Vec<FinalizeAction>> {
-        let block = self.blocks_forward().into_iter().find(|block| {
-            let block = &self.blocks[*block];
-            self.lexical_block_in_context(resume, block.id)
-                && (block.transitions.iter()).any(|transition| names(transition, site))
-        })?;
-        let nearest = self.nearest_complete_exit(block);
-        self.release_order(nearest.map(|exit| &exit.finalize_in_order).into_iter())
-    }
-
-    /// The exit whose vector lists all owners and is fewest joins, then fewest
-    /// blocks away from `start`, in either direction. Only a join reorders
-    /// owners, so without one in between the vector's order holds at `start`.
-    fn nearest_complete_exit(&self, start: usize) -> Option<&ExitTarget> {
-        let mut into = vec![Vec::new(); self.blocks.len()];
-        for block in 0..self.blocks.len() {
-            for next in self.successors(block) {
-                into[next].push(block);
-            }
-        }
-        let mut seen = vec![false; self.blocks.len()];
-        let mut open = BinaryHeap::from([Reverse((0usize, 0usize, false, start))]);
-        while let Some(Reverse((joins, steps, _, block))) = open.pop() {
-            if std::mem::replace(&mut seen[block], true) {
-                continue;
-            }
-            if let CleanupTerminator::Exit(exit) = &self.blocks[block].terminator {
-                let exit = self.exits.get(exit.0 as usize)?;
-                if !exit.finalize_in_order.is_empty()
-                    && matches!(
-                        exit.continuation,
-                        ExitContinuation::ReturnFailure { .. }
-                            | ExitContinuation::CommitResult { .. }
-                    )
-                {
-                    return Some(exit);
-                }
-            }
-            for next in self.successors(block) {
-                let joins = joins + usize::from(into[next].len() > 1);
-                open.push(Reverse((joins, steps + 1, false, next)));
-            }
-            let joins = joins + usize::from(into[block].len() > 1);
-            for previous in &into[block] {
-                open.push(Reverse((joins, steps + 1, true, *previous)));
-            }
-        }
-        None
-    }
-
-    /// Every owned leaf once: `vectors` exactly, the rest by rule 2. `None` if
-    /// the vectors contradict each other.
-    fn release_order<'a>(
-        &self,
-        vectors: impl Iterator<Item = &'a Vec<FinalizeAction>>,
-    ) -> Option<Vec<FinalizeAction>> {
+        let planned = (exits.chain(boundaries))
+            .map(|vector| (vector.iter().map(|action| action.guard_flag)).collect::<Vec<_>>());
         let leaves = self.owned_leaves();
         let acquired = self.first_acquisitions(&leaves);
         let index = (leaves.iter().enumerate())
@@ -129,10 +143,9 @@ impl CleanupPlan {
             .collect::<BTreeMap<_, _>>();
         let mut followers = vec![BTreeSet::new(); leaves.len()];
         let mut blockers = vec![0usize; leaves.len()];
-        for vector in vectors {
+        for vector in planned.map(Cow::Owned).chain(states.map(Cow::Borrowed)) {
             for pair in vector.windows(2) {
-                let first = index.get(&pair[0].guard_flag);
-                let (Some(first), Some(then)) = (first, index.get(&pair[1].guard_flag)) else {
+                let (Some(first), Some(then)) = (index.get(&pair[0]), index.get(&pair[1])) else {
                     continue;
                 };
                 if followers[*first].insert(*then) {
@@ -273,16 +286,6 @@ impl CleanupPlan {
             .filter_map(|edge| self.edges.get(edge.0 as usize))
             .map(|edge| edge.to.0 as usize)
             .collect()
-    }
-}
-
-/// Whether `transition` belongs to the evaluation of `site`.
-fn names(transition: &CleanupTransition, site: &ExpressionId) -> bool {
-    match transition {
-        CleanupTransition::Initialize { at, .. }
-        | CleanupTransition::InitializeVariant { at, .. }
-        | CleanupTransition::CallCommit { call: at, .. } => at == site,
-        _ => false,
     }
 }
 

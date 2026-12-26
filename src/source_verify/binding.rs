@@ -28,6 +28,24 @@ pub(super) struct Binding {
     pub(super) borrow_origin: Option<BorrowOrigin>,
 }
 
+impl Binding {
+    /// The mode of a read of the whole binding. A `str` is a view under every
+    /// name; only the name that an arm of a `match` gives to a text of a node
+    /// is itself bound by value, since no owner in the function lends it.
+    pub(super) fn read_mode(&self) -> ParamMode {
+        if self.ty == Type::Str {
+            ParamMode::Borrow
+        } else {
+            self.mode
+        }
+    }
+
+    /// Whether this is such a name: another node may share the text.
+    pub(super) fn is_node_text(&self) -> bool {
+        self.ty == Type::Str && self.mode == ParamMode::Value
+    }
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct SourceLoan {
     pub(super) id: SourceLoanId,

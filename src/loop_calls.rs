@@ -47,9 +47,11 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
                 || ast_copy_record(program, ty)
                 || is_scalar_source_type(ty)
                 || *ty == Type::String
+                || ast_scalar_function(ty)
         }
         ParamMode::Own => {
             *ty == Type::String
+                || ast_text_variant(program, ty)
                 || ast_string_vec(ty)
                 || crate::map_ops::ast_collection(ty)
                 || crate::source_verify::owned_leaf_source_admitted(program, ty)
@@ -60,10 +62,25 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
                     && crate::source_verify::owned_leaf_source_admitted(program, ty))
                 || crate::map_ops::ast_collection(ty)
                 || crate::vec_ops::ast_copy_vec(ty)
-                || matches!(ty, Type::Named { name, arguments } if name == "Vec" && matches!(arguments.as_slice(), [element] if (crate::source_verify::copy_record_source_admitted(program, element) || crate::source_verify::owned_leaf_source_admitted(program, element))))
+                || matches!(ty, Type::Named { name, arguments } if name == "Vec" && matches!(arguments.as_slice(), [element] if (crate::source_verify::copy_record_source_element(program, element) || crate::source_verify::owned_leaf_source_admitted(program, element))))
         }
         ParamMode::Shared => false,
     }
+}
+
+/// `fn(i64) -> i64` and its kind: a function value over Copy scalars. A named
+/// function or a closure passed for it owns nothing, because a closure
+/// captures only Copy scalars, so the iteration has nothing to release.
+fn ast_scalar_function(ty: &Type) -> bool {
+    matches!(ty, Type::Function { parameters, result }
+        if parameters.iter().all(is_scalar_source_type) && is_scalar_source_type(result))
+}
+
+/// The resolved twin of [`ast_scalar_function`].
+pub(crate) fn resolved_scalar_function(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Function { parameters, result }
+        if parameters.iter().all(crate::hir::is_scalar_resolved_type)
+            && crate::hir::is_scalar_resolved_type(result))
 }
 
 /// `Vec<string>`: one owner whose elements and buffer settle together.
@@ -110,12 +127,13 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
 
 /// Loop-body results include Copy scalars, flat Copy variants, flat Copy records
 /// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values, a new
-/// `Vec<string>` and the independently authenticated owned-leaf/collection
-/// profiles below.
+/// `Vec<string>`, a new variant that owns a `string`, and the independently
+/// authenticated owned-leaf/collection profiles below.
 pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     is_scalar_source_type(ty)
         || *ty == Type::String
         || ast_copy_variant(program, ty)
+        || ast_text_variant(program, ty)
         || ast_copy_record(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
@@ -278,9 +296,11 @@ pub(crate) fn resolved_param_admitted(
                 || *ty == ResolvedType::String
                 || resolved_match_scrutinee_admitted(declarations, ty)
                 || crate::hir::copy_record_collection::reassignable(declarations, ty)
+                || resolved_scalar_function(ty)
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String
+                || resolved_text_variant(declarations, ty)
                 || resolved_string_vec(ty)
                 || crate::map_ops::is_collection(ty)
                 || crate::hir::owned_leaf_collection::layout(declarations, ty).is_some()
@@ -305,6 +325,7 @@ pub(crate) fn resolved_result_admitted(
     crate::hir::is_scalar_resolved_type(ty)
         || *ty == ResolvedType::String
         || resolved_match_scrutinee_admitted(declarations, ty)
+        || resolved_text_variant(declarations, ty)
         || crate::hir::copy_record_collection::reassignable(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
@@ -313,42 +334,81 @@ pub(crate) fn resolved_result_admitted(
 
 /// A call of a declared generic function repeats per iteration only when its
 /// type arguments and its instantiated by-value parameters and result are all
-/// Copy scalars. Nothing owned crosses the call, so the iteration needs no
-/// cleanup edge for it. Abstract type arguments stay refused.
+/// Copy scalars and each other parameter borrows a vector of them. Nothing owned
+/// crosses the call, so the iteration needs no cleanup edge for it. Type arguments
+/// that name parameters of the caller have their own rule,
+/// [`ast_forwarded_generic_call_admitted`].
 pub(crate) fn ast_generic_call_admitted(
     function: &crate::ast::Function,
     type_arguments: &[Type],
 ) -> bool {
-    let value = |ty: &Type| {
-        crate::source_verify::substitute_function_type(function, type_arguments, ty)
-            .is_some_and(|ty| is_scalar_source_type(&ty))
-    };
+    let concrete =
+        |ty: &Type| crate::source_verify::substitute_function_type(function, type_arguments, ty);
+    let value = |ty: &Type| concrete(ty).is_some_and(|ty| is_scalar_source_type(&ty));
+    let lent = |ty: &Type| concrete(ty).is_some_and(|ty| crate::vec_ops::ast_copy_vec(&ty));
     !type_arguments.is_empty()
         && type_arguments.len() == function.type_parameters.len()
         && type_arguments.iter().all(is_scalar_source_type)
         && effects_admitted(&function.effects)
-        && function
-            .params
-            .iter()
-            .all(|param| param.mode == ParamMode::Value && value(&param.ty))
+        && function.params.iter().all(|param| match param.mode {
+            ParamMode::Value => value(&param.ty),
+            ParamMode::Borrow => lent(&param.ty),
+            ParamMode::Own | ParamMode::Shared => false,
+        })
         && value(&function.return_type)
 }
 
-/// The resolved twin of [`ast_generic_call_admitted`], over the instance.
+/// Whether some type arguments make a call of `function` repeatable. A call that
+/// omits them is scanned before its arguments have types; the type check infers
+/// them and then applies [`ast_generic_call_admitted`]. All Copy scalars fit alike.
+pub(crate) fn ast_omitted_generic_call_admitted(function: &crate::ast::Function) -> bool {
+    let scalars = vec![Type::I64; function.type_parameters.len()];
+    ast_generic_call_admitted(function, &scalars)
+}
+
+/// Whether a call that passes on type parameters of its caller, `same<T>(item)`, is
+/// repeatable for some of them. The template is scanned before `T` has a type; the
+/// source check of every instance and the replay of every proved substitution hold
+/// the concrete call to [`ast_generic_call_admitted`] and its resolved twin.
+pub(crate) fn ast_forwarded_generic_call_admitted(
+    function: &crate::ast::Function,
+    type_arguments: &[Type],
+    parameters: &[crate::ast::TypeParameterDeclaration],
+) -> bool {
+    let scalars: Vec<Type> = type_arguments
+        .iter()
+        .map(|argument| match argument {
+            Type::Named { name, arguments }
+                if arguments.is_empty()
+                    && parameters.iter().any(|parameter| parameter.name == *name) =>
+            {
+                Type::I64
+            }
+            _ => argument.clone(),
+        })
+        .collect();
+    ast_generic_call_admitted(function, &scalars)
+}
+
+/// The resolved twin of [`ast_generic_call_admitted`], over the instantiated
+/// parameters, result and effects of the callee.
 pub(crate) fn resolved_generic_call_admitted(
-    instance: &crate::hir::ResolvedFunction,
+    params: &[crate::hir::ResolvedParam],
+    return_type: &ResolvedType,
+    effects: &[String],
     type_arguments: &[ResolvedType],
 ) -> bool {
     !type_arguments.is_empty()
         && type_arguments
             .iter()
             .all(crate::hir::is_scalar_resolved_type)
-        && effects_admitted(&instance.effects)
-        && instance.params.iter().all(|param| {
-            param.ownership == OwnershipMode::Value
-                && crate::hir::is_scalar_resolved_type(&param.ty)
+        && effects_admitted(effects)
+        && params.iter().all(|param| match param.ownership {
+            OwnershipMode::Value => crate::hir::is_scalar_resolved_type(&param.ty),
+            OwnershipMode::Borrow => crate::vec_ops::resolved_copy_vec(&param.ty),
+            OwnershipMode::Own | OwnershipMode::Shared => false,
         })
-        && crate::hir::is_scalar_resolved_type(&instance.return_type)
+        && crate::hir::is_scalar_resolved_type(return_type)
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its
@@ -380,15 +440,63 @@ pub(crate) fn resolved_match_scrutinee_admitted(
             other => {
                 crate::hir::is_scalar_resolved_type(other)
                     || crate::hir::copy_record_collection::admitted(declarations, other)
+                    || crate::recursive_variants::refers(declarations, other)
             }
         })
     })
 }
 
+/// A variant whose every payload is a Copy scalar, a flat Copy record or a
+/// `string`, with at least one `string`: `Result<i64, string>`,
+/// `Option<string>` or a declared one. An iteration owns such a value like a
+/// `string`: `match own` moves the payload of the active case into the arm,
+/// which releases it, and the body region releases the active case of a value
+/// that nothing consumed, also after a borrowing match. One predicate for the
+/// production verifier, the oracle and the HIR validator; it is apart from the
+/// Copy classifier above, which also selects lowerings in the engines. A value
+/// of an outer binding that `match own` consumes still changes ownership
+/// liveness and keeps that diagnostic. `Bytes` payloads allocate and stay out.
+pub(crate) fn ast_text_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    let types = program.types();
+    // A declared type of the same name is not the prelude's.
+    if matches!(name.as_str(), "Option" | "Result") && !types.iter().any(|item| item.name == *name)
+    {
+        return crate::source_verify::text_outcome_admitted(name, arguments);
+    }
+    if !arguments.is_empty() {
+        return false;
+    }
+    let Some(TypeDeclarationKind::Variant { cases }) = types
+        .iter()
+        .find(|item| item.name == *name && item.type_parameters.is_empty())
+        .map(|item| &item.kind)
+    else {
+        return false;
+    };
+    let mut fields = cases.iter().flat_map(|case| &case.fields);
+    fields.clone().any(|field| field.ty == Type::String)
+        && fields.all(|field| {
+            field.ty == Type::String
+                || is_scalar_source_type(&field.ty)
+                || crate::source_verify::copy_record_source_admitted(program, &field.ty)
+        })
+}
+
+/// The resolved twin of [`ast_text_variant`].
+pub(crate) fn resolved_text_variant(
+    declarations: &crate::hir::DeclarationIndex,
+    ty: &ResolvedType,
+) -> bool {
+    crate::hir::is_admitted_owned_string_variant(declarations, ty)
+}
+
 /// The `SPX-T252` refusal for a loop-body `match` over any other scrutinee.
 pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
-        "a match in a loop body needs a Copy scalar or a variant with only Copy scalar payloads; this one matches `{ty}`, so match it before the loop"
+        "a match in a loop body needs a Copy scalar, a variant with only Copy scalar payloads, or a variant of Copy scalars and `string` such as `Option<string>` or `Result<T, string>`; this one matches `{ty}`, so match it before the loop"
     )
 }
 
@@ -422,6 +530,7 @@ pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
         && !fields.is_empty()
         && fields.iter().all(|field| {
             is_scalar_source_type(&field.ty)
+                || ast_scalar_variant(program, &field.ty)
                 || matches!(&field.ty, Type::Named { name, arguments: nested } if nested.is_empty()
                     && declaration
                         .type_parameters
@@ -430,6 +539,17 @@ pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
                         .and_then(|index| arguments.get(index))
                         .is_some_and(is_scalar_source_type))
         })
+}
+
+/// The source twin of `hir::copy_record_collection::scalar_variant`.
+fn ast_scalar_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && program.types().iter().any(|item| item.name == *name
+            && item.type_parameters.is_empty()
+            && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
+                if cases.iter().flat_map(|case| &case.fields)
+                    .all(|field| is_scalar_source_type(&field.ty)
+                        || crate::recursive_variants::ast_program_refers(program, &field.ty)))))
 }
 
 /// Exact source twin of the flat concrete Copy-payload variant classifier.
@@ -456,6 +576,7 @@ pub(crate) fn ast_copy_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
         case.fields.iter().all(|field| {
             if is_scalar_source_type(&field.ty)
                 || crate::source_verify::copy_record_source_admitted(program, &field.ty)
+                || crate::recursive_variants::ast_program_refers(program, &field.ty)
             {
                 return true;
             }

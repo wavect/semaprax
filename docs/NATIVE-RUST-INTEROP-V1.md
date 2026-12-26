@@ -565,6 +565,21 @@ the distinct `semaprax.project-native-rust-interop-descriptor.v1` descriptor,
 `semaprax.project-native-rust-sdk.v1` outer manifest. Their domain-separated
 digests and exact replay prevent a direct-source subject, Project subject,
 descriptor, bundle, or outer manifest from being substituted for another.
+
+That subject records exactly one pair: Project schema `semaprax.project.v1` and
+graph schema `semaprax.project-semantic-graph.v1`. A Project with any other
+pair, which includes every indexed Rust build (graph v5 or v7), gets
+`semaprax.project-native-rust-subject.v2`: the same members with the real two
+schemas, under the digest domain
+`semaprax.project-native-rust-interop.subject.v2`. A reader of v1 accepts only
+the v1 pair. A reader of v2 accepts Project schemas v1 to v34 and Project
+graphs v1 to v8, refuses the v1 pair, and names a schema it does not know.
+Both readers check the Project schema against the embedded manifest. For a
+table manifest the profile determines the Project schema. The
+descriptor and bundle versions stay as they are, since both bind the subject by
+its digest. Until 2026-12-25 every subject named the v1 pair; such a bundle of
+another Project is not rewritten, and building it again gives new digests.
+
 The returned `ProjectNativeRustSdkBundle` exposes the authenticated Project
 revision, workspace revision, and Project-subject digest in addition to the
 ordinary SDK bundle.
@@ -578,9 +593,10 @@ one compact JSON object plus LF with schema
 `semaprax.project-native-rust-sdk-result.v1` and exact ordered keys
 `crate_name`, `manifest_digest`, `project_revision`, `schema`,
 `subject_digest`, `target_triple`, and `workspace_revision`. Failure output is
-path-, source-, and tool-output-free. The builder remains the sole owner of
-fresh-child admission, held-path authentication, tool execution, and
-publication.
+path-, source-, and tool-output-free. A Project with a profile is refused with
+`SPX-J114`, which names the profile and points to `semaprax build --target
+rust`. The builder remains the sole owner of fresh-child admission, held-path
+authentication, tool execution, and publication.
 
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection

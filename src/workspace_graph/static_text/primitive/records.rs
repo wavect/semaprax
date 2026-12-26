@@ -22,7 +22,7 @@ fn field_type(ty: &Type) -> Option<hir::ResolvedType> {
     .then_some(current)
 }
 fn debit(work: &mut usize, n: usize) -> Result<(), Vec<Diagnostic>> {
-    *work = work.checked_sub(n).ok_or_else(fail)?;
+    *work = work.checked_sub(n).ok_or_else(exhausted)?;
     Ok(())
 }
 fn equal(work: &mut usize, a: &str, b: &str) -> Result<bool, Vec<Diagnostic>> {
@@ -313,7 +313,9 @@ pub(in crate::workspace_graph) fn capture(
     )?;
     let mut records = Vec::with_capacity(program.types.len());
     for source in &program.types {
-        *work = work.checked_sub(resolved.types.len()).ok_or_else(fail)?;
+        *work = work
+            .checked_sub(resolved.types.len())
+            .ok_or_else(exhausted)?;
         let mut selected = None;
         for record in &resolved.types {
             if equal(work, record.id.as_str(), &source.stable_id)? {

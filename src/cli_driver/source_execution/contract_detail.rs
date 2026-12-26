@@ -23,6 +23,9 @@ pub(crate) fn bounded(text: &str, limit: usize) -> String {
     format!("{} [{} bytes omitted]", &text[..end], text.len() - end)
 }
 
+/// The phase of a false loop invariant.
+const LOOP_INVARIANT: &str = "invariant";
+
 /// The two lines shared by single-file and Project reports.
 pub(crate) fn lines<'a>(
     phase: &str,
@@ -30,6 +33,22 @@ pub(crate) fn lines<'a>(
     function: &str,
     arguments: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> String {
+    if let Some(check) = semaprax::ast::loop_invariants::check(function) {
+        // A loop check: its clause, and when it was false.
+        return format!(
+            "  contract: {LOOP_INVARIANT} {} {} in {}\n",
+            bounded(clause, MAX_TEXT_BYTES),
+            check.step.text(),
+            check.function
+        );
+    }
+    // A false `forall` is a clause of the function that states it, and the
+    // first argument is the index.
+    let quantified = semaprax::ast::quantifiers::check(function);
+    let (phase, function) = match &quantified {
+        Some(check) => (check.phase, check.function),
+        None => (phase, function),
+    };
     let mut listed = arguments
         .map(|(name, value)| format!("{name} = {value}"))
         .collect::<Vec<_>>()
@@ -92,9 +111,20 @@ pub(crate) fn source_text(source: &str, span: Span) -> Option<String> {
 
 /// Detail for a single-file run, or nothing when no failure was recorded.
 pub(crate) fn single_file(path: &Path, source: &str, failure: Option<&FailureDetail>) -> String {
+    let path = path.to_string_lossy();
+    placed(source, failure, &|line| (&*path, line))
+}
+
+/// [`single_file`] for a text that may join several files: `place` gives the
+/// file of a line of `source` and the line there.
+pub(crate) fn placed<'a>(
+    source: &str,
+    failure: Option<&FailureDetail>,
+    place: &dyn Fn(usize) -> (&'a str, usize),
+) -> String {
     let failure = match failure {
         Some(FailureDetail::Contract(failure)) => failure,
-        Some(FailureDetail::Fault(fault)) => return single_file_fault(path, source, fault),
+        Some(FailureDetail::Fault(fault)) => return placed_fault(source, fault, place),
         None => return String::new(),
     };
     let span = failure.clause_span;
@@ -108,27 +138,28 @@ pub(crate) fn single_file(path: &Path, source: &str, failure: Option<&FailureDet
             .iter()
             .map(|argument| (argument.name.as_str(), argument.value.as_str())),
     );
-    report.push_str(&source_line(path, span));
+    let (path, line) = place(span.line);
+    report.push_str(&format!(
+        "  source: {}:{line}:{}\n",
+        terminal_field(path),
+        span.column
+    ));
     report
 }
 
-/// The line that places a contract clause.
-pub(crate) fn source_line(path: &Path, span: Span) -> String {
-    format!(
-        "  source: {}:{}:{}\n",
-        terminal_field(&path.to_string_lossy()),
-        span.line,
-        span.column
-    )
-}
-
-fn single_file_fault(path: &Path, source: &str, fault: &RuntimeFaultDetail) -> String {
-    let path = path.to_string_lossy();
-    let located = fault.locate(source);
+fn placed_fault<'a>(
+    source: &str,
+    fault: &RuntimeFaultDetail,
+    place: &dyn Fn(usize) -> (&'a str, usize),
+) -> String {
+    let located = fault.locate(source).map(|located| {
+        let (path, line) = place(located.line);
+        (path, FaultSource { line, ..located })
+    });
     fault_lines(
         &fault.function_id,
         fault.operands.as_deref(),
-        located.as_ref().map(|located| (path.as_ref(), located)),
+        located.as_ref().map(|(path, located)| (*path, located)),
     )
 }
 
@@ -157,6 +188,16 @@ mod tests {
         assert_eq!(
             lines("requires", "x > 0", "app.f", std::iter::empty()),
             "  contract: requires x > 0 in app.f\n  arguments: none\n"
+        );
+        let each = "quantifier:ensures:app.f#forall_1_at";
+        assert_eq!(
+            lines(
+                "requires",
+                "forall i in 0..n: i < 2",
+                each,
+                [("i", "2")].into_iter()
+            ),
+            "  contract: ensures forall i in 0..n: i < 2 in app.f\n  arguments: i = 2\n"
         );
     }
 }

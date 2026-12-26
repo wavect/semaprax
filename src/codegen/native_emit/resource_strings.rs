@@ -130,6 +130,11 @@ static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {
         value.len > (uint64_t)INT64_MAX)
         spx_runtime_invariant_failure("borrowed str length exceeds native profile");
     uint64_t offset = UINT64_C(0);
+    /* Eight ASCII bytes at a time from the start; the rest byte by byte. */
+    for (uint64_t word; value.len - offset >= sizeof(word); offset += sizeof(word)) {
+        memcpy(&word, value.data + offset, sizeof(word));
+        if ((word & UINT64_C(0x8080808080808080)) != UINT64_C(0)) break;
+    }
     while (offset < value.len) {
         const uint8_t first = value.data[offset];
         uint64_t width = UINT64_C(0);
@@ -176,7 +181,12 @@ static __attribute__((unused)) bool spx_str_contains(spx_str_v1 value, spx_str_v
     if (needle.len == UINT64_C(0)) return true;
     if (needle.len > value.len) return false;
     uint32_t *prefix = (uint32_t *)malloc((size_t)needle.len * sizeof(uint32_t));
-    if (prefix == NULL) spx_runtime_invariant_failure("borrowed str search allocation failed");
+    if (prefix == NULL) {
+        /* The table only saves time. Without memory for it, compare everywhere. */
+        for (uint64_t start = UINT64_C(0); start <= value.len - needle.len; ++start)
+            if (memcmp(value.data + start, needle.data, (size_t)needle.len) == 0) return true;
+        return false;
+    }
     prefix[0] = UINT32_C(0);
     uint64_t matched = UINT64_C(0);
     for (uint64_t index = UINT64_C(1); index < needle.len; ++index) {

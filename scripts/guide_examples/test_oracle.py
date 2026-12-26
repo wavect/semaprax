@@ -42,6 +42,25 @@ class Controls(unittest.TestCase):
             ):
                 oracle.select(changed, ["hello"])
 
+    def test_reviewed_examples_and_recursive_measure(self):
+        names = list(oracle.CASES)
+        selected = oracle.select(GUIDE, names)
+        self.assertEqual(list(selected), names)
+        source = selected["recursion"]
+        previous = source.replace(b"    decreases n\n", b"", 1)
+        self.assertEqual(
+            oracle.search.digest(previous),
+            "sha256:ae069fb5138e8ee40bca786a9347e55ad07cb06b03c0ab6e3cee42b938328764",
+        )
+        self.assertEqual(oracle.CASES["recursion"][2], 55)
+        edited = GUIDE.replace(source, previous, 1)
+        self.assertNotEqual(edited, GUIDE)
+        with (
+            patch.object(oracle, "GUIDE", oracle.search.digest(edited)),
+            self.assertRaisesRegex(ValueError, "example drift"),
+        ):
+            oracle.select(edited, ["recursion"])
+
     def test_partial_execution(self):
         with (
             tempfile.TemporaryDirectory() as d,
@@ -106,6 +125,14 @@ class Live(unittest.TestCase):
             capture_output=True,
             timeout=120,
         )
+
+    def test_scalar_positions_in_installed_guide(self):
+        with tempfile.TemporaryDirectory() as d:
+            guide = oracle.read_guide(Path(SPX), Path(d))
+            self.assertEqual(guide, GUIDE)
+            self.assertEqual(oracle.search.digest(guide), oracle.GUIDE)
+            for name in (b"string_scalar_at", b"string_byte_offset", b"string_find_scalar"):
+                self.assertIn(b"`" + name + b"(s,", guide)
 
     def test_complete_replay(self):
         with tempfile.TemporaryDirectory() as d:

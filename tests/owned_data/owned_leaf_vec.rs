@@ -29,6 +29,8 @@ mod sort_keys;
 mod string_slots;
 #[path = "owned_leaf_vec/vec_constructor.rs"]
 mod vec_constructor;
+#[path = "owned_leaf_vec/vector_fields.rs"]
+mod vector_fields;
 
 use std::process::Command;
 
@@ -130,8 +132,8 @@ fn owned_string_order_is_unsigned_utf8_with_prefix_and_nul() {
 fn element_capacity_uses_existing_carrier_envelopes() {
     run_wasm(
         r#"@id("app.main") fn main()->i64 {
- let a=vec_with_capacity<string>(8192usize);
- if vec_capacity<string>(a)==8192usize {29}else{0}
+ let a=vec_with_capacity<string>(1048576usize);
+ if vec_capacity<string>(a)==1048576usize {29}else{0}
 }
 "#,
         0,
@@ -140,9 +142,9 @@ fn element_capacity_uses_existing_carrier_envelopes() {
     );
     run_wasm(
         r#"@id("app.main") fn main()->i64 {
- let requested=8192usize+1usize;
+ let requested=1048576usize+1usize;
  let a=vec_with_capacity<string>(requested);
- if vec_capacity<string>(a)==8193usize {29}else{0}
+ if vec_capacity<string>(a)==1048577usize {29}else{0}
 }
 "#,
         15,
@@ -297,7 +299,7 @@ fn replacement_bounds_and_reserve_overflow_settle_staged_owners() {
         r#"@id("app.main") fn main()->i64 {
  let a=vec_with_capacity<string>(1usize);
  let b=vec_push<string>(a,"old");
- let c=vec_reserve_owned<string>(b,8192usize);
+ let c=vec_reserve_owned<string>(b,1048576usize);
  if vec_capacity<string>(c)>1usize {29}else{0}
 }
 "#,

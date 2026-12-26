@@ -159,21 +159,26 @@ const fields = shape => {
       if ((raw >> BigInt(i * 8)) !== 0n) throw Error('noncanonical shape');
       break;
     }
-    const code = byte >> 4, slot = byte & 15;
-    if (code < 1 || code > 10 || slot >= 8 || result.some(field => field.slot === slot))
+    // A scalar Vec in a field: its tag takes the place of its slot, which is
+    // its position.
+    const code = byte >> 4, tag = byte & 15, slot = code === 11 ? i : tag;
+    if (code < 1 || code > 11 || slot >= 8 || result.some(field => field.slot === slot)
+        || (code === 11 && (tag < 1 || tag > 8 && tag !== 11)))
       throw Error('invalid shape field');
-    result.push({code, slot});
+    result.push(code === 11 ? {code, slot, tag} : {code, slot});
   }
   if (!result.length || !result.some(field => field.code >= 9) ||
-      result.filter(field => field.code >= 9).length > 2 ||
       result.some(field => field.slot >= result.length)) throw Error('invalid owned shape');
   return result;
 };
 const limit = shape => {
   const list = fields(shape), owned = list.filter(field => field.code >= 9).length;
   const scalar = list.length - owned;
-  return [8192n, scalar ? 8192n / BigInt(scalar) : 8192n,
-    131072n / (16n * BigInt(owned))].reduce((a, b) => a < b ? a : b);
+  // Bytes keep the bound of the contract; scalars and texts have the larger one.
+  const texts = list.every(field => field.code !== 9 && field.code !== 11);
+  const words = texts ? 16777216n : 8192n;
+  return [words, scalar ? words / BigInt(scalar) : words,
+    (texts ? 1048576n : 8192n) / BigInt(owned)].reduce((a, b) => a < b ? a : b);
 };
 const checkWord = (word, code, tag) => {
   if (code === 11) { vec(word, tag); return; }
@@ -202,9 +207,15 @@ const rowFromDeclared = (shape, values) => {
   if (values.slice(spec.length).some(word => word !== 0n)) throw Error('nonzero spare word');
   return row;
 };
+// A vector in a field: the texts of its elements end with it.
+const endVector = (handle, tag) => {
+  const {values, shape} = vec(handle, tag);
+  if (tag === 11) for (const row of values) dropRow(row, shape);
+  releaseVector(handle);
+};
 const dropRow = (row, shape) => {
   for (const field of fields(shape))
-    if (field.code === 11) { vec(row[field.slot], field.tag); releaseVector(row[field.slot]); }
+    if (field.code === 11) endVector(row[field.slot], field.tag);
     else if (field.code >= 9) drop(row[field.slot]);
 };
 const vectorValue = handle => {
@@ -320,7 +331,7 @@ const bindSort = (handle,identity,shape) => {
       else throw Error('legacy sort shape mismatch');
     }
   }
-  if(!count||owned<1||owned>2||seen!==((1<<count)-1))throw Error('invalid owned sort shape');
+  if(!count||owned<1||seen!==((1<<count)-1))throw Error('invalid owned sort shape');
   if(value.tag===10&&(count!==3||bytes!==2||scalars!==1))throw Error('legacy sort shape mismatch');
   if(value.shape!==undefined&&(value.shape!==shape||value.identity!==identity))
     throw Error('sort declaration identity or shape mismatch');
@@ -427,7 +438,7 @@ const env = {
   },
   spx_string_compare_v2:(left,right)=>BigInt(Math.sign(compareBytes(left,right))),
   spx_vec_with_capacity_v2:(tag,capacity)=>{
-    if(tag<1||tag>10||capacity<0n||capacity>(tag===10?4096n:8192n))return 0n;
+    if(tag<1||tag>10||capacity<0n||capacity>(tag===10?4096n:tag===9?8192n:16777216n))return 0n;
     return mint({tag,capacity,values:[]});
   },
   spx_vec_push_v2:(handle,tag,word)=>{
@@ -463,7 +474,7 @@ const env = {
   },
   spx_vec_reserve_exact_v2:(handle,tag,additional)=>{
     const value=vec(handle,tag),target=BigInt(value.values.length)+additional;
-    if(tag===10||additional<0n||target>8192n)return 0n;
+    if(tag===10||additional<0n||target>(tag===9?8192n:16777216n))return 0n;
     value.values=value.values.slice();
     if(target>value.capacity)value.capacity=target;
     return move(handle,value);
@@ -481,6 +492,17 @@ const env = {
     else if(value.shape===undefined&&tag===10){for(const row of value.values){drop(row[0]);drop(row[1])}}
     else if(value.shape!==undefined&&tag>=10)for(const row of value.values)dropRow(row,value.shape);
     value.values=[];return move(handle,value);
+  },
+  // The last elements leave the vector and every owner in them ends.
+  spx_vec_pop_v1:(handle,tag,count)=>{
+    const value=vec(handle,tag),length=BigInt(value.values.length);
+    if(count<1n||(tag>=9&&count!==1n))throw Error('invalid Vec pop count');
+    if(count>length)return 0n;
+    const ended=value.values.splice(Number(length-count));
+    if(tag===9)for(const word of ended)drop(word);
+    else if(value.shape===undefined&&tag===10){for(const row of ended){drop(row[0]);drop(row[1])}}
+    else if(value.shape!==undefined&&tag>=10)for(const row of ended)dropRow(row,value.shape);
+    return move(handle,value);
   },
   spx_vec_sort_v3:(handle,tag)=>{
     const value=vec(handle,tag);
@@ -550,8 +572,8 @@ const env = {
   spx_vec_leaf_clone_at_v1:(handle,identity,shape,index,out)=>{
     const value=bind(handle,identity,shape),spec=fields(shape);
     if(index<0n||index>=BigInt(value.values.length))return 2;
-    const target=view(out,64),row=value.values[Number(index)],clones=[0n,0n];
-    if(spec[0].code===11){
+    const target=view(out,64),row=value.values[Number(index)],clones=[];
+    if((BigInt.asUintN(64,shape)&255n)===0xb0n){
       const source=vec(row[0],spec[0].tag);
       if(refusal==='row-clone-allocation')return 1;
       const copy=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
@@ -570,7 +592,27 @@ const env = {
             throw new RangeError('injected Bytes clone allocation');
           if(refusal==='second-clone'&&cloneCount===1)
             throw new RangeError('injected second clone allocation');
-          word=alloc(word);clones[cloneCount++]=word;
+          if(field.code===11){
+            const source=vec(word,field.tag);
+            if(refusal==='row-clone-allocation')throw new RangeError('injected Vec clone allocation');
+            if(field.tag===11){
+              const made=[];
+              try{
+                const values=source.values.map(row=>{
+                  const copy=[...row];
+                  for(const part of fields(source.shape)){
+                    if(part.code<9||row[part.slot]===0n)continue;
+                    if(refusal==='inner-clone'&&made.length===1)
+                      throw new RangeError('injected inner clone allocation');
+                    made.push(copy[part.slot]=alloc(row[part.slot]));
+                  }
+                  return copy;
+                });
+                word=mint({tag:11,capacity:source.capacity,values,identity:source.identity,shape:source.shape});
+              }catch(error){for(const text of made)drop(text);throw error}
+            }else word=mint({tag:source.tag,capacity:source.capacity,values:[...source.values]});
+          }else word=alloc(word);
+          clones[cloneCount++]={word,code:field.code,tag:field.tag};
         }
         words.push(word);
       }
@@ -578,7 +620,9 @@ const env = {
       value.identity=identity;value.shape=shape;
       return 0;
     } catch(error) {
-      for(let i=0;i<cloneCount;i++)drop(clones[i]);
+      for(const {word,code,tag} of clones){
+        if(code===11)endVector(word,tag);else drop(word);
+      }
       if(error instanceof RangeError)return 1;
       throw error;
     }

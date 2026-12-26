@@ -9,6 +9,8 @@ const SPX_MAX_DYNAMIC_STATUS = 0x7ffffffe;
 const SPX_EXHAUSTED_STATUS = 0x7fffffff;
 const SPX_OWNED_EXPORTS = __SEMAPRAX_OWNED_EXPORTS__;
 const SPX_WASM_SHA256 = "__SEMAPRAX_WASM_SHA256__";
+// The custom section of a module that takes the results below for missing memory.
+const SPX_HOST_MEMORY = "semaprax.host-memory.v1";
 class SpxSemanticFailure extends RangeError {
   constructor(domainId, code, message) { super(message); this.domainId = domainId; this.code = code; }
 }
@@ -74,6 +76,15 @@ function checked(value, operation) {
   return value;
 }
 
+// Where the JavaScript engine has no memory for a value, an import gives zero, which
+// no carrier is, or status 38. An older module would read that zero as a value.
+function requireHostMemory(module) {
+  if (WebAssembly.Module.imports(module).some(item => item.name === "spx_bytes_copy")
+      && WebAssembly.Module.customSections(module, SPX_HOST_MEMORY).length === 0) {
+    throw new Error(`SEMAPRAX module lacks the section ${SPX_HOST_MEMORY}: an older compiler made it, and this loader cannot run it`);
+  }
+}
+
 function createByteDataRuntime(options = {}, formatSelected = false) {
   const FIXED_MEMORY_BYTES = 131072;
   const OWNED_UTF8_LITERAL_BASE = 196608;
@@ -114,10 +125,10 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     return entry;
   };
-  const fixed = (decoded, copy = true) => {
+  const fixed = decoded => {
     const bytes = memory();
     if (decoded.root <= FIXED_MEMORY_BYTES - decoded.length) {
-      return copy ? bytes.slice(decoded.root, decoded.root + decoded.length) : bytes.subarray(decoded.root, decoded.root + decoded.length);
+      return bytes.subarray(decoded.root, decoded.root + decoded.length);
     }
     // Aggregate owned String literals are compiler-authored data in the fourth
     // fixed page. Only the exact 256 KiB String profile can address this
@@ -126,11 +137,12 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
         && decoded.root >= OWNED_UTF8_LITERAL_BASE
         && decoded.root < OWNED_UTF8_MEMORY_BYTES
         && decoded.root <= OWNED_UTF8_MEMORY_BYTES - decoded.length) {
-      return copy ? bytes.slice(decoded.root, decoded.root + decoded.length) : bytes.subarray(decoded.root, decoded.root + decoded.length);
+      return bytes.subarray(decoded.root, decoded.root + decoded.length);
     }
     throw new Error("SEMAPRAX fixed byte range invariant");
   };
-  const read = (decoded, copy = true) => {
+  // A view, which holds only until the module runs again.
+  const read = decoded => {
     if (decoded.tagged) return resolve(decoded);
     if ((decoded.root & 0xc0000000) === 0x40000000) {
       // The guest validates the descriptor against its private binding globals
@@ -157,11 +169,11 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (offset > BigInt(ultimate.length) || length > BigInt(ultimate.length) - offset) {
         throw new Error("SEMAPRAX byte range descriptor extent invariant");
       }
-      const root = ultimate.tagged ? resolve(ultimate) : fixed(ultimate, copy);
+      const root = ultimate.tagged ? resolve(ultimate) : fixed(ultimate);
       const start = Number(offset);
-      return copy ? root.slice(start, start + Number(length)) : root.subarray(start, start + Number(length));
+      return root.subarray(start, start + Number(length));
     }
-    return fixed(decoded, copy);
+    return fixed(decoded);
   };
   const validUtf8 = bytes => {
     for (let index = 0; index < bytes.length;) {
@@ -190,6 +202,18 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (!validUtf8(bytes)) throw new Error("SEMAPRAX String UTF-8 invariant");
     validated.add(bytes);
     return bytes;
+  };
+  // The JavaScript engine reports missing memory as a RangeError. The operation then
+  // gives `none` and has changed nothing that the program can still read, and the
+  // module releases the owners of the call.
+  const orNone = (none, operation) => (a, b, c, d, e, f) => {
+    try {
+      return operation(a, b, c, d, e, f);
+    } catch (error) {
+      // A call stack that is too deep is one too, but no missing value.
+      if (!(error instanceof RangeError) || /call stack/.test(error.message)) throw error;
+      return none;
+    }
   };
   // A join onto the newest text of an earlier join extends that buffer, which
   // keeps the bytes of every older view. A repeated append is then linear.
@@ -263,15 +287,62 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     return 1;
   };
-  const contains = (value, needle) => {
-    if (needle.byteLength === 0) return 1;
-    if (needle.byteLength > value.byteLength) return 0;
-    for (let start = 0; start <= value.byteLength - needle.byteLength; start++) {
-      let index = 0;
-      while (index < needle.byteLength && value[start + index] === needle[index]) index++;
-      if (index === needle.byteLength) return 1;
+  // Crochemore-Perrin two-way search. Work in bytes even when from is
+  // inside a scalar. No search table or temporary copy of either input.
+  const findBytes = (value, needle, from) => {
+    const size = needle.length, last = value.length - size;
+    if (size === 0) return from;
+    if (from > last) return -1;
+    if (size === 1) return value.indexOf(needle[0], from);
+
+    // Take the later maximal suffix under the two byte orders. Its start
+    // is the critical cut, and its period is a candidate for the full word.
+    let cut = 0, period = 1;
+    for (let order = 0; order < 2; order++) {
+      let suffix = 0, rival = 1, equal = 0, step = 1;
+      while (rival + equal < size) {
+        const a = needle[suffix + equal], b = needle[rival + equal];
+        if (a === b) {
+          if (++equal === step) { rival += step; equal = 0; }
+        } else if (order === 0 ? a > b : a < b) {
+          rival += equal + 1;
+          equal = 0;
+          step = rival - suffix;
+        } else {
+          suffix = rival++;
+          equal = 0;
+          step = 1;
+        }
+      }
+      if (suffix > cut || order === 0) { cut = suffix; period = step; }
     }
-    return 0;
+
+    // A periodic shift preserves this much of the already matched suffix.
+    // Otherwise a full right match permits a long shift with no reuse.
+    let overlap = size - period;
+    for (let i = 0; i < cut; i++) {
+      if (needle[i] !== needle[i + period]) {
+        period = Math.max(cut - 1, size - cut) + 1;
+        overlap = 0;
+        break;
+      }
+    }
+    let known = 0;
+    while (from <= last) {
+      let i = Math.max(cut, known);
+      while (i < size && needle[i] === value[from + i]) i++;
+      if (i < size) {
+        from += i - cut + 1;
+        known = 0;
+      } else {
+        i = cut;
+        while (i > known && needle[i - 1] === value[from + i - 1]) i--;
+        if (i <= known) return from;
+        from += period;
+        known = overlap;
+      }
+    }
+    return -1;
   };
   // Checked toolkit imports return selected status; they never throw a
   // recoverable semantic failure past the compiler's cleanup transitions.
@@ -305,7 +376,9 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       }
     }
     // A copied path grants only this declared call; no Node/browser filesystem is consulted.
-    const result = provider.read(path.slice(), 1048576);
+    const asked = orNone(null, () => path.slice())();
+    if (asked === null) return 69;
+    const result = provider.read(asked, 1048576);
     if (result === null || typeof result !== "object" || typeof result.ok !== "boolean") throw new TypeError("SEMAPRAX file text provider result invariant");
     if (!result.ok) {
       if (!Number.isInteger(result.code) || result.code < 1 || result.code > 7) throw new TypeError("SEMAPRAX file text provider status invariant");
@@ -318,16 +391,18 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     new DataView(supplied.buffer, supplied.byteOffset, 0); // Reject detached provider views.
     if (supplied.length > 1048576) return 68;
-    const snapshot = new Uint8Array(supplied);
-    if (!validUtf8(snapshot)) return 25;
-    output.setBigInt64(0, allocate(snapshot), true);
-    return 0;
+    return orNone(38, () => {
+      const snapshot = new Uint8Array(supplied);
+      if (!validUtf8(snapshot)) return 25;
+      output.setBigInt64(0, allocate(snapshot, true), true);
+      return 0;
+    })();
   };
   // Private Map/Set arena: tokens never enter the frozen Bytes drop protocol.
   const collections = new Map();
   let collectionTag = null;
   const maxCollections = boundedLimit(options.maxOwnedCollections, 16, "owned-collection");
-  const maxCollectionBytes = boundedLimit(options.maxOwnedCollectionBytes, 8388608, "owned-collection-byte");
+  const maxCollectionBytes = boundedLimit(options.maxOwnedCollectionBytes, 67108864, "owned-collection-byte");
   let nextCollection = 1n, collectionBytes = 0;
   const collectionAtom = (tag, word) => {
     if (typeof word !== "bigint") throw new TypeError("SEMAPRAX collection atom is not i64");
@@ -348,12 +423,56 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
   };
-  // A rank selects a slot ID. All IDs, including spare ones, form a
-  // permutation of 0..length-1. The 65,536-entry limit fits Uint16 exactly.
+  // Up to collectionChunk entries a map is one sorted chunk. A larger one keeps
+  // its entries in `chunks` of the same shape, with the rank of the first entry
+  // of each in `starts`, so a change moves the IDs of one chunk at any size.
+  const collectionChunk = 4096;
+  // Each chunk has a number for every key, in `marks` by slot, so a search
+  // reads few keys: a smaller mark is a smaller key, and equal marks decide
+  // nothing. The mark of a text is its six bytes after `prefix`, which all keys
+  // of the map share. A text without the prefix has NaN, which decides nothing;
+  // storing one shortens the prefix, of at most 64 bytes, and marks all anew.
+  const collectionMark = (map, key) => {
+    if (map.keyTag !== 1) return Number(key);
+    const prefix = map.prefix, skip = prefix.length;
+    for (let i = 0; i < skip; i++) if (key[i] !== prefix[i]) return NaN;
+    const left = key.length - skip;
+    let mark = 0;
+    for (let i = 0; i < 6; i++) mark = mark * 256 + (i < left ? key[skip + i] : 0);
+    return mark;
+  };
+  const collectionShared = (a, b) => {
+    let n = 0;
+    while (n < 64 && n < a.length && n < b.length && a[n] === b[n]) n++;
+    return a.slice(0, n);
+  };
+  // In a chunk, a rank selects a slot ID. All IDs, including spare ones, form a
+  // permutation of 0..length-1.
   // Entry objects stay put while the compact ID ring moves in bulk.
-  const collectionPos = (map, rank) => (map.head + rank) % map.order.length;
+  const collectionPos = (map, rank) => {
+    const at = map.head + rank, length = map.order.length;
+    return at < length ? at : at - length;
+  };
   const collectionSlot = (map, rank) => map.order === null ? rank : map.order[collectionPos(map, rank)];
-  const collectionAt = (map, rank) => map.entries[collectionSlot(map, rank)];
+  // The chunk that holds `rank`, or the last one for the rank at the end.
+  const collectionPart = (map, rank) => {
+    let low = 0, high = map.chunks.length;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      if (map.starts[mid] <= rank) low = mid; else high = mid;
+    }
+    return low;
+  };
+  const collectionAt = (map, rank) => {
+    if (map.chunks === null) return map.entries[collectionSlot(map, rank)];
+    const at = collectionPart(map, rank), chunk = map.chunks[at];
+    return chunk.entries[collectionSlot(chunk, rank - map.starts[at])];
+  };
+  const collectionReplace = (map, rank, entry) => {
+    const at = map.chunks === null ? -1 : collectionPart(map, rank);
+    const chunk = at < 0 ? map : map.chunks[at];
+    chunk.entries[collectionSlot(chunk, at < 0 ? rank : rank - map.starts[at])] = entry;
+  };
   const collectionGrow = map => {
     const n = map.size;
     // Append-only sequences use their rank directly. The first interior
@@ -389,11 +508,10 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       }
     }
   };
-  const collectionInsert = (map, index, entry) => {
+  const collectionPut = (map, index, entry) => {
     if (map.order === null && index === map.size) {
       map.entries.push(entry);
       map.size++;
-      map.edge = 1;
       return;
     }
     if (map.order === null || map.size === map.order.length) collectionGrow(map);
@@ -409,10 +527,9 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     slots[collectionPos(map, index)] = spare;
     map.entries[spare] = entry;
-    map.edge = index === map.size ? 1 : index === 0 ? -1 : 0;
     map.size++;
   };
-  const collectionRemove = (map, index) => {
+  const collectionTake = (map, index) => {
     if (map.order === null) {
       if (index === map.size - 1) {
         map.size--;
@@ -434,15 +551,136 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     map.size--;
     return removed;
   };
+  const collectionDense = (map, entries) => {
+    const marks = new Float64Array(collectionChunk);
+    for (let i = 0; i < entries.length; i++) marks[i] = collectionMark(map, entries[i][0]);
+    return { capacity: collectionChunk, entries, order: null, head: 0, size: entries.length, marks };
+  };
+  const collectionRows = (chunk, from, to) => {
+    const rows = [];
+    for (let rank = from; rank < to; rank++) rows.push(chunk.entries[collectionSlot(chunk, rank)]);
+    return rows;
+  };
+  // `firsts` has the mark of the first key of each chunk, beside `starts`.
+  const collectionFirst = chunk => chunk.size === 0 ? NaN : chunk.marks[collectionSlot(chunk, 0)];
+  const collectionDivide = map => {
+    if (map.keyTag === 1) map.prefix = collectionShared(collectionAt(map, 0)[0], collectionAt(map, map.size - 1)[0]);
+    const chunks = [];
+    map.starts = [];
+    for (let from = 0; from < map.size; from += collectionChunk) {
+      chunks.push(collectionDense(map, collectionRows(map, from, Math.min(map.size, from + collectionChunk))));
+      map.starts.push(from);
+    }
+    map.chunks = chunks;
+    map.firsts = chunks.map(collectionFirst);
+    map.entries = [];
+    map.order = null;
+    map.head = 0;
+  };
+  const collectionInsert = (map, index, entry) => {
+    map.edge = index === map.size ? 1 : index === 0 ? -1 : 0;
+    if (map.chunks === null && map.size < collectionChunk) return collectionPut(map, index, entry);
+    if (map.chunks === null) collectionDivide(map);
+    let mark = collectionMark(map, entry[0]);
+    if (mark !== mark) {
+      map.prefix = collectionShared(map.prefix, entry[0]);
+      for (const chunk of map.chunks)
+        for (let rank = 0; rank < chunk.size; rank++) {
+          const slot = collectionSlot(chunk, rank);
+          chunk.marks[slot] = collectionMark(map, chunk.entries[slot][0]);
+        }
+      map.firsts = map.chunks.map(collectionFirst);
+      mark = collectionMark(map, entry[0]);
+    }
+    let at = collectionPart(map, index), place = index - map.starts[at], chunk = map.chunks[at];
+    if (chunk.size === collectionChunk) {
+      // At either end of the map the full chunk stays, so sorted input packs.
+      const half = index === map.size ? collectionChunk : index === 0 ? 0 : collectionChunk / 2;
+      if (half === 0) {
+        map.chunks.unshift(collectionDense(map, []));
+        map.starts.unshift(0);
+        map.firsts.unshift(NaN);
+      } else {
+        map.chunks.splice(at + 1, 0, collectionDense(map, collectionRows(chunk, half, collectionChunk)));
+        map.starts.splice(at + 1, 0, map.starts[at] + half);
+        map.firsts.splice(at + 1, 0, collectionFirst(map.chunks[at + 1]));
+        if (half < collectionChunk) map.chunks[at] = collectionDense(map, collectionRows(chunk, 0, half));
+        if (place > half || half === collectionChunk) {
+          at++;
+          place -= half;
+        }
+      }
+      chunk = map.chunks[at];
+    }
+    collectionPut(chunk, place, entry);
+    chunk.marks[collectionSlot(chunk, place)] = mark;
+    if (place === 0) map.firsts[at] = mark;
+    map.size++;
+    for (let next = at + 1; next < map.starts.length; next++) map.starts[next]++;
+  };
+  // Join the chunks `at` and `at + 1` where they fill half a chunk or less.
+  const collectionJoin = (map, at) => {
+    const left = map.chunks[at], right = map.chunks[at + 1];
+    if (left === undefined || right === undefined || left.size + right.size > collectionChunk / 2) return;
+    const rows = collectionRows(left, 0, left.size).concat(collectionRows(right, 0, right.size));
+    let joined;
+    // Without memory for it both chunks stay.
+    try { joined = collectionDense(map, rows); } catch (error) { if (error instanceof RangeError) return; throw error; }
+    map.chunks.splice(at, 2, joined);
+    map.starts.splice(at + 1, 1);
+    map.firsts.splice(at + 1, 1);
+  };
+  const collectionRemove = (map, index) => {
+    if (map.chunks === null && map.size > collectionChunk) collectionDivide(map);
+    if (map.chunks === null) return collectionTake(map, index);
+    const at = collectionPart(map, index), chunk = map.chunks[at];
+    const removed = collectionTake(chunk, index - map.starts[at]);
+    map.size--;
+    for (let next = at + 1; next < map.starts.length; next++) map.starts[next]--;
+    map.firsts[at] = collectionFirst(chunk);
+    if (chunk.size === 0 && map.chunks.length > 1) {
+      map.chunks.splice(at, 1);
+      map.starts.splice(at, 1);
+      map.firsts.splice(at, 1);
+    } else if (chunk.size <= collectionChunk / 2) {
+      collectionJoin(map, at);
+      collectionJoin(map, at - 1);
+    }
+    return removed;
+  };
+  const collectionFindMarked = (map, key) => {
+    const mark = collectionMark(map, key), tag = map.keyTag;
+    const chunks = map.chunks, firsts = map.firsts;
+    let first = 0, last = chunks.length;
+    while (last - first > 1) {
+      const mid = (first + last) >>> 1, held = firsts[mid];
+      const order = held < mark ? -1 : held > mark ? 1 : collectionOrder(tag, chunks[mid].entries[collectionSlot(chunks[mid], 0)][0], key);
+      if (order <= 0) first = mid; else last = mid;
+    }
+    const chunk = chunks[first], marks = chunk.marks;
+    let low = 0, high = chunk.size;
+    while (low < high) {
+      const mid = (low + high) >>> 1, slot = collectionSlot(chunk, mid), held = marks[slot];
+      const order = held < mark ? -1 : held > mark ? 1 : collectionOrder(tag, chunk.entries[slot][0], key);
+      if (order === 0) return { index: map.starts[first] + mid, found: true };
+      if (order < 0) low = mid + 1; else high = mid;
+    }
+    return { index: map.starts[first] + low, found: false };
+  };
   const collectionFind = (map, key, updating) => {
     let low = 0, high = map.size;
     // A previous insertion predicts one comparison, never a result.
-    let edge = updating ? map.edge : 0;
+    if (updating && map.edge !== 0 && high > 0) {
+      const end = map.edge > 0 ? high - 1 : 0;
+      const order = collectionOrder(map.keyTag, collectionAt(map, end)[0], key);
+      if (order === 0) return { index: end, found: true };
+      if (order < 0) low = end + 1; else high = end;
+    }
+    if (map.chunks !== null && low < high) return collectionFindMarked(map, key);
     while (low < high) {
-      const mid = edge < 0 ? low : edge > 0 ? high - 1 : low + Math.floor((high - low) / 2);
-      edge = 0;
-      const order = collectionOrder(map.keyTag, collectionAt(map, mid)[0], key);
-      if (order === 0) return { index: mid, found: true }; if (order < 0) low = mid + 1; else high = mid;
+      const mid = (low + high) >>> 1, order = collectionOrder(map.keyTag, map.entries[collectionSlot(map, mid)][0], key);
+      if (order === 0) return { index: mid, found: true };
+      if (order < 0) low = mid + 1; else high = mid;
     }
     return { index: low, found: false };
   };
@@ -451,7 +689,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
   const collectionOut = (output, tag, atom) => output.setBigInt64(0, tag === 1 ? allocate(atom) : BigInt.asIntN(64, atom), true);
   const collectionDrop = token => {
     const map = collections.get(token); if (!map) throw new Error("SEMAPRAX stale collection token");
-    for (let i = 0; i < map.size; i++) collectionBytes -= collectionTextSize(collectionAt(map, i));
+    // Only successful mutations change the charge carried by this owner.
+    collectionBytes -= map.textBytes;
     collections.delete(token);
   };
   const collectionOutput = offset => {
@@ -459,17 +698,17 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (!Number.isInteger(offset) || offset < 65536 || offset % 8 !== 0 || offset > 131072 - 8) throw new Error("SEMAPRAX collection output slot invariant");
     return new DataView(bytes.buffer, offset, 8);
   };
-  const collectionChecked = (op, kind, token, keyWord, valueWord, offset) => {
+  const collectionChecked = orNone(38, (op, kind, token, keyWord, valueWord, offset) => {
     if (!Number.isInteger(op) || op < 1 || op > 9 || !Number.isInteger(kind) || (kind & ~0x1ffff) !== 0) throw new Error("SEMAPRAX collection operation invariant");
     const keyTag = kind & 255, valueTag = (kind >>> 8) & 255, legacy = (kind & 65536) !== 0;
     if (keyTag < 1 || keyTag > 3 || valueTag < 1 || valueTag > 9 || (legacy && (keyTag !== 1 || valueTag !== 2))) throw new Error("SEMAPRAX collection type invariant");
     const output = collectionOutput(offset), failure = code => (legacy ? 25 : 29) + code;
     if (op === 1) {
-      if (keyWord < 0n || keyWord > 65536n) return failure(3);
+      if (keyWord < 0n || keyWord > (legacy ? 1048576n : 65536n)) return failure(3);
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
-      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], order: null, head: 0, size: 0, edge: 0 }); output.setBigInt64(0, handle, true); return 0;
+      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), textBytes: 0, entries: [], order: null, head: 0, size: 0, edge: 0, chunks: null, starts: null, firsts: null, prefix: null }); output.setBigInt64(0, handle, true); return 0;
     }
     const map = collections.get(token);
     if (!map || map.keyTag !== keyTag || map.valueTag !== valueTag || map.legacy !== legacy) throw new Error("SEMAPRAX collection token/type invariant");
@@ -481,7 +720,14 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key, op === 2 || op === 3);
     if (op === 6) { output.setBigInt64(0, position.found ? 1n : 0n, true); return 0; }
     if (op === 5) { collectionOut(output, valueTag, position.found ? collectionAt(map, position.index)[1] : collectionAtom(valueTag, valueWord)); return 0; }
-    if (op === 4) { if (position.found) collectionBytes -= collectionTextSize(collectionRemove(map, position.index)); output.setBigInt64(0, token, true); return 0; }
+    if (op === 4) {
+      if (position.found) {
+        const released = collectionTextSize(collectionRemove(map, position.index));
+        map.textBytes -= released;
+        collectionBytes -= released;
+      }
+      output.setBigInt64(0, token, true); return 0;
+    }
     let value = collectionAtom(valueTag, valueWord);
     if (op === 3) {
       if (valueTag !== 2) throw new Error("SEMAPRAX collection add requires i64");
@@ -493,21 +739,22 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     const entry = [storedKey, valueTag === 1 ? new Uint8Array(value) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
-    if (position.found) map.entries[collectionSlot(map, position.index)] = entry;
+    if (position.found) collectionReplace(map, position.index, entry);
     else collectionInsert(map, position.index, entry);
+    map.textBytes += delta;
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
-  };
+  });
   const byteImports = Object.freeze({
     spx_format_step_v1: formatStep,
     spx_collection_checked_v2: collectionChecked,
     spx_collection_drop_v2: collectionDrop,
-    spx_bytes_copy: carrier => allocate(read(decode(carrier))),
-    spx_bytes_zeroed: count => {
+    spx_bytes_copy: orNone(0n, carrier => allocate(read(decode(carrier)))),
+    spx_bytes_zeroed: orNone(0n, count => {
       if (typeof count !== "bigint" || count < 0n || count > 131072n) {
         throw new Error("SEMAPRAX owned byte buffer capacity invariant");
       }
-      return allocate(new Uint8Array(Number(count)));
-    },
+      return allocate(new Uint8Array(Number(count)), true);
+    }),
     spx_bytes_set: (carrier, index, value) => {
       const decoded = decode(carrier);
       const bytes = resolve(decoded);
@@ -610,22 +857,18 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     // String import inputs are authenticated carrier values. Every operation
     // validates UTF-8 before inspection or publication; concat leaves its
     // committed inputs intact for the canonical emitted drop transitions.
-    spx_string_slice_v2: (carrier, start, end, offset) => {
+    spx_string_slice_v2: orNone(38, (carrier, start, end, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       if (!textRange(start, bytes.length) || !textRange(end, bytes.length) || start > end) return 23;
       if (!textBoundary(bytes, Number(start)) || !textBoundary(bytes, Number(end))) return 24;
       output.setBigInt64(0, allocate(bytes.subarray(Number(start), Number(end))), true);
       return 0;
-    },
+    }),
     spx_string_find_v2: (carrier, needleCarrier, from, offset) => {
       const bytes = stringBytes(carrier), needle = stringBytes(needleCarrier), output = toolkitOutput(offset);
       if (!textRange(from, bytes.length)) return 23;
-      let found = -1n;
-      outer: for (let index = Number(from); index <= bytes.length - needle.length; index++) {
-        for (let at = 0; at < needle.length; at++) if (bytes[index + at] !== needle[at]) continue outer;
-        found = BigInt(index); break;
-      }
-      output.setBigInt64(0, found, true); return 0;
+      const found = findBytes(bytes, needle, Number(from));
+      output.setBigInt64(0, BigInt(found), true); return 0;
     },
     spx_string_to_i64_v2: (carrier, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset, 16);
@@ -642,52 +885,53 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       output.setBigInt64(8, valid ? (negative ? -value : value) : 0n, true);
       return 0;
     },
-    spx_string_trim_v2: (carrier, offset) => {
+    spx_string_trim_v2: orNone(38, (carrier, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       let start = 0, end = bytes.length;
       while (start < end && textWhitespace(bytes[start])) start++;
       while (end > start && textWhitespace(bytes[end - 1])) end--;
       output.setBigInt64(0, allocate(bytes.subarray(start, end)), true); return 0;
-    },
+    }),
     spx_string_byte_at_v2: (carrier, index, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset);
       if (!textRange(index, bytes.length) || index === BigInt(bytes.length)) return 23;
       output.setBigInt64(0, BigInt(bytes[Number(index)]), true); return 0;
     },
-    spx_string_from_utf8_v1: (carrier, offset) => {
-      const bytes = read(decode(carrier), false), output = toolkitOutput(offset);
+    spx_string_from_utf8_v1: orNone(38, (carrier, offset) => {
+      const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 21;
       output.setBigInt64(0, allocate(bytes), true); return 0;
-    },
-    spx_string_from_str_v2: (carrier, offset) => {
+    }),
+    spx_string_from_str_v2: orNone(38, (carrier, offset) => {
       const bytes = read(decode(carrier)), output = toolkitOutput(offset);
       if (!validUtf8(bytes)) return 25;
       output.setBigInt64(0, allocate(bytes), true); return 0;
-    },
+    }),
     spx_file_read_text_v2: fileReadText,
-    spx_string_concat_v1: (left, right) => {
+    spx_string_concat_v1: orNone(0n, (left, right) => {
       const leftBytes = stringBytes(left);
       const rightBytes = stringBytes(right);
-      // Zero is no carrier: the module turns it into the status of a long text.
+      // The module tells a text over the bound from missing memory by the two lengths.
       if (leftBytes.byteLength > 16777216 - rightBytes.byteLength) return 0n;
       return allocate(join(leftBytes, rightBytes), true);
-    },
-    spx_string_from_char_v1: scalar => {
+    }),
+    spx_string_from_char_v1: orNone(0n, scalar => {
       if (!Number.isInteger(scalar) || scalar < 0 || scalar > 1114111 || (scalar >= 55296 && scalar <= 57343)) {
         throw new Error("SEMAPRAX String character scalar invariant");
       }
       return allocate(encoder.encode(String.fromCodePoint(scalar)));
-    },
+    }),
     spx_string_len_chars_v1: carrier => {
       const bytes = stringBytes(carrier);
       let count = 0;
       for (const byte of bytes) if ((byte & 192) !== 128) count++;
       return BigInt(count);
     },
-    spx_string_from_i64_v1: value => textNumber(value, false),
-    spx_string_from_usize_v1: value => textNumber(value, true),
+    spx_string_from_i64_v1: orNone(0n, value => textNumber(value, false)),
+    spx_string_from_usize_v1: orNone(0n, value => textNumber(value, true)),
     spx_string_starts_with_v1: (value, prefix) => beginsWith(stringBytes(value), stringBytes(prefix)),
-    spx_string_contains_v1: (value, needle) => contains(stringBytes(value), stringBytes(needle)),
+    spx_string_contains_v1: (value, needle) =>
+      findBytes(stringBytes(value), stringBytes(needle), 0) >= 0 ? 1 : 0,
     spx_string_compare_v2: (left, right) => {
       const a = stringBytes(left), b = stringBytes(right);
       const bound = Math.min(a.byteLength, b.byteLength);
@@ -731,6 +975,7 @@ export const imports = {
       // normalizes to the identical status the native C11 backend's
       // `spx_rt_call_depth_failure` reports.
       if (code === 18) throw new SpxSemanticFailure("semaprax.runtime.v1", 1, "SEMAPRAX call-depth admission failure");
+      if (code === 38) throw new SpxSemanticFailure("semaprax.allocation.v1", 1, "SEMAPRAX host has no memory for a value");
       if (code === 36) throw new SpxSemanticFailure("semaprax.runtime.v1", 3, "SEMAPRAX text length limit exceeded");
       if (code === 34) throw new SpxSemanticFailure("semaprax.string-format.v1", 1, "SEMAPRAX checked literal format failure");
       if (code === 11) throw new SpxSemanticFailure("semaprax.byte-range.v1", 1, "SEMAPRAX byte range failure");
@@ -1088,6 +1333,7 @@ function createOwnedRuntime(options = {}) {
 export async function instantiateBytes(bytes, options = {}) {
   const authenticatedBytes = await authenticatedWasmBytes(bytes);
   const inspected = await WebAssembly.compile(authenticatedBytes);
+  requireHostMemory(inspected);
   const formatSelected = WebAssembly.Module.imports(inspected).some(item =>
     item.module === "env" && item.name === "spx_format_step_v1" && item.kind === "function");
   const byteRuntime = createByteDataRuntime(options, formatSelected);

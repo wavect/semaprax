@@ -1,0 +1,36 @@
+{
+  "alternating": true,
+  "cpu": "arm64",
+  "elapsed_ns": {
+    "baseline": [
+      25801875,
+      17132542,
+      15900042,
+      15643708,
+      15610125,
+      15523625
+    ],
+    "candidate": [
+      12868541,
+      11675958,
+      9881833,
+      9721000,
+      9160333,
+      9404166
+    ]
+  },
+  "first": "baseline",
+  "median_ns": {
+    "baseline": 15771875.0,
+    "candidate": 9801416.5
+  },
+  "native_sha256": {
+    "baseline": "7e66ecf64a312a5858bebe00dd4c4eb76ed19cb3f9a9dbd69495aaa8e4f24be0",
+    "candidate": "c4274c8076f86ec2dea9d0c2041f8e0f97a99e210c0b11a9957718a68bc53db8"
+  },
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "python": "3.15.2",
+  "source_sha256": "c148d192200a6c6bc2a7b541d7be06e7cdee5048d6dc57ef9093f4dbae988727",
+  "stdout": "100000\n",
+  "warmups_each": 1
+}

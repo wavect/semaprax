@@ -23,6 +23,7 @@ fn main() -> i64
 
 @id("app.test")
 fn test(x: i64, y: i64, flag: bool) -> bool
+    ensures result || rec(y, flag) != 0
 {
     let z = x + y;
     let check = flag && z > 0;
@@ -31,6 +32,9 @@ fn test(x: i64, y: i64, flag: bool) -> bool
 
 @id("app.loop")
 fn rec(x: i64, flag: bool) -> i64
+    requires x > 0
+    requires test(x, x, flag)
+    ensures if flag { result < x } else { result != rec(1, true) }
 {
     if flag { -x } else { rec(x - 1, test(1, x, true)) }
 }
@@ -41,10 +45,14 @@ fn rec(x: i64, flag: bool) -> i64
 class Graph(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.graph = cls.project(SOURCE)
+
+    @staticmethod
+    def project(source):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "kernel.spx"
-            path.write_text(SOURCE, encoding="utf-8")
-            cls.graph = json.loads(
+            path.write_text(source, encoding="utf-8")
+            return json.loads(
                 subprocess.check_output(
                     [os.environ["SPX"], "graph", str(path)], timeout=30
                 )
@@ -70,6 +78,8 @@ class Graph(unittest.TestCase):
                         ],
                     ),
                 ),
+                "requires": [],
+                "ensures": [],
             },
         )
         self.assertEqual(
@@ -91,6 +101,14 @@ class Graph(unittest.TestCase):
                         ),
                     ),
                 ),
+                "requires": [],
+                "ensures": [
+                    (
+                        "or",
+                        ("var", 0),
+                        ("cmp", "ne", ("call", 2, [("var", 2), ("var", 3)]), ("i", 0)),
+                    )
+                ],
             },
         )
         self.assertEqual(
@@ -110,6 +128,45 @@ class Graph(unittest.TestCase):
             ),
         )
 
+        self.assertEqual(
+            loop["requires"],
+            [
+                ("cmp", "gt", ("var", 0), ("i", 0)),
+                ("call", 1, [("var", 0), ("var", 0), ("var", 1)]),
+            ],
+        )
+        # Index 0 is the result, and the parameters follow.
+        self.assertEqual(
+            loop["ensures"],
+            [
+                (
+                    "ite",
+                    ("var", 2),
+                    ("cmp", "lt", ("var", 0), ("var", 1)),
+                    ("cmp", "ne", ("var", 0), ("call", 2, [("i", 1), ("b", True)])),
+                )
+            ],
+        )
+
+    def test_entry_identity_is_free(self):
+        renamed = reify(self.project(SOURCE.replace("app.main", "kernel.start")))
+        self.assertEqual(renamed[0]["id"], "kernel.start")
+        renamed[0]["id"] = "app.main"
+        self.assertEqual(renamed, reify(self.graph))
+
+    def test_function_without_an_identity(self):
+        source = SOURCE.replace('@id("app.test")\n', "")
+        plain = reify(self.project(source))
+        self.assertEqual(plain[1]["id"], "auto:kernel.test")
+        plain[1]["id"] = "app.test"
+        self.assertEqual(plain, reify(self.graph))
+        for wrong in ("auto:kernel.rec", "auto:other.test"):
+            doc = json.loads(
+                json.dumps(self.project(source)).replace("auto:kernel.test", wrong)
+            )
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                reify(doc)
+
     def test_refusals(self):
         for case in (
             "schema",
@@ -117,8 +174,20 @@ class Graph(unittest.TestCase):
             "extra declaration",
             "duplicate function",
             "unstable",
+            "origin",
+            "unknown origin",
+            "derived identity",
             "effect",
-            "contract",
+            "entry identity",
+            "entry name",
+            "second main",
+            "contract literal",
+            "contract type",
+            "contract path",
+            "contract order",
+            "contract call inventory",
+            "early result",
+            "foreign result",
             "wrong result",
             "wrong param",
             "duplicate parameter",
@@ -160,10 +229,40 @@ class Graph(unittest.TestCase):
                     doc["nodes"].append(loop)
                 elif case == "unstable":
                     loop["persistent"] = False
+                elif case == "origin":
+                    loop["identity_origin"] = "automatic"
+                elif case == "unknown origin":
+                    loop["identity_origin"] = "compiler_owned"
+                elif case == "derived identity":
+                    loop.update(identity_origin="automatic", persistent=False)
                 elif case == "effect":
                     main["effects"] = ["io"]
-                elif case == "contract":
+                elif case == "entry identity":
+                    doc["entrypoint"] = "app.other"
+                elif case == "entry name":
+                    main["name"] = "start"
+                elif case == "second main":
+                    doc["entrypoint"] = "app.test"
+                elif case == "contract literal":
                     main["requires_graph"] = [True]
+                elif case == "contract type":
+                    loop["requires_graph"][0] = loop["requires_graph"][0]["left"]
+                elif case == "contract path":
+                    loop["ensures_graph"], loop["requires_graph"] = (
+                        loop["requires_graph"],
+                        loop["ensures_graph"],
+                    )
+                elif case == "contract order":
+                    loop["requires_graph"].reverse()
+                elif case == "contract call inventory":
+                    test["ensures_graph"].pop()
+                elif case == "early result":
+                    loop["requires_graph"][0]["left"]["place"]["root"] = loop["result"][
+                        "id"
+                    ]
+                elif case == "foreign result":
+                    clause = test["ensures_graph"][0]["left"]
+                    clause["place"]["root"] = loop["result"]["id"]
                 elif case == "wrong result":
                     loop["result"]["type_id"] = "bool"
                 elif case == "wrong param":

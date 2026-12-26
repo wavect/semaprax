@@ -8,6 +8,9 @@
 //! match f(c) { Some(v) => { v + 1 }, None => { return 5; }, }
 //! ```
 //!
+//! An assignment `v = match c { … };`, `v += …;` or `p.v = …;` is the same with
+//! the assignment in the arm that goes on.
+//!
 //! Exactly one arm goes on with a value; every other arm is a block that ends in
 //! `return`, `break` or `continue`. The code after the `let` moves into the arm
 //! that goes on, once, so the exits stand where the grammar takes them. Any other
@@ -69,15 +72,15 @@ pub(super) fn normalize(tokens: Vec<Token>) -> (Vec<Token>, bool) {
 }
 
 /// Which delimiter each delimiter matches, and which one encloses each token.
-struct Layout {
-    partner: Vec<Option<usize>>,
-    enclosing: Vec<Option<usize>>,
+pub(super) struct Layout {
+    pub(super) partner: Vec<Option<usize>>,
+    pub(super) enclosing: Vec<Option<usize>>,
 }
 
 impl Layout {
     /// `None` for unpaired or too deep delimiters, which the parser refuses, and
     /// for a file with an ordinary name that is spelled like an exit.
-    fn new(tokens: &[Token]) -> Option<Self> {
+    pub(super) fn new(tokens: &[Token]) -> Option<Self> {
         let mut partner = vec![None; tokens.len()];
         let mut enclosing = vec![None; tokens.len()];
         let mut open: Vec<usize> = Vec::new();
@@ -197,9 +200,8 @@ impl Rewrite<'_> {
     fn copy(&mut self, start: usize, end: usize, depth: usize) {
         let mut index = start;
         while index < end && !self.deep {
-            let plan = (self.word(index) == Some("let"))
-                .then(|| self.plan(index))
-                .flatten();
+            let plan = self.word(index).is_some().then(|| self.plan(index));
+            let plan = plan.flatten();
             let Some(plan) = plan else {
                 self.copy_token(index);
                 index += 1;
@@ -281,22 +283,26 @@ impl Rewrite<'_> {
         }
         let open = self.layout.enclosing[index]?;
         let close = self.layout.partner[open].filter(|_| self.is(open, &TokenKind::LBrace))?;
-        let mutable = self.word(index + 1) == Some("mut");
-        let name = index + 1 + usize::from(mutable);
-        self.word(name)?;
-        let mut equals = name + 1;
-        if self.is(equals, &TokenKind::Colon) {
-            while !self.is(equals, &TokenKind::Eq) {
-                if equals >= close || self.is(equals, &TokenKind::Semicolon) {
-                    return None;
+        let (name, choice, plain) = if self.word(index) == Some("let") {
+            let mutable = self.word(index + 1) == Some("mut");
+            let name = index + 1 + usize::from(mutable);
+            self.word(name)?;
+            let mut equals = name + 1;
+            if self.is(equals, &TokenKind::Colon) {
+                while !self.is(equals, &TokenKind::Eq) {
+                    if equals >= close || self.is(equals, &TokenKind::Semicolon) {
+                        return None;
+                    }
+                    equals = self.next(equals);
                 }
-                equals = self.next(equals);
             }
-        }
-        if !self.is(equals, &TokenKind::Eq) {
-            return None;
-        }
-        let choice = equals + 1;
+            if !self.is(equals, &TokenKind::Eq) {
+                return None;
+            }
+            (name, equals + 1, !mutable && equals == name + 1)
+        } else {
+            (index, self.assigned(index)?, false)
+        };
         let (arms, end) = match self.word(choice) {
             Some("match") => self.match_arms(choice)?,
             Some("if") => self.if_arms(choice)?,
@@ -317,7 +323,6 @@ impl Rewrite<'_> {
         } else {
             (arm.start, arm.end)
         };
-        let plain = !mutable && equals == name + 1;
         let (binds, renamed) = match arm.pattern {
             Some(pattern) => self.names(pattern, value, name, plain, (end, close))?,
             None => (false, Vec::new()),
@@ -331,6 +336,27 @@ impl Rewrite<'_> {
             binds,
             renamed,
         })
+    }
+
+    /// The value of the assignment that starts at `index`: `v =`, `v +=` or
+    /// `p.v =`.
+    fn assigned(&self, index: usize) -> Option<usize> {
+        const OPERATORS: [TokenKind; 5] = [
+            TokenKind::Plus,
+            TokenKind::Minus,
+            TokenKind::Star,
+            TokenKind::Slash,
+            TokenKind::Percent,
+        ];
+        let mut at = index + 1;
+        if self.is(at, &TokenKind::Dot) {
+            self.word(at + 1)?;
+            at += 2;
+        }
+        if OPERATORS.iter().any(|kind| self.is(at, kind)) {
+            at += 1;
+        }
+        self.is(at, &TokenKind::Eq).then_some(at + 1)
     }
 
     /// The `{` of the block after a condition or a matched value.
@@ -589,22 +615,31 @@ impl Rewrite<'_> {
             })
             .unwrap_or(pattern.1);
         for index in (guard..pattern.1).chain(value.0..value.1) {
-            if matches!(&self.tokens[index].kind, TokenKind::String(text) if text.contains('{')) {
+            // `captured` has already turned recognized named fields into
+            // explicit operands. Rename those tokens below. Leave a possible
+            // hidden reference in an unrecognized template untouched.
+            if matches!(&self.tokens[index].kind, TokenKind::String(text)
+                if text.contains('{') && !super::format_fields::positional_only(text))
+            {
                 return None;
             }
             let Some(new) = self.word(index).and_then(|word| names.get(word)) else {
                 continue;
             };
-            let labels = [
-                TokenKind::Colon,
-                TokenKind::ColonColon,
-                TokenKind::LParen,
-                TokenKind::LBrace,
-            ];
-            if self.before(index, &[TokenKind::Dot, TokenKind::ColonColon])
+            // What keeps its name must be no use of the binding: one that is
+            // missed would read an outer value of the same name.
+            let labels = [TokenKind::ColonColon, TokenKind::LParen];
+            if super::list_chains::field(self.tokens, index)
+                || self.before(index, &[TokenKind::ColonColon])
                 || labels.iter().any(|kind| self.is(index + 1, kind))
             {
                 continue;
+            }
+            if self.is(index + 1, &TokenKind::Colon) {
+                if self.label(index) {
+                    continue;
+                }
+                return None;
             }
             // `{ value }` may be a block or a record that names a field.
             let listed = self.before(index, &[TokenKind::LBrace, TokenKind::Comma])
@@ -630,6 +665,20 @@ impl Rewrite<'_> {
         Some((binds, renamed))
     }
 
+    /// Whether the word at `index` names a field of a value, `Point { x: 1 }`.
+    fn label(&self, index: usize) -> bool {
+        let before = self.layout.enclosing[index]
+            .filter(|open| self.is(*open, &TokenKind::LBrace))
+            .and_then(|open| open.checked_sub(1));
+        self.before(index, &[TokenKind::LBrace, TokenKind::Comma])
+            && before.is_some_and(|before| {
+                self.is(before, &TokenKind::Gt)
+                    || self.word(before).is_some_and(|word| {
+                        word == "with" || word.starts_with(|first: char| first.is_uppercase())
+                    })
+            })
+    }
+
     fn fresh_name(&mut self, name: &str) -> String {
         let mut number = 1usize;
         loop {
@@ -643,7 +692,7 @@ impl Rewrite<'_> {
 }
 
 /// The empty span in front of `span`.
-fn before(span: Span) -> Span {
+pub(super) fn before(span: Span) -> Span {
     Span {
         end: span.start,
         ..span

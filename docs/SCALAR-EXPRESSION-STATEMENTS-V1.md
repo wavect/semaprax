@@ -12,7 +12,8 @@ binding (`SPX-T315`). Operand typing and its diagnostics run first.
 The parser normalizes the statement to an immutable unannotated ordinary let.
 Its fresh `_if<n>` name skips every identifier in the whole file, including
 later text and nested scopes, using the statement-if name issuer. `_` remains
-an ordinary binding: repeated `let _` retains `SPX-T209`.
+an ordinary binding; another `_` in its scope, `let _`, `for _` or `Some(_)`,
+takes such a name.
 
 `LetSyntax::ExpressionStatement` appends AST cache tag 3; existing tags retain
 exact bytes. The marker grants no HIR, cleanup, loan, capability, lexical-exit

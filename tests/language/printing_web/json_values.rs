@@ -1,0 +1,246 @@
+//! A JSON value in one file (#3075, `docs/JSON-VALUE-V1.md`): the same text on the
+//! interpreter, native C11 and the web package.
+
+use super::{default_fails as fails, default_prints as prints};
+use semaprax::{format, formatted, graph, parse, verify};
+use std::path::Path;
+
+const READS: &str = r#"module app.json;
+
+fn read(text: string) -> Result<i64, string> {
+    let v = json_parse(text)?;
+    println(v["user"]["name"].as_string().unwrap_or("?"));
+    println(v["items"][1].as_i64().unwrap_or(-1));
+    println(v["items"][2].as_f64().unwrap());
+    println(f64(v["items"][0]) + 0.5);
+    println(v["items"].len());
+    println(v.has("nope"));
+    println(v["items"].kind());
+    println(v["user"]);
+    let mut sum = 0;
+    for item in v["items"] {
+        if let Some(n) = item.as_i64() { sum += n; }
+    }
+    println(sum);
+    for (key, value) in v["user"] { println(f"{key}: {value}"); }
+    for key in v.keys() { println(key); }
+    match v.get("user") {
+        Some(user) => println(i64(user["age"])),
+        None => println("nobody"),
+    }
+    let user = v["user"];
+    println(user);
+    Ok(user.len())
+}
+
+fn main() {
+    match read("{\"user\": {\"name\": \"J\\u00f6\", \"age\": 30}, \"items\": [1, 22, 3.50]}") {
+        Ok(n) => println(n),
+        Err(e) => println(e),
+    }
+    match read("[1, 2") { Ok(n) => println(n), Err(e) => println(e), }
+}
+"#;
+
+#[test]
+fn a_text_is_read_by_key_and_index() {
+    prints(
+        READS,
+        0,
+        "Jö\n22\n3.5\n1.5\n3\nfalse\narray\n{\"name\":\"Jö\",\"age\":30}\n23\n\
+         name: \"Jö\"\nage: 30\nuser\nitems\n30\n{\"name\":\"Jö\",\"age\":30}\n2\n\
+         expected `,` or `]` at byte 5 (line 1, column 6)\n",
+    );
+}
+
+const BUILDS: &str = r#"module app.json;
+
+fn tagged(names: Vec<string>) -> Json {
+    let mut out: Json = {"tags": [], "n": 0};
+    let mut i = 0;
+    for name in names {
+        i += 1;
+        out["tags"].push(name);
+        out[f"k{i}"] = i * 2;
+    }
+    out["n"] = names.len();
+    out
+}
+
+fn main() {
+    let mut v = json_object();
+    v["low"] = -9223372036854775807 - 1;
+    v["x"] = 0.1;
+    v.set("ok", i64(v["low"]) < 0);
+    v["text"] = "a \"b\"\n\u{1}é";
+    v["none"] = null;
+    v["in"] = {"list": [1, 2.0, "c", [true, {}]]};
+    println(v);
+    v["x"] = 1e21;
+    v["in"]["list"] = [];
+    let names = ["p", "q"];
+    v["in"]["list"].push(tagged(names));
+    println(v["in"]);
+    let again = json_parse(v.to_string()).unwrap();
+    println(again.to_string() == v.to_string());
+}
+"#;
+
+#[test]
+fn a_value_is_built_and_written() {
+    prints(
+        BUILDS,
+        0,
+        "{\"low\":-9223372036854775808,\"x\":0.1,\"ok\":true,\"text\":\"a \\\"b\\\"\\n\\u0001é\",\
+         \"none\":null,\"in\":{\"list\":[1,2.0,\"c\",[true,{}]]}}\n\
+         {\"list\":[{\"tags\":[\"p\",\"q\"],\"n\":2,\"k1\":2,\"k2\":4}]}\ntrue\n",
+    );
+}
+
+/// One text on each line, and what the program prints for it.
+#[test]
+fn every_text_has_one_answer() {
+    let cases = [
+        (r#" { "b" : 1 , "a" : [ ] } "#, r#"{"b":1,"a":[]}"#),
+        (
+            r#"[-0, 1E5, 2.50, 1e-7, 12345678901234567890]"#,
+            "[-0,100000.0,2.5,1e-07,12345678901234567890]",
+        ),
+        (r#""\ud83d\ude00\/\u000a\u007f""#, "\"😀/\\n\u{7f}\""),
+        (
+            r#"{"a": 1, "\u0061": 2}"#,
+            "the key \"a\" stands twice in one object at byte 9 (line 1, column 10)",
+        ),
+        (
+            r#""\ud800x""#,
+            "half of a UTF-16 pair at byte 1 (line 1, column 2)",
+        ),
+        (r#""\q""#, "an unknown escape at byte 1 (line 1, column 2)"),
+        (
+            r#""abc"#,
+            "expected `\"`, as the text that starts at byte 0 is open at byte 4 (line 1, column 5)",
+        ),
+        ("", "expected a value at byte 0 (line 1, column 1)"),
+        (
+            "01",
+            "a digit after a leading zero at byte 1 (line 1, column 2)",
+        ),
+        ("1.", "expected a digit at byte 2 (line 1, column 3)"),
+        ("1e999", "a number outside f64 at byte 0 (line 1, column 1)"),
+        ("[1,]", "expected a value at byte 3 (line 1, column 4)"),
+        ("{\"a\" 1}", "expected `:` at byte 5 (line 1, column 6)"),
+        (
+            "[1]\n 2",
+            "expected the end of the text at byte 5 (line 2, column 2)",
+        ),
+    ];
+    let mut source = "module app.json;\n\nfn show(text: string) {\n    match json_parse(text) { \
+                      Ok(v) => println(v), Err(e) => println(e), }\n}\n\nfn main() {\n"
+        .to_owned();
+    let mut expected = String::new();
+    for (text, answer) in cases {
+        let text = text
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n");
+        source.push_str(&format!("    show(\"{text}\");\n"));
+        expected.push_str(answer);
+        expected.push('\n');
+    }
+    let deep = "    show(string_repeat(\"[\", 128) + string_repeat(\"]\", 128));\n    \
+                show(string_repeat(\"[\", 129));\n}\n";
+    source.push_str(deep);
+    expected.push_str(&format!("{}{}\n", "[".repeat(128), "]".repeat(128)));
+    expected.push_str("more than 128 values inside each other at byte 128 (line 1, column 129)\n");
+    prints(&source, 0, &expected);
+}
+
+#[test]
+fn a_missing_key_and_a_wrong_kind_fail_with_a_contract() {
+    for read in [
+        "v[\"b\"]",
+        "v[\"a\"][1]",
+        "i64(v[\"a\"])",
+        "v[\"a\"][0][\"c\"]",
+    ] {
+        let source = format!(
+            "module app.json;\n\nfn main() {{\n    \
+             let v = json_parse(\"{{\\\"a\\\":[1]}}\").unwrap();\n    println({read});\n}}\n"
+        );
+        fails(
+            &source,
+            ["`requires` precondition was false", "requires"],
+            "semaprax.contract.v1 1",
+        );
+    }
+}
+
+/// `fmt` prints the calls and neither the functions nor the type, and that text is
+/// the same program.
+#[test]
+fn fmt_leaves_out_the_type_and_the_functions() {
+    let path = Path::new("json.spx");
+    let literal = r#"module app.json;
+fn main() { let v = json_parse("[1]").unwrap(); println(v); }
+"#;
+    for source in [literal, READS, BUILDS] {
+        let mut program = parse(source, path).unwrap();
+        // Single-file fmt supplies the main identity before shortening.
+        semaprax::write_main_identity(&mut program);
+        let errors: Vec<_> = verify::verify(&program)
+            .into_iter()
+            .filter(|item| item.severity.is_error())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let full = format::canonical(&program);
+        assert_eq!(format::canonical(&parse(&full, path).unwrap()), full);
+        let short = formatted(source, path).unwrap();
+        assert!(!short.contains("record Json"), "{short}");
+        assert!(!short.contains("fn json_"), "{short}");
+        assert_eq!(formatted(&short, path).unwrap(), short);
+        let again = parse(&short, path).unwrap();
+        assert_eq!(format::canonical(&again), full);
+        assert_eq!(
+            graph::to_json(&again).unwrap(),
+            graph::to_json(&program).unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_file_with_its_own_type_keeps_it() {
+    let source = "module app.json;\n\nrecord Json { n: i64 }\n\nfn json_parse(n: i64) -> Json { \
+                  Json { n: n } }\n\nfn main() {\n    let v = json_parse(3);\n    \
+                  println(v.n);\n}\n";
+    prints(source, 0, "3\n");
+    let case = "module app.json;\n\nvariant Kind { Json, Csv }\n\nfn main() {\n    \
+                let kind = Kind::Json {};\n    \
+                println(match kind { Kind::Json {} => 1, Kind::Csv {} => 2, });\n}\n";
+    prints(case, 0, "1\n");
+}
+
+#[test]
+fn a_form_without_a_meaning_names_what_to_write() {
+    // The shared call span of the supplied JSON functions must not relax
+    // adjacency for a borrowed literal in the file itself.
+    let gap = r#"fn main() { println(string_from_str(str "x")); }"#;
+    assert_eq!(
+        parse(gap, Path::new("json.spx")).unwrap_err().code,
+        "SPX-P106"
+    );
+    for (line, wanted) in [
+        ("v[0] = 1;", "is not replaced by its number"),
+        ("v[\"n\"] += 1;", "has no `+=`"),
+        (
+            "for x in v { v.push(1); }",
+            "does not change while a loop visits its parts",
+        ),
+        ("println(v.size());", "has no method `size`"),
+    ] {
+        let source = format!(
+            "module app.json;\n\nfn main() {{\n    let mut v = json_array();\n    {line}\n}}\n"
+        );
+        let error = parse(&source, Path::new("json.spx")).unwrap_err();
+        assert!(error.to_string().contains(wanted), "{line}: {error}");
+    }
+}

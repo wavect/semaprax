@@ -29,7 +29,7 @@ transaction and Project Candidate cores; the composition spec owns their exact
 grammar, results, limits, and narrower evidence status.
 
 This route is one-shot and read-only. Each invocation authenticates a Project,
-derives a process-local semantic service, performs one operation, rechecks held
+derives one process-local semantic snapshot, performs one operation, rechecks held
 Project inputs, prints the result and exits. It is not a persistent shared
 service, transaction-input protocol, or source commit command.
 
@@ -100,12 +100,15 @@ The adapter resolves the Project operand through the existing Project CLI
 rules, then performs its complete operation inside `with_authenticated_project`.
 That owner authenticates and retains the manifest, declared sources, and
 dependency subjects and performs a final held-object recheck regardless of
-whether the operation succeeds. The process-local `SemanticWorkspaceService`
-is built only from the retained immutable `ProjectRevision`.
+whether the operation succeeds. The process-local `SemanticWorkspaceSnapshot`
+is derived only from the retained immutable `ProjectRevision`. It is the
+generation that a `SemanticWorkspaceService` would hold, without the module
+cache: filling that cache checks the whole Project once more, and one command
+never reads it.
 
-Queries execute one canonical `SemanticQuery` against that service. Change
+Queries execute one canonical `SemanticQuery` against that snapshot. Change
 preview constructs one canonical v1 or v2 semantic transaction, then delegates to the
-service's non-mutating transaction validation. No caller JSON is decoded as
+snapshot's non-mutating transaction validation. No caller JSON is decoded as
 HIR, no serialized graph becomes trusted state, and no result is emitted after
 an undetected held-input drift.
 
@@ -168,8 +171,8 @@ The integration evidence is authored in
 Workspace harness. Its seven cases cover exact direct-core parity and zero
 writes across all five query operations; declaration paging and exact legacy
 Project-query preservation; explicit stale-revision and malformed query
-grammar rejection; exact default/evidence change projections plus missing and
-comment-bearing target rejection; and malformed change grammar with unchanged
+grammar rejection; exact default/evidence change projections plus missing-target rejection and
+preserved comments of a commented target; and malformed change grammar with unchanged
 Project bytes. The frozen Project Agent Transport v5 boundary is an
 implementation/compatibility constraint, not a claim that this focused file
 re-executes the separate v5 conformance corpus.

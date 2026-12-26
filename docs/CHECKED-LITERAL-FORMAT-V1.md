@@ -13,6 +13,8 @@ number of dynamic arguments. The permitted argument types are `i64`, `u8`,
 `usize`, `bool`, and owned `string`; the result is owned `string`. The name and
 stable identity `core.string.format.literal.v1` are reserved.
 
+A `str` value is a source spelling of its copy, `string_from_str(value)`
+([a view where a `string` is declared](STRING-PLUS-V1.md#a-view-where-a-string-is-declared)).
 A precision or a width, as in `{:.2}` and `{:>8}`, is a source spelling that the
 parser replaces with `{}`
 ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
@@ -41,6 +43,11 @@ If a helper fails, it drops the accumulator, current piece and every remaining
 owned argument before the ordinary failure cleanup. The selected failure is
 sticky and no partial result is published. The worker creates no source
 function, capability, provider, or public String ABI.
+
+Native programs that report a failed allocation do not need the worker. They
+write digits, literals and owned texts into the result with one allocation, and
+read a view, a slice or a literal argument where it is, unless a later argument
+could end its owner. The limit, the status and the settlement are the same.
 
 The aggregate Wasm host adds one format-only private import,
 `spx_format_step_v1`. It returns zero for checked String allocation refusal;

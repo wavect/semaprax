@@ -31,6 +31,7 @@
 //! refusal codes (`SPX-F112`, `SPX-B115`, `SPX-W125`) are all retired. `Box` of
 //! this element is not admitted.
 
+use super::projected_string_view::authored;
 use super::*;
 
 #[cfg(test)]
@@ -69,6 +70,9 @@ pub(crate) fn is_admitted_owned_record_collection_element(
         return false;
     };
     admits_field_shape(fields)
+        && fields
+            .iter()
+            .all(|field| declarations.declaration(&field.id).is_some_and(authored))
 }
 
 pub(crate) fn element_with_work(
@@ -108,6 +112,12 @@ pub(crate) fn element_with_work(
     let mut copy_fields = 0;
     for field in fields {
         super::renewal_probes::units(work, 2)?;
+        if !declarations
+            .declaration(&field.id, work)?
+            .is_some_and(authored)
+        {
+            return Ok(false);
+        }
         if field.ty == ResolvedType::Bytes {
             bytes_fields += 1;
         } else if crate::vec_ops::resolved_element_is_admitted(&field.ty) {

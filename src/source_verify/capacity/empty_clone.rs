@@ -41,11 +41,20 @@ fn capacity(types: &TypeTable<'_>, element: &Type) -> Option<u64> {
     };
     let owned = fields
         .iter()
-        .filter(|field| matches!(field.ty, Type::Bytes | Type::String))
+        .filter(|field| {
+            matches!(field.ty, Type::Bytes | Type::String)
+                || super::super::declared_type::owned_leaf_collection::is_vector(&field.ty)
+        })
         .count();
     let scalar = fields.len().checked_sub(owned)?;
     if owned == 0 {
         return None;
+    }
+    if fields.iter().all(|field| {
+        field.ty != Type::Bytes
+            && !super::super::declared_type::owned_leaf_collection::is_vector(&field.ty)
+    }) {
+        return Some(crate::vec_ops::element_limit(scalar as u64, owned as u64));
     }
     let words = if scalar == 0 {
         crate::vec_ops::MAX_CAPACITY

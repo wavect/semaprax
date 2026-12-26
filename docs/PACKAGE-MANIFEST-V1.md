@@ -88,6 +88,7 @@ optional table is omitted when it would be empty.
 | `[dependency-policy]` | `minimum-age-days`, `allow-young` | optional, needs `[dependencies]` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) that `semaprax resolve` applies and Project commands require. `minimum-age-days` is a bare whole number from 1 to 3650, the only value without quotes. `allow-young` is an optional list of `"<package>@<x.y.z>: <reason>"`, byte-sorted by package and version; each reason has 1 to 200 bytes. |
 | `[dependency-sources]` | one `name = "relative.subject.json"` row per supplied package | optional | Exact scalar SEMAPRAX package closure. At most four strictly byte-sorted rows name canonical project-relative Subject-v3 files; roots and every selected transitive package are required. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
 | `[rust-dependencies]` | one `name = ["=x.y.z", "feature", ...]` row per crate | optional | Exact Cargo inputs for the generated scalar Native Rust SDK. At most 32 rows; names, features, and rows are canonical and collision-checked. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
+| `[interfaces]` | one `interface.id = "implementation.id"` row per binding | optional | At most 32 rows, byte-sorted by interface id. The Project is refused (`SPX-J146`) unless each implementation's contract is at least as strong as its interface's. |
 | `[targets]` | `matrix` | optional | Target matrix: a non-empty, strictly byte-sorted subset of `native64` and `wasm32`. Absent means every target is admitted. |
 
 Apart from `minimum-age-days`, values are plain strings without escapes or
@@ -114,7 +115,7 @@ specification and reject today with `SPX-J120`, so an older toolchain fails
 closed on a manifest that uses a newer table rather than silently ignoring it:
 
 - tables `[agents]`, `[artifacts]`, `[compatibility]`, `[features]`,
-  `[interfaces]`, and `[profiles]`;
+  and `[profiles]`;
 - keys `compatibility`, `license`, and `description` inside `[package]`.
 
 Any other unknown table or key also rejects with `SPX-J120`, naming the
@@ -136,7 +137,7 @@ archives.
 
 | `profile` | Contract | Owning specification |
 | --- | --- | --- |
-| omitted | `semaprax.project.v1` | [Project Manifest v1](PROJECT-MANIFEST-V1.md) |
+| omitted | `semaprax.project.v1` | [Project Manifest v1](PROJECT-MANIFEST-V1.md); `check`, `run`, `test`, native and web builds of modules beyond it: [Project Program v1](PROJECT-PROGRAM-V1.md) |
 | `useful-text-consumer.v1` | `semaprax.project.v2` | [Project Manifest v2](PROJECT-MANIFEST-V2.md) |
 | `useful-data.v1` | `semaprax.project.v3` | [Project Manifest v3](PROJECT-MANIFEST-V3.md) |
 | `useful-data-command.v1` | `semaprax.project.v4` | [Project Manifest v4](PROJECT-MANIFEST-V4.md) |
@@ -167,6 +168,19 @@ requires `input = "stdin-bytes+one-utf8-arg.v1"`, the four `-io.v1` profiles
 require `input = "argv-utf8+stdin-bytes.v1"`, and every other profile forbids
 both tables. The scalar contract additionally carries a `version`, which the
 frozen v1 layout lacks; `ProjectManifest::package_version` reports it.
+
+## Interfaces
+
+An interface is an ordinary function, usually of a package, whose `requires`
+and `ensures` state what is needed; a row of `[interfaces]` binds another
+function to it. Loading the Project checks that the two have the same parameter
+and result types, that each `requires` of the implementation follows from the
+interface's, and that each `ensures` of the interface follows from the
+implementation's `ensures` under the interface's `requires`. The prover is that
+of contract certificates (`linear-paths.v1`, see
+[Contracts and Tests Facts v1](CONTRACTS-AND-TESTS-FACTS-V1.md)); a clause it
+cannot read or show is refused. Neither body is read, and no call is
+redirected: callers name the function they call.
 
 ## Canonical bytes
 

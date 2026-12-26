@@ -15,6 +15,8 @@ mod markers;
 mod methods;
 #[path = "editor_buffer/session.rs"]
 mod session;
+#[path = "../support/shadowed_calls.rs"]
+mod shadowed_calls;
 #[path = "editor_buffer/sketch.rs"]
 mod sketch;
 #[path = "editor_buffer/sketch_edits.rs"]
@@ -257,6 +259,74 @@ fn editor_buffer_sites_resolve_contracts_repeats_and_cursor_boundaries() {
     }
     let shifted = format!("// drift\n{SITES}");
     assert_eq!(projection(&["symbols"], &shifted)["calls"][0]["start"], 208);
+}
+
+#[test]
+fn editor_buffer_at_batch_preserves_order_duplicates_and_nulls() {
+    // Last call first, then a declaration, comment, postcondition call,
+    // a duplicate, a token end, an unused declaration and EOF.
+    let eof = SITES.len().to_string();
+    let comment = SITES.find('😀').unwrap().to_string();
+    let offsets = ["237", "65", &comment, "199", "237", "70", "109", &eof];
+    let mut args = vec!["at-batch"];
+    args.extend(offsets);
+    let batch = projection(&args, SITES);
+    let singles = offsets.map(|at| projection(&["at", at], SITES)["match"].clone());
+    assert_eq!(batch, serde_json::json!({"matches": singles}));
+    assert_eq!(batch["matches"][0]["call"]["start"], 232);
+    assert_eq!(batch["matches"][1]["uses"], 4);
+    assert_eq!(batch["matches"][3]["call"]["start"], 199);
+    assert_eq!(batch["matches"][6]["uses"], 0);
+    for i in [2, 5, 7] {
+        assert!(batch["matches"][i].is_null());
+    }
+
+    let one = projection(&["at-batch", "65"], SITES);
+    assert_eq!(one, serde_json::json!({"matches": [singles[1]]}));
+    let mut many = vec!["at-batch"];
+    many.extend(["65"; 64]);
+    assert_eq!(
+        projection(&many, SITES)["matches"],
+        Value::Array(vec![singles[1].clone(); 64])
+    );
+}
+
+#[test]
+fn editor_buffer_at_batch_refuses_the_whole_request() {
+    let reject = |args: &[&str], source: &[u8], code| {
+        let out = invoke_args(args, source);
+        assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    };
+    reject(&["at-batch"], SITES.as_bytes(), 2);
+    let mut many = vec!["at-batch"];
+    many.extend(["65"; 65]);
+    reject(&many, SITES.as_bytes(), 2);
+    for bad in ["", "-1", "+1", "2.0", "18446744073709551616"] {
+        reject(&["at-batch", "65", bad, "199"], SITES.as_bytes(), 2);
+    }
+    for bad in [SITES.len() + 1, SITES.find('😀').unwrap() + 1] {
+        reject(
+            &["at-batch", "65", &bad.to_string(), "199"],
+            SITES.as_bytes(),
+            1,
+        );
+    }
+    let args = ["at-batch", "65", "199"];
+    reject(&args, b"\xff", 1);
+    reject(
+        &args,
+        SITES.replace("@id(\"demo.helper\")", "").as_bytes(),
+        1,
+    );
+    reject(
+        &args,
+        SITES.replace("helper() +", "absent() +").as_bytes(),
+        1,
+    );
+    let mut over = SITES.as_bytes().to_vec();
+    over.resize(1024 * 1024 + 1, b' ');
+    reject(&args, &over, 1);
 }
 
 #[test]
@@ -538,6 +608,95 @@ fn editor_buffer_suggest_preserves_original_offsets_and_checked_graph() {
         "semaprax.query.v1"
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn editor_buffer_suggest_call_typos_in_one_round_at_original_byte_offsets() {
+    let source = concat!(
+        "module demo;\r\n// 📚 clipp(3) and scle(4) stay here\r\n",
+        "@id(\"demo.clip\") fn clip(n: i64) -> i64 { n }\r\n",
+        "@id(\"demo.scale\") fn scale(n: i64) -> i64 { clipp(n) * 2 }\r\n",
+        "// 東京\r\n@id(\"app.main\") fn main() -> i64 { scle(21) }\r\n",
+    );
+    let expected = source
+        .replace("clipp(n)", "clip(n)")
+        .replace("scle(21)", "scale(21)");
+    let report = assert_checked_suggestion(source, &expected);
+    let first = source.rfind("clipp").unwrap();
+    let second = source.rfind("scle").unwrap();
+    assert_eq!(report["rounds"], 1);
+    assert_eq!(
+        report["edits"],
+        serde_json::json!([
+            [first, first + 5, "clip", "SPX-T203"],
+            [second, second + 4, "scale", "SPX-T203"]
+        ])
+    );
+}
+
+#[test]
+fn editor_buffer_suggest_call_typos_withholds_unsafe_or_incomplete_repairs() {
+    let withheld = |source: &str| {
+        let check = projection(&["check"], source);
+        assert!(
+            check["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "SPX-T203"),
+            "{source}: {check}"
+        );
+        let report = projection(&["suggest", "4096"], source);
+        assert_eq!(report["outcome"], "unsupported", "{source}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    };
+    for call in ["clipp(1, 2)", "car(1)", "row2(1)", "maim()"] {
+        withheld(&format!(
+            "module demo;\n\
+             @id(\"demo.clip\") fn clip(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.cap\") fn cap(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.cat\") fn cat(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.row\") fn row1(n: i64) -> i64 {{ n }}\n\
+             @id(\"demo.read\") fn read() -> i64 {{ {call} }}\n\
+             @id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+        ));
+    }
+    // Even an already permitted effect would change what the caller does.
+    let effect = "module demo;\npermit { clock.read }\n\
+                  @id(\"demo.tick\") fn tick() -> i64 uses { clock.read } { 1 }\n\
+                  @id(\"app.main\") fn main() -> i64 uses { clock.read } { tickk() }\n";
+    assert_eq!(
+        projection(&["check"], &effect.replace("tickk()", "tick()"))["status"],
+        "valid"
+    );
+    withheld(effect);
+    // A safe first edit must not escape when another function still fails.
+    withheld(
+        "module demo;\n\
+         @id(\"demo.clip\") fn clip(n: i64) -> i64 { n }\n\
+         @id(\"demo.read\") fn read() -> i64 { clipp(42) }\n\
+         @id(\"app.main\") fn main() -> i64 { true }\n",
+    );
+}
+
+#[test]
+fn editor_buffer_suggest_call_typos_refuses_shadowed_calls() {
+    for source in shadowed_calls::sources() {
+        let check = projection(&["check"], &source);
+        assert!(
+            check["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["code"] == "SPX-T203"),
+            "{check}"
+        );
+        let report = projection(&["suggest", "4096"], &source);
+        assert_eq!(report["outcome"], "unsupported", "{source}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    }
 }
 
 #[test]

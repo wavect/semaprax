@@ -85,7 +85,9 @@ fn standalone_profile_rejects_string_view_without_authenticated_carrier_conversi
     )
     .unwrap_err();
     assert_eq!(error.code, "SPX-W111");
-    assert!(error.message.contains("outside the closed profile"));
+    assert!(error
+        .message
+        .contains("which this String profile does not take"));
 }
 
 #[test]

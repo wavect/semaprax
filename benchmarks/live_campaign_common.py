@@ -490,6 +490,109 @@ def _claude_events(path: Path) -> Iterable[dict[str, Any] | None]:
                     yield event
 
 
+# The harness asks both arms for this script, so its first success is the same
+# event in each language. It must be the last command whose status is reported:
+# a pipe, `;` or `||` after it hides a failure.
+_RUNS_OWN_TESTS = re.compile(r"""\s*(?:\w+=\S*\s+)*(?:(?:/\S*/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*)?[^\s;|&]*test\.sh["']?(?=\s|$)""")
+FIRST_PASS_DEFINITION = (
+    "the first call of the candidate's own test.sh that the provider reports without an error; a call whose "
+    "status a later command hides is not judged and is counted in hidden_status_runs. The tests are the "
+    "author's, so a pass is not acceptance"
+)
+
+
+def own_test_run(command: str) -> str | None:
+    """`judged` when the call's status is that of test.sh, `hidden` when it is not, `None` without a run."""
+    # A redirection such as `2>&1` or `&>log` is no separator.
+    plain = re.sub(r"\d*>&\d|&>>?", ">", command)
+    found = before = None
+    for part in re.finditer(r"([^;|&\n]*)(&&|\|\||[;|&\n]|$)", plain):
+        if _RUNS_OWN_TESTS.match(part[1]):
+            # After `||` the script may not have run at all.
+            found = "hidden" if before == "||" else "judged"
+        before = part[2]
+        # After `&&` the whole call succeeds only when the script did.
+        if found == "judged" and part[2] not in ("&&", "") and plain[part.end():].strip():
+            found = "hidden"
+        if found == "judged" and part[2] == "&":
+            found = "hidden"
+    return found
+
+
+def first_pass(path: Path) -> dict[str, Any]:
+    """Model turns up to the first pass of the candidate's own tests, and the tokens on both sides of it."""
+    order: list[str] = []
+    usage: dict[str, dict[str, int | None]] = {}
+    runs: dict[str, int] = {}
+    hidden = failed = 0
+    passed = None
+    for event in _claude_events(path):
+        message = event.get("message") if event else None
+        if not isinstance(message, dict):
+            continue
+        blocks = message.get("content")
+        blocks = [block for block in blocks if isinstance(block, dict)] if isinstance(blocks, list) else []
+        if event.get("type") == "assistant" and isinstance(message.get("id"), str):
+            identity = message["id"]
+            if identity not in usage:
+                order.append(identity)
+                usage[identity] = dict.fromkeys(ALL_USAGE_FIELDS)
+            usage[identity].update((name, value) for name, value in _usage_values(message.get("usage")).items()
+                                   if value is not None)
+            for block in blocks:
+                command = block.get("input", {}).get("command") if isinstance(block.get("input"), dict) else None
+                if block.get("type") != "tool_use" or not isinstance(command, str):
+                    continue
+                run = own_test_run(command)
+                if run == "judged" and isinstance(block.get("id"), str):
+                    runs[block["id"]] = order.index(identity) + 1
+                elif run == "hidden" and passed is None:
+                    hidden += 1
+        elif event.get("type") == "user" and passed is None:
+            for block in blocks:
+                turn = runs.pop(block.get("tool_use_id"), None) if block.get("type") == "tool_result" else None
+                if turn is None:
+                    continue
+                if block.get("is_error"):
+                    failed += 1
+                else:
+                    passed = turn
+                    break
+
+    def spent(turns: list[str]) -> dict[str, int | None]:
+        total = _sum_usage([usage[identity] for identity in turns])
+        return {"input_plus_cache_tokens": input_tokens_total(total), "output_tokens": total["output_tokens"]}
+
+    return {
+        "definition": FIRST_PASS_DEFINITION,
+        "turns_to_first_pass": passed,
+        "turns_after_first_pass": len(order) - passed if passed is not None else None,
+        "failed_runs_before_first_pass": failed,
+        "hidden_status_runs_before_first_pass": hidden,
+        "through_first_pass": spent(order[:passed]) if passed is not None else None,
+        "after_first_pass": spent(order[passed:]) if passed is not None else None,
+    }
+
+
+def first_pass_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The per-attempt values of one arm; an attempt without a judged pass stays `null`."""
+    observed = [row.get("observed", {}).get("first_pass") or {} for row in rows]
+
+    def tokens(side: str, name: str) -> list[int | None]:
+        return [(item.get(side) or {}).get(name) for item in observed]
+
+    turns = [item.get("turns_to_first_pass") for item in observed]
+    return {
+        "first_pass_definition": FIRST_PASS_DEFINITION,
+        "turns_to_first_pass_per_attempt": turns,
+        "attempts_without_first_pass": sum(turn is None for turn in turns),
+        "input_plus_cache_tokens_through_first_pass_per_attempt": tokens("through_first_pass", "input_plus_cache_tokens"),
+        "output_tokens_through_first_pass_per_attempt": tokens("through_first_pass", "output_tokens"),
+        "input_plus_cache_tokens_after_first_pass_per_attempt": tokens("after_first_pass", "input_plus_cache_tokens"),
+        "output_tokens_after_first_pass_per_attempt": tokens("after_first_pass", "output_tokens"),
+    }
+
+
 def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
     """Parse Claude stream JSONL, deduplicate message updates, preserve final totals."""
     raw_usage_by_id: dict[str, dict[str, int | None]] = {}
@@ -596,6 +699,7 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
         ],
         "turns_with_usage_definition": "observed deduplicated assistant message IDs, including unavailable usage; not tool calls or the provider's session turn count",
         "provider_reported_session_turns": provider_turns,
+        "first_pass": first_pass(path),
         "legacy_net_input": legacy_net,
         "legacy_net_input_definition": (
             "sum of deduplicated per-turn input/cache-write/cache-read minus first-turn input/cache total multiplied by turn count; "

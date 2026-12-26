@@ -49,6 +49,7 @@ fn direct_resource_emitter_requires_both_declared_capabilities() {
             assert!(source.contains("#define SPX_COMMAND_ARGUMENT_LIMIT_V1 UINT32_C(256)"));
             assert!(source.contains("#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(1048576)"));
             assert!(source.contains("spx_selected_file_launch_v1"));
+            assert!(source.contains("UINT32_C(1), \"one run may write at most 1048576 bytes to stdout and stderr together, and one text holds at most 1048576 bytes\"}"));
         } else {
             assert_eq!(result.unwrap_err().code, "SPX-B104");
         }

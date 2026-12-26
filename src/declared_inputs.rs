@@ -18,15 +18,18 @@ use crate::hir::{
     ResolvedProgram,
 };
 use crate::interpreter::effect_trace::{self, EffectTrace};
+pub use crate::interpreter::source_command::CommandSteps;
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
 pub mod boundary;
 mod calls;
 mod recorded;
+mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
 pub use recorded::{case_from_recording, RecordedRun};
+pub use witness::{case_from_difference, WitnessCase};
 pub mod effects;
 
 /// The most files one test declares.
@@ -245,7 +248,9 @@ impl DeclaredInputs {
                         shape.name()
                     ),
                 )
-                .with_help(if is_case(function) {
+                .with_help(if is_case(function) && !function.explicit_id {
+                    format!("write `@id(\"..\") {}` before `fn`", shape.shape())
+                } else if is_case(function) {
                     format!("add `{}` below the test's `@id`", shape.shape())
                 } else {
                     "only a `test_` function can declare inputs; move the check into one".to_owned()
@@ -324,9 +329,8 @@ impl DeclaredInputs {
 }
 
 /// The shape of a named test case.
-fn is_case(function: &Function) -> bool {
+pub(crate) fn is_case(function: &Function) -> bool {
     function.name.starts_with(crate::project::TEST_CASE_PREFIX)
-        && function.explicit_id
         && function.params.is_empty()
         && function.type_parameters.is_empty()
         && function.return_type == Type::I64
@@ -350,6 +354,12 @@ impl DeclaredTest {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The same test, reported as `name`.
+    pub(crate) fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
     }
 
     /// The answers of this run, as attributes, for the inputs that have
@@ -470,6 +480,8 @@ pub struct TestRun {
     pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
+    /// What a test that failed before its end had printed, as one line.
+    pub unpublished: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -551,9 +563,18 @@ fn select(
         .iter()
         .filter(|function| with_main && function.name == "main");
     let cases = program.functions.iter().filter(|item| is_case(item));
+    tests_of(main.chain(cases), &program.path, clock_ms)
+}
+
+/// The runs of `functions`, each a case or a `main`, of the file `path`.
+pub(crate) fn tests_of<'a>(
+    functions: impl Iterator<Item = &'a Function>,
+    path: &str,
+    clock_ms: Option<i64>,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut tests = Vec::new();
-    for function in main.chain(cases) {
+    for function in functions {
         match DeclaredInputs::of(function, clock_ms) {
             Ok(inputs) => {
                 let (runs, combinations) = answers::runs(inputs);
@@ -565,7 +586,7 @@ fn select(
                     combinations,
                 }));
             }
-            Err(error) => errors.push(error.at_path(&program.path)),
+            Err(error) => errors.push(error.at_path(path)),
         }
     }
     if errors.is_empty() {
@@ -680,31 +701,61 @@ impl FileProvider for DeclaredFiles {
 pub fn interpret(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<TestRun, Vec<Diagnostic>> {
-    interpret_with(program, test, max_steps, false).map(|(run, _)| run)
+    interpret_with(program, test, steps, false).map(|(run, _)| run)
+}
+
+/// What the interpreter counted in one run, and the status of its failure.
+pub(crate) struct Measured {
+    pub(crate) steps_used: usize,
+    pub(crate) max_steps: usize,
+    pub(crate) status: Option<crate::conformance::NormalizedStatus>,
+}
+
+/// [`interpret`], also returning what a report of selected cases states.
+pub(crate) fn interpret_measured(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+) -> Result<(TestRun, Measured), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, false).map(|(run, _, measured)| (run, measured))
 }
 
 /// [`interpret`], also returning the effect calls when `traced`.
 fn interpret_with(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, traced).map(|(run, trace, _)| (run, trace))
+}
+
+fn interpret_all(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     let expects = test.expects_calls();
-    let (mut run, trace) = evaluate(
+    let (mut run, trace, measured) = evaluate_measured(
         program,
         &test.stable_id,
         Answers::of(&test.inputs),
-        max_steps,
+        steps,
         traced || expects,
     )?;
     if expects {
-        run.calls = trace.calls.iter().map(calls::made).collect();
+        run.calls = trace
+            .calls
+            .iter()
+            .enumerate()
+            .map(|(index, call)| calls::describe(call, trace.read_empty(index), &test.inputs.calls))
+            .collect();
         run.more_calls = trace.truncated;
     }
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 /// The answers of one run as the bytes a host gives. Unlike the attributes,
@@ -743,9 +794,20 @@ fn evaluate(
     program: &ResolvedProgram,
     stable_id: &str,
     answers: Answers,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    evaluate_measured(program, stable_id, answers, steps, traced)
+        .map(|(run, trace, _)| (run, trace))
+}
+
+fn evaluate_measured(
+    program: &ResolvedProgram,
+    stable_id: &str,
+    answers: Answers,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
     let environment = answers.environment.into_iter().collect();
     let environment = crate::environment_snapshot::EnvironmentSnapshot::from_entries(environment)
@@ -756,11 +818,14 @@ fn evaluate(
         missing: answers.missing,
         undeclared: None,
     };
+    // The record of an observing caller is per thread.
+    let observed = crate::interpreter::observation::current();
     let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                crate::interpreter::observation::adopt(observed);
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,
@@ -770,7 +835,7 @@ fn evaluate(
                         Some(environment),
                         &mut files,
                         answers.clock_ms,
-                        max_steps,
+                        steps,
                     )
                 };
                 let (settled, trace) = if traced {
@@ -784,6 +849,14 @@ fn evaluate(
             .join()
             .map_err(|_| vec![guard("the test thread panicked".to_owned())])?
     })?;
+    let measured = Measured {
+        steps_used: settled.evaluation.steps_used,
+        max_steps: settled.evaluation.max_steps,
+        status: match &settled.evaluation.outcome {
+            ResolvedEvaluationOutcome::LanguageFailure(status) => Some(status.clone()),
+            _ => None,
+        },
+    };
     let outcome = match settled.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => TestOutcome::Returned(value),
         ResolvedEvaluationOutcome::LanguageFailure(status) => match &files.undeclared {
@@ -810,8 +883,9 @@ fn evaluate(
         calls: Vec::new(),
         more_calls: false,
         detail: settled.evaluation.failure,
+        unpublished: settled.output_note,
     };
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 fn guard(message: String) -> Diagnostic {
@@ -893,6 +967,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished: None,
     })
 }
 
@@ -951,14 +1026,22 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
     if !ended {
         return None;
     }
+    let outcome = outcome?;
+    let mut unpublished = None;
+    if !matches!(outcome, TestOutcome::Returned(_)) {
+        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
+        stdout.clear();
+        stderr.clear();
+    }
     Some(TestRun {
-        outcome: outcome?,
+        outcome,
         stdout,
         stderr,
         files,
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished,
     })
 }
 

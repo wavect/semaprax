@@ -1,4 +1,4 @@
-use super::super::is_native_owned_vec_type;
+use super::super::{is_native_owned_vec_type, map_collections};
 use super::*;
 
 impl<'a, O: COutput> CEmitter<'a, O> {
@@ -21,10 +21,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             else {
                 unreachable!("non-If expression reached emit_if_expr")
             };
-            let condition = self.emit_expr(condition)?;
+            let map_place =
+                map_collections::same_i64_lookup(condition, then_branch).then_some(self.next_local);
+            let condition = self.emit_with_map_place(condition, map_place)?;
             self.require_type(&condition.ty, &ResolvedType::Bool, "if condition")?;
             let temporary = if current.ty == ResolvedType::Never {
                 String::new()
+            } else if self.selects_borrowed_owner(current) {
+                self.borrowed_owner_temporary(&current.ty)?
             } else if self.plan_owned_leaf_result(&current.ty) {
                 self.bytes_plan
                     .ok_or_else(|| backend_error("owned Bytes if has no cleanup plan"))?
@@ -46,7 +50,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             if matches!(then_branch.kind, ResolvedExprKind::If { .. }) {
                 current = then_branch;
             } else {
-                break self.emit_expr(then_branch)?;
+                break self.emit_with_map_place(then_branch, map_place)?;
             }
         };
 
@@ -91,7 +95,26 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         matches!(ty, ResolvedType::Bytes)
             || is_native_owned_vec_type(self.program, ty)
             || crate::map_ops::is_collection(ty)
+            || crate::cleanup::is_owned_bounded_box_type(ty)
+            || crate::iterator_ops::is_iter(ty)
             || (matches!(ty, ResolvedType::String) && self.bytes_plan.is_some())
+    }
+
+    /// `if first { a } else { b }` over borrowed vectors, maps, bytes or
+    /// texts selects one of two owners that live elsewhere. The result names
+    /// the selected carrier; it has no plan slot and nothing to settle.
+    pub(super) fn selects_borrowed_owner(&self, expr: &ResolvedExpr) -> bool {
+        expr.ownership == hir::OwnershipMode::Borrow && is_direct_plan_owned(self.program, &expr.ty)
+    }
+
+    fn borrowed_owner_temporary(&mut self, ty: &ResolvedType) -> Result<String, Diagnostic> {
+        let name = format!("spx_internal_{}", self.next_local);
+        self.next_local += 1;
+        self.line(&format!(
+            "{} {name} = {{0}};",
+            c_value_type(self.program, self.resource_abi, ty)?,
+        ));
+        Ok(name)
     }
 
     fn assign_branch_result(
@@ -102,6 +125,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         value: &CValue,
     ) -> Result<(), Diagnostic> {
         if value.ty == ResolvedType::Never {
+            return Ok(());
+        }
+        if self.selects_borrowed_owner(expr) {
+            self.line(&format!("{temporary} = {};", value.code));
             return Ok(());
         }
         if self.plan_owned_leaf_result(&expr.ty) {

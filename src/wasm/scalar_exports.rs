@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::build_refusal as words;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{
     self, DeclarationId, FunctionExecutionId, IdentityOrigin, OwnershipMode, ResolvedExpr,
@@ -290,9 +291,18 @@ pub(super) fn prepare(
         .into_iter()
         .map(|stable_id| {
             let function = functions.get(stable_id.as_str()).copied().ok_or_else(|| {
-                admission(format!(
-                    "selected scalar export identity `{stable_id}` does not name a monomorphic function"
-                ))
+                if program
+                    .function_templates
+                    .iter()
+                    .any(|template| template.id.as_str() == stable_id)
+                {
+                    return admission(format!(
+                        "`{stable_id}` is a generic function, which cannot be an export"
+                    ))
+                    .with_help("export a function of concrete types that calls it");
+                }
+                admission(format!("no function has the identity `{stable_id}`"))
+                    .with_help("`--export` takes the text in `@id(\"..\")` before the function")
             })?;
             let declaration = program.declarations.declaration(&function.id).ok_or_else(|| {
                 admission(format!(
@@ -302,7 +312,9 @@ pub(super) fn prepare(
             if declaration.identity_origin != IdentityOrigin::Explicit {
                 return Err(admission(format!(
                     "selected scalar export identity `{stable_id}` must be explicit"
-                )));
+                ))
+                .with_help(AUTHOR_ID)
+                .placed(function.span));
             }
 
             let wasm_export = raw_symbol(&stable_id);
@@ -317,19 +329,29 @@ pub(super) fn prepare(
                 params: function
                     .params
                     .iter()
-                    .map(|parameter| scalar_type(&parameter.ty))
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| {
-                        admission(format!(
-                            "selected scalar export identity `{stable_id}` has a non-scalar parameter"
-                        ))
-                        .with_help("take each field as a parameter and build the record in the body")
-                    })?,
+                    .map(|parameter| {
+                        scalar_type(&parameter.ty).ok_or_else(|| {
+                            admission(format!(
+                                "function `{stable_id}` cannot be an export: its parameter `{}` is no scalar",
+                                words::parameter_text(
+                                    program,
+                                    &parameter.name,
+                                    parameter.ownership,
+                                    &parameter.ty
+                                )
+                            ))
+                            .with_help(crossing_help(program, &parameter.ty, true))
+                            .placed(parameter.span)
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
                 result: scalar_type(&function.return_type).ok_or_else(|| {
                     admission(format!(
-                        "selected scalar export identity `{stable_id}` has a non-scalar result"
+                        "function `{stable_id}` cannot be an export: it returns `{}`, which is no scalar",
+                        words::type_text(program, &function.return_type)
                     ))
-                    .with_help("return one field, and select one export for each field you need")
+                    .with_help(crossing_help(program, &function.return_type, false))
+                    .placed(function.span)
                 })?,
                 stable_id,
             })
@@ -361,7 +383,10 @@ fn validate_selection(export_ids: &[String]) -> Result<(), Diagnostic> {
         if !is_profile_id(stable_id) {
             return Err(admission(format!(
                 "Public Scalar Export Profile v1 stable ID `{stable_id}` must use lowercase [a-z0-9._-]"
-            )));
+            ))
+            .with_help(
+                "the Web binding has this name: give the function an `@id` of these characters",
+            ));
         }
     }
     Ok(())
@@ -369,14 +394,23 @@ fn validate_selection(export_ids: &[String]) -> Result<(), Diagnostic> {
 
 fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     if !program.permits.is_empty() {
-        return Err(admission(
-            "Public Scalar Export Profile v1 does not admit module permits",
-        ));
+        return Err(admission(format!(
+            "a web export takes no `permit`, and this module permits `{}`",
+            program.permits.join("`, `")
+        ))
+        .with_help(NO_EFFECTS));
     }
     if !program.interfaces.is_empty() {
-        return Err(admission(
-            "Public Scalar Export Profile v1 does not admit imports or interfaces",
-        ));
+        let interface = &program.interfaces[0];
+        return Err(admission(format!(
+            "a web export takes no imports, and this module has the interface `{}`",
+            interface.name
+        ))
+        .with_help(
+            "put the exported functions and what they call in a file without the interface; \
+             `semaprax run` executes this file as long as `main` calls no import",
+        )
+        .placed(interface.span));
     }
     if program.functions.len() + program.function_instances.len() > MAX_EXECUTABLE_FUNCTIONS {
         return Err(capacity(format!(
@@ -400,9 +434,7 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
     if has_authored_types {
         internal_owned_record::validate_program(program)?;
     } else if has_generics && !instances_are_scalar(program) {
-        return Err(admission(
-            "Public Scalar Export Profile v1 does not admit generic function templates or instances",
-        ));
+        return Err(generic_functions(program));
     }
     for function in &program.functions {
         if program
@@ -413,7 +445,9 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
             return Err(admission(format!(
                 "Public Scalar Export Profile v1 function `{}` must have an explicit stable identity",
                 function.id
-            )));
+            ))
+            .with_help(AUTHOR_ID)
+            .placed(function.span));
         }
         validate_function_profile(program, function, has_authored_types)?;
     }
@@ -443,7 +477,9 @@ fn instances_are_scalar(program: &ResolvedProgram) -> bool {
                     .iter()
                     .chain(std::iter::once(&function.body))
                     .chain(&function.ensures)
-                    .all(|expression| validate_expression_profile(expression, &function.id).is_ok())
+                    .all(|expression| {
+                        validate_expression_profile(program, expression, &function.id).is_ok()
+                    })
         })
 }
 
@@ -456,13 +492,17 @@ fn validate_function_profile(
         return Err(capacity(format!(
             "Public Scalar Export Profile v1 function `{}` exceeds the {MAX_PARAMETERS}-parameter limit",
             function.id
-        )));
+        ))
+        .with_help(MANY_PARAMETERS)
+        .placed(function.span));
     }
     if !function.effects.is_empty() {
         return Err(admission(format!(
             "Public Scalar Export Profile v1 function `{}` declares effects",
             function.id
-        )));
+        ))
+        .with_help(NO_EFFECTS)
+        .placed(function.span));
     }
     let collections = super::aggregate::map_collections::uses(program);
     let admitted = |ty: &ResolvedType| {
@@ -474,16 +514,22 @@ fn validate_function_profile(
     for parameter in &function.params {
         if parameter.ownership != OwnershipMode::Value || !admitted(&parameter.ty) {
             return Err(admission(format!(
-                "Public Scalar Export Profile v1 function `{}` has a non-value scalar parameter",
-                function.id
-            )));
+                "function `{}` has the parameter `{}`, which a web export does not take",
+                function.id,
+                words::parameter_text(program, &parameter.name, parameter.ownership, &parameter.ty)
+            ))
+            .with_help(crossing_help(program, &parameter.ty, true))
+            .placed(parameter.span));
         }
     }
     if !admitted(&function.return_type) {
         return Err(admission(format!(
-            "Public Scalar Export Profile v1 function `{}` has a non-scalar result",
-            function.id
-        )));
+            "function `{}` returns `{}`, which a web export does not take",
+            function.id,
+            words::type_text(program, &function.return_type)
+        ))
+        .with_help(crossing_help(program, &function.return_type, false))
+        .placed(function.span));
     }
     for expression in function
         .requires
@@ -496,13 +542,14 @@ fn validate_function_profile(
         } else if collections {
             internal_collections::validate_expression(program, expression, &function.id)?;
         } else {
-            validate_expression_profile(expression, &function.id)?;
+            validate_expression_profile(program, expression, &function.id)?;
         }
     }
     Ok(())
 }
 
 fn validate_expression_profile(
+    program: &ResolvedProgram,
     expression: &ResolvedExpr,
     function_id: &DeclarationId,
 ) -> Result<(), Diagnostic> {
@@ -521,9 +568,7 @@ fn validate_expression_profile(
                 && !hir::function_value::is_signature(&expression.ty)
                 && !expression.ty.is_mut_function())
         {
-            return Err(admission(format!(
-                "Public Scalar Export Profile v1 function `{function_id}` contains a non-value scalar expression"
-            )));
+            return Err(outside(program, expression, function_id));
         }
         match &expression.kind {
             ResolvedExprKind::LexicalExit { value, .. } => pending.extend(value.as_deref()),
@@ -533,18 +578,18 @@ fn validate_expression_profile(
             }
             ResolvedExprKind::FunctionReference { .. }
                 if hir::function_value::is_signature(&expression.ty) => {}
-            ResolvedExprKind::FunctionReference { .. } => return Err(admission(format!(
-                "Public Scalar Export Profile v1 function `{function_id}` contains an invalid function value"
-            ))),
+            ResolvedExprKind::FunctionReference { .. } => {
+                return Err(outside(program, expression, function_id))
+            }
             ResolvedExprKind::Invoke { callable, args }
                 if hir::function_value::is_signature(&callable.ty) =>
             {
                 pending.push(callable);
                 pending.extend(args.iter());
             }
-            ResolvedExprKind::Invoke { .. } => return Err(admission(format!(
-                "Public Scalar Export Profile v1 function `{function_id}` contains an invalid function invocation"
-            ))),
+            ResolvedExprKind::Invoke { .. } => {
+                return Err(outside(program, expression, function_id))
+            }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
@@ -554,21 +599,17 @@ fn validate_expression_profile(
             | ResolvedExprKind::Float64(_)
             | ResolvedExprKind::Bool(_)
             | ResolvedExprKind::String(_)
-        | ResolvedExprKind::BorrowedUtf8Literal(_) => {}
+            | ResolvedExprKind::BorrowedUtf8Literal(_) => {}
             ResolvedExprKind::VecConstructor { .. }
             | ResolvedExprKind::ArrayU8(_)
             | ResolvedExprKind::RepeatArrayU8 { .. }
             | ResolvedExprKind::BorrowPlace { .. }
             | ResolvedExprKind::ByteRange { .. } => {
-                return Err(admission(format!(
-                    "Public Scalar Export Profile v1 function `{function_id}` contains portable byte data"
-                )));
+                return Err(outside(program, expression, function_id));
             }
             ResolvedExprKind::Place(place) => {
                 if !place.projections.is_empty() {
-                    return Err(admission(format!(
-                        "Public Scalar Export Profile v1 function `{function_id}` projects an aggregate value"
-                    )));
+                    return Err(outside(program, expression, function_id));
                 }
             }
             ResolvedExprKind::Call {
@@ -579,21 +620,15 @@ fn validate_expression_profile(
             } => {
                 // `instances_are_scalar` has proved each instance of the program.
                 if !type_arguments.is_empty() && instance.is_none() {
-                    return Err(admission(format!(
-                        "Public Scalar Export Profile v1 function `{function_id}` calls a generic function"
-                    )));
+                    return Err(outside(program, expression, function_id));
                 }
                 pending.extend(args.iter());
             }
             ResolvedExprKind::NativeRustImportCall(_) => {
-                return Err(admission(format!(
-                    "Public Scalar Export Profile v1 function `{function_id}` calls a native import"
-                )));
+                return Err(outside(program, expression, function_id));
             }
             ResolvedExprKind::HostCommandCall(_) => {
-                return Err(admission(format!(
-                    "Public Scalar Export Profile v1 function `{function_id}` uses command I/O"
-                )));
+                return Err(outside(program, expression, function_id));
             }
             ResolvedExprKind::Unary { value, .. } => pending.push(value),
             ResolvedExprKind::Binary { left, right, .. } => {
@@ -607,8 +642,11 @@ fn validate_expression_profile(
                             || !internal_value_type(&binding.ty)
                         {
                             return Err(admission(format!(
-                                "Public Scalar Export Profile v1 function `{function_id}` binds a non-value scalar"
-                            )));
+                                "function `{function_id}` binds `{}`, which a web export does not take",
+                                words::parameter_text(program, &binding.name, binding.ownership, &binding.ty)
+                            ))
+                            .with_help(body_help(&binding.ty))
+                            .placed(binding.span));
                         }
                     }
                     for index in 0..statement.child_count() {
@@ -634,12 +672,7 @@ fn validate_expression_profile(
                 mode,
                 scrutinee,
                 arms,
-            } if internal_copy_record::selects_copy_value(
-                *mode,
-                scrutinee,
-                arms,
-            ) =>
-            {
+            } if internal_copy_record::selects_copy_value(program, *mode, scrutinee, arms) => {
                 pending.push(scrutinee);
                 for arm in arms {
                     pending.extend(arm.guard.as_deref());
@@ -650,8 +683,9 @@ fn validate_expression_profile(
             ResolvedExprKind::ConstructVariant { fields, .. } => {
                 pending.extend(fields.iter().map(|field| &field.value));
             }
-            ResolvedExprKind::Try { operand, .. }
-            | ResolvedExprKind::TryOption { operand, .. } => pending.push(operand),
+            ResolvedExprKind::Try { operand, .. } | ResolvedExprKind::TryOption { operand, .. } => {
+                pending.push(operand)
+            }
             ResolvedExprKind::ConstructRecord { .. }
             | ResolvedExprKind::LiteralFormat { .. }
             | ResolvedExprKind::VecFieldRead { .. }
@@ -661,13 +695,65 @@ fn validate_expression_profile(
             | ResolvedExprKind::Project { .. }
             | ResolvedExprKind::Upcast { .. }
             | ResolvedExprKind::Yield { .. } => {
-                return Err(admission(format!(
-                    "Public Scalar Export Profile v1 function `{function_id}` contains an aggregate, variant, or result expression"
-                )));
+                return Err(outside(program, expression, function_id));
             }
         }
     }
     Ok(())
+}
+
+fn outside(
+    program: &ResolvedProgram,
+    expression: &ResolvedExpr,
+    function: &DeclarationId,
+) -> Diagnostic {
+    admission(format!(
+        "function `{function}` contains {}, which a web export does not take",
+        words::form(program, expression)
+    ))
+    .with_help(body_help(&expression.ty))
+    .placed(expression.span)
+}
+
+/// The generic functions of `program`, whose types no scalar profile takes.
+fn generic_functions(program: &ResolvedProgram) -> Diagnostic {
+    let refusal = admission(
+        "Public Scalar Export Profile v1 does not admit generic function templates or instances",
+    );
+    match program.function_templates.first() {
+        Some(template) => refusal
+            .with_help(format!(
+                "generic function `{}`: a web export takes one whose instances have \
+                 only scalar parameters, bodies and results; write it for one type, or build the \
+                 whole program from `main` without `--export`",
+                template.name
+            ))
+            .placed(template.span),
+        None => refusal,
+    }
+}
+
+const NO_EFFECTS: &str = "an exported function and what it calls take no effects: keep the \
+     effects in another file, or build the whole program from `main` without `--export`; \
+     `--profile text-toolkit-v1` takes `fs.read`, `process.stderr.write` and \
+     `process.stdout.write`";
+const AUTHOR_ID: &str = "write `@id(\"..\")` before the function or method";
+const MANY_PARAMETERS: &str = "take fewer parameters, for example a record of scalars in a \
+     function that is not itself an export";
+
+/// What to do with a value in a body that this profile does not take.
+fn body_help(ty: &ResolvedType) -> &'static str {
+    match ty {
+        ResolvedType::String | ResolvedType::Str => {
+            "build texts with `--profile text-toolkit-v1`, or the whole program from `main` \
+             without `--export`"
+        }
+        _ => {
+            "behind `--export` a body uses scalars, `Option` and `Result` of scalars, and \
+             records of scalars; build a program that works on other data from `main`, without \
+             `--export`"
+        }
+    }
 }
 
 // A body may use `usize`, which lowers to a portable u64. Public
@@ -676,9 +762,55 @@ fn internal_scalar_type(ty: &ResolvedType) -> bool {
     scalar_type(ty).is_some() || *ty == ResolvedType::Usize
 }
 
+/// Keep by-value pattern selection and the aggregate emitter on the same
+/// internal variant profile. The public signature still uses scalar_type.
+pub(super) fn internal_copy_variant(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    hir::generic_result::copy_outcome(ty) || authored_copy_variant(program, ty)
+}
+
+fn authored_copy_variant(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, .. }
+            if program.declarations.variant_cases(declaration).is_some()
+                && internal_copy_record::admitted_type(program, ty))
+}
+
 /// A value inside a body, which may also be a Copy `Option` or `Result`.
 fn internal_value_type(ty: &ResolvedType) -> bool {
     internal_scalar_type(ty) || hir::generic_result::copy_outcome(ty)
+}
+
+/// What to write where a type that is no public scalar meets this profile.
+fn crossing_help(program: &ResolvedProgram, ty: &ResolvedType, parameter: bool) -> &'static str {
+    match ty {
+        ResolvedType::Usize => {
+            "a `usize` is as wide as its host: take and return an `i64`, and convert in the body \
+             with `n as usize` and `n as i64`"
+        }
+        ResolvedType::String | ResolvedType::Str => {
+            "no text crosses this boundary: export a function of scalars, whose body may use \
+             texts with `--profile text-toolkit-v1`; a program that prints is built without \
+             `--export`"
+        }
+        _ if authored_copy_variant(program, ty) => {
+            if parameter {
+                "take scalar parameters and construct the variant inside the body"
+            } else {
+                "match the variant inside the body and return a scalar"
+            }
+        }
+        ResolvedType::Nominal { declaration, .. }
+            if parameter && !declaration.as_str().starts_with("core.") =>
+        {
+            "take each field as a parameter and build the record in the body"
+        }
+        ResolvedType::Nominal { declaration, .. } if !declaration.as_str().starts_with("core.") => {
+            "return one field, and select one export for each field you need"
+        }
+        _ => {
+            "only `i64`, `i32`, `u8`, `char`, `f32`, `f64` and `bool` cross this boundary; a \
+             program that works on other data is built without `--export` and runs from `main`"
+        }
+    }
 }
 
 fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {

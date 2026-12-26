@@ -6,6 +6,21 @@ use semaprax::diagnostic::Diagnostic;
 use semaprax::project;
 
 use super::super::declared_tests;
+use super::super::source_execution::project_program;
+
+/// Only the opt-in projection needs verdicts for failed laws. Their full
+/// v1 report contains a human reason, which must never be parsed as a verdict.
+#[derive(Default)]
+pub(crate) struct Decisions(std::collections::BTreeMap<String, &'static str>);
+
+impl Decisions {
+    pub(crate) fn record(&mut self, laws: &[semaprax::properties::LawSample]) {
+        self.0.extend(
+            laws.iter()
+                .map(|law| (law.stable_id().to_owned(), law.decision())),
+        );
+    }
+}
 
 pub(crate) fn execute_held(
     command: &str,
@@ -17,18 +32,29 @@ pub(crate) fn execute_held(
     let envelope_bytes = options.max_bytes.filter(|_| !options.coverage);
     let execution_options = project::ProjectExecutionOptions::new(
         envelope_bytes.unwrap_or(defaults.max_bytes),
-        options.max_steps.unwrap_or(defaults.max_steps),
+        options.max_steps.unwrap_or(if command == "run" {
+            semaprax::interpreter::MAX_STEPS_LIMIT
+        } else {
+            semaprax::interpreter::RUN_MAX_STEPS
+        }),
     )
     .map_err(|error| report(&[error], options.json))?;
     if let Some(selection) = &options.test_selection {
         if !selection.affected_by.is_empty() {
             return execute_affected(manifest_path, selection, options, &execution_options);
         }
-        let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
-            let (mut output, passed) = snapshot.select_test_cases(
+        let selected = project::with_authenticated_project(manifest_path, |snapshot| {
+            let mut decisions = selection.decisions.then(Decisions::default);
+            let (mut output, passed) = snapshot.select_test_cases_with_laws(
                 &selection.cases,
                 selection.revision.as_deref(),
                 &execution_options,
+                |revision, laws| {
+                    super::super::lint::prove_project_laws(revision, laws);
+                    if let Some(decisions) = &mut decisions {
+                        decisions.record(laws);
+                    }
+                },
             )?;
             if selection.brief || selection.lines || options.summary {
                 output = project_selection(
@@ -36,14 +62,19 @@ pub(crate) fn execute_held(
                     execution_options.max_bytes,
                     selection.lines,
                     options.summary,
+                    decisions.as_ref(),
                 )?;
             }
             Ok((output, passed))
         })
         .map_err(|errors| {
             let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-            report(&errors, options.json)
-        })?;
+            test_program_or_report(manifest_path, errors, options)
+        });
+        let (output, passed) = match selected {
+            Ok(selected) => selected,
+            Err(ended) => return ended,
+        };
         if !output.is_empty() {
             println!("{output}");
         }
@@ -59,9 +90,12 @@ pub(crate) fn execute_held(
     let completed = project::with_authenticated_project(manifest_path, |snapshot| {
         if command == "test" && !options.coverage {
             laws = snapshot.sample_laws()?;
+            super::super::lint::prove_project_laws(&snapshot.retain_revision(), &mut laws);
+            declared_tests::require_decisions(&mut laws, options);
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
+                    None,
                     tests,
                     options.max_steps,
                     None,
@@ -135,11 +169,17 @@ pub(crate) fn execute_held(
             }
         }
         Ok(Some((execution, command_note, None)))
-    })
-    .map_err(|errors| {
-        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-        report(&errors, options.json)
-    })?;
+    });
+    let completed = match completed {
+        Ok(completed) => completed,
+        Err(errors) => {
+            let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+            if command == "run" && project::ProjectProgram::may_follow(&errors) {
+                return project_program::run_after_refusal(manifest_path, errors, options);
+            }
+            return test_program_or_report(manifest_path, errors, options);
+        }
+    };
     let Some((execution, command_note, coverage)) = completed else {
         return declared_tests::publish(&declared, &laws, options);
     };
@@ -168,9 +208,17 @@ pub(crate) fn execute_held(
         }
         ("run", outcome) => {
             if !options.json {
+                let detail = failure_text(execution.failure(), execution.fault());
                 let line = match outcome {
+                    // One plain sentence first, as a single file with effects
+                    // has it; the status and the detail lines follow.
                     project::ProjectExecutionOutcome::LanguageFailure(status) => format!(
-                        "project execution failed with language status {}",
+                        "{}project execution failed with language status {}",
+                        super::super::source_execution::failure_sentence(
+                            status.domain_id(),
+                            u64::from(status.code()),
+                            &detail
+                        ),
                         project_status_text(status)
                     ),
                     project::ProjectExecutionOutcome::FuelExhausted => super::step_budget::refusal(
@@ -180,10 +228,7 @@ pub(crate) fn execute_held(
                     ),
                     _ => semaprax::interpreter::call_depth_refusal("project execution"),
                 };
-                eprint!(
-                    "{line}\n{}",
-                    failure_text(execution.failure(), execution.fault())
-                );
+                eprint!("{line}\n{detail}");
             }
             Err(1)
         }
@@ -195,6 +240,20 @@ pub(crate) fn execute_held(
             declared_tests::publish_laws(&laws, options).and(result)
         }
         _ => unreachable!("validated project execution command"),
+    }
+}
+
+/// End a command that the ordinary link refused with `errors`: `test` goes on
+/// where the Project runs as one program.
+fn test_program_or_report(
+    manifest_path: &Path,
+    errors: Vec<Diagnostic>,
+    options: &super::execution::ExecutionOptions,
+) -> Result<(), u8> {
+    if project::ProjectProgram::may_follow(&errors) {
+        project_program::test_after_refusal(manifest_path, errors, options)
+    } else {
+        Err(report(&errors, options.json))
     }
 }
 
@@ -215,7 +274,9 @@ fn execute_affected(
         let affected = revision.affected_test_cases(&selection.affected_by)?;
         if let Some(reason) = affected.whole_suite {
             eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
-            let laws = snapshot.sample_laws()?;
+            let mut laws = snapshot.sample_laws()?;
+            super::super::lint::prove_project_laws(&revision, &mut laws);
+            declared_tests::require_decisions(&mut laws, options);
             let execution = snapshot.execute_test(execution_options)?;
             return Ok(Err((execution, laws)));
         }
@@ -225,22 +286,36 @@ fn execute_affected(
             affected.available,
             affected.available - affected.cases.len()
         );
-        let (mut output, passed) =
-            revision.run_affected_test_cases(&affected.cases, execution_options)?;
+        let mut decisions = selection.decisions.then(Decisions::default);
+        let (mut output, passed) = revision.run_affected_test_cases_with_laws(
+            &affected.cases,
+            execution_options,
+            |revision, laws| {
+                super::super::lint::prove_project_laws(revision, laws);
+                if let Some(decisions) = &mut decisions {
+                    decisions.record(laws);
+                }
+            },
+        )?;
         if selection.lines || options.summary {
             output = project_selection(
                 &output,
                 execution_options.max_bytes,
                 selection.lines,
                 options.summary,
+                decisions.as_ref(),
             )?;
         }
         Ok(Ok((output, passed)))
     })
     .map_err(|errors| {
         let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-        report(&errors, options.json)
-    })?;
+        test_program_or_report(manifest_path, errors, options)
+    });
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(ended) => return ended,
+    };
     match outcome {
         Ok((output, passed)) => {
             if !output.is_empty() {
@@ -264,11 +339,12 @@ fn execute_affected(
 
 /// Project an already bounded, freshly evaluated selection while its inputs
 /// remain held. Never use a caller-supplied result as an execution decision.
-fn project_selection(
+pub(crate) fn project_selection(
     full: &str,
     max_bytes: usize,
     lines: bool,
     summary: bool,
+    decisions: Option<&Decisions>,
 ) -> Result<String, Vec<Diagnostic>> {
     use serde_json::{json, Value};
     let invalid = || {
@@ -296,7 +372,7 @@ fn project_selection(
                 }
                 Some("fuel_exhausted" | "call_depth_exceeded") => {}
                 Some("law_held") => continue,
-                Some("law_failed") => item["reason"] = outcome["reason"].clone(),
+                Some("law_failed" | "test_failed") => item["reason"] = outcome["reason"].clone(),
                 _ => return Err(invalid()),
             }
             failures.push(item);
@@ -320,6 +396,7 @@ fn project_selection(
             if index != 0 {
                 output.push('\n');
             }
+            let decision = decisions.and_then(|table| table.0.get(id)).copied();
             if row["mode"] == "list" {
                 output.push_str(id);
             } else if failures.peek().is_some_and(|item| item["index"] == index) {
@@ -333,8 +410,8 @@ fn project_selection(
                         Some(phase) => phase.to_owned(),
                         None => format!("language_failure {}", item["code"]),
                     },
-                    // One line per case, also for a proposition of several.
-                    "law_failed" => item["reason"]
+                    // One line per case, also for a reason of several.
+                    "law_failed" | "test_failed" => item["reason"]
                         .as_str()
                         .ok_or_else(invalid)?
                         .split_whitespace()
@@ -342,9 +419,20 @@ fn project_selection(
                         .join(" "),
                     _ => kind.to_owned(),
                 };
-                output.push_str(&format!("FAIL {id} {reason}"));
+                let label = match decision {
+                    Some("refuted") => "REFUTED",
+                    Some("not_evaluated") => "NOT_EVALUATED",
+                    None => "FAIL",
+                    _ => return Err(invalid()),
+                };
+                output.push_str(&format!("{label} {id} {reason}"));
             } else {
-                output.push_str("PASS ");
+                output.push_str(match decision {
+                    Some("proved") => "PROVED ",
+                    Some("undecided") => "UNDECIDED ",
+                    None => "PASS ",
+                    _ => return Err(invalid()),
+                });
                 output.push_str(id);
             }
         }
@@ -381,7 +469,7 @@ fn project_selection(
 
 fn skipped_note(skipped: &project::SkippedTestCase) -> String {
     format!(
-        "note: `{}` is not a test case: {}; a case is `fn test_<name>() -> i64` with an `@id` and no parameters",
+        "note: `{}` is not a test case: {}; a case is `fn test_<name>()` without parameters",
         skipped.name, skipped.reason
     )
 }
@@ -662,10 +750,12 @@ pub(crate) fn report_build_success(
 }
 
 fn report(errors: &[Diagnostic], json: bool) -> u8 {
-    for error in errors {
-        if json {
+    if json {
+        for error in errors {
             println!("{}", error.json());
-        } else {
+        }
+    } else {
+        for error in super::identity_notes::folded(errors).iter() {
             eprintln!("{error}");
         }
     }

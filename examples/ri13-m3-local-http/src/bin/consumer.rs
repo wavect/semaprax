@@ -204,7 +204,12 @@ fn run_case(
 }
 
 fn main() {
-    rustls::crypto::ring::default_provider()
+    #[expect(
+        deprecated,
+        reason = "match the native host's pinned ring TLS provider"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    provider
         .install_default()
         .expect("install explicit rustls provider");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

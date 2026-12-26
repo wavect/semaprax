@@ -202,9 +202,15 @@ pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usi
     }
 }
 
-/// Why `--strict` fails a report: every deferred function and every function
-/// with a case that exceeded the call depth or whose `decreases` measure did
-/// not decrease.
+/// The stops of an operation that `--strict` takes for an unguarded failure.
+/// An overflow is not one: every `a + b` without bounds has one, and the
+/// report counts it in `runtime_reasons`.
+const UNGUARDED: [&str; 2] = ["division_by_zero", "remainder_by_zero"];
+
+/// Why `--strict` fails a report: every function that an input which meets
+/// its `requires` stops at a division by zero or an index, every
+/// deferred function and every function with a case that exceeded the call
+/// depth, broke a loop `invariant` or whose `decreases` measure did not decrease.
 pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
@@ -223,7 +229,28 @@ pub fn strict_failures(report: &str) -> Vec<String> {
             };
             failures.push(format!("`{name}` is deferred ({reason}){note}"));
         }
-        for reason in ["call_depth_exceeded", "measure_not_decreasing"] {
+        // An input that met `requires` and stopped the function is a witness
+        // of an operation that nothing guards (#3071).
+        let stops = function["runtime_reasons"].as_array().into_iter().flatten();
+        let stops: Vec<&str> = stops
+            .filter_map(serde_json::Value::as_str)
+            .filter(|reason| {
+                UNGUARDED.contains(reason) || reason.contains("index") || reason.contains("bounds")
+            })
+            .collect();
+        if !stops.is_empty() {
+            failures.push(format!(
+                "`{name}` stops for an input that meets its `requires` ({}); state the condition \
+                 in `requires` or handle the case",
+                stops.join(", ")
+            ));
+        }
+        for reason in [
+            "call_depth_exceeded",
+            "measure_not_decreasing",
+            data::LOOP_INVARIANT_VIOLATED,
+            data::QUANTIFIER_VIOLATED,
+        ] {
             let reasons = function["runtime_reasons"].as_array();
             if reasons.is_some_and(|reasons| reasons.iter().any(|found| found == reason)) {
                 failures.push(format!("`{name}` has a case with {reason}"));

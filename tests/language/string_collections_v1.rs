@@ -210,14 +210,14 @@ fn value_index() -> i64
 @id("coll.capacity")
 fn capacity() -> i64
 {
-    let huge = map_new(65537usize);
+    let huge = map_new(1048577usize);
     0
 }
 
 @id("coll.max_capacity")
 fn max_capacity() -> i64
 {
-    let mut largest = map_new(65536usize);
+    let mut largest = map_new(1048576usize);
     largest = map_add(largest, "k", 2);
     map_get_or(largest, "k", 0)
 }
@@ -460,15 +460,6 @@ fn misplaced_maps_have_stable_diagnostics() {
         )
         .0,
         "SPX-S113"
-    );
-    // Collection parameters require an explicit ownership mode.
-    assert_eq!(
-        first_code(
-            "@id(\"t.f\")\nfn f(m: Map<i64, i64>) -> i64\n{\n    0\n}\n\n",
-            "    0",
-        )
-        .0,
-        "SPX-O001"
     );
     // Whole replacement and reuse after the reopen keep their ownership codes.
     assert_eq!(

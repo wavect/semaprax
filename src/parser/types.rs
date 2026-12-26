@@ -164,23 +164,44 @@ impl Parser {
     /// instantiation. Any other spelling, including a bare `Map`, is refused
     /// here with one stable diagnostic that names the admitted form.
     fn string_map_type(&mut self) -> Result<Type, Diagnostic> {
-        let refusal = |parser: &Self, found: String| {
+        let refusal = |parser: &Self, found: String, help: &str| {
             parser
                 .error_previous(
                     "SPX-T274",
                     format!("Map v2 requires string/i64/bool keys and scalar/String values, not `{found}`"),
                 )
-                .with_help(
-                    "write `Map<K, V>` with K string/i64/bool and V string or a scalar",
-                )
+                .with_help(help)
         };
+        let forms = "write `Map<K, V>` with K string/i64/bool and V string or a scalar";
         if !self.at(&TokenKind::Lt) {
-            return Err(refusal(self, "Map".to_owned()));
+            return Err(refusal(self, "Map".to_owned(), forms));
         }
         let arguments = self.type_arguments()?;
         if arguments.as_slice() == [Type::String, Type::I64] {
             return Ok(Type::StringMap);
         }
+        let help = match arguments.first() {
+            Some(Type::Char) => {
+                "write `Map<string, V>`: a `char` is a key of it as the text of that one \
+                 character, as in `m[c] = m.get_or(c, 0) + 1;`"
+            }
+            Some(Type::Usize | Type::I32 | Type::U8) => {
+                "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
+            }
+            // A list as the value: the lists are rows (#3058).
+            _ if matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Vec") => {
+                "keep the lists as the rows of a `Vec<Vec<T>>` and the place of each in a \
+                 `Map<string, i64>`: `m[key] = rows.len() as i64; rows.push([1]);`, then \
+                 `rows[m[key]].push(2);` and `rows[m[key]].len()`"
+            }
+            _ if matches!(arguments.get(1), Some(Type::Named { .. })) => {
+                "a value is a scalar, a text, a record of this file, or a `Vec` of one of those; \
+                 keep others in a `Vec<T>` and the place of each in a `Map<string, i64>`: \
+                 `m[key] = v.len() as i64; v.push(value);`, then `v[m[key]].price`"
+            }
+            _ => forms,
+        };
+        let cases = self.map_of_cases_help(&arguments);
         let found = Type::Named {
             name: "Map".to_owned(),
             arguments,
@@ -188,7 +209,78 @@ impl Parser {
         if crate::map_ops::ast_collection(&found) {
             return Ok(found);
         }
-        Err(refusal(self, found.to_string()))
+        Err(refusal(
+            self,
+            found.to_string(),
+            cases.as_deref().unwrap_or(help),
+        ))
+    }
+
+    /// The form to write for a `Map` whose key or value is a variant of this
+    /// file or an `Option` (#3055). A `Map` holds one scalar or one text for a
+    /// key; a vector holds the cases.
+    fn map_of_cases_help(&self, arguments: &[Type]) -> Option<String> {
+        let variant = |ty: &Type| match ty {
+            Type::Named { name, arguments }
+                if arguments.is_empty() && self.declares_variant(name) =>
+            {
+                Some(name.clone())
+            }
+            _ => None,
+        };
+        let [key, value] = arguments else {
+            return None;
+        };
+        if let Some(name) = variant(key) {
+            return Some(format!(
+                "a `Map` has no variant as its key: give each case of `{name}` a number in a \
+                 function, `fn number(value: {name}) -> i64 {{ match value {{ … }} }}`, and write \
+                 `Map<i64, V>` with `m[number(value)]`"
+            ));
+        }
+        if !crate::map_ops::ast_key(key) {
+            return None;
+        }
+        if let Some(name) = variant(value) {
+            return Some(format!(
+                "`{name}` does not fit a map row. A local variant may have at most seven \
+                 payload fields across all cases, each a Copy scalar or a reference to itself. \
+                 Write `Map<{key}, i64>` with a case number for each key and keep other data separately"
+            ));
+        }
+        match value {
+            Type::Named { name, arguments } if name == "Option" => match arguments.as_slice() {
+                [inner] if crate::map_ops::ast_value(inner) => Some(format!(
+                    "a `Map` holds no `Option`: a key that is absent is the `None`; write \
+                     `Map<{key}, {inner}>` and read it with `match m.get(key) {{ Some(v) => …, \
+                     None => … }}`"
+                )),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub(super) fn function_type_parameters(
+        &mut self,
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<String>), Diagnostic> {
+        if !self.at(&TokenKind::Lt)
+            || !matches!(
+                self.tokens.get(self.cursor + 2).map(|t| &t.kind),
+                Some(TokenKind::Colon)
+            )
+        {
+            return self.type_parameters().map(|parameters| (parameters, None));
+        }
+        self.bump();
+        let (name, span) = self.ident("generic type parameter")?;
+        self.expect(&TokenKind::Colon, "`:` before protocol bound")?;
+        let (protocol, _) = self.ident("protocol name")?;
+        self.expect(&TokenKind::Gt, "`>` after protocol bound")?;
+        Ok((
+            vec![TypeParameterDeclaration { name, span }],
+            Some(protocol),
+        ))
     }
 
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {

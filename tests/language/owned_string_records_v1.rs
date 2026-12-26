@@ -158,10 +158,6 @@ fn owned_string_record_refusals_and_hostile_hir_remain_compile_time_errors() {
     assert_eq!(hir::validate(&forged).unwrap_err().code, "SPX-H006");
     for (source, diagnostic) in [
         (
-            SOURCE.replace("item: borrow Task", "item: Task"),
-            "SPX-O001",
-        ),
-        (
             SOURCE.replace(
                 "consume(updated) + before + after",
                 "consume(updated) + consume(updated) + before + after",
@@ -355,11 +351,51 @@ fn owned_string_record_layout_cannot_silently_drop_record_invariants() {
     assert!(semaprax::verify::verify(&ast).is_empty());
     let document = semaprax::graph::to_json(&ast).unwrap();
     assert!(document.contains("packet#invariant"));
+    // A clause that does more than read scalars and lengths of texts keeps the
+    // record out; otherwise it is checked where it is produced.
+    let produced = format!("{declaration} @id(\"main\") fn main()->i64{{let packet = Packet {{ label: \"a\", quantity: 1 }}; packet.quantity}}");
+    let ast = semaprax::parse(&produced, "invariant-checked.spx").unwrap();
+    assert!(semaprax::verify::verify(&ast).is_empty());
+    assert!(semaprax::hir::resolve(&ast)
+        .unwrap()
+        .functions
+        .iter()
+        .any(|function| function.id.as_str() == "packet#check"));
+    let beyond = declaration.replace("quantity>0", "quantity>string_len(\"a\")");
     let executable =
-        format!("{declaration} fn pass(value:own Packet)->Packet{{value}} fn main()->i64{{0}}");
+        format!("{beyond} fn pass(value:own Packet)->Packet{{value}} fn main()->i64{{0}}");
     let ast = semaprax::parse(&executable, "invariant-executable.spx").unwrap();
     assert!(semaprax::verify::verify(&ast)
         .iter()
         .any(|error| error.code == "SPX-T309"));
     assert!(semaprax::hir::resolve(&ast).is_err());
+}
+
+/// A field store into a record that owns a text passed source verification and
+/// stopped in HIR validation with the internal `SPX-H006`. The parser moves the
+/// fields of a `let mut` record to names (`parser/field_changes.rs`); a record that
+/// may not change keeps the store and its refusal.
+#[test]
+fn a_field_of_a_record_that_owns_a_text_is_not_assigned() {
+    for store in ["row.n = 2;", "row.n += 2;"] {
+        let source = format!(
+            r#"module assign.owned; @id("row") record Row {{@id("row.s") s:string,@id("row.n") n:i64,}} @id("main") fn main()->i64{{let mut row = Row {{ s: "a", n: 1 }}; {store} row.n}}"#
+        );
+        let ast = semaprax::parse(&source, "assign-owned.spx").unwrap();
+        assert!(semaprax::verify::verify(&ast).is_empty(), "{store}");
+        semaprax::hir::resolve(&ast).unwrap();
+        let source = source.replace("let mut row", "let row");
+        let ast = semaprax::parse(&source, "assign-owned.spx").unwrap();
+        let diagnostics = semaprax::verify::verify(&ast);
+        let refused = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == "SPX-U109")
+            .unwrap_or_else(|| panic!("{store}: {diagnostics:?}"));
+        assert!(
+            refused
+                .message
+                .starts_with("cannot assign to a field of `row`"),
+            "{refused:?}"
+        );
+    }
 }

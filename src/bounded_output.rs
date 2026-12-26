@@ -173,11 +173,9 @@ pub(crate) fn with_limit_usage_refusal<T>(
             if let Some(parent) = previous {
                 if !reserve(Some(&parent), consumed) {
                     record_refusal(&parent, consumed);
-                    // A refused reservation normally means nothing was
-                    // written, but here the child already emitted the bytes:
-                    // they cannot be un-spent. Charge the parent anyway, so
-                    // `consumed` and `active_remaining` stay truthful, and
-                    // report the refusal.
+                    // A refusal usually means no write. The child already emitted
+                    // these bytes, so charge the parent and report refusal to keep
+                    // `consumed` and `active_remaining` accurate.
                     let remaining = parent.remaining.get();
                     parent.remaining.set(remaining.saturating_sub(consumed));
                     #[cfg(test)]
@@ -241,6 +239,23 @@ pub(crate) fn with_limit_usage_refusal_site<T>(
 
 fn active() -> Option<Rc<Budget>> {
     ACTIVE.with(|active| active.borrow().clone())
+}
+
+/// Read or debit the active budget without taking ownership. Validation does
+/// this for nearly every node. The closure must never enter or leave a budget.
+/// Refuse outside it so [`record_refusal`] sees the call site.
+fn with_active<T>(operation: impl FnOnce(Option<&Budget>) -> T) -> T {
+    ACTIVE.with(|active| operation(active.borrow().as_deref()))
+}
+
+/// Whether the required reservation of `length` would be admitted.
+fn admits(budget: Option<&Budget>, length: usize) -> bool {
+    budget.is_none_or(|budget| {
+        !budget.overflowed.get()
+            && length
+                .checked_add(budget.floor.get())
+                .is_some_and(|required| required <= budget.remaining.get())
+    })
 }
 
 #[track_caller]
@@ -331,18 +346,17 @@ pub(crate) fn reserve_active(length: usize) -> bool {
 /// Read-only eligibility for a prospective required reservation. This grants
 /// no storage, spends no bytes and leaves the original refusal frontier intact.
 pub(crate) fn active_required_fits(length: usize) -> bool {
-    active().is_none_or(|budget| {
-        !budget.overflowed.get()
-            && length
-                .checked_add(budget.floor.get())
-                .is_some_and(|required| required <= budget.remaining.get())
-    })
+    with_active(|budget| admits(budget, length))
 }
 
 /// Required work cannot turn a reserved-floor refusal into successful output.
 /// Preserve the ordinary reservation debit while making every refusal sticky.
 #[track_caller]
 pub(crate) fn reserve_active_required(length: usize) -> bool {
+    // An admitted request records no site, so it may be debited in place.
+    if with_active(|budget| admits(budget, length) && reserve_optional(budget, length)) {
+        return true;
+    }
     let budget = active();
     if budget
         .as_ref()
@@ -423,23 +437,29 @@ pub(crate) fn active_ledger_snapshot(
 }
 
 pub(crate) fn active_remaining() -> Option<usize> {
-    active().map(|budget| budget.remaining.get())
+    with_active(|budget| budget.map(|budget| budget.remaining.get()))
 }
 
 /// Read-only allowance outside the reserved trailer lane; grants no storage.
 pub(crate) fn active_usable_remaining() -> Option<usize> {
-    active().map(|budget| budget.remaining.get().saturating_sub(budget.floor.get()))
+    with_active(|budget| {
+        budget.map(|budget| budget.remaining.get().saturating_sub(budget.floor.get()))
+    })
 }
 
 /// Infallible bounded helpers may return an empty carrier after refusal.
-/// Publication boundaries must reject that sticky state even when their
-/// surrounding operation otherwise returned success.
+/// Publication must reject sticky refusal even if the operation succeeded.
 pub(crate) fn active_refused() -> bool {
-    active().is_some_and(|budget| budget.overflowed.get())
+    with_active(|budget| budget.is_some_and(|budget| budget.overflowed.get()))
 }
 
 pub(crate) fn active_limit() -> Option<usize> {
-    active().map(|budget| budget.initial)
+    with_active(|budget| budget.map(|budget| budget.initial))
+}
+
+/// Whether no budget is active or the active one has refused, in one lookup.
+pub(crate) fn active_absent_or_refused() -> bool {
+    with_active(|budget| budget.is_none_or(|budget| budget.overflowed.get()))
 }
 
 fn reserve_sink(captured: Option<&Rc<Budget>>, length: usize) -> bool {
@@ -463,19 +483,14 @@ macro_rules! bformat {
 }
 pub(crate) use bformat;
 
-/// Formats `arguments` in one pass, charging every append to the active
-/// budget before it is written.
+/// Format `arguments` in one pass, charging each append before writing it.
+/// Each placeholder runs once, so even a formatter whose output varies
+/// between calls can only publish bytes it paid for.
 ///
-/// Each placeholder's formatter runs exactly once, so a formatter that emits
-/// different bytes on different invocations cannot return bytes it was not
-/// charged for. A refused append stops formatting. Bytes already appended stay
-/// charged: the work was done even though the artifact is discarded.
-///
-/// Failure is never a successful artifact. A refused append, or a formatter
-/// that returns `fmt::Error` after a partial write, yields an empty string and
-/// fails the active budget closed through its overflow flag. Outside any
-/// budget a formatter error panics, as `std::format!` does, rather than
-/// publishing partial text.
+/// A refused append stops formatting. Refusal or `fmt::Error`, even after
+/// a partial write, sets the active budget's overflow flag and returns an
+/// empty string. Discarded bytes already appended stay charged. Outside a
+/// budget, formatter errors panic like `std::format!`.
 pub(crate) fn budgeted_format(arguments: fmt::Arguments<'_>) -> String {
     let budget = active();
     match format_within(budget.as_deref(), arguments) {
@@ -693,8 +708,7 @@ mod tests {
         set_active_floor, with_limit, with_limit_usage, BudgetedJoin as _, CappedString, CappedVec,
     };
 
-    /// Emits `first` on its first invocation and `later` on every other one,
-    /// counting invocations.
+    /// Counts calls and emits `first` once, then `later` on every subsequent call.
     struct Changing {
         calls: std::cell::Cell<usize>,
         first: &'static str,
@@ -845,8 +859,7 @@ mod tests {
 
     #[test]
     fn zero_and_one_byte_budgets_admit_only_what_fits() {
-        // A zero budget still admits an empty write: nothing is spent, so
-        // nothing overflows. The first byte is what fails.
+        // An empty write spends nothing. Only the first byte overflows a zero budget.
         let (empty, overflowed, used) = with_limit_usage(0, || {
             let mut output = CappedString::new();
             output.push_str("");
@@ -884,9 +897,8 @@ mod tests {
 
     #[test]
     fn budgets_count_bytes_and_never_split_a_code_point() {
-        // `é` is two bytes and `€` is three: a three-byte budget admits the
-        // first and must refuse the second whole rather than write a prefix
-        // of its encoding.
+        // Three bytes admit `é` (two bytes) but must refuse all three bytes
+        // of `€`, including any prefix of its encoding.
         let (output, overflowed) = with_limit(3, || {
             let mut output = CappedString::new();
             output.push('é');
@@ -898,8 +910,7 @@ mod tests {
         assert!(overflowed);
         assert_eq!(output.chars().count(), 1);
 
-        // Two characters, four bytes: the budget is spent in bytes, so a
-        // three-byte budget refuses the string outright.
+        // These two characters cost four bytes, so three bytes admit nothing.
         let (output, overflowed) = with_limit(3, || {
             let mut output = CappedString::new();
             output.push_str("éé");
@@ -959,9 +970,8 @@ mod tests {
     fn a_floor_reserves_a_trailer_lane_without_reporting_overflow() {
         let (_, overflowed, used) = with_limit_usage(10, || {
             assert!(set_active_floor(6));
-            // Five bytes fit the remaining ten but would eat into the six
-            // reserved for the trailer, so the reservation is refused. That
-            // refusal is a lane boundary, not a budget overflow.
+            // Five of the remaining ten bytes would invade the six-byte
+            // trailer. Hitting this lane boundary causes refusal without overflow.
             assert!(!reserve_active(5));
             assert_eq!(active_remaining(), Some(10));
             assert!(reserve_active(4));
@@ -975,9 +985,8 @@ mod tests {
         assert!(!overflowed);
         assert_eq!(used, 10);
 
-        // A floor larger than what remains is refused and leaves the previous
-        // floor in place, so the caller cannot silently arm an unsatisfiable
-        // reservation.
+        // Refuse a floor above the remainder and keep the previous floor
+        // so the caller cannot silently arm an impossible reservation.
         let (_, overflowed) = with_limit(10, || {
             assert!(!set_active_floor(11));
             assert!(reserve_active(10));
@@ -988,8 +997,7 @@ mod tests {
     #[test]
     fn preserving_reservations_check_a_trailer_without_arming_the_floor() {
         let (_, overflowed) = with_limit(7, || {
-            // Three bytes plus a five-byte trailer exceed seven, so the write
-            // is refused and nothing is spent.
+            // Three bytes plus a five-byte trailer exceed seven, so refusal spends nothing.
             assert!(!reserve_active_preserving(3, 5));
             assert_eq!(active_remaining(), Some(7));
             assert!(reserve_active_preserving(2, 5));
@@ -1047,16 +1055,14 @@ mod tests {
         let (inner, overflowed) = with_limit(5, || {
             let mut output = CappedString::new();
             output.push_str("ab");
-            // The child asks for a hundred bytes but may not exceed the three
-            // its parent still holds.
+            // The child requests 100 bytes but can use only its parent's remaining three.
             with_limit(100, || (active_limit(), active_remaining())).0
         });
         assert_eq!(inner, (Some(3), Some(3)));
         assert!(!overflowed);
 
-        // The clamp is real, not merely reported: the child cannot emit more
-        // than the parent's remainder, and its refusal is reported to the
-        // child's own caller without spending parent bytes.
+        // The clamp stops the child emitting beyond the parent's remainder.
+        // The child's caller sees refusal without spending parent bytes.
         let ((child, child_overflowed), overflowed, used) = with_limit_usage(5, || {
             let mut parent = CappedString::new();
             parent.push_str("ab");
@@ -1080,9 +1086,8 @@ mod tests {
                 let mut output = CappedString::new();
                 output.push_str("abcd");
             });
-            // The child stayed inside its own limit, so it reports no
-            // overflow; the parent debits the child on scope exit, discovers
-            // the bytes would eat its reserved trailer, and fails closed.
+            // The child stays within its limit and reports no overflow. At scope
+            // exit the parent debit would invade its trailer, so it fails closed.
             assert!(!child_overflowed);
         });
         assert!(overflowed);
@@ -1090,11 +1095,9 @@ mod tests {
 
     #[test]
     fn a_child_that_breaches_the_parents_floor_is_still_charged_to_the_parent() {
-        // Failing closed is only half the accounting. The child has already
-        // emitted its bytes by the time the parent debits them, so a refused
-        // debit cannot un-spend them: the parent must lose them as well as
-        // overflow, or `consumed` undercounts and `active_remaining` overstates
-        // what a caller may still write.
+        // The child already emitted the bytes. The parent must charge them
+        // even as it overflows, or `consumed` would undercount and
+        // `active_remaining` would overstate what callers can still write.
         let (_, overflowed, used) = with_limit_usage(10, || {
             assert!(set_active_floor(8));
             let (emitted, child_overflowed, child_used) = with_limit_usage(4, || {
@@ -1110,9 +1113,8 @@ mod tests {
         assert!(overflowed);
         assert_eq!(used, 4);
 
-        // The debited remainder is real rather than a bookkeeping entry: once
-        // the trailer lane is released the parent may spend exactly the six
-        // bytes it has left and not one more.
+        // After releasing the trailer lane the parent can spend exactly
+        // the six remaining bytes and no more.
         let (_, overflowed, used) = with_limit_usage(10, || {
             assert!(set_active_floor(8));
             let (_, child_overflowed) = with_limit(4, || {
@@ -1212,8 +1214,7 @@ mod tests {
         assert_eq!(used, 1);
         assert_eq!(value.calls.get(), 1);
 
-        // Ten bytes on the first and only invocation are refused under the
-        // same one-byte limit.
+        // The same one-byte limit refuses ten bytes on the sole invocation.
         let value = Changing::new("0123456789", "x");
         let (text, overflowed, used) =
             with_limit_usage(1, || budgeted_format(format_args!("{value}")));

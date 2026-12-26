@@ -7,13 +7,13 @@ use std::io::Write as _;
 use std::path::Path;
 
 // Same admitted native-import syntax as tests/native_rust_interop_v1.rs.
-// Ordinary emit_c rejects the import even though this main does not call it.
+// A native build leaves out an import that main does not reach, so main calls it.
 const UNSUPPORTED_NATIVE: &str = r#"module scratch.native_import;
 @id("scratch.host") interface Host permits {} {
     @id("scratch.host.invert")
     import rust fn invert(value: bool) -> bool effects {} failure infallible;
 }
-@id("scratch.main") fn main() -> i64 { 0 }
+@id("scratch.main") fn main() -> i64 { if invert(true) { 1 } else { 0 } }
 "#;
 
 fn plain(path: &Path, directory: bool) {
@@ -71,7 +71,10 @@ fn rejected_source_preserves_the_former_predictable_run_path() {
     let invalid_errors = load(&invalid).unwrap_err();
     assert_eq!(invalid_errors.len(), 1);
     assert_eq!(invalid_errors[0].code, "SPX-P104");
-    assert_eq!(run_native_source(&invalid, &[]), Err(1));
+    assert_eq!(
+        run_native_source(&invalid, &[], &Default::default()),
+        Err(1)
+    );
     assert_eq!(Handle::from_path(&old_output).unwrap(), sentinel_identity);
     assert_eq!(fs::read(&old_output).unwrap(), SENTINEL);
 
@@ -80,9 +83,12 @@ fn rejected_source_preserves_the_former_predictable_run_path() {
     assert_eq!(error.code, "SPX-B103");
     assert_eq!(
         error.message,
-        "native Rust imports are unavailable for the ordinary native target"
+        "`invert` is a Rust import, and a native build cannot link Rust code"
     );
-    assert_eq!(run_native_source(&unsupported, &[]), Err(1));
+    assert_eq!(
+        run_native_source(&unsupported, &[], &Default::default()),
+        Err(1)
+    );
     assert_eq!(Handle::from_path(&old_output).unwrap(), sentinel_identity);
     assert_eq!(fs::read(&old_output).unwrap(), SENTINEL);
 

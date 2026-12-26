@@ -118,8 +118,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             self.types,
                             variant_name,
-                            &missing.name,
-                            !missing.fields.is_empty(),
+                            missing,
+                            crate::source_verify::private_names::PatternCoverage {
+                                cases,
+                                covered: &state.covered,
+                                bindings: &state.baseline,
+                                functions: self.functions,
+                            },
                             state.expression.span,
                         ));
                     }
@@ -524,6 +529,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.program,
                         &arm.value,
                         value,
+                        state.mode == MatchMode::Value,
                         self.diagnostics,
                     );
                 }
@@ -727,8 +733,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 ));
             }
         }
-        // The arm value observes the guard's moves within this
-        // arm only.
+        // A guard that fails falls through to the arms after it, which start
+        // from the state before the match: the guard may not give anything
+        // away or move a part out, as for a Copy variant guard.
+        if !crate::source_verify::variant_guards::ownership_unchanged(
+            &state.baseline,
+            &self.scopes[arm_scope].bindings,
+        ) {
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-T254",
+                    "match guard changes surrounding ownership",
+                    arm.guard.as_ref().map_or(arm.span, |guard| guard.span),
+                )
+                .with_help(crate::source_verify::variant_guards::GUARD_HELP),
+            );
+        }
         self.frames
             .push(VerifierFrame::ResumeScalarMatchArm { state, arm_scope });
         self.frames.push(VerifierFrame::Enter {
@@ -765,7 +786,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             if value.mode != ParamMode::Value
                 || !crate::source_verify::copy_record_source_admitted(self.program, &value.ty)
             {
-                reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+                reject_aggregate_match_result(self.program, &arm.value, value, true, self.diagnostics);
             }
         }
         if let Some(arm_value) = arm_value {
@@ -774,16 +795,23 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && arm_value.ty != Type::Never
                     && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                 {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T259",
-                        format!(
-                            "match arms return incompatible values: {} and {}",
-                            type_name(self.program, self.types, &expected.ty),
-                            type_name(self.program, self.types, &arm_value.ty)
-                        ),
-                        arm.value.span,
-                    ));
+                    self.diagnostics
+                        .push(crate::source_verify::hints::with_optional_help(
+                            error(
+                                self.program,
+                                "SPX-T259",
+                                format!(
+                                    "match arms return incompatible values: {} and {}",
+                                    type_name(self.program, self.types, &expected.ty),
+                                    type_name(self.program, self.types, &arm_value.ty)
+                                ),
+                                arm.value.span,
+                            ),
+                            crate::source_verify::hints::text_values::branch_help(
+                                &expected.ty,
+                                &arm_value.ty,
+                            ),
+                        ));
                 }
             }
             if state

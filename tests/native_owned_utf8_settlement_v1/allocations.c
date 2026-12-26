@@ -33,7 +33,7 @@ static void *fixture_track(void *pointer, size_t size) {
     return pointer;
 }
 
-static void *fixture_malloc(size_t size) {
+static __attribute__((unused)) void *fixture_malloc(size_t size) {
     REQUIRE(size != 0);
     return fixture_track(malloc(size), size);
 }
@@ -49,7 +49,7 @@ static __attribute__((unused)) void *fixture_calloc(size_t count, size_t size) {
 }
 #endif
 
-static void fixture_free(void *pointer) {
+static __attribute__((unused)) void fixture_free(void *pointer) {
     if (pointer == NULL) return; /* normalized empty Bytes */
     size_t slot = 0;
     while (slot < 512 && fixture_table[slot].pointer != pointer) ++slot;

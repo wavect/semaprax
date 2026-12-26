@@ -32,6 +32,7 @@ impl Evaluator<'_> {
             | (Value::Bytes(_), ResolvedType::Bytes)
             | (Value::Map(_), ResolvedType::StringMap)
             | (Value::String(_), ResolvedType::String)
+            | (Value::BorrowedStr(_), ResolvedType::Str)
             | (Value::CheckedString(_), ResolvedType::String) => true,
             (Value::Vec(carrier), expected) => {
                 (crate::vec_ops::resolved_copy_vec(expected)
@@ -41,13 +42,11 @@ impl Evaluator<'_> {
                     && carrier.capacity
                         <= hir::owned_leaf_collection::capacity(self.declarations, &carrier.element)
                             as usize
-                    && carrier.values.iter().all(|value| {
-                        owned_vec::element_value_matches_type(
-                            self.declarations,
-                            value,
-                            &carrier.element,
-                        )
-                    })
+                    && owned_vec::elements_match_type(
+                        self.declarations,
+                        &carrier.values,
+                        &carrier.element,
+                    )
             }
             (Value::Collection(carrier), expected) => {
                 crate::map_ops::is_collection(expected) && &carrier.ty == expected

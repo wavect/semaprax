@@ -14,10 +14,14 @@
 
 use crate::ast::Span;
 use crate::cleanup_plan::ContractPhase;
-use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedFunction};
+use crate::hir::{
+    DeclarationId, DeclarationKind, ResolvedExpr, ResolvedExprKind, ResolvedFieldDeclaration,
+    ResolvedFunction,
+};
 use crate::runtime_status::normalize_contract;
 
-use super::{owned_vec, Environment, Evaluator, Flow, Value};
+use super::{owned_vec, Environment, Evaluator, Flow, OwnedRecordValue, OwnedVariantValue, Value};
+use std::collections::BTreeMap;
 
 /// Where the failure that ended an evaluation happened.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,10 +174,10 @@ impl Evaluator<'_> {
             .map(|param| ContractArgument {
                 name: param.name.clone(),
                 ty: param.ty.identity_key(),
-                value: frame
-                    .iter()
-                    .find(|(id, _)| *id == param.id)
-                    .map_or_else(|| "<moved>".to_owned(), |(_, value)| value_text(value)),
+                value: frame.iter().find(|(id, _)| *id == param.id).map_or_else(
+                    || "<moved>".to_owned(),
+                    |(_, value)| self.argument_text(value),
+                ),
             })
             .collect();
         self.failure_detail = Some(FailureDetail::Contract(ContractFailureDetail {
@@ -230,6 +234,53 @@ impl Evaluator<'_> {
             .map(|field| self.carrier_text(field))
             .collect();
         format!("{name}({})", fields.join(", "))
+    }
+
+    /// An argument of a failed contract: the constructor where a record or a
+    /// variant holds only scalars, else as [`value_text`] renders it.
+    fn argument_text(&self, value: &Value) -> String {
+        let literal = match value {
+            Value::Record(record) => self.record_literal(record),
+            Value::Variant(variant) => self.variant_literal(variant),
+            Value::OptionU8(_) | Value::OptionI64(_) => Some(self.carrier_text(value)),
+            _ => None,
+        };
+        literal.unwrap_or_else(|| value_text(value))
+    }
+
+    /// The name of a declaration of `kind` that a constructor can write
+    /// without type arguments.
+    fn constructed(&self, id: &DeclarationId, kind: DeclarationKind) -> Option<&str> {
+        let declaration = self.declarations.declaration(id)?;
+        let generic = self
+            .declarations
+            .type_parameters(id)
+            .is_some_and(|parameters| !parameters.is_empty());
+        (declaration.kind == kind && !generic).then_some(declaration.name.as_str())
+    }
+
+    fn record_literal(&self, record: &OwnedRecordValue) -> Option<String> {
+        let name = self.constructed(&record.record, DeclarationKind::Record)?;
+        let declared = self.declarations.record_fields(&record.record)?;
+        let fields = fields_literal(declared, &record.fields)?;
+        Some(format!("{name} {fields}"))
+    }
+
+    fn variant_literal(&self, value: &OwnedVariantValue) -> Option<String> {
+        let case = self.declarations.declaration(&value.case)?.name.as_str();
+        let owner = self.declarations.declaration(&value.variant)?.name.as_str();
+        // `Some`, `None`, `Ok` and `Err` are written without their type.
+        if matches!(owner, "Option" | "Result") {
+            let mut payload = value.fields.values().map(scalar_literal);
+            return match payload.next() {
+                None => Some(case.to_owned()),
+                Some(first) => Some(format!("{case}({})", first?)),
+            };
+        }
+        let owner = self.constructed(&value.variant, DeclarationKind::Variant)?;
+        let declared = self.declarations.case_fields(&value.case)?;
+        let fields = fields_literal(declared, &value.fields)?;
+        Some(format!("{owner}::{case} {fields}"))
     }
 
     /// Keep the operands of an operation that is about to fail. A language
@@ -311,6 +362,46 @@ impl Evaluator<'_> {
             }
         }
     }
+}
+
+/// A scalar as a literal; `None` for other values and for a float without a
+/// decimal literal.
+fn scalar_literal(value: &Value) -> Option<String> {
+    let scalar = match value {
+        Value::Int(_)
+        | Value::Int32(_)
+        | Value::Uint8(_)
+        | Value::Usize(_)
+        | Value::Bool(_)
+        | Value::Char(_) => true,
+        Value::Float32(float) => float.is_finite(),
+        Value::Float64(float) => float.is_finite(),
+        _ => false,
+    };
+    let text = scalar.then(|| value_text(value))?;
+    let float = matches!(value, Value::Float32(_) | Value::Float64(_));
+    // `1e300` has no point and does not parse.
+    (!float || text.contains('.')).then_some(text)
+}
+
+/// `{ name: value }` in declaration order, when every field is a scalar.
+fn fields_literal(
+    declared: &[ResolvedFieldDeclaration],
+    values: &super::field_map::FieldMap,
+) -> Option<String> {
+    let fields: Option<Vec<_>> = declared
+        .iter()
+        .map(|field| {
+            let value = scalar_literal(values.get(&field.id)?)?;
+            Some(format!("{}: {value}", field.name))
+        })
+        .collect();
+    let fields = fields?;
+    Some(if fields.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!("{{ {} }}", fields.join(", "))
+    })
 }
 
 /// Longest text or list result rendered with its payload.

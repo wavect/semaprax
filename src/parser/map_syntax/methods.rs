@@ -1,6 +1,8 @@
 //! `m.get(key)`, `m.get_or(key, fallback)`, `m.contains_key(key)`,
 //! `m.is_empty()` and the statements `m.insert(key, value);` and
-//! `m.remove(key);` of a named map whose type the source spells.
+//! `m.remove(key);` of a named map whose type the source spells. A map in a
+//! field of a record is read by the same methods. A set has `len`,
+//! `is_empty`, `contains`, `insert` or `add`, and `remove`.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -20,9 +22,9 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
-        let ExprKind::Var(name) = &receiver.kind else {
-            return None;
-        };
+        if let Some(read) = self.set_method(receiver, method, args, span) {
+            return Some(read);
+        }
         let op = match (method, args.len()) {
             ("is_empty", 0) => MapOp::Len,
             ("contains_key" | "contains" | "has", 1) => MapOp::Has,
@@ -30,7 +32,7 @@ impl Parser {
             ("get", 1) if self.in_function_body => MapOp::GetOr,
             _ => return None,
         };
-        let entry = self.entry_of(name)?;
+        let entry = self.held_entry(receiver)?;
         let mut operands = args.to_vec();
         if self.in_function_body {
             for (operand, ty) in operands.iter_mut().zip(&entry) {
@@ -94,8 +96,42 @@ impl Parser {
         })
     }
 
+    /// The same for a set, whose one type argument is the key.
+    fn set_method(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Option<Expr> {
+        let op = match (method, args.len()) {
+            ("len" | "is_empty", 0) => MapOp::SetLen,
+            ("contains" | "has", 1) => MapOp::SetHas,
+            _ => return None,
+        };
+        let key = [self.held_key(receiver)?];
+        let mut operands = vec![receiver.clone()];
+        for operand in args {
+            let mut operand = operand.clone();
+            if self.in_function_body {
+                self.own_entry(&mut operand, &key[0]);
+            }
+            operands.push(operand);
+        }
+        let read = call(op, &key, operands, span);
+        if method != "is_empty" {
+            return Some(read);
+        }
+        let zero = Expr {
+            kind: ExprKind::Usize(0),
+            span,
+        };
+        Some(binary(BinaryOp::Eq, read, zero))
+    }
+
     /// `m.insert(key, value);` as `m = map_set(m, key, value);` and
-    /// `m.remove(key);` as `m = map_remove(m, key);`.
+    /// `m.remove(key);` as `m = map_remove(m, key);`. On a set, `s.insert(key);`
+    /// is `s = set_insert(s, key);`.
     pub(super) fn map_method_statement(
         &mut self,
         value: Expr,
@@ -111,16 +147,22 @@ impl Parser {
         else {
             return Ok(Err(value));
         };
-        let op = match (method.as_str(), args.len()) {
-            ("insert" | "set" | "put", 2) => MapOp::Set,
-            ("remove" | "delete", 1) => MapOp::Remove,
-            _ => return Ok(Err(value)),
-        };
         let (ExprKind::Var(map), []) = (&receiver.kind, type_arguments.as_slice()) else {
             return Ok(Err(value));
         };
-        let Some(entry) = self.entry_of(map) else {
+        let held = match self.entry_of(map) {
+            Some(entry) => Some((false, entry.to_vec())),
+            None => self.held_key(receiver).map(|key| (true, vec![key])),
+        };
+        let Some((set, entry)) = held else {
             return Ok(Err(value));
+        };
+        let op = match (method.as_str(), args.len(), set) {
+            ("insert" | "set" | "put", 2, false) => MapOp::Set,
+            ("remove" | "delete", 1, false) => MapOp::Remove,
+            ("insert" | "add", 1, true) => MapOp::SetInsert,
+            ("remove" | "delete", 1, true) => MapOp::SetRemove,
+            _ => return Ok(Err(value)),
         };
         self.refuse_traversed(map, receiver.span)?;
         let mut operands = vec![(**receiver).clone()];
@@ -129,13 +171,19 @@ impl Parser {
             self.own_entry(&mut operand, ty);
             operands.push(operand);
         }
-        Ok(Ok(Statement::Assign {
+        let prefix = if op == MapOp::Set {
+            self.stage_collection_reads(map, &mut operands[1..], &entry)
+        } else {
+            Vec::new()
+        };
+        let update = Statement::Assign {
             name: map.clone(),
             name_span: receiver.span,
             field: None,
             value: call(op, &entry, operands, value.span),
             span: value.span.merge(end),
-        }))
+        };
+        Ok(Ok(self.staged_update(prefix, update, value.span.merge(end))))
     }
 
     /// `name[key] += amount;`, with the cursor at the operator and the `[` of

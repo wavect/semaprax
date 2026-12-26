@@ -1,5 +1,6 @@
 //! `while` evaluation with per-iteration condition temporaries.
 
+use super::scalar_form::LoopRun;
 use super::*;
 
 impl Evaluator<'_> {
@@ -7,11 +8,12 @@ impl Evaluator<'_> {
         &mut self,
         condition: &ResolvedExpr,
         body: &ResolvedExpr,
+        latch: Option<&hir::LoopLatchKind>,
         environment: &mut Environment,
         depth: usize,
     ) -> Result<(), Flow> {
         let measured = measures::enter_loop();
-        let outcome = self.evaluate_iterations(condition, body, environment, depth);
+        let outcome = self.evaluate_iterations(condition, body, latch, environment, depth);
         measures::restore(measured);
         outcome
     }
@@ -20,10 +22,19 @@ impl Evaluator<'_> {
         &mut self,
         condition: &ResolvedExpr,
         body: &ResolvedExpr,
+        latch: Option<&hir::LoopLatchKind>,
         environment: &mut Environment,
         depth: usize,
     ) -> Result<(), Flow> {
+        let mut may_have_form = true;
         loop {
+            if may_have_form {
+                match self.scalar_loop(condition, body, latch, environment, depth) {
+                    LoopRun::Later => {}
+                    LoopRun::Source => may_have_form = false,
+                    LoopRun::Ended(outcome) => return outcome,
+                }
+            }
             self.charge()?;
             let temporary_base = super::lexical_temporary::checkpoint(environment);
             let condition_value = self.evaluate(condition, environment, depth);

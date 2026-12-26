@@ -16,7 +16,8 @@ fn everywhere(body: &str, stdout: &str) {
         for native in engines() {
             assert_eq!(
                 run(source, native),
-                (Some(0), format!("{stdout}0\n"), String::new()),
+                // A file that prints is a command: its value, 0, is the status.
+                (Some(0), stdout.to_owned(), String::new()),
                 "native={native}\n{source}"
             );
         }
@@ -360,7 +361,7 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
     for source in [&plain, &canonical] {
         assert_eq!(
             run(source, false),
-            (Some(0), format!("{expected}0\n"), String::new())
+            (Some(0), expected.to_owned(), String::new())
         );
         let parsed = parse(source, Path::new("loops.spx")).unwrap();
         assert_eq!(format::canonical(&parsed), canonical);
@@ -425,13 +426,13 @@ fn fmt_keeps_loop_headers_and_map_reads() {
         "for s in names.rev() {",
         "for i in (0..n).rev() {",
         "for i in (0..n).step_by(2) {",
-        "for i in (0usize..vec_len<i64>(v)).step_by(2) {",
+        "for i in (0..v.len()).step_by(2) {",
         "for i in range(n, 0, -2) {",
         "for (k, x) in m {",
         "for k in m {",
         "for x in m.values() {",
         "= m.get(\"b\");",
-        "= m.get(string_concat(\"b\", \"c\"));",
+        "= m.get(\"b\" + \"c\");",
         "m[\"b\"] * 2",
     ] {
         assert!(short.contains(form), "{form}\n{short}");
@@ -441,4 +442,201 @@ fn fmt_keeps_loop_headers_and_map_reads() {
     assert_eq!(formatted(&short, path).unwrap(), short);
     assert_eq!(formatted(&full, path).unwrap(), short);
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+#[test]
+fn fmt_keeps_growing_pushes_and_loop_bodies_without_a_value() {
+    let path = Path::new("grown.spx");
+    let source = "module app.main;\n\npermit { process.stdout.write }\n\n\
+        @id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    \
+        let mut v: Vec<i64> = [];\n    let mut names: Vec<string> = [];\n    \
+        names.push(\"a\");\n    let mut n = 0;\n    \
+        while n < 3 {\n        v.push(n * 2);\n        n += 1;\n    }\n    \
+        for x in v {\n        if x > 0 { names.push(string_from_i64(x)); }\n    }\n    \
+        println(string_from_i64(i64_from_usize(names.len())));\n    0\n}\n";
+    let full = format::canonical(&parse(source, path).unwrap());
+    let short = formatted(source, path).unwrap();
+    for form in [
+        "    names.push(\"a\");\n",
+        "        v.push(n * 2);\n",
+        "{ names.push(string_from_i64(x)); }",
+    ] {
+        assert!(short.contains(form), "{form}\n{short}");
+    }
+    // The text with everything has the reserve and a value in each loop body.
+    assert!(full.contains("vec_reserve_exact<i64>(v, "), "{full}");
+    assert!(full.contains("\n        0\n    }\n"), "{full}");
+    assert!(!short.contains("vec_reserve"), "{short}");
+    assert!(!short.contains("\n        0\n    }\n"), "{short}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
+}
+
+/// A call or a list literal is a source where the file declares what it is: a
+/// name for it stands before the loop (#3036).
+#[test]
+fn a_loop_reads_the_result_of_a_call() {
+    everywhere(
+        "    let text = \"a b\\nc\";\n    for line in string_lines(text) {\n        \
+         for word in line.split(\" \") { println(word); }\n    }\n    \
+         for i in [4, 5] { println(string_from_i64(i)); }\n    \
+         for word in [\"x\"] { println(word); }\n    0",
+        "a\nb\nc\n4\n5\nx\n",
+    );
+
+    let head = "module app.main;\n\n@id(\"app.row\")\nrecord Row {\n    @id(\"app.row.n\")\n    n: i64,\n}\n\n\
+        @id(\"app.rows\")\nfn rows() -> Vec<Row>\n{\n    [Row { n: 1 }, Row { n: 2 }]\n}\n\n\
+        @id(\"app.counts\")\nfn counts() -> Map<string, i64>\n{\n    map_set(map_new(4), \"k\", 40)\n}\n\n";
+    let program = |body: &str| {
+        let source = format!(
+            "{head}@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut t = 0;\n    {body}\n    t\n}}\n"
+        );
+        let program = parse(&source, Path::new("loops.spx")).unwrap();
+        let errors: Vec<_> = verify::verify(&program)
+            .into_iter()
+            .filter(|item| item.severity.is_error())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}\n{source}");
+        (format::canonical(&program), source)
+    };
+    let (short, source) = program(
+        "for row in rows() { t += row.n; }\n    for (_k, v) in counts() { t += v; }\n    \
+         for k in counts() { t += string_len(k) * 100; }",
+    );
+    assert_eq!(
+        format::canonical(&parse(&short, Path::new("loops.spx")).unwrap()),
+        short
+    );
+    assert!(short.contains(": Vec<Row> = rows();"), "{short}");
+    assert!(short.contains(": Map<string, i64> = counts();"), "{short}");
+    let (long, _) = program(
+        "let a: Vec<Row> = rows();\n    for row in a { t += row.n; }\n    \
+         let b: Map<string, i64> = counts();\n    for (_k, v) in b { t += v; }\n    \
+         let c: Map<string, i64> = counts();\n    for k in c { t += string_len(k) * 100; }",
+    );
+    assert_eq!(
+        short.matches("while ").count(),
+        long.matches("while ").count()
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&source, native);
+        assert_eq!((code, stdout.as_str()), (Some(0), "143\n"), "{stderr}");
+    }
+}
+
+/// A call takes the methods of a named vector, and a block or an `if` that ends
+/// in calls is a source (#3036).
+#[test]
+fn a_loop_reads_a_call_with_a_method_a_block_and_an_if() {
+    everywhere(
+        "    let text = \"a,b\";\n    \
+         for (i, w) in text.split(\",\").enumerate() { println(string_format(\"{} {}\", i, w)); }\n    \
+         for w in text.split(\",\").rev() { println(w); }\n    \
+         for w in text.split(\",\").iter() { println(w); }\n    \
+         for (i, x) in [4, 5].enumerate() { println(string_format(\"{} {}\", i, x)); }\n    \
+         for (i, w) in enumerate(string_lines(text)) { println(string_format(\"{} {}\", i, w)); }\n    \
+         for k in 0..2 {\n        \
+         for w in if k == 0 { \"x y\".split(\" \") } else { text.split(\",\") } { println(w); }\n    }\n    \
+         for w in { let sep = \",\"; text.split(sep) } { println(w); }\n    0",
+        "0 a\n1 b\nb\na\na\nb\n0 4\n1 5\n0 a,b\nx\ny\na\nb\na\nb\n",
+    );
+    // Alone, without another loop that shows the type first.
+    everywhere(
+        "    let text = \"a,b\";\n    for w in if text == \"a\" { text.split(\" \") } else { text.split(\",\") } { println(w); }\n    0",
+        "a\nb\n",
+    );
+    // A block that ends in a name would take the vector from its owner.
+    for line in [
+        "for x in { v } { println(string_from_i64(x)); }",
+        "for x in if n > 0 { v } else { [1] } { println(string_from_i64(x)); }",
+    ] {
+        assert_eq!(refused(line).0, "SPX-T284", "{line}");
+    }
+}
+
+/// A function that calls itself prints, directly, through another function, from
+/// two calls of one path and beside `eprintln`. One write per call is enough to
+/// repeat, and the canonical text means the same.
+#[test]
+fn a_recursive_function_prints() {
+    let down = "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    if n == 0 { 0 } else { down(n - 1) }\n}\n";
+    let hanoi = "@id(\"p.hanoi\")\nfn hanoi(n: i64, a: i64, b: i64, c: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 0 } else {\n        let before = hanoi(n - 1, a, c, b);\n        println(string_from_i64(a * 10 + b));\n        before + 1 + hanoi(n - 1, c, b, a)\n    }\n}\n";
+    let mutual = "@id(\"p.even\")\nfn even(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(\"even\");\n    if n == 0 { 0 } else { odd(n - 1) }\n}\n@id(\"p.odd\")\nfn odd(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    if n == 0 { 1 } else { even(n - 1) }\n}\n";
+    for (declarations, body, stdout, value) in [
+        (down, "    down(2)", "2\n1\n0\n", 0),
+        (
+            down,
+            "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    println(\"end\");\n    n",
+            "0\n1\n0\nend\n",
+            0,
+        ),
+        (hanoi, "    hanoi(2, 1, 2, 3)", "13\n12\n32\n", 3),
+        (mutual, "    even(3)", "even\neven\n", 1),
+        (down, "    let _n = down(200);\n    0", "", 0),
+    ] {
+        let source = super::main_with("process.stdout.write", declarations, body);
+        let program = parse(&source, Path::new("recursion.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        let stdout = if stdout.is_empty() {
+            (0..=200).rev().map(|n| format!("{n}\n")).collect()
+        } else {
+            stdout.to_owned()
+        };
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(value), stdout.to_owned(), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
+}
+
+/// Two classes with a method of the same name. The receiver tells them apart: a
+/// method that calls itself repeats its write, and one that calls the method of
+/// another class or of its parent does not.
+#[test]
+fn a_recursive_method_prints_beside_one_of_the_same_name() {
+    let classes = |tail: &str| {
+        format!("@id(\"p.pen\")\nclass Pen {{\n    @id(\"p.pen.mark\")\n    mark: i64,\n\n    @id(\"p.pen.put\")\n    fn put(self: Pen, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        println(string_from_i64(self.mark + n));\n        {tail}\n    }}\n}}\n\n@id(\"p.loud\")\nclass Loud : Pen {{\n    @id(\"p.loud.put\")\n    fn put(self: Loud, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        super.put(n) + 2\n    }}\n}}\n\n@id(\"p.cap\")\nclass Cap {{\n    @id(\"p.cap.pen\")\n    pen: Pen,\n\n    @id(\"p.cap.put\")\n    fn put(self: Cap, n: i64) -> i64\n        uses {{ process.stdout.write }}\n    {{\n        self.pen.put(n) + 1\n    }}\n}}\n\n")
+    };
+    let again = classes("if n == 0 { self.mark } else { self.put(n - 1) }");
+    let once = classes("self.mark");
+    let cap = "    let cap = Cap { pen: Pen { mark: 10 } };\n    cap.put(2)";
+    let loud = "    let loud = Loud { mark: 10 };\n    loud.put(2)";
+    for (classes, body, stdout, value, write) in [
+        (&again, cap, "12\n11\n10\n", 11, "stdout_append("),
+        (&again, loud, "12\n11\n10\n", 12, "stdout_append("),
+        (&once, cap, "12\n", 11, "stdout_write("),
+        (&once, loud, "12\n", 12, "stdout_write("),
+    ] {
+        let source = super::main_with("process.stdout.write", classes, body);
+        let program = parse(&source, Path::new("methods.spx")).unwrap();
+        let canonical = format::canonical(&program);
+        assert!(canonical.contains(write), "{canonical}");
+        for source in [source.as_str(), canonical.as_str()] {
+            for native in engines() {
+                assert_eq!(
+                    run(source, native),
+                    (Some(value), stdout.to_owned(), String::new()),
+                    "native={native}\n{source}"
+                );
+            }
+        }
+        if command_available("node") {
+            for outcome in main_calls(&source) {
+                assert_eq!(outcome["value"], value.to_string(), "{outcome}\n{source}");
+                assert_eq!(outcome["stdout"], stdout, "{source}");
+            }
+        }
+    }
 }

@@ -281,7 +281,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                     } else {
                         type_arguments.len() != 1
                     || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0])
-                                || crate::source_verify::declared_type::copy_record_collection::source_admitted(program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(program, &type_arguments[0]))
+                                || crate::source_verify::declared_type::copy_record_collection::source_element(program, &type_arguments[0]) || crate::source_verify::declared_type::owned_leaf_collection::source_admitted(program, &type_arguments[0]))
                     })
                     || args.len()
                         != if operation == crate::vec_ops::VecOp::UpdateField {
@@ -350,6 +350,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 .filter(|_| type_arguments.is_empty())
             {
                 let scalar_signature = crate::loop_calls::byte_writer::SourceIndex::new(program).target_ref(declared)
+                    || crate::loop_calls::ast_omitted_generic_call_admitted(declared.payload())
                     || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                     || (crate::loop_calls::effects_admitted(&declared.payload().effects)
                         && crate::loop_calls::ast_result_admitted(program, &declared.payload().return_type)
@@ -461,11 +462,13 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             };
-            if !crate::source_verify::variant_guards::copy_variant(types, &ty) {
+            if !crate::source_verify::variant_guards::copy_variant(types, &ty)
+                && !crate::loop_calls::ast_text_variant(program, &ty)
+            {
                 diagnostics.push(error(
                     program,
                     "SPX-T252",
-                    "variant construction in a loop requires only Copy scalar payloads",
+                    "variant construction in a loop requires only Copy scalar and `string` payloads",
                     expression.span,
                 ));
                 return Err(());

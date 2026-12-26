@@ -243,6 +243,7 @@ const ORDINARY_IMPORTS: &[&str] = &[
     "spx_vec_len",
     "spx_vec_len_v2",
     "spx_vec_push",
+    "spx_vec_pop_v1",
     "spx_vec_push_v2",
     "spx_vec_record_push_v2",
     "spx_vec_reserve_exact",

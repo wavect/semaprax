@@ -194,7 +194,7 @@ fn full_spelling_and_detached_decision_encode_on_all_backends() {
 }
 
 #[test]
-fn nested_orders_ordinary_native_output_bytes_refusal_is_fatal() {
+fn nested_orders_ordinary_native_output_bytes_refusal_ends_with_a_status() {
     let (prefix, repeated, suffix) = orders_wire_parts();
     let length = prefix.len() + 255 * repeated.len() + suffix.len();
     assert_eq!(length, 119_678);
@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     probe_disable_core_dump();
     probe_refuse_output_bytes = strcmp(argv[1], "refuse") == 0;
     const int status = probe_generated_main();
-    assert(!probe_refuse_output_bytes && probe_output_bytes_attempts == 1);
+    assert(probe_output_bytes_attempts == 1);
     return status;
 }
 "#,
@@ -226,14 +226,16 @@ int main(int argc, char **argv) {
         assert_eq!(String::from_utf8_lossy(&success.stdout).trim(), "729");
         assert!(success.stderr.is_empty());
         let refused = Command::new(&binary).arg("refuse").output().unwrap();
-        assert!(!refused.status.success() && refused.stdout.is_empty());
+        assert_eq!(refused.status.code(), Some(73));
+        assert!(refused.stdout.is_empty());
         assert_eq!(
             String::from_utf8_lossy(&refused.stderr)
                 .lines()
                 .collect::<Vec<_>>(),
             [
                 "refused exact output Bytes request",
-                "SEMAPRAX native runtime invariant failure: owned byte buffer allocation failed",
+                "error: the host has no memory for a value",
+                "SEMAPRAX operation failure: semaprax.allocation.v1/1",
             ],
         );
     }

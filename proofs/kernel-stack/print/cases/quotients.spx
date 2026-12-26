@@ -1,0 +1,19 @@
+module quotients;
+
+permit { process.stdout.write }
+
+@id("quotients.show")
+fn show(n: i64, d: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(string_from_i64(n / 2));
+    println(string_from_i64(n % 3));
+    n / d / 2
+}
+
+@id("quotients.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    show(-7, 0)
+}

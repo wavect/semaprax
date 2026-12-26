@@ -142,9 +142,11 @@ fn row_loan_admission_boundary_keeps_every_escape_refused() {
             "for borrow row in rows { let more=vec_push<Row>(vec_with_capacity<Row>(1usize),row); 0 } 0",
             ESCAPE,
         ),
-        // Value-mode and generic targets are not borrowed scalar readers.
+        // Value-mode and generic targets are not borrowed scalar readers. A
+        // parameter without a mode takes that of its body (#3052): this one
+        // keeps the row, so it is `own`.
         (
-            "@id(\"app.weight\") fn weight(row:Row)->i64 {0}\n",
+            "@id(\"app.weight\") fn weight(row:Row)->i64 {let kept=row; 0}\n",
             "for borrow row in rows { let used=weight(row); 0 } 0",
             ESCAPE,
         ),
@@ -203,6 +205,25 @@ fn row_loan_admission_boundary_keeps_every_escape_refused() {
     }
 }
 
+/// A body that only reads the row makes an omitted mode `borrow`: the row is lent
+/// and nothing copies or moves it.
+#[test]
+fn an_omitted_mode_lends_the_row_where_the_body_only_reads_it() {
+    let body = "for borrow row in rows { let used=weight(row); 0 } 0";
+    for result in ["0", "row.number"] {
+        let graphs = ["", "borrow "].map(|mode| {
+            let helper =
+                format!("@id(\"app.weight\") fn weight(row:{mode}Row)->i64 {{{result}}}\n");
+            let program = parse(&loan_source(&helper, body), "record-row-loan-mode.spx").unwrap();
+            let diagnostics = verify::verify(&program);
+            assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+            assert!(format::canonical(&program).contains("weight(row: borrow Row)"));
+            graph::to_json(&program).unwrap()
+        });
+        assert_eq!(graphs[0], graphs[1]);
+    }
+}
+
 #[test]
 fn copy_record_rows_keep_their_by_value_contract_and_stay_refused() {
     let source = r#"module app.copy_loan;
@@ -223,7 +244,7 @@ fn copy_record_rows_keep_their_by_value_contract_and_stay_refused() {
 #[test]
 fn older_scalar_for_and_primitive_owned_vector_profiles_stay_closed() {
     for body in [
-        "for row in vec_clear<Row>(rows) { row.number } 0",
+        "for row in { vec_clear<Row>(rows) } { row.number } 0",
         "let strings=vec_with_capacity<string>(0usize); for borrow row in strings {0} 0",
     ] {
         let program = parse(&source(body), "record-traversal-old-profile.spx").unwrap();

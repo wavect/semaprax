@@ -478,6 +478,6 @@ fn main() -> i64 { 0 }
     assert_eq!(diagnostic.code, "SPX-B104");
     assert_eq!(
         diagnostic.message,
-        "native resource lowering requires lifecycle declarations and the verified cleanup ABI"
+        "resource `Handle` cannot be in a native build"
     );
 }

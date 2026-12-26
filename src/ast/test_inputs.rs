@@ -12,6 +12,15 @@ pub enum FunctionAnnex {
     TestInputs(TestInputs),
     /// A `law` declaration: `ensures` is `result`, the value of the body.
     Law,
+    /// The function is the predicate of a named scalar refinement.
+    Refinement,
+    /// Names on the signature and the matching leading contract calls.
+    Refined {
+        inputs: Vec<(usize, String)>,
+        result: Option<String>,
+    },
+    /// A single type parameter constrained by a local protocol name.
+    ProtocolBound(String),
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.
@@ -112,6 +121,14 @@ impl TestInputKind {
 }
 
 impl Function {
+    /// The local protocol named by `fn f<T: Protocol>`.
+    pub fn protocol_bound(&self) -> Option<&str> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::ProtocolBound(name)) => Some(name),
+            _ => None,
+        }
+    }
+
     /// The `follows session protocol` clause.
     pub fn session_follows(&self) -> Option<&SessionProtocolFollowsClause> {
         match self.follows.as_deref() {

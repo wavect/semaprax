@@ -48,3 +48,50 @@ the public signature contract.
 profile to the existing `Iter<T>` and `IterStep<T>` carriers and consuming
 protocol, including callbacks and explicit step reconstruction. It preserves
 the earlier Box/Vec contract and keeps public signatures separately closed.
+
+## Loop exits in collection helpers (#3050)
+
+The body of a generic collection helper may use `break`, `continue` and
+`return` inside a loop, under the [ordinary lexical exit rules](LEXICAL-STRUCTURED-EXITS-V1.md).
+Each concrete instance owns its loop targets, including the step on a
+`continue` in a `for` loop. Early returns still check the postconditions.
+This extension does not admit exits in contracts, closure bodies or arbitrary
+expression operands. The focused case is
+`generic_borrowed_vectors::a_generic_vector_loop_can_skip_stop_and_return`.
+
+## Helpers over whole vectors (#3050)
+
+A private helper with one type parameter, one or more `borrow Vec<T>` or
+`own Vec<T>` parameters and a scalar or `Vec<T>` result also accepts `string`
+and flat Copy records and variants that a vector can store. For example,
+`fn size<T>(items: borrow Vec<T>) -> i64 { i64_from_usize(vec_len<T>(items)) }`
+can count text or records. A call requests an additional check of the body
+with its concrete element type. A borrowed vector stays with the caller.
+Passing a vector on as a result requires ownership. A callback, standalone
+element parameter or element result stays under the scalar collection rules.
+The focused case is `generic_borrowed_vectors::vector_helpers_accept_text_and_plain_rows`.
+
+## Delegated command output (#3050)
+
+A whole-vector helper may use `process.stdout.write` to call an ordinary
+function that prints. Its `requires` and `ensures` stay pure. The ordinary
+checks still require the effect on each caller and the module permit.
+Each materialized instance must have exactly the effects of its template.
+Only the command interpreter admits these instances. The pure interpreter
+and the bounded stdout transcript profile keep their existing restrictions.
+Direct formatting inside a template and additional host effects remain
+outside this extension. The focused case is
+`generic_borrowed_vectors::a_vector_helper_can_delegate_output_under_its_contract`.
+
+## Records that own a vector (#3050)
+
+A private record such as `record Box2<T> { items: Vec<T>, n: i64, }` can
+own one or more vectors of its single parameter. Other fields may hold
+`i64` or `bool`. The usual field and owned-leaf cleanup limits apply.
+This profile excludes invariants and nested vector fields.
+
+The same program can construct `Box2<i64>` and `Box2<bool>`. Both refer
+to the authored record and field identities. Each concrete type key includes
+the record identity and its argument. The graph and canonical source retain
+the template. The focused case is
+`generic_borrowed_vectors::one_record_template_owns_vectors_of_two_distinct_types`.

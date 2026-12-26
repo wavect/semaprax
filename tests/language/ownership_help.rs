@@ -24,7 +24,16 @@ const JOIN: &str = "module own.t;\n@id(\"own.join\")\nfn join(parts: borrow Vec<
 
 #[test]
 fn a_text_given_away_in_a_loop_names_the_two_forms() {
-    let refused = JOIN.replace("SEP", "string").replace("COPY", "sep");
+    // A text made by a built-in call: a `string` parameter given away and
+    // read again is copied by the parser and no longer reaches this refusal.
+    let refused = JOIN
+        .replace("sep: SEP", "n: i64")
+        .replace(
+            "let mut out = \"\";",
+            "let mut out = \"\";\n    let sep = string_from_i64(n);",
+        )
+        .replace("join(parts, \"-\")", "join(parts, 7)")
+        .replace("COPY", "sep");
     let help = help_of(&errors(&refused), "SPX-T252");
     assert!(help.contains("`sep: borrow str`"), "{help}");
     assert!(
@@ -54,9 +63,8 @@ fn a_view_into_a_changed_vector_names_the_copy() {
 }
 
 #[test]
-fn a_vector_parameter_without_a_mode_is_refused_once() {
+fn a_vector_parameter_without_a_mode_is_borrowed_when_only_read() {
     let source = "module own.t;\n@id(\"own.max\")\nfn max(xs: Vec<i64>) -> i64\n{\n    let mut m = xs[0];\n    for x in xs { if x > m { m = x; } }\n    m\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let items: Vec<i64> = [3, 9, 4];\n    max(items)\n}\n";
     let found = errors(source);
-    assert!(found.iter().any(|row| row.code == "SPX-O001"), "{found:?}");
-    assert!(found.iter().all(|row| row.code != "SPX-O118"), "{found:?}");
+    assert!(found.is_empty(), "{found:?}");
 }

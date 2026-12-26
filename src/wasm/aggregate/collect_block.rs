@@ -91,9 +91,20 @@ impl FunctionPlan {
         self.collect_expr(program, variant_layouts, scrutinee, parameter_count, frame)?;
         for arm in arms {
             match &arm.pattern {
-                crate::hir::ResolvedMatchPattern::Variant { fields, .. } => {
+                crate::hir::ResolvedMatchPattern::Variant { case, fields, .. } => {
                     for field in fields {
-                        let duplicate = if is_aggregate(program, &field.binding.ty)? {
+                        let duplicate = if node_ops::is_node_field(
+                            variant_layouts,
+                            &scrutinee.ty,
+                            case,
+                            &field.field,
+                        )? {
+                            // The binding is the address of its node.
+                            let local = self.add_local(parameter_count, I32)?;
+                            self.scalar_bindings
+                                .insert(field.binding.id.clone(), local)
+                                .is_some()
+                        } else if is_aggregate(program, &field.binding.ty)? {
                             let (size, align) =
                                 aggregate_size_align(program, variant_layouts, &field.binding.ty)?;
                             self.aggregate_bindings

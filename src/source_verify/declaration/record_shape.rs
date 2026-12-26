@@ -53,7 +53,7 @@ pub(super) fn diagnostic(
         ),
         NestedOwnedRecordAdmission::OutsideProfile => Some(error(
             program, "SPX-T268", format!(
-                "owned-Bytes record `{}` must be a monomorphic acyclic record tree whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars", declaration.name,
+                "owned-Bytes record `{}` must be a monomorphic acyclic record tree whose leaves are `Bytes`, `string`, a collection, a Copy scalar, an `Option` or `Result`, or a declared variant of Copy scalars", declaration.name,
             ), declaration.span,
         )),
         NestedOwnedRecordAdmission::LimitExceeded => Some(error(
@@ -196,7 +196,7 @@ mod tests {
                     .message
                     .replace(
                         "with only `Bytes` or direct Copy scalar leaves",
-                        "whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars",
+                        "whose leaves are `Bytes`, `string`, a collection, a Copy scalar, an `Option` or `Result`, or a declared variant of Copy scalars",
                     )
                     .into();
             }

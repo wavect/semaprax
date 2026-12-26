@@ -300,6 +300,7 @@ pub(super) fn cases() -> Vec<(CompilerDeclaration, &'static str)> {
         (C::VecDrop, crate::cleanup::VEC_DROP_LIFECYCLE_ID),
         (C::BoxDrop, crate::cleanup::BOX_DROP_LIFECYCLE_ID),
         (C::IterDrop, crate::cleanup::ITER_DROP_LIFECYCLE_ID),
+        (C::VariantDrop, crate::cleanup::VARIANT_DROP_LIFECYCLE_ID),
     ];
     result.extend(
         crate::byte_ops::ByteOp::ALL

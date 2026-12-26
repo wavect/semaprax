@@ -24,7 +24,7 @@ pub(super) fn signature(
         return None;
     }
     let declaration = types.declaration(name)?;
-    if !super::declared_type::owned_leaf_collection::declaration_admitted(declaration) {
+    if !super::declared_type::owned_leaf_collection::declared_admitted(types, declaration) {
         return None;
     }
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {

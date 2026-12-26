@@ -108,10 +108,9 @@ pub(in crate::cleanup_plan::replay) fn vector(
         inventory_metadata::with_work(payer, |work| {
             Ok(
                 crate::hir::owned_record_collection::element_with_work(&probes, element, work)?
-                    || crate::hir::copy_record_collection::fields_with_work(
+                    || crate::hir::copy_record_collection::element_with_work(
                         &probes, element, work,
                     )?
-                    .is_some()
                     || crate::hir::owned_leaf_collection::layout_with_work(&probes, element, work)?
                         .is_some(),
             )

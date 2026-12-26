@@ -217,7 +217,12 @@ fn selected_project_future_awaits_locked_reqwest_and_cancel_does_not_undo_reques
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(target.starts_with(checkout.join("target")));
 
-    rustls::crypto::ring::default_provider()
+    #[expect(
+        deprecated,
+        reason = "match the native host's pinned ring TLS provider"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    provider
         .install_default()
         .expect("install explicit rustls provider");
     let fixture = Fixture::new();

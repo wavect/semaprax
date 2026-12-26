@@ -15,4 +15,6 @@ is pending; see `help language author:record-traversal`,
 `for item in items` means the same for a parameter or local with a spelled type;
 `fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
 needs its own `@id`, its fields only for use by another module. One to eight
-fields are admitted, at most two of them `string` or `Bytes`.
+fields are admitted, each a Copy scalar, `string` or `Bytes`, or a `Vec` of a Copy
+scalar or record: a body that names `row.scores`, such a `Vec`, reads one copy of the row,
+`let copy: Row = vec_clone_at<Row>(rows, index);`, which `fmt` prints.

@@ -185,6 +185,29 @@ fn both_arms_of_an_owned_match_settle_every_allocation() {
     fixture.cleanup();
 }
 
+/// The text runtime is there for an outcome that could hold a text, also in a
+/// program that never makes one (#3021).
+#[test]
+fn an_outcome_with_a_text_that_no_program_makes_builds() {
+    if !command_available("clang") {
+        return;
+    }
+    for source in [
+        "fn main() -> i64 { let r: Result<char, string> = Ok('a'); match r { Ok(c) => i64_from_char(c), Err(e) => 0, } }",
+        "fn f(n: i64) -> Option<string> { None }\n@id(\"app.main\") fn main() -> i64 { match f(1) { Some(c) => 1, None => 97, } }",
+    ] {
+        let id = if source.starts_with("fn main") { "app.main" } else { "app.f" };
+        let source = format!("module app.outcomes;\n@id(\"{id}\") {source}\n");
+        let output = crate::probes::run_cli(&source, "outcomes", true);
+        assert!(
+            output.status.success(),
+            "{source}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "97");
+    }
+}
+
 /// A value the parser cannot decide keeps one error with the whole rewrite.
 #[test]
 fn a_plain_match_that_stays_plain_has_one_error_with_its_rewrite() {

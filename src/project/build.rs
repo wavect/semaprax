@@ -279,6 +279,13 @@ fn finish_build(
         )]);
     }
     let source_agents = semantic_parts.entry_program.agents.clone();
+    // The projection holds every checked function until the state is made.
+    super::checked_modules::observe(
+        manifest,
+        files.iter().map(|file| (file.path(), file.source())),
+        semantic_parts.projection.modules(),
+    );
+    super::checked_modules::require_interfaces(manifest, semantic_parts.projection.modules())?;
     let semantic = semantic::ProjectSemanticState::new(
         semantic_parts.projection,
         manifest.schema(),

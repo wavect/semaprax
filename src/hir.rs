@@ -135,6 +135,7 @@ pub(crate) use function_directory::retained_scalar_directory_bound;
 pub mod function_value;
 mod ids;
 mod inspection;
+pub(crate) mod last_text_read;
 mod loop_methods;
 pub(crate) use loop_methods::refusal as loop_method_refusal;
 mod monomorphize;
@@ -786,6 +787,16 @@ pub struct Analysis {
 
 /// Verify source once and resolve it when only warnings remain.
 pub fn analyze(program: &Program) -> Analysis {
+    let lowered = match crate::parser::protocol_bounds::lower(program) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Analysis {
+                diagnostics: vec![error],
+                resolved: None,
+            };
+        }
+    };
+    let program = lowered.as_ref().unwrap_or(program);
     let diagnostics = source_verify::verify(program);
     if diagnostics
         .iter()
@@ -962,6 +973,9 @@ mod iterative_validator_tests;
 #[path = "hir/scope_publication_tests.rs"]
 mod scope_publication_tests;
 
+#[cfg(test)]
+#[path = "hir/node_text_tests.rs"]
+mod node_text_tests;
 #[cfg(test)]
 #[path = "hir/record_tests.rs"]
 mod record_tests;

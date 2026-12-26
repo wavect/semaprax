@@ -83,7 +83,7 @@ const ALLOCATION_FAILURE: &str = r#"
 module test.owned_vec_allocation;
 @id("vec.allocation")
 fn main() -> i64 {
-    let capacity = 8193usize;
+    let capacity = 16777217usize;
     let values = vec_with_capacity<i64>(capacity);
     let length = vec_len<i64>(values);
     0
@@ -96,7 +96,7 @@ module test.owned_vec_reserve_failure;
 fn main() -> i64 {
     let mut values = vec_with_capacity<i64>(1usize);
     values = vec_push<i64>(values, 1);
-    let additional = 8192usize;
+    let additional = 16777216usize;
     values = vec_reserve_exact<i64>(values, additional);
     0
 }
@@ -405,13 +405,13 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:code=>{throw Error(`unexpected-status:${code}`)},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),
   spx_vec_get:(source,tag,index)=>{const entry=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=entry.values.length)throw Error('oob');return entry.values[n]},
   spx_vec_drop:source=>{if(!entries.delete(key(source)))throw Error('double-drop')},
-  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
+  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
   spx_vec_set:(source,tag,index,bits)=>{const old=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=old.values.length)return 0n;const values=old.values.slice();values[n]=bits;entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_clear:(source,tag)=>{const old=read(source,tag);entries.delete(key(source));return alloc(tag,old.capacity,[])}
 };
@@ -491,10 +491,18 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
                     let output = Command::new(&binary).output().unwrap();
                     assert_eq!(output.status.code(), Some(73), "{name}/{optimization}");
                     let newline = if cfg!(windows) { "\r\n" } else { "\n" };
-                    assert_eq!(
-                        String::from_utf8_lossy(&output.stderr),
-                        format!("SEMAPRAX operation failure: semaprax.vec.v1/{code}{newline}")
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    let reason = [
+                        "vec_push beyond capacity: ",
+                        "vector index out of bounds",
+                        "vector allocation failure: ",
+                    ][code as usize - 1];
+                    assert!(stderr.starts_with(&format!("error: {reason}")), "{stderr}");
+                    let status = format!(
+                        "{newline}SEMAPRAX operation failure: semaprax.vec.v1/{code}{newline}"
                     );
+                    assert!(stderr.ends_with(&status), "{stderr}");
+                    assert_eq!(stderr.lines().count(), 2, "{stderr}");
                 }
             }
         }
@@ -509,11 +517,11 @@ const read=(v,t)=>{const e=entries.get(key(v));if(!e||e.tag!==t)throw Error('car
 const alloc=(tag,capacity,values=[])=>{const token=next++;entries.set(key(token),{tag,capacity,values});return token};
 const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
 spx_contract_fail:selector=>{const code=selector-12;if(selector<13||selector>15)throw Error('selector');throw Object.assign(Error('vec failure'),{domain_id:'semaprax.vec.v1',code})},
-spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=8192?alloc(tag,n):0n},
+spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=16777216?alloc(tag,n):0n},
 spx_vec_push:(v,t,b)=>{const e=read(v,t);if(e.values.length>=e.capacity)return 0n;entries.delete(key(v));return alloc(t,e.capacity,e.values.concat([b]))},
 spx_vec_len:(v,t)=>BigInt(read(v,t).values.length),spx_vec_capacity:(v,t)=>BigInt(read(v,t).capacity),
 spx_vec_get:(v,t,i)=>read(v,t).values[Number(i)],spx_vec_drop:v=>{if(!entries.delete(key(v)))throw Error('drop')}};
-env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
+env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
 env.spx_vec_set=(v,t,i,b)=>{const e=read(v,t),n=Number(i);if(!Number.isSafeInteger(n)||n<0||n>=e.values.length)return 0n;const values=e.values.slice();values[n]=b;entries.delete(key(v));return alloc(t,e.capacity,values)};
 env.spx_vec_clear=(v,t)=>{const e=read(v,t);entries.delete(key(v));return alloc(t,e.capacity,[])};
 WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){let failed=false;try{instance.exports.semaprax_main()}catch(error){if(error.domain_id!=='semaprax.vec.v1'||error.code!==expected-12)throw error;failed=true}if(!failed||entries.size!==0)throw Error(`failure-or-arena:${failed}:${entries.size}`)}}).catch(error=>{console.error(error);process.exit(2)});
@@ -548,8 +556,19 @@ int main(int argc, char **argv) {
     if (spx_vec_with_capacity(&ctx, UINT32_C(1), UINT64_C(1), &value) != SPX_STATUS_SUCCESS) return 3;
     if (argc == 1) { spx_vec_drop(&ctx, &value); return 0; }
     if (strcmp(argv[1], "stale") == 0) {
-        spx_vec_v1 stale = value; spx_vec_v1 moved = spx_vec_move(&ctx, &value); (void)moved;
+        spx_vec_v1 stale = value, pushed = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
         (void)spx_vec_len(&ctx, &stale, UINT32_C(1));
+    } else if (strcmp(argv[1], "moved-stale") == 0) {
+        spx_vec_v1 stale = value, pushed = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
+        spx_vec_v1 moved = spx_vec_move(&ctx, &stale); spx_vec_drop(&ctx, &moved);
+    } else if (strcmp(argv[1], "moved-forged") == 0) {
+        value.generation += UINT64_C(1);
+        spx_vec_v1 moved = spx_vec_move(&ctx, &value); (void)spx_vec_len(&ctx, &moved, UINT32_C(1));
+    } else if (strcmp(argv[1], "moved-twice") == 0) {
+        (void)spx_vec_move(&ctx, &value);
+        spx_vec_v1 moved = spx_vec_move(&ctx, &value); spx_vec_drop(&ctx, &moved);
     } else if (strcmp(argv[1], "pointer-read") == 0) {
         value.ptr = (uint64_t *)(uintptr_t)UINT64_C(1); (void)spx_vec_len(&ctx, &value, UINT32_C(1));
     } else if (strcmp(argv[1], "pointer-free") == 0) {
@@ -559,8 +578,9 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[1], "generation") == 0) {
         value.generation += UINT64_C(1); spx_vec_drop(&ctx, &value);
     } else if (strcmp(argv[1], "reserve-stale") == 0) {
-        spx_vec_v1 stale = value; spx_vec_v1 moved = spx_vec_move(&ctx, &value), result = {0};
-        (void)moved; (void)spx_vec_reserve_exact(&ctx, UINT32_C(1), &stale, UINT64_C(1), &result);
+        spx_vec_v1 stale = value, pushed = {0}, result = {0};
+        if (spx_vec_push(&ctx, UINT32_C(1), &value, UINT64_C(9), &pushed) != SPX_STATUS_SUCCESS) return 3;
+        (void)spx_vec_reserve_exact(&ctx, UINT32_C(1), &stale, UINT64_C(1), &result);
     } else if (strcmp(argv[1], "set-tag") == 0) {
         spx_vec_v1 result = {0}; value.type_tag = UINT32_C(2);
         (void)spx_vec_set(&ctx, UINT32_C(1), &value, UINT64_C(0), UINT64_C(9), &result);
@@ -594,6 +614,9 @@ int main(int argc, char **argv) {
         );
         for attack in [
             "stale",
+            "moved-stale",
+            "moved-forged",
+            "moved-twice",
             "pointer-read",
             "pointer-free",
             "tag",
@@ -602,19 +625,100 @@ int main(int argc, char **argv) {
             "set-tag",
             "clear-generation",
         ] {
+            // The probe itself returns a small code when an attack passes.
+            let stopped = Command::new(&binary).arg(attack).output().unwrap();
             assert!(
-                !Command::new(&binary)
-                    .arg(attack)
-                    .output()
-                    .unwrap()
-                    .status
-                    .success(),
-                "{optimization}/{attack} did not fail-stop"
+                String::from_utf8_lossy(&stopped.stderr)
+                    .contains("SEMAPRAX native runtime invariant failure"),
+                "{optimization}/{attack} did not fail-stop: {}",
+                stopped.status
             );
             assert!(
                 Command::new(&binary).output().unwrap().status.success(),
                 "{optimization}/{attack} poisoned fresh reentry"
             );
+        }
+    }
+}
+
+/// The known gap of issue 3041, "Native carrier checks: a copy of a Vec or Box
+/// carrier taken before a move is not detected". A move does not renew the
+/// generation, so until the owner changes, the copy is a second name for it. The
+/// probe prints each step that ran. If a copy starts to stop at once, that issue
+/// is resolved and this test should say so.
+#[test]
+fn a_vec_carrier_copied_before_a_move_is_not_detected_while_the_owner_lives() {
+    assert!(crate::backend_tools::command_available("clang"));
+    let ast = parse(SOURCE, "owned-vec-native-copied-carrier.spx").unwrap();
+    let generated = codegen::emit_c(&ast).unwrap();
+    let probe = r#"
+#undef main
+#define STEP(name) do { (void)fputs(name " ", stdout); (void)fflush(stdout); } while (0)
+int main(int argc, char **argv) {
+    struct spx_status_entry entries[UINT32_C(4)]; struct spx_context ctx = {0};
+    if (argc != 2 || !spx_context_init(&ctx, UINT64_C(77), entries, UINT32_C(4), NULL, NULL, NULL)) return 2;
+    spx_vec_v1 empty = {0}, value = {0}, next = {0}; uint64_t seen = UINT64_C(0);
+    if (spx_vec_with_capacity(&ctx, UINT32_C(1), UINT64_C(2), &empty) != SPX_STATUS_SUCCESS) return 3;
+    if (spx_vec_push(&ctx, UINT32_C(1), &empty, UINT64_C(41), &value) != SPX_STATUS_SUCCESS) return 3;
+    spx_vec_v1 copy = value, owner = spx_vec_move(&ctx, &value);
+    if (strcmp(argv[1], "read") == 0) {
+        if (spx_vec_get(&ctx, &copy, UINT32_C(1), UINT64_C(0), &seen) != SPX_STATUS_SUCCESS || seen != UINT64_C(41)) return 5;
+        STEP("copy-read");
+    } else if (strcmp(argv[1], "drop") == 0) {
+        spx_vec_drop(&ctx, &copy); STEP("copy-dropped");
+    } else if (strcmp(argv[1], "push") == 0) {
+        if (spx_vec_push(&ctx, UINT32_C(1), &copy, UINT64_C(42), &next) != SPX_STATUS_SUCCESS) return 5;
+        STEP("copy-pushed");
+    } else if (strcmp(argv[1], "read-after-drop") == 0) {
+        spx_vec_drop(&ctx, &owner); STEP("owner-dropped");
+        (void)spx_vec_get(&ctx, &copy, UINT32_C(1), UINT64_C(0), &seen); STEP("copy-read");
+    } else if (strcmp(argv[1], "drop-after-drop") == 0) {
+        spx_vec_drop(&ctx, &owner); STEP("owner-dropped");
+        spx_vec_drop(&ctx, &copy); STEP("copy-dropped");
+    } else return 4;
+    if (spx_vec_get(&ctx, &owner, UINT32_C(1), UINT64_C(0), &seen) != SPX_STATUS_SUCCESS || seen != UINT64_C(41)) return 6;
+    STEP("owner-read"); spx_vec_drop(&ctx, &owner); STEP("owner-dropped"); return 0;
+}
+"#;
+    let root = crate::temp_dir::TempDir::new("owned-vec-copied-carrier");
+    let c_path = root.join("probe.c");
+    std::fs::write(
+        &c_path,
+        format!("#define main spx_generated_main\n{generated}\n{probe}"),
+    )
+    .unwrap();
+    for optimization in ["-O0", "-O2"] {
+        let binary = root.join(format!("probe-{optimization}"));
+        let compiled = Command::new("clang")
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
+            .arg(&c_path)
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{optimization}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        for (case, steps, stops) in [
+            ("read", "copy-read owner-read owner-dropped ", false),
+            ("drop", "copy-dropped ", true),
+            ("push", "copy-pushed ", true),
+            ("read-after-drop", "owner-dropped ", true),
+            ("drop-after-drop", "owner-dropped ", true),
+        ] {
+            let ran = Command::new(&binary).arg(case).output().unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&ran.stdout),
+                steps,
+                "{optimization}/{case}"
+            );
+            let stopped = String::from_utf8_lossy(&ran.stderr).contains(
+                "SEMAPRAX native runtime invariant failure: stale or forged owned bounded Vec carrier",
+            );
+            assert_eq!(stopped, stops, "{optimization}/{case}: {}", ran.status);
+            assert_eq!(ran.status.success(), !stops, "{optimization}/{case}");
         }
     }
 }
@@ -840,7 +944,7 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:code=>{throw Error(`unexpected-status:${code}`)},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),
@@ -1108,7 +1212,7 @@ const env={
   spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,
   spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
   spx_contract_fail:selector=>{if(selector!==9)throw Error(`selector:${selector}`);throw Object.assign(Error('SEMAPRAX contract failure'),{domain_id:'semaprax.contract.v1',code:1})},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),

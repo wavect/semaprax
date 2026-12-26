@@ -157,6 +157,27 @@ fn derive(
     if source.len() > MAX_BUFFER {
         return None;
     }
+    // A delimiter fix stands alone. Do not follow it with a name,
+    // permission or identity change to make a broken candidate pass.
+    if let Some(close) = row.delimiter_replacement(source) {
+        let span = row.span?;
+        *checks = checks.checked_sub(1)?;
+        let mut edits = vec![Edit {
+            start: span.start,
+            end: span.end,
+            text: close.to_string(),
+            code: row.code.to_owned(),
+        }];
+        let candidate = apply(source, &mut edits)?;
+        return (!diagnose(&candidate, path)
+            .iter()
+            .any(|d| d.severity.is_error()))
+        .then_some(Fix {
+            review: None,
+            edits,
+            candidate,
+        });
+    }
     let key = (row.code, row.message.as_ref());
     let known = count(before, true);
     let (edit, mut review) = certain(source, path, row)?;
@@ -191,6 +212,88 @@ fn derive(
     None
 }
 
+// Use only the verifier's unique candidate. The original source must
+// have the diagnosed name at the start of the call span.
+fn call_spelling(row: &Diagnostic, part: &str) -> Option<Edit> {
+    let name = row
+        .message
+        .strip_prefix("unknown function `")?
+        .strip_suffix('`')?;
+    let new = row
+        .help
+        .as_deref()?
+        .lines()
+        .next()?
+        .strip_prefix("did you mean `")?
+        .strip_suffix("`?")?;
+    let rest = part.strip_prefix(name)?;
+    if new == "main" || rest.starts_with(word) || !misspelled(name, new) {
+        return None;
+    }
+    let start = row.span?.start;
+    Some(Edit {
+        start,
+        end: start + name.len(),
+        text: new.to_owned(),
+        code: row.code.into(),
+    })
+}
+
+// Index the current buffer once per diagnostic round. Unlike a file fix,
+// an editor batch must target a direct call to a local, ordinary, pure
+// declaration, even when the caller already has an effect permit.
+pub(super) struct LocalCalls {
+    names: std::collections::BTreeSet<String>,
+    tokens: Vec<Token>,
+}
+
+impl LocalCalls {
+    pub(super) fn collect(source: &str) -> Option<Self> {
+        let program = semaprax::parse(source, super::super::LABEL).ok()?;
+        let names = program
+            .functions
+            .iter()
+            .filter(|f| {
+                f.effects.is_empty()
+                    && f.yields.is_none()
+                    && f.follows.is_none()
+                    && f.type_parameters.is_empty()
+                    && source.get(f.name_span.start..f.name_span.end) == Some(f.name.as_str())
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        let tokens = lex(source, super::super::LABEL).ok()?;
+        Some(Self { names, tokens })
+    }
+
+    pub(super) fn propose(&self, source: &str, row: &Diagnostic) -> Option<Edit> {
+        let span = row.span?;
+        let part = source.get(span.start..span.end)?;
+        if part.len() > 4096 {
+            return None;
+        }
+        let edit = call_spelling(row, part)?;
+        let at = self
+            .tokens
+            .binary_search_by_key(&span.start, |t| t.span.start)
+            .ok()?;
+        let token = self.tokens.get(at)?;
+        if !self.names.contains(&edit.text)
+            || token.span.end != edit.end
+            || ident(token)? != source.get(edit.start..edit.end)?
+            || !matches!(self.tokens.get(at + 1)?.kind, TokenKind::LParen)
+            || at > 0
+                && matches!(
+                    self.tokens[at - 1].kind,
+                    TokenKind::Dot | TokenKind::ColonColon
+                )
+        {
+            return None;
+        }
+        Some(edit)
+    }
+}
+
 fn certain(source: &str, path: &Path, row: &Diagnostic) -> Option<(Edit, Option<Review>)> {
     let span = row.span?;
     let message = row.message.as_ref();
@@ -216,26 +319,7 @@ fn certain(source: &str, path: &Path, row: &Diagnostic) -> Option<(Edit, Option<
             let new = nearest_value(source, path, span.start, name)?;
             Some((edit(span.start, span.end, new), None))
         }
-        "SPX-T203" => {
-            let name = message
-                .strip_prefix("unknown function `")?
-                .strip_suffix('`')?;
-            let new = row
-                .help
-                .as_deref()?
-                .lines()
-                .next()?
-                .strip_prefix("did you mean `")?
-                .strip_suffix("`?")?;
-            let rest = part.strip_prefix(name)?;
-            if new == "main" || rest.starts_with(word) || !misspelled(name, new) {
-                return None;
-            }
-            Some((
-                edit(span.start, span.start + name.len(), new.to_owned()),
-                None,
-            ))
-        }
+        "SPX-T203" => Some((call_spelling(row, part)?, None)),
         "SPX-U101" => {
             let (_, rest) = message.split_once("immutable binding `")?;
             let (name, _) = rest.split_once('`')?;

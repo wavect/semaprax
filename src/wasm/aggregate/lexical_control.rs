@@ -326,20 +326,21 @@ impl<'a> Emitter<'a> {
                 )
         }) {
             self.emit_epilogue_case(local, 0, None)?;
-        } else if function.body.ty != ResolvedType::Never
-            || plan
-                .lexical_control
-                .as_deref()
-                .unwrap()
-                .exits
-                .iter()
-                .any(|exit| {
-                    exit.kind == crate::hir::LexicalExitKind::Return && exit.resume.is_none()
-                })
+        } else if plan
+            .lexical_control
+            .as_deref()
+            .unwrap()
+            .exits
+            .iter()
+            .any(|exit| exit.kind == crate::hir::LexicalExitKind::Return && exit.resume.is_none())
         {
-            return Err(error(
-                "reachable ordinary result has no exact success proof domain",
-            ));
+            return Err(error("`return` has no exact success proof domain"));
+        } else if function.body.ty != ResolvedType::Never {
+            // Every path of the body returns inside a nested expression, so no
+            // exit commits its tail value. Stop if that proof is ever wrong.
+            self.output.push(0x20);
+            write_u32(self.output, local);
+            self.output.extend([0x45, 0x04, 0x40, 0x00, 0x0b]);
         }
         let control = plan
             .lexical_control

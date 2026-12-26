@@ -1,18 +1,23 @@
 //! `fmt` keeps the fields of `string_format` and `string_from_f64(x)`.
 //!
 //! ```text
-//! string_format("{}", { let _if1 = x;                 string_format("{:.2}", x)
-//!     let _if2 = f64_abs(_if1); … * 100.0 + 0.5); … })
+//! string_format("{}", f64_fixed_text(x, 100.0))              string_format("{:.2}", x)
 //! string_format("{}", { let _if1 = string_format("{}", n);   string_format("{:>6}", n)
 //!     let _if2 = string_len_chars(_if1); … })
-//! { let _if1 = x; let _if2 = f64_abs(_if1); … * 1000000.0 + 0.5); … }   string_from_f64(x)
+//! string_format("{}", { let _if1 = f64_fixed_text(x, 100.0);  string_format("{:>6.2}", x)
+//!     let _if2 = string_len_chars(_if1); … })
+//! f64_shortest_text(x)                                       string_from_f64(x)
 //! ```
 //!
-//! The text of a program spells a field as the block that computes it
-//! (`format_fields`, `text_spellings`). This reads the head of such a block,
-//! which names the field and its width, and writes the field back. It decides
-//! nothing: the caller keeps the shorter text only when a parse of it prints
-//! the text it was made from.
+//! The text of a program spells decimals as a call of the provided function
+//! (`decimals`) and a width as the block that pads (`format_fields`). This reads
+//! that call and the head of such a block, which names the width, and writes the
+//! field back. It decides nothing: the caller keeps the shorter text only when a
+//! parse of it prints the text it was made from.
+//!
+//! A field without a precision prints the shortest text. It needs a value whose
+//! type the source spells, so the caller also tries the text with that call left
+//! as it is.
 
 use super::printed_lines::{whole, Cursor};
 
@@ -48,45 +53,75 @@ fn end_at(text: &str, stops: &[u8]) -> Option<usize> {
     (depth == 0).then_some(at)
 }
 
-/// The field of the block that formats one value, as `.2`, `>6`, `<8` or
-/// `05`, and that value.
-fn field(block: &str) -> Option<(String, &str)> {
-    let mut cursor = Cursor { text: block, at: 0 };
+/// The value and the number of decimals that `f64_fixed_text(value, 100.0)`
+/// prints: the scale is a one and as many zeros.
+fn decimals(text: &str) -> Option<(usize, &str)> {
+    let (value, scale) = text
+        .strip_prefix(super::decimals::FIXED)?
+        .strip_prefix('(')?
+        .strip_suffix(".0)")?
+        .rsplit_once(", 1")?;
+    let plain = whole(value) && scale.bytes().all(|byte| byte == b'0');
+    plain.then_some((scale.len(), value))
+}
+
+/// The value of `f64_shortest_text(value)`.
+fn shortest(text: &str) -> Option<&str> {
+    text.strip_prefix(super::shortest::SHORTEST)?
+        .strip_prefix('(')?
+        .strip_suffix(')')
+        .filter(|value| whole(value))
+}
+
+/// The precision and the value of a call that prints an `f64`. With `implied`,
+/// a field without a precision stands for the shortest text.
+fn float(text: &str, implied: bool) -> Option<(String, &str)> {
+    if let Some((digits, value)) = decimals(text) {
+        return Some((format!(".{digits}"), value));
+    }
+    shortest(text)
+        .filter(|_| implied)
+        .map(|value| (String::new(), value))
+}
+
+/// The field that formats one value, as `.2`, `>6`, `<8.2`, `-^9`, `05` or empty, and
+/// that value.
+fn field(text: &str, implied: bool) -> Option<(String, &str)> {
+    if let Some(float) = float(text, implied) {
+        return Some(float);
+    }
+    let mut cursor = Cursor { text, at: 0 };
     cursor.eat(OPEN)?;
     let first = cursor.name()?;
     cursor.eat(" = ")?;
     let value = cursor.value()?;
     cursor.eat("; let ")?;
     let second = cursor.name()?;
-    if cursor.eat(&format!(" = f64_abs({first}); let ")).is_some() {
-        // Decimals: the scale is a one and as many zeros.
-        let whole_part = cursor.name()?;
-        cursor.eat(&format!(" = f64_floor({second}); let "))?;
-        cursor.name()?;
-        cursor.eat(&format!(" = f64_floor(({second} - {whole_part}) * 1"))?;
-        let zeros = block[cursor.at..]
-            .bytes()
-            .take_while(|byte| *byte == b'0')
-            .count();
-        cursor.at += zeros;
-        cursor.eat(".0 + 0.5);")?;
-        return Some((format!(".{zeros}"), value));
-    }
-    let inner = value
-        .strip_prefix("string_format(\"{}\", ")?
-        .strip_suffix(')')?;
-    if !whole(inner) {
-        return None;
-    }
+    let (digits, inner) = match float(value, implied) {
+        Some(float) => float,
+        None => (
+            String::new(),
+            value
+                .strip_prefix("string_format(\"{}\", ")?
+                .strip_suffix(')')
+                .filter(|inner| whole(inner))?,
+        ),
+    };
     cursor.eat(&format!(" = string_len_chars({first}); "))?;
-    let rest = &block[cursor.at..];
+    let rest = &text[cursor.at..];
     let key = format!("if {second} < ");
-    let digits = &rest[rest.find(&key)? + key.len()..];
-    let width = &digits[..digits.bytes().take_while(u8::is_ascii_digit).count()];
-    if width.is_empty() || !digits[width.len()..].starts_with(" {") {
+    let size = &rest[rest.find(&key)? + key.len()..];
+    let width = &size[..size.bytes().take_while(u8::is_ascii_digit).count()];
+    if width.is_empty() || !size[width.len()..].starts_with(" {") {
         return None;
     }
-    let kind = if rest.starts_with("let ") {
+    let middle = rest.strip_prefix("let ").is_some_and(|rest| {
+        rest.split_once(" = ")
+            .is_some_and(|(_, value)| value.starts_with(&key))
+    });
+    let kind = if middle {
+        "^"
+    } else if rest.starts_with("let ") {
         "0"
     } else if rest.starts_with("string_concat(string_slice(\"") {
         ">"
@@ -95,12 +130,19 @@ fn field(block: &str) -> Option<(String, &str)> {
     } else {
         return None;
     };
-    Some((format!("{kind}{width}"), inner))
+    // The character that the padding repeats.
+    const PADDING: &str = "string_slice(\"";
+    let fill = rest[rest.find(PADDING)? + PADDING.len()..].chars().next()?;
+    let fill = match (kind, fill) {
+        ("0", _) | (_, ' ') => String::new(),
+        _ => fill.to_string(),
+    };
+    Some((format!("{fill}{kind}{width}{digits}"), inner))
 }
 
 /// The `{}` of a template literal, quotes included, as byte ranges; `{{` and
 /// `}}` are text.
-fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
+pub(super) fn slots(template: &str) -> Option<Vec<(usize, usize)>> {
     let bytes = template.as_bytes();
     let mut found = Vec::new();
     let mut at = 1;
@@ -141,7 +183,7 @@ fn argument_end(text: &str) -> Option<usize> {
 
 /// The `string_format` call at `start` with its fields written back, and
 /// where the call ends.
-fn call_at(text: &str, start: usize) -> Option<(usize, String)> {
+fn call_at(text: &str, start: usize, implied: bool) -> Option<(usize, String)> {
     let open = start + FORMAT.len();
     let bytes = text.as_bytes();
     let mut close = open + 1;
@@ -164,11 +206,13 @@ fn call_at(text: &str, start: usize) -> Option<(usize, String)> {
     let mut changed = false;
     // From the last place on, so the ranges before it stay where they are.
     for (index, (from, to)) in places.iter().enumerate().rev() {
-        if &template[*from..*to] != "{}" || !arguments[index].starts_with(OPEN) {
+        if &template[*from..*to] != "{}" {
             continue;
         }
-        if let Some((spec, value)) = field(arguments[index]) {
-            template.replace_range(*from..*to, &format!("{{:{spec}}}"));
+        if let Some((spec, value)) = field(arguments[index], implied) {
+            if !spec.is_empty() {
+                template.replace_range(*from..*to, &format!("{{:{spec}}}"));
+            }
             arguments[index] = value;
             changed = true;
         }
@@ -212,22 +256,25 @@ fn rewritten(
     Some(output)
 }
 
-/// A block of six decimals that stands alone is `string_from_f64(value)`.
+/// The shortest text that stands alone is `string_from_f64(value)`.
 fn float_at(text: &str, start: usize) -> Option<(usize, String)> {
-    let end = start + 1 + end_at(&text[start + 1..], b"")?;
-    if text.as_bytes().get(end) != Some(&b'}') {
+    if text[..start].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    match field(&text[start..=end])? {
-        (spec, value) if spec == ".6" => Some((end + 1, format!("string_from_f64({value})"))),
-        _ => None,
-    }
+    let open = start + super::shortest::SHORTEST.len() + 1;
+    let end = open + end_at(text.get(open..)?, b"")? + 1;
+    let value = shortest(text.get(start..end)?)?;
+    Some((end, format!("string_from_f64({value})")))
 }
 
 /// `text` with the fields of `string_format` and `string_from_f64` where a
-/// block spells one, or `None` where no block does.
-pub(super) fn spelled(text: &str) -> Option<String> {
-    let fields = rewritten(text, CALL, call_at);
-    let floats = rewritten(fields.as_deref().unwrap_or(text), OPEN, float_at);
+/// call or a block spells one, or `None` where none does.
+pub(super) fn spelled(text: &str, implied: bool) -> Option<String> {
+    let fields = rewritten(text, CALL, |text, start| call_at(text, start, implied));
+    let floats = rewritten(
+        fields.as_deref().unwrap_or(text),
+        super::shortest::SHORTEST,
+        float_at,
+    );
     floats.or(fields)
 }

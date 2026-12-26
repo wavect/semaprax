@@ -30,7 +30,11 @@ pub(super) fn run(source: &str, failure: Option<(&str, u32, &str)>) {
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
     let ast = semaprax::check(source, &path).unwrap_or_else(|found| panic!("{found:?}\n{source}"));
-    let result = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
+    // As `semaprax run` does: a call that passes a text needs the second route.
+    let options = Default::default();
+    let result = interpreter::interpret(&path, "app.main", &[], &options)
+        .or_else(|_| interpreter::internal_strings::interpret(&path, "app.main", &[], &options))
+        .unwrap();
     let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &wire["payload"]["outcome"];
     if let Some((domain, code, _)) = failure {
@@ -104,6 +108,50 @@ fn plain_loops_read_scalars_and_text_of_owned_records_on_every_engine() {
     }
 }
 
+/// Every field may own its text or bytes, up to the eight of a record.
+#[test]
+fn a_record_of_many_texts_is_stored() {
+    let texts = r#"module app.events;
+@id("e.event") record Event { kind: string, person: string, book: string, day: i64 }
+@id("e.full") record Full {
+    a: Bytes, b: string, c: Bytes, d: string, e: Bytes, f: string, g: Bytes, h: Bytes,
+}
+@id("e.full.of") fn full(a: own Bytes, b: string) -> Full {
+    Full {
+        a: a, b: b, c: bytes_zeroed(1usize), d: "dd", e: bytes_zeroed(2usize),
+        f: "", g: bytes_zeroed(0usize), h: bytes_zeroed(3usize),
+    }
+}
+@id("app.main") fn main() -> i64 {
+    let mut events: Vec<Event> = vec_with_capacity<Event>(2usize);
+    events = vec_push<Event>(events, Event { kind: "borrow", person: "bob", book: "Emma", day: 2 });
+    events = vec_push<Event>(events, Event { kind: "borrow", person: "ann", book: "Dune", day: 1 });
+    events = vec_reserve_owned<Event>(events, 2usize);
+    events = vec_push<Event>(events, Event { kind: "return", person: "ann", book: "Dune", day: 3 });
+    let sorted = vec_sort_owned<Event>(events);
+    let copy = vec_clone_at<Event>(sorted, 2usize);
+    let changed = vec_replace<Event>(sorted, 0usize, copy);
+    let mut total = 0;
+    for event in changed {
+        total += event.day * string_len(event.person) + string_len(event.book);
+    }
+    let mut rows: Vec<Full> = vec_with_capacity<Full>(3usize);
+    rows = vec_push<Full>(rows, full(bytes_zeroed(2usize), "z"));
+    rows = vec_push<Full>(rows, full(bytes_zeroed(1usize), "y"));
+    let ordered = vec_sort_owned<Full>(rows);
+    for row in ordered {
+        total = total * 2 + string_len(row.b) + string_len(row.d) + string_len(row.f);
+    }
+    total - TOTAL + 42
+}
+"#;
+    // Sorted by kind, then person: the days are 1, 2 and 3, and the first row
+    // becomes a copy of the last.
+    let events = (3 * 3 + 4) + (2 * 3 + 4) + (3 * 3 + 4);
+    let total = (events * 2 + 3) * 2 + 3;
+    run(&texts.replace("TOTAL", &total.to_string()), None);
+}
+
 #[test]
 fn a_failure_inside_an_iteration_releases_every_element() {
     // The second element breaks the contract while the iteration owns a copy
@@ -159,19 +207,22 @@ fn canonical_source_names_the_loan_and_keeps_the_graph() {
 #[test]
 fn refusals_name_the_missing_identity_the_shape_or_the_reading_form() {
     let base = source("    let items = stock();\n    total(items)");
+    // A file whose types all have no identity is given them.
+    let unnamed = base.replace("@id(\"items.item\") ", "");
+    run(&unnamed, None);
     for (text, code, help) in [
         (
-            base.replace("@id(\"items.item\") ", ""),
+            format!("{unnamed}@id(\"items.tag\") record Tag {{ n: i64 }}\n"),
             "SPX-T281",
             "add `@id(\"your.namespace.item\")` before `record Item`",
         ),
         (
             base.replace(
                 "name: string, price: i64",
-                "name: string, price: i64, a: string, b: string",
+                "name: string, price: i64, a: Vec<string>",
             ),
             "SPX-T281",
-            "at most two of them",
+            "a record that holds a vector has an `@id`, and so does each of its fields",
         ),
         (
             base.replace(
@@ -207,4 +258,29 @@ fn refusals_name_the_missing_identity_the_shape_or_the_reading_form() {
         found.iter().any(|item| item.code == "SPX-T284"),
         "{found:?}"
     );
+}
+
+/// The push behind the loop makes `a` the latest owner, so exits before and
+/// behind it release the two vectors in opposite orders.
+#[test]
+fn a_plain_loop_before_the_renewal_of_an_older_vector_builds_on_every_engine() {
+    let body = |capacity: u32| {
+        format!(
+            "    let mut a = vec_with_capacity<i64>({capacity}usize);
+    let mut b = vec_with_capacity<i64>(4usize);
+    let mut i = 0;
+    while i < 3 {{
+        i = i + 1;
+        a = vec_push<i64>(a, i);
+        b = vec_push<i64>(b, i);
+    }}
+    a = vec_push<i64>(a, 1);
+    i64_from_usize(vec_len<i64>(a) + vec_len<i64>(b)) + 35"
+        )
+    };
+    run(&source(&body(4)), None);
+    // The third iteration, and the push behind the loop.
+    for capacity in [2, 3] {
+        run(&source(&body(capacity)), Some(("semaprax.vec.v1", 1, "13")));
+    }
 }

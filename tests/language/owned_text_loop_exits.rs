@@ -375,13 +375,30 @@ fn owned_text_loop_exits_native_settlement() {
     assert_native_settlement(SOURCE, CASES);
 }
 
+/// A vector that grows moves its storage. The old storage counts as freed and the
+/// new one as allocated, so the last release finds the pointer in the table.
+pub(super) const TRACKED_REALLOC: &str = r#"
+static __attribute__((unused)) void *fixture_realloc(void *pointer, size_t size) {
+    size_t slot = 0;
+    void *moved = fixture_malloc(size);
+    if (pointer == NULL) return moved;
+    while (slot < 512 && fixture_table[slot].pointer != pointer) ++slot;
+    REQUIRE(slot < 512);
+    (void)memcpy(moved, pointer,
+        fixture_table[slot].size < size ? fixture_table[slot].size : size);
+    fixture_free(pointer);
+    return moved;
+}
+#define SPX_VEC_REALLOC fixture_realloc
+"#;
+
 pub(super) fn assert_native_settlement(source: &str, cases: &[(&str, &str, bool)]) {
     if !command_available("clang") {
         return;
     }
     let generated = semaprax::codegen::emit_c(&program(source)).unwrap();
     let mut probe = format!(
-        "{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
+        "{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{TRACKED_REALLOC}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c")
     );
@@ -405,6 +422,14 @@ pub(super) fn assert_native_settlement(source: &str, cases: &[(&str, &str, bool)
         assert_eq!(fixture.native(&probe, optimization), expected);
     }
     fixture.cleanup();
+}
+
+/// The #3021 survey built the whole file for the default Web package.
+/// The narrower Core Wasm export list below skips the vector and row cases.
+#[test]
+fn owned_text_loop_exits_default_web() {
+    // vectors() + records() + view()
+    super::printing_web::default_prints(SOURCE, 32175 + 2 + 1, "");
 }
 
 #[test]

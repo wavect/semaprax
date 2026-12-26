@@ -388,15 +388,46 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     assert_eq!(lines, format!("PASS aff.add.commutes\n{failure}"));
     let one: Value =
         serde_json::from_str(&run(&["--case", "aff.add.commutes", "--json"], 0).0).unwrap();
+    let outcome = &one["cases"][0]["outcome"];
+    assert_eq!(outcome["kind"], "law_held");
+    assert_eq!(outcome["held"], 64);
+    // The guard names 0 and 9, and values beside them meet it.
+    assert!(
+        outcome["held_at_constants"].as_u64() >= Some(4),
+        "{outcome}"
+    );
+    // The selected law has the decision that the whole suite prints (#3072).
+    let whole = run(&[], 1).0;
+    let proved = whole.contains("law aff.add.commutes proved (");
+    assert!(
+        proved || whole.contains("law aff.add.commutes held on"),
+        "{whole}"
+    );
     assert_eq!(
-        one["cases"][0]["outcome"],
-        serde_json::json!({"kind":"law_held","held":64})
+        outcome["decision"],
+        if proved { "proved" } else { "undecided" }
     );
     assert_eq!(one["passed"], true);
     let brief: Value =
         serde_json::from_str(&run(&[&both[..], &["--json", "--brief"]].concat(), 1).0).unwrap();
     assert_eq!(brief["failures"][0]["index"], 1);
     assert_eq!(brief["failures"][0]["kind"], "law_failed");
+
+    let label = if proved { "PROVED" } else { "UNDECIDED" };
+    let failed = failure.replacen("FAIL ", "REFUTED ", 1);
+    let compact = run(&[&both[..], &["--decisions"]].concat(), 1).0;
+    assert_eq!(compact, format!("{label} aff.add.commutes\n{failed}"));
+    let full = run(&[&both[..], &["--json"]].concat(), 1).0;
+    assert!(compact.len() < full.len());
+    let affected = run(&["--affected-by", "aff.add", "--decisions"], 1).0;
+    assert_eq!(
+        affected,
+        format!("{compact}PASS aff.tests.test_add\nPASS aff.tests.test_sum\n")
+    );
+    let (_, refusal) = run(&["--list", "--decisions"], 2);
+    assert!(refusal.contains("--decisions"));
+    let (_, refusal) = run(&["--case", "aff.add.commutes", "--decisions", "--json"], 2);
+    assert!(refusal.contains("--decisions"));
 
     let (lines, note) = run(&["--affected-by", "aff.add"], 1);
     assert_eq!(
@@ -410,4 +441,126 @@ fn laws_are_listed_selected_and_followed_like_cases() {
     assert_eq!(lines, "PASS aff.tests.test_apply\n");
     let (lines, _) = run(&["--affected-by", "aff.add.commutes", "--summary"], 0);
     assert_eq!(lines, "selected 1 passed 0 failed\n");
+}
+
+#[test]
+fn affected_laws_keep_the_proof_and_reject_whole_suite_flags() {
+    let fixture = project("affected-law-decision");
+    let law = r#"
+@id("aff.add.zero")
+law add_zero(a: i64)
+    requires 0 <= a && a <= 9
+{
+    add(a, 0) == a
+}
+"#;
+    fs::write(fixture.root.join("src/core.spx"), format!("{CORE}{law}")).unwrap();
+    let decision = |selector| {
+        let output = cli(&fixture.root, &["test", selector, "aff.add.zero", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_str(stdout(&output)).unwrap();
+        assert_eq!(report["selected"], 1);
+        report["cases"][0]["outcome"].clone()
+    };
+    let direct = decision("--case");
+    assert_eq!(direct["decision"], "proved", "{direct}");
+    assert_eq!(decision("--affected-by"), direct);
+    let refused = cli(
+        &fixture.root,
+        &["test", "--affected-by", "aff.add.zero", "--fail-undecided"],
+    );
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert!(stderr(&refused).contains("--affected-by"));
+    assert!(stdout(&refused).is_empty());
+}
+
+#[test]
+fn a_selected_proof_cannot_reach_another_law_with_the_same_id() {
+    use semaprax::project::{with_authenticated_project, ProjectExecutionOptions};
+    let fixture = project("local-law-proof");
+    let law = r#"
+@id("aff.same")
+law same(a: i64)
+{
+    add(a, 0) == a
+}
+"#;
+    fs::write(fixture.root.join("src/core.spx"), format!("{CORE}{law}")).unwrap();
+    let unrelated = semaprax::parse(
+        "module other; @id(\"aff.same\") law same(a: i64) { a == a }",
+        "other.spx",
+    )
+    .unwrap();
+    let independent = || {
+        let samples = semaprax::properties::sample_laws(&unrelated, &[]);
+        assert_eq!(samples[0].decision(), "undecided");
+    };
+    with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
+        let options = ProjectExecutionOptions::default();
+        let ids = ["aff.same".to_owned()];
+        let (report, _) =
+            snapshot.select_test_cases_with_laws(&ids, None, &options, |_, laws| {
+                assert_eq!(laws.len(), 1);
+                laws[0].prove("body_paths");
+                independent();
+            })?;
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report["cases"][0]["outcome"]["decision"], "proved");
+        independent();
+        let (plain, _) = snapshot.select_test_cases(&ids, None, &options)?;
+        let plain: Value = serde_json::from_str(&plain).unwrap();
+        assert_eq!(plain["cases"][0]["outcome"]["decision"], "undecided");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn compact_decisions_keep_the_complete_report_byte_boundary() {
+    let fixture = project("selected-decision-boundary");
+    let mut source = TESTS.to_owned();
+    for index in 0..24 {
+        source.push_str(&format!(
+            "\n@id(\"aff.tests.extra{index}\")\nfn test_extra{index}() -> i64\n{{\n    add(0, 0)\n}}\n"
+        ));
+    }
+    fs::write(fixture.root.join("src/tests.spx"), source).unwrap();
+    let run = |flags: &[&str]| {
+        cli(
+            &fixture.root,
+            &[&["test", "--affected-by", "aff.add"][..], flags].concat(),
+        )
+    };
+    let full = run(&["--json"]);
+    assert!(full.status.success(), "{full:?}");
+    // The byte ledger charges every rendered string, including the
+    // individual fields, rows and undigested payload. Count these from
+    // the independent JSON run. All cases here return an integer.
+    let mut payload: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let digest = payload
+        .as_object_mut()
+        .unwrap()
+        .remove("payload_digest")
+        .unwrap();
+    let mut size = full.stdout.len() - 1 + payload.to_string().len() + digest.to_string().len();
+    for field in ["project_revision", "module", "main"] {
+        size += payload[field].to_string().len();
+    }
+    for case in payload["cases"].as_array().unwrap() {
+        assert_eq!(case["outcome"]["kind"], "returned");
+        size += case.to_string().len()
+            + case["stable_id"].to_string().len()
+            + case["name"].to_string().len()
+            + case["outcome"].to_string().len()
+            + case["outcome"]["value"].to_string().len();
+    }
+    assert!(full.stdout.len() > 2048);
+    let exact = run(&["--decisions", "--max-bytes", &size.to_string()]);
+    assert!(exact.status.success(), "{exact:?}");
+    assert_eq!(stdout(&exact).lines().count(), 26);
+    assert!(exact.stdout.len() < full.stdout.len());
+    let short = run(&["--decisions", "--max-bytes", &(size - 1).to_string()]);
+    assert_eq!(short.status.code(), Some(1), "{short:?}");
+    assert!(short.stdout.is_empty());
+    assert!(stderr(&short).contains("SPX-F104"));
 }

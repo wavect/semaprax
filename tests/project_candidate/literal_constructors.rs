@@ -365,7 +365,11 @@ fn literals_do_not_widen_ownership_borrow_or_scalar_default_admission() {
             call("literal.consume-text", vec![place("message")]),
         ),
     );
-    code(replace(&base, "literal.public", moved), "SPX-O101");
+    // The first call passes a copy (`docs/STRING-PLUS-V1.md`), so the two
+    // uses are no ownership refusal any more. `literal.public` is a web
+    // export of a Project without owned texts in WebAssembly, and that
+    // refuses the owned literal as it does for a single use.
+    code(replace(&base, "literal.public", moved), "SPX-W110");
     code(
         apply(
             &base,

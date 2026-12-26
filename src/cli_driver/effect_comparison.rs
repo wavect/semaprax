@@ -2,7 +2,7 @@
 //! first version in both, on its declared inputs, comparing their effect calls.
 use super::*;
 use semaprax::declared_inputs::effects::{compare, Exception, Verdict};
-use semaprax::declared_inputs::{self, DeclaredTest};
+use semaprax::declared_inputs::{self, CommandSteps, DeclaredTest, WitnessCase};
 use semaprax::diagnostic::terminal_field;
 use semaprax::hir::ResolvedProgram;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ struct Options {
     before: PathBuf,
     after: PathBuf,
     exceptions: Vec<Exception>,
-    max_steps: usize,
+    steps: CommandSteps,
     json: bool,
 }
 
@@ -36,22 +36,11 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         };
         let repeated = match argument.as_str() {
             "--against" => after.replace(PathBuf::from(value()?)).is_some(),
-            "--max-steps" => {
-                let text = value()?;
-                let number = text
-                    .parse()
-                    .ok()
-                    .filter(|number: &usize| number.to_string() == *text)
-                    .filter(|number| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
-                    .ok_or_else(|| {
-                        refuse(&format!(
-                            "test option `--max-steps` requires an integer between 1 and {}",
-                            interpreter::MAX_STEPS_LIMIT
-                        ))
-                    })?;
-                steps.replace(number).is_some()
-            }
+            "--max-steps" => steps.replace(max_steps(value()?)?).is_some(),
             "--allow" => {
+                if exceptions.len() == MAX_EXCEPTIONS {
+                    return Err(refuse("too many `--allow` options"));
+                }
                 let text = value()?;
                 let exception = Exception::parse(text).ok_or_else(|| {
                     refuse(&format!(
@@ -79,9 +68,6 @@ fn parse(args: &[String]) -> Result<Options, u8> {
             )));
         }
     }
-    if exceptions.len() > MAX_EXCEPTIONS {
-        return Err(refuse("too many `--allow` options"));
-    }
     let (Some(before), Some(after)) = (before, after) else {
         return Err(refuse("name two source files or two Projects"));
     };
@@ -95,9 +81,102 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         before,
         after,
         exceptions,
-        max_steps: steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS),
+        steps: CommandSteps::named(steps),
         json,
     })
+}
+
+fn max_steps(text: &str) -> Result<usize, u8> {
+    text.parse()
+        .ok()
+        .filter(|number: &usize| number.to_string() == *text)
+        .filter(|number| (1..=interpreter::MAX_STEPS_LIMIT).contains(number))
+        .ok_or_else(|| {
+            refuse(&format!(
+                "test option `--max-steps` requires an integer between 1 and {}",
+                interpreter::MAX_STEPS_LIMIT
+            ))
+        })
+}
+
+const WITNESS_USAGE: &str = "usage: semaprax test <before.spx> --against <after.spx> --as-test <case-id>[#<run>] [--name test_<name>] [--max-steps N]";
+
+/// `--as-test <case>`: one difference as a test, printed to append to a file.
+pub(super) fn print_witness(args: &[String]) -> Result<(), u8> {
+    let refuse = |message: &str| {
+        eprintln!("{message}\n{WITNESS_USAGE}");
+        2
+    };
+    let (mut before, mut after, mut case, mut name, mut steps) = (None, None, None, None, None);
+    let mut rest = args.iter();
+    while let Some(argument) = rest.next() {
+        let place = match argument.as_str() {
+            "--against" => &mut after,
+            "--as-test" => &mut case,
+            "--name" => &mut name,
+            "--max-steps" => &mut steps,
+            option if option.starts_with('-') => {
+                return Err(refuse(&format!(
+                    "test option {} does not go with `--as-test`",
+                    terminal_field(option)
+                )))
+            }
+            path => {
+                if before.replace(path).is_some() {
+                    return Err(refuse("name one first version"));
+                }
+                continue;
+            }
+        };
+        let value = rest
+            .next()
+            .ok_or_else(|| refuse(&format!("test option `{argument}` requires a value")))?;
+        if place.replace(value.as_str()).is_some() {
+            return Err(refuse(&format!("test option `{argument}` is given twice")));
+        }
+    }
+    let (Some(before), Some(after), Some(case)) = (before, after, case) else {
+        return Err(refuse("name two source files and a case"));
+    };
+    let (before, after) = (Path::new(before), Path::new(after));
+    if [before, after]
+        .iter()
+        .any(|path| !path.is_file() || is_manifest(path))
+    {
+        return Err(refuse("`--as-test` compares two source files"));
+    }
+    let steps = CommandSteps::named(steps.map(max_steps).transpose()?);
+    let (old, stable_id, run) = {
+        let (program, old) = source_execution::checked_with_text(before, false)?;
+        let tests =
+            declared_inputs::tests(&program, false).map_err(|errors| report(&errors, false))?;
+        let mut matching = labeled_runs(&tests)
+            .filter(|(test, run, label)| label == case || (*run == 1 && test.stable_id() == case));
+        let selected = matching.next();
+        if matching.next().is_some() {
+            return Err(refuse(&ambiguous(case)));
+        }
+        let (id, run) = match selected {
+            Some((test, run, _)) => (test.stable_id(), run),
+            // Preserve explicit run 1 for a single run and the missing-run
+            // diagnostic, only after ruling out a literal identity.
+            None => case
+                .rsplit_once('#')
+                .and_then(|(id, run)| Some((id, run.parse::<usize>().ok()?)))
+                .unwrap_or((case, 1)),
+        };
+        (old, id.to_owned(), run)
+    };
+    let (_, new) = source_execution::checked_with_text(after, false)?;
+    let wanted = WitnessCase {
+        stable_id: &stable_id,
+        run,
+        name,
+    };
+    let text = declared_inputs::case_from_difference((&old, before), (&new, after), wanted, steps)
+        .map_err(|errors| report(&errors, false))?;
+    print!("{text}");
+    Ok(())
 }
 
 pub(super) fn manifest_or_source(path: PathBuf) -> PathBuf {
@@ -128,7 +207,10 @@ fn load(path: &Path, json: bool) -> Result<(ResolvedProgram, Vec<DeclaredTest>),
     }
     let (program, _) = source_execution::checked_with_text(path, json)?;
     let tests = declared_inputs::tests(&program, false).map_err(|errors| report(&errors, json))?;
-    let resolved = hir::resolve(&program).map_err(|errors| report(&errors, json))?;
+    let resolved = match declared_tests::tested_part(&program, &tests) {
+        Some(part) => part,
+        None => hir::resolve(&program).map_err(|errors| report(&errors, json))?,
+    };
     Ok((resolved, tests))
 }
 
@@ -180,25 +262,11 @@ fn describe(verdict: Verdict) -> (&'static str, Value, String) {
     }
 }
 
-pub(super) fn run(args: &[String]) -> Result<(), u8> {
-    let options = parse(args)?;
-    let (before, cases) = load(&options.before, options.json)?;
-    let (after, others) = load(&options.after, options.json)?;
-    if cases.is_empty() {
-        eprintln!("the first version has no `fn test_<name>() -> i64` with an explicit `@id`");
-        return Err(1);
-    }
-    let mut used = vec![false; options.exceptions.len()];
-    let mut rows = Vec::new();
-    let mut lines = String::new();
-    let mut agreeing = 0;
-    let pairs = |case: &DeclaredTest, other: &DeclaredTest| {
-        case.stable_id() == other.stable_id() && case.same_inputs(other)
-    };
+/// The first version supplies both the selectors and the order of its runs.
+fn labeled_runs(cases: &[DeclaredTest]) -> impl Iterator<Item = (&DeclaredTest, usize, String)> {
     let mut run = 0;
-    for (index, case) in cases.iter().enumerate() {
+    cases.iter().enumerate().map(move |(index, case)| {
         let id = case.stable_id();
-        // The runs of one test stand together.
         run = if index > 0 && cases[index - 1].stable_id() == id {
             run + 1
         } else {
@@ -209,6 +277,56 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         } else {
             format!("{id}#{run}")
         };
+        (case, run, label)
+    })
+}
+
+fn ambiguous(label: &str) -> String {
+    format!(
+        "ambiguous test selector `{}` names more than one run in the first version",
+        terminal_field(label)
+    )
+}
+
+fn check_selectors(cases: &[DeclaredTest], exceptions: &[Exception]) -> Result<(), u8> {
+    if exceptions.is_empty() {
+        return Ok(());
+    }
+    // At most MAX_EXCEPTIONS keys. Check even runs that will agree, before
+    // an exception can silently switch to a different case with the same label.
+    let mut selected: std::collections::BTreeMap<_, _> = exceptions
+        .iter()
+        .map(|exception| (exception.case.as_str(), false))
+        .collect();
+    for (_, _, label) in labeled_runs(cases) {
+        if let Some(seen) = selected.get_mut(label.as_str()) {
+            if std::mem::replace(seen, true) {
+                return Err(refuse(&ambiguous(&label)));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    let options = parse(args)?;
+    let (before, cases) = load(&options.before, options.json)?;
+    let (after, others) = load(&options.after, options.json)?;
+    if cases.is_empty() {
+        eprintln!("the first version has no `fn test_<name>()` without parameters");
+        return Err(1);
+    }
+    check_selectors(&cases, &options.exceptions)?;
+    let mut used = vec![false; options.exceptions.len()];
+    let mut rows = Vec::new();
+    let mut lines = String::new();
+    let mut agreeing = 0;
+    let mut differing = None;
+    let pairs = |case: &DeclaredTest, other: &DeclaredTest| {
+        case.stable_id() == other.stable_id() && case.same_inputs(other)
+    };
+    for (case, run, label) in labeled_runs(&cases) {
+        let id = case.stable_id();
         if run == 1 && case.combinations() > declared_inputs::MAX_RUNS {
             let reason = format!(
                 "ran {} of {} combinations of its answers",
@@ -227,13 +345,16 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                 &label,
                 (&before, case),
                 (&after, other),
-                options.max_steps,
+                options.steps,
                 &options.exceptions,
                 &mut used,
             )
             .map_err(|errors| report(&errors, options.json))?,
         };
         let (status, mut row, text) = describe(verdict);
+        if status == "differs" && differing.is_none() {
+            differing = Some(label.clone());
+        }
         if status == "agrees" {
             agreeing += 1;
         } else {
@@ -305,6 +426,12 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             println!("unused exception {}", terminal_field(exception));
         }
         println!("{agreeing} of {total} cases agree");
+        if let Some(label) = differing.filter(|_| !is_manifest(&options.before)) {
+            println!(
+                "keep a difference as a test: add --as-test '{}'",
+                terminal_field(&label)
+            );
+        }
     }
     if passed {
         Ok(())

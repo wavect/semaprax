@@ -1,0 +1,46 @@
+module test.modules;
+
+// Not in the profile, since it uses an `f64`.
+@id("app.sum")
+fn sum(a: i64, n: i64) -> i64
+{
+    let mut total = a;
+    for i in 0..n {
+        total += i;
+    }
+    let share = 0.5;
+    if share < 1.0 { total } else { a }
+}
+
+@id("app.distance")
+fn distance(a: i64, b: i64) -> i64
+{
+    let delta = a - b;
+    if delta < 0 { -delta } else { delta }
+}
+
+@id("app.larger")
+fn larger(a: i64, b: i64) -> i64
+{
+    if a > b { a } else { b }
+}
+
+@id("app.near")
+fn near(strict: bool, a: i64, b: i64) -> bool
+    requires distance(a, b) >= 0
+{
+    let gap = distance(a, b);
+    gap < 193 || !strict && gap == 193
+}
+
+@id("app.mean")
+fn mean(n: i64) -> i64
+{
+    sum(0, n) / n
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    larger(sum(0, 4), 3)
+}

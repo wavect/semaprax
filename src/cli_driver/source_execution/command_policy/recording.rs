@@ -1,13 +1,16 @@
-//! The `semaprax.command-recording.v1` file behind `--record` and `--replay`.
+//! Private command recordings. Only explicit v2 flags require terminal denial evidence.
 use super::{refuse, EFFECTS};
 use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_TEXT_FILE_BYTES};
-use semaprax::interpreter::command_journal::{JournalCall, MAX_JOURNAL_BYTES, MAX_JOURNAL_CALLS};
+use semaprax::interpreter::command_journal::{
+    Attempt, CommandJournal, JournalCall, MAX_JOURNAL_BYTES, MAX_JOURNAL_CALLS,
+};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const SCHEMA: &str = "semaprax.command-recording.v1";
+const DENIAL_SCHEMA: &str = "semaprax.command-recording.v2";
 /// Room for the journal bounds in hexadecimal, plus arguments and syntax.
 const MAX_FILE: usize = 8 * 1024 * 1024;
 
@@ -79,6 +82,48 @@ enum Outcome {
     Status(u32),
 }
 
+/// Missing is exclusively v1. A v2 file must explicitly distinguish the
+/// absence of a denied operation from a denied call at position zero.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Terminal {
+    #[default]
+    #[serde(skip)]
+    Legacy,
+    None {},
+    Denied {
+        call: usize,
+        #[serde(deserialize_with = "read_operation")]
+        operation: Attempt,
+    },
+}
+
+// An enum's alternative object form would admit extra structure here.
+fn read_operation<'de, D: Deserializer<'de>>(input: D) -> Result<Attempt, D::Error> {
+    let name = String::deserialize(input)?;
+    Attempt::deserialize(serde::de::value::StringDeserializer::new(name))
+}
+
+impl Terminal {
+    fn legacy(&self) -> bool {
+        matches!(self, Self::Legacy)
+    }
+
+    fn observed(journal: &CommandJournal) -> Self {
+        match journal.denied_attempt() {
+            Some((call, operation)) => Self::Denied { call, operation },
+            None => Self::None {},
+        }
+    }
+
+    fn attempt(&self) -> Option<(usize, Attempt)> {
+        match self {
+            Self::Denied { call, operation } => Some((*call, *operation)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Recording {
@@ -92,6 +137,8 @@ pub(super) struct Recording {
     calls: Vec<Call>,
     /// The `semaprax.command-run.v1` receipt of the run.
     pub(super) result: Value,
+    #[serde(default, skip_serializing_if = "Terminal::legacy")]
+    terminal: Terminal,
 }
 
 fn granted_names(granted: [bool; 6]) -> Vec<String> {
@@ -153,13 +200,93 @@ impl Recording {
             stdin: Hex(stdin),
             calls,
             result,
+            terminal: Terminal::Legacy,
         }
+    }
+
+    pub(super) fn include_denials(&mut self, journal: &CommandJournal) -> Result<(), u8> {
+        self.schema = DENIAL_SCHEMA.to_owned();
+        self.terminal = Terminal::observed(journal);
+        if !self.valid_terminal() {
+            return Err(refuse("terminal denial evidence unavailable"));
+        }
+        Ok(())
+    }
+
+    /// A scope or count check may refuse before the provider runs. A provider
+    /// status may instead cause a scope or byte denial after the file call.
+    /// The public failure already carries the category, effect and counters.
+    fn valid_terminal(&self) -> bool {
+        let failure = &self.result["failure"];
+        let kind = failure["kind"].as_str();
+        let denied = self.result["outcome"] == "budget_denied" && kind != Some("minimum");
+        let Some((call, operation)) = self.terminal.attempt() else {
+            return !self.terminal.legacy() && !denied;
+        };
+        if !denied || call > self.calls.len() {
+            return false;
+        }
+        let effect = match operation {
+            Attempt::ArgsLen | Attempt::ArgUtf8 => EFFECTS[0],
+            Attempt::StdinRead => EFFECTS[1],
+            Attempt::StdoutWrite | Attempt::StdoutAppend => EFFECTS[2],
+            Attempt::StderrWrite | Attempt::StderrAppend => EFFECTS[3],
+            Attempt::FileRead | Attempt::FileReadText | Attempt::FileStatus => EFFECTS[4],
+            // The read allowlist always refuses metadata and listing before
+            // any journaled provider read, regardless of the read budget.
+            Attempt::FileStat | Attempt::FileList => {
+                return failure["effect"] == EFFECTS[4]
+                    && kind == Some("scope")
+                    && call == self.calls.len();
+            }
+        };
+        if failure["effect"] != effect {
+            return false;
+        }
+        if effect != EFFECTS[4] {
+            return call == self.calls.len()
+                && matches!(kind, Some("maximum" | "counter_overflow"));
+        }
+        match self.calls.get(call) {
+            None => matches!(kind, Some("scope" | "maximum")),
+            Some(Call::FileRead {
+                result: Outcome::Status(code),
+                ..
+            }) if call + 1 == self.calls.len() => match kind {
+                Some("scope") => *code == FileFailure::InvalidFileType.status_code(),
+                Some("maximum_bytes") => *code == FileFailure::CapacityExceeded.status_code(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    pub(super) fn denial_difference(&self, journal: &CommandJournal) -> Option<Value> {
+        if self.terminal.legacy() || journal.stop().is_some() || journal.unreached().is_some() {
+            return None;
+        }
+        let recorded = self.terminal.attempt();
+        let actual = journal.denied_attempt();
+        if recorded == actual {
+            return None;
+        }
+        let call = recorded.or(actual)?.0;
+        Some(serde_json::json!({
+            "call": call,
+            "recorded": recorded.map(|(_, op)| op),
+            "actual": actual.map(|(_, op)| op)
+        }))
     }
 
     /// Read a recording as untrusted input. The caller checks its arguments and
     /// stdin against the same bounds as live input.
-    pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 6]) -> Result<Self, u8> {
-        let recording = Self::read(path)?;
+    pub(super) fn load(
+        path: &Path,
+        policy_digest: &str,
+        granted: [bool; 6],
+        denials: bool,
+    ) -> Result<Self, u8> {
+        let recording = Self::read_version(path, denials)?;
         if recording.policy_digest != policy_digest || recording.granted != granted_names(granted) {
             return Err(refuse("recording was made under another policy or grant"));
         }
@@ -168,6 +295,10 @@ impl Recording {
 
     /// Read a recording without the policy it was made under.
     pub(super) fn read(path: &Path) -> Result<Self, u8> {
+        Self::read_version(path, false)
+    }
+
+    fn read_version(path: &Path, denials: bool) -> Result<Self, u8> {
         if !path.is_file() {
             return Err(refuse("expected a regular recording file"));
         }
@@ -180,7 +311,12 @@ impl Recording {
         }
         let recording: Self =
             serde_json::from_slice(&bytes).map_err(|_| refuse("invalid recording"))?;
-        if recording.schema != SCHEMA || !recording.result.is_object() {
+        let valid = if denials {
+            recording.schema == DENIAL_SCHEMA && recording.valid_terminal()
+        } else {
+            recording.schema == SCHEMA && recording.terminal.legacy()
+        };
+        if !valid || !recording.result.is_object() {
             return Err(refuse("invalid recording"));
         }
         Ok(recording)

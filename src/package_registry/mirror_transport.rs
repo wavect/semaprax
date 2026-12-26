@@ -263,7 +263,7 @@ impl NativeHttpsMirrorTransport {
         let roots =
             rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
+            crate::https_client::ring_provider(),
         ))
         .with_safe_default_protocol_versions()
         .map_err(|_| MirrorError::TransportFailed)?

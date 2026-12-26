@@ -89,7 +89,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         let transfer = self
                             .bytes_plan
                             .expect("checked above")
-                            .transfer_scalar_match_arm(&expr.id, &arm.value.id)?;
+                            .transfer_scalar_match_arm(&expr.id, &arm.value.id, &value.code)?;
                         for line in transfer.lines() {
                             self.line(line);
                         }
@@ -111,7 +111,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         let transfer = self
                             .bytes_plan
                             .expect("checked above")
-                            .transfer_scalar_match_arm(&expr.id, &arm.value.id)?;
+                            .transfer_scalar_match_arm(&expr.id, &arm.value.id, &value.code)?;
                         for line in transfer.lines() {
                             self.line(line);
                         }

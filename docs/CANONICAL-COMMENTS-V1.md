@@ -73,8 +73,11 @@ candidate source digest covers these exact formatted bytes. See
 ## Non-claims
 
 Whether workspace-level transactions (`workspace-apply`, candidate and
-generation publication) and Project rename transactions preserve comments is
-not claimed by this version. Semantic Patch v3 identity assignment renders its
+generation publication) preserve comments is not claimed by this version. An
+operation of `change preview` is refused when it would lose a comment outside
+the text it replaces. A Project candidate keeps the comments of every
+source it rewrites, in their canonical position. A comment inside replaced or
+removed text goes with that text. Semantic Patch v3 identity assignment renders its
 candidate without comments. The semantic graph, HIR, diagnostics, and every
 backend ignore comments;
 `graph` output is byte-identical with or without them. Comments are not
@@ -389,7 +392,16 @@ spans. They admit whole-line `#` prose with horizontal whitespace and no
 declaration punctuation (`SPX-P001`), an extra `=` before a function body
 (`SPX-P106`), the redundant default `i64` suffix (`SPX-P003`), decimal
 literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`) or
-record and variant fields (`SPX-T215`). String `+` needs no repair since
+record and variant fields (`SPX-T215`). For an unknown direct call
+(`SPX-T203`), the verifier must suggest one unambiguous spelling of a
+local, ordinary function with no declared effects. The edit changes
+only the name. The [file spelling rules](DIAGNOSTIC-EDITS-V1.md#what-is-offered)
+also apply, including exclusions for short targets and digit-only changes.
+The editor excludes `main`, qualified calls, generic targets and effects
+even if the caller has the permit. Every call in a batch must pass the
+combined recheck, including argument types and arity.
+
+String `+` needs no repair since
 [String Plus v1](STRING-PLUS-V1.md). Message guards disambiguate diagnostics with
 several meanings. After a diagnosed whole-line marker, additional matching
 markers may be batched only when the lexer confirms every replacement is an

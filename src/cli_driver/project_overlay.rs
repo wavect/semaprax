@@ -334,10 +334,11 @@ fn evaluate(
 
 pub(super) fn selected(args: &[String]) -> bool {
     args.get(2).is_some_and(|s| {
-        matches!(
-            s.as_str(),
-            "--overlay" | "--overlay-session" | "--editor-project"
-        )
+        (s == "--preview-import" && cli::project::is_project_manifest(Path::new(&args[1])))
+            || matches!(
+                s.as_str(),
+                "--overlay" | "--overlay-session" | "--editor-project"
+            )
     })
 }
 
@@ -349,6 +350,19 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     {
         eprintln!("{USAGE}");
         return Err(2);
+    }
+    if args[2] == "--preview-import" {
+        let expected = match &args[3..] {
+            [json] if json == "--json" => None,
+            [flag, hash, json] if flag == "--if-inputs" && digest(hash) && json == "--json" => {
+                Some(hash.as_str())
+            }
+            _ => {
+                eprintln!("expected semaprax check <semaprax.toml> --preview-import [--if-inputs <sha256>] --json");
+                return Err(2);
+            }
+        };
+        return write_report(project::preview_import(manifest, expected));
     }
     if args[2] == "--editor-project" {
         return editor::run(manifest, &args[3..]);
@@ -381,6 +395,10 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         analyze(snapshot, &request, compare)
     })
     .unwrap_or_else(|errors| diagnostics(&errors));
+    write_report(output)
+}
+
+fn write_report(output: Value) -> Result<(), u8> {
     let rendered = output.to_string();
     if rendered.len() >= LIMIT {
         eprintln!("overlay refused report_too_large");

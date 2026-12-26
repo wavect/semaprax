@@ -3,14 +3,20 @@
 //! Source tokens supply positions only. No path in a selector is opened.
 use super::semantic_query::{capacity, invalid};
 use super::{ProjectRevision, ProjectSource};
+use crate::ast::loop_invariants::{check as loop_check, Step};
 use crate::ast::{ModuleUseKind, Span};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExprKind};
 use crate::lexer::{Token, TokenKind};
-use crate::workspace_graph::WorkspaceGraphProjectionModule;
+use crate::workspace_graph::{is_language_operation, WorkspaceGraphProjectionModule};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+pub mod editor;
+mod locals;
+mod members;
+mod nominal;
 
 pub const MAX_BYTES: usize = 1 << 20;
 const SCHEMA: &str = "semaprax.project-references.v1";
@@ -30,9 +36,23 @@ struct Site<'a> {
     kind: &'static str,
     span: Span,
     call: Option<(String, &'static str)>,
+    /// The declaration around a use of a type, and whether `{ name }` stands
+    /// for both a field and a local value.
+    used: Option<(String, bool)>,
 }
 
-impl Site<'_> {
+impl<'a> Site<'a> {
+    fn new(source: &'a ProjectSource, target: &str, kind: &'static str, span: Span) -> Self {
+        Self {
+            source,
+            target: target.to_owned(),
+            kind,
+            span,
+            call: None,
+            used: None,
+        }
+    }
+
     fn row(&self) -> Value {
         let span = self.span;
         let mut row = json!({"path":self.source.path(), "source_digest":self.source.source_digest(),
@@ -41,6 +61,12 @@ impl Site<'_> {
         if let Some((caller, context)) = &self.call {
             row["caller"] = json!(caller);
             row["context"] = json!(context);
+        }
+        if let Some((owner, shorthand)) = &self.used {
+            row["owner"] = json!(owner);
+            if *shorthand {
+                row["shorthand"] = json!(true);
+            }
         }
         row
     }
@@ -65,50 +91,106 @@ struct Callable<'a> {
     ensures: &'a [hir::ResolvedExpr],
 }
 
+fn callable(function: &hir::ResolvedFunction) -> Callable<'_> {
+    Callable {
+        id: function.id.as_str(),
+        name: &function.name,
+        span: function.span,
+        body: &function.body,
+        requires: &function.requires,
+        ensures: &function.ensures,
+    }
+}
+
+fn template(template: &hir::ResolvedFunctionTemplate) -> Callable<'_> {
+    Callable {
+        id: template.id.as_str(),
+        name: &template.name,
+        span: template.span,
+        body: &template.body,
+        requires: &template.requires,
+        ensures: &template.ensures,
+    }
+}
+
 fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
-    let functions = module.functions().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    let templates = module.function_templates().iter().map(|f| Callable {
-        id: f.id.as_str(),
-        name: &f.name,
-        span: f.span,
-        body: &f.body,
-        requires: &f.requires,
-        ensures: &f.ensures,
-    });
-    functions.chain(templates)
+    let functions = module.functions().iter().map(callable);
+    let functions = functions.chain(module.function_templates().iter().map(template));
+    // No source spells the check of a loop invariant.
+    functions.filter(|function| loop_check(function.id).is_none())
 }
 
-/// Whether the compiler declares this callee. No Project source does, so a call
-/// of it is not a reference; its arguments may have some. The command
-/// operations include clock, process, environment, file and network ones.
-fn is_language_operation(id: &str) -> bool {
-    crate::string_ops::by_id(id).is_some()
-        || crate::str_ops::by_id(id).is_some()
-        || crate::byte_ops::by_id(id).is_some()
-        || crate::vec_ops::by_id(id).is_some()
-        || crate::box_ops::by_id(id).is_some()
-        || crate::map_ops::by_id(id).is_some()
-        || crate::list_ops::by_id(id).is_some()
-        || crate::iterator_ops::by_id(id).is_some()
-        || crate::host_io_ops::by_id(id).is_some()
-        || crate::command_io_ops::by_id(id).is_some()
-        || crate::stdin_stream_ops::pure_by_id(id).is_some()
+/// The invariant clauses of each record, with the record as the caller.
+fn clauses(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
+    let records = module.record_invariants();
+    records.map(|(id, clauses)| Callable {
+        id,
+        ..callable(clauses)
+    })
 }
 
-fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
+impl ProjectRevision {
+    /// Caller and callee of every resolved call and function reference in the
+    /// bodies and contracts of the checked modules, each pair once. The caller
+    /// of a call in an invariant clause is the record.
+    pub(crate) fn checked_calls(&self) -> BTreeSet<(&str, &str)> {
+        let mut calls = BTreeSet::new();
+        for module in self.semantic.image_modules() {
+            for f in callables(module).chain(clauses(module)) {
+                let caller = f.id;
+                for root in f
+                    .requires
+                    .iter()
+                    .chain(std::iter::once(f.body))
+                    .chain(f.ensures)
+                {
+                    hir::visit_resolved_calls(root, &mut |callee, _, _| {
+                        if loop_check(callee.as_str()).is_none() {
+                            calls.insert((caller, callee.as_str()));
+                        }
+                    });
+                }
+            }
+        }
+        calls
+    }
+}
+
+struct Inventory<'a> {
+    sites: Vec<Site<'a>>,
+    /// The Project also has methods, invariants or law sources of its own.
+    members: bool,
+    /// The records whose invariant clauses use a function.
+    records: Vec<Record<'a>>,
+}
+
+/// A caller that is no function: the ranges of its name and of its text.
+struct Record<'a> {
+    source: &'a ProjectSource,
+    id: String,
+    name: Span,
+    whole: Span,
+}
+
+/// The function sites of the Project. A dependency is read only: its functions
+/// have their declaration sites, and no source of it is searched for calls.
+fn inventory(revision: &ProjectRevision) -> Option<Inventory<'_>> {
     let modules = revision.semantic.image_modules();
-    if modules.len() != revision.sources().len()
-        || modules.len() != revision.manifest().sources().len()
-    {
+    // A law source has no module: its laws are no declarations of a program.
+    let is_law = |schema: &str| schema == members::LAW_SCHEMA;
+    let retained = modules
+        .iter()
+        .filter(|module| !is_law(module.source_graph_schema()))
+        .count();
+    let authored = revision
+        .sources()
+        .iter()
+        .filter(|source| !is_law(source.source_graph_schema()))
+        .count();
+    if retained != authored {
         return None;
     }
+    let own = |path: &str| revision.manifest().sources().iter().any(|p| p == path);
     let mut owners = BTreeMap::new();
     for module in modules {
         for f in callables(module) {
@@ -125,33 +207,62 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
         }
     }
 
+    let records = modules
+        .iter()
+        .flat_map(|module| module.types().iter())
+        .map(|declaration| declaration.id.as_str())
+        .collect::<BTreeSet<_>>();
+    // The check that the compiler puts around a record with invariants.
+    let is_check = |id: &str| {
+        !owners.contains_key(id)
+            && id
+                .strip_suffix("#check")
+                .is_some_and(|record| records.contains(record))
+    };
+
+    let mut has_members = false;
+    let mut callers = Vec::new();
     let mut sites = Vec::new();
     let mut seen = BTreeSet::new();
     for source in revision.sources() {
+        if is_law(source.source_graph_schema()) {
+            has_members = true;
+            let laws = crate::native_law_source::parse(source.source(), source.path()).ok()?;
+            let tokens = crate::lexer::lex(source.source(), source.path()).ok()?;
+            for (subject, law, span) in members::law_subjects(&laws, &tokens)? {
+                if !owners.contains_key(subject) || sites.len() >= MAX_SITES {
+                    return None;
+                }
+                sites.push(Site {
+                    used: Some((law.to_owned(), false)),
+                    ..Site::new(source, subject, "law_subject", span)
+                });
+            }
+            continue;
+        }
         let module = modules
             .iter()
             .find(|module| module.path() == source.path())?;
         if module.source_digest() != source.source_digest()
             || module.source_revision() != source.source_revision()
             || module.source_graph_schema() != source.source_graph_schema()
-            || !revision
-                .manifest()
-                .sources()
-                .iter()
-                .any(|path| path == source.path())
         {
             return None;
         }
         let (program, tokens) =
             crate::parse_with_tokens(source.source(), Path::new(source.path())).ok()?;
+        let own_source = own(source.path());
+        let declared = || program.functions.iter().chain(members::methods(&program));
         if program.module != module.module()
-            || program.functions.len()
-                != module.functions().len() + module.function_templates().len()
-            || !program.agents.is_empty()
-            || program.types.iter().any(|ty| !ty.invariants().is_empty())
+            || own_source
+                && declared().count()
+                    != module.functions().len() + module.function_templates().len()
         {
             return None;
         }
+        has_members |= own_source
+            && (members::methods(&program).next().is_some()
+                || program.types.iter().any(|ty| !ty.invariants().is_empty()));
         let mut push = |target: &str,
                         kind: &'static str,
                         span: Span,
@@ -161,16 +272,20 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             }
             source.source().get(span.start..span.end)?;
             sites.push(Site {
-                source,
-                target: target.to_owned(),
-                kind,
-                span,
                 call: call.map(|(caller, context)| (caller.to_owned(), context)),
+                ..Site::new(source, target, kind, span)
             });
             Some(())
         };
-        for f in &program.functions {
+        for f in declared() {
             let id = f.stable_id.as_str();
+            if loop_check(id).is_some() {
+                continue;
+            }
+            // The build drops the unused functions of a dependency.
+            if !own_source && !owners.contains_key(id) {
+                continue;
+            }
             let &(path, _, name) = owners.get(id)?;
             if path != source.path()
                 || !f.explicit_id
@@ -193,6 +308,32 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             }
             push(id, "declaration_id", attribute.span, None)?;
             push(id, "declaration", f.name_span, None)?;
+        }
+        if !own_source {
+            continue;
+        }
+        for agent in &program.agents {
+            let operations = agent
+                .operations
+                .iter()
+                .filter(|operation| operation.embedded_function_index.is_none())
+                .map(|operation| (operation.stable_id.as_str(), operation.span));
+            let helper = agent
+                .model_wait
+                .iter()
+                .map(|wait| (wait.helper_id.as_str(), wait.span));
+            for (id, span) in operations.chain(helper) {
+                // A model or effect operation has no function of its own.
+                if !owners.contains_key(id) {
+                    continue;
+                }
+                let at = tokens.partition_point(|t| t.span.start < span.start);
+                let attribute = tokens
+                    .get(at.checked_sub(3)?..at)?
+                    .iter()
+                    .find(|t| literal(t, id))?;
+                push(id, "agent_id", attribute.span, None)?;
+            }
         }
         let mut aliases = BTreeMap::new();
         for import in &program.module_uses {
@@ -221,7 +362,12 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             push(id, "import_id", id_token.span, None)?;
             push(id, "alias", alias.span, None)?;
         }
-        for f in callables(module) {
+        let methods = members::methods(&program)
+            .map(|method| method.stable_id.as_str())
+            .collect::<BTreeSet<_>>();
+        let method_calls = members::method_calls(&program);
+        let mut records = BTreeSet::new();
+        for f in callables(module).chain(clauses(module)) {
             let roots = std::iter::once((f.body, "body"))
                 .chain(f.requires.iter().map(|e| (e, "requires")))
                 .chain(f.ensures.iter().map(|e| (e, "ensures")));
@@ -229,47 +375,90 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
                 let mut pending = vec![root];
                 while let Some(expr) = pending.pop() {
                     match &expr.kind {
+                        // The clause is read once, by its check after a pass.
+                        ResolvedExprKind::Call { callee, .. }
+                            if loop_check(callee.as_str())
+                                .is_some_and(|check| check.step == Step::Entry) =>
+                        {
+                            continue
+                        }
+                        ResolvedExprKind::Call { callee, .. }
+                            if loop_check(callee.as_str()).is_some() => {}
                         ResolvedExprKind::Call { callee, .. }
                             if !owners.contains_key(callee.as_str())
-                                && is_language_operation(callee.as_str()) => {}
-                        ResolvedExprKind::Call { callee, .. } => {
+                                && is_language_operation(callee.as_str())
+                                || is_check(callee.as_str()) => {}
+                        ResolvedExprKind::Call { callee, .. }
+                        | ResolvedExprKind::FunctionReference { target: callee } => {
+                            let kind = match &expr.kind {
+                                ResolvedExprKind::Call { .. } => "call",
+                                _ => "value",
+                            };
                             let &(path, _, name) = owners.get(callee.as_str())?;
-                            let spelling = if path == source.path() {
+                            // A method has its own name in every source.
+                            let method =
+                                method_calls.get(&(expr.span.start, expr.span.end)).copied();
+                            let spelling = if method.is_some() || path == source.path() {
                                 name
                             } else {
                                 *aliases.get(callee.as_str())?
                             };
-                            let at = tokens
-                                .binary_search_by_key(&expr.span.start, |t| t.span.start)
-                                .ok()?;
+                            if method.is_none() && methods.contains(callee.as_str()) {
+                                return None;
+                            }
+                            let start = method.unwrap_or(expr.span).start;
+                            let at = tokens.binary_search_by_key(&start, |t| t.span.start).ok()?;
                             let token = &tokens[at];
                             if !ident(token, spelling) || token.span.end > expr.span.end {
                                 return None;
                             }
-                            push(callee.as_str(), "call", token.span, Some((f.id, context)))?;
+                            push(callee.as_str(), kind, token.span, Some((f.id, context)))?;
+                            if !owners.contains_key(f.id) {
+                                records.insert(f.id);
+                            }
                         }
-                        ResolvedExprKind::FunctionReference { .. }
-                        | ResolvedExprKind::Invoke { .. }
-                        | ResolvedExprKind::Closure { .. } => return None,
+                        // The children of a closure are its captures only.
+                        ResolvedExprKind::Closure { body, .. } => pending.push(body),
                         _ => {}
                     }
                     hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
                 }
             }
         }
+        for record in &program.types {
+            if let (true, Some(clause)) = (
+                records.contains(record.stable_id.as_str()),
+                record.invariants().last(),
+            ) {
+                callers.push(Record {
+                    source,
+                    id: record.stable_id.clone(),
+                    name: record.name_span,
+                    whole: record.span.merge(clause.span),
+                });
+            }
+        }
     }
     sites.sort_unstable_by_key(|s| (s.source.path(), s.span.start));
-    if seen.len() != owners.len()
+    let own_functions = owners.values().filter(|(path, _, _)| own(path)).count();
+    if seen.iter().filter(|id| own(owners[id.as_str()].0)).count() != own_functions
         || sites
             .windows(2)
             .any(|p| p[0].source.path() == p[1].source.path() && p[0].span.end > p[1].span.start)
     {
         return None;
     }
-    Some(sites)
+    Some(Inventory {
+        sites,
+        members: has_members,
+        records: callers,
+    })
 }
 
-/// Direct-function editor projection in lexical Project source path order.
+/// Editor projection in lexical Project source path order. A Project with class
+/// methods, invariants or law sources also has `records`, the records whose
+/// invariant clauses call a function, an `owner` for each method, and the
+/// subjects of law contracts in `identities`.
 pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
     editor_snapshot_index(revision, false, false)
 }
@@ -287,6 +476,9 @@ enum EditorRow<'a> {
         end: usize,
         name_start: usize,
         name_end: usize,
+        /// The class of a method.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        owner: Option<&'a str>,
     },
     Identity {
         doc: usize,
@@ -331,10 +523,19 @@ pub fn editor_index_with_contracts(
     contracts: bool,
 ) -> Option<Value> {
     revision.check().ok()?;
-    let mut paths: Vec<_> = revision.sources().iter().map(ProjectSource::path).collect();
+    // An editor shows the sources of the manifest, not those of a dependency.
+    let mut paths: Vec<_> = revision
+        .manifest()
+        .sources()
+        .iter()
+        .map(String::as_str)
+        .collect();
     paths.sort_unstable();
     let mut spans = BTreeMap::new();
     for module in revision.semantic.image_modules() {
+        if paths.binary_search(&module.path()).is_err() {
+            continue;
+        }
         for f in callables(module) {
             if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id, f).is_some() {
                 return None;
@@ -353,7 +554,44 @@ pub fn editor_index_with_contracts(
     if contracts && wide {
         remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
     }
-    for site in inventory(revision)? {
+    let own = spans.keys().copied().collect::<BTreeSet<&str>>();
+    let mut inventory = inventory(revision)?;
+    let members = inventory.members;
+    let mut owners = BTreeMap::new();
+    if members {
+        if wide {
+            remaining = remaining.checked_sub(r#","records":[]"#.len())?;
+        }
+        let records = &mut inventory.records;
+        records.sort_unstable_by_key(|record| (record.source.path(), record.whole.start));
+        for module in revision.semantic.image_modules() {
+            for class in module.types().iter() {
+                if let hir::ResolvedTypeDeclarationKind::Class { methods, .. } = &class.kind {
+                    owners.extend(methods.iter().map(|m| (m.as_str(), class.id.as_str())));
+                }
+            }
+        }
+    }
+    let mut records = Vec::new();
+    for record in &inventory.records {
+        let doc = paths.binary_search(&record.source.path()).ok()?;
+        let name = record
+            .source
+            .source()
+            .get(record.name.start..record.name.end)?;
+        let row = json!({"doc":doc,"id":record.id,"name":name,
+            "start":record.whole.start,"end":record.whole.end,
+            "name_start":record.name.start,"name_end":record.name.end});
+        if wide && !records.is_empty() {
+            remaining = remaining.checked_sub(1)?;
+        }
+        remaining -= super::bounded_json::serialized_len(&row, remaining, false)?;
+        records.push(row);
+    }
+    for site in inventory.sites {
+        if !own.contains(site.target.as_str()) {
+            continue;
+        }
         let doc = paths.binary_search(&site.source.path()).ok()?;
         let text = site.source.source();
         let (start, end) = (site.span.start, site.span.end);
@@ -363,7 +601,7 @@ pub fn editor_index_with_contracts(
             return None;
         }
         let (slot, row) = match site.kind {
-            "declaration_id" | "import_id" => (
+            "declaration_id" | "import_id" | "law_subject" => (
                 2,
                 EditorRow::Identity {
                     doc,
@@ -426,6 +664,7 @@ pub fn editor_index_with_contracts(
                         end: span.end,
                         name_start: start,
                         name_end: end,
+                        owner: owners.get(target).copied(),
                     },
                 )
             }
@@ -475,6 +714,9 @@ pub fn editor_index_with_contracts(
     for (key, rows) in KEYS.into_iter().zip(arrays) {
         out[key] = Value::Array(rows);
     }
+    if members {
+        out["records"] = Value::Array(records);
+    }
     if contracts {
         out["contracts"] = Value::Array(headers);
     }
@@ -500,6 +742,48 @@ fn cursor(revision: &ProjectRevision, selector: &Selector, id: &str, offset: usi
     )
 }
 
+/// The selected identity with its sites: a function first, then a type or one
+/// of its members.
+fn select<'a>(
+    revision: &'a ProjectRevision,
+    selector: &Selector,
+) -> Result<(String, Vec<Site<'a>>)> {
+    let target = |sites: &[Site]| {
+        sites
+            .iter()
+            .find(|site| match selector {
+                Selector::Id(id) => site.target == *id,
+                Selector::At { path, offset } => {
+                    site.source.path() == path
+                        && (site.span.start..site.span.end).contains(offset)
+                        && site.source.source().is_char_boundary(*offset)
+                }
+            })
+            .map(|site| site.target.clone())
+    };
+    let functions = inventory(revision);
+    let complete = functions.is_some();
+    if let Some(Inventory { sites, .. }) = functions {
+        if let Some(id) = target(&sites) {
+            return Ok((id, sites));
+        }
+    }
+    let sites = nominal::sites(revision, selector)?;
+    if let Some(id) = target(&sites) {
+        return Ok((id, sites));
+    }
+    Err(invalid(missing(selector, complete)))
+}
+
+/// Why no site was found. `complete` says whether every function has its sites.
+fn missing(selector: &Selector, complete: bool) -> &'static str {
+    match selector {
+        _ if !complete => "project references require an exact declared-source inventory of functions with explicit identities whose calls all have a position",
+        Selector::Id(_) => "project reference identity was not found",
+        Selector::At { .. } => "position is outside a checked project reference",
+    }
+}
+
 /// Whole-site pages only. A cursor is a public consistency check. The CLI
 /// obtains and rechecks its ordinary authenticated Project on every request.
 pub fn page(
@@ -514,26 +798,12 @@ pub fn page(
             "project reference byte limit is outside the supported range",
         ));
     }
-    let sites = inventory(revision).ok_or_else(||invalid("project references require an exact declared-source inventory of functions with explicit identities and direct calls"))?;
-    let id = match selector {
-        Selector::Id(id) => id.as_str(),
-        Selector::At { path, offset } => sites
-            .iter()
-            .find(|site| {
-                site.source.path() == path
-                    && (site.span.start..site.span.end).contains(offset)
-                    && site.source.source().is_char_boundary(*offset)
-            })
-            .map(|site| site.target.as_str())
-            .ok_or_else(|| invalid("position is outside a checked project reference"))?,
-    };
+    let (id, sites) = select(revision, selector)?;
+    let id = id.as_str();
     let matching = sites
         .iter()
         .filter(|site| site.target == id)
         .collect::<Vec<_>>();
-    if matching.is_empty() {
-        return Err(invalid("project reference identity was not found"));
-    }
     let total = matching.len();
     let offset = match after {
         None => 0,

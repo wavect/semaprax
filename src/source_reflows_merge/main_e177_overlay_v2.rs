@@ -14,7 +14,7 @@ pub(super) const ADDITIONS: &[&str] = &["src/cleanup_plan/renewal_profile.rs","s
 const POLICY_PATH: &str = "docs/evidence/finite-source-overlay-v2-20261018/policy.json";
 const PAGE_PATH: &str = "docs/evidence/finite-source-overlay-v2-20261018/page.json";
 const POLICY_LENGTH: usize = 213736;
-const POLICY_SHA256: &str = "104dc6490fc4adc4af20235255ad50c1ce60a84dfcda2b049d8df37a3c2685c4";
+const POLICY_SHA256: &str = "0f2db8ae0d4b716c773abde46dce36aba053618744e005dc444b774ef79fdf3d";
 const EXTENSION_PATH: &str = "docs/evidence/fmt-local-441-20261018/extension.json";
 const EXTENSION_LENGTH: usize = 262076;
 const EXTENSION_SHA256: &str = "2af7299253e5cfb027186ba4fc151011a937214ff381c9267bfc11ef7d0003b6";
@@ -661,7 +661,7 @@ fn affected_row(source: &str) -> Option<Value> {
     if !affected(&policy, source) {
         return None;
     }
-    let packet = compose(super::packet_before_overlay());
+    let packet = packet_reacquire::packet();
     Some(
         packet["rows"]
             .as_array()

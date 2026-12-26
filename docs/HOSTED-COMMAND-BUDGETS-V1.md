@@ -176,8 +176,10 @@ missing file below an allowed directory is an ordinary language failure. The
 receipt adds `used.files` and `used.file_bytes`, and a preview adds `files`
 with the directory count and both limits.
 
-Only `file_read` and `file_read_text` are admitted. `file_stat`, `file_list`
-and every write stay refused, and `calls` cannot limit files per function.
+The policy admits `file_read`, `file_read_text` and the Text Toolkit's
+`file_status`, which uses the read provider and returns a status code.
+`file_stat`, `file_list` and every write stay refused, and `calls` cannot
+limit files per function.
 The allowlist decides by name: a hard link or a mount below an allowed
 directory belongs to that directory. Keep untrusted writers out of it.
 
@@ -283,6 +285,51 @@ Both flags use the interpreter. They refuse `--native`, `--wasm` and
 outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)
 cover differences at each position, repeated failures and damaged files.
 
+### Compare denied operations
+
+Use `--record-denials <new-file>` and `--replay-denials <file>` together for
+`semaprax.command-recording.v2`. These interpreter flags have the same limits,
+grants and input rules as the v1 pair above. They accept only v2. The v1
+flags and `test --from-recording` accept only v1. A run takes at most one
+record or replay flag.
+
+A v1 replay compares admitted calls and the public result. Two programs
+that end in a refused `file_read` and `file_read_text` can therefore match
+if both saw the same `fs.read` scope refusal before the provider ran.
+Version 2 also requires a `terminal` field. For example, a refusal after
+three admitted operations can have this witness:
+
+```json
+{"kind":"denied","call":3,"operation":"file_read"}
+```
+
+The position counts journal entries **before** the attempt, starting at
+zero. A provider answer can itself cause a denial, so that entry may already
+occupy the indicated position. The operation is one of `args_len`, `arg_utf8`,
+`stdin_read`, `stdout_write`, `stdout_append`, `stderr_write`, `stderr_append`,
+`file_read`, `file_read_text`, `file_status`, `file_stat` or `file_list`.
+The last two always give a scope refusal under this policy. Naming an
+operation grants nothing. The existing `result.failure` supplies the effect and reason. A
+minimum checked at return or a publication limit denies no individual call.
+As on success, its witness is `{"kind":"none"}`.
+
+Version 2 covers terminal denials only. A refused provider read through
+`file_status` can return a code and let the program continue before the
+host withholds its output. If another journaled call follows the refusal,
+or a later failure replaces it in the public receipt, `--record-denials`
+refuses with `terminal denial evidence unavailable`, releases no output
+and leaves no recording. The v1 flags retain their existing behavior.
+
+The first operation denial is retained. A different operation or position
+fails replay with `replay_differs` and no released output. Missing or
+malformed witnesses are refused. A matching denial still exits 2.
+The witness includes no operand, length, digest or finer scope reason.
+Two paths refused before the provider with the same operation, position
+and public result can still match. **The recording remains private.**
+Arguments, input, staged output and journaled paths (including a provider
+read that triggered a denial) remain in the file. The recording is unsigned.
+A match compares observations and confers no authority or proof of origin.
+
 ### Policy file
 
 Supply a regular JSON file up to 65,536 bytes. Only `schema` and `entry`
@@ -322,6 +369,9 @@ and arguments are charged to the caller. A maximum on an instance therefore
 always holds and a positive minimum always fails. All three engines agree.
 
 The default interpreter accepts independent `--max-steps N` and `--json`.
+Without `--max-steps` the budget is 1,000,000 steps. Unlike a run without a
+policy, it does not [grow with the input](TEXT-TOOLKIT-V1.md#steps-and-input),
+and no field of a policy sets it.
 The latter suppresses both application transcripts and emits one
 `semaprax.command-run.v1` object after evaluation, including the entry ID,
 settled outcome, step count, charged invocation counts, budget failure
@@ -463,6 +513,40 @@ Neither a per-item nor an aggregate limit measures admission, input copying,
 memory, physical time or physical I/O. This is an interpreter-only API, not
 compiled backend batch support. The three `hosted_batch_` regressions cover
 admission, fresh state, publication failures and exact aggregate boundaries.
+
+### Storage retained by failed commands (#3162)
+
+A failed hosted evaluation drops both staged transcript buffers. This includes
+an unmet minimum at return and a maximum that denies a later write. An access
+denial also drops both buffers when it overrides an otherwise normal return,
+for example after a denied `file_status` followed by successful writes. Releasing
+the storage preserves the selected outcome, operation counts and steps. It
+does not change which bytes qualify for publication.
+
+The [capacity probe](../tests/useful_data/hosted_retention.rs) runs
+[echo](../tests/fixtures/command-policy/echo.spx) on 64 inputs of 16,384 bytes
+each. Each item reads once and writes twice, then misses a minimum of three
+stdout writes. At `e998ea3ae` the local library released zero bytes but the
+returned vectors retained **2,097,152 bytes** of capacity. At `5b0b90a43` the
+same probe measured **zero bytes**. It sums `Vec<u8>::capacity()` by reference
+because cloning an empty vector can discard its allocation. This measures
+neither peak memory nor resident process size.
+
+To compare libraries, use the same probe checkout for both. In the repository
+root, set `scratch` to a writable directory, `rlib` to the SEMAPRAX library file
+and `deps` to its matching dependency directory. Use the compiler that built
+that library.
+
+```sh
+cat > "$scratch/retention.rs" <<EOF
+#[path = "$PWD/tests/useful_data/hosted_retention.rs"]
+mod retention;
+fn main() { println!("retained={}", retention::failed_batch_capacity()); }
+EOF
+rustc --edition=2021 "$scratch/retention.rs" -L "dependency=$deps" \
+  --extern "semaprax=$rlib" -o "$scratch/retention"
+"$scratch/retention"
+```
 
 ## Compiled invocation limits
 

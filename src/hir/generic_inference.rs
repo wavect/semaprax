@@ -107,6 +107,22 @@ impl Resolver<'_, '_> {
             ExprKind::Bool(_) => Some(ResolvedType::Bool),
             ExprKind::String(_) => Some(ResolvedType::String),
             ExprKind::Var(name) => Some(bindings.get(name)?.ty.clone()),
+            ExprKind::Project { base, field, .. }
+                if matches!(base.kind, ExprKind::Var(_) | ExprKind::Project { .. }) =>
+            {
+                let owner = self.evidence_type(caller, base, bindings, remaining, depth + 1)?;
+                let ResolvedType::Nominal {
+                    declaration,
+                    arguments,
+                } = &owner
+                else {
+                    return None;
+                };
+                let id = self.declarations.field_id(declaration, field)?;
+                let fields = self.declarations.record_fields(declaration)?;
+                let declared = fields.iter().find(|item| item.id == *id)?;
+                substitute_type(&declared.ty, declaration, arguments).ok()
+            }
             ExprKind::ConstructRecord {
                 type_name,
                 type_arguments,
@@ -212,9 +228,17 @@ impl Resolver<'_, '_> {
             return None;
         };
         let span = expression.span;
-        let target = self
+        let Some(target) = self
             .source_functions()
-            .find(|function| function.name() == name)?;
+            .find(|function| function.name() == name)
+        else {
+            return crate::source_verify::inferred_operation_result(
+                name,
+                type_arguments,
+                args.len(),
+            )
+            .and_then(|result| self.resolve_call_type_argument(caller, &result, span).ok());
+        };
         if args.len() != target.payload().params.len() {
             return None;
         }
@@ -356,6 +380,7 @@ fn ordered(ty: &ResolvedType) -> bool {
             | ResolvedType::F32
             | ResolvedType::F64
             | ResolvedType::String
+            | ResolvedType::Str
     )
 }
 

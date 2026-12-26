@@ -42,12 +42,29 @@ prefers the earlier row. Framing is charged even if raw source wins.
 | `R` | Original UTF-8 bytes | 256 KiB |
 | `P` | `source-lines-v1` JSON with byte count, SHA-256 and literal or decimal-template rows | 6,100,000 packet bytes and 100,000 expansion items |
 | `D` | `source-literals-v1` JSON header with byte count, SHA-256 and replacement pairs, LF, encoded body | 16 KiB header and 24 distinct single-byte keys |
+| `S` | Fixed SEMAPRAX syntax table v1, enabled on the sender with `--syntax-v1` | 256 KiB for the payload and expanded source |
+
+Use `--syntax-v1` only with a receiver that understands `S`. For example,
+
+```sh
+python3 -IB scripts/source_lines/request.py --base "$BASE" --tokenizer o200k_base \
+  --syntax-v1 < "$SSD_TMP/plan" > "$SSD_TMP/request"
+```
+
+The receiver command is unchanged. Earlier receivers refuse `S`. Without
+the flag the sender continues to choose among `R`, `P` and `D`. The new
+candidate must cost strictly fewer tokens than the best of those three
+to be selected. The [fixed table](syntax.py) replaces recurring byte
+sequences without interpreting syntax, so the exact original spelling
+of strings, whitespace and comments survives. It uses reserved control
+bytes and needs a byte-preserving channel. The existing plan digest
+binds the decoded base. Changing the table requires a new mode tag.
 
 Line templates retain constant numbers such as `64` in `i64`. Changing
-decimal positions share a start, signed step and count. The dictionary mines
+decimal positions share a start, signed step and count. The dynamic dictionary mines
 up to eight consecutive chunks in the first 64 KiB. Keys are absent from the
 original and cannot occur in replacements. Each substitution expands once.
-Both codecs limit decoded source to 1,000,000 bytes. The checker applies its
+The P and D codecs limit decoded source to 1,000,000 bytes. The checker applies its
 stricter 256 KiB limit to the base and every candidate, and 8 MiB each to
 the plan, cumulative source and compiler requests. Digests detect corruption
 and stale bases. They do not authenticate the sender.

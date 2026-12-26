@@ -74,11 +74,16 @@ pub(super) fn schedule<'expr>(
             body.span,
         ));
     }
-    let element = element(resolver, source_binding, values)?;
+    let element = element(resolver, function, source_binding, values)?;
     if bytes::admits(source_binding) {
         resolver.reject_while_disallowed_in_scope(body, None, byte_entry.or(Some(&scope)))?;
     } else {
-        resolver.reject_loop_disallowed(body, None, None, Some(&scope))?;
+        // The body of a generic function may use vectors of its parameter.
+        let generic = function
+            .monomorphic_declaration()
+            .filter(|owner| super::generic_collection::source_count(resolver.program, owner) != 0)
+            .map(|_| function);
+        resolver.reject_loop_disallowed(body, generic, None, Some(&scope))?;
     }
     let source = ResolvedBinding {
         id: source_binding.id.clone(),
@@ -237,7 +242,7 @@ pub(super) fn resolve_reference(
             body.span,
         ));
     }
-    let element = element(resolver, source_binding, values)?;
+    let element = element(resolver, function, source_binding, values)?;
     resolver.reject_while_disallowed_in_scope(
         body,
         None,
@@ -313,10 +318,12 @@ fn reject_changed_source(
     Ok(())
 }
 
-/// The exact traversal item type: a Copy-scalar `Vec<T>` element, or the `u8`
+/// The exact traversal item type: a Copy-scalar `Vec<T>` element, a type
+/// parameter that stands for one in a generic collection body, or the `u8`
 /// of one immutable named `Slice<u8>` view. Every other source stays closed.
 fn element(
     resolver: &Resolver<'_, '_>,
+    function: &FunctionExecutionId,
     source: &Binding,
     values: &crate::ast::Expr,
 ) -> Result<ResolvedType, crate::diagnostic::Diagnostic> {
@@ -335,7 +342,8 @@ fn element(
         ));
     };
     if declaration.as_str() != crate::prelude::VEC_ID
-        || !matches!(arguments.as_slice(), [element] if crate::vec_ops::resolved_element_is_admitted(element))
+        || !matches!(arguments.as_slice(), [element] if crate::vec_ops::resolved_element_is_admitted(element)
+            || super::generic_collection::source_parameter(resolver.program, function, element))
     {
         return Err(resolver.error(
             "SPX-H006",

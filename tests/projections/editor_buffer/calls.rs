@@ -193,3 +193,94 @@ fn bad_requests_and_unsupported_sources_are_atomic() {
     );
     refuse(&["calls", "app.main", "incoming", "1"], SITES.as_bytes(), 1);
 }
+
+fn calls_at(source: &str, offset: usize, id: &str, page: &[&str]) -> Value {
+    let byte = offset.to_string();
+    let mut by_byte = vec!["calls-at", byte.as_str()];
+    let mut by_id = vec!["calls", id];
+    by_byte.extend_from_slice(page);
+    by_id.extend_from_slice(page);
+    let expected = invoke_args(&by_id, source.as_bytes());
+    assert!(expected.status.success(), "{expected:?}");
+    let out = invoke_args(&by_byte, source.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty());
+    assert_eq!(out.stdout, expected.stdout);
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["operation"], "calls");
+    assert_eq!(reply["source_sha256"], site_digest(source));
+    assert_eq!(reply["projection"]["id"], id);
+    reply["projection"].clone()
+}
+
+#[test]
+fn calls_at_resolves_declarations_and_call_targets_in_utf8_bytes() {
+    // A CRLF comment containing an emoji precedes every site. Check both
+    // endpoints inside the name and a call in the postcondition.
+    for offset in [64, 69, 199, 237] {
+        let page = calls_at(SITES, offset, "demo.helper", &["incoming", "4096"]);
+        assert_eq!(page["sites"], 4);
+    }
+    let page = calls_at(SITES, 167, "app.main", &["outgoing", "4096"]);
+    assert_eq!(page["sites"], 4);
+    // Outgoing at a call asks about the callee, not its enclosing function.
+    let page = calls_at(SITES, 221, "demo.helper", &["outgoing", "4096"]);
+    assert_eq!(page["sites"], 0);
+}
+
+#[test]
+fn calls_at_pages_share_cursors_and_reject_changed_input() {
+    let source = repeated();
+    let first = calls_at(&source, 64, "demo.helper", &["incoming", "470"]);
+    let cursor = first["next"].as_str().unwrap();
+    let call = source.rfind("helper()").unwrap();
+    let last = calls_at(&source, call, "demo.helper", &["incoming", "4096", cursor]);
+    assert_eq!(
+        last["offset"],
+        first["groups"][0]["sites"].as_array().unwrap().len()
+    );
+    assert!(last["next"].is_null());
+    let args = ["calls-at", "64", "incoming", "4096", cursor];
+    refuse(&args, format!("{source}// drift\n").as_bytes(), 1);
+    refuse(
+        &["calls-at", "64", "incoming", "4096", "bogus"],
+        source.as_bytes(),
+        1,
+    );
+}
+
+#[test]
+fn calls_at_refuses_bad_arguments_and_unmatched_positions_atomically() {
+    for args in [
+        &["calls-at", "incoming", "4096"][..],
+        &["calls-at", "64", "both", "4096"],
+        &["calls-at", "+64", "incoming", "4096"],
+        &["calls-at", "", "incoming", "4096"],
+        &["calls-at", "64", "incoming", "+4096"],
+        &["calls-at", "６４", "incoming", "4096"],
+        &["calls-at", "18446744073709551616", "incoming", "4096"],
+        &["calls-at", "64", "incoming", "0"],
+        &["calls-at", "64", "incoming", "16777217"],
+        &["calls-at", "64", "incoming", "18446744073709551616"],
+        &["calls-at", "64", "incoming", "4096", "a", "b"],
+    ] {
+        refuse(args, SITES.as_bytes(), 2);
+    }
+    for offset in [
+        SITES.find('😀').unwrap() + 1,
+        SITES.find("helper").unwrap(),
+        SITES.find("helper:").unwrap(),
+        70,
+        238,
+        SITES.len(),
+        SITES.len() + 1,
+    ] {
+        refuse(
+            &["calls-at", &offset.to_string(), "incoming", "4096"],
+            SITES.as_bytes(),
+            1,
+        );
+    }
+    refuse(&["calls-at", "64", "incoming", "1"], SITES.as_bytes(), 1);
+    refuse(&["calls-at", "64", "incoming", "4096"], b"\xff", 1);
+}

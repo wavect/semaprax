@@ -34,7 +34,9 @@ pub(crate) fn library_help(query: Option<&str>) -> Result<String, String> {
     match query {
         None => Ok(library_index()),
         Some("all") => Ok(LIBRARY_CATALOG.to_owned()),
-        Some(q) if q == "find" || q.starts_with("find:") => find::search(q),
+        Some(q) if q == "find" || q.starts_with("find:") || q.starts_with("pick:") => {
+            find::search(q)
+        }
         Some(query) => library_entry(query),
     }
 }
@@ -63,6 +65,10 @@ pub(super) fn library_index() -> String {
 pub(crate) fn library_entry(query: &str) -> Result<String, String> {
     let catalog: serde_json::Value =
         serde_json::from_str(LIBRARY_INDEX).expect("generated standard-library JSON must parse");
+    entry_from_catalog(&catalog, query)
+}
+
+fn entry_from_catalog(catalog: &serde_json::Value, query: &str) -> Result<String, String> {
     let modules = catalog["modules"]
         .as_array()
         .expect("generated standard-library JSON must contain modules");
@@ -144,6 +150,7 @@ mod find {
     const GUIDE: &str = concat!(
         "semaprax help library find:<words>:<offset>\n",
         "Start at 0. Join whole words with +. Try find:strings+has:0 or find:vector+push:0.\n",
+        "pick:<words> prints a unique match within budget or the first find page.\n",
         "Names, modules and IDs supply words. Exact names rank first, then fewer aliases, then ID.\n",
         "A std. query selects only an exact ID or module. Follow next until complete.\n",
         "For dependencies, profile and signature use semaprax help library <stable-id>.\n",
@@ -151,6 +158,7 @@ mod find {
         "Rules and aliases in docs/CLI-HELP-V7.md\n",
     );
     const BAD_QUERY: &str = "expected find:<words>:<offset> (see semaprax help library find)";
+    const BAD_PICK: &str = "expected pick:<words> (see semaprax help library find)";
     const BAD_OFFSET: &str = "library find offset must be canonical unsigned decimal";
 
     fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -252,23 +260,39 @@ mod find {
             return Ok(GUIDE.to_owned());
         }
         let mut parts = selector.split(':');
-        let (Some("find"), Some(query), Some(offset), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(BAD_QUERY.to_owned());
+        let (query, offset) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
+            (Some("pick"), Some(query), None, None) => (query, None),
+            (Some("pick"), ..) => return Err(BAD_PICK.to_owned()),
+            (Some("find"), Some(query), Some(offset), None) => (query, Some(offset)),
+            _ => return Err(BAD_QUERY.to_owned()),
         };
         if query.len() > 64
             || words(query).any(|s| s.is_empty() || !s.bytes().all(|c| c.is_ascii_alphanumeric()))
         {
-            return Err(BAD_QUERY.to_owned());
+            let usage = if offset.is_none() {
+                BAD_PICK
+            } else {
+                BAD_QUERY
+            };
+            return Err(usage.to_owned());
         }
-        let start = offset
-            .parse::<usize>()
-            .ok()
-            .filter(|n| n.to_string() == offset)
-            .ok_or_else(|| BAD_OFFSET.to_owned())?;
+        let start = match offset {
+            None => 0,
+            Some(offset) => offset
+                .parse::<usize>()
+                .ok()
+                .filter(|n| n.to_string() == offset)
+                .ok_or_else(|| BAD_OFFSET.to_owned())?,
+        };
         let catalog = serde_json::from_str(LIBRARY_INDEX).expect("catalog JSON");
-        page(query, start, &matches(&catalog, query))
+        let hits = matches(&catalog, query);
+        if let (None, [id]) = (offset, hits.as_slice()) {
+            let card = super::entry_from_catalog(&catalog, id)?;
+            if fits(card.len(), lexical_tokens(&card)) {
+                return Ok(card);
+            }
+        }
+        page(query, start, &hits)
     }
 }
 

@@ -174,6 +174,7 @@ pub(super) fn apply_variant_case_at(
     case: &DeclarationId,
     include_variant_transfer: bool,
     match_result: Option<&StorageId>,
+    constructed: Option<(&str, &VariantLayout)>,
 ) -> Result<String, Diagnostic> {
     let mut output = String::new();
     for transition in plan.transitions().get(at).into_iter().flatten() {
@@ -204,6 +205,15 @@ pub(super) fn apply_variant_case_at(
                 destination,
                 ..
             } if include_variant_transfer => {
+                if let Some((carrier, layout)) = constructed {
+                    if let Some(sealed) =
+                        plan.base()
+                            .sealed_transfer(source, destination, carrier, layout)?
+                    {
+                        output.push_str(&sealed);
+                        continue;
+                    }
+                }
                 for (source, destination) in
                     plan.base().transfer_case_pairs(source, destination, case)?
                 {
@@ -292,6 +302,7 @@ pub(super) fn record_match_entry(
     bindings: &BTreeSet<StorageId>,
 ) -> bool {
     matches!(transition, CleanupTransition::Transfer { destination, .. }
+            | CleanupTransition::TransferVariant { destination, .. }
         if bindings.contains(&destination.storage))
 }
 

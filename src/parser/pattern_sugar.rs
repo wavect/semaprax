@@ -11,6 +11,11 @@ use crate::lexer::TokenKind;
 use super::for_loop::binary;
 use super::Parser;
 
+pub(super) mod copy_try;
+pub(super) mod flat_try;
+pub(super) mod let_else;
+pub(super) mod nested_let;
+pub(super) mod ok_or;
 pub(super) mod while_let;
 
 const IF_LET_VALUE_HELP: &str =
@@ -30,19 +35,20 @@ impl Parser {
 
     /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
     /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    pub(super) fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
+    /// ordinary block whose discarded value is checked by the verifier. The
+    /// checks of its invariants at entry go to `statements`.
+    pub(super) fn while_statement(
+        &mut self,
+        statements: &mut Vec<Statement>,
+    ) -> Result<Statement, Diagnostic> {
         if self.at_loop() {
             return self.loop_statement();
         }
         let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let measure = self
-            .at_keyword("decreases")
-            .then(|| self.decreases_clause())
-            .transpose()?;
+        let mut condition = self.expression_with_record_literals(0, false)?;
+        let clauses = self.loop_clauses()?;
         let mut body = self.loop_body("`while` body")?;
-        Self::measure_body(&mut body, measure);
+        Self::check_invariants(clauses, &mut condition, &mut body, statements);
         let span = start.merge(body.span);
         Ok(Statement::While {
             condition: Box::new(condition),
@@ -206,7 +212,15 @@ impl Parser {
         let pattern = self.match_pattern()?;
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
+        if self.popped_test(&pattern, &scrutinee).is_some() {
+            self.release_taken(&scrutinee);
+        }
         self.declare_payload(&pattern, &scrutinee);
+        let texts = self.node_texts(&pattern);
+        self.declare_parameters(texts.iter().map(|name| (name.as_str(), &Type::Str)));
+        if let Some((name, ty)) = self.noted_payload(&pattern, &scrutinee) {
+            self.declare_parameters(std::iter::once((name.as_str(), &ty)));
+        }
         Ok((pattern, scrutinee))
     }
 
@@ -228,6 +242,11 @@ impl Parser {
         if type_name != "Option" || case_name != "Some" {
             return;
         }
+        if let Some((_, element)) = super::method_calls::taken::taken(scrutinee) {
+            let element = element.clone();
+            self.declare_parameters(std::iter::once((field.binding.as_str(), &element)));
+            return;
+        }
         let payload = match &scrutinee.kind {
             ExprKind::Var(name) => match self.strings.declared(name, self.cursor) {
                 Some(Type::Named { name, arguments }) if name == "Option" => {
@@ -235,7 +254,9 @@ impl Parser {
                 }
                 _ => None,
             },
-            ExprKind::Call { name, .. } => self.option_result(name),
+            ExprKind::Call { name, .. } => self
+                .option_result(name)
+                .or_else(|| self.read_number(scrutinee)),
             _ => None,
         };
         if let Some(payload) = payload.filter(super::casts::is_scalar) {
@@ -243,8 +264,22 @@ impl Parser {
         }
     }
 
+    /// The number that `string_to_i64(text)` reads, while a `let v = [];` waits
+    /// for the type that a push of it shows (`open_lists`).
+    pub(super) fn read_number(&self, scrutinee: &Expr) -> Option<Type> {
+        let ExprKind::Call { name, .. } = &scrutinee.kind else {
+            return None;
+        };
+        let ty = match name.as_str() {
+            "string_to_i64" => Type::I64,
+            "string_to_f64" => Type::F64,
+            _ => return None,
+        };
+        (self.awaits_element() && !self.introduces(name)).then_some(ty)
+    }
+
     /// The payload of a function of this file declared `-> Option<scalar>`.
-    fn option_result(&self, name: &str) -> Option<Type> {
+    pub(super) fn option_result(&self, name: &str) -> Option<Type> {
         let at = self.strings.returns(&self.tokens, name, "Option")?;
         let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
         match (kind(at + 1), kind(at + 2), kind(at + 3)) {
@@ -276,6 +311,9 @@ impl Parser {
             arm(self.bare_none(pattern), then_branch),
             arm(MatchPattern::Wildcard { span: end }, otherwise),
         ];
+        if let Some(value) = self.popped_match(&scrutinee, &mut arms, start.merge(end)) {
+            return value;
+        }
         let mode = self.settle_match_mode(MatchMode::Value, &scrutinee, &mut arms);
         Expr {
             span: start.merge(end),

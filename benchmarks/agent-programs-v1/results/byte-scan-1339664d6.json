@@ -1,0 +1,99 @@
+{
+  "schema": "semaprax.loop-comparison.v1",
+  "compiler_sha256": "f0c28a9893fe05daa6c0914301b8ec2e861dc08d69163c8db92d494aa9d1d5a3",
+  "commit": "1339664d64dd40893f6596de3a5f2ce5b24d347b",
+  "profile": "cargo test, debug=0, incremental=0",
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "cpu_count": 11,
+  "node": "v24.15.0",
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "runner_sha256": "9f3f27bb591b59a808f4fc46e6e4e94136b3571aa6e741842a9e8937e9fccb32",
+  "programs": {
+    "byte_scan": {
+      "answer": "993625",
+      "source_sha256": "5e53e1919a9c5fd71f5c25591be533ce9d0d93f772f2398b5b7e47b6b84bab72",
+      "js_sha256": "2572675f2e8a12adbc258a41a8787dcc941d70e49ff835a4b24e6ebcfa833ba9",
+      "wasm_sha256": "681f2d3be6106e8c553ce67581ee35c4f477672f987693385aaa3a095fef63f5",
+      "load_before": [
+        5.03271484375,
+        6.728515625,
+        5.8037109375
+      ],
+      "load_after": [
+        4.70947265625,
+        6.63330078125,
+        5.775390625
+      ],
+      "medians": {
+        "native": {
+          "wall_ms": 111.864,
+          "cpu_ms": 110.726,
+          "peak_bytes": 1441792
+        },
+        "wasm": {
+          "wall_ms": 368.14,
+          "cpu_ms": 369.183,
+          "peak_bytes": 52740096
+        },
+        "node": {
+          "wall_ms": 367.565,
+          "cpu_ms": 369.292,
+          "peak_bytes": 49594368
+        }
+      },
+      "samples": {
+        "native": [
+          {
+            "wall_ms": 114.18,
+            "cpu_ms": 112.925,
+            "peak_bytes": 1441792
+          },
+          {
+            "wall_ms": 111.677,
+            "cpu_ms": 110.57,
+            "peak_bytes": 1441792
+          },
+          {
+            "wall_ms": 111.864,
+            "cpu_ms": 110.726,
+            "peak_bytes": 1441792
+          }
+        ],
+        "wasm": [
+          {
+            "wall_ms": 368.14,
+            "cpu_ms": 369.183,
+            "peak_bytes": 52740096
+          },
+          {
+            "wall_ms": 365.214,
+            "cpu_ms": 366.05,
+            "peak_bytes": 52838400
+          },
+          {
+            "wall_ms": 384.585,
+            "cpu_ms": 379.714,
+            "peak_bytes": 52494336
+          }
+        ],
+        "node": [
+          {
+            "wall_ms": 373.272,
+            "cpu_ms": 375.176,
+            "peak_bytes": 49872896
+          },
+          {
+            "wall_ms": 367.565,
+            "cpu_ms": 369.292,
+            "peak_bytes": 49577984
+          },
+          {
+            "wall_ms": 363.23,
+            "cpu_ms": 365.378,
+            "peak_bytes": 49594368
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 //! Read-only module inventories derived from the checked workspace HIR.
 //! Synthetic slot names are compiler labels only. No path is opened.
 use super::{name_token, MAX_CALLS, MAX_ID};
+use crate::ast::loop_invariants::{check as loop_check, Step};
 use crate::ast::{ModuleUseKind, Span};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExprKind};
@@ -149,6 +150,10 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
     for (doc, (p, tokens)) in parsed.iter().enumerate() {
         for f in &p.functions {
             let id = f.stable_id.as_str();
+            // No source spells the check of a loop invariant.
+            if loop_check(id).is_some() {
+                continue;
+            }
             if !f.explicit_id
                 || id.is_empty()
                 || id.len() > MAX_ID
@@ -196,6 +201,9 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
     let mut visited = BTreeSet::new();
     for f in graph.validated_functions() {
         let caller = f.id.as_str();
+        if loop_check(caller).is_some() {
+            continue;
+        }
         let (doc, owner) = *owners.get(caller)?;
         if !visited.insert(caller) {
             return None;
@@ -206,6 +214,13 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
         pending.extend(&f.ensures);
         while let Some(expr) = pending.pop() {
             let site = match &expr.kind {
+                ResolvedExprKind::Call { callee, .. } if loop_check(callee.as_str()).is_some() => {
+                    // The check after a pass reads the same clause.
+                    if loop_check(callee.as_str()).is_some_and(|check| check.step == Step::Entry) {
+                        continue;
+                    }
+                    None
+                }
                 ResolvedExprKind::Call { callee, .. } => Some((0, callee.as_str(), None)),
                 ResolvedExprKind::Block { statements, .. } if review => {
                     // Lexical spelling is not identity. Only an immutable let

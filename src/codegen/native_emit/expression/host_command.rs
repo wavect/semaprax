@@ -48,9 +48,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     && self.output_profile != NativeOutputProfile::FilesystemCommandIoV2
                     && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
                 {
-                    return Err(backend_error(
-                        "command I/O operation requires the native language-command profile",
-                    )
+                    return Err(backend_error(format!(
+                        "`{}` needs a host that this native build does not have",
+                        crate::command_io_ops::name(call.operation)
+                    ))
                     .with_help(crate::source_command::PROFILE_HELP));
                 }
                 if call.expression != expr.id {
@@ -71,6 +72,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             NativeOutputProfile::EnvironmentCommandIo
                                 | NativeOutputProfile::ProcessCommandIo
                                 | NativeOutputProfile::DeclaredInputs
+                                | NativeOutputProfile::SourceCommand
                         ) {
                             return Err(backend_error(
                                 "environment operation requires its additive native profile",
@@ -309,7 +311,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     ) -> Result<CValue, Diagnostic> {
         use hir::ResolvedHostCommandOperation as Operation;
 
-        if self.output_profile != NativeOutputProfile::HttpsCommandIo
+        let source_get = self.output_profile == NativeOutputProfile::SourceCommand
+            && call.operation == Operation::HttpsGet;
+        if (!source_get && self.output_profile != NativeOutputProfile::HttpsCommandIo)
             || !matches!(call.operation, Operation::HttpsGet | Operation::HttpsPost)
             || call.args.len()
                 != if call.operation == Operation::HttpsGet {
@@ -425,6 +429,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             && self.output_profile != NativeOutputProfile::FilesystemCommandIoV2
             && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
             && self.output_profile != NativeOutputProfile::DeclaredInputs
+            && self.output_profile != NativeOutputProfile::SourceCommand
             || !ops::is_filesystem(call.operation)
         {
             return Err(backend_error(

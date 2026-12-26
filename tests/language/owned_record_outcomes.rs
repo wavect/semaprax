@@ -297,9 +297,10 @@ pub(super) fn backends_agree(source: &str, prefix: &str, expected: i64) {
     let failing = format!("{prefix}.failure");
     let generated = codegen::emit_c(&parsed).unwrap();
     let probe = format!(
-        "{}\n#define FIXTURE_TRACK_CALLOC 1\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
+        "{}\n#define FIXTURE_TRACK_CALLOC 1\n{}\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        super::owned_text_loop_exits::TRACKED_REALLOC,
         symbol("app.main"),
         symbol(&failing),
     );
@@ -346,9 +347,10 @@ fn a_record_with_an_owner_holds_declared_variants_on_every_engine() {
     agrees(MARKS, "mark", MARKS_VALUE);
 }
 
-/// Outcomes and variants that own stay refused by `check`.
+/// A variant of the file that owns stays refused by `check`; the outcomes that own
+/// run in `owning_record_outcomes`.
 #[test]
-fn an_owning_record_holds_no_owning_outcome_or_variant() {
+fn an_owning_record_holds_owning_outcomes_and_no_owning_variant() {
     for (source, field) in [(TEXT, "found: Option<i64>,"), (DATA, "found: Option<i64>,")] {
         let types = &source[..source
             .find("@id(\"row.make\")")
@@ -365,7 +367,8 @@ fn an_owning_record_holds_no_owning_outcome_or_variant() {
                 "@id(\"app.use\") fn use_it(value: own Part) -> i64 { 0 }\n"
             });
             let parsed = parse(&source, Path::new("refused.spx")).unwrap();
-            assert!(!verify::verify(&parsed).is_empty(), "{held}");
+            let report = verify::verify(&parsed);
+            assert_eq!(report.is_empty(), held != "Either", "{held}: {report:?}");
         }
     }
 }

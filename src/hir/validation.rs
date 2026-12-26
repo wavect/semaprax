@@ -418,6 +418,7 @@ impl<'a> HirValidator<'a> {
         // Rebuild the target-neutral storage/call-flow projection from the
         // hostile HIR rather than trusting Graph or backend-attached totals.
         self.analyze_capacity()?;
+        super::projected_string_view::validate_origins(&self.program.declarations)?;
         self.finish_static_pool()
     }
 
@@ -448,7 +449,12 @@ impl<'a> HirValidator<'a> {
                     )));
                 }
             }
-            if !(1..=2).contains(&template.type_parameters.len()) || !template.effects.is_empty() {
+            let output_helper = template.effects == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+                && generic_collection::profile(template)
+                && generic_collection::vector_signature(template);
+            if !super::generic_plain::admitted_arity(template)
+                || (!template.effects.is_empty() && !output_helper)
+            {
                 return Err(hir_error(format!(
                     "generic template `{}` is outside the bounded slice",
                     template.id
@@ -473,8 +479,11 @@ impl<'a> HirValidator<'a> {
             let execution = FunctionExecutionId::Monomorphic(template.id.clone());
             for (index, parameter) in template.params.iter().enumerate() {
                 if !parameter.id.matches_parameter(&execution, index)
-                    || parameter.ownership
-                        != template_ownership(self.program, template, &parameter.ty)
+                    || !generic_template::parameter_ownership_is_valid(
+                        self.program,
+                        template,
+                        parameter,
+                    )
                 {
                     return Err(hir_error(format!(
                         "generic template `{}` has invalid parameter identity or ownership",
@@ -500,8 +509,11 @@ impl<'a> HirValidator<'a> {
                     template.id
                 )));
             }
-            let substitutions =
-                generic_template::substitutions(self.program, template, transparent_owned_wrapper);
+            let substitutions = generic_template::proved_substitutions(
+                self.program,
+                template,
+                transparent_owned_wrapper,
+            )?;
             for arguments in substitutions {
                 let materialized = materialize_function_template(template, &arguments)?;
                 let saved_expression_ids = self.expression_ids.clone();
@@ -752,6 +764,10 @@ impl<'a> HirValidator<'a> {
                         declaration.id
                     )));
                 }
+                let vector_template = super::owned_collection_record::vector_template(
+                    &self.program.declarations,
+                    &declaration.id,
+                );
                 for (position, (field, indexed_field)) in fields.iter().zip(indexed).enumerate() {
                     // Class Inheritance v1: inherited members reappear in a
                     // child's effective sequence; global identity uniqueness
@@ -903,6 +919,7 @@ impl<'a> HirValidator<'a> {
                                             hir_error("type parameter index does not fit usize")
                                         })?)
                                         .is_some() => {}
+                            ResolvedType::Nominal { .. } if vector_template => {}
                             outcome
                                 if matches!(
                                     declaration.kind,
@@ -1035,6 +1052,7 @@ impl<'a> HirValidator<'a> {
                             ) || matches!(field.ty, ResolvedType::TypeParameter { .. })
                                 || (owned_byte_variant && field.ty == ResolvedType::Bytes)
                                 || (owned_string_variant && field.ty == ResolvedType::String)
+                                || self.holds_node_text(&declaration.id, &field.ty)
                                 || (collection_outcome && (super::collection_outcome::field_admitted(&self.program.declarations,&field.ty) || super::collection_outcome::nested::record_payload_admitted(&self.program.declarations, &field.ty)))
                                 || (declaration.type_parameters.is_empty()
                                     && super::type_reachability::is_admitted_copy_aggregate_variant_field(
@@ -1077,6 +1095,7 @@ impl<'a> HirValidator<'a> {
                         if owned_byte_variant
                             || collection_outcome
                             || owned_string_variant
+                            || self.holds_node_text(&declaration.id, &field.ty)
                             || crate::iterator_ops::is_step_rest_field(
                                 &declaration.id,
                                 &case.id,
@@ -2398,7 +2417,8 @@ impl<'a> HirValidator<'a> {
                     let return_ownership = if matches!(
                         callee.as_str(),
                         crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
-                    ) {
+                    ) || *return_type == ResolvedType::Str
+                    {
                         OwnershipMode::Borrow
                     } else {
                         validator.expected_ownership(&return_type, OwnershipMode::Own)?
@@ -2980,6 +3000,16 @@ impl<'a> HirValidator<'a> {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            let lent = params.parameter(index).ownership;
+                            if let Some(place) = HirValidator::lent_argument(argument, lent) {
+                                HirValidator::require_lent_argument(
+                                    place,
+                                    scope.get(&place.root),
+                                    argument.span,
+                                )?;
+                            }
+                        }
                         validator.finish_expr(expression, &return_type, return_ownership)?;
                         scopes.push(scope)?;
                     } else {
@@ -3211,6 +3241,13 @@ impl<'a> HirValidator<'a> {
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         publication.publish(&scope)?;
                     }
+                    if let Some(place) = HirValidator::view_operand_origin(left) {
+                        HirValidator::require_compared_view_owner(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
+                    }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
                     };
@@ -3249,7 +3286,8 @@ impl<'a> HirValidator<'a> {
                         }
                         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                             // Ordered comparison compares scalar values: i64,
-                            // IEEE-754 numerics, and Unicode scalar chars.
+                            // IEEE-754 numerics, and Unicode scalar chars; two
+                            // texts or two views compare by their bytes.
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
@@ -3260,6 +3298,7 @@ impl<'a> HirValidator<'a> {
                                     | ResolvedType::F32
                                     | ResolvedType::F64
                                     | ResolvedType::String
+                                    | ResolvedType::Str
                             ) {
                                 return Err(hir_error(
                                     "comparison operand has inconsistent resolved types",
@@ -3886,6 +3925,14 @@ impl<'a> HirValidator<'a> {
                         validator.mark_value_sources_moved(assigned, &mut scope)?;
                         string_replacement::reopen(&mut scope, &binding.id)
                             .map_err(|refusal| refusal.refused_at(assigned.span))?;
+                    } else {
+                        // Issue #3027: the value may give another owner away
+                        // (`n = n + take(text)`, `kept = vec_push(kept, text)`).
+                        // Every binding but the target keeps what the value
+                        // did to it, as after a `let`; the target is renewed.
+                        let mut renewed = assigned_scope;
+                        renewed.copy_binding_from(&scope, &binding.id)?;
+                        scope = renewed;
                     }
                     let target = scope.get(&binding.id).cloned();
                     let Some(target) = target else {
@@ -4167,7 +4214,16 @@ impl<'a> HirValidator<'a> {
                         &field_ty,
                         "variant payload field",
                     )?;
-                    let ownership = validator.expected_ownership(&field_ty, OwnershipMode::Own)?;
+                    if !crate::recursive_variants::initializer_agrees(
+                        &validator.program.declarations,
+                        &field_ty,
+                        &initializer.value,
+                    ) {
+                        return Err(hir_error(
+                            "a node field holds a value that no node call makes",
+                        ));
+                    }
+                    let ownership = validator.payload_ownership(&field_ty)?;
                     if initializer.value.ownership != ownership {
                         return Err(scope_checkpoint::paths::diagnostic(format_args!(
                             "variant payload field `{}` has incompatible ownership",
@@ -4852,7 +4908,9 @@ impl<'a> HirValidator<'a> {
                                         OwnershipMode::Value
                                     } else if *mode == ResolvedMatchMode::Own {
                                         OwnershipMode::Own
-                                    } else if *mode == ResolvedMatchMode::Borrow {
+                                    } else if *mode == ResolvedMatchMode::Borrow
+                                        || binding_ty == ResolvedType::Str
+                                    {
                                         OwnershipMode::Borrow
                                     } else {
                                         return Err(hir_error(
@@ -4882,6 +4940,7 @@ impl<'a> HirValidator<'a> {
                                             "resolved match pattern binding shadows an existing value",
                                         ));
                                     }
+                                    validator.borrow_node_text(&field.binding);
                                     scope_checkpoint::charge::clone_type(&field.binding.ty)?;
                                     arm_scope.insert(
                                         field.binding.id.clone(),
@@ -5255,8 +5314,9 @@ impl<'a> HirValidator<'a> {
                     if guard.ty != ResolvedType::Bool || guard.ownership != OwnershipMode::Value {
                         return Err(hir_error("resolved match guard is not exactly bool"));
                     }
-                    // The arm value observes the guard's moves within this
-                    // arm only, so it resolves under the post-guard scope.
+                    // A false guard falls through to arms that start from
+                    // `outer`, so the guard may not consume an outer owner.
+                    variant_guard_state::unchanged(&outer, &scope_after_guard)?;
                     let enabled = publication.enabled;
                     publication.enabled = false;
                     frames.push(Frame::ScalarMatchAfterArm {
@@ -6358,10 +6418,16 @@ impl<'a> HirValidator<'a> {
                         self.mark_value_sources_moved(argument, scope)?;
                     }
                 }
+                for (argument, param) in args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(place, scope.get(&place.root), argument.span)?;
+                    }
+                }
                 let ownership = if matches!(
                     callee.as_str(),
                     crate::vec_ops::string_slot::ID | crate::vec_ops::string_slot::BYTES_ID
-                ) {
+                ) || return_type == ResolvedType::Str
+                {
                     OwnershipMode::Borrow
                 } else {
                     self.expected_ownership(&return_type, OwnershipMode::Own)?
@@ -6405,6 +6471,14 @@ impl<'a> HirValidator<'a> {
                         return Err(hir_error(
                             "host-command byte slice lacks authenticated root provenance",
                         ));
+                    }
+                    if self.argument_transfers(param)? {
+                        self.mark_value_sources_moved(argument, scope)?;
+                    }
+                }
+                for (argument, param) in call.args.iter().zip(&params) {
+                    if let Some(place) = Self::lent_argument(argument, param.ownership) {
+                        Self::require_lent_argument(place, scope.get(&place.root), argument.span)?;
                     }
                 }
                 (
@@ -6513,6 +6587,9 @@ impl<'a> HirValidator<'a> {
                         allowed_effects,
                     )?;
                 }
+                if let Some(place) = Self::view_operand_origin(left) {
+                    Self::require_compared_view_owner(place, scope.get(&place.root), left.span)?;
+                }
                 let output = match op {
                     BinaryOp::Add
                     | BinaryOp::Sub
@@ -6524,7 +6601,10 @@ impl<'a> HirValidator<'a> {
                         ResolvedType::I64
                     }
                     BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                        if !matches!(left.ty, ResolvedType::I64 | ResolvedType::String) {
+                        if !matches!(
+                            left.ty,
+                            ResolvedType::I64 | ResolvedType::String | ResolvedType::Str
+                        ) {
                             return Err(hir_error(
                                 "comparison operand has inconsistent resolved types",
                             ));
@@ -6733,6 +6813,7 @@ impl<'a> HirValidator<'a> {
                                     "String replacement starts with an unavailable owner",
                                 ));
                             }
+                            let renewed = block_scope.get(&binding.id).cloned();
                             self.validate_expr_recursive_reference(
                                 function,
                                 assigned,
@@ -6757,6 +6838,19 @@ impl<'a> HirValidator<'a> {
                                 self.mark_value_sources_moved(assigned, &mut block_scope)?;
                                 string_replacement::reopen(&mut block_scope, &binding.id)
                                     .map_err(|refusal| refusal.refused_at(assigned.span))?;
+                            } else if !crate::hir::iterator_loop::is_step_reassignment(
+                                assigned,
+                                &binding.id,
+                            ) && !crate::stdin_stream_ops::hir_reopen(
+                                assigned,
+                                &binding.id,
+                            ) {
+                                // As the iterative validator: the target is
+                                // renewed, every other binding keeps what the
+                                // value did to it.
+                                if let Some(renewed) = renewed {
+                                    block_scope.insert(binding.id.clone(), renewed);
+                                }
                             }
                             let target = block_scope.get(&binding.id).cloned();
                             let Some(target) = target else {
@@ -7130,7 +7224,16 @@ impl<'a> HirValidator<'a> {
                     )?;
                     let field_ty = substitute_type(&field.ty, variant, arguments)?;
                     self.require_type(&initializer.value.ty, &field_ty, "variant payload field")?;
-                    let ownership = self.expected_ownership(&field_ty, OwnershipMode::Own)?;
+                    if !crate::recursive_variants::initializer_agrees(
+                        &self.program.declarations,
+                        &field_ty,
+                        &initializer.value,
+                    ) {
+                        return Err(hir_error(
+                            "a node field holds a value that no node call makes",
+                        ));
+                    }
+                    let ownership = self.payload_ownership(&field_ty)?;
                     if initializer.value.ownership != ownership {
                         return Err(hir_error(format!(
                             "variant payload field `{}` has incompatible ownership",
@@ -7186,6 +7289,8 @@ impl<'a> HirValidator<'a> {
                     if arms.is_empty() {
                         return Err(hir_error("resolved match has no arms"));
                     }
+                    let outer_ids = scope.keys().cloned().collect::<Vec<_>>();
+                    let mut arm_scopes = Vec::with_capacity(arms.len());
                     for (arm_index, arm) in arms.iter().enumerate() {
                         let mut arm_scope = scope.clone();
                         match &arm.pattern {
@@ -7274,6 +7379,7 @@ impl<'a> HirValidator<'a> {
                             {
                                 return Err(hir_error("resolved match guard is not exactly bool"));
                             }
+                            variant_guard_state::unchanged(scope, &arm_scope)?;
                         }
                         self.validate_expr_recursive_reference(
                             function,
@@ -7283,6 +7389,9 @@ impl<'a> HirValidator<'a> {
                             allow_moves,
                             allowed_effects,
                         )?;
+                        if !super::lexical_exit::returns_only(&arm.value) {
+                            arm_scopes.push(arm_scope);
+                        }
                     }
                     let last = arms.last().expect("empty checked above");
                     let catch_all = matches!(
@@ -7308,6 +7417,16 @@ impl<'a> HirValidator<'a> {
                         return Err(hir_error(
                             "resolved match expression has inconsistent ownership",
                         ));
+                    }
+                    // As the iterative validator: what the arms did to the
+                    // bindings of outside reaches the code after the match.
+                    if let Some((first, rest)) = arm_scopes.split_first() {
+                        let mut joined = first.clone();
+                        for arm_scope in rest {
+                            Self::join_conditional(&mut joined, arm_scope, &outer_ids);
+                        }
+                        Self::merge_availability(scope, &joined, &outer_ids);
+                        Self::merge_lexical_borrows(scope, &joined, &outer_ids);
                     }
                     return Ok(());
                 }
@@ -7605,7 +7724,9 @@ impl<'a> HirValidator<'a> {
                                     OwnershipMode::Value
                                 } else if *mode == ResolvedMatchMode::Own {
                                     OwnershipMode::Own
-                                } else if *mode == ResolvedMatchMode::Borrow {
+                                } else if *mode == ResolvedMatchMode::Borrow
+                                    || binding_ty == ResolvedType::Str
+                                {
                                     OwnershipMode::Borrow
                                 } else {
                                     return Err(hir_error(
@@ -7634,6 +7755,7 @@ impl<'a> HirValidator<'a> {
                                         "resolved match pattern binding shadows an existing value",
                                     ));
                                 }
+                                self.borrow_node_text(&pattern_field.binding);
                                 arm_scope.insert(
                                     pattern_field.binding.id.clone(),
                                     ValidationBinding {
@@ -8152,7 +8274,14 @@ impl<'a> HirValidator<'a> {
                     "field `{field}` does not belong to record `{declaration}`"
                 ))
             })?;
-        substitute_type(&template.ty, declaration, arguments)
+        let projected = substitute_type(&template.ty, declaration, arguments)?;
+        // The record owns such a field as one leaf that no engine reads in place.
+        if crate::cleanup::sealed_outcome_lifecycle(&projected).is_some() {
+            return Err(hir_error(format!(
+                "field `{field}` projects an owning outcome out of its record"
+            )));
+        }
+        Ok(projected)
     }
 
     #[cfg(test)]

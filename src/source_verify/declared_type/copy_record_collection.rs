@@ -41,7 +41,10 @@ pub(in crate::source_verify) fn outcome_argument(
             && matches!(argument, Type::Named { name, arguments }
             if arguments.is_empty()
                 && types.declaration(name).is_some_and(|declaration| {
-                    matches!(declaration.kind, TypeDeclarationKind::Record { .. })
+                    matches!(&declaration.kind, TypeDeclarationKind::Record { fields }
+                        if fields.iter().all(|field| {
+                            crate::source_verify::is_scalar_source_type(&field.ty)
+                        }))
                 }))
             && reassignable(types, argument))
 }
@@ -55,6 +58,16 @@ pub(in crate::source_verify) fn outcome_payload_help(
     if !matches!(name, "Option" | "Result") {
         return None;
     }
+    // A list is no record to put in a case of Copy scalars: the outcome that
+    // holds one has an identity and is read with `match own`.
+    if let Some(list) = arguments
+        .iter()
+        .find(|argument| matches!(argument, Type::Named { name, .. } if name == "Vec"))
+    {
+        return Some(format!(
+            "`{name}` carries Copy scalars, not the list `{list}`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made {{ Built {{ value: {list} }}, Refused {{ code: i64 }} }}`, return `Made::Built {{ value: … }}`, and read it with `match own made {{ Made::Built {{ value: list }} => …, Made::Refused {{ code: code }} => … }}`"
+        ));
+    }
     let payload = arguments.iter().find_map(|argument| match argument {
         Type::Named { name, .. } => match types.declaration(name)?.kind {
             TypeDeclarationKind::Record { .. } => Some((name, "record")),
@@ -63,6 +76,15 @@ pub(in crate::source_verify) fn outcome_payload_help(
         },
         _ => None,
     })?;
+    if crate::source_verify::hints::recursive::record_spells_itself(types, payload.0) {
+        return Some(crate::source_verify::hints::recursive::RECORD.to_owned());
+    }
+    if let Some(help) = arguments
+        .iter()
+        .find_map(|argument| super::sealed_outcome::payload_help(types, name, argument))
+    {
+        return Some(help);
+    }
     Some(match payload {
         (payload, "record") => format!(
             "`{name}` carries Copy scalars, not the record `{payload}`; declare a variant with a case per outcome, `variant Made {{ Built {{ value: {payload} }}, Refused {{ code: i64 }} }}`, and return `Made::Built {{ value: … }}`"
@@ -86,13 +108,29 @@ pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -
             .is_some_and(|ty| crate::source_verify::is_scalar_source_type(&ty))
     };
     match &declaration.kind {
-        TypeDeclarationKind::Record { fields } => !fields.is_empty() && fields.iter().all(scalar),
-        TypeDeclarationKind::Variant { cases } => {
-            cases.iter().all(|case| case.fields.iter().all(scalar))
+        TypeDeclarationKind::Record { fields } => {
+            !fields.is_empty()
+                && fields
+                    .iter()
+                    .all(|field| scalar(field) || scalar_variant(types, &field.ty))
         }
+        TypeDeclarationKind::Variant { cases } => cases
+            .iter()
+            .flat_map(|case| &case.fields)
+            .all(|field| scalar(field) || types.refers_to_node_store(&field.ty)),
         TypeDeclarationKind::Class { .. } => copy_class(types, ty),
         TypeDeclarationKind::Resource { .. } => false,
     }
+}
+
+/// The source twin of `hir::copy_record_collection::scalar_variant`.
+fn scalar_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && types.declaration(name).is_some_and(|item| item.type_parameters.is_empty()
+            && matches!(&item.kind, TypeDeclarationKind::Variant { cases }
+                if cases.iter().flat_map(|case| &case.fields)
+                    .all(|field| crate::source_verify::is_scalar_source_type(&field.ty)
+                        || types.refers_to_node_store(&field.ty)))))
 }
 
 /// Records a loop body may build or replace: owned-leaf and explicit Copy
@@ -114,15 +152,72 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
             && fields.iter().all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)))
 }
 
-pub(crate) fn source_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
-    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
-        && program.types().iter().any(|declaration| declaration.name == *name && declaration_admitted(declaration)))
+/// The source twin of `hir::copy_record_collection::variant_cases`: a variant
+/// without type parameters whose every payload is a Copy scalar or a node of
+/// the variant itself and whose row, the case and every payload, has at most
+/// `MAX_FIELDS` words (#3055).
+pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && declaration.type_parameters.is_empty()
+        && matches!(&declaration.kind, TypeDeclarationKind::Variant { cases }
+            if !cases.is_empty()
+            && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
+                <= crate::hir::copy_record_collection::MAX_FIELDS
+            && cases.iter().flat_map(|case| &case.fields)
+                .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)
+                    || matches!(&field.ty, Type::Named { name, arguments }
+                        if arguments.is_empty() && *name == declaration.name)))
 }
 
-pub(crate) fn resolved_source_admitted(
+/// The source twin of `hir::copy_record_collection::element`: what a vector
+/// of this profile stores, a flat Copy record or a variant of Copy scalars.
+pub(in crate::source_verify) fn element(types: &TypeTable<'_>, ty: &Type) -> bool {
+    admitted(types, ty) || variant_element(types, ty)
+}
+
+/// A variant that a vector stores.
+pub(in crate::source_verify) fn variant_element(types: &TypeTable<'_>, ty: &Type) -> bool {
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && types.declaration(name).is_some_and(variant_declaration_admitted))
+}
+
+/// `Option<S>` of a Copy scalar `S`, the source twin of the `Option` row of
+/// `hir::copy_record_collection::variant_cases`.
+pub(crate) fn option_element(ty: &Type) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, Type::Named { name, arguments } if name == "Option"
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::ast_element_is_admitted(scalar)))
+}
+
+/// [`option_element`] for a resolved type.
+fn resolved_option_element(ty: &crate::hir::ResolvedType) -> bool {
+    crate::hir::copy_record_collection::VARIANT_ROWS
+        && matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments }
+            if declaration.as_str() == crate::prelude::OPTION_ID
+            && matches!(arguments.as_slice(), [scalar] if crate::vec_ops::resolved_element_is_admitted(scalar)))
+}
+
+/// [`element`] for a pass that holds the program and no type table.
+pub(crate) fn source_element(program: &dyn ProgramSource, ty: &Type) -> bool {
+    option_element(ty)
+        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && program.types().iter().any(|declaration| declaration.name == *name
+            && (declaration_admitted(declaration) || variant_declaration_admitted(declaration))))
+}
+
+/// [`source_element`] for a resolved type.
+pub(crate) fn resolved_source_element(
     program: &dyn ProgramSource,
     ty: &crate::hir::ResolvedType,
 ) -> bool {
-    matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
-        && program.types().iter().any(|item| item.stable_id == declaration.as_str() && declaration_admitted(item)))
+    resolved_option_element(ty)
+        || matches!(ty, crate::hir::ResolvedType::Nominal { declaration, arguments } if arguments.is_empty()
+        && program.types().iter().any(|item| item.stable_id == declaration.as_str()
+            && (declaration_admitted(item) || variant_declaration_admitted(item))))
+}
+
+pub(crate) fn source_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
+        && program.types().iter().any(|declaration| declaration.name == *name && declaration_admitted(declaration)))
 }

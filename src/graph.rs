@@ -48,6 +48,7 @@ mod process;
 mod retained_authority;
 pub(crate) use retained_authority::RetainedAuthority;
 mod laws;
+mod protocol_bounds;
 mod session_protocol_decl;
 mod session_protocol_facet;
 mod session_protocol_follows;
@@ -136,6 +137,7 @@ pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
         .map(|graph| audited_calls::attach(program, graph))
         .map(|graph| test_inputs::attach(program, graph))
         .map(|graph| laws::attach(program, graph))
+        .map(|graph| protocol_bounds::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
 

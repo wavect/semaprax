@@ -6,6 +6,12 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+/// Bind before use when one arm returns and the other supplies a value.
+const EXIT_IN_VALUE: &str = "keep `return`, `break` and `continue` in the body they leave. For a \
+    `match` or `if`, bind the value first with `let parsed = match text_number { Some(n) => n, \
+    None => { return 2; }, };` then use `limit = parsed;`. This rule covers initializer, \
+    argument, aggregate, return-operand, yield and closure crossings";
+
 pub(super) fn validate(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
     for function in program
         .functions()
@@ -113,8 +119,15 @@ fn walk(
     match &expr.kind {
         ExprKind::LexicalExit { kind, value } => {
             if !statement_route {
-                diagnostics.push(error(program, "SPX-T312", "lexical exit crosses a value-evaluation or callable boundary", expr.span)
-                    .with_help("place the exit on a direct function, loop or conditional statement-tail route; initializer, argument, aggregate, return-operand, yield and closure crossings are not admitted"));
+                diagnostics.push(
+                    error(
+                        program,
+                        "SPX-T312",
+                        "lexical exit crosses a value-evaluation or callable boundary",
+                        expr.span,
+                    )
+                    .with_help(EXIT_IN_VALUE),
+                );
             } else if matches!(kind, LexicalExitKind::Break | LexicalExitKind::Continue)
                 && loops == 0
             {
@@ -163,6 +176,22 @@ fn walk(
                             diagnostics,
                         )
                     }
+                    // The chain that ends a branch of a statement `if` is
+                    // discarded the same way: every completion is the `0`.
+                    Statement::Let {
+                        syntax: LetSyntax::BranchTail,
+                        mutable: false,
+                        declared: None,
+                        value,
+                        ..
+                    } if matches!(value.kind, ExprKind::If { .. }) => walk(
+                        program,
+                        value,
+                        statement_route && guard_completion(value, depth + 1),
+                        loops,
+                        depth + 1,
+                        diagnostics,
+                    ),
                     statement @ Statement::Let { value, .. } => {
                         let discard = crate::ast::expression_statement::value(statement)
                             .is_some_and(|value| {

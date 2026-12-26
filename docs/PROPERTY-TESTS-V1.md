@@ -26,7 +26,14 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
 - `--strict`: after the report is printed, exit with status 1 when a function
-  is `deferred` or a case ended with `call_depth_exceeded`. Standard error
+  is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
+  that meets `requires` stopped the function at a division by zero or an
+  index outside its list (`division_by_zero`, `remainder_by_zero`, a reason
+  with `index` or `bounds`): that input is a witness of an operation that
+  nothing guards. Without such an input nothing is claimed. An integer
+  overflow (`arithmetic_overflow`, `negation_overflow`) is counted in
+  `runtime_reasons` and does not fail `--strict`: every `a + b` without
+  bounds has one. Standard error
   names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model
@@ -72,7 +79,9 @@ Each candidate tuple is classified exactly once:
    violations surface as the `callee_requires_violated` runtime reason. A
    callee's postconditions are not evaluated. Runtime reasons are closed:
    `arithmetic_overflow`, `division_by_zero`, `remainder_by_zero`,
-   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`.
+   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`, and
+   `loop_invariant_violated` for a false loop `invariant` of the function or
+   one that it calls; `--strict` fails on the last.
    Width-specific overflow statuses collapse into `arithmetic_overflow`.
    Floats never select a runtime failure: division by zero yields an
    infinity, exactly like the interpreter engine. Every loop iteration
@@ -126,7 +135,8 @@ into an exact domain that it enumerates when it is small.
 
 A `decreases` clause names an `i64` that gets smaller with every repetition. A
 function has at most one, beside `requires` and `ensures`; a `while` has it after
-its condition. For a size write a conversion, such as `decreases n as i64`.
+its condition, beside its [invariants](WHILE-LOOPS-V1.md#invariants), and `loop`
+before its body. For a size write a conversion, such as `decreases n as i64`.
 
 ```semaprax
 module demo.measure;
@@ -171,10 +181,10 @@ for a loop. `--strict` fails such a report.
 - Sampled cases are not a proof of termination, and no solver discharges the
   clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
   a measure that stays the same or grows without running anything.
-- `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- `for` takes no clause; it always ends.
 - A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
   the functions a law calls, and one that does not decrease fails the law. The laws
-  of a Project are sampled without this comparison.
+  of a Project compare them too, also in the functions of other sources.
 
 ### Laws
 

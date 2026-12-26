@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::hir::{FunctionInstanceId, ResolvedExpr, ResolvedExprKind, ResolvedType};
 
-use super::{Environment, Evaluator, Flow, Value};
+use super::{Environment, Evaluator, Flow, OwnedRecordValue, Value};
 
 pub(super) fn is_collection_type(ty: &ResolvedType) -> bool {
     crate::iterator_ops::is_iter(ty)
@@ -59,7 +59,7 @@ pub(super) fn i64_list(items: &[i64]) -> Value {
     }))
 }
 
-fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
+pub(super) fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
     matches!(
         (value, ty),
         (Value::Int(_), ResolvedType::I64)
@@ -75,6 +75,12 @@ fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
     )
 }
 
+/// A payload of the variant `element` that is a node of that variant itself.
+fn node_matches_type(value: &Value, element: &ResolvedType, payload: &ResolvedType) -> bool {
+    crate::hir::copy_record_collection::node_word(element, payload)
+        && matches!(value, Value::Variant(node) if node.ty == *payload)
+}
+
 /// A nested vector's row is a complete Copy-scalar `Vec` value of exactly the
 /// declared row type.
 fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
@@ -88,6 +94,22 @@ fn row_matches_type(value: &Value, ty: &ResolvedType) -> bool {
             .values
             .iter()
             .all(|value| scalar_value_matches_type(value, &row.element))
+}
+
+/// The same for a vector of flat Copy records, of texts or of records with texts
+/// in a field of a stored record.
+fn record_rows_match_type(
+    declarations: &crate::hir::DeclarationIndex,
+    value: &Value,
+    ty: &ResolvedType,
+) -> bool {
+    let Value::Vec(rows) = value else {
+        return false;
+    };
+    use crate::hir::owned_leaf_collection::{owner_rows, record_rows};
+    record_rows(declarations, ty).or_else(|| owner_rows(declarations, ty)) == Some(&rows.element)
+        && rows.values.len() <= rows.capacity
+        && elements_match_type(declarations, &rows.values, &rows.element)
 }
 
 /// `true` when one element value is a faithful carrier for `ty` under the
@@ -108,6 +130,27 @@ pub(super) fn element_value_matches_type(
     if scalar_value_matches_type(value, ty) || row_matches_type(value, ty) {
         return true;
     }
+    // A variant of Copy scalars (#3055): its type, one of its cases, and a
+    // scalar of the declared type for each payload of that case.
+    if let Value::Variant(variant) = value {
+        return crate::hir::copy_record_collection::variant_cases(declarations, ty).is_some_and(
+            |cases| {
+                variant.ty == *ty
+                    && cases
+                        .iter()
+                        .find(|case| case.id == variant.case)
+                        .is_some_and(|case| {
+                            case.fields.len() == variant.fields.len()
+                                && case.fields.iter().all(|field| {
+                                    variant.fields.get(&field.id).is_some_and(|value| {
+                                        scalar_value_matches_type(value, &field.ty)
+                                            || node_matches_type(value, ty, &field.ty)
+                                    })
+                                })
+                        })
+            },
+        );
+    }
     let Value::Record(record) = value else {
         return false;
     };
@@ -118,42 +161,94 @@ pub(super) fn element_value_matches_type(
     else {
         return false;
     };
-    if !arguments.is_empty()
-        || record.record != *declaration
-        || !(crate::hir::owned_leaf_collection::runtime_element(declarations, ty)
-            || crate::hir::copy_record_collection::admitted(declarations, ty))
-    {
+    if !arguments.is_empty() || record.record != *declaration {
         return false;
     }
     let Some(fields) = declarations.record_fields(declaration) else {
         return false;
     };
-    fields.len() == record.fields.len()
-        && fields.iter().all(|field| {
-            record
-                .fields
-                .get(&field.id)
-                .is_some_and(|value| scalar_value_matches_type(value, &field.ty))
-        })
+    // Both profiles are asked; the one that a row of scalars has comes first.
+    let copy = || crate::hir::copy_record_collection::admitted(declarations, ty);
+    let owned = || crate::hir::owned_leaf_collection::runtime_element(declarations, ty);
+    let scalars = fields
+        .iter()
+        .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty));
+    if !(if scalars {
+        copy() || owned()
+    } else {
+        owned() || copy()
+    }) {
+        return false;
+    }
+    record_matches_fields(declarations, record, declaration, fields)
 }
 
-/// The owned-payload charge one element of `ty` places against
-/// `crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES`, or `None` for an element that
-/// owns nothing.
-///
-/// `Bytes` keeps its existing one-leaf charge. The SPX-AI-019 owned-record
-/// element owns exactly two `Bytes` leaves, so it is charged for both; the
-/// single constant lives in `hir::owned_record_collection` so every target
-/// that later implements this carrier bounds it identically.
-fn owned_payload_bytes_per_element(
-    declarations: &crate::hir::DeclarationIndex,
-    ty: &ResolvedType,
-) -> Option<u64> {
-    if *ty == ResolvedType::Bytes {
-        return Some(crate::vec_ops::OWNED_PAYLOAD_BYTES_PER_ELEMENT);
+/// [`element_value_matches_type`] for many values of one element type. The
+/// declarations are asked for the first row, and the others are checked against
+/// what they said.
+pub(super) struct ElementCheck<'a> {
+    declarations: &'a crate::hir::DeclarationIndex,
+    element: &'a ResolvedType,
+    admitted: bool,
+    shape: Option<super::vec_field::RowShape>,
+}
+
+impl<'a> ElementCheck<'a> {
+    pub(super) fn new(
+        declarations: &'a crate::hir::DeclarationIndex,
+        element: &'a ResolvedType,
+    ) -> Self {
+        Self {
+            declarations,
+            element,
+            admitted: false,
+            shape: None,
+        }
     }
-    crate::hir::owned_leaf_collection::layout(declarations, ty)
-        .map(|layout| layout.owned_count as u64 * crate::vec_ops::OWNED_PAYLOAD_BYTES_PER_ELEMENT)
+
+    pub(super) fn admits(&mut self, value: &Value) -> bool {
+        let Value::Record(row) = value else {
+            return element_value_matches_type(self.declarations, value, self.element);
+        };
+        // A shape costs copies, so a single row does without one.
+        if self.admitted && self.shape.is_none() {
+            self.shape = super::vec_field::RowShape::of(self.declarations, self.element);
+        }
+        if let Some(shape) = &self.shape {
+            return shape.holds(row);
+        }
+        self.admitted = element_value_matches_type(self.declarations, value, self.element);
+        self.admitted
+    }
+}
+
+/// Whether every one of `values` is an element of the type `element`.
+pub(super) fn elements_match_type(
+    declarations: &crate::hir::DeclarationIndex,
+    values: &[Value],
+    element: &ResolvedType,
+) -> bool {
+    let mut check = ElementCheck::new(declarations, element);
+    values.iter().all(|value| check.admits(value))
+}
+
+/// The part of [`element_value_matches_type`] that a record decides, once its
+/// declaration is known to be admitted with exactly `fields`.
+pub(super) fn record_matches_fields(
+    declarations: &crate::hir::DeclarationIndex,
+    record: &OwnedRecordValue,
+    declaration: &crate::hir::DeclarationId,
+    fields: &[crate::hir::ResolvedFieldDeclaration],
+) -> bool {
+    record.record == *declaration
+        && fields.len() == record.fields.len()
+        && fields.iter().all(|field| {
+            record.fields.get(&field.id).is_some_and(|value| {
+                scalar_value_matches_type(value, &field.ty)
+                    || row_matches_type(value, &field.ty)
+                    || record_rows_match_type(declarations, value, &field.ty)
+            })
+        })
 }
 
 pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
@@ -166,17 +261,55 @@ pub(super) fn normalize_vec(code: u32) -> NormalizedStatus {
     .expect("compiler-owned bounded Vec status table is valid")
 }
 
-pub(super) fn is_intrinsic_call(
-    callee: &crate::hir::DeclarationId,
-    instance: &Option<FunctionInstanceId>,
-    type_arguments: &[ResolvedType],
-) -> bool {
-    instance.is_none()
-        && crate::vec_ops::by_id(callee.as_str()).is_some()
-        && type_arguments.len() == 1
-}
-
 impl Evaluator<'_> {
+    /// The declarations do not change during an evaluation, so what they admit
+    /// is asked once for each record that an operation names.
+    fn vec_operation_is_admitted(
+        &mut self,
+        op: crate::vec_ops::VecOp,
+        element: &ResolvedType,
+    ) -> bool {
+        let address = element as *const ResolvedType as usize;
+        let known = &self.frame_facts.vec_operations;
+        if known
+            .get(&address)
+            .is_some_and(|(known, of)| *known == op && of == element)
+        {
+            return true;
+        }
+        let admitted = crate::hir::owned_leaf_collection::vec_operation_admitted(
+            self.declarations,
+            op,
+            element,
+        );
+        if admitted && matches!(element, ResolvedType::Nominal { .. }) {
+            self.frame_facts
+                .vec_operations
+                .insert(address, (op, element.clone()));
+        }
+        admitted
+    }
+
+    /// Whether `value` is an element of the type `element` of the program. The
+    /// declarations are asked for the first one at each address, and each row is
+    /// checked against them.
+    pub(super) fn element_is_authentic(&mut self, element: &ResolvedType, value: &Value) -> bool {
+        let address = element as *const ResolvedType as usize;
+        if let Value::Record(row) = value {
+            let known = self.frame_facts.row_shapes.get(&address);
+            if let Some(shape) = known.filter(|shape| shape.is_of(element)) {
+                return shape.holds(row);
+            }
+        }
+        let authentic = element_value_matches_type(self.declarations, value, element);
+        if authentic && matches!(value, Value::Record(_)) {
+            if let Some(shape) = super::vec_field::RowShape::of(self.declarations, element) {
+                self.frame_facts.row_shapes.insert(address, shape);
+            }
+        }
+        authentic
+    }
+
     pub(super) fn evaluate_vec_op(
         &mut self,
         expression: &ResolvedExpr,
@@ -192,12 +325,7 @@ impl Evaluator<'_> {
         let element = type_arguments
             .first()
             .filter(|element| {
-                type_arguments.len() == 1
-                    && crate::hir::owned_leaf_collection::vec_operation_admitted(
-                        declarations,
-                        op,
-                        element,
-                    )
+                type_arguments.len() == 1 && self.vec_operation_is_admitted(op, element)
             })
             .ok_or(Flow::Guard("invalid compiler-owned bounded Vec type"))?
             .clone();
@@ -248,7 +376,9 @@ impl Evaluator<'_> {
             crate::vec_ops::VecOp::StrAt => Err(Flow::Guard(
                 "String-slot operation requires exact borrowed call dispatch",
             )),
-            crate::vec_ops::VecOp::CloneAt => self.clone_owned_vec_element(&element, &values),
+            crate::vec_ops::VecOp::CloneAt => {
+                self.clone_owned_vec_element(&type_arguments[0], &values)
+            }
             crate::vec_ops::VecOp::Cell | crate::vec_ops::VecOp::RowLen => {
                 self.read_row(&element, op, &values)
             }
@@ -273,17 +403,6 @@ impl Evaluator<'_> {
                         crate::vec_ops::ALLOCATION_FAILURE_CODE,
                     )));
                 }
-                if let Some(per_element) = owned_payload_bytes_per_element(declarations, &element) {
-                    if u64::try_from(capacity)
-                        .ok()
-                        .and_then(|capacity| capacity.checked_mul(per_element))
-                        .is_none_or(|charge| charge > crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES)
-                    {
-                        return Err(Flow::Failure(normalize_vec(
-                            crate::vec_ops::ALLOCATION_FAILURE_CODE,
-                        )));
-                    }
-                }
                 let mut elements = Vec::new();
                 if elements.try_reserve_exact(capacity).is_err() {
                     return Err(Flow::Failure(normalize_vec(
@@ -307,7 +426,7 @@ impl Evaluator<'_> {
                     ));
                 };
                 if vector.element != element
-                    || !element_value_matches_type(declarations, &value, &element)
+                    || !self.element_is_authentic(&type_arguments[0], &value)
                 {
                     return Err(Flow::Guard("forged bounded Vec element type"));
                 }
@@ -394,7 +513,7 @@ impl Evaluator<'_> {
                     ));
                 };
                 if vector.element != element
-                    || !element_value_matches_type(declarations, &value, &element)
+                    || !self.element_is_authentic(&type_arguments[0], &value)
                 {
                     return Err(Flow::Guard("forged bounded Vec element type"));
                 }
@@ -424,10 +543,7 @@ impl Evaluator<'_> {
                 if vector.element != element
                     || !(crate::vec_ops::resolved_element_is_admitted(&element)
                         || crate::hir::copy_record_collection::admitted(declarations, &element))
-                    || vector
-                        .values
-                        .iter()
-                        .any(|v| !element_value_matches_type(declarations, v, &element))
+                    || !elements_match_type(declarations, &vector.values, &element)
                 {
                     return Err(Flow::Guard("forged Vec sort element type"));
                 }
@@ -489,6 +605,31 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
                 Ok(Value::Vec(Arc::new(vector)))
             }
+            crate::vec_ops::VecOp::Pop => {
+                let Some(Value::Vec(vector)) = values.into_iter().next() else {
+                    return Err(Flow::Guard(
+                        "ill-typed compiler-owned bounded Vec operation",
+                    ));
+                };
+                if vector.element != element {
+                    return Err(Flow::Guard("forged bounded Vec element type"));
+                }
+                if vector.values.is_empty() {
+                    return Err(self.index_failure(0, 0));
+                }
+                let mut vector = Arc::try_unwrap(vector)
+                    .map_err(|_| Flow::Guard("aliased owned bounded Vec carrier"))?;
+                if let Some(last) = vector.values.last_mut() {
+                    self.fused.preflight_value(last)?;
+                    self.fused.settle_value(last)?;
+                }
+                vector.values.pop();
+                vector.generation = vector
+                    .generation
+                    .checked_add(1)
+                    .ok_or(Flow::Guard("bounded Vec generation overflowed"))?;
+                Ok(Value::Vec(Arc::new(vector)))
+            }
             crate::vec_ops::VecOp::Len => match values.as_slice() {
                 [Value::Vec(vector)] if vector.element == element => {
                     Ok(Value::Usize(vector.values.len() as u64))
@@ -542,7 +683,10 @@ impl Evaluator<'_> {
         let Value::Vec(cells) = row else {
             return Err(Flow::Guard("forged nested Vec row"));
         };
-        if !row_matches_type(row, element) {
+        // `push` and `set` checked every cell of the row they stored.
+        if !crate::vec_ops::resolved_copy_vec(element)
+            || !crate::vec_ops::resolved_vec_matches(element, &cells.element)
+        {
             return Err(Flow::Guard("forged nested Vec row"));
         }
         match (op, column) {
@@ -550,6 +694,7 @@ impl Evaluator<'_> {
             (crate::vec_ops::VecOp::Cell, [Value::Usize(column)]) => usize::try_from(*column)
                 .ok()
                 .and_then(|column| cells.values.get(column))
+                .filter(|cell| scalar_value_matches_type(cell, &cells.element))
                 .and_then(copy_scalar)
                 .ok_or_else(|| self.index_failure(*column, cells.values.len())),
             _ => Err(Flow::Guard("invalid nested Vec read operands")),
@@ -558,7 +703,7 @@ impl Evaluator<'_> {
 }
 
 /// The exact bits of one Copy scalar; `None` for every other value.
-fn copy_scalar(value: &Value) -> Option<Value> {
+pub(super) fn copy_scalar(value: &Value) -> Option<Value> {
     Some(match value {
         Value::Int(value) => Value::Int(*value),
         Value::Int32(value) => Value::Int32(*value),

@@ -28,10 +28,23 @@ pub(super) fn reject_native_unit_value(
 /// `if let` is a `match`, so the help names the plain `if` that builds the value.
 pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
 
+/// Source twin of `hir::collection_outcome::arm_owner_leaf`: `string`,
+/// `Bytes`, a map or set, a `Vec`, a `Box` or an `Iter`. Whether the element
+/// of the last three is admitted is the rule of the type itself. Beyond
+/// `string` they pass only through a by-value `match` or `if let`, whose
+/// scrutinee owns nothing.
+fn arm_owner_leaf(ty: &Type) -> bool {
+    matches!(ty, Type::String | Type::Bytes)
+        || crate::map_ops::ast_collection(ty)
+        || matches!(ty, Type::Named { name, arguments }
+            if matches!(name.as_str(), "Vec" | "Box" | "Iter") && arguments.len() == 1)
+}
+
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
     expression: &Expr,
     value: &CheckedValue,
+    by_value: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if value.mode == ParamMode::Value && crate::loop_calls::ast_copy_variant(program, &value.ty) {
@@ -48,13 +61,13 @@ pub(super) fn reject_aggregate_match_result(
             | Type::F32
             | Type::F64
             | Type::Bool
-            | Type::String
-    ) {
+    ) && !(value.ty == Type::String || (by_value && arm_owner_leaf(&value.ty)))
+    {
         diagnostics.push(
             error(
                 program,
                 "SPX-T258",
-                "aggregate-valued match arms are outside the executable match profile",
+                "a `match` or `if let` arm yields a scalar, a `string`, `Bytes`, a map, a set, a `Vec`, a `Box`, an `Iter`, or a Copy record or variant, not a record or variant that owns other data",
                 expression.span,
             )
             .with_help(AGGREGATE_MATCH_RESULT_HELP),
@@ -127,6 +140,10 @@ pub(super) fn reject_loop_record_update(
     None
 }
 
+/// A loop body may match a variant that owns a `string`
+/// ([`crate::loop_calls::ast_text_variant`]): `match own` consumes it and a
+/// borrowing match reads it. `SPX-O111` refuses a plain match of an owned
+/// value with its rewrite.
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
@@ -134,7 +151,10 @@ pub(super) fn reject_loop_match_scrutinee(
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if value.native_unit || is_scalar_source_type(&value.ty) {
+    if value.native_unit
+        || is_scalar_source_type(&value.ty)
+        || crate::loop_calls::ast_text_variant(program, &value.ty)
+    {
         return;
     }
     if let (Type::Named { name, arguments }, Some(cases)) =
@@ -150,6 +170,7 @@ pub(super) fn reject_loop_match_scrutinee(
                     .is_some_and(|ty| {
                         is_scalar_source_type(&ty)
                             || super::declared_type::copy_record_collection::admitted(types, &ty)
+                            || types.refers_to_node_store(&ty)
                     })
             })
         }) {
@@ -175,6 +196,9 @@ pub(super) fn reject_aggregate_equality(
         return;
     }
     if let (Type::Named { name, .. }, Some(cases)) = (&value.ty, types.variant_cases(&value.ty)) {
+        let recursive = types
+            .is_recursive_variant(&value.ty)
+            .then(|| super::hints::recursive::equality(name));
         let example = cases
             .iter()
             .find(|case| case.fields.is_empty())
@@ -196,7 +220,44 @@ pub(super) fn reject_aggregate_equality(
                 ),
                 expression.span,
             )
-            .with_help(format!("test the case with `match` instead{example}")),
+            .with_help(
+                recursive.unwrap_or_else(|| format!("test the case with `match` instead{example}")),
+            ),
+        );
+        return;
+    }
+    if value.ty == Type::SliceU8 {
+        // No engine compares two byte slices: the interpreter stopped with
+        // SPX-F105 and the native program did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on byte slices is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `byte_len` of both slices and then each byte from `byte_get`; two \
+                 texts compare as `str`",
+            ),
+        );
+        return;
+    }
+    if value.ty == Type::StringMap {
+        // `Map<string, i64>` is its own type, not a named one, and no engine
+        // compares two: the interpreter stopped with SPX-F105, the native
+        // program compared addresses and the Wasm module did not compile.
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T207",
+                "equality on maps is outside the executable comparison profile",
+                expression.span,
+            )
+            .with_help(
+                "compare `map_len` of both maps and then each entry from `map_key_at` and \
+                 `map_get_or`",
+            ),
         );
         return;
     }
@@ -211,6 +272,12 @@ pub(super) fn reject_aggregate_equality(
             | Type::ArrayU8(_)
             | Type::Bytes
     ) {
+        let list = matches!(&value.ty, Type::Named { name, .. } if name == "Vec");
+        let help = if list {
+            "in a function body `a == b` compares two lists of i64, usize, u8, f64, bool, char or string whose types the source spells; compare any other lists by `len()` and element by element in a loop"
+        } else {
+            "compare the relevant scalar fields or match the aggregate case explicitly"
+        };
         diagnostics.push(
             error(
                 program,
@@ -218,9 +285,114 @@ pub(super) fn reject_aggregate_equality(
                 "aggregate equality is outside the executable comparison profile",
                 expression.span,
             )
-            .with_help("compare the relevant scalar fields or match the aggregate case explicitly"),
+            .with_help(help),
         );
     }
+}
+
+/// `let mine = r;` for a borrowed record or variant that owns a text, bytes
+/// or a collection. No engine but the interpreter kept such a second name: the
+/// native program stopped as `SPX-B103`, and the Wasm module cleared the
+/// owned fields of the caller's value, so later reads gave wrong values.
+pub(super) fn reject_borrowed_aggregate_alias(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: crate::ast::Span,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Type::Named { name: declared, .. } = &value.ty else {
+        return;
+    };
+    let aggregate =
+        types
+            .declaration(declared)
+            .is_some_and(|declaration| match &declaration.kind {
+                crate::ast::TypeDeclarationKind::Variant { .. } => true,
+                crate::ast::TypeDeclarationKind::Record { .. } => {
+                    !declaration.stable_id.starts_with("core.")
+                }
+                _ => false,
+            });
+    if value.mode != crate::ast::ParamMode::Borrow || !aggregate || !types.needs_drop(&value.ty) {
+        return;
+    }
+    diagnostics.push(
+        error(
+            program,
+            "SPX-O118",
+            format!(
+                "`{name}` would be a second name of a borrowed `{}` that owns data",
+                value.ty
+            ),
+            name_span,
+        )
+        .with_help("read the borrowed value through the name it already has"),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+/// A borrowed owner bound by `let` is a second name of a named place, or of
+/// the one that an `if` or a block selects. The native program has no storage
+/// for a borrowed owner that a `match` selects, nor for a mutable one, and
+/// stopped as `SPX-B103`.
+pub(super) fn reject_unnamed_borrowed_owner(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    name: &str,
+    name_span: Span,
+    mutable: bool,
+    source: &Expr,
+    value: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if value.mode != ParamMode::Borrow
+        || matches!(value.ty, Type::Str | Type::SliceU8)
+        || !types.needs_drop(&value.ty)
+    {
+        return;
+    }
+    // A name, a field of it, or an `if` or a block that ends in one.
+    let mut pending = vec![source];
+    let mut named = true;
+    while let Some(mut place) = pending.pop() {
+        while let ExprKind::Project { base, .. } = &place.kind {
+            place = base;
+        }
+        match &place.kind {
+            ExprKind::Var(_) => {}
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => pending.extend([then_branch.as_ref(), else_branch.as_ref()]),
+            ExprKind::Block { tail, .. } => pending.push(tail.as_ref()),
+            _ => named = false,
+        }
+    }
+    if named && !mutable {
+        return;
+    }
+    let (message, help) = if named {
+        (
+            format!(
+                "`{name}` is a mutable second name of a borrowed `{}`",
+                value.ty
+            ),
+            "bind it with `let`; a borrowed value is read only",
+        )
+    } else {
+        (
+            format!(
+                "`{name}` would name a borrowed `{}` that an expression selects",
+                value.ty
+            ),
+            "read the borrowed value where it is selected, inside each branch, or pass the \
+             choice to a function that borrows one value",
+        )
+    };
+    diagnostics.push(error(program, "SPX-O118", message, name_span).with_help(help));
 }
 
 #[allow(clippy::too_many_arguments)]

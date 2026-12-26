@@ -304,7 +304,7 @@ fn prepare(
             source_binding.ownership,
             OwnershipMode::Own | OwnershipMode::Borrow
         )
-        || !(super::super::copy_record_collection::admitted(&resolver.declarations, element)
+        || !(super::super::copy_record_collection::element(&resolver.declarations, element)
             || super::super::owned_leaf_collection::layout(&resolver.declarations, element)
                 .is_some_and(|layout| layout.fields.is_some()))
         || function.instance().is_some()

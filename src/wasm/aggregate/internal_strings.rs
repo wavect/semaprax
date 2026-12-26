@@ -6,6 +6,7 @@
 use super::*;
 // This standalone profile retains its own diagnostic namespace even when it
 // reuses the private owned-data planner.
+use crate::cleanup_plan::RefusalOrders;
 use crate::wasm::internal_strings::error;
 use crate::wasm::internal_strings::{Closure, Export};
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,24 @@ fn canonical_cleanup_emission_work(
         work.checked_add(actions)
             .filter(|total| *total <= MAX_CLEANUP_EMISSION_WORK)
     })
+}
+
+/// Whether a call of `id` may reach `id` again.
+fn calls_itself(
+    id: &FunctionExecutionId,
+    calls: &BTreeMap<FunctionExecutionId, std::collections::BTreeSet<FunctionExecutionId>>,
+) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending = calls.get(id).into_iter().flatten().collect::<Vec<_>>();
+    while let Some(callee) = pending.pop() {
+        if callee == id {
+            return true;
+        }
+        if seen.insert(callee) {
+            pending.extend(calls.get(callee).into_iter().flatten());
+        }
+    }
+    false
 }
 
 pub(in crate::wasm) fn emit(
@@ -119,6 +138,20 @@ pub(in crate::wasm) fn emit(
     }
     canonical_cleanup_emission_work(cleanup_action_counts)
         .ok_or_else(|| error("standalone String cleanup emission exceeds its work bound"))?;
+    if let Some((_, function)) = selected
+        .iter()
+        .find(|(id, _)| calls_itself(id, closure.calls()))
+    {
+        return Err(error(format!(
+            "function `{}` is recursive, and a String profile reserves its stack before it runs",
+            function.name
+        ))
+        .with_help(
+            "write the recursion as a loop, or build the whole program from `main` with \
+             `--target web` and neither `--profile` nor `--export`",
+        )
+        .placed(function.span));
+    }
     let frame_paths = owned_stack::longest_paths(&frames, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
     let owner_paths = owned_stack::longest_paths(&owners, closure.calls())
@@ -137,8 +170,12 @@ pub(in crate::wasm) fn emit(
         .filter(|value| *value <= 65_536)
         .ok_or_else(|| error("standalone String owner capacity exceeds 65536"))?;
     if stack > SHADOW_STACK_TOP {
-        return Err(error(
-            "standalone String selected stack exceeds 65536 bytes",
+        return Err(error(format!(
+            "the exports need {stack} bytes of stack, and a String profile has {SHADOW_STACK_TOP}"
+        ))
+        .with_help(
+            "use smaller byte arrays and fewer values in one function, or build the whole program \
+             from `main` with `--target web` and neither `--profile` nor `--export`",
         ));
     }
     if owner_limit.is_some_and(|limit| limit == 0 || limit > capacity) {
@@ -401,7 +438,10 @@ pub(in crate::wasm) fn emit(
             true,
             toolkit_byte_get.then_some(selected_import_count - 1),
             None,
-        )?;
+        )
+        .map_err(|refusal| {
+            crate::build_refusal::emitted(refusal, "the String profile", program, function)
+        })?;
         append_body(&mut code, body)?;
     }
     for export in exports {
@@ -502,13 +542,14 @@ impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
     /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
-    /// They are released in the order that the cleanup plan implies.
+    /// They are released in the order that the plan builder has for them.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
         if self.plan.capacity_cleanup_count() == 0 {
             return Ok(());
         }
         // Without a common order each refusal released its own owners.
-        let Some(mut actions) = self.cleanup_plan.unplanned_release_order() else {
+        let orders = self.refusal_orders()?;
+        let Some(mut actions) = orders.shared().map(<[_]>::to_vec) else {
             return Ok(());
         };
         let runtime = &self.plan.runtime_cleanup_storage;
@@ -521,6 +562,14 @@ impl Emitter<'_> {
         self.emit_cleanup_actions(&actions)?;
         self.output.push(0x0b);
         Ok(())
+    }
+
+    fn refusal_orders(&mut self) -> Result<std::rc::Rc<RefusalOrders>, Diagnostic> {
+        if self.refusal_orders.is_none() {
+            let orders = RefusalOrders::of(self.program, self.function)?;
+            self.refusal_orders = Some(std::rc::Rc::new(orders));
+        }
+        (self.refusal_orders.clone()).ok_or_else(|| error("refused operation has no release order"))
     }
 
     /// Refuse the String operation `site` whose host call returned no token.
@@ -538,19 +587,18 @@ impl Emitter<'_> {
 
     /// Fails an operation that has no exit in the cleanup plan. The frame's
     /// capacity exit settles it, in the one order that all such refusals share.
-    /// If the plan admits no common order, the refusal releases at `site`.
+    /// Without a common order the refusal releases at `site`.
     pub(super) fn refuse_if(&mut self, status: i32, site: &ExpressionId) -> Result<(), Diagnostic> {
         let plan = self.cleanup_plan;
-        let shared = *(self.shared_release_order)
-            .get_or_insert_with(|| plan.unplanned_release_order().is_some());
-        if shared {
+        let orders = self.refusal_orders()?;
+        if orders.shares(site) {
             let source = self.failure_expression.take();
             let result = self.fail_if(status);
             self.failure_expression = source;
             return result;
         }
-        let mut actions = plan
-            .unplanned_release_order_at(site, self.lexical_resume)
+        let mut actions = orders
+            .at(plan, site, self.lexical_resume)
             .ok_or_else(|| error("refused operation has no release order in the plan"))?;
         let runtime = &self.plan.runtime_cleanup_storage;
         actions.retain(|action| runtime.contains(&action.source.storage));
@@ -708,19 +756,6 @@ impl Emitter<'_> {
             {
                 self.function_indexes[&FunctionExecutionId::Monomorphic(operation.resolved_id())]
             }
-            StringOp::FromI64
-            | StringOp::FromUsize
-            | StringOp::Slice
-            | StringOp::Find
-            | StringOp::ToI64
-            | StringOp::Trim
-            | StringOp::ByteAt
-            | StringOp::FileReadText => {
-                return Err(Diagnostic::io(
-                    "SPX-W116",
-                    "numeric-to-text operations require the scalar Core-Wasm string lane",
-                ));
-            }
             _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(operation)),
         };
         self.output.push(0x10);
@@ -811,10 +846,7 @@ impl Emitter<'_> {
             ))
             .ok_or_else(|| error("array byte Option has no payload"))?;
         let pointer = self.plan.expr_pointer(expr)?;
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, layout.size);
         self.emit_pointer(pointer);
         self.output.push(0x41);
         write_i64(self.output, i64::from(none.tag));

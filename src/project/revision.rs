@@ -435,7 +435,7 @@ impl ProjectRevision {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
                 format!(
-                    "{} has no WebAssembly bridge yet",
+                    "{} has no WebAssembly bridge for an inline build; `--target web` writes its package",
                     self.manifest.project_profile().name().unwrap()
                 ),
             )]);
@@ -486,7 +486,7 @@ impl ProjectRevision {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
                 if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
-                    "public-generic-wasm-provider.v1 has no Core Wasm provider emitter yet"
+                    "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet"
                         .to_owned()
                 } else {
                     format!("Project {version} pathless Web builds use build_npm_inline")
@@ -521,7 +521,7 @@ impl ProjectRevision {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",
                 format!(
-                    "{} has no npm/WebAssembly bridge yet",
+                    "{} has no npm/WebAssembly bridge for an inline build; `--target npm` writes its package",
                     self.manifest.project_profile().name().unwrap()
                 ),
             )]);

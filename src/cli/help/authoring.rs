@@ -148,7 +148,7 @@ pub(super) fn lookup(query: &str) -> Result<String, String> {
         ).to_owned()),
         "author:update-field" => Ok(concat!(
             "Update one Copy scalar inside an owning record Vec: rows = vec_update_field<Row>(rows, index, value, \"count\");\n",
-            "The field name is the last argument and must be a literal identifier. Row is an invariant-free explicit monomorphic flat owned-leaf record with 1..8 identified fields and one or two String/Bytes leaves. The selected field is i64/i32/u8/usize/char/f32/f64/bool; index is usize and value has the exact field type. Invalid shape/field: SPX-T320; wrong operand type: SPX-T205.\n",
+            "The field name is the last argument and must be a literal identifier. Row is an invariant-free explicit monomorphic flat owned-leaf record with 1..8 identified fields, one or more String/Bytes leaves and no Vec. The selected field is i64/i32/u8/usize/char/f32/f64/bool; index is usize and value has the exact field type. Invalid shape/field: SPX-T320; wrong operand type: SPX-T205.\n",
             "Vector, index and value evaluate once left to right. RHS failure wins before the index check; out-of-range index selects semaprax.vec.v1 code 2 before owner transfer. Success writes one scalar slot and renews the same vector generation once. Unrelated scalar bits and String/Bytes owners, length and capacity stay exact; no payload clone, allocation or Drop at the store.\n",
             "End all whole-vector/field-view loans before update; an update consumes the Vec. No mutable reference, borrowed owner, nested/generic/resource/invariant-bearing record, non-Copy field or public ABI is added. Existing private owned-leaf profiles remain the boundary.\n",
             "Literal metadata authenticates the full nominal layout and persistent field identity in HIR/graph/cache; selective prelude v19. Qualification pending. Example: examples/inventory-field-update/main.spx; contract: docs/OWNED-RECORD-SCALAR-FIELD-UPDATE-V1.md.\n"
@@ -174,7 +174,7 @@ pub(super) fn lookup(query: &str) -> Result<String, String> {
         "author:copy-record-vec" => Ok(concat!(
             "Flat Copy-record Vec source implementation; cross-engine and application qualification pending.\n",
             "R is an explicit monomorphic record with 1..8 direct Copy-scalar fields. Vec<R> uses typed vec_*<R> operations; get copies R, mutations transfer the Vec owner.\n",
-            "Capacity is bounded by 8192 scalar words divided by R's field count. Private pure helpers may borrow Vec<R> and pass R by value; generic wrappers and nested records remain closed; scoped record traversal uses author:record-traversal.\n",
+            "Capacity is bounded by 16777216 scalar words divided by R's field count. Private pure helpers may borrow Vec<R> and pass R by value; generic wrappers and nested records remain closed; scoped record traversal uses author:record-traversal.\n",
             "Core interpreter/native/Wasm contracts and exact status: docs/COPY-RECORD-COLLECTIONS-V1.md. Native v29 private command transport: help language author:stream-data-v2.\n"
         ).to_owned()),
         "author:byte-traversal" => Ok(concat!(
@@ -408,8 +408,16 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
         }
     }
     matches.sort_by(|left, right| left.0.cmp(right.0));
+    let owned = if start == 0 {
+        compiler_owned(word, budget / 3)
+    } else {
+        String::new()
+    };
+    if matches.is_empty() && !owned.is_empty() {
+        return Ok(owned);
+    }
     if matches.is_empty() {
-        return Err(format!("library search has no match for `{word}`; `find:` reads library declarations only: syntax is under `help language topics`, authoring routes under `help language author:find:{word}:0`"));
+        return Err(format!("library search has no match for `{word}`; `find:` reads library declarations and compiler-owned functions: syntax is under `help language topics`, authoring routes under `help language author:find:{word}:0`"));
     }
     if start >= matches.len() {
         return Err("library search offset is outside its matching inventory".to_owned());
@@ -418,6 +426,13 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
         "Library matches: {}; start: {start}; budget: {budget} UTF-8 bytes\n",
         matches.len()
     );
+    // The functions that need no dependency come first, unless they leave no
+    // room for a library entry.
+    let first = output.len() + matches[start].1.len() + 1;
+    let first = first + footer(word, start + 1, matches.len()).len();
+    if !owned.is_empty() && owned.len() + 1 + first <= budget {
+        output = format!("{owned}\n{output}");
+    }
     let mut next = start;
     while next < matches.len() {
         let footer = footer(word, next + 1, matches.len());
@@ -437,6 +452,40 @@ fn search(query: &str, budget: usize) -> Result<String, String> {
     }
     output.push_str(&footer(word, next, matches.len()));
     Ok(output)
+}
+
+/// The rows of the compiler-owned functions in the quick reference that hold
+/// `word`, in at most `budget` bytes; empty where there is none.
+fn compiler_owned(word: &str, budget: usize) -> String {
+    const HEAD: &str = "Compiler-owned functions (no dependency):\n";
+    const MORE: &str = "More: semaprax help language builtins\n";
+    let (Ok(table), Ok(numeric)) = (
+        super::language_topic("builtins"),
+        super::language_topic("detail:numeric"),
+    ) else {
+        return String::new();
+    };
+    let mut output = HEAD.to_owned();
+    let mut left_out = false;
+    for row in table
+        .lines()
+        .chain(numeric.lines())
+        .filter(|line| line.starts_with("| `") && line.contains(word))
+    {
+        if output.len() + row.len() + 1 + MORE.len() > budget {
+            left_out = true;
+            continue;
+        }
+        output.push_str(row);
+        output.push('\n');
+    }
+    if left_out {
+        output.push_str(MORE);
+    }
+    if output.len() == HEAD.len() {
+        return String::new();
+    }
+    output
 }
 
 fn footer(word: &str, next: usize, total: usize) -> String {
@@ -1171,6 +1220,25 @@ mod tests {
             .map(|declaration| declaration["id"].as_str().unwrap().to_owned())
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn a_search_names_the_compiler_owned_functions_first() {
+        let bits = lookup("find:i64_bit_and:0").unwrap();
+        assert!(bits.contains("`i64_bit_and`"), "{bits}");
+        let split = lookup("find:split:0").unwrap();
+        assert!(split.starts_with("Compiler-owned functions (no dependency):\n| `string_split"));
+        assert!(split.contains("std.text.ops.split"), "{split}");
+        let trim = lookup("find:string_trim:0").unwrap();
+        assert!(trim.contains("`(s: string) -> string` trims"), "{trim}");
+        let many = lookup("find:string:0").unwrap();
+        assert!(
+            many.contains("More: semaprax help language builtins\n"),
+            "{many}"
+        );
+        assert!(many.contains("Library matches: "), "{many}");
+        assert!(many.len() <= MAX_BYTES);
+        assert!(lookup("find:no_such_word:0").is_err());
     }
 
     #[test]

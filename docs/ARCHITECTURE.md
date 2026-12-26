@@ -431,7 +431,9 @@ The [installed language server](LANGUAGE-SERVER-V1.md) is `src/cli/lsp.rs`.
 `file:` URIs, `lsp/project.rs` reads the listed sources of a project and
 `lsp/features.rs` answers requests from the documentation model.
 `src/editor_sites/reference.rs` resolves the name under a cursor from the
-syntax tree. The server has no write, process or network access.
+syntax tree. `lsp/names.rs` answers references and rename from
+`src/project/references/editor.rs`, which checks a renamed copy. The server has
+no write, process or network access.
 
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
@@ -2662,8 +2664,10 @@ Graph v70 and projects the exact function, expression, and binding identities.
 The separate `bytes_zeroed_bounded` operation keeps its literal upper bound in
 source/HIR capacity authority and checks the computed requested length before
 allocation. Native and Core-Wasm lowering reuse the existing zeroed allocator
-only after the normalized bounds failure gate. Physical allocator exhaustion
-remains fail-stop on the production String/Bytes routes. The explicit-context
+only after the normalized bounds failure gate. A host without
+memory ends an ordinary native call with `semaprax.allocation.v1` code 1
+([string operations](STRING-OPS-V1.md)); providers and the older command
+profiles stay fail-stop. The explicit-context
 C kernel under `native_emit/checked_string_allocation` is a private precursor:
 its registered native probe and [allocation contract](CHECKED-STRING-ALLOCATION-V1.md)
 do not confer production cleanup, status-token or application-outcome authority.
@@ -2858,7 +2862,8 @@ evaluation and harvesting between the existing worker API and the sealed
 `retained_call/owned_handoff.rs` synchronous move-only profile.
 `src/kernel_zero/rung_two_owned_handoff.rs` derives and authenticates its
 exact-source/core-term/target binding once before publishing the immutable
-production boundary through `OnceLock`; each formatter handoff still executes
+boundary through `OnceLock`, in test builds only since formatting processes
+replay no kernel (#2998); each formatter handoff there executes
 the prepared wrapper and checks settlement plus exact output. The test-only
 explicit-delivery path authenticates supplied binding bytes independently.
 `renderer::replayed_core` shares only exact source and entry matches between
@@ -3082,7 +3087,14 @@ server-config injection and accepted-stream settlement. See [HTTPS Client
 Runtime v1](HTTPS-CLIENT-RUNTIME-V1.md).
 `src/interpreter/network.rs` owns source-visible GET/POST capacity and status
 boundaries described by [HTTPS Client I/O v1](HTTPS-CLIENT-IO-V1.md) and
-[v2](HTTPS-CLIENT-IO-V2.md). The POST destination policy remains host-owned;
+[v2](HTTPS-CLIENT-IO-V2.md). For single-file GETs, `cli_driver/source_execution/https.rs` checks the
+explicit host and port before dispatching to an offline fixture or the
+no-redirect HTTPS client. The interpreter receives that provider directly.
+On Unix, `codegen/native_source_https.rs` emits a bounded request and reply
+protocol on a private duplex descriptor in place of stdin. The native child
+has no HTTP client, and stdout and stderr never enter the request protocol.
+`source_command::validate_https_get` restricts both paths to GET and output.
+The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for
 structured operational exports and signed webhooks. It consumes one explicit
@@ -3455,8 +3467,9 @@ a typed whole-function `ReplaceBlock`. Both delegate to immutable
 `ProjectCandidate` machinery and derive canonical impact, review, result, and
 exact-replay evidence. `ReplaceBlock` authenticates the old body span, then
 requires exact prefix, suffix, and unrelated-source equality after the complete
-candidate rebuild. The shared comment-free canonical source guard prevents the
-reused candidate formatter from introducing other trivia changes. It has no
+candidate rebuild. The shared canonical source guard
+(`src/project/canonical_sources.rs`) prevents other trivia changes and a lost
+comment. It has no
 filesystem or publication authority. See [Universal Semantic Transaction
 v1](UNIVERSAL-SEMANTIC-TRANSACTION-V1.md).
 
@@ -4848,7 +4861,8 @@ Compatibility v1](AGENT-PROPOSAL-RUNTIME-V1-COMPATIBILITY-V1.md).
 The public `context` dispatcher resolves a Project directory or manifest before
 standalone source verification. Project inputs authenticate and retain one
 `ProjectRevision`, then render `semaprax.project-semantic-context.v1` through
-that revision's typed cross-file analysis index. The CLI projects those
+that revision's typed cross-file analysis index and the calls inside one file
+(`src/workspace_analysis/local_calls.rs`). The CLI projects those
 authenticated facts into positional `semaprax.project-agent-context.v1` rows,
 binding the complete underlying artifact digest while applying the caller's
 byte bound only to transferred compact bytes. File inputs retain the existing
@@ -5350,6 +5364,10 @@ These areas are deliberately outside the public compiler contract:
   Project-v8 held-tool, archive, deterministic rendering, publication, and
   held-stage verification authority; it receives no source, HIR, or provider
   semantic-authentication authority;
+- `src/parser/scoped_pair.rs` lowers [two scalar calls](SCOPED-PAIR-V1.md)
+  to an ordered record. `src/codegen/native_emit/expression/scoped_pair.rs`
+  checks resolved scalar bodies and owns the POSIX worker and join boundary.
+  The interpreter and Web use ordinary ordered construction.
 - `src/native_settlement.rs`, `src/arc_zones.rs`, and `src/scoped_tasks.rs`:
   target-neutral proof models rather than wired runtime features;
 - `src/agent_definition.rs`: the additive canonical AgentDefinition v1 compiler,
@@ -5795,7 +5813,7 @@ bridge is separate from template-only execution. No new compiler Wasm target,
 provider ABI, or allocator authority is introduced. The separate
 [`public-generic-wasm-provider.v1`](PUBLIC-GENERIC-WASM-PROVIDER-TARGET-V1.md)
 profile now owns compiler-derived generic endpoint admission and replay, but
-all artifact routes fail closed until its Core Wasm provider emitter exists.
+every publication route fails closed; its Core Wasm provider is a compiler API.
 
 
 The private source-owned Step adapter lives under `append/owned_effect/settlement/cleanup/reduce/step`, with its consuming source obligations under the matching `live_upstream` child. `registered_stage/reduce/physical_step/live_append` joins sealed live permits to the existing physical cleanup and Step field mover. Both authority inventories include these production children. These adapters preserve the same accounting ledger and charged Reduce hold through exact durable successor ACKs; the public Agent driver and cumulative/terminal routes remain separate unfinished joins.
@@ -5853,7 +5871,10 @@ The additive [Project v26 source command](PROJECT-MANIFEST-V26.md) is owned
 by `project/source_command.rs`, closed manifest/profile admission and the
 existing owned representation workspace linker. The linked SourceCommand HIR
 emitter replays HIR and exact four-effect authority before reusing
-`codegen/native_source_command.rs`. Native publication retains held-input
+`codegen/native_source_command.rs`. A raw single file has the same runtime, whose
+staged sink `codegen/native_output_stream.rs` replaces by one that publishes each
+write; `cli/program_output.rs` is that sink on the interpreter. Native
+publication retains held-input
 rechecks and fresh output ownership. This native-only profile acquires runtime
 argv/file authority only in its invocation adapter; representation linking and
 Project graph/lock facts carry no host authority.

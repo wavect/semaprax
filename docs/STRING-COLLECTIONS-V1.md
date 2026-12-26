@@ -66,7 +66,7 @@ or earlier program's projection changes.
 - `string_compare` is `-1`, `0`, or `1` by unsigned byte order, a proper
   prefix ordering first. Equality agrees with `==` on strings.
 - `map_new` creates an empty map that holds at most `capacity` entries;
-  `capacity` may be at most 65,536. Storage grows with the entries, so a large
+  `capacity` may be at most 1,048,576. Storage grows with the entries, so a large
   capacity costs nothing until it is used.
 - `map_add` inserts `key` with `delta`, or adds `delta` to its value with
   checked `i64` arithmetic. `map_set` inserts or replaces.
@@ -83,7 +83,7 @@ or earlier program's projection changes.
 | ---: | --- |
 | 1 | a new key does not fit: the map already holds `capacity` entries |
 | 2 | `map_key_at` / `map_value_at` index is not below `map_len` |
-| 3 | `map_new` capacity is above 65,536 |
+| 3 | `map_new` capacity is above 1,048,576 |
 | 4 | `map_add` would overflow the entry's `i64` value |
 
 A failure is the ordinary checked language status: it is sticky, cleanup
@@ -146,6 +146,14 @@ let after = shown == 0 || c < previous_count || c == previous_count && i > previ
 | Reference interpreter | Executes all nine; entries form a sorted double-ended queue. |
 | Native C11 | Executes all nine in length-delimited String profiles; a map is one `spx_map_v1 *` carrier with sorted owned keys and binary search. |
 | Core Wasm | Emission includes collection imports. The aggregate Web host and the private text toolkit share sorted ring storage. |
+
+The reference interpreter runs `m = map_add(m, key, n);`, `m = map_set(m, key, n);`
+and `m[key] = m.get_or(key, d) + n;` as one operation when the key and the numbers
+are literals, names or fields of a row, `rows[i].name` with a named `i` or `row.name`
+in a `for borrow` loop. It takes the steps of the source. Where the source would
+fail, reach the step budget or be recorded step by step, and in a function with
+`return`, `break` or `continue`, the source runs instead. The first run of each
+such place is always the source, and is compared with the operation.
 
 ## Evidence
 

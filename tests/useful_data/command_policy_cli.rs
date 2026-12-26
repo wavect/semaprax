@@ -659,3 +659,23 @@ fn command_policy_cli_preview_leaves_input_and_providers_untouched() {
         assert_eq!(report["calls"][0]["limits"]["args"]["max"], 0);
     }
 }
+
+/// A policy that names no `fn() -> bool` gets one message on every engine.
+#[test]
+fn command_policy_cli_names_the_entry_it_needs() {
+    for (entry, message) in [
+        ("line.absent", "no function has the identity `line.absent`"),
+        ("main", "the policy entry `main` is not a `fn() -> bool`"),
+    ] {
+        let mut p = policy();
+        p["entry"] = json!(entry);
+        for engine in [&[][..], &["--native"], &["--wasm"]] {
+            let out = invoke(ECHO, &p.to_string(), CAPS, engine, b"");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{stderr}");
+            assert!(out.stdout.is_empty());
+            assert!(stderr.contains(message), "{stderr}");
+            assert!(stderr.contains("runs without a policy"), "{stderr}");
+        }
+    }
+}

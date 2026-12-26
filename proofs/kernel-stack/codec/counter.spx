@@ -1,0 +1,27 @@
+module test.counter;
+
+@id("app.climb")
+fn climb(n: i64) -> i64
+{
+    let mut x = n;
+    while x < 57 {
+        x += 1;
+    }
+    x
+}
+
+@id("app.stuck")
+fn stuck(n: i64) -> i64
+{
+    let mut x = n;
+    while x < 43 {
+        x += 0;
+    }
+    x
+}
+
+@id("main")
+fn main() -> i64
+{
+    climb(49)
+}

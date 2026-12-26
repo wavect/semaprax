@@ -283,6 +283,18 @@ impl<'a> SortWire<'a> {
     }
 }
 
+/// The field identities that an operation with literal keys binds, in the
+/// order of its keys.
+pub(crate) fn bound_fields(identity: &str) -> Option<Vec<&str>> {
+    for prefix in [super::field_unique::PREFIX, super::field_update::PREFIX] {
+        if identity.starts_with(prefix) {
+            return Some(vec![FieldWire::decode(prefix, identity)?.field]);
+        }
+    }
+    let wire = SortWire::decode(identity)?;
+    Some(wire.selection.keys().iter().map(|key| key.0).collect())
+}
+
 #[cfg(test)]
 pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
     let wire = SortWire::decode(identity)?;
@@ -355,7 +367,9 @@ pub(crate) fn resolve(
         return None;
     }
     let copy = crate::hir::copy_record_collection::admitted(index, element);
-    let owned = crate::hir::owned_leaf_collection::layout(index, element);
+    // A vector in a field has no key, and none is a key.
+    let owned = crate::hir::owned_leaf_collection::layout(index, element)
+        .filter(|layout| !layout.holds_rows());
     if !copy && owned.is_none() {
         return None;
     }
@@ -377,7 +391,7 @@ pub(crate) fn resolve(
     let capacity = if copy {
         crate::vec_ops::MAX_CAPACITY / fields.len() as u64
     } else {
-        owned?.capacity()
+        owned?.contract_capacity()
     };
     let element = element.identity_key();
     let layout = layout_key(
@@ -464,7 +478,7 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
         return None;
     }
     let copy = crate::source_verify::copy_record_declaration_admitted(declaration);
-    if !copy && !crate::source_verify::owned_leaf_declaration_admitted(declaration) {
+    if !copy && !crate::source_verify::owned_leaf_declaration_admitted(declaration, &|_| false) {
         return None;
     }
     if declaration.stable_id.len() > MAX_DESCRIPTOR_BYTES

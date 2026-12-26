@@ -155,6 +155,26 @@ pub(super) fn derive_reusing(
                     )?;
                     continue;
                 }
+                if let Some(lifecycle) = sealed_field(&ty, depth) {
+                    charge_leaf(function, budget)?;
+                    push(
+                        shapes,
+                        FieldLivenessShape::Leaf {
+                            flag: next_flag_id(function, next_flag)?,
+                            lifecycle: DeclarationId::paid_borrowed(lifecycle.text(), |bytes| {
+                                physical.reserve_bytes(
+                                    function,
+                                    bytes,
+                                    "independent shape lifecycle identity",
+                                )
+                            })?,
+                        },
+                        function,
+                        physical,
+                        "independent shape results",
+                    )?;
+                    continue;
+                }
                 let ResolvedType::Nominal {
                     declaration,
                     arguments,

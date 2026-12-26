@@ -29,6 +29,7 @@ mod capacity;
 mod finish;
 pub(super) mod lexical_exit;
 mod literal_format;
+mod node_field;
 pub(super) mod path_arena;
 mod sort_keys;
 mod super_method;
@@ -2065,6 +2066,14 @@ impl Resolver<'_, '_> {
                                     initializer.name_span,
                                 )
                             })?;
+                        // The value of a node field is the argument of its node call.
+                        let known = |name: &str| bindings.get(name).map(|binding| &binding.ty);
+                        let value = if self.stores_a_copy(&case, &field, &initializer.value, known)
+                        {
+                            Seg::ValueArgZero
+                        } else {
+                            Seg::Value
+                        };
                         frames.push(Frame::VariantAfterField {
                             span,
                             path,
@@ -2082,7 +2091,7 @@ impl Resolver<'_, '_> {
                         frames.push(Frame::Enter {
                             expr: &initializer.value,
                             bindings,
-                            path: paths.child(&frames, path, Seg::Field.at(index).then(Seg::Value)),
+                            path: paths.child(&frames, path, Seg::Field.at(index).then(value)),
                         });
                     }
                 }
@@ -2100,7 +2109,13 @@ impl Resolver<'_, '_> {
                     mut resolved,
                     field,
                 } => {
-                    let value = results.pop().expect("variant field result retained");
+                    let mut value = results.pop().expect("variant field result retained");
+                    if let Some(ty) = self.referring_field(&case, &field) {
+                        let id = paths
+                            .at(path)
+                            .expression_id_with(function, &[Seg::Field.at(index).then(Seg::Value)]);
+                        value = crate::recursive_variants::field_call(id, ty, value);
+                    }
                     resolved.push(ResolvedFieldInitializer { field, value });
                     frames.push(Frame::VariantNext {
                         span,
@@ -2309,16 +2324,20 @@ impl Resolver<'_, '_> {
                                         &matched_type,
                                         &instance_arguments,
                                     )?;
-                                    let ownership = self.function_expression_ownership(
-                                        function,
-                                        &field_ty,
-                                        match mode {
-                                            ResolvedMatchMode::Own => OwnershipMode::Own,
-                                            ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
-                                            ResolvedMatchMode::Value => OwnershipMode::Value,
-                                        },
-                                        field.span,
-                                    )?;
+                                    let ownership = if field_ty == ResolvedType::Str {
+                                        OwnershipMode::Borrow
+                                    } else {
+                                        self.function_expression_ownership(
+                                            function,
+                                            &field_ty,
+                                            match mode {
+                                                ResolvedMatchMode::Own => OwnershipMode::Own,
+                                                ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
+                                                ResolvedMatchMode::Value => OwnershipMode::Value,
+                                            },
+                                            field.span,
+                                        )?
+                                    };
                                     let suffix = [
                                         Seg::Arm.at(index).then(Seg::BindingField),
                                         Step::index(field_index),

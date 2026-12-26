@@ -621,7 +621,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         ));
                     }
                     if op.capacity_argument().is_some_and(|index| {
-                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
                     })
                     {
                         self.diagnostics.push(error(
@@ -629,7 +629,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             "SPX-T282",
                             format!(
                                 "`{name}` literal capacity must be no greater than {}",
-                                crate::vec_ops::MAX_CAPACITY
+                                crate::vec_ops::literal_limit(type_arguments.first())
                             ),
                             expression.span,
                         ));
@@ -666,7 +666,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         || element.is_none_or(|ty| {
                             !crate::iterator_ops::ast_element_is_admitted(ty)
                                     && !crate::source_verify::declared_type::
-                                        owned_leaf_collection::runtime_element(
+                                        owned_leaf_collection::iterator_element(
                                             self.types,
                                             ty,
                                         )
@@ -833,6 +833,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             name,
                             self.functions,
+                            &self.scopes[scope].bindings,
                             expression.span,
                         ));
                     }

@@ -25,10 +25,29 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             name,
             name_span,
             field: None,
+            value,
             ..
         } = statement
         {
             if let Some(binding) = self.scopes[scope].bindings.get(name) {
+                let vector = crate::string_ops::replacement::vectors::admitted_source(
+                    value,
+                    name,
+                    &binding.ty,
+                );
+                if vector && binding.mutable && binding.availability != Availability::Available {
+                    self.diagnostics.push(
+                        error(
+                            self.program,
+                            "SPX-O101",
+                            "a vector is replaced only while its name still owns one",
+                            *name_span,
+                        )
+                        .with_help(format!(
+                            "`{name}` was given away before this assignment; bind the new value to a fresh name: `let next = …;`"
+                        )),
+                    );
+                }
                 if binding.ty == Type::String && binding.availability != Availability::Available {
                     self.diagnostics.push(
                         error(
@@ -112,6 +131,24 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         && !actual.native_unit
                         && (is_scalar_source_type(&actual.ty) || actual.ty == Type::Never);
                     self.diagnostics.extend(refused);
+                    crate::source_verify::diagnostics::reject_borrowed_aggregate_alias(
+                        self.program,
+                        self.types,
+                        name,
+                        *name_span,
+                        &actual,
+                        self.diagnostics,
+                    );
+                    crate::source_verify::diagnostics::reject_unnamed_borrowed_owner(
+                        self.program,
+                        self.types,
+                        name,
+                        *name_span,
+                        *mutable,
+                        value,
+                        &actual,
+                        self.diagnostics,
+                    );
                     if matches!(actual.ty, Type::SliceU8 | Type::Str) && *mutable {
                         self.diagnostics.push(error(
                             self.program,
@@ -156,7 +193,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         if exact || upcast {
                             binding_ty = declared_ty.clone();
-                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str) {
+                            binding_mode = if matches!(declared_ty, Type::SliceU8 | Type::Str)
+                                // The annotation names the type; a borrowed
+                                // value stays borrowed under it.
+                                || actual.mode == ParamMode::Borrow
+                            {
                                 ParamMode::Borrow
                             } else if self.types.needs_drop(declared_ty)
                                 || declared_ty.is_uniquely_owned()
@@ -190,10 +231,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             };
                             let help = (diagnostic == "SPX-T232")
                                 .then(|| {
-                                    crate::source_verify::hints::declared_binding_help(
+                                    crate::source_verify::hints::text_values::copy_help(
                                         declared_ty,
+                                        &actual.ty,
                                         value,
                                     )
+                                    .or_else(|| {
+                                        crate::source_verify::hints::declared_binding_help(
+                                            declared_ty,
+                                            value,
+                                        )
+                                    })
                                 })
                                 .flatten();
                             if !self.recovery.explains(value, declared_ty) {
@@ -386,20 +434,60 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             }
                             match self.types.record_fields(&binding_ty) {
                                 None => {
-                                    self.diagnostics.push(error(
+                                    let refusal = error(
                                         self.program,
                                         "SPX-U112",
                                         format!(
                                             "cannot mutate a field of non-record value `{binding_ty}`"
                                         ),
                                         field.span,
-                                    ));
+                                    );
+                                    let node = self.types.is_recursive_variant(&binding_ty);
+                                    self.diagnostics.push(if node {
+                                        refusal.with_help(format!(
+                                            "a node never changes: `match {name}` names the fields of its case, and the arm builds a new node from them, `{name} = match {name} {{ {binding_ty}::Case {{ a, b }} => {binding_ty}::Case {{ a: a, b: value }}, … }};`"
+                                        ))
+                                    } else {
+                                        refusal
+                                    });
                                 }
                                 Some(fields) => {
                                     let declared = fields
                                         .iter()
                                         .find(|candidate| candidate.name == field.name);
                                     if let Some(declared) = declared {
+                                        // The store would write into an owner.
+                                        if self.types.needs_drop(&binding_ty) {
+                                            let stated = match &binding_ty {
+                                                crate::ast::Type::Named { name, .. } => self
+                                                    .types
+                                                    .declarations
+                                                    .get(name.as_str())
+                                                    .and_then(|record| record.invariants().first())
+                                                    .map(|clause| {
+                                                        format!(
+                                                            ", and `requires {}` is checked on the new record",
+                                                            crate::format::expr(clause, 0)
+                                                        )
+                                                    }),
+                                                _ => None,
+                                            };
+                                            self.diagnostics.push(
+                                                error(
+                                                    self.program,
+                                                    "SPX-U109",
+                                                    format!(
+                                                        "cannot assign to a field of `{name}`: a record that owns a value is updated as a whole{}",
+                                                        stated.unwrap_or_default()
+                                                    ),
+                                                    field.span,
+                                                )
+                                                .with_help(format!(
+                                                    "bind the result of an update to a new name: `let next = {name} with {{ {}: … }};`",
+                                                    field.name
+                                                )),
+                                            );
+                                        }
                                         let field_ty = self
                                             .types
                                             .record_field_type(&binding_ty, declared)
@@ -460,6 +548,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             // retain the ordinary exact-type diagnostic here.
                             let direct_yield =
                                 matches!(&value.kind, crate::ast::ExprKind::Yield { .. });
+                            // A vector is replaced whole as a text is; the
+                            // update forms below keep their own plan.
+                            let replaces_vector = self.current.payload().type_parameters.is_empty()
+                                && actual.as_ref().is_some_and(|v| {
+                                    v.ty == binding_ty && v.mode == ParamMode::Own
+                                })
+                                && crate::string_ops::replacement::vectors::admitted_source(
+                                    value,
+                                    name,
+                                    &binding_ty,
+                                );
                             // Same-owner replacement: a `Vec<T>` reopen such as
                             // `values = vec_push(values, v)` and the byte-buffer
                             // `buffer = bytes_set(buffer, index, value)` and the
@@ -474,6 +573,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                     && actual.as_ref().is_some_and(|v| {
                                         v.ty == crate::ast::Type::String && v.mode == ParamMode::Own
                                     }))
+                                || replaces_vector
                                 || crate::vec_ops::is_same_owner_reassignment_source(
                                     self.program,
                                     value,
@@ -558,12 +658,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 }
                             }
                             if mutable && owned_reopen {
-                                if binding_ty == Type::String
-                                    && !crate::string_ops::is_same_owner_concat_source(
-                                        value,
-                                        name,
-                                        &binding_ty,
-                                    )
+                                if replaces_vector
+                                    || (binding_ty == Type::String
+                                        && !crate::string_ops::is_same_owner_concat_source(
+                                            value,
+                                            name,
+                                            &binding_ty,
+                                        ))
                                 {
                                     mark_value_sources_moved(
                                         self.program,
@@ -804,7 +905,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && matches!(arguments.as_slice(), [ty] if crate::vec_ops::ast_element_is_admitted(ty) && !borrowing
                         || (borrowing && crate::source_verify::record_traversal::admitted(self.types, ty))
                         || (consuming && (*ty == Type::Bytes
-                            || crate::source_verify::declared_type::owned_leaf_collection::runtime_element(self.types, ty)
+                            || crate::source_verify::declared_type::owned_leaf_collection::iterator_element(self.types, ty)
                             || crate::source_verify::declared_type::generic_collection::slot(self.current.payload(), &actual.ty))))
                     && (!consuming || actual.mode == ParamMode::Own) => Some(arguments[0].clone()),
             _ => None,

@@ -229,6 +229,29 @@ fn valid_grammar_reaches_project_authentication_without_tool_activity() {
 }
 
 #[test]
+fn a_project_with_a_profile_is_refused_by_name_and_pointed_to_the_build_command() {
+    let (root, output) = absolute_missing("fresh-output");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/collection-record-order/semaprax.toml");
+    let result = binary()
+        .arg("project")
+        .arg("--manifest-path")
+        .arg(fs::canonicalize(example).unwrap())
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    drop(root);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        stderr(&result),
+        "SPX-J114: a Project with profile `language-command-io.collection-record.v1` has no standalone Native Rust SDK; use `semaprax build --target rust`\n"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
 fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() {
     let root_source = include_str!("../src/bin/semaprax-native-rust-sdk.rs");
     let indexed_source = include_str!("../src/bin/semaprax-native-rust-sdk/indexed_project_cli.rs");

@@ -143,6 +143,18 @@ fn main_may_omit_its_result() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "0");
 }
 
+/// The help of a refused pattern names this form, and it compares.
+#[test]
+fn a_guard_may_end_with_a_constant() {
+    let source = module(
+        "const LIMIT: i64 = 3;\n@id(\"is\")\nfn is(n: i64) -> i64\n    requires match n { value if value == LIMIT => true, _ => n == 5 }\n{\n    match n { value if value == LIMIT => 1, _ => 2, }\n}",
+        "    is(3) * 10 + is(5)",
+    );
+    let output = crate::probes::run_cli(&source, "constant-guard", false);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "12");
+}
+
 /// A constant never turns into a silent binding or call of something else.
 #[test]
 fn constants_refuse_reuse_patterns_and_forward_references() {
@@ -162,6 +174,16 @@ fn constants_refuse_reuse_patterns_and_forward_references() {
         (
             limit,
             "    match 3 { LIMIT => 1, _ => 0, }",
+            "is not a pattern",
+        ),
+        (
+            limit,
+            "    match 3 { 1 | LIMIT => 1, _ => 0, }",
+            "is not a pattern",
+        ),
+        (
+            limit,
+            "    match 3 { 1 => { 1 } LIMIT => 1, _ => 0, }",
             "is not a pattern",
         ),
         (

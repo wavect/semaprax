@@ -19,6 +19,10 @@ impl Emitter<'_> {
                 self.emit_once_cleanup(action)?;
                 continue;
             }
+            if action.lifecycle_id.as_str() == crate::cleanup::VARIANT_DROP_LIFECYCLE_ID {
+                self.emit_sealed_cleanup(action)?;
+                continue;
+            }
             let map_leaf = matches!(
                 action.lifecycle_id.as_str(),
                 crate::map_ops::DROP_ID | crate::string_ops::MAP_DROP_LIFECYCLE_ID
@@ -28,12 +32,14 @@ impl Emitter<'_> {
             let vec_leaf = action.lifecycle_id.as_str() == crate::cleanup::VEC_DROP_LIFECYCLE_ID;
             let box_leaf = action.lifecycle_id.as_str() == crate::cleanup::BOX_DROP_LIFECYCLE_ID;
             let iter_leaf = action.lifecycle_id.as_str() == crate::cleanup::ITER_DROP_LIFECYCLE_ID;
+            let reader_leaf = action.lifecycle_id.as_str() == crate::stdin_stream_ops::DROP_ID;
             if action.lifecycle_id.as_str() != crate::cleanup::BYTES_DROP_LIFECYCLE_ID
                 && !map_leaf
                 && !string_leaf
                 && !vec_leaf
                 && !box_leaf
                 && !iter_leaf
+                && !reader_leaf
             {
                 return Err(error(
                     "WebAssembly cleanup has an unsupported compiler-owned leaf",
@@ -68,7 +74,7 @@ impl Emitter<'_> {
                         "Box CleanupPlan finalizer type disagrees with lifecycle",
                     ));
                 }
-            } else {
+            } else if !reader_leaf {
                 require_type(
                     value_type(&value),
                     &ResolvedType::Bytes,
@@ -84,7 +90,9 @@ impl Emitter<'_> {
             self.output.push(0x20);
             write_u32(self.output, flag);
             self.output.extend([0x04, 0x40]);
-            if string_leaf {
+            if reader_leaf {
+                self.emit_stdin_reader_drop(&value)?;
+            } else if string_leaf {
                 let carrier = self
                     .plan
                     .string_cleanup_carrier
@@ -154,7 +162,7 @@ impl Emitter<'_> {
                                 is_admitted_owned_record_collection_element(&self.program.declarations, element)
                     })
                 {
-                    vec_owned_leaf::import_base(self.program) + vec_owned_leaf::ITER_DROP
+                    self.leaf_import_function(vec_owned_leaf::ITER_DROP)
                 } else if iter_leaf
                     && *value_type(&value)
                         == crate::iterator_ops::resolved_iter(ResolvedType::Bytes)
@@ -165,7 +173,7 @@ impl Emitter<'_> {
                 } else if box_leaf {
                     box_import_base(self.program) + 3
                 } else {
-                    BYTE_DROP_IMPORT
+                    self.text_drop_function()
                 };
                 self.output.push(0x10);
                 write_u32(self.output, function);
@@ -198,13 +206,17 @@ impl Emitter<'_> {
         self.emit_guard_region_cleanup(guard, owners)
     }
 
-    /// The condition of a loop has a region of its own only for a `string`
-    /// temporary, so only such a temporary may anchor its exit.
+    /// The condition of a loop has a region of its own only when it makes a
+    /// text or a map. Without one there is no exit to replay here.
     pub(super) fn emit_loop_condition_cleanup(
         &mut self,
         condition: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(condition, "guard")?;
+        if !crate::string_ops::conditions::needs_cleanup(condition) {
+            return Ok(());
+        }
+        let mut owners = self.string_temporary_owner_regions(condition, "guard")?;
+        owners.extend(self.temporary_owner_regions(condition, "guard")?);
         self.emit_guard_region_cleanup(condition, owners)
     }
 
@@ -567,10 +579,7 @@ impl Emitter<'_> {
         self.load_scalar(&ResolvedType::Bytes);
         self.output.push(0x10);
         write_u32(self.output, BYTE_DROP_IMPORT);
-        self.emit_pointer(pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, 80);
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(pointer, 0, 80);
         self.semantic_cleanup_event(action.guard_flag.0)?;
         self.output.extend([0x41, 0x00, 0x21]);
         write_u32(self.output, flag);

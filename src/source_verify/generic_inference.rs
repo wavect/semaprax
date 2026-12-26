@@ -9,7 +9,7 @@ use super::type_table::TypeTable;
 use crate::ast::program_source::{FunctionRef, ProgramSource};
 #[cfg(test)]
 use crate::ast::Function;
-use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
+use crate::ast::{BinaryOp, Expr, ExprKind, Statement, Type, UnaryOp};
 use std::collections::HashMap;
 
 const MAX_EVIDENCE_DEPTH: usize = 128;
@@ -138,6 +138,63 @@ fn infer_arguments(
     inferred.into_iter().collect()
 }
 
+/// The result of an operation of the language, where the call alone decides it: a
+/// length, an element of a vector whose type the call spells, or a scalar.
+pub(crate) fn operation_result(name: &str, type_arguments: &[Type], arity: usize) -> Option<Type> {
+    use crate::vec_ops::VecOp;
+    if let (Some(op @ (VecOp::Len | VecOp::Get)), [element]) =
+        (crate::vec_ops::by_name(name), type_arguments)
+    {
+        return (arity == op.arity()).then(|| op.ast_return_type(element));
+    }
+    if !type_arguments.is_empty() {
+        return None;
+    }
+    crate::string_ops::by_call(name, arity)
+        .map(crate::string_ops::StringOp::ast_return_type)
+        .filter(crate::source_verify::is_scalar_source_type)
+}
+
+/// Binds the names of a traversal for the forwarding precheck. The row of a vector
+/// of scalars or of a type parameter has the element type, a position is `usize`;
+/// every other row gives no evidence and hides the outer name.
+pub(super) fn bind_row(
+    program: &dyn ProgramSource,
+    current: &FunctionRef<'_>,
+    statement: &Statement,
+    scope: &mut HashMap<String, Binding>,
+    functions: &crate::source_verify::function_map::FunctionMap<'_>,
+    types: &TypeTable<'_>,
+    binding: fn(Type) -> Binding,
+) {
+    let (Statement::For { item, values, .. }
+    | Statement::ForBorrow { item, values, .. }
+    | Statement::ForOwn { item, values, .. }) = statement
+    else {
+        return;
+    };
+    let parameters = &current.payload().type_parameters;
+    let row = match expression_type_ref(program, current, values, scope, functions, types) {
+        Some(Type::Named { name, arguments }) if name == "Vec" => arguments.into_iter().next(),
+        _ => None,
+    }
+    .filter(|row| {
+        crate::source_verify::is_scalar_source_type(row)
+            || matches!(row, Type::Named { name, arguments } if arguments.is_empty()
+                && parameters.iter().any(|parameter| parameter.name == *name))
+    });
+    scope.remove(item);
+    if let Some(row) = row {
+        scope.insert(item.clone(), binding(row));
+    }
+    if let Statement::ForBorrow {
+        index: Some(index), ..
+    } = statement
+    {
+        scope.insert(index.name.clone(), binding(Type::Usize));
+    }
+}
+
 fn numeric(ty: &Type) -> bool {
     matches!(
         ty,
@@ -156,6 +213,7 @@ fn ordered(ty: &Type) -> bool {
             | Type::F32
             | Type::F64
             | Type::String
+            | Type::Str
     )
 }
 
@@ -187,6 +245,20 @@ fn evidence(
         ExprKind::Bool(_) => Type::Bool,
         ExprKind::String(_) => Type::String,
         ExprKind::Var(name) => bindings.get(name)?.ty.clone(),
+        // A field of a named value. A row of a traversal lends its fields under
+        // other types and gives no evidence.
+        ExprKind::Project { base, field, .. }
+            if matches!(base.kind, ExprKind::Var(_) | ExprKind::Project { .. })
+                && super::record_traversal::project(expression, bindings, types).is_none() =>
+        {
+            let owner = evidence(
+                program, current, base, bindings, functions, types, budget, next,
+            )?;
+            let Type::Named { name, .. } = &owner else {
+                return None;
+            };
+            types.record_field_type(&owner, types.declared_field(name, field)?)?
+        }
         ExprKind::ConstructRecord {
             type_name,
             type_arguments,
@@ -281,7 +353,9 @@ fn evidence(
             type_arguments,
             args,
         } => {
-            let target = functions.get(name.as_str())?;
+            let Some(target) = functions.get(name.as_str()) else {
+                return operation_result(name, type_arguments, args.len());
+            };
             if args.len() != target.payload().params.len() {
                 return None;
             }

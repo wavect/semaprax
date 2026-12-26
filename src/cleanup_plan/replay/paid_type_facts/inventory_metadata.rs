@@ -118,7 +118,7 @@ pub(super) fn vector(
     let probes = index.inventory_probes();
     with_work(payer, |work| {
         Ok(
-            crate::hir::copy_record_collection::fields_with_work(&probes, element, work)?.is_some()
+            crate::hir::copy_record_collection::element_with_work(&probes, element, work)?
                 || crate::hir::owned_leaf_collection::runtime_with_work(&probes, element, work)?,
         )
     })

@@ -292,12 +292,7 @@ fn generate_internal_with_source_limit(
         options,
         max_source_bytes.is_some(),
     )?;
-    patch::validate_source_unchanged(
-        &canonical_source_path,
-        source_path,
-        &snapshot,
-        &generation.revision,
-    )?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(generation)
 }
 

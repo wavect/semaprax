@@ -145,3 +145,27 @@ fn iterator_operations_renewal_proof_cannot_be_omitted_or_downgraded() {
     )
     .is_err());
 }
+
+#[test]
+fn vector_record_renewal_replay_refuses_an_omitted_reservation() {
+    use crate::cleanup_plan::CleanupTransition;
+    let source = include_str!("../../tests/fixtures/vector-record-renewal.spx");
+    let checked = crate::check(source, "app.spx").unwrap();
+    let mut program = crate::hir::resolve(&checked).unwrap();
+    crate::hir::validate(&program).unwrap();
+    let main = program
+        .functions
+        .iter_mut()
+        .find(|function| function.id.as_str() == "app.main")
+        .unwrap();
+    let mut removed = 0;
+    for block in &mut main.cleanup_plan.blocks {
+        let count = block.transitions.len();
+        block
+            .transitions
+            .retain(|transition| !matches!(transition, CleanupTransition::ReserveRenewal { .. }));
+        removed += count - block.transitions.len();
+    }
+    assert_eq!(removed, 1);
+    assert!(crate::hir::validate(&program).is_err());
+}

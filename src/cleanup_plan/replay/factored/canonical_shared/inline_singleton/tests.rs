@@ -196,6 +196,11 @@ fn actual_old_and_inline_frame_and_output_layouts_keep_the_original_capacity_inv
     assert_eq!(
         size_of::<CanonicalFrame<'static>>(),
         size_of::<super::super::CanonicalFrame>()
+            + if cfg!(target_arch = "wasm32") {
+                align_of::<super::super::CanonicalFrame>()
+            } else {
+                0
+            }
     );
     assert_eq!(
         align_of::<CanonicalFrame<'static>>(),
@@ -307,8 +312,11 @@ fn genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_
     let drop_bytes =
         current.shapes.unit_drops * 2 * size_of::<Rc<ordered_weights::OrderedWeights>>()
             + current.shapes.general_drops * 2 * size_of::<ordered_weights::OrderedWeights>();
-    // The two genuine complete Frame types have equal width, and the identical
-    // push/pop order keeps every cumulative replacement capacity invoice equal.
+    // The 64 pending exits plus the last enter require 65 slots. Both
+    // owners pay for each whole replacement at their own element width.
+    let frame_slots = 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128;
+    let frame_delta = size_of::<CanonicalFrame<'static>>() as i128
+        - size_of::<super::super::CanonicalFrame>() as i128;
     let expected = one as i128
         * (old_per as i128 - inline_exit::RECEIVING as i128 - inline_exit::FIELDS as i128
             + size_of::<(Label, SharedWeighted)>() as i128)
@@ -316,7 +324,8 @@ fn genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_
         - inline_exit::PRIMITIVES as i128
         - m as i128 * extra_cold as i128
         - n as i128 * inline_exit::SELECT as i128
-        - drop_bytes as i128;
+        - drop_bytes as i128
+        - frame_slots * frame_delta;
     assert_eq!(old.paid as i128 - current.paid as i128, expected);
     assert!(
         expected > 0 && current.paid < old.paid,
@@ -379,7 +388,6 @@ fn every_small_work_cut_and_cycle_keep_six_fields_before_later_receiving() {
 fn singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short() {
     let function = function();
     let (automaton, sink, root) = graph(&function, 4, 1, false);
-    let growth_bytes = 8 * size_of::<CanonicalFrame<'static>>();
     let phase = "factored canonical child frames";
     let diagnostic = failure(Diagnostic::io(
         "SPX-H006",
@@ -390,6 +398,12 @@ fn singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short
     ));
 
     let observe = |old| {
+        let slot_bytes = if old {
+            size_of::<super::super::CanonicalFrame>()
+        } else {
+            size_of::<CanonicalFrame<'static>>()
+        };
+        let growth_bytes = 8 * slot_bytes;
         let with_limit = |limit, floor| {
             run(
                 old,

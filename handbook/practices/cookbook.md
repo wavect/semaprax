@@ -3,11 +3,12 @@
 Copy-paste recipes. After this page you can do the common jobs: print text,
 loop, match, handle errors, and run the everyday project commands. Language
 recipes are complete modules: save one as `app.spx` and `semaprax run app.spx`.
-A program that exits `0` prints `0` after its own output.
+A recipe without effects prints the value of `main`, `0`; one that prints
+exits with that value as its status.
 
 ## Print a greeting
 
-<!-- handbook-smoke: {"stdout":"hello, world0\n"} -->
+<!-- handbook-smoke: {"stdout":"hello, world"} -->
 ```semaprax
 module app.greet;
 
@@ -26,7 +27,9 @@ fn main() -> i64
 
 `stdout_write` returns the byte count. Assert it so a truncated write fails
 loudly. The module needs `permit { process.stdout.write }` and `uses` on `main`
-exactly as above (`SPX-E101`, `SPX-E102` otherwise).
+exactly as above. A single file may leave both out, and `semaprax fmt` writes
+them; a Project source must spell them (`SPX-G170` otherwise), and every
+other effect is always spelled (`SPX-E101`, `SPX-E102` otherwise).
 
 ## Sum digits with a loop
 

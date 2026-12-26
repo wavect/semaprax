@@ -1,6 +1,6 @@
 //! Bounded delivery over the ordinary single-file check. Nothing is cached.
 //! A cursor selects a position in a newly recomputed ordered report.
-use super::{cli, graph, parse, Diagnostic};
+use super::{cli, graph, lint, parse, project, report, report_all, report_workspace, Diagnostic};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -100,15 +100,28 @@ impl std::fmt::Write for HashWriter {
     }
 }
 
+// Keep the same two ordered diagnostic groups as ordinary single-file check.
+// A verified revision can still carry witnesses against a contract.
+fn file_diagnostics(
+    program: &semaprax::ast::Program,
+    source: &str,
+) -> (Vec<Diagnostic>, Option<String>) {
+    let analysis = semaprax::verify::analyze(program);
+    let mut diagnostics = analysis.diagnostics;
+    if diagnostics.iter().any(|d| d.severity.is_error()) {
+        return (diagnostics, None);
+    }
+    if let Some(resolved) = analysis.resolved {
+        diagnostics.extend(lint::file_refutations(&program.path, source, &resolved));
+    }
+    (diagnostics, Some(graph::revision(program)))
+}
+
 fn analyze(req: &Request<'_>) -> Result<Report, &'static str> {
     let source = std::fs::read_to_string(req.path).map_err(|_| "source_unreadable")?;
     let (diagnostics, revision) = match parse(&source, Path::new(req.path)) {
         Err(error) => (vec![error], None),
-        Ok(program) => {
-            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
-            let accepted = !diagnostics.iter().any(|d| d.severity.is_error());
-            (diagnostics, accepted.then(|| graph::revision(&program)))
-        }
+        Ok(program) => file_diagnostics(&program, &source),
     };
     let mut hash = HashWriter(Sha256::new());
     for text in [
@@ -372,35 +385,82 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     }
 }
 
-/// `check <file> --type-detail [--json]`: the ordinary single-file check,
-/// with the expectation chain under each type mismatch. The mode is opt-in
-/// and changes no other output; `docs/TYPE-DETAIL-V1.md` owns the contract.
+/// The check of a Project. `detail` adds the expectation chain under each type
+/// mismatch.
+pub(crate) fn check_project(manifest: &Path, json: bool, detail: bool) -> Result<(), u8> {
+    let (loaded, refuted) = lint::with_refutations(|| {
+        project::with_authenticated_project_reporting(
+            manifest,
+            |snapshot| {
+                snapshot.check()?;
+                Ok((
+                    snapshot.manifest().name().to_owned(),
+                    snapshot.project_revision().to_owned(),
+                    cli::project_lock::check_contracts(snapshot)?,
+                ))
+            },
+            |errors| {
+                let errors = cli::manifest_hint::hint_missing_manifest(errors, manifest);
+                if detail {
+                    project::type_detail::explain_saved(manifest, errors)
+                } else {
+                    errors
+                }
+            },
+        )
+    });
+    let (name, revision, mut warnings) = match loaded {
+        Ok(loaded) => loaded,
+        Err(failure)
+            if failure
+                .reported()
+                .is_some_and(project::ProjectProgram::may_follow) =>
+        {
+            let errors = failure.into_legacy_unfunded();
+            return super::project_program::check(manifest, errors, json);
+        }
+        Err(failure) => return Err(report_workspace(&failure, json)),
+    };
+    warnings.extend(refuted.map_err(|errors| report(&errors, json))?);
+    report_all(&warnings, json);
+    if json {
+        println!(
+            "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
+            semaprax::diagnostic::quote_json(&name),
+            semaprax::diagnostic::quote_json(&revision)
+        );
+    } else {
+        println!("verified project {name} ({revision})");
+    }
+    Ok(())
+}
+
+/// `check <file|project> --type-detail [--json]`: the ordinary check, with
+/// the expectation chain under each type mismatch. The mode is opt-in and changes no other output; `docs/TYPE-DETAIL-V1.md` owns the contract.
 fn detail_run(args: &[String]) -> Result<(), u8> {
     let request = match args {
         [_, path, _] => Some((path, false)),
         [_, path, _, flag] if flag == "--json" => Some((path, true)),
         _ => None,
     }
-    .filter(|(path, _)| {
-        !path.is_empty()
-            && !path.starts_with('-')
-            && !Path::new(path.as_str()).is_dir()
-            && !cli::project::is_project_manifest(Path::new(path.as_str()))
-    });
+    .filter(|(path, _)| !path.is_empty() && !path.starts_with('-'));
     let Some((path, json)) = request else {
-        eprintln!("check requires <file> --type-detail [--json]");
+        eprintln!("check requires <file|project> --type-detail [--json]");
         return Err(2);
     };
-    let path = Path::new(path.as_str());
-    let (program, _) = super::load_checked(path, json)?;
-    let mut diagnostics = semaprax::verify::analyze(&program).diagnostics;
+    let input = cli::project::parse_check_options(std::slice::from_ref(path))?.input;
+    let path = &match input {
+        cli::project::CheckInput::Source(path) => path,
+        cli::project::CheckInput::Project(manifest) => return check_project(&manifest, json, true),
+    };
+    let (program, source) = super::load_checked(path, json)?;
+    let (mut diagnostics, revision) = file_diagnostics(&program, &source);
     semaprax::typed_holes::explain_types(&program, &mut diagnostics);
-    super::report_all(&diagnostics, json);
-    if diagnostics.iter().any(|item| item.severity.is_error()) {
+    report_all(&diagnostics, json);
+    let Some(revision) = revision else {
         return Err(1);
-    }
+    };
     let name = path.display().to_string();
-    let revision = graph::revision(&program);
     if json {
         println!(
             "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",

@@ -89,6 +89,7 @@ fn desugar_with_identity(
                 .declarations
                 .type_facts(&ty)
                 .is_some_and(|facts| facts.copy)
+                || owned_checkable(declaration)
         })
         .map(|(declaration, fields)| {
             (
@@ -119,13 +120,21 @@ fn desugar_with_identity(
             }
         }
     }
-    rewrite(roots, &sites);
+    let produced = rewrite(roots, &sites);
     for (declaration, fields) in declared {
-        if checked.contains_key(declaration.stable_id.as_str()) {
-            rewritten
-                .functions
-                .push(check_function(declaration, fields));
+        if !checked.contains_key(declaration.stable_id.as_str()) {
+            continue;
         }
+        // A record that owns a text is checked only where the program has a
+        // value of it, so that declaring it alone adds nothing that runs.
+        let check = if !owned_checkable(declaration) {
+            check_function(declaration, fields)
+        } else if produced.contains(&declaration.name) || sites.held.contains(&declaration.name) {
+            owned_check_function(declaration, fields)
+        } else {
+            continue;
+        };
+        rewritten.functions.push(check);
     }
     Some(rewritten)
 }
@@ -147,6 +156,12 @@ pub(super) fn clause_program(program: &Program) -> Option<Program> {
                 augmented
                     .functions
                     .push(invariant_function(declaration, fields));
+                // The check is what admits a record that owns a text.
+                if owned_checkable(declaration) {
+                    augmented
+                        .functions
+                        .push(owned_check_function(declaration, fields));
+                }
             }
         }
     }
@@ -215,6 +230,8 @@ struct Sites {
     records: BTreeSet<String>,
     productions: BTreeMap<(usize, usize), String>,
     assignments: BTreeMap<(usize, usize), Assignment>,
+    /// The records that an authored function takes, returns or computes.
+    held: BTreeSet<String>,
 }
 
 struct Assignment {
@@ -232,6 +249,7 @@ impl Sites {
             records: checked.values().map(|(name, _)| name.clone()).collect(),
             productions: BTreeMap::new(),
             assignments: BTreeMap::new(),
+            held: BTreeSet::new(),
         };
         let checked_name = |ty: &ResolvedType| match ty {
             ResolvedType::Nominal {
@@ -249,17 +267,28 @@ impl Sites {
                 .iter()
                 .map(|item| &item.function),
         ) {
+            // Only the check of a record that owns a text is here already, and
+            // its own value is not one that the program holds.
+            if function.name.ends_with("#check") {
+                continue;
+            }
+            for param in &function.params {
+                sites
+                    .held
+                    .extend(checked_name(&param.ty).map(|(name, _)| name));
+            }
             pending.push(&function.body);
             pending.extend(function.requires.iter().chain(&function.ensures));
         }
         while let Some(expression) = pending.pop() {
             let key = (expression.span.start, expression.span.end);
-            match &expression.kind {
-                ResolvedExprKind::UpdateRecord { .. } => {
-                    if let Some((name, _)) = checked_name(&expression.ty) {
-                        sites.productions.insert(key, name);
-                    }
+            if let Some((name, _)) = checked_name(&expression.ty) {
+                if matches!(expression.kind, ResolvedExprKind::UpdateRecord { .. }) {
+                    sites.productions.insert(key, name.clone());
                 }
+                sites.held.insert(name);
+            }
+            match &expression.kind {
                 ResolvedExprKind::Block { statements, .. }
                 | ResolvedExprKind::VecConstructor { statements, .. } => {
                     for statement in statements {
@@ -327,8 +356,10 @@ fn project(base: Expr, field: &str, span: Span) -> Expr {
     )
 }
 
-/// Rewrites every production site below `roots`, iteratively.
-fn rewrite(roots: Vec<&mut Expr>, sites: &Sites) {
+/// Rewrites every production site below `roots`, iteratively, and names the
+/// records that are produced.
+fn rewrite(roots: Vec<&mut Expr>, sites: &Sites) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
     let mut pending = roots;
     while let Some(expression) = pending.pop() {
         let key = (expression.span.start, expression.span.end);
@@ -345,6 +376,7 @@ fn rewrite(roots: Vec<&mut Expr>, sites: &Sites) {
         };
         {
             if let Some(name) = produced {
+                names.insert(name.clone());
                 let span = expression.span;
                 let original = std::mem::replace(expression, expr(ExprKind::Bool(true), span));
                 *expression = call(check_name(&name), vec![original], span);
@@ -362,6 +394,7 @@ fn rewrite(roots: Vec<&mut Expr>, sites: &Sites) {
         }
         push_children(expression, &mut pending);
     }
+    names
 }
 
 /// `t.f = v;` becomes
@@ -595,6 +628,96 @@ fn check_function(
         )],
         ExprKind::Var("value".to_owned()),
     )
+}
+
+/// Whether `declaration` is a record that owns a `string` and whose clauses can
+/// be checked where one is produced: every field is a `string` or a scalar, and
+/// a clause reads the scalars and `string_len` of a text, and nothing else.
+pub(crate) fn owned_checkable(declaration: &crate::ast::TypeDeclaration) -> bool {
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return false;
+    };
+    if !declaration.type_parameters.is_empty() || declaration.invariants().is_empty() {
+        return false;
+    }
+    let (mut texts, mut scalars) = (BTreeSet::new(), BTreeSet::new());
+    for field in fields {
+        match field.ty {
+            Type::String => texts.insert(field.name.as_str()),
+            Type::I64
+            | Type::I32
+            | Type::U8
+            | Type::Usize
+            | Type::Char
+            | Type::F32
+            | Type::F64
+            | Type::Bool => scalars.insert(field.name.as_str()),
+            _ => return false,
+        };
+    }
+    let mut pending: Vec<&Expr> = declaration.invariants().iter().collect();
+    while let Some(clause) = pending.pop() {
+        match &clause.kind {
+            ExprKind::Int(_)
+            | ExprKind::Int32(_)
+            | ExprKind::Uint8(_)
+            | ExprKind::Usize(_)
+            | ExprKind::Char(_)
+            | ExprKind::Float32(_)
+            | ExprKind::Float64(_)
+            | ExprKind::Bool(_) => {}
+            ExprKind::Var(name) if scalars.contains(name.as_str()) => {}
+            ExprKind::Unary { value, .. } => pending.push(value),
+            ExprKind::Binary { left, right, .. } => pending.extend([&**left, &**right]),
+            ExprKind::Call {
+                name,
+                type_arguments,
+                args,
+            } if name == "string_len" && type_arguments.is_empty() => match args.as_slice() {
+                [Expr {
+                    kind: ExprKind::Var(text),
+                    ..
+                }] if texts.contains(text.as_str()) => {}
+                _ => return false,
+            },
+            _ => return false,
+        }
+    }
+    !texts.is_empty()
+}
+
+/// `clause` over the fields of `value` instead of the fields by bare name. It
+/// is a clause that [`owned_checkable`] admits.
+fn over_value(clause: &mut Expr) {
+    let span = clause.span;
+    match &mut clause.kind {
+        ExprKind::Var(field) => {
+            let field = std::mem::take(field);
+            let value = expr(ExprKind::Var("value".to_owned()), span);
+            *clause = project(value, &field, span);
+        }
+        ExprKind::Unary { value, .. } => over_value(value),
+        ExprKind::Binary { left, right, .. } => {
+            over_value(left);
+            over_value(right);
+        }
+        ExprKind::Call { args, .. } => args.iter_mut().for_each(over_value),
+        _ => {}
+    }
+}
+
+/// `fn Name#check(value: own Name) -> Name`, with the clauses themselves as its
+/// preconditions: passing the fields to `Name#invariant` would move the texts
+/// out of the value. A failed clause releases the value with the frame.
+fn owned_check_function(
+    declaration: &crate::ast::TypeDeclaration,
+    fields: &[FieldDeclaration],
+) -> Function {
+    let mut check = check_function(declaration, fields);
+    check.params[0].mode = ParamMode::Own;
+    check.requires = declaration.invariants().to_vec();
+    check.requires.iter_mut().for_each(over_value);
+    check
 }
 
 #[path = "record_invariants/source.rs"]

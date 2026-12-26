@@ -253,7 +253,8 @@ fn call(
                 | S::I64Min
                 | S::I64Max
                 | S::I64Abs
-                | S::I64FromChar => Ok(()),
+                | S::I64FromChar
+                | S::FileStatus => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {
@@ -301,6 +302,7 @@ fn call(
                 | V::Capacity
                 | V::Set
                 | V::Clear
+                | V::Pop
                 | V::Replace
                 | V::StrAt
                 | V::UpdateField => Ok(()),
@@ -348,6 +350,16 @@ fn call(
             use crate::list_ops::ListOp as L;
             return match operation {
                 L::Nil | L::Cons => Err(refuse(function, expression, "an opaque List carrier")),
+                L::Node => Err(refuse(
+                    function,
+                    expression,
+                    "a node of a recursive variant",
+                )),
+                L::Text => Err(refuse(
+                    function,
+                    expression,
+                    "a text of a recursive variant",
+                )),
                 L::Uncons => Ok(()),
             };
         }

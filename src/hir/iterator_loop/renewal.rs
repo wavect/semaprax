@@ -205,12 +205,28 @@ pub(crate) fn is_owner_renewal_record(declarations: &DeclarationIndex, ty: &Reso
     {
         return false;
     }
-    matches!(declarations.record_fields(declaration), Some(fields)
-        if fields.len() == 2
-            && fields.iter().filter(|field| field.ty == ResolvedType::Bytes).count() == 1
-            && fields.iter().filter(|field| field.ty == ResolvedType::Usize).count() == 1
-            && fields.iter().all(|field| declarations.declaration(&field.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::Explicit)))
+    let Some(fields) = declarations.record_fields(declaration) else {
+        return false;
+    };
+    if !(1..=8).contains(&fields.len()) {
+        return false;
+    }
+    let cursor = fields.len() == 2
+        && fields.iter().any(|field| field.ty == ResolvedType::Bytes)
+        && fields.iter().any(|field| field.ty == ResolvedType::Usize);
+    let mut owners = fields
+        .iter()
+        .filter(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty));
+    let vector = owners
+        .next()
+        .is_some_and(|field| crate::vec_ops::resolved_copy_vec(&field.ty))
+        && owners.next().is_none();
+    (cursor || vector)
+        && fields.iter().all(|field| {
+            declarations
+                .declaration(&field.id)
+                .is_some_and(|item| item.identity_origin == IdentityOrigin::Explicit)
+        })
 }
 
 pub(crate) fn is_record_owner_renewal(

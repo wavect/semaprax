@@ -99,8 +99,8 @@ pub(crate) fn validate_stdout_profile_authority(
             "interfaces and imports are not admitted",
         ));
     }
-    // Generic functions are effect-free, so no instance can hold authority.
-    // The backends check each instance against its template.
+    // This transcript profile continues to exclude effectful templates.
+    // A source command admits delegated output separately.
     if program
         .function_templates
         .iter()

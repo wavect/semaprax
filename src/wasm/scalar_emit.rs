@@ -29,6 +29,11 @@ pub(super) fn emit_with_control(
     result: Option<(u32, &str)>,
     control: &mut super::scalar_control::Control<'_>,
 ) -> Result<(), Diagnostic> {
+    if let Some(prints) = layout.prints {
+        if prints.emit(output, expr, value_indexes)? {
+            return Ok(());
+        }
+    }
     match &expr.kind {
         ResolvedExprKind::LexicalExit {
             kind,
@@ -217,6 +222,9 @@ pub(super) fn emit_with_control(
             args,
             ..
         } => {
+            if crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_some() {
+                return Err(super::aggregate::target_gates::host_command_refusal());
+            }
             if instance.is_none() {
                 if let Some(op) = crate::str_ops::by_id(callee.as_str()) {
                     let helpers = layout.text_intrinsics.ok_or_else(|| {
@@ -281,7 +289,9 @@ pub(super) fn emit_with_control(
                         return numeric_conversions::emit_scalar(output, op, layout);
                     }
                     if op.is_wasm_refused() {
-                        return Err(crate::string_ops::text_toolkit_wasm_refusal(op));
+                        return Err(
+                            crate::string_ops::text_toolkit_wasm_refusal(op).placed(expr.span)
+                        );
                     }
                     // Compiler-owned string operations lower through their
                     // dedicated host imports; borrowed reads leave the input
@@ -360,16 +370,15 @@ pub(super) fn emit_with_control(
             );
         }
         ResolvedExprKind::NativeRustImportCall(_) => {
-            return Err(Diagnostic::io(
+            return Err(crate::build_refusal::no_rust_import(
                 "SPX-W114",
-                "Native Rust imports are unavailable for WebAssembly targets",
+                "WebAssembly",
+                "this call",
+                expr.span,
             ));
         }
         ResolvedExprKind::HostCommandCall(_) => {
-            return Err(Diagnostic::io(
-                "SPX-W114",
-                "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-            ));
+            return Err(super::aggregate::target_gates::host_command_refusal());
         }
         ResolvedExprKind::Unary { op, value } => match op {
             UnaryOp::Neg => {
@@ -653,6 +662,12 @@ pub(super) fn emit_with_control(
                 );
                 output.push(0x20);
                 write_u32(output, left_scratch);
+                return Ok(());
+            }
+            if let Some(opcode) = super::ranges::opcode(*op, &left.ty)
+                .filter(|_| control.cannot_fail.contains(&expr.id))
+            {
+                output.push(opcode);
                 return Ok(());
             }
             if matches!(left.ty, ResolvedType::Usize)
@@ -1034,11 +1049,7 @@ pub(super) fn emit_with_control(
         // function is not admitted for this target at all -- see
         // `docs/RESUMABLE-EFFECTS-V1.md`.
         ResolvedExprKind::Yield { .. } => {
-            return Err(Diagnostic::io(
-                "SPX-W126",
-                "`yield` is not yet lowered by the WebAssembly backend; a `yields`-declaring \
-                 function is not admitted for this target",
-            ));
+            return Err(crate::build_refusal::no_yield("SPX-W126", "Web", expr.span));
         }
     }
     Ok(())

@@ -1,6 +1,8 @@
 //! Runtime-only support for the verifier-authenticated acyclic nested record profile.
 
 mod copy_record_match;
+#[cfg(test)]
+mod sealed_outcome_tests;
 pub(super) use copy_record_match::{
     admitted as copy_record_scalar_match, bind as bind_copy_record_pattern,
 };
@@ -10,6 +12,11 @@ use std::sync::Arc;
 
 use super::{Environment, Evaluator, Flow, OwnedRecordValue, OwnedVariantValue, Value};
 use crate::hir::{self, ResolvedType, ValueId};
+
+/// An owning `Option` or `Result` in a record field, moved and dropped as one value.
+fn is_sealed(ty: &ResolvedType) -> bool {
+    crate::cleanup::sealed_outcome_lifecycle(ty).is_some()
+}
 
 pub(super) fn is_admitted_owned_byte_record(
     declarations: &hir::DeclarationIndex,
@@ -91,7 +98,7 @@ pub(super) fn update_owned_record(
     record: Arc<OwnedRecordValue>,
     replacements: Vec<(hir::DeclarationId, Value)>,
 ) -> Result<Value, Flow> {
-    validate_runtime_record(declarations, expected, &record, true)?;
+    let has_bytes = validate_runtime_record(declarations, expected, &record, true)?;
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -104,7 +111,7 @@ pub(super) fn update_owned_record(
         .ok_or(Flow::Guard("record update has no field inventory"))?;
     let mut seen = BTreeSet::new();
     for (field, value) in &replacements {
-        if !seen.insert(field.clone()) {
+        if !seen.insert(field) {
             return Err(Flow::Guard("record update repeats a replacement field"));
         }
         let ty = declared
@@ -114,10 +121,8 @@ pub(super) fn update_owned_record(
             .ok_or(Flow::Guard("record update replaces an unknown field"))?;
         validate_runtime_value(declarations, &ty, value, true)?;
     }
-    let copy = !classify_record(declarations, expected)
-        .ok_or(Flow::Guard("record update base profile is absent"))?
-        .has_bytes;
-    let mut record = if copy {
+    drop(seen);
+    let mut record = if !has_bytes {
         OwnedRecordValue {
             record: record.record.clone(),
             fields: record
@@ -140,20 +145,23 @@ pub(super) fn update_owned_record(
     Ok(Value::Record(Arc::new(record)))
 }
 
+/// Returns whether the root record owns anything.
 fn validate_runtime_record(
     declarations: &hir::DeclarationIndex,
     expected: &ResolvedType,
     root: &Arc<OwnedRecordValue>,
     require_unique: bool,
-) -> Result<(), Flow> {
+) -> Result<bool, Flow> {
     let mut pending = vec![(expected.clone(), root, 1usize)];
     let mut visited = 0usize;
+    let mut root_owns = None;
     while let Some((ty, record, depth)) = pending.pop() {
         let owns_bytes = classify_record(declarations, &ty)
             .ok_or(Flow::Guard(
                 "record update carrier is outside its bounded profile",
             ))?
             .has_bytes;
+        root_owns.get_or_insert(owns_bytes);
         if depth > crate::cleanup::MAX_CLEANUP_SHAPE_DEPTH
             || (require_unique && owns_bytes && Arc::strong_count(record) != 1)
         {
@@ -194,7 +202,7 @@ fn validate_runtime_record(
             }
         }
     }
-    Ok(())
+    Ok(root_owns.unwrap_or(false))
 }
 
 fn validate_runtime_value(
@@ -235,13 +243,11 @@ fn validate_runtime_value(
                     <= hir::owned_leaf_collection::capacity(declarations, &vector.element)
                         as usize
                 && (!require_unique || Arc::strong_count(vector) == 1)
-                && vector.values.iter().all(|value| {
-                    super::owned_vec::element_value_matches_type(
-                        declarations,
-                        value,
-                        &vector.element,
-                    )
-                }) =>
+                && super::owned_vec::elements_match_type(
+                    declarations,
+                    &vector.values,
+                    &vector.element,
+                ) =>
         {
             Ok(())
         }
@@ -260,7 +266,8 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { arguments, .. }, Value::Variant(carrier))
-            if hir::generic_result::copy_carrier(declarations, expected)
+            if (hir::generic_result::copy_carrier(declarations, expected)
+                || is_sealed(expected))
                 && &carrier.ty == expected
                 && expected.nominal_id() == Some(&carrier.variant) =>
         {
@@ -281,7 +288,7 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { .. }, Value::Record(record)) => {
-            validate_runtime_record(declarations, expected, record, require_unique)
+            validate_runtime_record(declarations, expected, record, require_unique).map(drop)
         }
         _ => Err(Flow::Guard(
             "record update value has the wrong runtime type",
@@ -572,10 +579,46 @@ struct RecordProfile {
     has_variant: bool,
 }
 
+/// A record or class without type arguments whose every field is a scalar: the
+/// walk of [`classify_record`] visits each field once and finds nothing owned.
+fn flat_scalar_record(declarations: &hir::DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    arguments.is_empty()
+        && declarations
+            .record_fields(declaration)
+            .is_some_and(|fields| {
+                fields.len() <= crate::cleanup::MAX_CLEANUP_VISITED_FIELDS
+                    && fields
+                        .iter()
+                        .all(|field| super::is_admitted_resolved_scalar(&field.ty))
+            })
+        && declarations
+            .type_parameters(declaration)
+            .is_some_and(<[_]>::is_empty)
+        && declarations.declaration(declaration).is_some_and(|item| {
+            matches!(
+                item.kind,
+                hir::DeclarationKind::Record | hir::DeclarationKind::Class
+            )
+        })
+}
+
 fn classify_record(
     declarations: &hir::DeclarationIndex,
     root: &ResolvedType,
 ) -> Option<RecordProfile> {
+    if flat_scalar_record(declarations, root) {
+        return Some(RecordProfile {
+            has_bytes: false,
+            has_variant: false,
+        });
+    }
     enum Frame {
         Enter(ResolvedType, usize),
         Leave(String),
@@ -592,6 +635,7 @@ fn classify_record(
         match frame {
             Frame::Enter(ty, _)
                 if matches!(ty, ResolvedType::Bytes | ResolvedType::String)
+                    || is_sealed(&ty)
                     || crate::map_ops::is_collection(&ty) =>
             {
                 profile.has_bytes = true;
@@ -757,9 +801,11 @@ fn pattern_is_exact(
             let Ok(declared_ty) = hir::substitute_type(&declared.ty, declaration, arguments) else {
                 return false;
             };
-            let owns = (matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
-                || crate::map_ops::is_collection(&declared_ty)
-                || hir::owned_collection_record::vector(declarations, &declared_ty))
+            let sealed = is_sealed(&declared_ty);
+            let owns = sealed
+                || (matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
+                    || crate::map_ops::is_collection(&declared_ty)
+                    || hir::owned_collection_record::vector(declarations, &declared_ty))
                 || classify_record(declarations, &declared_ty)
                     .is_some_and(|profile| profile.has_bytes);
             match &field.pattern {
@@ -770,7 +816,12 @@ fn pattern_is_exact(
                             expected_root,
                             &declared_ty,
                         );
+                    // An outcome leaves its field by a move only.
+                    if sealed && mode != hir::ResolvedMatchMode::Own {
+                        return false;
+                    }
                     if owns
+                        && !sealed
                         && !subtree
                         && !(matches!(declared_ty, ResolvedType::Bytes | ResolvedType::String)
                             || crate::map_ops::is_collection(&declared_ty)
@@ -846,6 +897,7 @@ fn value_needs_drop(value: &Value) -> bool {
             | Value::Collection(_)
             | Value::Vec(_) => return true,
             Value::Record(record) => pending.extend(record.fields.values()),
+            Value::Variant(variant) => pending.extend(variant.fields.values()),
             _ => {}
         }
     }

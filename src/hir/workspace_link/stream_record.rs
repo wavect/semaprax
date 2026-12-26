@@ -120,7 +120,7 @@ impl RecordStreamProfile {
             owned_leaf_collection,
         };
         if matches!(self, Self::CollectionRecords | Self::NestedOutcomes)
-            && owned_collection_record::admitted(ty, index)
+            && owned_collection_record::selector_admitted(ty, index)
         {
             return true;
         }

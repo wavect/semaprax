@@ -181,7 +181,7 @@ fn borrowed_str_round_trips_resolves_and_projects_without_owned_string_aliasing(
 fn borrowed_str_is_input_only_borrow_only_and_compiler_owned() {
     let cases = [
         (
-            "fn bad(value: str) -> i64 { 0 }",
+            "fn bad(value: shared str) -> i64 { 0 }",
             "SPX-O115",
         ),
         (

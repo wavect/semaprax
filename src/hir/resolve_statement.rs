@@ -36,6 +36,37 @@ impl Resolver<'_, '_> {
         self.resolve_expr_iterative(function, expr, bindings, path)
     }
 
+    // A free function can also name a parameter `self`. Restrict this
+    // advice to the first parameter of a method on the actual class.
+    fn class_receiver_help(&self, binding: &Binding) -> Option<&'static str> {
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = &binding.ty
+        else {
+            return None;
+        };
+        if self.declarations.declaration(declaration)?.kind != DeclarationKind::Class
+            || !self.declarations.declarations().any(|method| {
+                method.kind == DeclarationKind::Function
+                    && method.owner.as_ref() == Some(declaration)
+                    && binding
+                        .id
+                        .matches_parameter(&FunctionExecutionId::Monomorphic(method.id.clone()), 0)
+            })
+        {
+            return None;
+        }
+        let parents = &self.declarations.class_parents;
+        if !arguments.is_empty()
+            || parents.contains_key(declaration)
+            || parents.values().any(|parent| parent == declaration)
+        {
+            return Some("A generic class or a class in an inheritance chain keeps an immutable receiver. Return an updated value and assign it to the caller's mutable binding.");
+        }
+        Some("To update the caller's object, use bare `self` in the method signature and bind the object with `let mut` at the call site.")
+    }
+
     /// Resolve one assignment target against the enclosing scope. The target
     /// must name an existing `let mut` local; parameters, contracts bindings,
     /// and immutable locals are rejected before the assigned value resolves.
@@ -55,6 +86,17 @@ impl Resolver<'_, '_> {
             self.error("SPX-H002", format!("unresolved value `{name}`"), name_span)
         })?;
         if !binding.mutable {
+            if immutable_code == "SPX-U107" && name == "self" {
+                if let Some(help) = self.class_receiver_help(binding) {
+                    return Err(self
+                        .error(
+                            immutable_code,
+                            "cannot assign to a field of the immutable receiver parameter `self`",
+                            name_span,
+                        )
+                        .with_help(help));
+                }
+            }
             return Err(self.error(
                 immutable_code,
                 format!("cannot assign to immutable binding `{name}`; declare it with `let mut`"),
@@ -197,12 +239,12 @@ impl Resolver<'_, '_> {
         {
             return Ok(());
         }
-        let generic = execution
+        let owner = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
-            .filter(|f| {
-                crate::source_verify::generic_body_takes_collections(self.program, f.payload())
-            });
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next());
+        let generic = owner.filter(|f| {
+            crate::source_verify::generic_body_takes_collections(self.program, f.payload())
+        });
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),
@@ -367,7 +409,13 @@ impl Resolver<'_, '_> {
                                 crate::loop_calls::ast_generic_call_admitted(
                                     declared.payload(),
                                     type_arguments,
-                                )
+                                ) || owner.is_some_and(|owner| {
+                                    crate::loop_calls::ast_forwarded_generic_call_admitted(
+                                        declared.payload(),
+                                        type_arguments,
+                                        &owner.payload().type_parameters,
+                                    )
+                                })
                             })
                         {
                             pending.extend(args.iter().rev().map(Item::Expression));
@@ -386,7 +434,7 @@ impl Resolver<'_, '_> {
                                     || !matches!(args.as_slice(), [source, _] if matches!(source.kind, ExprKind::Var(_)))
                             } else {
                                 type_arguments.len() != 1
-                                    || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0]) || crate::source_verify::copy_record_source_admitted(self.program, &type_arguments[0]) || crate::source_verify::owned_leaf_source_admitted(self.program, &type_arguments[0]) || generic.is_some_and(|f| matches!(&type_arguments[0], Type::Named { name, arguments } if arguments.is_empty() && f.payload().type_parameters.iter().any(|parameter| parameter.name == *name))))
+                                    || !(crate::vec_ops::ast_element_is_admitted(&type_arguments[0]) || crate::source_verify::copy_record_source_element(self.program, &type_arguments[0]) || crate::source_verify::owned_leaf_source_admitted(self.program, &type_arguments[0]) || generic.is_some_and(|f| matches!(&type_arguments[0], Type::Named { name, arguments } if arguments.is_empty() && f.payload().type_parameters.iter().any(|parameter| parameter.name == *name))))
                             })
                             || args.len()
                                 != if operation == crate::vec_ops::VecOp::UpdateField {
@@ -433,6 +481,9 @@ impl Resolver<'_, '_> {
                         .find(|function| function.name() == name.as_str());
                     if let Some(declared) = declared {
                         let scalar_signature = self.byte_helpers.target_ref(declared)
+                            || crate::loop_calls::ast_omitted_generic_call_admitted(
+                                declared.payload(),
+                            )
                             || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                             || (crate::loop_calls::effects_admitted(&declared.payload().effects)
                                 && crate::loop_calls::ast_result_admitted(
@@ -524,10 +575,11 @@ impl Resolver<'_, '_> {
                     if !crate::loop_calls::resolved_match_scrutinee_admitted(
                         &self.declarations,
                         &resolved,
-                    ) {
+                    ) && !crate::loop_calls::resolved_text_variant(&self.declarations, &resolved)
+                    {
                         return Err(self.error(
                             "SPX-T252",
-                            "variant construction in a loop requires only Copy scalar payloads",
+                            "variant construction in a loop requires only Copy scalar and `string` payloads",
                             expression.span,
                         ));
                     }

@@ -148,8 +148,7 @@ impl Retained {
                 .collect(),
             wide,
         )?;
-        if !manifest.law_sources().is_empty()
-            || disk.len() != manifest.sources().len()
+        if disk.len() != manifest.sources().len()
             || disk
                 .iter()
                 .any(|(path, _)| !manifest.sources().iter().any(|s| s == path))
@@ -160,6 +159,9 @@ impl Retained {
         // previous overlay, even if its frontend is useful for compilation.
         let mut candidate = disk.clone();
         for row in &request.overlays {
+            if manifest.law_sources().contains(&row.path) {
+                return Some(refusal("not_authored_source"));
+            }
             let Ok(slot) = candidate.binary_search_by_key(&row.path.as_str(), |s| s.0) else {
                 return Some(refusal("not_authored_source"));
             };

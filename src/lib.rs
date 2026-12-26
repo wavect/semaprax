@@ -87,6 +87,7 @@ pub mod assurance_manifest;
 pub mod assurance_policy;
 pub mod ast;
 pub mod audit_capsule;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     dead_code,
     clippy::err_expect,
@@ -97,6 +98,7 @@ pub mod audit_capsule;
 pub mod authentication;
 pub(crate) mod bounded_output;
 pub(crate) mod box_ops;
+pub(crate) mod build_refusal;
 pub(crate) mod byte_data_capacity;
 
 /// Reservation-only bridge for the independently compiled transcript model.
@@ -413,7 +415,9 @@ pub mod public_generic_surface;
 pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
+pub(crate) mod recursive_variants;
 pub mod region_report;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     unknown_lints,
     clippy::chunks_exact_to_as_chunks,
@@ -470,6 +474,7 @@ pub mod semantic_task_context;
 pub mod semantic_trace;
 pub mod simd_report;
 pub mod source_command;
+pub mod source_grants;
 #[cfg(feature = "unstable-rust-source-lowering")]
 pub mod stable_rust_lowering;
 pub mod static_protocol;
@@ -513,6 +518,7 @@ pub mod workspace;
 pub mod workspace_patch_evidence;
 
 pub mod database_fixture;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 #[allow(
     dead_code,
     unused_imports,
@@ -581,6 +587,7 @@ thread_local! {
 }
 
 pub use parser::file_defaults::{missing_module_header, write_main_identity};
+pub use parser::project_records::ProjectRecords;
 
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
@@ -636,26 +643,139 @@ pub fn parse_canonical(
 /// `main` that leaves it out, and without the functions that the parser
 /// provides again (`docs/TEXT-TOOLKIT-V1.md`).
 pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
-    let path = path.as_ref();
-    let (program, comments, full) = written(source, path)?;
-    let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
-    Ok(parser::file_defaults::left_out(
-        &program, &comments, full, again,
-    ))
+    let (path, alone) = (path.as_ref(), ProjectRecords::default());
+    let (program, comments, full) = written(source, path, &alone)?;
+    let again = |text: &str| written(text, path, &alone).ok().map(|(_, _, full)| full);
+    let text = parser::file_defaults::left_out(&program, &comments, full.clone(), again, source);
+    // Every shorter text was read back as `full`. `full` itself was read
+    // back only where the source is that text.
+    if text == full && text != source {
+        read_back(&program, &full, path, &alone)?;
+    }
+    Ok(text)
+}
+
+/// Refuses a text with everything that is not read back as itself, so that
+/// no format route writes a file that does not parse or is another program:
+/// with the refusal the checker has for the source, or with the place in the
+/// function whose text is not read.
+fn read_back(
+    program: &Program,
+    full: &str,
+    path: &Path,
+    records: &ProjectRecords,
+) -> Result<(), Diagnostic> {
+    let outcome = written(full, path, records);
+    if matches!(&outcome, Ok((_, _, again)) if again == full) {
+        return Ok(());
+    }
+    let shown = path.display().to_string();
+    let refused = verify::verify(program)
+        .into_iter()
+        .find(|item| item.severity.is_error());
+    if let Some(refused) = refused {
+        return Err(refused.at_path(shown));
+    }
+    let (line, reason) = match outcome {
+        Err(error) => (error.span.map(|span| span.line), error.message.to_string()),
+        Ok(_) => (None, "it is read as another program".to_owned()),
+    };
+    // The function whose text holds that line: the last `fn name(` before it.
+    let function = line.and_then(|line| {
+        let name = full
+            .lines()
+            .take(line)
+            .filter_map(|text| text.strip_prefix("fn "))
+            .last()?
+            .split(['(', '<'])
+            .next()?;
+        program
+            .functions
+            .iter()
+            .find(|function| function.name == name)
+    });
+    let (place, span) = match function {
+        Some(function) => (format!("function `{}`", function.name), function.name_span),
+        None => (
+            "this file".to_owned(),
+            ast::Span {
+                start: 0,
+                end: 0,
+                line: 1,
+                column: 1,
+            },
+        ),
+    };
+    let message = format!("`fmt` has no text for {place} that is read back as it: {reason}");
+    Err(Diagnostic::error("SPX-P106", message, span)
+        .at_path(shown)
+        .with_help(
+            "the file is unchanged. Run `semaprax check` on it; where that passes, write the \
+             statements of this function in another way",
+        ))
 }
 
 /// The text `semaprax fmt` prints for a source of a Project: [`formatted`]
 /// with every write and every provided function in it, the text that a Project
 /// admits as canonical (`SPX-G170`).
 pub fn formatted_in_project(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
-    written(source, path.as_ref()).map(|(_, _, full)| full)
+    formatted_among(source, path, &ProjectRecords::default())
+}
+
+/// [`formatted_in_project`] with the records that the sources of the Project
+/// declare, so `rows[i].name` prints its explicit form for an imported record.
+pub fn formatted_among(
+    source: &str,
+    path: impl AsRef<Path>,
+    records: &ProjectRecords,
+) -> Result<String, Diagnostic> {
+    let path = path.as_ref();
+    let (program, _, full) = written(source, path, records)?;
+    if full != source {
+        read_back(&program, &full, path, records)?;
+    }
+    Ok(full)
 }
 
 /// [`formatted`] with every function of the program in the text.
-fn written(source: &str, path: &Path) -> Result<(Program, lexer::Comments, String), Diagnostic> {
-    let (mut program, comments) = parse_with_comments(source, path)?;
+fn written(
+    source: &str,
+    path: &Path,
+    records: &ProjectRecords,
+) -> Result<(Program, lexer::Comments, String), Diagnostic> {
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Parse);
+    let (mut program, comments) = parser::Parser::parse_among(source, path, records)?;
     write_main_identity(&mut program);
-    let full = format::comments::canonical_with_comments(&program, &comments);
+    records.share_tuples(&mut program);
+    let lowered = format::comments::canonical_with_comments(&program, &comments);
+    // A quantifier is its clause in every text, never the functions that
+    // check it (#3076): the text with the clause is read back as `lowered`.
+    let again = |text: &str| {
+        let (mut program, comments) = parser::Parser::parse_among(text, path, records).ok()?;
+        write_main_identity(&mut program);
+        records.share_tuples(&mut program);
+        Some(format::comments::canonical_with_comments(
+            &program, &comments,
+        ))
+    };
+    let full = parser::file_defaults::clauses_written(lowered, again).map_err(|()| {
+        let start = ast::Span {
+            start: 0,
+            end: 0,
+            line: 1,
+            column: 1,
+        };
+        let message = "`fmt` has no text for a `forall` or `exists` of this file that is read \
+                       back as it";
+        Diagnostic::error("SPX-P106", message, start)
+            .at_path(path.display().to_string())
+            .with_help(
+                "the file is unchanged. Write the quantifier over a range with the type of its \
+                 index, `forall i: usize in 0..n: …`, and in parentheses where it is one side \
+                 of `||`",
+            )
+    })?;
     Ok((program, comments, full))
 }
 

@@ -4,8 +4,8 @@
 //!
 //! A declaration is compared by its tokens, so comments and layout do not
 //! count, and a name that a declaration of the same version declares is read
-//! as that declaration's `@id`, so a rename that keeps the `@id` is no change
-//! of the declaration or of its callers.
+//! as that declaration's `@id`, as is the local name of an import, so a rename
+//! that keeps the `@id` is no change of the declaration or of its callers.
 use super::*;
 use semaprax::lexer::{self, Token, TokenKind};
 use serde_json::json;
@@ -220,6 +220,19 @@ fn identity(run: &[(&Token, &str)]) -> (Option<String>, Option<String>) {
     (id, name)
 }
 
+/// The local name and the `@id` of a `use … @id("…") from … as name;` run.
+fn import<'a>(run: &[(&'a Token, &'a str)]) -> Option<(&'a str, &'a str)> {
+    let [(_, "use"), .., (name, alias), (end, _)] = run else {
+        return None;
+    };
+    let id = run.iter().find_map(|(token, _)| match &token.kind {
+        TokenKind::String(id) => Some(id.as_str()),
+        _ => None,
+    })?;
+    (matches!(name.kind, TokenKind::Ident(_)) && end.kind == TokenKind::Semicolon)
+        .then_some((*alias, id))
+}
+
 /// Every declaration of a version by its stable ID, and the names that stand
 /// for one stable ID each. What a module holds outside its declarations is
 /// `module:<name>`, and a `main` without `@id` is `main:<name>`.
@@ -245,6 +258,7 @@ fn declarations(
             .take_while(|(token, _)| token.kind != TokenKind::Semicolon)
             .map(|(_, text)| *text)
             .collect();
+        let imports: BTreeMap<&str, &str> = runs.iter().filter_map(|run| import(run)).collect();
         for run in &runs {
             let (id, name) = identity(run);
             let key = match (&id, name.as_deref()) {
@@ -266,10 +280,12 @@ fn declarations(
                 words: Vec::new(),
             });
             declaration.words.extend(run.iter().map(|(token, text)| {
-                (
-                    matches!(token.kind, TokenKind::Ident(_)),
-                    (*text).to_owned(),
-                )
+                let is_name = matches!(token.kind, TokenKind::Ident(_));
+                match imports.get(text).filter(|_| is_name) {
+                    // As `fingerprint` writes a name that stands for an `@id`.
+                    Some(id) => (false, format!("@{id}")),
+                    None => (is_name, (*text).to_owned()),
+                }
             }));
         }
     }

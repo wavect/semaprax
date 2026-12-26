@@ -1,16 +1,20 @@
 //! Call, method call, `?`, and projection frames: argument resumption and
 //! the ownership transfers at each call boundary.
 
-use crate::ast::{Expr, Function, ImportResult, ParamMode, Type};
+use crate::ast::program_source::FunctionRef;
+use crate::ast::{Expr, ExprKind, Function, ImportResult, ParamMode, Span, Type};
 use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
 };
 use crate::source_verify::binding::{Availability, CheckedValue, SourceLoanId};
-use crate::source_verify::declared_type::{ordinary_option_argument, ordinary_result_arguments};
+use crate::source_verify::declared_type::{
+    ordinary_option_argument, ordinary_result_arguments, sealed_outcome,
+};
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
 use crate::source_verify::hints;
 use crate::source_verify::loans::mark_value_sources_moved;
+use crate::source_verify::place::source_place;
 use crate::source_verify::private_names::type_name;
 use crate::source_verify::scope::{VerifierCallTarget, VerifierFrame, VerifierFunctionSignature};
 use crate::source_verify::type_table::{effective_record_fields, resolve_class_method};
@@ -77,7 +81,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 crate::literal_format::accepts_ast_type,
                             )
                         {
-                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span).with_help(hints::FORMAT_VALUE_HELP));
+                            self.diagnostics.push(hints::text_values::format_value(
+                                self.program,
+                                self.types,
+                                index - 1,
+                                argument,
+                                &actual.ty,
+                            ));
                         }
                         let parameter = crate::ast::Param {
                             name: format!("value{}", index - 1),
@@ -299,6 +309,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
         let next = index + 1;
+        let mut borrowed_bytes_loans = borrowed_bytes_loans;
+        if next < args.len()
+            && matches!(
+                target,
+                VerifierCallTarget::Byte(_)
+                    | VerifierCallTarget::HostIo(_)
+                    | VerifierCallTarget::CommandIo(_)
+            )
+        {
+            // A byte or host operation has no parameter list that lends its
+            // views.
+            borrowed_bytes_loans.extend(crate::source_verify::loans::hold_argument_view(
+                self.program,
+                argument,
+                actual.as_ref(),
+                &mut self.scopes[scope].bindings,
+                self.types,
+            ));
+        }
         if let Some(argument) = args.get(next) {
             self.frames.push(VerifierFrame::ResumeCallArgument {
                 expression,
@@ -623,8 +652,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ),
                     argument.span,
                 );
-                self.diagnostics
-                    .push(diagnostic.with_related(parameter_site(method, index + 1)));
+                self.diagnostics.push(hints::with_optional_help(
+                    diagnostic.with_related(parameter_site(method, index + 1)),
+                    actual.as_ref().and_then(|actual| {
+                        hints::text_values::copy_help(&param.ty, &actual.ty, argument)
+                    }),
+                ));
             }
             check_argument_ownership(
                 self.program,
@@ -908,6 +941,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             .types
             .record_field_type(&base_value.ty, declared)
             .unwrap_or_else(|| declared.ty.clone());
+        if let Some(refusal) = sealed_outcome::read_refusal(
+            self.program,
+            self.types,
+            None,
+            (base, &base_value.ty),
+            (field, &projected),
+            expression.span,
+        ) {
+            self.diagnostics.push(refusal);
+            self.values.push(None);
+            return Ok(());
+        }
         let mode = if self.types.needs_drop(&projected) {
             base_value.mode
         } else {
@@ -952,6 +997,71 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 }
 
 impl IterativeVerifier<'_, '_, '_> {
+    /// The type arguments that a call omits, from the types of its arguments. The
+    /// scan of a loop body reads the signature only, so the inferred vector is
+    /// held to the loop rule here.
+    pub(super) fn omitted_type_arguments(
+        &mut self,
+        target: &FunctionRef<'_>,
+        args: &[Expr],
+        scope: usize,
+        span: Span,
+    ) -> Option<Vec<Type>> {
+        let inferred = crate::source_verify::generic_inference::arguments_ref(
+            self.program,
+            self.current,
+            target,
+            args,
+            &self.scopes[scope].bindings,
+            self.functions,
+            self.types,
+        )?;
+        if self.loop_depth != 0
+            && !crate::loop_calls::ast_generic_call_admitted(target.payload(), &inferred)
+        {
+            self.diagnostics.push(error(
+                self.program,
+                "SPX-T252",
+                "generic calls are not yet admitted in while bodies",
+                span,
+            ));
+        }
+        Some(inferred)
+    }
+
+    /// [`Self::publish_source_place`] for `row.field`: an owning `Option` or
+    /// `Result` in a field leaves the record by `match own` only.
+    pub(super) fn publish_projected_place(
+        &mut self,
+        expression: &Expr,
+        place: crate::source_verify::place::SourcePlace,
+        scope: usize,
+    ) {
+        let owned = sealed_outcome::sealed(&place.ty).then(|| place.ty.clone());
+        self.publish_source_place(place, scope);
+        let (Some(owned), Some(Some(_)), ExprKind::Project { base, field, .. }) =
+            (owned, self.values.last(), &expression.kind)
+        else {
+            return;
+        };
+        let bindings = &self.scopes[scope].bindings;
+        let Some(record) = source_place(base, bindings, self.types) else {
+            return;
+        };
+        if let Some(refusal) = sealed_outcome::read_refusal(
+            self.program,
+            self.types,
+            Some(bindings),
+            (&**base, &record.ty),
+            (field.as_str(), &owned),
+            expression.span,
+        ) {
+            self.diagnostics.push(refusal);
+            self.values.pop();
+            self.values.push(None);
+        }
+    }
+
     // Availability and partial-move diagnostics have already run on the exact
     // complete place. Never bypass them when withdrawing a raw field type.
     pub(super) fn publish_source_place(

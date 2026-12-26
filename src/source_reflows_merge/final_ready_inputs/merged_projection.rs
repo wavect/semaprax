@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2370904;
+const CURRENT_LENGTH: usize = 2371363;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "7794ea965631326703a18aea87762ab4a43c640a013e7bb5c30fc1f127bcda16";
+const CURRENT_SHA: &str = "b77f7cec8b0eb0821dbba6ccca0c3bec3e230695bf65766440fa26fe28bdde69";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -39,7 +39,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/path_join/frontier_tests/custody.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/frontier_tests/custody.rs")), 50946, "76a01793206477d21828f9a015f1aee718afe8e61431b39a6a71aafbb78a4c54"),
     ("src/cleanup_plan/replay/path_join/frontier_tests/whole.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/frontier_tests/whole.rs")), 10925, "da179f47f2f3f41eb14350b137d2468f5ac241445d6ae04d131c927da1c09908"),
     ("src/call_index/validation_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/call_index/validation_before.rs")), 3463, "50097cb04d8577afd15d0209fd11f14e1ff2d3d60c5bb692b8128c753b201472"),
-    ("src/call_index/validation_receipt_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/call_index/validation_receipt_tests.rs")), 4015, "0cb673d2f420230bc3b49fa90937d83302bfd29dec44aac4e95515c758297ce7"),
+    ("src/call_index/validation_receipt_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/call_index/validation_receipt_tests.rs")), 4474, "d616549611241360061649e41396ca7f0b92f67b1e76376c8833bcddd3612a96"),
     ("src/codegen/native_owned_data_provider/emit_provider_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_owned_data_provider/emit_provider_before.rs")), 2513, "a4a17ce516c1c360d12f7ca0855ff5c049dfdd2248dc22c03bdc0cd25b5fe4ab"),
     ("src/codegen/native_owned_data_provider/validation_reuse_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codegen/native_owned_data_provider/validation_reuse_tests.rs")), 7661, "bbe03233559921346ef3456859eda8f60842efa28563d6d44c9e1946fccc3cbd"),
     ("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/before.rs")), 2168, "5cab19b5b7c91dad5fe1240b586ac7a5f3c92896a8575b56a62bf0ed92c5b9f5"),
@@ -165,6 +165,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/call_index/validation_receipt_tests.rs", 4015, "0cb673d2f420230bc3b49fa90937d83302bfd29dec44aac4e95515c758297ce7"),
     ("src/cleanup_plan/replay/path_join/frontier_tests/custody.rs", 50760, "12157440786fc98e96af4288628125816e0b8c133885b59fb2df0eb232314850"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", 25226, "e886a37ffa2e1e63253fb7dac3f4d80c6084bbda5d184dd920990c7a196be8d1"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full/publication.rs", 9661, "ccda5de031a1b7f493181e996e1590caeaf01a44af7459fa2f99b0fe6a8e1a6f"),

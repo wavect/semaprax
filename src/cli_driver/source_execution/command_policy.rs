@@ -117,6 +117,24 @@ fn refuse(message: &str) -> u8 {
     2
 }
 
+/// The entry a policy names, judged once for the three engines.
+fn check_entry(program: &hir::ResolvedProgram, entry: &str) -> Result<(), u8> {
+    let function = program.functions.iter().find(|f| f.id.as_str() == entry);
+    if function.is_some_and(|f| f.params.is_empty() && f.return_type == hir::ResolvedType::Bool) {
+        return Ok(());
+    }
+    let found = match function {
+        Some(_) => format!("the policy entry `{entry}` is not a `fn() -> bool`"),
+        None => format!("no function has the identity `{entry}` that the policy names as `entry`"),
+    };
+    Err(refuse(&format!(
+        "{found}\n  help: `entry` is the `@id` of a function without parameters that returns \
+         `bool`, where `true` publishes its output; an ordinary `main` runs without a policy: \
+         `semaprax run <file>`, with `--allow-read`, `--allow-write` and `--allow-env` as its \
+         grants"
+    )))
+}
+
 fn grants(input: &str) -> Result<[bool; 6], u8> {
     let mut granted = [false; 6];
     if input != "none" {
@@ -287,10 +305,11 @@ pub(crate) fn run_with_policy(
     // A replay takes its arguments, stdin and fuel from the recording, and each
     // passes the checks below like live input.
     let mut replayed = match &policy.journal {
-        Some(CommandJournalFile::Replay(path)) => Some(Recording::load(
+        Some(CommandJournalFile::Replay { path, denials }) => Some(Recording::load(
             path,
             &sha256_digest(&plan.policy_bytes),
             plan.granted,
+            *denials,
         )?),
         _ => None,
     };
@@ -325,6 +344,7 @@ pub(crate) fn run_with_policy(
             "the program permits clock.read, which is not granted",
         ));
     }
+    check_entry(&program, &plan.entry)?;
     let authored = program.permits.clone();
     let reads_stdin = authored.iter().any(|permit| permit == EFFECTS[1]);
     if options.native || policy.wasm {
@@ -417,7 +437,9 @@ pub(crate) fn run_with_policy(
     };
     // Created before the first input, and removed again unless the run settles.
     let target = match &policy.journal {
-        Some(CommandJournalFile::Record(path)) => Some(recording::Target::create(path)?),
+        Some(CommandJournalFile::Record { path, denials }) => {
+            Some((recording::Target::create(path)?, *denials))
+        }
         _ => None,
     };
     let mut input = HostedCommandInput {
@@ -477,17 +499,22 @@ pub(crate) fn run_with_policy(
             }
             Artifact::Wasm(bytes) => policy_wasm::execute(&bytes, &plan.entry, &input, clock_ms),
         };
-        let Ok(actual) = actual else {
-            // A compiled program reports no reason. Unless the interpreter
-            // already completed this run, ask it for one on the same inputs.
-            let reason = match expected {
-                Some(_) => None,
-                None => interpret(plan.budget.clone()).ok().and_then(|checked| {
-                    let (receipt, _) = receipt(&checked, None);
-                    denial(&checked, &receipt, &plan.publication)
-                }),
-            };
-            return denied(reason.as_deref());
+        let actual = match actual {
+            Ok(actual) => actual,
+            Err(failure) => {
+                // A compiled program names a status and no limit. Unless the
+                // interpreter already completed this run, ask it for the denial
+                // on the same inputs; the status stands where it has none.
+                let reason = match expected {
+                    Some(_) => None,
+                    None => interpret(plan.budget.clone()).ok().and_then(|checked| {
+                        let (receipt, _) = receipt(&checked, None);
+                        denial(&checked, &receipt, &plan.publication)
+                    }),
+                };
+                let reason = reason.or_else(|| failure.get_ref().map(ToString::to_string));
+                return denied(reason.as_deref());
+            }
         };
         if let Some(expected) = expected {
             let command = expected.result.command;
@@ -523,11 +550,11 @@ pub(crate) fn run_with_policy(
     let (mut receipt, status) = receipt(&output, files.as_ref().zip(plan.files.as_ref()));
     let denial = denial(&output, &receipt, &plan.publication);
     let command = output.result.command;
-    if let (Some(target), Some(journal)) = (target, &journal) {
+    if let (Some((target, denials)), Some(journal)) = (target, &journal) {
         if journal.stop().is_some() {
             return Err(refuse("the run exceeds the bounds of a recording"));
         }
-        target.write(&Recording::new(
+        let mut recording = Recording::new(
             source_digest,
             sha256_digest(&plan.policy_bytes),
             plan.granted,
@@ -536,9 +563,15 @@ pub(crate) fn run_with_policy(
             input.stdin,
             journal.calls(),
             receipt.clone(),
-        ))?;
+        );
+        if denials {
+            recording.include_denials(journal)?;
+        }
+        target.write(&recording)?;
     } else if let (Some(recording), Some(journal)) = (&replayed, &journal) {
-        let difference = difference(journal, &receipt, &recording.result);
+        let difference = recording
+            .denial_difference(journal)
+            .or_else(|| difference(journal, &receipt, &recording.result));
         if let Some(difference) = &difference {
             receipt["outcome"] = json!("replay_differs");
             receipt["stdout_bytes"] = json!(0);
@@ -849,6 +882,25 @@ fn denied(reason: Option<&str>) -> Result<(), u8> {
     Err(2)
 }
 
+/// The status line that a compiled command wrote below its failure sentence:
+/// `language status semaprax.status.v1/<domain>/<code>`, and nothing else.
+fn child_status(stderr: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(stderr).ok()?;
+    let line = text
+        .strip_prefix("SEMAPRAX language command failed\n  ")?
+        .strip_suffix('\n')?;
+    let (domain, code) = line
+        .strip_prefix("language status semaprax.status.v1/")?
+        .rsplit_once('/')?;
+    let named = !domain.is_empty()
+        && domain.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
+        });
+    let counted =
+        !code.is_empty() && code.len() <= 10 && code.bytes().all(|byte| byte.is_ascii_digit());
+    (named && counted).then(|| line.to_owned())
+}
+
 fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Result<Transcript> {
     use std::process::{Command, Stdio};
     // The line adapter reads the entire bounded snapshot before writing.
@@ -865,6 +917,11 @@ fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Re
         .write_all(&input.stdin);
     let output = child.wait_with_output()?;
     sent?;
+    if output.status.code() == Some(2) {
+        if let Some(status) = child_status(&output.stderr) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, status));
+        }
+    }
     if !matches!(output.status.code(), Some(0 | 1))
         || output.stdout.len().saturating_add(output.stderr.len()) > MAX_INPUT
     {

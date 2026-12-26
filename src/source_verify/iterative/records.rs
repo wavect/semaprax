@@ -7,6 +7,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::CheckedValue;
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
+use crate::source_verify::hints;
 use crate::source_verify::loans::mark_value_sources_moved;
 use crate::source_verify::place::source_place;
 use crate::source_verify::scope::VerifierFrame;
@@ -162,14 +163,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 && actual.ty != expected
                 && !self.recovery.explains(&field.value, &expected)
             {
-                self.diagnostics.push(error(
-                    self.program,
-                    "SPX-T215",
-                    format!(
-                        "field `{}.{}` expects {}, received {}",
-                        type_name, field.name, expected, actual.ty
+                self.diagnostics.push(hints::with_optional_help(
+                    error(
+                        self.program,
+                        "SPX-T215",
+                        format!(
+                            "field `{}.{}` expects {}, received {}",
+                            type_name, field.name, expected, actual.ty
+                        ),
+                        field.value.span,
                     ),
-                    field.value.span,
+                    hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                 ));
             }
             if self.types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -190,6 +194,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ));
                 }
             } else if self.types.needs_drop(&expected)
+                && actual.ty == expected
                 && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
             {
                 self.diagnostics.push(error(
@@ -358,18 +363,29 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.diagnostics,
                 )
                 .is_some();
-            if !refused_field
-                && actual.ty != expected
-                && !self.recovery.explains(&field.value, &expected)
-            {
-                self.diagnostics.push(error(
-                    self.program,
-                    "SPX-T215",
-                    format!(
-                        "payload `{}::{}.{}` expects {}, received {}",
-                        type_name, case_name, field.name, expected, actual.ty
+            let agrees = if self.types.holds_node_text(declaration, &expected) {
+                hints::text_values::fills_node_text(
+                    &actual.ty,
+                    &field.value,
+                    &self.scopes[scope].bindings,
+                )
+            } else {
+                actual.ty == expected
+            };
+            if !refused_field && !agrees && !self.recovery.explains(&field.value, &expected) {
+                let expected =
+                    hints::text_values::written_field(self.types, declaration, &expected);
+                self.diagnostics.push(hints::with_optional_help(
+                    error(
+                        self.program,
+                        "SPX-T215",
+                        format!(
+                            "payload `{}::{}.{}` expects {}, received {}",
+                            type_name, case_name, field.name, expected, actual.ty
+                        ),
+                        field.value.span,
                     ),
-                    field.value.span,
+                    hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                 ));
             }
             if self.types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -390,6 +406,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ));
                 }
             } else if self.types.needs_drop(&expected)
+                && actual.ty == expected
                 && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
             {
                 self.diagnostics.push(error(
@@ -671,14 +688,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 && actual.ty != expected
                 && !self.recovery.explains(&field.value, &expected)
             {
-                self.diagnostics.push(error(
-                    self.program,
-                    "SPX-T215",
-                    format!(
-                        "field `{}.{}` expects {}, received {}",
-                        base_type, field.name, expected, actual.ty
+                self.diagnostics.push(hints::with_optional_help(
+                    error(
+                        self.program,
+                        "SPX-T215",
+                        format!(
+                            "field `{}.{}` expects {}, received {}",
+                            base_type, field.name, expected, actual.ty
+                        ),
+                        field.value.span,
                     ),
-                    field.value.span,
+                    hints::text_values::copy_help(&expected, &actual.ty, &field.value),
                 ));
             }
             if self.types.needs_drop(&expected) && actual.mode == ParamMode::Own {
@@ -699,6 +719,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ));
                 }
             } else if self.types.needs_drop(&expected)
+                && actual.ty == expected
                 && matches!(actual.mode, ParamMode::Borrow | ParamMode::Shared)
             {
                 self.diagnostics.push(error(

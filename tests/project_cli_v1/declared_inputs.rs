@@ -188,7 +188,9 @@ fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
 /// A runner fixes the time; without one, a test that reads it is refused.
 #[test]
 fn declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines() {
-    use semaprax::declared_inputs::{emit_native, interpret, tests, tests_at, TestOutcome};
+    use semaprax::declared_inputs::{
+        emit_native, interpret, tests, tests_at, CommandSteps, TestOutcome,
+    };
     const TIME: i64 = 1_700_000_000_123;
     let source = r#"module app.main;
 
@@ -235,10 +237,11 @@ fn test_timeless() -> i64
     for (time, result) in [(TIME, 0), (TIME + 1, 1)] {
         let selected = tests_at(&program, false, time).unwrap();
         assert_eq!(selected.len(), 2);
-        let interpreted = interpret(&resolved, &selected[0], 10_000).unwrap();
+        let interpreted =
+            interpret(&resolved, &selected[0], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(interpreted.outcome, TestOutcome::Returned(result));
         assert_eq!(interpreted.stdout, format!("{time}\n").as_bytes());
-        let timeless = interpret(&resolved, &selected[1], 10_000).unwrap();
+        let timeless = interpret(&resolved, &selected[1], CommandSteps::Exactly(10_000)).unwrap();
         assert_eq!(selected[1].failure(&timeless), None);
 
         for (test, expected) in selected.iter().zip([&interpreted, &timeless]) {
@@ -1084,6 +1087,148 @@ fn declared_call_expectations_check_the_ordered_calls() {
 }
 
 #[test]
+fn declared_read_answers_require_fallback_only_for_empty_stdin() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-read-answers");
+    let text = source(
+        r#"@id("app.test_fallback")
+@given_stdin("", "é")
+@expect_followed_by("stdin_read=empty", "stdout_write")
+fn test_fallback() -> i64
+    uses { process.stdin.read, process.stdout.write }
+{
+    let input = stdin_read();
+    if byte_len(bytes_as_slice(input)) == 0usize {
+        println("fallback");
+        0
+    } else { 0 }
+}
+"#,
+    );
+    let (code, report, shown) = run(&fixture, &text, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    let rows = report["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0]["calls"],
+        serde_json::json!(["stdin_read=empty", "stdout_write"])
+    );
+    assert_eq!(rows[1]["calls"], serde_json::json!(["stdin_read=nonempty"]));
+    assert_eq!(rows[1]["stdout"], "");
+
+    // Both arms still return zero, but only the empty one misses its fallback.
+    let wrong = text.replace("== 0usize", "> 0usize");
+    let (code, report, shown) = run(&fixture, &wrong, &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert_eq!(report["tests"][0]["passed"], false, "{shown}");
+    assert_eq!(report["tests"][1]["passed"], true, "{shown}");
+    assert!(
+        report["tests"][0]["failure"]
+            .as_str()
+            .unwrap()
+            .contains("stdout_write"),
+        "{shown}"
+    );
+
+    let (header, _) = text.rsplit_once("    let input = stdin_read();").unwrap();
+    let missing = format!("{header}    0\n}}\n");
+    let (code, report, shown) = run(&fixture, &missing, &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    for row in report["tests"].as_array().unwrap() {
+        assert!(
+            row["failure"].as_str().unwrap().contains("not called"),
+            "{shown}"
+        );
+    }
+
+    for target in ["native", "wasm"] {
+        let (code, _, shown) = run(&fixture, &text, &["--target", target]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("SPX-F118"), "{shown}");
+    }
+    for bad in ["stdin_read=unknown", "stdin_read=", "stdout_write=empty"] {
+        let invalid = text.replace("stdin_read=empty", bad);
+        let error = semaprax::parse(&invalid, "case.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P131", "{bad}: {error:?}");
+    }
+}
+
+#[test]
+fn declared_read_answers_track_each_file_read_across_an_atomic_write() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-file-answers");
+    let text = source(
+        r#"@id("app.test_replaced")
+@given_file("w", "")
+@expect_followed_by("file_read_text=empty w", "file_write_atomic w")
+@expect_followed_by("file_read=nonempty w", "stdout_write")
+@expect_call_count("file_read=nonempty w", "1")
+@expect_call_count("file_read w", "2")
+@expect_call_count("file_read_text", "2")
+@expect_called("file_read_text w")
+fn test_replaced() -> i64
+    uses { fs.read, fs.write, process.stdout.write }
+{
+    let name = "w";
+    let path = str_as_bytes(string_as_str(name));
+    let before = file_read_text(string_as_str(name));
+    let first = file_read(path, 1usize, 8usize);
+    let value = "é";
+    let bytes = str_as_bytes(string_as_str(value));
+    let written = file_write_atomic(path, 1usize, bytes, byte_len(bytes));
+    let after = file_read_text(string_as_str(name));
+    let last = file_read(path, 1usize, 8usize);
+    println("done");
+    if string_len(before) == 0 && byte_len(bytes_as_slice(first)) == 0usize && written == 2usize && after == value && byte_len(bytes_as_slice(last)) == 2usize { 0 } else { 1 }
+}
+"#,
+    );
+    let program = semaprax::check(&text, "case.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(canonical
+        .contains(r#"@expect_followed_by("file_read_text=empty w", "file_write_atomic w")"#));
+    let again = semaprax::check(&canonical, "case.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    let graph = semaprax::graph::to_json(&program).unwrap();
+    assert_eq!(graph, semaprax::graph::to_json(&again).unwrap());
+    let json: Value = serde_json::from_str(&graph).unwrap();
+    assert_eq!(json["test_inputs"]["authority"], "none");
+    assert_eq!(
+        json["test_inputs"]["tests"][0]["attributes"][1]["values"],
+        serde_json::json!(["file_read_text=empty w", "file_write_atomic w"])
+    );
+    let (code, report, shown) = run(&fixture, &canonical, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(
+        report["tests"][0]["calls"],
+        serde_json::json!([
+            "file_read_text=empty w",
+            "file_read=empty w",
+            "file_write_atomic w",
+            "file_read_text=nonempty w",
+            "file_read=nonempty w",
+            "stdout_write"
+        ])
+    );
+    assert!(!fixture.join("w").exists());
+
+    // A nonmatching answer can skip the follow-up. A missing path cannot.
+    for (first, reason) in [
+        ("file_read_text=empty other", "not called"),
+        ("file_read_text=nonempty w", "not followed"),
+    ] {
+        let wrong = text.replace("file_read_text=empty w", first);
+        let (code, report, shown) = run(&fixture, &wrong, &[]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(
+            report["tests"][0]["failure"]
+                .as_str()
+                .unwrap()
+                .contains(reason),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
 fn declared_answers_and_calls_are_checked_when_parsed() {
     for (attribute, message) in [
         ("@given_file(\"b\", \"x\", \"x\")", "gives one answer twice"),
@@ -1133,7 +1278,7 @@ fn a_project_samples_its_laws() {
         (
             "add(a, b) == add(b, a)",
             0,
-            "law laws.tests.law held on 64 samples, not proved\n",
+            "law laws.tests.law proved (body_paths): it holds wherever it returns a value; held on 64 samples and 12 inputs at its constants\n",
         ),
         (
             "add(a, b) == a",
@@ -1162,6 +1307,24 @@ fn a_project_samples_its_laws() {
         assert!(String::from_utf8_lossy(&native.stderr)
             .contains("note: the laws of this Project are sampled only without --target\n"));
     }
+}
+
+/// The measure of a function in another source than the law is compared.
+#[test]
+fn a_project_law_fails_on_a_measure_of_another_source() {
+    let manifest = "schema = \"semaprax.project.v1\"\nname = \"laws\"\nentry = \"laws.app\"\nsources = [\"app.spx\", \"core.spx\", \"tests.spx\"]\nweb_exports = [\"laws.core.spin\"]\ntests = [\"laws.tests\"]\n";
+    let app = "module laws.app;\nuse function @id(\"laws.core.spin\") from laws.core as spin;\n@id(\"laws.app.main\") fn main() -> i64 { spin(0) }\n";
+    let core = "module laws.core;\n\n@id(\"laws.core.spin\")\nfn spin(n: i64) -> i64\n    requires 0 <= n && n <= 9\n    decreases n\n{\n    if n == 0 { 0 } else { spin(n + 0 * n + 1 - 1) }\n}\n";
+    let tests = "module laws.tests;\nuse function @id(\"laws.core.spin\") from laws.core as spin;\n@id(\"laws.tests.law\") law stops(a: i64) requires 1 <= a && a <= 9 { spin(a) == 0 }\n@id(\"laws.tests.main\") fn main() -> i64 { 0 }\n";
+    let fixture = NativeFixture::with_project("laws", manifest, app, tests);
+    std::fs::write(fixture.root.join("core.spx"), core).unwrap();
+    let output = fixture.cli(&["test", "semaprax.toml"]);
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    assert!(
+        shown.contains("measure below `spin(a) == 0` did not decrease"),
+        "{shown}"
+    );
 }
 
 /// `env_get_or` reads one variable by its name, or takes the fallback.

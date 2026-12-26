@@ -117,7 +117,8 @@ impl<'v, 'p> Resolver<'v, 'p> {
             return Ok(super::generic_collection::arguments_for_count(
                 arguments,
                 function.payload().type_parameters.len(),
-            ));
+            ) || (crate::source_verify::generic_vector_signature(function.payload())
+                && super::generic_collection::vector_element(&self.declarations, arguments)));
         }
         if crate::source_verify::generic_variant_profile(self.program, function.payload()) {
             return Ok(super::generic_variant::arguments(arguments));
@@ -800,6 +801,14 @@ impl<'v, 'p> Resolver<'v, 'p> {
                     op.param_ownership(index)
                 } else if let Some(op) = transparent_box_wrapper {
                     op.param_ownership()
+                } else if param.mode == ParamMode::Borrow
+                    && super::generic_collection::vector(
+                        &ty,
+                        &function_id,
+                        function.payload().type_parameters.len(),
+                    )
+                {
+                    OwnershipMode::Borrow
                 } else if super::generic_variant::slot(
                     &self.declarations,
                     &ty,

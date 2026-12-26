@@ -79,7 +79,7 @@ fn borrowed_text_byte_at_graph_signature_and_cleanup_are_exact() {
 #[test]
 fn borrowed_text_byte_at_preserves_source_and_hir_refusals() {
     for (body, code) in [
-        ("str_byte_at(text, 0)", "SPX-T205"),
+        ("str_byte_at(text, str_len_bytes(text))", "SPX-T205"),
         ("str_byte_at(text)", "SPX-T204"),
         ("str_byte_at(\"owned\", 0usize)", "SPX-T205"),
         ("str_byte_at<u8>(text, 0usize)", "SPX-T225"),
@@ -207,6 +207,28 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
             "0xff",
             "1",
             "UINT64_MAX",
+            false,
+        ),
+        // The validator takes ASCII eight bytes at a time from the start.
+        (
+            "ascii-run",
+            "97,97,97,97,97,97,97,97,0xc3,0xa9",
+            "10",
+            "10",
+            true,
+        ),
+        (
+            "invalid-last-of-run",
+            "97,97,97,97,97,97,97,0xff",
+            "8",
+            "0",
+            false,
+        ),
+        (
+            "truncated-after-run",
+            "97,97,97,97,97,97,97,97,0xc3",
+            "9",
+            "0",
             false,
         ),
         ("null-nonempty", "0", "1", "0", false),

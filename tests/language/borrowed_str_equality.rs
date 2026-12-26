@@ -68,7 +68,7 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
             panic!("binary")
         };
         match mutation {
-            0 => *op = semaprax::ast::BinaryOp::Lt,
+            0 => *op = semaprax::ast::BinaryOp::Add,
             1 => right.ty = hir::ResolvedType::String,
             2 => left.ownership = hir::OwnershipMode::Own,
             _ => {
@@ -84,7 +84,7 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
             "mutation {mutation}"
         );
     }
-    for (body, code) in [("a<b", "SPX-T208"), ("a==string_from_i64(1)", "SPX-T207")] {
+    for (body, code) in [("a<1", "SPX-T208"), ("a==string_from_i64(1)", "SPX-T207")] {
         let source=format!("module bad; @id(\"bad.same\") fn same(a:borrow str,b:borrow str)->bool {{{body}}} @id(\"app.main\") fn main()->i64 {{0}}");
         let ast = parse(&source, Path::new("invalid.spx")).unwrap();
         assert!(verify::verify(&ast).iter().any(|d| d.code == code));
@@ -98,6 +98,66 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
     let ast = parse(&invalid, Path::new("live-loan.spx")).unwrap();
     assert!(!verify::verify(&ast).is_empty());
     assert!(hir::resolve(&ast).is_err());
+}
+
+/// Two byte slices have no `==`: it verified, the interpreter then stopped
+/// with `SPX-F105` and the native program did not compile.
+#[test]
+fn byte_slice_equality_is_refused_before_any_engine() {
+    for body in ["a==b", "a!=b"] {
+        let source = format!(
+            "module bad; @id(\"bad.same\") fn same(a:borrow Slice<u8>,b:borrow Slice<u8>)->bool {{{body}}} @id(\"app.main\") fn main()->i64 {{0}}"
+        );
+        let ast = parse(&source, Path::new("slice-equality.spx")).unwrap();
+        let report = verify::verify(&ast);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T207")
+            .unwrap_or_else(|| panic!("{body}: {report:?}"));
+        assert_eq!(
+            refusal.message,
+            "equality on byte slices is outside the executable comparison profile"
+        );
+        assert!(
+            refusal
+                .help
+                .as_deref()
+                .unwrap_or_default()
+                .contains("byte_len"),
+            "{refusal:?}"
+        );
+        assert!(hir::resolve(&ast).is_err());
+    }
+}
+
+/// `a == b` on two `Map<string, i64>` verified: the interpreter stopped with
+/// `SPX-F105`, the native program compared the two addresses (two equal maps
+/// were unequal) and the Wasm module did not compile.
+#[test]
+fn map_equality_is_refused_before_any_engine() {
+    for body in ["a == b", "a != b", "a == a"] {
+        let source = format!(
+            "module bad; @id(\"app.main\") fn main()->i64 {{ let a: Map<string, i64> = map_new(4usize); let b: Map<string, i64> = map_new(4usize); let n = i64_from_usize(map_len(b)); if {body} {{ 1 }} else {{ n }} }}"
+        );
+        let ast = parse(&source, Path::new("map-equality.spx")).unwrap();
+        let report = verify::verify(&ast);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T207")
+            .unwrap_or_else(|| panic!("{body}: {report:?}"));
+        assert_eq!(
+            refusal.message,
+            "equality on maps is outside the executable comparison profile"
+        );
+        assert!(
+            refusal
+                .help
+                .as_deref()
+                .unwrap_or_default()
+                .contains("map_len"),
+            "{refusal:?}"
+        );
+    }
 }
 
 #[test]
@@ -180,6 +240,14 @@ fn borrowed_str_equality_aggregate_wasm_authenticates_tagged_owners() {
 
 #[test]
 fn borrowed_str_equality_public_text_validates_both_roots_before_entry() {
+    let ordered = parse(
+        "module public.order; @id(\"text.less\") fn less(a:borrow str,b:borrow str)->bool {a<b} @id(\"app.main\") fn main()->i64 {0}",
+        Path::new("order.spx"),
+    )
+    .unwrap();
+    let refusal =
+        wasm::emit_module_with_text_exports(&ordered, &["text.less".to_owned()]).unwrap_err();
+    assert_eq!(refusal.code, "SPX-W119", "{refusal}");
     const PUBLIC:&str="module public.text; @id(\"text.same\") fn same(a:borrow str,b:borrow str)->bool {a==b} @id(\"text.different\") fn different(a:borrow str,b:borrow str)->bool {a!=b} @id(\"app.main\") fn main()->i64 {0}";
     let ast = parse(PUBLIC, Path::new("public.spx")).unwrap();
     let ids = ["text.same".to_owned(), "text.different".to_owned()];

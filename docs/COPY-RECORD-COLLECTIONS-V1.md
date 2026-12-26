@@ -32,9 +32,9 @@ character fields use their scalar order, false precedes true, and floating
 fields use the exact scalar `total_cmp` bit order, including signed zero and
 NaN sign/payload ordering. No comparison callback or user effect executes.
 
-Each record capacity slot charges eight bytes per field. The existing 65536-byte
-scalar storage envelope therefore allows `floor(8192 / field_count)` records;
-no storage cap is raised. Length and capacity count records, not physical words.
+Each record capacity slot charges eight bytes per field. A vector holds
+`floor(16777216 / field_count)` records
+([limits](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)). Length and capacity count records, not physical words.
 Reserve's argument is additional capacity: `max(old_capacity, len + additional)`.
 Overflow or a request exceeding the record limit selects `semaprax.vec.v1` code
 3. Full push selects code 1; get/set outside initialized length select code 2.

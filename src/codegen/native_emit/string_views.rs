@@ -49,7 +49,12 @@ pub(super) fn program_uses_string_as_str(
     program: &ResolvedProgram,
     include_instances: bool,
 ) -> bool {
-    // Every `str` name comes from a parameter or a `let`. A fused byte view
+    // A text of a node is as long as the string that it copies, so its views
+    // take the same checks as a view of a string.
+    if crate::recursive_variants::program_holds_texts(program) {
+        return true;
+    }
+    // Every other `str` name comes from a parameter or a `let`. A fused byte view
     // passed straight to a call has no provenance entry, so a root outside this
     // set is an owned String.
     let mut borrowed = BTreeSet::new();

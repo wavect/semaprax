@@ -17,8 +17,14 @@ mod drop_original;
 #[doc(hidden)]
 pub mod expression_statement;
 #[doc(hidden)]
+#[path = "ast/loop_invariants.rs"]
+pub mod loop_invariants;
+#[doc(hidden)]
 #[path = "ast/measure.rs"]
 pub mod measure;
+#[doc(hidden)]
+#[path = "ast/quantifiers.rs"]
+pub mod quantifiers;
 #[path = "ast/session_protocol.rs"]
 mod session_protocol;
 #[path = "ast/statement_if.rs"]
@@ -30,6 +36,9 @@ mod test_inputs;
 pub mod text_for;
 #[doc(hidden)]
 pub mod vec_constructor;
+
+/// Internal record introduced by the scoped pair syntax.
+pub const SCOPED_PAIR: &str = "SpxScopedPair";
 pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
@@ -1199,6 +1208,7 @@ pub struct FieldTarget {
 }
 
 mod lexical_exit;
+mod name_uses;
 pub(crate) use lexical_exit::returns_only;
 pub use lexical_exit::{has_no_normal_completion, LexicalExitKind};
 mod statement;

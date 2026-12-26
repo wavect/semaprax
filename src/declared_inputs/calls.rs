@@ -37,12 +37,78 @@ pub(super) enum CallRule {
     Count(String, usize),
 }
 
+/// Only the first word has selector syntax. A path can itself contain
+/// '=' or an answer spelling and must be compared byte for byte.
+struct Selector<'a> {
+    operation: &'a str,
+    path: Option<&'a str>,
+    answer: Option<&'a str>,
+}
+
+impl<'a> Selector<'a> {
+    fn parse(call: &'a str) -> Self {
+        let (head, path) = call
+            .split_once(' ')
+            .map_or((call, None), |(op, p)| (op, Some(p)));
+        let (operation, answer) = head
+            .split_once('=')
+            .map_or((head, None), |(op, a)| (op, Some(a)));
+        Self {
+            operation,
+            path,
+            answer,
+        }
+    }
+
+    fn covers(&self, call: &Self) -> bool {
+        self.operation == call.operation && (self.path.is_none() || self.path == call.path)
+    }
+
+    fn matches(&self, call: &Self) -> bool {
+        self.covers(call) && (self.answer.is_none() || self.answer == call.answer)
+    }
+}
+
+/// Decorate only the reads whose answers the test explicitly requested.
+/// The underlying trace, comparison and witness paths retain the operation
+/// and operands. No result bytes are copied into a diagnostic or report.
+pub(super) fn describe(call: &EffectCall, empty: Option<bool>, rules: &[CallRule]) -> String {
+    let mut name = made(call);
+    if let Some(empty) = empty {
+        let actual = Selector::parse(&name);
+        let requested = |rule: &str| {
+            let rule = Selector::parse(rule);
+            rule.answer.is_some() && rule.covers(&actual)
+        };
+        if rules.iter().any(|rule| match rule {
+            CallRule::Called(s) | CallRule::NotCalled(s) | CallRule::Count(s, _) => requested(s),
+            CallRule::FollowedBy(a, b) => requested(a) || requested(b),
+        }) {
+            name.insert_str(
+                call.operation.len(),
+                if empty { "=empty" } else { "=nonempty" },
+            );
+        }
+    }
+    name
+}
+
 /// The effect that `call` uses, or why it is no call.
 pub(super) fn effect(call: &str) -> Result<&'static str, String> {
-    let (name, path) = match call.split_once(' ') {
-        Some((name, path)) => (name, Some(path)),
-        None => (call, None),
-    };
+    let Selector {
+        operation: name,
+        path,
+        answer,
+    } = Selector::parse(call);
+    if let Some(answer) = answer {
+        if !matches!(name, "stdin_read" | "file_read" | "file_read_text")
+            || !matches!(answer, "empty" | "nonempty")
+        {
+            return Err(format!(
+                "invalid answer selector `{call}`. Use `=empty` or `=nonempty` on `stdin_read`, `file_read` or `file_read_text`"
+            ));
+        }
+    }
     let Some((_, effect)) = OPERATIONS.iter().find(|(known, _)| *known == name) else {
         let known: Vec<&str> = OPERATIONS.iter().map(|(name, _)| *name).collect();
         return Err(format!(
@@ -108,9 +174,11 @@ impl CallRule {
     /// Why `calls` break this rule; `None` when they keep it.
     pub(super) fn failure(&self, calls: &[String]) -> Option<String> {
         let positions = |rule: &str| -> Vec<usize> {
-            let matching = calls.iter().enumerate().filter(|(_, call)| {
-                *call == rule || call.split_once(' ').is_some_and(|(name, _)| name == rule)
-            });
+            let selector = Selector::parse(rule);
+            let matching = calls
+                .iter()
+                .enumerate()
+                .filter(|(_, call)| selector.matches(&Selector::parse(call)));
             matching.map(|(index, _)| index).collect()
         };
         let broken = match self {
@@ -121,7 +189,17 @@ impl CallRule {
                 .first()
                 .map(|index| format!("`{call}` was called, as call {}", index + 1)),
             Self::FollowedBy(first, second) => match positions(first).last() {
-                None => Some(format!("`{first}` was not called")),
+                None => {
+                    // A read with the other answer needs no fallback. Still
+                    // require the read itself, including any requested path.
+                    let selector = Selector::parse(first);
+                    let other = selector.answer.is_some()
+                        && calls.iter().any(|call| {
+                            let call = Selector::parse(call);
+                            call.answer.is_some() && selector.covers(&call)
+                        });
+                    (!other).then(|| format!("`{first}` was not called"))
+                }
                 Some(last) => (!positions(second).iter().any(|index| index > last))
                     .then(|| format!("`{first}` was not followed by `{second}`")),
             },

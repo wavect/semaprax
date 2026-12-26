@@ -108,6 +108,7 @@ impl<'a> Emitter<'a> {
         for value in arguments {
             self.get_scalar(value);
         }
+        let late = self.takes_buffer_late(callee);
         let callee = compiler_function(CompilerDeclaration::ByteOperation(callee));
         self.output.push(0x10);
         write_u32(
@@ -119,6 +120,10 @@ impl<'a> Emitter<'a> {
         );
         self.output.push(0x21);
         write_u32(self.output, local);
+        self.memory_guard(local, &expr.id)?;
+        if late {
+            self.apply_call_commit(&expr.id)?;
+        }
         Ok(Value::Scalar {
             local,
             ty: ResolvedType::Bytes,

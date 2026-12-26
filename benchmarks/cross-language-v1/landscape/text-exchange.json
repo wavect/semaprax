@@ -1,0 +1,255 @@
+{
+ "schema": "semaprax.text-exchange.v1",
+ "compiler_sha256": "sha256:3b737b4a6736109ef903165104baf2817a3a6eda24375a78748113c5121b501a",
+ "driver_sha256": "sha256:b8ed0dc7f1b37034c35eaea64fbb530f31bda9c7fc2fa049e4c74ac1e8fc3124",
+ "cases": [
+  {
+   "steps": 1,
+   "replies": [
+    [
+     1,
+     "",
+     "error: an `ensures` postcondition was false at amount.spx:8:13\nsingle-file execution failed with language status {\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.contract.v1\",\"code\":2,\"class\":\"contract\",\"retryable\":false} (an `ensures` postcondition was false)\n  contract: ensures result == x + 1 in receipt.fee\n  arguments: x = 3\n  source: amount.spx:8:13\n"
+    ],
+    [
+     0,
+     "4\n",
+     ""
+    ]
+   ],
+   "raw": {
+    "messages": {
+     "instruction": {
+      "bytes": 175,
+      "sha256": "sha256:39f93ffec6fed83985a5243eb680125a2557a809ab38f18f765c0591ff45d3f8",
+      "cl100k_base": 40,
+      "o200k_base": 40
+     },
+     "initial": {
+      "bytes": 315,
+      "sha256": "sha256:d8479d14cd8243ad199814c6467eaab3f2c9e373f776b8b8cb295d725d2e4ead",
+      "cl100k_base": 111,
+      "o200k_base": 111
+     },
+     "first_call": {
+      "bytes": 327,
+      "sha256": "sha256:2924320d6ae9784c00c4bc7b367f4cd41ceb5c360211cf7f0a5947fc95746acc",
+      "cl100k_base": 118,
+      "o200k_base": 118
+     },
+     "failure": {
+      "bytes": 391,
+      "sha256": "sha256:9fdd5d700915ea48c81c73070321e94193fc4d36498dcab9b76ecba03eae577d",
+      "cl100k_base": 112,
+      "o200k_base": 112
+     },
+     "retry": {
+      "bytes": 327,
+      "sha256": "sha256:8ada2921ab1fa06fcb9d9a6ae2f3dea199d077ebe0c0ccb925da5ecb73fa17f3",
+      "cl100k_base": 118,
+      "o200k_base": 118
+     },
+     "success": {
+      "bytes": 12,
+      "sha256": "sha256:0aba4b5f75306174650d5a37805106b8eef0f33e65cc0014a19dcce5d309481c",
+      "cl100k_base": 7,
+      "o200k_base": 7
+     },
+     "final": {
+      "bytes": 319,
+      "sha256": "sha256:97a8a5811ac152c4b564d91db2687b9c5ca635c7f696cf2a2bea28d764d175ea",
+      "cl100k_base": 114,
+      "o200k_base": 114
+     }
+    },
+    "totals": {
+     "bytes": 1866,
+     "cl100k_base": 620,
+     "o200k_base": 620
+    }
+   },
+   "text1": {
+    "messages": {
+     "instruction": {
+      "bytes": 854,
+      "sha256": "sha256:dc0ebd09b0b4495628dc9d4948a0b5a547862a64d1c6dcb9e83b1cea27b02da4",
+      "cl100k_base": 253,
+      "o200k_base": 253
+     },
+     "initial": {
+      "bytes": 186,
+      "sha256": "sha256:7496403db38cfaaed85e29fb70e0bfb4f92fd19209ef563c497857f08985ba7b",
+      "cl100k_base": 98,
+      "o200k_base": 99
+     },
+     "first_call": {
+      "bytes": 198,
+      "sha256": "sha256:1cd1d3ea5ab1b7d012d10d9facbc333bcb2d3f7bb54f412b6c3e37bc2ddb8561",
+      "cl100k_base": 104,
+      "o200k_base": 105
+     },
+     "failure": {
+      "bytes": 391,
+      "sha256": "sha256:9fdd5d700915ea48c81c73070321e94193fc4d36498dcab9b76ecba03eae577d",
+      "cl100k_base": 112,
+      "o200k_base": 112
+     },
+     "retry": {
+      "bytes": 198,
+      "sha256": "sha256:4b70384d1ed26d35018fdb72820388644dfed3547fdd404a9fff773b213eb281",
+      "cl100k_base": 104,
+      "o200k_base": 105
+     },
+     "success": {
+      "bytes": 12,
+      "sha256": "sha256:0aba4b5f75306174650d5a37805106b8eef0f33e65cc0014a19dcce5d309481c",
+      "cl100k_base": 7,
+      "o200k_base": 7
+     },
+     "final": {
+      "bytes": 190,
+      "sha256": "sha256:cf3f92883a32bebb9cc37cf358f400ef916153a7aa0ec3b2883c631509b217ae",
+      "cl100k_base": 101,
+      "o200k_base": 102
+     }
+    },
+    "totals": {
+     "bytes": 2029,
+     "cl100k_base": 779,
+     "o200k_base": 783
+    }
+   }
+  },
+  {
+   "steps": 16,
+   "replies": [
+    [
+     1,
+     "",
+     "error: an `ensures` postcondition was false at amount.spx:128:13\nsingle-file execution failed with language status {\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.contract.v1\",\"code\":2,\"class\":\"contract\",\"retryable\":false} (an `ensures` postcondition was false)\n  contract: ensures result == x + 1 in receipt.fee\n  arguments: x = 18\n  source: amount.spx:128:13\n"
+    ],
+    [
+     0,
+     "19\n",
+     ""
+    ]
+   ],
+   "raw": {
+    "messages": {
+     "instruction": {
+      "bytes": 175,
+      "sha256": "sha256:39f93ffec6fed83985a5243eb680125a2557a809ab38f18f765c0591ff45d3f8",
+      "cl100k_base": 40,
+      "o200k_base": 40
+     },
+     "initial": {
+      "bytes": 2400,
+      "sha256": "sha256:6b8236ca5536fca8395b1d08b180ea7041a46b3bf7c161e5d0e3974dcbe99da2",
+      "cl100k_base": 955,
+      "o200k_base": 955
+     },
+     "first_call": {
+      "bytes": 2412,
+      "sha256": "sha256:90beac5b33fcddc609606fef878c8446e5f3a1ea50b5279a562deba798849117",
+      "cl100k_base": 962,
+      "o200k_base": 962
+     },
+     "failure": {
+      "bytes": 396,
+      "sha256": "sha256:cbf37833d5b4a6edbc4f0b9889b8da39321d3ecc5ef358847963415e17ff3a39",
+      "cl100k_base": 112,
+      "o200k_base": 112
+     },
+     "retry": {
+      "bytes": 2412,
+      "sha256": "sha256:b1a13e4e1d49d17b19d3247d9ba6482be9dfb479784f8e6698851073e766e6f0",
+      "cl100k_base": 962,
+      "o200k_base": 962
+     },
+     "success": {
+      "bytes": 13,
+      "sha256": "sha256:adaf072fce52203664a9b2521f986ef8c58c473c85a0afa3bdb2737b47fd0ecb",
+      "cl100k_base": 7,
+      "o200k_base": 7
+     },
+     "final": {
+      "bytes": 2404,
+      "sha256": "sha256:4da7b178f238949ce20842fce2ad82910714784b43c9a15e4de801ac8057d153",
+      "cl100k_base": 958,
+      "o200k_base": 958
+     }
+    },
+    "totals": {
+     "bytes": 10212,
+     "cl100k_base": 3996,
+     "o200k_base": 3996
+    }
+   },
+   "text1": {
+    "messages": {
+     "instruction": {
+      "bytes": 854,
+      "sha256": "sha256:dc0ebd09b0b4495628dc9d4948a0b5a547862a64d1c6dcb9e83b1cea27b02da4",
+      "cl100k_base": 253,
+      "o200k_base": 253
+     },
+     "initial": {
+      "bytes": 1461,
+      "sha256": "sha256:37e7d391ff3e729673c6788f8099ea0ad4a501f871cb77557d5789a412ed8002",
+      "cl100k_base": 792,
+      "o200k_base": 793
+     },
+     "first_call": {
+      "bytes": 1473,
+      "sha256": "sha256:632a2077a4e09078299e6f74bfa3a1efe364e56eaef3e69f8a5b949f321e2548",
+      "cl100k_base": 798,
+      "o200k_base": 799
+     },
+     "failure": {
+      "bytes": 396,
+      "sha256": "sha256:cbf37833d5b4a6edbc4f0b9889b8da39321d3ecc5ef358847963415e17ff3a39",
+      "cl100k_base": 112,
+      "o200k_base": 112
+     },
+     "retry": {
+      "bytes": 1473,
+      "sha256": "sha256:c2932e9697948885982acaed2b4b36bd67f20d9d55c5d4744d7fcb59218e0a54",
+      "cl100k_base": 798,
+      "o200k_base": 799
+     },
+     "success": {
+      "bytes": 13,
+      "sha256": "sha256:adaf072fce52203664a9b2521f986ef8c58c473c85a0afa3bdb2737b47fd0ecb",
+      "cl100k_base": 7,
+      "o200k_base": 7
+     },
+     "final": {
+      "bytes": 1465,
+      "sha256": "sha256:e873f90d2f6f83bdd8cd8844a91d3a0ca096ad28b8dc5fffb9c035ff2bfab309",
+      "cl100k_base": 795,
+      "o200k_base": 796
+     }
+    },
+    "totals": {
+     "bytes": 7135,
+     "cl100k_base": 3555,
+     "o200k_base": 3559
+    }
+   }
+  }
+ ],
+ "tokenizers": [
+  {
+   "name": "cl100k_base",
+   "package_version": "0.12.0",
+   "vocabulary_size": 100277,
+   "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f"
+  },
+  {
+   "name": "o200k_base",
+   "package_version": "0.12.0",
+   "vocabulary_size": 200019,
+   "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+ ]
+}

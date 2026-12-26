@@ -52,7 +52,7 @@ pub(super) fn require_portable(profile: ProjectProfile) -> Result<(), Diagnostic
     if profile.is_source_command() {
         return Err(Diagnostic::io(
             "SPX-W120",
-            "source-command profiles admit only native64; no WebAssembly, Web or npm emitter",
+            "source-command profiles have no inline WebAssembly, Web or npm build; `source-command.v1` with `wasm32` in its matrix builds with `--target web`",
         ));
     }
     Ok(())

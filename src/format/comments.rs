@@ -205,7 +205,14 @@ pub fn canonical_with_comments(program: &Program, comments: &Comments) -> String
 
 fn root_sequence(program: &Program) -> Sequence {
     let mut items = Vec::new();
-    items.extend(program.module_uses.iter().map(|use_| leaf(use_.span)));
+    // An import that `fmt` added has no source text to comment.
+    items.extend(
+        program
+            .module_uses
+            .iter()
+            .filter(|use_| use_.span.start != use_.span.end)
+            .map(|use_| leaf(use_.span)),
+    );
     // A tuple record the parser declared has no source text to comment.
     let written =
         |declaration: &&crate::ast::TypeDeclaration| declaration.span.start != declaration.span.end;
@@ -247,6 +254,7 @@ fn root_sequence(program: &Program) -> Sequence {
         program
             .functions
             .iter()
+            .filter(|function| !crate::ast::loop_invariants::is_check(function))
             .map(|function| function_item(function.span, &function.body)),
     );
     items.sort_by_key(|item| item.start);
@@ -320,6 +328,11 @@ fn statement_items(statements: &[Statement]) -> Vec<Item> {
     let mut items = Vec::with_capacity(statements.len() + 1);
     let mut index = 0;
     while let Some(statement) = statements.get(index) {
+        // The checks of an invariant stand in the head of their loop.
+        if crate::ast::loop_invariants::is_minted(statement) {
+            index += 1;
+            continue;
+        }
         if let Some(range) = super::range_for::prepare(&statements[index..]) {
             let mut inner = statement_items(range.statements);
             inner.push(leaf(range.tail.span));

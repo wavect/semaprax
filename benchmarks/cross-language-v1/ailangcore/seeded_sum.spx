@@ -1,0 +1,14 @@
+module probe;
+
+@id("lib.down")
+fn sum(x: i64, base: i64) -> i64
+    requires x >= 0
+{
+    if x == 0 { base } else { x + sum(x - 1, base) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    sum(254, 9223372036854743422)
+}

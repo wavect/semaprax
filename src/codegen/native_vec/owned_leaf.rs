@@ -14,6 +14,9 @@ pub(in crate::codegen) struct Layout {
 /// Kinds above this one are nested-vector rows of scalar `kind - ROW_KIND`.
 pub(in crate::codegen) const ROW_KIND: u32 = 16;
 
+/// The kind of a vector in a field whose elements own texts.
+const OWNER_KIND: u32 = ROW_KIND + 9;
+
 /// The scalar tag of a nested vector's row type.
 pub(in crate::codegen) fn row_tag(row: &ResolvedType) -> Option<u32> {
     if !crate::vec_ops::resolved_copy_vec(row) {
@@ -59,6 +62,82 @@ fn with_rows(runtime: &str) -> String {
         runtime = runtime.replace(before, &after);
     }
     runtime.push_str(include_str!("rows.c"));
+    runtime
+}
+
+/// What a record that owns a vector adds to the runtime of [`with_rows`]: a
+/// wider row, and a copy of the bare payload of each such field.
+fn with_row_fields(mut runtime: String) -> String {
+    for (before, after) in [
+        ("d->stride > 128", "d->stride > 192"),
+        (
+            "static __attribute__((unused)) spx_status_token spx_leaf_clone(\n",
+            "/* Replaces a bare payload by a copy of the same length and capacity. */\nstatic __attribute__((unused)) bool spx_leaf_payload_copy(spx_leaf_row_v1 *row) {\n    if (!row->capacity) return true;\n    spx_bytes_v1 *copy = calloc((size_t)row->capacity, sizeof(uint64_t));\n    if (!copy) return false;\n    if (row->len) memcpy(copy, row->ptr, (size_t)row->len * sizeof(uint64_t));\n    row->ptr = copy;\n    return true;\n}\nstatic __attribute__((unused)) spx_status_token spx_leaf_clone(\n",
+        ),
+        (
+            "        } else {\n            spx_bytes_v1 value; memcpy(&value, from, sizeof(value)); spx_bytes_require_valid(value);\n            spx_bytes_v1 copy = {0};",
+            "        } else if (kind > 16) {\n            spx_leaf_row_v1 value; memcpy(&value, from, sizeof(value));\n            if (!spx_leaf_payload_copy(&value)) goto allocation_failure;\n            memcpy(to, &value, sizeof(value));\n        } else {\n            spx_bytes_v1 value; memcpy(&value, from, sizeof(value)); spx_bytes_require_valid(value);\n            spx_bytes_v1 copy = {0};",
+        ),
+        (
+            "            if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n        }\n        memset(out, 0, d->stride); return failure;",
+            "            if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n            if (d->kinds[k] > 16) { spx_leaf_row_v1 value; memcpy(&value, p, sizeof(value)); free(value.ptr); }\n        }\n        memset(out, 0, d->stride); return failure;",
+        ),
+    ] {
+        assert_eq!(
+            runtime.matches(before).count(),
+            1,
+            "Vec field runtime anchor changed"
+        );
+        runtime = runtime.replace(before, after);
+    }
+    runtime.push_str(include_str!("row_fields.c"));
+    runtime
+}
+
+/// What a vector of texts in a row adds to the runtime of [`with_row_fields`]: its
+/// payload is the storage of a leaf Vec, released and copied text by text.
+fn with_owner_rows(mut runtime: String) -> String {
+    let drop_row = "static __attribute__((unused)) void spx_leaf_drop_row(";
+    let clone = "/* Replaces a bare payload by a copy of the same length and capacity. */\n";
+    let (ends, copies) = include_str!("owner_rows.c")
+        .split_once("/* Replaces such a payload")
+        .expect("release and copy of the owners in a row");
+    for (before, after, count) in [
+        (
+            "(kind < 17 || kind > 24)",
+            "(kind < 17 || kind > 25)".to_owned(),
+            1,
+        ),
+        (
+            "free(value.ptr); }",
+            "spx_leaf_payload_drop(d->kinds[k], value); }".to_owned(),
+            2,
+        ),
+        (drop_row, format!("{ends}{drop_row}"), 1),
+        (
+            clone,
+            format!("/* Replaces such a payload{copies}{clone}"),
+            1,
+        ),
+        (
+            "if (!spx_leaf_payload_copy(&value)) goto",
+            "if (!(kind == 25 ? spx_leaf_rows_copy(&value) : spx_leaf_payload_copy(&value))) goto"
+                .to_owned(),
+            1,
+        ),
+        (
+            "d->kinds[k] - 16",
+            "(d->kinds[k] == 25 ? 12 : d->kinds[k] - 16)".to_owned(),
+            2,
+        ),
+    ] {
+        assert_eq!(
+            runtime.matches(before).count(),
+            count,
+            "owner row runtime anchor changed"
+        );
+        runtime = runtime.replace(before, &after);
+    }
     runtime
 }
 
@@ -123,7 +202,17 @@ pub(in crate::codegen) fn layout(
             ResolvedType::String => 9,
             ResolvedType::Bytes => 10,
             // A row stores its bare payload; the kind also names its scalar.
-            _ => ROW_KIND + row_tag(&ty)?,
+            // The words of a vector of Copy records have the tag of `i64`.
+            _ => {
+                use crate::hir::owned_leaf_collection::{owner_rows, record_rows};
+                let index = &program.declarations;
+                if owner_rows(index, &ty).is_some() {
+                    OWNER_KIND
+                } else {
+                    let tag = record_rows(index, &ty).map(|_| 1);
+                    ROW_KIND + tag.or_else(|| row_tag(&ty))?
+                }
+            }
         };
         kinds.push(kind);
         offsets.push(if legacy {
@@ -165,7 +254,16 @@ pub(in crate::codegen) fn layout(
 
 pub(super) fn emit_runtime(output: &mut impl super::super::COutput, program: &ResolvedProgram) {
     let field_reads = program_uses_field_reads(program);
-    let runtime = if crate::vec_ops::nested::resolved_uses(program) {
+    output.push_str(super::ROW_SORT);
+    let row_fields = crate::vec_ops::nested::resolved_uses_fields(program);
+    let runtime = if row_fields {
+        let runtime = with_row_fields(with_rows(include_str!("owned_leaf.c")));
+        if crate::vec_ops::nested::resolved_uses_owners(program) {
+            with_owner_rows(runtime)
+        } else {
+            runtime
+        }
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         with_rows(include_str!("owned_leaf.c"))
     } else {
         include_str!("owned_leaf.c").to_owned()

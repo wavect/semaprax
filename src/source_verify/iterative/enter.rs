@@ -1,5 +1,4 @@
 //! The `Enter` frame produces a value or schedules its operand frames.
-
 use crate::ast::{Expr, ExprKind, ImportResult, ParamMode, Statement, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::arguments::{
@@ -223,7 +222,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             expression.span,
                         ));
                     }
-                    CheckedValue { ty: binding.ty.clone(), mode: binding.mode, native_unit: binding.native_unit_discard }
+                    CheckedValue { ty: binding.ty.clone(), mode: binding.read_mode(), native_unit: binding.native_unit_discard }
                 });
                 let value = value.or_else(|| {
                     self.functions
@@ -524,11 +523,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     }
                     VerifierCallTarget::LiteralFormat
                 } else if let Some(op) = crate::string_ops::by_call(name, args.len()) {
-                    // Compiler-owned string operations verify through
-                    // the ordinary monomorphic machinery with one
-                    // synthetic signature; consuming arguments use the
-                    // established `own` transfer mode and borrowed
-                    // arguments never mark their sources moved.
+                    // Verify compiler-owned string operations with one synthetic monomorphic
+                    // signature through the ordinary verifier. Consuming arguments transfer via
+                    // `own`. Borrowed arguments never mark their sources moved.
                     if op == crate::string_ops::StringOp::Take
                         && !crate::string_ops::take::source_operand(args, self.allow_moves)
                     {
@@ -631,7 +628,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         ));
                     }
                     if op.capacity_argument().is_some_and(|index| {
-                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::MAX_CAPACITY)
+                        matches!(args.get(index).map(|arg| &arg.kind), Some(ExprKind::Usize(value)) if *value > crate::vec_ops::literal_limit(type_arguments.first()))
                     })
                     {
                         self.diagnostics.push(error(
@@ -639,7 +636,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             "SPX-T282",
                             format!(
                                 "`{name}` literal capacity must be no greater than {}",
-                                crate::vec_ops::MAX_CAPACITY
+                                crate::vec_ops::literal_limit(type_arguments.first())
                             ),
                             expression.span,
                         ));
@@ -677,13 +674,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         || element.is_none_or(|ty| {
                             !crate::iterator_ops::ast_element_is_admitted(ty)
                                     && !crate::source_verify::declared_type::
-                                        owned_leaf_collection::runtime_element(
-                                            self.types,
-                                            ty,
-                                        )
+                                        owned_leaf_collection::iterator_element(self.types, ty)
                         })
                     {
-                        self.diagnostics.push(error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span));
+                        self.diagnostics.push(hints::iterator_element(
+                            self.program,
+                            error(self.program,"SPX-T290","iterator operations require one concrete scalar type argument and one owned argument",expression.span),
+                            element,
+                        ));
                     }
                     VerifierCallTarget::Ordinary(element.map(|element| {
                         VerifierFunctionSignature::Specialized {
@@ -844,6 +842,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.program,
                             name,
                             self.functions,
+                            &self.scopes[scope].bindings,
                             expression.span,
                         ));
                     }
@@ -875,15 +874,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         let inferred_arguments;
                         let type_arguments = if type_arguments.is_empty() {
-                            inferred_arguments = crate::source_verify::generic_inference::arguments_ref(
-                                self.program,
-                                self.current,
-                                target,
-                                args,
-                                &self.scopes[scope].bindings,
-                                self.functions,
-                                self.types,
-                            );
+                            inferred_arguments =
+                                self.omitted_type_arguments(target, args, scope, expression.span);
                             inferred_arguments.as_deref().unwrap_or(type_arguments)
                         } else {
                             type_arguments
@@ -910,11 +902,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             )
                             && !crate::box_ops::source_arguments_are_admitted_ref(self.program, target, type_arguments)
                         {
-                            self.diagnostics.push(error(
-                                self.program,
-                                "SPX-T225",
-                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
-                                expression.span,
+                            self.diagnostics.push(hints::with_optional_help(
+                                error(
+                                    self.program,
+                                    "SPX-T225",
+                                    format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
+                                    expression.span,
+                                ),
+                                hints::recursive::type_argument(self.types, name, type_arguments),
                             ));
                             return None;
                         }
@@ -950,9 +945,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         VerifierFunctionSignature::Specialized { params, .. }
                         | VerifierFunctionSignature::SourceSpecialized { params, .. },
                     )) if params.iter().any(|p| {
+                        // A vector, map or set that is read in place, and a
+                        // view, hold their owner for all the arguments.
                         crate::source_verify::declared_type::collection_record::vector(
                             self.types, &p.ty,
-                        )
+                        ) || crate::map_ops::ast_collection(&p.ty)
+                            || matches!(p.ty, Type::Str | Type::SliceU8)
                     }) =>
                     {
                         activate_borrowed_bytes_call_loans(
@@ -1247,6 +1245,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.values.push(Some(value));
                     return Ok(());
                 }
+                self.diagnostics
+                    .extend(crate::source_verify::record_traversal::vector_refusal(
+                        self.program,
+                        expression,
+                        &self.scopes[scope].bindings,
+                        self.types,
+                    ));
                 let rooted_string_view = matches!(
                     self.frames.last(),
                     Some(VerifierFrame::ResumeCallArgument {
@@ -1285,7 +1290,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         expression.span,
                         self.diagnostics,
                     );
-                    self.publish_source_place(place, scope);
+                    self.publish_projected_place(expression, place, scope);
                 } else {
                     self.frames.push(VerifierFrame::ResumeProject {
                         expression,

@@ -22,6 +22,8 @@ mod backend_tools;
 mod call_sugar;
 #[path = "language/casts.rs"]
 mod casts;
+#[path = "language/checked_bounds.rs"]
+mod checked_bounds;
 #[path = "language/command_exit_status_v1.rs"]
 mod command_exit_status_v1;
 #[path = "language/declaration_sugar.rs"]
@@ -36,6 +38,8 @@ mod native_probe;
 mod node_probe;
 #[path = "language/outcome_field_assignment.rs"]
 mod outcome_field_assignment;
+#[path = "language/parameter_modes.rs"]
+mod parameter_modes;
 #[path = "language/pattern_sugar.rs"]
 mod pattern_sugar;
 #[path = "support/plain_graph.rs"]
@@ -83,6 +87,8 @@ mod byte_widening;
 mod character_scalars;
 #[path = "language/checked_literal_format.rs"]
 mod checked_literal_format;
+#[path = "language/class_functions.rs"]
+mod class_functions;
 #[path = "language/class_declarations.rs"]
 mod class_declarations;
 #[path = "language/class_inheritance.rs"]
@@ -99,6 +105,8 @@ mod copy_payloads;
 mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
+#[path = "language/copy_try_owned.rs"]
+mod copy_try_owned;
 #[path = "language/explicit_mutation.rs"]
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
@@ -143,6 +151,8 @@ mod interop_scalar_widen;
 mod interpreter_scalar_widen;
 #[path = "language/let_exits.rs"]
 mod let_exits;
+#[path = "language/list_chains.rs"]
+mod list_chains;
 #[path = "language/list_syntax.rs"]
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
@@ -163,6 +173,14 @@ mod match_modes_syntax;
 mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
+#[path = "language/first_tries.rs"]
+mod first_tries;
+#[path = "language/owner_arms.rs"]
+mod owner_arms;
+#[path = "language/nested_patterns.rs"]
+mod nested_patterns;
+#[path = "language/option_ok_or.rs"]
+mod option_ok_or;
 #[path = "language/option_try_semantics.rs"]
 mod option_try_semantics;
 #[path = "language/owned_bounded_box_v1.rs"]
@@ -175,10 +193,14 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_prelude_loops.rs"]
+mod owned_prelude_loops;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
+#[path = "language/owning_record_outcomes.rs"]
+mod owning_record_outcomes;
 #[path = "language/owned_record_updates.rs"]
 mod owned_record_updates;
 #[path = "language/owned_result_variants.rs"]
@@ -195,6 +217,8 @@ mod ownership_control_flow;
 mod ownership_help;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/print_calls.rs"]
+mod print_calls;
 #[path = "language/printing_programs.rs"]
 mod printing_programs;
 #[path = "language/printing_web.rs"]
@@ -223,6 +247,8 @@ mod record_vec_traversal;
 mod records_semantics;
 #[path = "language/records_syntax.rs"]
 mod records_syntax;
+#[path = "language/recursive_variants.rs"]
+mod recursive_variants;
 #[path = "language/refused_spelling_help.rs"]
 mod refused_spelling_help;
 #[path = "language/refutable_match.rs"]
@@ -261,6 +287,8 @@ mod string_plus;
 mod string_replacement;
 #[path = "language/string_scalars.rs"]
 mod string_scalars;
+#[path = "language/streamed_output.rs"]
+mod streamed_output;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
 #[path = "language/text_contracts.rs"]
@@ -275,6 +303,8 @@ mod text_toolkit_v1;
 mod text_views;
 #[path = "language/try_then_owned.rs"]
 mod try_then_owned;
+#[path = "language/tuple_match.rs"]
+mod tuple_match;
 #[path = "language/tuples.rs"]
 mod tuples;
 #[path = "language/u8_scalars.rs"]
@@ -329,6 +359,12 @@ mod owned_string_records_v1;
 mod string_operand_reads;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
+#[path = "language/vec_pop.rs"]
+mod vec_pop;
+#[path = "language/wasm_host_memory.rs"]
+mod wasm_host_memory;
+#[path = "language/wasm_leaf_memory.rs"]
+mod wasm_leaf_memory;
 #[path = "language/wasm_read_windows.rs"]
 mod wasm_read_windows;
 #[path = "language/wasm_text_memory.rs"]
@@ -343,10 +379,14 @@ mod owned_text_loop_exits;
 mod generic_bodies;
 #[path = "language/generic_relay_collections.rs"]
 mod generic_relay_collections;
+#[path = "language/generic_borrowed_vectors.rs"]
+mod generic_borrowed_vectors;
 #[path = "language/generic_type_arguments.rs"]
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
+#[path = "language/owned_vec_replacement.rs"]
+mod owned_vec_replacement;
 
 #[path = "language/cleanup_capacity.rs"]
 mod cleanup_capacity;
@@ -357,6 +397,8 @@ mod string_conditions;
 #[path = "language/wasm_text_toolkit_v1.rs"]
 mod wasm_text_toolkit_v1;
 
+#[path = "language/web_command_input.rs"]
+mod web_command_input;
 #[path = "language/web_live_entries.rs"]
 mod web_live_entries;
 

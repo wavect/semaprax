@@ -166,18 +166,19 @@ mod refusal {
     }
 
     /// A handler reaching a capability it never declared is refused, not
-    /// silently granted because it is "a route handler".
+    /// silently granted because it is "a route handler". The capability is
+    /// the argument list: an output effect left out is written by the parser
+    /// for every function of a file (#3029), and so is one that the `permit`
+    /// of the file covers (#3036), so neither is a refusal to pin.
     #[test]
     fn a_handler_calling_an_undeclared_effect_is_spx_e102() {
         let source = r#"
 module app.hostile_routing;
 
-permit { process.stdout.write }
-
 @id("app.hostile_routing.handler")
 fn handler(view: borrow Slice<u8>) -> usize
 {
-    stdout_write(view)
+    byte_len(view) + args_len()
 }
 
 @id("app.main")
@@ -186,12 +187,10 @@ fn main() -> i64
     0
 }
 "#;
-        // Output is implied. Reading process arguments still requires a declaration.
-        assert!(diagnostic_codes(source).is_empty());
-        let undeclared = source
-            .replace("process.stdout.write", "process.args.read")
-            .replace("stdout_write(view)", "args_len()");
-        assert_eq!(diagnostic_codes(&undeclared), vec!["SPX-E102".to_owned()]);
+        // Reading process arguments requires a declaration; output is implied.
+        assert_eq!(diagnostic_codes(source), vec!["SPX-E102".to_owned()]);
+        let output = source.replace("args_len()", "stdout_write(view)");
+        assert!(diagnostic_codes(&output).is_empty());
     }
 
     /// A handler that declares the effect it needs still cannot reach it
@@ -204,9 +203,9 @@ module app.hostile_routing;
 
 @id("app.hostile_routing.handler")
 fn handler(view: borrow Slice<u8>) -> usize
-    uses { process.stdout.write }
+    uses { process.args.read }
 {
-    stdout_write(view)
+    byte_len(view) + args_len()
 }
 
 @id("app.main")

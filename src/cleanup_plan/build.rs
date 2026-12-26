@@ -55,8 +55,10 @@ mod lexical_status;
 mod live_flags;
 mod owned_try;
 mod record_destructure;
+pub(super) mod refusal_states;
 mod renewal;
 mod schema;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transfer;
@@ -529,6 +531,19 @@ struct ConditionalFlowVariant {
 }
 
 impl FlowState {
+    /// Whether both states own exactly the same values. A join keeps the owned
+    /// variants in the order of their identities, so an `if` or `match` beside
+    /// them may leave another order than it found; that moves no ownership.
+    fn owns_same(&self, other: &Self) -> bool {
+        self.live_order == other.live_order
+            && self.renewals == other.renewals
+            && self.conditional_variants.len() == other.conditional_variants.len()
+            && self
+                .conditional_variants
+                .iter()
+                .all(|variant| other.conditional_variants.contains(variant))
+    }
+
     fn is_live(&self, flag: LivenessFlagId) -> bool {
         self.live_order.contains(&flag)
             || self
@@ -627,6 +642,7 @@ struct PlanBuilder<'a> {
     string_appends: BTreeMap<ExpressionId, ExpressionId>,
     string_owner_moves: BTreeSet<ExpressionId>,
     string_condition_reads: BTreeSet<ExpressionId>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
 }
 
 impl<'a> PlanBuilder<'a> {
@@ -2544,16 +2560,15 @@ impl<'a> PlanBuilder<'a> {
                             }
                             crate::host_io_ops::resolved_params(op)
                         } else if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-                            if instance.is_some()
-                                || !type_arguments.is_empty()
-                                || args.len() != op.argument_count()
-                            {
-                                return Err(plan_error(format!(
-                                    "cleanup immutable list call `{}` has inconsistent shape",
-                                    expression.id
-                                )));
-                            }
-                            op.resolved_params()
+                            op.resolved_signature(type_arguments)
+                                .filter(|_| instance.is_none() && args.len() == op.argument_count())
+                                .ok_or_else(|| {
+                                    plan_error(format!(
+                                        "cleanup immutable list call `{}` has inconsistent shape",
+                                        expression.id
+                                    ))
+                                })?
+                                .0
                         } else if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
                             iterator::resolved_params(
                                 &self.program.declarations,
@@ -2744,7 +2759,10 @@ impl<'a> PlanBuilder<'a> {
                         }
                         if *mode == ResolvedMatchMode::Value
                             && self.needs_drop(&arms[0].value.ty)?
-                            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+                            && !crate::hir::collection_outcome::arm_owner_leaf(
+                                &self.program.declarations,
+                                &arms[0].value.ty,
+                            )
                         {
                             return Err(plan_error(
                                 "droppable match result reached the copy-only cleanup slice",
@@ -3812,7 +3830,7 @@ impl<'a> PlanBuilder<'a> {
                     arms,
                     index,
                     mut decision,
-                    branch_state,
+                    mut branch_state,
                     arm_results,
                     source,
                 } => {
@@ -3910,7 +3928,7 @@ impl<'a> PlanBuilder<'a> {
                                 decision = next_decision;
                             }
                         }
-                        let arm_state = if let Some(arm_region) = arm_region {
+                        let mut arm_state = if let Some(arm_region) = arm_region {
                             self.prepare_variant_match_arm(
                                 expression,
                                 mode,
@@ -3934,7 +3952,7 @@ impl<'a> PlanBuilder<'a> {
                                 arm_state.clone(),
                                 guard_region.unwrap_or(active_region),
                             )?;
-                            arm_entry = self.finish_variant_guard(
+                            (arm_entry, arm_state) = self.finish_variant_guard(
                                 guard,
                                 lowered,
                                 &branch_state,
@@ -3942,6 +3960,7 @@ impl<'a> PlanBuilder<'a> {
                                 active_region,
                                 guard_region,
                             )?;
+                            branch_state = self.after_variant_guard(branch_state, &arm_state)?;
                         }
                         frames.push(Frame::MatchAfterArm {
                             expression,
@@ -4045,7 +4064,7 @@ impl<'a> PlanBuilder<'a> {
                         let is_droppable_result = self.needs_drop(&expression.ty).unwrap_or(false);
                         if !direct_single_catchall
                             && !is_droppable_result
-                            && merged_state != entry_state
+                            && !merged_state.owns_same(&entry_state)
                         {
                             return Err(plan_error(
                                 "refutable match changes owned liveness, which the \
@@ -5489,7 +5508,8 @@ impl<'a> PlanBuilder<'a> {
         {
             return Err(plan_error(
                 "postfix `?` has inconsistent source, value, residual, or function types",
-            ));
+            )
+            .with_help(TRY_SHAPE_HELP));
         }
         for ty in [&operand.ty, residual_type] {
             let facts = self
@@ -5941,7 +5961,10 @@ impl<'a> PlanBuilder<'a> {
         }
         if *mode == ResolvedMatchMode::Value
             && self.needs_drop(&arms[0].value.ty)?
-            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+            && !crate::hir::collection_outcome::arm_owner_leaf(
+                &self.program.declarations,
+                &arms[0].value.ty,
+            )
         {
             return Err(plan_error(
                 "droppable match result reached the copy-only cleanup slice",
@@ -6050,7 +6073,7 @@ impl<'a> PlanBuilder<'a> {
         }
 
         let mut decision = scrutinee_result.block;
-        let branch_state = scrutinee_result.state;
+        let mut branch_state = scrutinee_result.state;
         let source = scrutinee_result.owned_source;
         let mut arm_results = Vec::with_capacity(arms.len());
         let first = self.prepare_true_iterator_match(expression, region)?;
@@ -6113,7 +6136,7 @@ impl<'a> PlanBuilder<'a> {
                 }
             }
 
-            let arm_state = if let Some(arm_region) = arm_region {
+            let mut arm_state = if let Some(arm_region) = arm_region {
                 self.prepare_variant_match_arm(
                     expression,
                     *mode,
@@ -6137,7 +6160,7 @@ impl<'a> PlanBuilder<'a> {
                     arm_state.clone(),
                     guard_region.unwrap_or(region),
                 )?;
-                arm_entry = self.finish_variant_guard(
+                (arm_entry, arm_state) = self.finish_variant_guard(
                     guard,
                     lowered,
                     &branch_state,
@@ -6145,6 +6168,7 @@ impl<'a> PlanBuilder<'a> {
                     region,
                     guard_region,
                 )?;
+                branch_state = self.after_variant_guard(branch_state, &arm_state)?;
             }
             let mut result = self.lower_expr_recursive_reference(
                 &arm.value,
@@ -6368,6 +6392,9 @@ fn condition_id(expression: &ResolvedExpr) -> Result<ExpressionId, Diagnostic> {
     };
     Ok(condition.id.clone())
 }
+
+/// What to write where `?` cannot pass the error on.
+const TRY_SHAPE_HELP: &str = "`?` needs a `Result` of Copy scalars on both sides, or the same `string` error on both; otherwise write the arms: `match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`";
 
 fn plan_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-H006", format!("cleanup plan: {}", message.into()))

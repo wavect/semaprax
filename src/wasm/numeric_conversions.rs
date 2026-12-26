@@ -196,6 +196,10 @@ pub(super) fn runtime(program: &ResolvedProgram) -> String {
     if crate::list_ops::resolved_program_uses_list(program) {
         runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 19 || code === 20) throw new SpxSemanticFailure(\"semaprax.runtime.v1\", 2, \"SEMAPRAX List limit exceeded\");");
     }
+    // The same holds for a package with nodes.
+    if crate::recursive_variants::program_uses(program) {
+        runtime = runtime.replace(FAILURE, "    spx_contract_fail: code => {\n      if (code === 37) throw new SpxSemanticFailure(\"semaprax.runtime.v1\", 4, \"SEMAPRAX recursive variant node limit exceeded\");");
+    }
     runtime
 }
 

@@ -206,14 +206,13 @@ fn vec_for_preserves_source_and_lowers_all_copy_scalars() {
 
 #[test]
 fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
+    // A computed vector gets a name of its own.
     let computed = SOURCE.replacen(
         "for item in values",
-        "for item in vec_clear<i64>(values)",
+        "for item in { vec_clear<i64>(values) }",
         1,
     );
-    assert!(verify::verify(&parsed(&computed))
-        .iter()
-        .any(|d| d.code == "SPX-T284"));
+    assert!(verify::verify(&parsed(&computed)).is_empty());
 
     let nested = SOURCE.replacen(
         "let seen = item; 0usize",

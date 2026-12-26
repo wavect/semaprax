@@ -54,6 +54,60 @@ identically to pre-feature output.
    Wasm `block`/`loop`/`br_if`); interpreted programs run under the existing
    fuel budget and fail closed with the existing exhausted-budget outcome.
 
+## Invariants
+
+`invariant <bool>` after the condition states what holds before the loop and after
+every pass. Several are allowed, before or after one
+[`decreases`](PROPERTY-TESTS-V1.md#decreases-clauses), and `loop` takes both:
+
+```semaprax
+module demo.invariant;
+
+@id("demo.sum")
+fn sum(n: i64) -> i64
+    requires n >= 0 && n <= 1000
+    ensures result == n * (n - 1) / 2
+{
+    let mut i = 0;
+    let mut s = 0;
+    while i < n
+        invariant s == i * (i - 1) / 2
+        invariant i <= n
+        decreases n - i
+    {
+        s += i;
+        i += 1;
+    }
+    s
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    sum(5)
+}
+```
+
+- The clauses are checked in front of the loop and after each pass, also one that
+  `continue` ended, on every engine. `break` and `return` leave without a check.
+- A false one is a contract failure, `semaprax.contract.v1/1`, as of a false
+  `requires`. `run` and a native program name the clause and the step:
+  `contract: invariant s >= 0 after a pass in demo.sum`, or `at entry`.
+- A clause takes what a `requires` takes and the locals of the function. It calls no
+  function with an effect (`SPX-C102`), assigns nothing and does not leave the loop
+  (`SPX-P106`).
+- `fmt` prints the invariants first, then `decreases`, in the line of the loop.
+- `for` and `while let` take no clause; the refusal shows the loop that does.
+  `invariant` stays an ordinary name elsewhere.
+- In the graph each clause has two functions with the identities
+  `loop:<function>#<number>.entry` and `.pass`, whose `requires` is the clause.
+  `doc`, `properties` and a verdict list only the functions of the author.
+- `check --contract-verdict` proves the `ensures` of `demo.sum` from its invariants:
+  they hold at entry, one pass keeps them, and with `i >= n` they give the result,
+  without an overflow on the way. It names the step that it cannot show, and says
+  that the loop ends only when the `decreases` is shown too. See
+  [the contract verdict](CONTRACTS-AND-TESTS-FACTS-V1.md#loop-invariants-body_invariants).
+
 ## Admitted profile (v1 only)
 
 Loop conditions and bodies may contain only Copy-scalar operations:
@@ -99,8 +153,11 @@ that releases it on every iteration. Values made only of Copy scalars need none.
 A loop body or condition therefore also admits:
 
 - a call of a declared generic function whose type arguments, instantiated
-  by-value parameters and result are Copy scalars, with at most the
-  effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
+  by-value parameters and result are Copy scalars, and whose other parameters
+  borrow a vector of them, with at most the effects other loop calls may use:
+  `best = larger<i64>(i, best, i > best);`. The call may omit the type arguments
+  where a call outside a loop may. In a generic function it may pass on a type
+  parameter, `larger<T>(item, best, true)`; each instance has to follow this rule;
 - construction, field reads, by-value passing and return of a flat Copy record,
   meaning a record with at least one field whose every field is a Copy scalar
   after type substitution, also when it is generic, has more than eight fields
@@ -109,9 +166,8 @@ A loop body or condition therefore also admits:
 
 Operands are scanned like any other loop expression, evaluation stays left to
 right, and an update completes before the binding is replaced. These keep
-`SPX-T252`: generic calls with an owned, borrowed or `own` parameter or an owned
-result, calls whose type arguments are abstract inside a template, updates of
-records with owned or nested fields, and classes. `Vec<R>` elements keep
+`SPX-T252`: generic calls with an owned, `own` or other borrowed parameter or an owned
+result, updates of records with owned or nested fields, and classes. `Vec<R>` elements keep
 the narrower record shape of their own profile.
 
 ### Class methods
@@ -275,3 +331,63 @@ loops over aggregates/resources or any non-Copy content inside loops, field
 mutation, cleanup-plan back-edges, generic-template loops, patch/evidence
 admission for while-bearing programs, property-test generation inside loops,
 or any hosted-CI promotion beyond the gates listed above.
+
+## Quantifiers
+
+`forall i in a..b: p` and `exists i in a..b: p` state a condition for every
+index of a range, or for one of them. They stand in `requires`, `ensures`,
+`invariant`, `assert(…)` and anywhere a `bool` is read:
+
+```text
+fn pick(items: Vec<i64>, k: i64) -> i64
+    requires items.len() > 0 && (exists x in items: x == k) && forall x in items: x >= 0
+{ items[0] }
+
+while i < n invariant forall j in 0..i: j <= total + 1 { … }
+```
+
+- The range is `a..b` or `a..=b`. `forall x in items: p` runs over a list by
+  its name. `fmt` keeps the element spelling when it reproduces the same
+  checks. The index of `x` in a diagnostic is `x_index`. `=>` may
+  stand for the `:`, and `forall i: usize in …` says the type of the index.
+  Without it the bounds determine the index type. A length or a `usize`
+  bound selects `usize`, otherwise the index is `i64` even when used to read
+  a list. A nested quantifier may read an outer index.
+- The condition runs to the end of its clause. In front of `&&`, `||` or
+  another operator the quantifier stands in parentheses.
+- An empty range is true for `forall` and false for `exists`. `&&` and `||`
+  keep their order: behind a false `n > 0 &&` the quantifier does not run.
+- It is checked at run time on every engine and by `properties`, as a loop
+  with the step limit of a loop: the parser adds two functions for each,
+  `forall_1` with the loop and `forall_1_at` for one index, which `fmt`
+  leaves out again and `properties` does not list. The parser skips numbers
+  that would reuse an authored name or capture a reference to either helper.
+  A function named `forall_1` in the source keeps its own identity.
+- A `forall` that is a whole clause or one side of its `&&` names the clause,
+  the function and the index where it is false: `contract: requires forall i
+  in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first
+  argument is the index, the others are what the condition reads. The status
+  is that of an `ensures` in a postcondition and a `requires` elsewhere. Behind
+  `||` or `!`, in parentheses, and for `exists`, the clause that holds it is
+  false and no index is named. A comparison also reads the boolean value.
+  For example, `false == forall i in 0..1: i > 0` is true.
+- The condition reads parameters, `result`, and locals whose `let` says the
+  type or begins with a literal. Any other local is refused (`SPX-P106`, with
+  the `let` to write). `result` is a number or a list of numbers: `ensures
+  forall i in 1..result.len(): result[i - 1] <= result[i]` and `ensures forall
+  x in result: x >= 0`. Any other result is refused with the same code; state
+  that where the value has a name.
+- `properties` takes a false `forall` in the `requires` of the sampled
+  function as an input that is none of the function. In its `ensures` the
+  case has the reason `quantified_ensures_violated`, in an invariant
+  `loop_invariant_violated`.
+- The two functions have identities of their own,
+  `quantifier:requires:app.small#forall_1_at`, so `check` asks for no `@id`,
+  and `doc` and `query` leave them out. An authored `@id` matching this
+  generated identity form is refused with `SPX-P103`. Only the generated
+  loop for the enclosing function’s postcondition can borrow its provisional
+  list result as a quantifier argument.
+- The condition has no effect: its function declares none, so a call that
+  prints or reads is refused there.
+- `check --contract-verdict` reports a clause with a quantifier as sampled,
+  never as proved.

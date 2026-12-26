@@ -25,7 +25,7 @@ pub struct Observed {
     keep_expressions: bool,
 }
 
-pub(super) type Sink = Arc<Mutex<Observed>>;
+pub(crate) type Sink = Arc<Mutex<Observed>>;
 
 thread_local! {
     static ACTIVE: RefCell<Option<Sink>> = const { RefCell::new(None) };
@@ -92,11 +92,11 @@ pub fn unobserved<T>(operation: impl FnOnce() -> T) -> T {
 }
 
 /// The record of the calling thread, to hand to an evaluation thread.
-pub(super) fn current() -> Option<Sink> {
+pub(crate) fn current() -> Option<Sink> {
     ACTIVE.with(|active| active.borrow().clone())
 }
 
-pub(super) fn adopt(sink: Option<Sink>) {
+pub(crate) fn adopt(sink: Option<Sink>) {
     ACTIVE.with(|active| *active.borrow_mut() = sink);
 }
 

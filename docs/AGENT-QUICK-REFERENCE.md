@@ -1414,23 +1414,24 @@ web = ["calculator.add"]
 std.num = "^0.1.0"
 ```
 
-Tables: ordered sections, blank lines, one-line arrays, no comments.
-SPX-J100: first canonical mismatch. Frozen v1: six ordered lines.
+Ordered tables, blank lines, one-line arrays, no comments.
+SPX-J100: first mismatch. Frozen v1: six ordered lines.
 Unknown/reserved: SPX-J120. `[package] profile`: boundary carriers.
 Bundled std.*: 0.1.0; unknown packages/ranges: SPX-J121; separate resolution.
 `[targets] matrix = ["wasm32"]`: native refuses, SPX-J122.
 [Tables](PACKAGE-MANIFEST-V1.md); [frozen v1](PROJECT-MANIFEST-V1.md).
 
-After `module`, no blank line: `use function @id("calculator.add") from calculator.core as add;`.
+Immediately after `module`: `use function @id("calculator.add") from calculator.core as add;`.
 Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
-Unsupported aggregates stay local or need an admitting profile.
+Keep aggregates local unless the profile admits them.
 But without a `profile`, `check`, `run [--native] [-- <arg>...]`, `test`,
 native and web builds take effects, every type and generics between modules,
 also of `std.*`; `permit` in the entry module covers all
 ([rules](PROJECT-PROGRAM-V1.md)).
 
-Test `main`: 0 succeeds; each fn test_<name>() -> i64 runs separately.
+Test `main`: 0 passes. Each fn test_<name>() -> i64 runs alone.
+Only cases with declared inputs need an explicit `@id`.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
 false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
 Failures: ID/outcome, clause, both values. Projects interpret; v26/v28
@@ -1446,8 +1447,7 @@ Vec: `owned-data-api.v1`, `std.collections = "^0.1.0"`, exact
 std.collections.vec.* IDs, explicit Copy-scalar type args. Mutators transfer/return
 owners; no public/generic ABI.
 
-`doctor --profile` only reports support. Source commands: see Command-line
-programs ([V28 limits](PROJECT-MANIFEST-V28.md)).
+`doctor --profile` only reports support. See [source command limits](PROJECT-MANIFEST-V28.md).
 
 `new <dir> --template stdin-stream-data`/`project-scaffold`: v27,
 `language-command-io.stream-data.v1`; main/command fn() -> i64.

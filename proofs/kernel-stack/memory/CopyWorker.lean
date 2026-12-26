@@ -188,13 +188,14 @@ set_option maxHeartbeats 2000000 in
 private theorem steps (m : Bytes) (x : I64) :
     run workerBody m x 65528 65528 0 0 = reads m x := by
   rw [run, ite_eq_left rfl]
-  have a : Fits 1 (slot 65512 0) := by decide
-  have b : Fits 1 (slot 65512 8) := by decide
-  have c : Fits 1 (slot 65528 0) := by decide
+  -- Match the canonical bit-vector literals produced by i32 arithmetic.
+  have a : Fits 1 (slot 65512#32 0) := by decide
+  have b : Fits 1 (slot 65512#32 8) := by decide
+  have c : Fits 1 (slot 65528#32 0) := by decide
   have projected (y : I64) (bytes : Bytes) :
-      load 1 (slot 65520 0) (store 1 (slot 65512 8) y bytes).2 = some y :=
+      load 1 (slot 65520#32 0) (store 1 (slot 65512#32 8) y bytes).2 = some y :=
     (load_store b y bytes).2
-  have published : resultSlot = slot 65528 0 := rfl
+  have published : resultSlot = slot 65528#32 0 := rfl
   simp [execute, localTypes, zero, enter, admission, transfer, reject, leave,
     linear, walk, setLocal, getGlobal, setGlobal, binary, guard, List.set,
     readWord, writeWord, reads, temporary, binding, field, published,

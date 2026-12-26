@@ -546,7 +546,9 @@ rules of Kernel-0 have no loops: `say` is the only meaning here.
   that loop, for the functions that `World.tails` lists, and the
   [check of a receipt](codec/README.md#check-a-module-without-the-compiler) uses it.
 - A plain build omits an overflow check that can never fail
-  ([ranges](../../src/wasm/ranges.rs)). `image` has all checks, so it is another module
+  ([ranges](../../src/wasm/ranges.rs)). The [interval proof](codec/RANGES.md)
+  covers the skip decision for expression trees given sound leaf bounds.
+  Binding discovery is still an assumption. `image` has all checks, so it is another module
   then. The replay shows which case it is: `plainDiffers` is a proof that they differ,
   and that module has only the evaluation of the one file. A build with
   `--certify` keeps every check.

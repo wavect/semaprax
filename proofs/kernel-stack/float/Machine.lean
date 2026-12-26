@@ -1,6 +1,6 @@
 /-
   A small interpreter of the actual instruction bytes of one pure
-  subtraction and its scalar wrapper. The engine is an explicit parameter.
+  binary f64 operation and its scalar wrapper. The engine is an explicit parameter.
   Only checked code slices reach this machine in the export theorem.
 -/
 namespace F64Difference
@@ -9,9 +9,29 @@ abbrev Bits := BitVec 64
 abbrev Depth := BitVec 32
 abbrev Bytes := List Nat
 
-/-- The selected result bits for the one f64.sub in this invocation. -/
+/-- The selected result bits for each possible instruction. The checked
+    worker executes just one. No IEEE or NaN policy is assumed here. -/
 structure Engine where
+  add : Bits → Bits → Bits
   sub : Bits → Bits → Bits
+  mul : Bits → Bits → Bits
+  div : Bits → Bits → Bits
+
+inductive Op where
+  | add | sub | mul | div
+
+def Op.opcode : Op → Nat
+  | .add => 0xa0
+  | .sub => 0xa1
+  | .mul => 0xa2
+  | .div => 0xa3
+
+def Op.result (op : Op) (e : Engine) : Bits → Bits → Bits :=
+  match op with
+  | .add => e.add
+  | .sub => e.sub
+  | .mul => e.mul
+  | .div => e.div
 
 private def ascii (s : String) : Bytes := s.toList.map Char.toNat
 
@@ -66,9 +86,18 @@ private def walk (e : Engine) (call : Call) : Bytes → State → Option State
     let .i flag :: tail := s.stack | none
     guard (flag == 0)
     walk e call code { s with stack := tail }
+  | 0xa0 :: code, s => do
+    let .f y :: .f x :: tail := s.stack | none
+    walk e call code { s with stack := .f (e.add x y) :: tail }
   | 0xa1 :: code, s => do
     let .f y :: .f x :: tail := s.stack | none
     walk e call code { s with stack := .f (e.sub x y) :: tail }
+  | 0xa2 :: code, s => do
+    let .f y :: .f x :: tail := s.stack | none
+    walk e call code { s with stack := .f (e.mul x y) :: tail }
+  | 0xa3 :: code, s => do
+    let .f y :: .f x :: tail := s.stack | none
+    walk e call code { s with stack := .f (e.div x y) :: tail }
   | 0x10 :: index :: code, s => do
     let .f y :: .f x :: tail := s.stack | none
     let back ← call index x y s.depth s.writes

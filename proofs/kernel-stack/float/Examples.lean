@@ -4,7 +4,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
 def original : Declaration :=
-  ⟨"test.floatdiff", "app.diff", "diff", "x", "y", false, "main", 0, false⟩
+  ⟨"test.floatdiff", "app.diff", "diff", "x", "y", false, "main", 0, false, .sub⟩
 
 theorem first_export : accepts original (ascii sampleText) sample = true := by decide +kernel
 
@@ -28,7 +28,7 @@ example : check original (ascii sampleText) sample (ascii "spx_scalar_6170702e64
 -- fail even though a signature-only check would accept it.
 private def shifted : Declaration :=
   ⟨"geometry.projection", "geometry.shift", "shift", "origin", "point",
-   true, "geometry.main", 42, true⟩
+   true, "geometry.main", 42, true, .sub⟩
 private def shiftedText := ascii
   "module geometry.projection;\n\n@id(\"geometry.main\")\nfn main() -> i64\n{\n    42\n}\n\n@id(\"geometry.shift\")\nfn shift(origin: f64, point: f64) -> f64\n{\n    point - origin\n}\n"
 private def shiftedName := ascii "spx_scalar_67656f6d657472792e7368696674"
@@ -48,4 +48,32 @@ example : check shifted shiftedText (synthetic 9 0 1) shiftedName = false := by 
 example : check shifted shiftedText (synthetic 9 1 0) (symbol original) = false := by decide +kernel
 
 #print axioms synthetic_export
+
+-- Synthetic one-instruction changes to the captured subtraction. Specify
+-- the source spelling and opcode independently of render and compile.
+private def expressionText (expression : String) : Bytes :=
+  ascii ("module test.floatdiff;\n\n@id(\"app.diff\")\nfn diff(x: f64, y: f64) -> f64\n" ++
+    "{\n    " ++ expression ++ "\n}\n\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n")
+
+private def binaryFile (opcode : Nat) (rev : Bool) : Bytes :=
+  let bytes := sample.set 226 opcode
+  if rev then (bytes.set 223 1).set 225 0 else bytes
+
+private def binaryCheck (op : Op) (rev : Bool) (expression : String) (raw : Bytes) :=
+  check { original with op := op, reversed := rev } (expressionText expression) raw (symbol original)
+
+example : binaryCheck .add false "x + y" (binaryFile 0xa0 false) = true := by decide +kernel
+example : binaryCheck .add true "y + x" (binaryFile 0xa0 true) = true := by decide +kernel
+example : binaryCheck .mul false "x * y" (binaryFile 0xa2 false) = true := by decide +kernel
+example : binaryCheck .mul true "y * x" (binaryFile 0xa2 true) = true := by decide +kernel
+example : binaryCheck .div false "x / y" (binaryFile 0xa3 false) = true := by decide +kernel
+example : binaryCheck .div true "y / x" (binaryFile 0xa3 true) = true := by decide +kernel
+
+-- Wrong source token, different supported opcode, unsupported f64.min,
+-- and reversed reads for a commutative operation must all be rejected.
+example : binaryCheck .mul false "x / y" (binaryFile 0xa2 false) = false := by decide +kernel
+example : binaryCheck .div true "y / x" (binaryFile 0xa2 true) = false := by decide +kernel
+example : binaryCheck .add false "x + y" (binaryFile 0xa4 false) = false := by decide +kernel
+example : binaryCheck .add false "x + y" (binaryFile 0xa0 true) = false := by decide +kernel
+
 end F64Difference.Projected

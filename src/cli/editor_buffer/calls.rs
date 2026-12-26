@@ -1,6 +1,6 @@
 //! Byte-bounded views over the ordinary standalone call-site index.
 use super::{envelope, MAX_REPORT};
-use semaprax::editor_sites::{grouped_calls, CallDirection, NeighborCalls};
+use semaprax::editor_sites::{grouped_calls, grouped_calls_at, CallDirection, NeighborCalls};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -113,13 +113,20 @@ impl Page<'_> {
     }
 }
 
-pub(super) fn run(args: &[String]) -> Result<(), u8> {
+pub(super) fn run(operation: &str, args: &[String]) -> Result<(), u8> {
     let bad_args = || {
-        eprintln!("invalid editor-buffer calls arguments");
+        eprintln!("invalid editor-buffer {operation} arguments");
         2u8
     };
-    let [id, direction, size, rest @ ..] = args else {
+    let [selector, direction, size, rest @ ..] = args else {
         return Err(bad_args());
+    };
+    let offset = match operation {
+        "calls" if !selector.is_empty() && selector.len() <= 256 => None,
+        "calls-at" if selector.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(selector.parse::<usize>().map_err(|_| bad_args())?)
+        }
+        _ => return Err(bad_args()),
     };
     let way = match direction.as_str() {
         "incoming" => CallDirection::Incoming,
@@ -127,16 +134,14 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         _ => return Err(bad_args()),
     };
     let budget = size.parse::<usize>().map_err(|_| bad_args())?;
-    if id.is_empty()
-        || id.len() > 256
-        || rest.len() > 1
+    if rest.len() > 1
         || !size.bytes().all(|b| b.is_ascii_digit())
         || !(1..=MAX_REPORT).contains(&budget)
     {
         return Err(bad_args());
     }
     let refused = || {
-        eprintln!("editor-buffer calls refused source, identity, cursor or budget");
+        eprintln!("editor-buffer {operation} refused source, identity, cursor or budget");
         1u8
     };
     let mut source = String::new();
@@ -148,14 +153,20 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     if source.len() as u64 > MAX_SOURCE {
         return Err(refused());
     }
-    let groups = grouped_calls(&source, id, way).ok_or_else(refused)?;
+    let (id, groups) = match offset {
+        Some(at) => grouped_calls_at(&source, at, way).ok_or_else(refused)?,
+        None => (
+            selector.clone(),
+            grouped_calls(&source, selector, way).ok_or_else(refused)?,
+        ),
+    };
     let digest = format!(
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
     );
     let page = Page {
         digest: &digest,
-        id,
+        id: &id,
         direction,
         groups: &groups,
         total: groups.iter().map(|g| g.sites.len()).sum(),

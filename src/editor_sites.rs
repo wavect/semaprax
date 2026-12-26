@@ -149,9 +149,16 @@ fn site(row: &Site<'_>) -> Value {
 /// Maximum number of byte offsets in one checked navigation request.
 pub const MAX_AT_OFFSETS: usize = 64;
 
-/// Resolve positions against one checked snapshot. Validate every position
-/// before indexing and keep nulls and duplicates in the original order.
-pub fn at_batch(source: &str, offsets: &[usize]) -> Option<Vec<Value>> {
+struct Position<'a> {
+    target: &'a crate::ast::Function,
+    call: Option<&'a Site<'a>>,
+}
+
+fn with_positions<T>(
+    source: &str,
+    offsets: &[usize],
+    project: impl FnOnce(&Index<'_>, Vec<Option<Position<'_>>>) -> Option<T>,
+) -> Option<T> {
     if source.len() > MAX_INPUT
         || !(1..=MAX_AT_OFFSETS).contains(&offsets.len())
         || offsets.iter().any(|&at| !source.is_char_boundary(at))
@@ -169,26 +176,39 @@ pub fn at_batch(source: &str, offsets: &[usize]) -> Option<Vec<Value>> {
             target.get_or_insert(function);
         }
     }
-    let mut uses = BTreeMap::new();
-    for row in &index.calls {
-        *uses.entry(row.target).or_insert(0usize) += 1;
+    let mut positions = Vec::with_capacity(offsets.len());
+    for &at in offsets {
+        let i = index.calls.partition_point(|row| row.span.end <= at);
+        let call = index.calls.get(i).filter(|row| row.span.start <= at);
+        let target = match call {
+            Some(row) => Some(*index.functions.get(row.target)?),
+            None => declarations[&at],
+        };
+        positions.push(target.map(|target| Position { target, call }));
     }
-    offsets
-        .iter()
-        .map(|&at| {
-            let i = index.calls.partition_point(|row| row.span.end <= at);
-            let hit = index.calls.get(i).filter(|row| row.span.start <= at);
-            let target = match hit {
-                Some(row) => *index.functions.get(row.target)?,
-                None => match declarations[&at] {
-                    Some(function) => function,
-                    None => return Some(Value::Null),
-                },
-            };
-            let count = uses.get(target.stable_id.as_str()).copied().unwrap_or(0);
-            Some(json!({"function":declaration(&index, target),"call":hit.map(site),"uses":count}))
-        })
-        .collect()
+    project(&index, positions)
+}
+
+/// Resolve positions against one checked snapshot. Validate every position
+/// before indexing and keep nulls and duplicates in the original order.
+pub fn at_batch(source: &str, offsets: &[usize]) -> Option<Vec<Value>> {
+    with_positions(source, offsets, |index, positions| {
+        let mut uses = BTreeMap::new();
+        for row in &index.calls {
+            *uses.entry(row.target).or_insert(0usize) += 1;
+        }
+        let matches = positions
+            .into_iter()
+            .map(|position| {
+                let Some(Position { target, call }) = position else {
+                    return Value::Null;
+                };
+                let count = uses.get(target.stable_id.as_str()).copied().unwrap_or(0);
+                json!({"function":declaration(index, target),"call":call.map(site),"uses":count})
+            })
+            .collect();
+        Some(matches)
+    })
 }
 
 /// Return all admitted sites, or the declaration and use count at a byte offset.
@@ -245,9 +265,30 @@ pub fn grouped_calls(
     let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
     let index = index(&program, &tokens)?;
     index.functions.get(id)?;
+    Some(group_sites(&index, id, direction))
+}
+
+/// Resolve the same declaration as `at` and group calls on that exact index.
+/// An offset outside a checked name has no identity to page over.
+pub fn grouped_calls_at(
+    source: &str,
+    offset: usize,
+    direction: CallDirection,
+) -> Option<(String, Vec<NeighborCalls>)> {
+    with_positions(source, &[offset], |index, mut positions| {
+        let target = positions.pop().flatten()?.target;
+        let id = &target.stable_id;
+        if id.is_empty() || id.len() > MAX_ID {
+            return None;
+        }
+        Some((id.clone(), group_sites(index, id, direction)))
+    })
+}
+
+fn group_sites(index: &Index<'_>, id: &str, direction: CallDirection) -> Vec<NeighborCalls> {
     let mut groups = Vec::<NeighborCalls>::new();
     let mut positions = BTreeMap::new();
-    for call in index.calls {
+    for call in &index.calls {
         let (root, neighbor) = match direction {
             CallDirection::Incoming => (call.target, call.caller),
             CallDirection::Outgoing => (call.caller, call.target),
@@ -265,7 +306,7 @@ pub fn grouped_calls(
                 .push([call.span.start, call.span.end]);
         }
     }
-    Some(groups)
+    groups
 }
 
 /// A preview has no path or commit authority. Keep comments, spacing and CRLF

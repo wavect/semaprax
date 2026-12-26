@@ -228,9 +228,33 @@ fn map_writeback_refuses_aliases_immutable_locals_and_joins() {
         "let mut m: Map<i64, i64> = {}; if true { put(&mut m, 1); }",
         "let mut m: Map<i64, i64> = {}; put(m, 1);",
         "let mut m: Map<i64, i64> = {}; while false { put(&mut m, 1); }",
+        "let mut m: Map<i64, i64> = {}; put(&mut m, 1); let mut m: Map<i64, i64> = {};",
+        "let mut m: Map<i64, i64> = {}; put(&mut m, 1); let (m, n) = (1, 2);",
+        "let mut m: Map<i64, i64> = {}; put(&mut m, 1); let f = |m: i64| m;",
+        "let alias = put; let mut m: Map<i64, i64> = {}; alias(&mut m, 1);",
+        "let mut m: Map<i64, i64> = {}; put(&mut m[0], 1);",
+        "let mut m: Map<i64, i64> = {}; put(&mut m, { m[1] = 3; 1 });",
+        "let mut m: Map<i64, i64> = {}; put();",
     ] {
         let source =
             format!("fn put(m: &mut Map<i64, i64>, k: i64) {{ m[k] = 3; }} fn main() {{ {body} }}");
         refused(&source, "SPX-P106", &["&mut m", "let mut next"]);
     }
+}
+
+#[test]
+fn map_writeback_refuses_incomplete_inputs_and_result_shadowing() {
+    for source in [
+        "fn put(m: &mut Map<i64, i64>) { m[1] = 1;",
+        "fn put(m: &mut Map<i64, i64>) { m[1] = 1; } fn main() { put(&mut ); }",
+        "fn put(m: &mut Map<i64, i64>) { m[1] = 1; } fn main() { put(&mut m]; }",
+        "fn put(m: &mut Map<i64, i64>) -> i64 { return m[1] }",
+    ] {
+        assert!(!refusals(source).is_empty(), "{source}");
+    }
+    refused(
+        "fn read(m: &mut Map<i64, i64>) -> i64 { m[1] = 2; 2 } fn main() { let mut m: Map<i64, i64> = {}; let m = read(&mut m); }",
+        "SPX-P106",
+        &["&mut m", "let mut next"],
+    );
 }

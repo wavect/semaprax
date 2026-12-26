@@ -187,5 +187,28 @@ theorem agrees {text raw name : Raw} (checked : check text raw name = true) :
   simp only [run, scanned, Option.bind_eq_bind, Option.bind_some]
   exact invoke_first m x
 
+/-- Source values of the one record in the exact spelling above. This
+    representation has no addresses and no dependency on the Wasm layout. -/
+structure Pair where
+  left : BitVec 64
+
+/-- Denotation of this one function. Bind its parameter to the named field
+    of a fresh record, then project that field from the local binding. -/
+def sourceFirst (value : BitVec 64) : BitVec 64 :=
+  let pair : Pair := { left := value }
+  pair.left
+
+/-- A closed source and export relation for one fresh call. This says
+    nothing about other record programs or the receipt's semantic graph. -/
+def Certified (text raw name : Raw) : Prop :=
+  text = source ∧ name = symbol ∧
+  ∀ (m : Bytes) (x : BitVec 64), ∃ finalMem, run raw m x =
+    some ⟨sourceFirst x,65536,0,0,finalMem⟩ ∧ Isolated m finalMem
+
+theorem certifies {text raw name : Raw} (checked : check text raw name = true) :
+    Certified text raw name := by
+  exact agrees checked
+
 #print axioms agrees
+#print axioms certifies
 end FrameMemory.CopyExport

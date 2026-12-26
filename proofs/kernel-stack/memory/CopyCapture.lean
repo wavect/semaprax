@@ -60,6 +60,9 @@ def captured : Raw :=
 
 theorem checked : check capturedText captured capturedName = true := by decide +kernel
 
+theorem captured_export : Certified capturedText captured capturedName :=
+  certifies checked
+
 theorem returns_first (m : Bytes) (x : BitVec 64) :
     ∃ finalMem, run captured m x = some ⟨x,65536,0,0,finalMem⟩ ∧
       Isolated m finalMem :=
@@ -77,5 +80,6 @@ example : check capturedText (captured.set 920 70) capturedName = false := by de
 example : check capturedText (captured.set 934 8) capturedName = false := by decide +kernel
 
 #print axioms checked
+#print axioms captured_export
 #print axioms returns_first
 end FrameMemory.CopyExport

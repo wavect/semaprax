@@ -325,6 +325,72 @@ class Floating(Case):
         self.assertIsNone(c.floating.candidate(data, self.module.read_bytes(), [symbol("app.diff")]))
 
 
+class CopyExport(Case):
+    """The one-field Copy projection with a private Wasm frame."""
+
+    SOURCE = """module aff.core;
+
+@id("aff.pair")
+record Pair {
+    @id("aff.pair.left")
+    left: i64,
+}
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let pair = Pair { left: value };
+    pair.left
+}
+
+@id("aff.main")
+fn main() -> i64
+{
+    0
+}
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.build(self.SOURCE, "--export", "aff.first")
+        receipt = json.loads(self.receipt.read_text())
+        self.assertEqual(receipt["source"], self.SOURCE)
+        self.assertEqual(receipt["exports"][0]["status"], "uncertified")
+
+    @unittest.skipUnless("LEANCHECKER" in os.environ, "needs LEANCHECKER")
+    def test_first_is_certified_with_fresh_replay(self):
+        result = self.check("--source", self.work / "case.spx", "--replay", os.environ["LEANCHECKER"])
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        self.assertEqual(report["claim"], c.copy_export.CLAIM)
+        self.assertIn("aff.first", report["claim"]["scope"])
+        self.assertEqual(report["source"]["compared"], "matches")
+        self.assertEqual(report["exports"], [dict(
+            name="spx_scalar_6166662e6669727374", function="aff.first",
+            status="certified", ends="proved", calls=[], host=[], depth_limit="not reached",
+        )])
+        self.assertIs(report["lean"]["replayed"], True)
+        self.assertLessEqual(
+            set(report["lean"]["axioms"]), {"propext", "Classical.choice", "Quot.sound"}
+        )
+
+    def test_a_changed_result_load_is_refused_with_a_fresh_digest(self):
+        raw = bytearray(self.module.read_bytes())
+        self.assertEqual(raw[932:935], b"\x29\x03\x00")  # i64.load align=8 offset=0
+        raw[934] = 8
+        self.replace(bytes(raw))
+        self.refused(b"the file does not have the code of the source")
+
+    def test_a_changed_projection_is_refused_with_the_original_module(self):
+        graph = json.loads(self.receipt.read_text())["graph"]
+        fn = next(node for node in graph["nodes"] if node["id"] == "aff.first")
+        field, = fn["body"]["tail"]["place"]["projections"]
+        self.assertEqual(field["field"], "aff.pair.left")
+        field["field"] = "aff.pair.right"
+        self.rewrite(graph=graph)
+        self.refused(b"Copy graph")
+
+
 class Entries(Case):
     """Single exports of a module that has other functions."""
 
@@ -650,7 +716,9 @@ class Shipped(unittest.TestCase):
     def test_the_compiler_has_the_files_of_this_checker(self):
         """`semaprax certificate export-checker` writes all that a check loads."""
         proofs = HERE.parents[1]
-        parts = [*c.PARTS, c.entries.PART, *c.statements.PARTS, *c.floating.PARTS]
+        parts = [
+            *c.PARTS, c.entries.PART, *c.statements.PARTS, *c.floating.PARTS, *c.copy_export.PARTS,
+        ]
         loaded = [getattr(m, "__file__", None) for m in sys.modules.values()]
         paths = [Path(name).resolve() for name in [*parts, *filter(None, loaded)]]
         needed = {

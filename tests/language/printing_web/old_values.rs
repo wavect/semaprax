@@ -163,3 +163,40 @@ fn main() {
         "4 5\n",
     );
 }
+
+#[test]
+fn an_arm_that_prints_binds_the_name_of_the_let() {
+    let source = r#"fn show(c: Option<i64>) -> i64 {
+    let n = match c { Some(n) => { println("{} {}", n, 1); n * 2 }, None => { return 9; }, };
+    n + 1
+}
+fn main() { println(show(Some(4))); println(show(None)); }
+"#;
+    default_prints(source, 0, "4 1\n9\n9\n");
+    let path = std::path::Path::new("arm.spx");
+    let program = semaprax::check(source, path).unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let again = semaprax::check(&canonical, path).unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    assert_eq!(
+        semaprax::graph::to_json(&program).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+}
+
+#[test]
+fn an_arm_that_prints_renames_captured_operands_but_keeps_outer_uses() {
+    // The label is literal text. Only the field reads the shadowing payload.
+    let source = r#"fn show(c: Option<i64>) -> i64 {
+    let n = 7;
+    let v = match c { Some(n) => { println("n = {n}"); n * 2 }, None => { return 9; }, };
+    n * 10 + v
+}
+fn main() { println(show(Some(4))); }
+"#;
+    default_prints(source, 0, "n = 4\n78\n");
+    let typo = source.replace("{n}", "{nmae}");
+    let error = semaprax::parse(&typo, "unknown.spx").unwrap_err();
+    assert_eq!(error.code, "SPX-T204");
+    assert!(error.message.contains("nmae"));
+}

@@ -287,15 +287,62 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     }
     return 1;
   };
-  const contains = (value, needle) => {
-    if (needle.byteLength === 0) return 1;
-    if (needle.byteLength > value.byteLength) return 0;
-    for (let start = 0; start <= value.byteLength - needle.byteLength; start++) {
-      let index = 0;
-      while (index < needle.byteLength && value[start + index] === needle[index]) index++;
-      if (index === needle.byteLength) return 1;
+  // Crochemore-Perrin two-way search. Work in bytes even when from is
+  // inside a scalar. No search table or temporary copy of either input.
+  const findBytes = (value, needle, from) => {
+    const size = needle.length, last = value.length - size;
+    if (size === 0) return from;
+    if (from > last) return -1;
+    if (size === 1) return value.indexOf(needle[0], from);
+
+    // Take the later maximal suffix under the two byte orders. Its start
+    // is the critical cut, and its period is a candidate for the full word.
+    let cut = 0, period = 1;
+    for (let order = 0; order < 2; order++) {
+      let suffix = 0, rival = 1, equal = 0, step = 1;
+      while (rival + equal < size) {
+        const a = needle[suffix + equal], b = needle[rival + equal];
+        if (a === b) {
+          if (++equal === step) { rival += step; equal = 0; }
+        } else if (order === 0 ? a > b : a < b) {
+          rival += equal + 1;
+          equal = 0;
+          step = rival - suffix;
+        } else {
+          suffix = rival++;
+          equal = 0;
+          step = 1;
+        }
+      }
+      if (suffix > cut || order === 0) { cut = suffix; period = step; }
     }
-    return 0;
+
+    // A periodic shift preserves this much of the already matched suffix.
+    // Otherwise a full right match permits a long shift with no reuse.
+    let overlap = size - period;
+    for (let i = 0; i < cut; i++) {
+      if (needle[i] !== needle[i + period]) {
+        period = Math.max(cut - 1, size - cut) + 1;
+        overlap = 0;
+        break;
+      }
+    }
+    let known = 0;
+    while (from <= last) {
+      let i = Math.max(cut, known);
+      while (i < size && needle[i] === value[from + i]) i++;
+      if (i < size) {
+        from += i - cut + 1;
+        known = 0;
+      } else {
+        i = cut;
+        while (i > known && needle[i - 1] === value[from + i - 1]) i--;
+        if (i <= known) return from;
+        from += period;
+        known = overlap;
+      }
+    }
+    return -1;
   };
   // Checked toolkit imports return selected status; they never throw a
   // recoverable semantic failure past the compiler's cleanup transitions.
@@ -820,12 +867,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     spx_string_find_v2: (carrier, needleCarrier, from, offset) => {
       const bytes = stringBytes(carrier), needle = stringBytes(needleCarrier), output = toolkitOutput(offset);
       if (!textRange(from, bytes.length)) return 23;
-      let found = -1n;
-      outer: for (let index = Number(from); index <= bytes.length - needle.length; index++) {
-        for (let at = 0; at < needle.length; at++) if (bytes[index + at] !== needle[at]) continue outer;
-        found = BigInt(index); break;
-      }
-      output.setBigInt64(0, found, true); return 0;
+      const found = findBytes(bytes, needle, Number(from));
+      output.setBigInt64(0, BigInt(found), true); return 0;
     },
     spx_string_to_i64_v2: (carrier, offset) => {
       const bytes = stringBytes(carrier), output = toolkitOutput(offset, 16);
@@ -887,7 +930,8 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     spx_string_from_i64_v1: orNone(0n, value => textNumber(value, false)),
     spx_string_from_usize_v1: orNone(0n, value => textNumber(value, true)),
     spx_string_starts_with_v1: (value, prefix) => beginsWith(stringBytes(value), stringBytes(prefix)),
-    spx_string_contains_v1: (value, needle) => contains(stringBytes(value), stringBytes(needle)),
+    spx_string_contains_v1: (value, needle) =>
+      findBytes(stringBytes(value), stringBytes(needle), 0) >= 0 ? 1 : 0,
     spx_string_compare_v2: (left, right) => {
       const a = stringBytes(left), b = stringBytes(right);
       const bound = Math.min(a.byteLength, b.byteLength);

@@ -1,3 +1,24 @@
+## String search, read expectations and Project checks
+
+- [Native String search](benchmarks/cross-language-v1/ailangcore/NATIVE-SEARCH.md)
+  uses a two-way byte search for long needles. At `a76f3b88d` repeated-prefix
+  misses and late hits ran faster, but short JSON searches and immediate
+  hits regressed. A follow-up checks needles of up to eight bytes directly
+  and tries the first position before preprocessing longer needles (#3164, #3170).
+- The [Web Text Toolkit](benchmarks/cross-language-v1/ailangcore/TOOLKIT-SEARCH.md)
+  and [Wasm String and packed view helpers](benchmarks/cross-language-v1/ailangcore/WASM-SEARCH.md)
+  also use two-way search. The recorded repeated-prefix cases ran faster
+  at the cost of a larger Toolkit loader and larger Wasm modules (#3165, #3166, #3168).
+- A [Web equality model](proofs/kernel-stack/codec/WebEquality.lean) covers
+  eight-byte loads, trailing bytes and the length check for two resolved
+  spans. Receipt admission is unchanged (#3167).
+- Interpreter [call expectations](docs/PROJECT-TEST-CASES-V1.md#select-reads-by-their-answer)
+  can filter successful `stdin_read`, `file_read` and `file_read_text` calls
+  by `=empty` or `=nonempty` without retaining answer bytes (#3169).
+- Project `check`, including `--sarif`, reports `SPX-J123` when evidence
+  pinned by `semaprax.lock` is missing or its bytes have changed. The
+  separate contract lock still supplies warnings (#3171).
+
 ## Selected laws, Web traversal and portable receipts
 
 - Selected Project laws use the checked source for proof decisions. A partial

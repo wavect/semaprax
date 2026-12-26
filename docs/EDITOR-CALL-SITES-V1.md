@@ -86,19 +86,23 @@ any preview. A preview has no authority over a later revision.
 
 ## Incoming and outgoing calls on an unsaved buffer
 
-Use `calls` when you know one stable ID. A client with a cursor in the
-source can use `at` first and read `match.function.id`. The
-[compiler](../src/editor_sites.rs) reuses the same checked standalone
-index as `symbols`, including its scope restrictions and limits.
+Use `calls` when you know one stable ID. Use `calls-at` when you have a
+decimal UTF-8 byte offset inside a function declaration name or a callee
+name. It selects the same function as `at OFFSET` and returns the same
+page as `calls` on that function's ID. At a call, both directions refer
+to the callee. Select the caller's declaration for its outgoing calls.
+The [compiler](../src/editor_sites.rs) checks and indexes the submitted
+buffer once per page, with the same scope restrictions as `symbols`.
 No language server, file name or saved project is required.
 
 ```sh
+semaprax editor-buffer calls-at 64 incoming 2048 < demo.spx
 semaprax editor-buffer calls demo.helper incoming 2048 < demo.spx
 semaprax editor-buffer calls app.main outgoing 2048 < demo.spx
 semaprax editor-buffer calls app.main outgoing 4096 "$cursor" < demo.spx
 ```
 
-Under the usual `source_sha256` envelope the operation is `calls`.
+Both commands return `operation` equal to `calls` in the usual `source_sha256` envelope.
 For an illustration, suppose the function `app.main` calls `demo.helper`
 twice. The projection for the first command could be
 
@@ -130,12 +134,15 @@ twice. The projection for the first command could be
   between pages and must lie between 1 and 16,777,216 inclusive.
 - Reuse the exact input, ID and direction. The public cursor checksum
   binds the projection version, raw source digest, ID, direction and
-  next offset. It detects drift, including comment and newline changes.
+  next offset. You may switch between `calls` and `calls-at` if the ID
+  stays the same. The cursor detects comment and newline changes too.
   It grants no authority. The compiler recomputes the index each time.
 
-Invalid arity, direction, empty or oversized ID and invalid numeric
+Invalid arity, direction, ID length, numeric offset syntax or numeric
 budget exit 2. Invalid or unsupported source, unknown ID, malformed
 or stale cursor and a budget too small for a useful page exit 1.
+For `calls-at`, a position inside a UTF-8 scalar, outside the input or
+without a matching name also exits 1. This includes EOF and comments.
 These refusals emit no JSON. A 1 MiB input cap applies before parsing.
 
 The [focused tests](../tests/projections/editor_buffer/calls.rs) compare

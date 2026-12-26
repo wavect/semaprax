@@ -1,5 +1,7 @@
 namespace FrameMemory.ListExport
 
+local infixr:65 " ⨟ " => chain
+
 -- Preserve the exact nesting of the worker's chains. In particular a
 -- taken failure leaves the block before the next guard or any store.
 private def consCapacity :=

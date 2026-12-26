@@ -105,6 +105,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 cases,
                                 covered: &state.covered,
                                 bindings: &state.baseline,
+                                functions: self.functions,
                             },
                             state.expression.span,
                         ));

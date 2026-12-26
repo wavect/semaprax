@@ -161,6 +161,7 @@ pub(super) struct PatternCoverage<'a, K> {
     pub(super) cases: &'a [VariantCaseDeclaration],
     pub(super) covered: &'a std::collections::HashSet<K>,
     pub(super) bindings: &'a std::collections::HashMap<String, super::binding::Binding>,
+    pub(super) functions: &'a super::function_map::FunctionMap<'a>,
 }
 
 impl<K: std::borrow::Borrow<str> + Eq + std::hash::Hash> PatternCoverage<'_, K> {
@@ -207,7 +208,11 @@ impl<K: std::borrow::Borrow<str> + Eq + std::hash::Hash> PatternCoverage<'_, K> 
                     binding.clear();
                     write!(binding, "arg{next}").unwrap();
                     next += 1;
-                    if !self.bindings.contains_key(&binding) {
+                    // Constants lower to functions. A binding that reused a constant's
+                    // name would be expanded to a call when the pattern is pasted.
+                    if !self.bindings.contains_key(&binding)
+                        && self.functions.get(&binding).is_none()
+                    {
                         break;
                     }
                 }

@@ -467,3 +467,18 @@ fn missing_patterns_stop_at_three_or_the_byte_limit_without_partial_fields() {
     let wide_first = wide.replace("Shape::A {} |", "Shape::A {} | Shape::B {} |");
     assert_eq!(pattern_help(&wide_first), "missing patterns (4 omitted)");
 }
+
+#[test]
+fn missing_pattern_binders_do_not_expand_module_constants() {
+    let source = r#"module t;
+@id("t.arg1") const arg1: i64 = 1;
+@id("t.main") fn main() -> i64 {
+    let x = Option<i64>::Some { value: 5 };
+    match x { Option::None {} => 0, }
+}"#;
+    let help = pattern_help(source);
+    assert_eq!(help, "missing patterns: `Option::Some { value: arg2 }`");
+    let head = help.split('`').nth(1).unwrap();
+    let repaired = source.replace("=> 0,", &format!("=> 0, {head} => arg1 + arg2,"));
+    assert!(codes(&repaired).is_empty());
+}

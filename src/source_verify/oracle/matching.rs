@@ -1006,6 +1006,7 @@ pub(super) fn oracle_match(
                         cases,
                         covered: &covered,
                         bindings: variables,
+                        functions,
                     },
                     expr.span,
                 ));

@@ -105,9 +105,9 @@ private theorem published (ok : Valid h) (room : Room h) (x : Word)
     {n : Nat} (small : n ≤ 8192) (ptr : q < 4294967296) :
     readCell (publish h x n q) h.next = some (x, n, q) := by
   obtain ⟨a, b, ab⟩ := layout ok room
-  obtain ⟨head, meta⟩ := two_fields a b ab x (pack n q) h.bytes
+  obtain ⟨head, packedRead⟩ := two_fields a b ab x (pack n q) h.bytes
   obtain ⟨size, tail⟩ := unpack small ptr
-  simp [readCell, publish, head, meta, size, tail]
+  simp [readCell, publish, head, packedRead, size, tail]
 
 private theorem unchanged (ok : Valid h) (room : Room h) (old : Live h p)
     (x : Word) (n q : Nat) :
@@ -299,7 +299,7 @@ example (x y z : Word) :
     rw [step, pages]
     decide
   obtain ⟨b, c, second, third, advance, left, right, kept⟩ :=
-    shared_tail va room tail (by decide) both x y
+    shared_tail va room tail (show 1 < 8192 by decide) both x y
   have cursor : b.next = 65536 := by omega
   rw [step] at second left
   rw [cursor] at third right

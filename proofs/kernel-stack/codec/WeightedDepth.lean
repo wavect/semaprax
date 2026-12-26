@@ -26,7 +26,7 @@ private theorem frame {k u : Nat} {ops : List Op} {suffix : Bytes} (bound : u �
       some ([35, 0, 65] ++ (KernelStack.signed 5 u ++ suffix)) := by
   have fit : -2147483648 ≤ (u : Int) ∧ (u : Int) < 2147483648 := by omega
   have operand : atom (.c32 u) = some (65, KernelStack.signed 5 u) := by
-    rw [atom, if_pos fit]
+    rw [atom, ite_eq_left fit]
   have front : opcode (stream k) (.c32 u) = some (65 :: KernelStack.signed 5 u) := by
     simp only [opcode, operand] <;> rfl
   have mid : stream (k + 1) (.c32 u :: ops) =

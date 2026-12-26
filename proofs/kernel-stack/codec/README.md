@@ -316,6 +316,64 @@ BitVec operations describe the reviewed Rust and the sink appends
 successfully. They do not derive Rust semantics, check allocation
 failure or admit more programs to the receipt checker.
 
+## Weighted scalar call frames (#3192)
+
+A large function can consume several of the 256 available call units.
+With two units per activation, the 128th activation fits exactly. The
+next attempt reaches 258 and must fail before the function body runs.
+
+[WeightedDepth.lean](WeightedDepth.lean) connects the bytes to the
+independent instruction reader for all weights from 1 to 256. Given
+a live counter at most 256, the attempted depth fits in i32. The guard
+admits exactly the attempts through 256. On refusal the machine reports
+the attempted depth and appends one call to import 6 with argument 18.
+A normal return subtracts the same weight. A reset followed by admission
+starts at that weight regardless of the previous counter. The separate
+wraparound example shows why the live counter bound matters.
+
+Run from this directory with a writable absolute scratch directory,
+Rust and Lean 4.34.0. The [driver](weighted_depth.py) extracts the
+[production helpers](../../../src/wasm/scalar_call_admission.rs) and
+the Rust byte writers with a vector sink. It checks the existing
+prefix, a reset and all 256 pairs of admission and decrement fragments.
+The generated Lean file includes the bytes of each captured fragment.
+The kernel compares them to the expressions used in the decoding proof.
+
+```sh
+python3 -IB weighted_depth.py --scratch "$scratch" --lean > "$scratch/DepthCheck.lean"
+(cd "$scratch" && lean -j1 DepthCheck.lean)
+```
+
+The instruction reader consumes a fragment followed by an else or end
+delimiter and leaves the remaining bytes intact. The proof assumes
+global zero, the scalar seven-import model, a throwing failure import
+and successful writes. Extraction, Rust execution, placement inside
+the complete module and the HIR estimate of frame size remain outside
+the proof. The receipt checker still excludes large frames.
+
+Lean checked all 513 fragments. The Python harness rejected a changed
+source file and nine individual byte mutations, including a change at
+the signed immediate width transition at 64. The SHA-256 of the
+concatenated fragments was
+`4000bb8daa77c7e9e2422055af173a648e58ca557f71a1626e0e3d33eeb5471a`.
+
+The [Web witness](weighted_web.py) builds a non-tail recursive export.
+It follows the single export to its wrapper, checks the reset and target,
+and reads the worker's prologue and normal exit. Run with absolute paths.
+
+```sh
+python3 -IB weighted_web.py --compiler "$SPX" --scratch "$scratch" --node "$NODE"
+```
+
+With compiler `b5a6b7a69` and Node 24.15.0, wrapper 9 called worker 7.
+The worker charged two units. In one instance the arguments 127, 128,
+127 produced 127, runtime code 1 (depth exceeded), then 127 again.
+The base case consumes its own frame. The batch exit status was 1 as
+expected. The actual module had SHA-256
+`7716d915dc40718edd59e401cf4b1f759f4de5201a598f5d5c13ee49b265900c`.
+This witness observes the public failure and recovery. The attempted
+counter value comes from the model.
+
 ## Scalar string literals in memory (#3153)
 
 This check follows the scalar path with a literal table starting at 1024,

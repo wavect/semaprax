@@ -1,3 +1,9 @@
+## Weighted Wasm calls
+
+- A [fragment proof](proofs/kernel-stack/codec/README.md#weighted-scalar-call-frames-3192)
+  covers admission and return for all 256 scalar call weights. A separate
+  two-unit Web export recovers after exhausting its call budget (#3192).
+
 ## Assertions and conditional expressions
 
 - Test assertions accept comparisons such as `assert_eq(0 < A, A > (0));`.

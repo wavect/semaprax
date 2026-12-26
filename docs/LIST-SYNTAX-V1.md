@@ -197,14 +197,21 @@ parameter can also spell this transfer `mut m: Map<i64, i64>` or
 uses `&mut` at both declaration and call. Other references keep the refusal
 with the explicit form to write.
 
+A mutable record with one vector of Copy scalars and up to seven Copy scalar
+fields can also pass through an owning helper on each iteration, as in
+`for i in 0..3 { t = add(t, i); }`. The [flat-record renewal
+rule](OWNING-ITERATOR-RENEWAL-V1.md#authored-flat-record-renewal) requires
+an effect-free helper that takes the whole record once and returns the same
+type. The helper can write `t.scores.push(i);` and return `t`.
+
 What stays refused:
 
 - A loop, or a branch that goes on, that changes a field and also uses the record
   whole (`SPX-P106`), since it cannot be built there between two changes. Pass the
   fields, `f(shop.items)`, or use the record before or behind the loop. A branch that
   ends in `return`, or that nothing follows, may do both.
-- `shop = value;` inside a loop or such a branch (`SPX-U105`, or `SPX-P106` beside a
-  change of a field).
+- Whole assignments outside the renewal rule inside a loop or such a branch
+  (`SPX-U105`, or `SPX-P106` beside a change of a field).
 - A record that is borrowed or declared with a plain `let` (`SPX-T203`, `SPX-U109`).
 - A record with an invariant (`requires`), which is checked where it is built, and
   one that holds `Bytes`, which has a [renewal](STRING-REPLACEMENT-V1.md) of its own.

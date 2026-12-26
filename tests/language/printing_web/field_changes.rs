@@ -499,3 +499,31 @@ fn a_range_ends_at_the_changed_field() {
     );
     assert!(text.contains("shop_n"), "{text}");
 }
+
+#[test]
+fn vector_record_renewal_preserves_the_graph_and_the_rebuilt_fields() {
+    let source = include_str!("../../fixtures/vector-record-renewal.spx");
+    let path = Path::new("app.spx");
+    let program = semaprax::check(source, path).unwrap();
+    let text = format::canonical(&program);
+    let again = semaprax::check(&text, path).unwrap();
+    assert_eq!(format::canonical(&again), text);
+    let json = graph::to_json(&program).unwrap();
+    assert_eq!(graph::to_json(&again).unwrap(), json);
+    assert!(json.contains(r#""kind":"reserve-renewal""#));
+    assert!(json.contains(r#""kind":"renew""#));
+    default_prints(source, 42, "");
+    default_prints(&text, 42, "");
+}
+
+#[test]
+fn vector_record_renewal_refuses_a_second_vector_owner() {
+    let found = refusals(
+        r#"@id("pair") record Pair {
+    @id("pair.a") a: Vec<i64>, @id("pair.b") b: Vec<i64>,
+}
+@id("step") fn step(p: own Pair, i: i64) -> Pair { p }"#,
+        "    let mut p = Pair { a: [1], b: [2] };\n    for i in 0..2 { p = step(p, i); }",
+    );
+    assert!(found.iter().any(|row| row.code == "SPX-U105"), "{found:?}");
+}

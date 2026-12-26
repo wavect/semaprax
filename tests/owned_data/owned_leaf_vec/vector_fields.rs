@@ -556,3 +556,16 @@ fn failures_settle_every_text_in_a_vector_of_a_row() {
         "spx_leaf_rows_copy",
     );
 }
+
+#[test]
+fn vector_record_renewal_settles_success_and_failure_after_a_replacement() {
+    let source = include_str!("../../fixtures/vector-record-renewal.spx");
+    run(source, None);
+    // The first iteration returns its new owner. The next one fails in add
+    // after growing the vector, before returning a replacement to the caller.
+    let failure = source.replace(
+        "t.total += i;",
+        "t.total += if i == 1 { vec_get<i64>(t.scores, 99usize) } else { i };",
+    );
+    run(&failure, Some((2, "14")));
+}

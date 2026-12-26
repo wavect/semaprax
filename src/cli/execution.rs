@@ -233,7 +233,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 break;
             }
             "--allow-https" if command == "run" && https.hosts.len() < 8 => {
-                https.hosts.push(option_value(args, index, command, argument)?.to_owned());
+                https
+                    .hosts
+                    .push(option_value(args, index, command, argument)?.to_owned());
                 index += 2;
             }
             "--https-fixture" if command == "run" && https.fixture.is_none() => {

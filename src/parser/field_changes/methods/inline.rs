@@ -94,32 +94,105 @@ fn standing(methods: &[Method<'_>], calls: &[Call]) -> Vec<bool> {
 
 /// Only snapshot types known to copy. Binding an owner just to read it
 /// would move it away from the caller. Unknown types keep their old treatment.
-fn copies(ty: &[Token], records: &BTreeSet<&str>) -> bool {
+fn copies<'a>(ty: &'a [Token], mut known: impl FnMut(&'a str) -> bool) -> bool {
     !ty.is_empty()
         && ty.iter().all(|token| match &token.kind {
             TokenKind::Ident(name) => {
                 crate::parser::casts::scalar_word(name).is_some()
-                    || records.contains(name.as_str())
                     || matches!(name.as_str(), "Option" | "Result")
+                    || known(name)
             }
-            TokenKind::Lt | TokenKind::Gt | TokenKind::Comma => true,
+            TokenKind::Lt
+            | TokenKind::Gt
+            | TokenKind::Comma
+            | TokenKind::LParen
+            | TokenKind::RParen => true,
             _ => false,
         })
 }
 
-fn copy_records<'a>(file: &File<'a>) -> BTreeSet<&'a str> {
-    let mut known = BTreeSet::new();
-    loop {
-        let before = known.len();
-        for (&name, fields) in &file.records {
-            if fields.iter().all(|field| copies(field.ty, &known)) {
-                known.insert(name);
-            }
+/// At this point tuple cases have not yet become named fields. Inspect
+/// both spellings, including cases with no payload and explicit identities.
+fn payloads<'a>(file: &File<'a>, open: usize) -> Option<Vec<&'a [Token]>> {
+    let close = file.layout.partner[open]?;
+    let mut at = open + 1;
+    let mut types = Vec::new();
+    while at < close {
+        if file.is(at, &TokenKind::At)
+            && file.word(at + 1) == Some("id")
+            && file.is(at + 2, &TokenKind::LParen)
+        {
+            at = file.next(at + 2);
         }
-        if known.len() == before {
-            return known;
+        file.word(at)?;
+        at += 1;
+        if file.is(at, &TokenKind::LBrace) {
+            if !file.is(at + 1, &TokenKind::RBrace) {
+                types.extend(file.fields(at)?.into_iter().map(|field| field.ty));
+            }
+            at = file.next(at);
+        } else if file.is(at, &TokenKind::LParen) {
+            let end = file.layout.partner[at]?;
+            types.push(&file.tokens[at + 1..end]);
+            at = end + 1;
+        }
+        if at != close && !file.is(at, &TokenKind::Comma) {
+            return None;
+        }
+        at += 1;
+    }
+    Some(types)
+}
+
+/// Each type becomes known once all its field types are known. Notify just
+/// the declarations waiting on it. Unknown owners and cycles stay unresolved.
+fn copy_types<'a>(file: &File<'a>) -> BTreeSet<&'a str> {
+    let records = file.records.iter().map(|(&name, fields)| {
+        (
+            name,
+            fields.iter().map(|field| field.ty).collect::<Vec<_>>(),
+        )
+    });
+    let variants = (0..file.tokens.len()).filter_map(|at| {
+        if file.word(at) != Some("variant") || !file.is(at + 2, &TokenKind::LBrace) {
+            return None;
+        }
+        Some((file.word(at + 1)?, payloads(file, at + 2)?))
+    });
+    let mut waiting = BTreeMap::<&str, Vec<&str>>::new();
+    let mut remaining = BTreeMap::new();
+    let mut ready = Vec::new();
+    for (name, fields) in records.chain(variants) {
+        let mut needs = BTreeSet::new();
+        if !fields.into_iter().all(|ty| {
+            copies(ty, |inner| {
+                needs.insert(inner);
+                true
+            })
+        }) {
+            continue;
+        }
+        if needs.is_empty() {
+            ready.push(name);
+        } else {
+            for &inner in &needs {
+                waiting.entry(inner).or_default().push(name);
+            }
+            remaining.insert(name, needs);
         }
     }
+    let mut known = BTreeSet::new();
+    while let Some(name) = ready.pop() {
+        known.insert(name);
+        for outer in waiting.remove(name).unwrap_or_default() {
+            if let Some(needs) = remaining.get_mut(outer) {
+                if needs.remove(name) && needs.is_empty() {
+                    ready.push(outer);
+                }
+            }
+        }
+    }
+    known
 }
 
 pub(super) fn write(
@@ -142,7 +215,7 @@ pub(super) fn write(
         calls,
         starts,
         owning,
-        copies: copy_records(file),
+        copies: copy_types(file),
         path,
         taken,
         within: Vec::new(),
@@ -931,7 +1004,8 @@ impl<'a> Writer<'_, 'a> {
                 let value = given.starts_with(|first: char| first.is_lowercase() || first == '_')
                     && given != "true"
                     && given != "false";
-                let snapshot = from < last_expression && copies(ty, &self.copies);
+                let snapshot =
+                    from < last_expression && copies(ty, |name| self.copies.contains(name));
                 if value && !root && !param.changed && !snapshot {
                     inner.renamed.insert(param.name, given.clone());
                     continue;
@@ -1212,5 +1286,29 @@ impl<'a> Writer<'_, 'a> {
              and leave the loop with `break`, or return at the end of an `if` branch"
                 .to_owned(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_types_require_every_variant_payload_to_copy() {
+        let tokens = crate::lexer::lex(
+            r#"record Wrapper { shape: Shape }
+variant Shape { Empty, @id("shape.a") A { @id("shape.a.n") n: i64 }, B(i64, bool) }
+variant NamedOwner { A { n: i64 }, B { name: string } }
+variant TupleOwner { A(i64), B(i64, Vec<i64>) }
+variant NestedOwner { Pair((i64, string)) }
+record HoldsOwner { shape: TupleOwner }
+variant Unknown { A { value: Imported } }
+variant Recursive { End, Next { tail: Recursive } }
+"#,
+            "copies.spx",
+        )
+        .unwrap();
+        let file = File::of(&tokens).unwrap();
+        assert_eq!(copy_types(&file), BTreeSet::from(["Shape", "Wrapper"]));
     }
 }

@@ -22,8 +22,9 @@ the same answer.
 | `path_count` | recursive path count with a `requires` clause |
 | `line_parse` | builds 1 MiB of `fieldN=value` lines, then finds, slices and parses each |
 
-`line_parse` builds its input in memory. A single-file program cannot read 1 MB:
-`file_read_text` accepts at most 65,536 bytes.
+`line_parse` builds its input in memory. At the original measurement,
+`file_read_text` accepted at most 65,536 bytes. The single-file limit
+is now 1 MiB with an explicit read grant.
 
 ## Run
 
@@ -357,6 +358,48 @@ optimizes from the start is no faster:
   the call of `main` went from 330 to 183 CPU ms, least of five runs.
 - `nested_loops` checks each addition, multiplication and remainder inline. Which check
   costs most was not measured.
+
+## Three loops after the byte-view and range changes
+
+On 26 December 2026, [the receipt for `057a62a95`](results/loops-057a62a95.json)
+records three interleaved runs per engine after one warm-up. Each run starts
+a new process. Native, Web under Node and JavaScript under the same Node
+produced the recorded answers on every run. No other build ran during the
+measurement. The one-minute load average was 2.91 on this 11-core arm64 Mac.
+
+| Program | Native ms | Web ms | Node JS ms | Web / native | Web / JS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `byte_scan` | 112.6 | 539.7 | 367.7 | 4.80 | 1.47 |
+| `vector_sum` | 71.4 | 240.1 | 194.4 | 3.36 | 1.23 |
+| `nested_loops` | 88.7 | 211.1 | 179.6 | 2.38 | 1.18 |
+
+These are median wall times. Median CPU ratios for Web relative to native
+were 4.78, 3.44 and 2.42 respectively. The earlier ratios at `e03a1a988`
+were about 25, 11 and 5 by wall time under greater machine load. The change
+in load and compiler revision prevents assigning the improvement to one
+optimization. The JavaScript programs omit integer overflow checks.
+
+Run [`measure_loops.py`](measure_loops.py) with the same arguments as
+`measure.py` above, naming a new output file. The compiler here came from
+the Cargo test build with debug information and incremental compilation
+disabled. Each native and Web artifact was built once, outside the timer.
+
+## Interpreter append scaling
+
+Using the same compiler at `057a62a95`, one fresh `run --json --max-steps
+160000000` invocation per size gave the following results. The input is
+[`text_append.spx`](programs/text_append.spx) with the loop end set to
+100,000 or 200,000. Each iteration appends three strings.
+
+| Appends | Returned bytes | Steps | Wall ms | Million steps/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 300,000 | 1,088,890 | 2,400,011 | 315 | 7.62 |
+| 600,000 | 2,288,890 | 4,800,011 | 613 | 7.83 |
+
+Doubling the work took 1.95 times as long in these two runs. These are
+single observations including startup and checking in a debug compiler.
+Use them to assess scaling on this input. The older release timings below
+used different build settings and machine load.
 
 ## Recorded competitor times
 

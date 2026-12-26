@@ -100,15 +100,28 @@ impl std::fmt::Write for HashWriter {
     }
 }
 
+// Keep the same two ordered diagnostic groups as ordinary single-file check.
+// A verified revision can still carry witnesses against a contract.
+fn file_diagnostics(
+    program: &semaprax::ast::Program,
+    source: &str,
+) -> (Vec<Diagnostic>, Option<String>) {
+    let analysis = semaprax::verify::analyze(program);
+    let mut diagnostics = analysis.diagnostics;
+    if diagnostics.iter().any(|d| d.severity.is_error()) {
+        return (diagnostics, None);
+    }
+    if let Some(resolved) = analysis.resolved {
+        diagnostics.extend(lint::file_refutations(&program.path, source, &resolved));
+    }
+    (diagnostics, Some(graph::revision(program)))
+}
+
 fn analyze(req: &Request<'_>) -> Result<Report, &'static str> {
     let source = std::fs::read_to_string(req.path).map_err(|_| "source_unreadable")?;
     let (diagnostics, revision) = match parse(&source, Path::new(req.path)) {
         Err(error) => (vec![error], None),
-        Ok(program) => {
-            let diagnostics = semaprax::verify::analyze(&program).diagnostics;
-            let accepted = !diagnostics.iter().any(|d| d.severity.is_error());
-            (diagnostics, accepted.then(|| graph::revision(&program)))
-        }
+        Ok(program) => file_diagnostics(&program, &source),
     };
     let mut hash = HashWriter(Sha256::new());
     for text in [
@@ -440,15 +453,14 @@ fn detail_run(args: &[String]) -> Result<(), u8> {
         cli::project::CheckInput::Source(path) => path,
         cli::project::CheckInput::Project(manifest) => return check_project(&manifest, json, true),
     };
-    let (program, _) = super::load_checked(path, json)?;
-    let mut diagnostics = semaprax::verify::analyze(&program).diagnostics;
+    let (program, source) = super::load_checked(path, json)?;
+    let (mut diagnostics, revision) = file_diagnostics(&program, &source);
     semaprax::typed_holes::explain_types(&program, &mut diagnostics);
     report_all(&diagnostics, json);
-    if diagnostics.iter().any(|item| item.severity.is_error()) {
+    let Some(revision) = revision else {
         return Err(1);
-    }
+    };
     let name = path.display().to_string();
-    let revision = graph::revision(&program);
     if json {
         println!(
             "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",

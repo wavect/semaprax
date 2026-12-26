@@ -61,7 +61,10 @@ digits or hyphens, with at most 64 bytes overall. Put `--code` before
 `--after` and repeat it for every continuation of a filtered request.
 
 Each request reads the file again, parses it and, on parse success, runs
-the ordinary HIR analysis. Exit 0 means the whole source verified.
+the ordinary HIR analysis. On acceptance, pages and runs append the same
+`SPX-S114` warnings as `check --json` before hashing, filtering or counting.
+A verified revision can therefore carry a counterexample to a contract
+or a warning that execution will stop. Exit 0 means the whole source verified.
 Exit 1 includes a rejected source even if the selected set is empty.
 Usage errors return 2 on stderr. A report occupies one UTF-8 JSON line
 of at most 32,768 bytes including LF.

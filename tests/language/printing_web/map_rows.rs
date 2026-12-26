@@ -434,3 +434,108 @@ fn main() -> i64 {
     let text = format::canonical(&parsed);
     assert!(text.contains("from lib.stock.rows as read"), "{text}");
 }
+
+/// A missing key must name the same row at lookup and insertion, even when
+/// the value changes the key to one that already owns a different row.
+#[test]
+fn row_insertion_captures_the_key_before_evaluating_the_value() {
+    let source = r#"module app.demo;
+permit { process.stdout.write }
+@id("app.row") record Row { @id("app.n") n: i64, }
+@id("app.main") fn main() -> i64 {
+    let mut m: Map<i64, Row> = {};
+    let mut k = 1;
+    m[k] = { k = 2; Row { n: 7 } };
+    let answer = if m.contains_key(1) { 10 + k } else { k };
+    m[(k)] = { k = 3; Row { n: 8 } };
+    m.insert(k, { k = 2; Row { n: 9 } });
+    println("{} {} {} {}", m.len(), m[1].n, m[2].n, m[3].n);
+    m.set(k, { k = 1; Row { n: 10 } });
+    println("{} {} {} {}", m.len(), m[1].n, m[2].n, m[3].n);
+    let mut flags: Map<bool, Row> = {};
+    let mut flag = false;
+    flags.put(flag, { flag = true; Row { n: 11 } });
+    println("{} {} {}", flag, flags.contains_key(true), flags[false].n);
+    answer
+}
+"#;
+    let text = canonical(source);
+    assert_eq!(text, canonical(&source.replace("m[k] =", "m[(k)] =")));
+    default_prints(source, 12, "3 7 8 9\n3 7 10 9\ntrue false 11\n");
+}
+
+/// Removing the first key moves the second row to slot zero. A new third
+/// key then occupies its old slot. Each write must still target key two.
+#[test]
+fn row_writeback_follows_the_key_after_relocation() {
+    let source = r#"module slot;
+permit { process.stdout.write }
+record Row { n: i64 }
+record Table { rows: Map<i64, Row> }
+fn field() -> i64 {
+    let mut table = Table { rows: {} };
+    table.rows[1] = Row { n: 1 };
+    table.rows[2] = Row { n: 2 };
+    let mut k = 2;
+    table.rows[k].n += {
+        table.rows.remove(1);
+        k = 3;
+        table.rows[k] = Row { n: 3 };
+        7
+    };
+    table.rows[2].n * 10 + table.rows[3].n
+}
+fn wrapped() -> i64 {
+    let mut groups: Map<i64, Vec<Row>> = {};
+    groups[1] = [Row { n: 1 }];
+    groups[2] = [Row { n: 2 }];
+    groups[2].push(Row { n: {
+        groups.remove(1);
+        groups[3] = [Row { n: 3 }];
+        9
+    } });
+    groups[2][1].n * 10 + groups[3][0].n
+}
+fn main() -> i64 {
+    let mut m: Map<i64, Row> = {};
+    m[1] = Row { n: 1 };
+    m[2] = Row { n: 2 };
+    m[2] = Row { n: {
+        m.remove(1);
+        m[3] = Row { n: 3 };
+        9
+    } };
+    println("{} {}", field(), wrapped());
+    m[4] = Row { n: { m[4] = Row { n: 1 }; 4 } };
+    m[4] = Row { n: { m.remove(4); m[5] = Row { n: 5 }; 6 } };
+    println("{} {} {}", m.len(), m[4].n, m[5].n);
+    m[2].n * 10 + m[3].n
+}
+"#;
+    canonical(source);
+    default_prints(source, 93, "93 93\n4 6 5\n");
+}
+
+/// A field change requires its key at both ends. The value cannot create
+/// an initially missing row or redirect the write to a replacement key.
+#[test]
+fn row_writeback_requires_the_key_before_and_after_the_change() {
+    for body in [
+        r#"m["b"].n = { m["b"] = Row { n: 2 }; 9 };"#,
+        r#"m["a"].n = { m.remove("a"); m["c"] = Row { n: 3 }; 9 };"#,
+    ] {
+        let source = format!(
+            r#"module slot;
+record Row {{ n: i64 }}
+fn main() -> i64 {{
+    let mut m: Map<string, Row> = {{}};
+    m["a"] = Row {{ n: 1 }};
+    {body}
+    0
+}}
+"#
+        );
+        canonical(&source);
+        super::default_fails(&source, ["the map has no such key"; 2], "semaprax.map.v1 2");
+    }
+}

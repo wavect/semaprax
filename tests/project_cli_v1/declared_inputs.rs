@@ -1087,6 +1087,148 @@ fn declared_call_expectations_check_the_ordered_calls() {
 }
 
 #[test]
+fn declared_read_answers_require_fallback_only_for_empty_stdin() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-read-answers");
+    let text = source(
+        r#"@id("app.test_fallback")
+@given_stdin("", "é")
+@expect_followed_by("stdin_read=empty", "stdout_write")
+fn test_fallback() -> i64
+    uses { process.stdin.read, process.stdout.write }
+{
+    let input = stdin_read();
+    if byte_len(bytes_as_slice(input)) == 0usize {
+        println("fallback");
+        0
+    } else { 0 }
+}
+"#,
+    );
+    let (code, report, shown) = run(&fixture, &text, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    let rows = report["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0]["calls"],
+        serde_json::json!(["stdin_read=empty", "stdout_write"])
+    );
+    assert_eq!(rows[1]["calls"], serde_json::json!(["stdin_read=nonempty"]));
+    assert_eq!(rows[1]["stdout"], "");
+
+    // Both arms still return zero, but only the empty one misses its fallback.
+    let wrong = text.replace("== 0usize", "> 0usize");
+    let (code, report, shown) = run(&fixture, &wrong, &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert_eq!(report["tests"][0]["passed"], false, "{shown}");
+    assert_eq!(report["tests"][1]["passed"], true, "{shown}");
+    assert!(
+        report["tests"][0]["failure"]
+            .as_str()
+            .unwrap()
+            .contains("stdout_write"),
+        "{shown}"
+    );
+
+    let (header, _) = text.rsplit_once("    let input = stdin_read();").unwrap();
+    let missing = format!("{header}    0\n}}\n");
+    let (code, report, shown) = run(&fixture, &missing, &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    for row in report["tests"].as_array().unwrap() {
+        assert!(
+            row["failure"].as_str().unwrap().contains("not called"),
+            "{shown}"
+        );
+    }
+
+    for target in ["native", "wasm"] {
+        let (code, _, shown) = run(&fixture, &text, &["--target", target]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("SPX-F118"), "{shown}");
+    }
+    for bad in ["stdin_read=unknown", "stdin_read=", "stdout_write=empty"] {
+        let invalid = text.replace("stdin_read=empty", bad);
+        let error = semaprax::parse(&invalid, "case.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P131", "{bad}: {error:?}");
+    }
+}
+
+#[test]
+fn declared_read_answers_track_each_file_read_across_an_atomic_write() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-file-answers");
+    let text = source(
+        r#"@id("app.test_replaced")
+@given_file("w", "")
+@expect_followed_by("file_read_text=empty w", "file_write_atomic w")
+@expect_followed_by("file_read=nonempty w", "stdout_write")
+@expect_call_count("file_read=nonempty w", "1")
+@expect_call_count("file_read w", "2")
+@expect_call_count("file_read_text", "2")
+@expect_called("file_read_text w")
+fn test_replaced() -> i64
+    uses { fs.read, fs.write, process.stdout.write }
+{
+    let name = "w";
+    let path = str_as_bytes(string_as_str(name));
+    let before = file_read_text(string_as_str(name));
+    let first = file_read(path, 1usize, 8usize);
+    let value = "é";
+    let bytes = str_as_bytes(string_as_str(value));
+    let written = file_write_atomic(path, 1usize, bytes, byte_len(bytes));
+    let after = file_read_text(string_as_str(name));
+    let last = file_read(path, 1usize, 8usize);
+    println("done");
+    if string_len(before) == 0 && byte_len(bytes_as_slice(first)) == 0usize && written == 2usize && after == value && byte_len(bytes_as_slice(last)) == 2usize { 0 } else { 1 }
+}
+"#,
+    );
+    let program = semaprax::check(&text, "case.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(canonical
+        .contains(r#"@expect_followed_by("file_read_text=empty w", "file_write_atomic w")"#));
+    let again = semaprax::check(&canonical, "case.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    let graph = semaprax::graph::to_json(&program).unwrap();
+    assert_eq!(graph, semaprax::graph::to_json(&again).unwrap());
+    let json: Value = serde_json::from_str(&graph).unwrap();
+    assert_eq!(json["test_inputs"]["authority"], "none");
+    assert_eq!(
+        json["test_inputs"]["tests"][0]["attributes"][1]["values"],
+        serde_json::json!(["file_read_text=empty w", "file_write_atomic w"])
+    );
+    let (code, report, shown) = run(&fixture, &canonical, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(
+        report["tests"][0]["calls"],
+        serde_json::json!([
+            "file_read_text=empty w",
+            "file_read=empty w",
+            "file_write_atomic w",
+            "file_read_text=nonempty w",
+            "file_read=nonempty w",
+            "stdout_write"
+        ])
+    );
+    assert!(!fixture.join("w").exists());
+
+    // A nonmatching answer can skip the follow-up. A missing path cannot.
+    for (first, reason) in [
+        ("file_read_text=empty other", "not called"),
+        ("file_read_text=nonempty w", "not followed"),
+    ] {
+        let wrong = text.replace("file_read_text=empty w", first);
+        let (code, report, shown) = run(&fixture, &wrong, &[]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(
+            report["tests"][0]["failure"]
+                .as_str()
+                .unwrap()
+                .contains(reason),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
 fn declared_answers_and_calls_are_checked_when_parsed() {
     for (attribute, message) in [
         ("@given_file(\"b\", \"x\", \"x\")", "gives one answer twice"),

@@ -1120,4 +1120,22 @@ example : printsFree ["print".toList] (.print false false (.text []) .close) = f
       (.print true true (.join (.text []) (.format [])) .close) = false ∧
     printsFree ["string_from_i64".toList]
       (.print true true (.number (.intLit 1)) .close) = false := by decide
+
+-- The certified lines match independently, but are inside a literal in
+-- the complete source. A split declaration also competes for the same name.
+private def counterEntry (pieces : List Passage) : Bool :=
+  let body := Talk.bind (.intLit 1) (.set 0 (.intLit 3) (.done (.var 0)))
+  (quotes 8 "m" [⟨"auto:m.main", "main", []⟩] [⟨[], .int, body, [], []⟩] [] pieces).isSome
+
+private def counterLines : Passage :=
+  .quoted 0 (codes "fn main() -> i64\n{\n    let mut n = 1;\n    n = 3;\n    n\n}\n")
+
+set_option maxRecDepth 8192 in
+example : counterEntry [counterLines] = true ∧
+    counterEntry [.other (codes " fn main() -> i64 { let ignored = string_len(\"\n"),
+      counterLines, .other (codes "\"); 7 }\n")] = false ∧
+    counterEntry [.other (codes "fn other() -> i64 { string_len(\"\n"),
+      counterLines, .other (codes "\") }\n")] = false ∧
+    counterEntry [counterLines, .other (codes " fn\n"), .other (codes "// ignored\nmain() -> i64 { 7 }\n")]
+      = false := by decide +kernel
 end KernelStack

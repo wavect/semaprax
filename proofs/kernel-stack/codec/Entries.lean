@@ -652,13 +652,40 @@ private def codes (s : String) : Bytes := s.toList.map Char.toNat
 private def wordCode (b : Nat) : Bool :=
   b == 95 || (48 ≤ b && b ≤ 57) || (65 ≤ b && b ≤ 90) || (97 ≤ b && b ≤ 122)
 
-/-- Whole lines, none of which declares one of these functions or a module. -/
+-- Both kinds of literal can contain a quote of the other kind. An
+-- escaped byte cannot close the literal. LF alone does not close it either.
+private def afterLiteral (delimiter : Nat) : Bytes → Option Bytes
+  | [] => none
+  | 92 :: _ :: rest => afterLiteral delimiter rest
+  | b :: rest => if b == delimiter then some rest else afterLiteral delimiter rest
+
+-- Only a declaration keyword needs lookahead. Carry "fn" across whitespace
+-- and line comments, but never let a fragment end with the name still due.
+-- This also prevents hiding "fn" and its name in adjacent other pieces.
+-- Identifiers are ASCII. Outside literals and comments treat non-ASCII
+-- bytes as separators, including all bytes of UTF-8 whitespace.
+private def foreignTokens (names : List Bytes) : Nat → Bool → Bytes → Bool
+  | _, pending, [] => !pending
+  | 0, _, _ => false
+  | fuel + 1, pending, b :: rest =>
+    if b ≤ 32 || b ≥ 127 then foreignTokens names fuel pending rest
+    else if b == 47 && rest.head? == some 47 then
+      foreignTokens names fuel pending (rest.dropWhile (· != 10))
+    else if b == 34 || b == 39 then
+      match afterLiteral b rest with
+      | none => false
+      | some tail => foreignTokens names fuel false tail
+    else if wordCode b then
+      let token := b :: rest.takeWhile wordCode
+      token != codes "module" && !(pending && names.contains token) &&
+        foreignTokens names fuel (token == codes "fn") (rest.dropWhile wordCode)
+    else foreignTokens names fuel false rest
+
+/-- Each uncertified passage consists of whole lines and starts and ends
+    outside a literal or comment. It declares no certified name or module.
+    This checks lexical boundaries only, not the validity of other code. -/
 private def foreign (names : List String) (text : Bytes) : Bool :=
-  (text.getLast?.all (· == 10)) && (text.splitOn 10).all fun line =>
-    !(codes "module ").isPrefixOf line &&
-    names.all fun name =>
-      let start := codes "fn " ++ codes name
-      !(start.isPrefixOf line && !(line.drop start.length).head?.any wordCode)
+  text.getLast?.all (· == 10) && foreignTokens (names.map codes) text.length false text
 
 /-- The text with the declaration of each function `i` where the pieces have
     `.declared i`. Each such function and its identity occur once. -/
@@ -695,6 +722,27 @@ example : excerpt 4 "app" two twoFunctions [] [.declared 0, .other (codes "fn ha
 set_option maxRecDepth 4096 in
 example : excerpt 4 "app" two twoFunctions [] [.other (codes "// "), .declared 0] = none := by decide
 example : excerpt 4 "app" two twoFunctions [] [.declared 0, .declared 0] = none := by decide
+
+-- A line-aligned declaration inside a multiline literal is not a function.
+private def automaticMain : List Names := [⟨"auto:app.main", "main", [], []⟩]
+private def takesMain (pieces : List Piece) : Bool :=
+  (excerpt 4 "app" automaticMain [⟨[], .int, .intLit 3, [], []⟩] [] pieces).isSome
+
+set_option maxRecDepth 8192 in
+example : takesMain [.other (codes "fn other() -> i64 { string_len(\"\n"), .declared 0,
+      .other (codes "\") }\n")] = false ∧
+    takesMain [.other (codes "  fn // split\n\tmain() -> i64 { 7 }\n"), .declared 0] = false ∧
+    takesMain [.declared 0, .other (codes "fn // split\n"),
+      .other (codes " main() -> i64 { 7 }\n")] = false ∧
+    takesMain [.declared 0, .other (codes "  module\n"), .other (codes "other;\n")] = false := by
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+example : takesMain [.other (codes "// fn main and a stray \"\nfn main2() -> char { '\"' }\n"),
+      .declared 0, .other (codes "fn other() -> i64 { string_len(\"\\\"\nfn main\nmodule\") }\n")] =
+      true ∧
+    takesMain [.other (codes "fn other() -> char { '\n"), .declared 0, .other (codes "' }\n")] =
+      false := by decide +kernel
 end KernelStack
 
 namespace CoreBytes.Codec

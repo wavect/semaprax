@@ -2,7 +2,7 @@
 
 Lean compares the source text, the results and streams of both sides and the bytes
 of the module. Node runs the package. This theorem is about one file at a time. Lean
-also computes the module from the program, unless a function ends in a call of itself.
+also computes the module from the program, including selected self-tail loops.
 When it is the one of the certified build, a theorem about every such program applies.
 A plain build omits the overflow checks that cannot fail, so that its module can differ.
 """
@@ -105,12 +105,24 @@ def straight(t):
     return all(straight(x) for x in t[2:] if type(x) is tuple and x[0] in STATEMENTS)
 
 
-def callees(tree):
-    """The functions that a body or an expression calls."""
+def callees(tree, restart=None):
+    """Calls that consume depth, including arguments to a restart and all guards.
+
+    Mirror codec/statements.py:nested without importing that client of this module.
+    Only a call ending this function can restart it.
+    """
     if type(tree) not in (tuple, list):
         return set()
-    here = {tree[1]} if tree and tree[0] == "call" else set()
-    return here.union(*map(callees, tree))
+    kind = tree[0] if tree and type(tree[0]) is str else ""
+    found = {tree[1]} if kind == "call" and tree[1] != restart else set()
+    if restart is None:
+        return found.union(*map(callees, tree))
+    ends = {"ite": (2, 3), "and": (2,), "or": (2,), "done": (1,), "give": (1,)}
+    for at, x in enumerate(tree):
+        block = type(x) is tuple and x and x[0] in STATEMENTS
+        last = at in ends.get(kind, ()) or kind in STATEMENTS and block
+        found |= callees(x, restart if last else None)
+    return found
 
 
 def ends_in(tree, index):
@@ -126,20 +138,53 @@ def ends_in(tree, index):
     )
 
 
-def general(program):
-    """Which theorem about every program is for this one. The module of a function
-    that ends in a call of itself has a loop, and so has none of them."""
-    narrow = all(straight(f["body"]) for f in program)
+def restarts(program, nodes):
+    """Select candidate loops on the checked scalar projection in graph order.
+    Lean still requires the resulting image to match the actual module.
+    """
+    need([fn["id"] for fn in program] == [node["id"] for node in nodes], "function order")
+    return [
+        i for i, (fn, node) in enumerate(zip(program, nodes))
+        if not node["effects"] and not fn["ensures"] and ends_in(fn["body"], i)
+    ]
+
+
+def general(program, tails=()):
+    """Use the ending theorem for restarts, retaining all other recursion."""
+    narrow = not tails and all(straight(f["body"]) for f in program)
     calls = {
-        i: callees([f["body"], *f["requires"], *f["ensures"]])
+        i: callees(f["body"], i if i in tails else None)
+        | callees([*f["requires"], *f["ensures"]])
         for i, f in enumerate(program)
     }
     try:
         list(TopologicalSorter(calls).static_order())
         return "every" if narrow else "ending"
     except CycleError:
-        looped = any(ends_in(f["body"], i) for i, f in enumerate(program))
-        return None if looped else "finite" if narrow else "deep"
+        return "finite" if narrow else "deep"
+
+
+def loop_offset(raw):
+    """First function's loop immediately after depth admission in tail.spx."""
+    module = artifacts.Reader(raw)
+    need(module.take(8) == b"\0asm\x01\0\0\0", "Wasm header")
+    while module.byte() != 10:
+        module.vector()
+    size = module.integer()
+    start = module.pos
+    code = artifacts.Reader(module.take(size))
+    need(code.integer() == 4, "three functions and one wrapper")
+    size = code.integer()
+    start += code.pos
+    body = artifacts.Reader(code.take(size))
+    for _ in range(body.integer()):
+        body.integer()
+        body.byte()
+    enter = bytes.fromhex("23 00 41 01 6a 24 00 23 00 41 80 02 4b 04 40 41 12 10 06 00 0b")
+    need(body.take(len(enter)) == enter, "depth admission")
+    offset = start + body.pos
+    need(body.take(2) == b"\x03\x40", "self-tail loop")
+    return offset
 
 
 def function(fn):
@@ -236,7 +281,10 @@ theorem drift : {spelled} (source ++ [59]) = false := by decide +kernel
 def proof(i, program, main, source, graph, builds, damage, unrun, judge):
     """The files for Lean, and the theorems of each. A process for each module
     keeps the memory of a long run bounded."""
-    labels = array(label(f) for f in graph["nodes"] if f["kind"] == "function")
+    nodes = [f for f in graph["nodes"] if f["kind"] == "function"]
+    labels = array(map(label, nodes))
+    tails = restarts(program, nodes)
+    kind = general(program, tails)
     module, permits = spelling(graph["module"]), effects(graph["permits"])
     row = builds[0][1]
     spelled = f"spells {FUEL} {module} {permits} labels program"
@@ -284,43 +332,49 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
     # may still have optimizations outside the image theorem.
     step = graph["module"] == "step" and source == read(HERE / "cases/step.spx")
     if step:
-        need(general(program) == "ending", "guarded loop needs the ending theorem")
+        need(kind == "ending", "guarded loop needs the ending theorem")
         need(
             row["outcome"] == {"value": "0"} and not row["stderr"]
             and bytes(row["stdout"]) == b"items: 9223372036854775806\n2\n3\n4\n",
             "guarded loop result or output",
         )
-    if general(program):
-        files.append(image(program, main, builds, damage, spelled, start, judge, step))
-    need(files, "no theorem about every such program")
+    tail = graph["module"] == "tail" and source == read(HERE / "cases/tail.spx")
+    if tail:
+        need(kind == "ending" and tails == [0, 1], "expected two ranked restarts")
+        need(
+            row["outcome"] == {"value": "45150"} and not row["stderr"]
+            and bytes(row["stdout"]) == b"21\n",
+            "self-tail result or output",
+        )
+    files.append(image(kind, main, builds, damage, spelled, start, judge, tails, step, tail))
     return [
         ((start + text + end).encode(), [f"PrintCase{i}.{n}" for n in names])
         for text, names in files
     ]
 
 
-def image(program, main, builds, damage, spelled, start, judge, step=False):
+def image(kind, main, builds, damage, spelled, start, judge, tails, step, tail):
     """That the modules are the ones that Lean computes from the program. For the
     plain one Lean says whether it is, and proves what it says."""
     (raw, row), (plain, _) = builds
-    kind = general(program)
+    extra = " " + array(tails) if tails else ""
     theorem, statement, ranked, wide = GENERAL[kind]
     text = f"""
 open Bridge.Speak
 def file : CoreBytes.Bytes := {array(raw)}
 def plain : CoreBytes.Bytes := {array(plain)}
 """
-    is_plain = f"isImage program {main} true {ranked} plain {wide}"
+    is_plain = f"isImage program {main} true {ranked} plain {wide}{extra}"
     names = [kind, "plain" + kind.title(), "text"]
     text += f"""theorem {kind} : {statement.format(main, "file")} :=
-  {theorem} (by decide +kernel : isImage program {main} false {ranked} file {wide} = true)
+  {theorem} (by decide +kernel : isImage program {main} false {ranked} file {wide}{extra} = true)
 """
     if judge(f"{start}{text}#eval {is_plain}\n"):
         text += f"""theorem {names[1]} : {statement.format(main, "plain")} :=
   {theorem} (by decide +kernel : {is_plain} = true)
 """
     else:
-        need(not step, "guarded plain loop did not match the image")
+        need(not (step or tail), "plain loop did not match the image")
         names[1] = "plainDiffers"
         text += f"""theorem plainDiffers : {is_plain} = false := by decide +kernel
 """
@@ -336,11 +390,25 @@ def plain : CoreBytes.Bytes := {array(plain)}
 theorem alteredStep : isImage program {main} true {ranked} (plain.set {opcode} 125) {wide} = false := by
   decide +kernel
 """
+    if tail:
+        for file, inline, module, prefix in (
+            ("file", "false", raw, "certified"), ("plain", "true", plain, "plain")
+        ):
+            # Replace loop with block only in the proof input. Never run the mutation.
+            offset = loop_offset(module)
+            names.extend([prefix + "NoTails", prefix + "AlteredLoop"])
+            text += f"""
+theorem {prefix}NoTails : isImage program {main} {inline} true {file} true = false := by
+  decide +kernel
+theorem {prefix}AlteredLoop :
+    isImage program {main} {inline} true ({file}.set {offset} 2) true{extra} = false := by
+  decide +kernel
+"""
     if damage and any(event[0] == 7 for event in row["events"]):
         word, _ = literal(raw, row["events"])
         names.append("another")
         text += f"""
-theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) {wide} = false := by
+theorem another : isImage program {main} false {ranked} (file.set {word} {raw[word] ^ 1}) {wide}{extra} = false := by
   decide +kernel
 """
     return text + "".join(f"#print axioms {name}\n" for name in names), names

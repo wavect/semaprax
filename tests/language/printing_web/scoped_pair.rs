@@ -41,6 +41,51 @@ fn ordered_results_and_stable_graph() {
 }
 
 #[test]
+fn an_imported_parallel_call_keeps_its_function_identity_after_formatting() {
+    use semaprax::ast::{ModuleUseKind, SCOPED_PAIR};
+
+    // shop.make returns Row { left: a + b }. Rewriting this to a scoped
+    // pair would silently change p.left from 42 to 17 (#3131).
+    let source = r#"module shop.app;
+use type @id("shop.row") from shop.core as Row;
+use function @id("shop.make") from shop.core as parallel;
+
+@id("shop.id") fn pass(x: i64) -> i64 { x }
+@id("shop.main") fn main() -> i64 {
+    let p = parallel(pass(17), pass(25));
+    p.left
+}
+"#;
+    let path = Path::new("app.spx");
+    let text = semaprax::formatted_in_project(source, path).unwrap();
+    assert!(text.contains("parallel(pass(17), pass(25))"), "{text}");
+    assert_eq!(semaprax::formatted_in_project(&text, path).unwrap(), text);
+    for input in [source, text.as_str()] {
+        let program = parse(input, path).unwrap();
+        assert!(!program.types.iter().any(|ty| ty.name == SCOPED_PAIR));
+        let import = program
+            .module_uses
+            .iter()
+            .find(|u| u.kind == ModuleUseKind::Function && u.alias == "parallel")
+            .unwrap();
+        assert_eq!(import.target_module, "shop.core");
+        assert_eq!(import.persistent_id, "shop.make");
+        let main = program
+            .functions
+            .iter()
+            .find(|f| f.stable_id == "shop.main")
+            .unwrap();
+        let mut calls = 0;
+        main.body.visit_calls(&mut |name, _| {
+            if name == import.alias {
+                calls += 1;
+            }
+        });
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
 fn choose_first_failure_and_keep_the_second_diagnostic_when_alone() {
     let both = PAIR
         .replace("x * 2", "1 / x")

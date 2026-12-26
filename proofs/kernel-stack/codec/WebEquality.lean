@@ -55,8 +55,7 @@ private theorem split_slice (m : Memory) (a b k n : Nat) :
   induction k generalizing a b with
   | zero => simp [slice]
   | succ k ih =>
-    rw [Nat.succ_add, slice, slice, List.cons.injEq, ih, slice m a (k + 1),
-      slice m b (k + 1), List.cons.injEq]
+    rw [Nat.succ_add, slice, slice, List.cons.injEq, ih, slice, slice, List.cons.injEq]
     rw [show a + 1 + k = a + (k + 1) by omega, show b + 1 + k = b + (k + 1) by omega]
     exact and_assoc.symm
 
@@ -84,13 +83,13 @@ private theorem chunk_correct (m : Memory) (a b n : Nat) :
   | ind n ih =>
     rw [chunkLoop]
     by_cases short : n < 8
-    · rw [if_pos short, byte_correct]
-    rw [if_neg short]
+    · rw [ite_eq_left short, byte_correct]
+    rw [ite_eq_right short]
     have parts := split_slice m a b 8 (n - 8)
     rw [show 8 + (n - 8) = n by omega] at parts
     rw [parts, ← load64_eq]
     by_cases h : load64 m a = load64 m b
-    · rw [if_pos h, ih (n - 8) (by omega), and_iff_right h]
+    · rw [ite_eq_left h, ih (n - 8) (by omega), and_iff_right h]
     · simp [h]
 
 def sameBytes (m : Memory) (a b n : Nat) : Bool :=

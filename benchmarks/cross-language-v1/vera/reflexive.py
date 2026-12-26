@@ -24,21 +24,33 @@ def measure(nodes):
     import body_proof
     import z3
 
-    # Restore just the pre-#3123 predicate. Keep full context validation,
-    # fresh solver settings, lowering and all ordered obligations identical.
+    # Freeze both earlier predicates independently of the current rule.
+    # All shortcut variants use the same whole-list context validation.
     def literal_only(term):
         return z3.is_false(term) or (z3.is_not(term) and z3.is_true(term.arg(0)))
+
+    def reflexive(term):
+        if not (z3.is_not(term) and z3.is_eq(term.arg(0))):
+            return literal_only(term)
+        equality = term.arg(0)
+        left, right = equality.arg(0), equality.arg(1)
+        scalar = z3.is_bool(left) or (z3.is_bv(left) and left.size() == 64)
+        return scalar and z3.eq(left, right)
 
     def run():
         with patch.object(z3, "Solver", wraps=z3.Solver) as solver:
             rows = [body_proof.prove(nodes[key]) for key in sorted(nodes)]
         return review.encode(rows), solver.call_count
 
+    with patch.object(body_proof, "_check", body_proof._solve):
+        oracle, fresh = run()
     with patch.object(body_proof, "_obviously_false", literal_only):
-        before, old_calls = run()
-    after, new_calls = run()
-    require(before == after, "complete proof rows differ")
-    return after, old_calls, new_calls
+        before, old = run()
+    with patch.object(body_proof, "_obviously_false", reflexive):
+        previous, prior = run()
+    after, current = run()
+    require(oracle == before == previous == after, "complete proof rows differ")
+    return after, fresh, old, prior, current
 
 
 def trial(compiler):
@@ -53,7 +65,7 @@ def trial(compiler):
         require(binary is None or binary == info["compiler"], "compiler changed")
         binary = info["compiler"]
         require(set(nodes) == names, "unexpected function inventory")
-        wire, old, new = measure(nodes)
+        wire, fresh, old, prior, current = measure(nodes)
         rows = review.decode(wire)
         require([row["id"] for row in rows] == sorted(names), "proof inventory drift")
         for row in rows:
@@ -70,15 +82,21 @@ def trial(compiler):
                     "missing nonzero counterexample",
                 )
         # Eight independent identities plus main, except the changed score6.
-        require(old - new == (9 if case == "unchanged" else 8), "solver count drift")
+        require(old - prior == (9 if case == "unchanged" else 8), "#3123 count drift")
+        # Each body block and each equality contributes a literal safety
+        # pair. The weakened guarantee is a single literal instead.
+        require(prior - current == (17 if case == "weaken" else 18), "#3150 count drift")
+        require(current == len(nodes) + int(case == "break"), "unexpected solver work")
         cases[case] = dict(
             source=info["source"],
             graph=info["graph"],
             proofs=review.digest(wire),
             functions=len(rows),
             refuted=[row["id"] for row in rows if row["status"] == "refuted"],
+            fresh=fresh,
             literal_only=old,
-            reflexive=new,
+            reflexive=prior,
+            literal_pair=current,
         )
     require(prove_body.tool_ids() == tools, "tool drift")
     return dict(

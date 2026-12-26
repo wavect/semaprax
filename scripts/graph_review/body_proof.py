@@ -16,6 +16,14 @@ def _obviously_false(term):
     if not z3.is_not(term):
         return z3.is_false(term)
     inner = term.arg(0)
+    # A block or binary expression with two trivially safe parts. Inspect
+    # only these direct children, never simplify an arithmetic condition.
+    if z3.is_and(inner):
+        return (
+            inner.num_args() == 2
+            and z3.is_true(inner.arg(0))
+            and z3.is_true(inner.arg(1))
+        )
     if not z3.is_eq(inner):
         return z3.is_true(inner)
     # Equality of lowered values says nothing about evaluation safety.

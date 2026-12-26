@@ -1426,40 +1426,33 @@ fn require_identity(
     Ok(())
 }
 
-fn array_error(function: &str, detail: impl Into<String>) -> CapacityError {
+fn capacity_error(
+    diagnostic: CapacityDiagnostic,
+    function: Option<&str>,
+    detail: impl Into<String>,
+) -> CapacityError {
     CapacityError {
-        diagnostic: CapacityDiagnostic::Array,
-        function: Some(function.to_owned()),
-        detail: detail.into(),
-        witness_help: None,
-    }
-}
-
-fn allocation_error(function: &str, detail: impl Into<String>) -> CapacityError {
-    CapacityError {
-        diagnostic: CapacityDiagnostic::Allocation,
-        function: Some(function.to_owned()),
-        detail: detail.into(),
-        witness_help: None,
-    }
-}
-
-fn transcript_error(function: &str, detail: impl Into<String>) -> CapacityError {
-    CapacityError {
-        diagnostic: CapacityDiagnostic::Transcript,
-        function: Some(function.to_owned()),
-        detail: detail.into(),
-        witness_help: None,
-    }
-}
-
-fn invariant(function: Option<&str>, detail: impl Into<String>) -> CapacityError {
-    CapacityError {
-        diagnostic: CapacityDiagnostic::Invariant,
+        diagnostic,
         function: function.map(str::to_owned),
         detail: detail.into(),
         witness_help: None,
     }
+}
+
+fn array_error(function: &str, detail: impl Into<String>) -> CapacityError {
+    capacity_error(CapacityDiagnostic::Array, Some(function), detail)
+}
+
+fn allocation_error(function: &str, detail: impl Into<String>) -> CapacityError {
+    capacity_error(CapacityDiagnostic::Allocation, Some(function), detail)
+}
+
+fn transcript_error(function: &str, detail: impl Into<String>) -> CapacityError {
+    capacity_error(CapacityDiagnostic::Transcript, Some(function), detail)
+}
+
+fn invariant(function: Option<&str>, detail: impl Into<String>) -> CapacityError {
+    capacity_error(CapacityDiagnostic::Invariant, function, detail)
 }
 
 fn flow_node_bound(function: &str) -> CapacityError {

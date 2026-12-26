@@ -110,10 +110,11 @@ identical NaN representations across runs, prove uncalled bodies, or
 cover JavaScript number conversions. The default `semaprax_main` export
 continues to use the integer profile.
 
-### Single integer and Boolean exports
+### Single exports
 
-A file in this profile has a theorem for each export whose function, and all that it calls,
-are in the profile ([Entries.lean](../proofs/kernel-stack/codec/Entries.lean)):
+The integer and Boolean checker proves a theorem for each export whose
+function and all its callees are in the profile
+([Entries.lean](../proofs/kernel-stack/codec/Entries.lean)).
 
 | Theorem | Statement |
 | --- | --- |

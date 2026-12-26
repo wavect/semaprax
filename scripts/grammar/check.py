@@ -12,6 +12,10 @@ import sys
 import derive
 
 HERE = pathlib.Path(__file__).resolve().parent
+# Rust char::is_whitespace uses the Unicode White_Space property. Python's
+# \s also matches U+001C through U+001F. Keep the escapes in the class so
+# llama.cpp and the character reader both see one ASCII grammar line.
+SPACE = r"[\u0009-\u000D \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"
 NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
     "FLOAT": r"[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)(f32|f64)?",
@@ -103,7 +107,7 @@ def plain(grammar):
 
 def tokens(source, literals):
     punctuation = sorted((l for l in literals if not l[0].isalpha()), key=len, reverse=True)
-    patterns = [("skip", r"\s+|//[^\n]*")]
+    patterns = [("skip", rf"{SPACE}+|//[^\n]*")]
     patterns += [(kind, NAMED[kind]) for kind in ("FLOAT", "INT", "STRING", "CHAR", "IDENT")]
     patterns += [("lit", "|".join(map(re.escape, punctuation)))]
     master = re.compile("|".join(f"(?P<{k}>{p})" for k, p in patterns))
@@ -289,8 +293,8 @@ def gbnf(grammar):
     ]
     lines += [f"{name} ::= {body}".rstrip() for name, body in rules.items()]
     lines += [
-        r'ws ::= ([ \t\r\n] | "//" [^\n]* "\n")*',
-        r'ws1 ::= ([ \t\r\n] | "//" [^\n]* "\n") ws',
+        rf'ws ::= ({SPACE} | "//" [^\n]* "\n")*',
+        rf'ws1 ::= ({SPACE} | "//" [^\n]* "\n") ws',
         r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
         r'FLOAT ::= [0-9]+ ("." [0-9]+ EXP? | EXP) ("f32" | "f64")?',
         r'EXP ::= [eE] [+-]? [0-9]+',

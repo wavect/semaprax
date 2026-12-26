@@ -135,6 +135,26 @@ class Grammar(unittest.TestCase):
         self.assert_reads("fn main() -> i64 { let m = {1: }; 0 }", valid=False)
         self.assert_reads("fn main() -> i64 {}", valid=False)
 
+    def test_map_first_key_selects_the_literal(self):
+        self.assert_reads("fn main() -> i64 { let m = {1: 2, 1 + 1: 3}; m[2] }")
+        self.assert_reads("fn f(k: i64) -> i64 { let m = {-k: 1, (k + 2): 3,}; m[0] }")
+        for entries in ("1 + 1: 3", "1: 2, 3 + : 4", "1: 2, 3:"):
+            self.assert_reads("fn main() -> i64 { let m = {" + entries + "}; 0 }", False)
+
+    def test_refinement_boundaries(self):
+        head = "type Positive = i64 where self > 0"
+        self.assert_reads(head)
+        self.assert_reads(head + "\nfn main() -> i64 { 1 }")
+        self.assert_reads(head + '\n@id("app.main") fn main() -> i64 { 1 }')
+        self.assert_reads("type Positive = i64 where", False)
+
+    def test_lexer_whitespace(self):
+        for space in ("\v", "\f", "\u0085", "\u00a0", "\u1680", "\u2000", "\u200a",
+                      "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"):
+            self.assert_reads(f"fn{space}main(){space}{{}}")
+        for other in ("\u001c", "\u200b", "\ufeff"):
+            self.assert_reads(f"fn{other}main() {{}}", False)
+
     def test_map_writeback(self):
         for name in ("WRITEBACK", "MEMO"):
             self.assert_reads(fixture("language/printing_web/given_back.rs", name))

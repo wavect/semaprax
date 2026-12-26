@@ -23,7 +23,7 @@
 //! it is without this rewrite.
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::lookahead::{generic_closes, GenericClose};
 use crate::ast::Span;
@@ -373,6 +373,89 @@ impl Written {
     }
 }
 
+/// A generic callee must be a name, possibly grouped as `((f))`. In
+/// `g(x)`, `(g)(x)` and `g<T>(x)` the parentheses instead finish a call.
+/// A field can only take type arguments as a method, before `(`.
+fn generic_target(
+    tokens: &[Token],
+    closes: &[GenericClose],
+    constants: &HashSet<&str>,
+    open: usize,
+    kind: GenericClose,
+) -> bool {
+    let mut at = open;
+    while at > 0 && tokens[at - 1].kind == TokenKind::RParen {
+        at -= 1;
+    }
+    let groups = open - at;
+    let Some(name) = at.checked_sub(1) else {
+        return false;
+    };
+    let TokenKind::Ident(word) = &tokens[name].kind else {
+        return false;
+    };
+    if name > 0 && tokens[name - 1].kind == TokenKind::Dot {
+        return groups == 0 && kind == GenericClose::Call;
+    }
+    if matches!(word.as_str(), "true" | "false") || constants.contains(word.as_str()) {
+        return false;
+    }
+    let Some(start) = name.checked_sub(groups) else {
+        return false;
+    };
+    let left = &tokens[start..name];
+    if left.iter().any(|t| t.kind != TokenKind::LParen) {
+        return false;
+    }
+    if start == 0 {
+        return true;
+    }
+    match &tokens[start - 1].kind {
+        TokenKind::ColonColon => false,
+        TokenKind::Ident(s) if groups > 0 => {
+            matches!(s.as_str(), "if" | "match" | "yield" | "return" | "while" | "in")
+        }
+        TokenKind::RParen if groups > 0 => false,
+        TokenKind::Gt if groups > 0 => closes[start - 1] != GenericClose::Call,
+        _ => true,
+    }
+}
+
+/// Qualify matched lists once, before declaration sugar turns a constant
+/// reference into a call. Such a call would break the type alphabet. Mark
+/// both ends of a generic call so a following `(x)` is not a grouped name.
+/// Each paired opener is visited once and the runs of grouping parentheses
+/// inspected at distinct openers are disjoint.
+fn capture_closes(tokens: &[Token]) -> Vec<GenericClose> {
+    let constants: HashSet<_> = super::declaration_sugar::constant_names(tokens).collect();
+    let mut closes = generic_closes(tokens);
+    let mut pending = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        match &token.kind {
+            TokenKind::Lt if closes[i] != GenericClose::Unmatched => pending.push(i),
+            TokenKind::Ident(word)
+                if constants.contains(word.as_str())
+                    && (i == 0 || tokens[i - 1].kind != TokenKind::Dot) =>
+            {
+                pending.clear();
+            }
+            TokenKind::Gt => {
+                if let Some(open) = pending.pop() {
+                    let kind = GenericClose::at(tokens, i);
+                    if kind != GenericClose::Other
+                        && generic_target(tokens, &closes, &constants, open, kind)
+                    {
+                        closes[open] = kind;
+                        closes[i] = kind;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    closes
+}
+
 /// Where the arguments that begin at `at` end: before each `,` and before the
 /// `)`. The `,` between type arguments ends none.
 fn argument_ends(
@@ -380,15 +463,12 @@ fn argument_ends(
     mut at: usize,
     closes: &OnceCell<Vec<GenericClose>>,
 ) -> Vec<usize> {
-    // In `x < a, b > (0)` the comma separates two comparisons. Only a
-    // name (possibly parenthesized) can take type arguments here. Use the
-    // parser's value names and lookahead once per outer type list.
     let starts_types = |at: usize| {
-        if !matches!(tokens[at - 1].kind, TokenKind::Ident(_) | TokenKind::RParen) {
-            return false;
-        }
-        let kinds = closes.get_or_init(|| generic_closes(tokens));
-        super::assertions::type_arguments(tokens, kinds, at)
+        let kinds = closes.get_or_init(|| capture_closes(tokens));
+        matches!(
+            kinds[at],
+            GenericClose::Call | GenericClose::Record | GenericClose::Variant
+        )
     };
     let mut ends = Vec::new();
     let mut depth = 0usize;

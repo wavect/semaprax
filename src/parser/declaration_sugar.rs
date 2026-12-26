@@ -25,7 +25,7 @@ const LOCAL_HELP: &str =
     "a constant keeps its name in the whole file; rename the local or the constant";
 
 pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Diagnostic> {
-    let constants = constants(&tokens);
+    let constants: BTreeSet<_> = constant_names(&tokens).map(str::to_owned).collect();
     let bodies = valueless_functions(&tokens);
     if constants.is_empty() && bodies.is_empty() {
         return Ok(tokens);
@@ -161,20 +161,17 @@ fn is_constant(tokens: &[Token], index: usize) -> bool {
         && kind(tokens, index + 2) == Some(&TokenKind::Colon)
 }
 
-fn constants(tokens: &[Token]) -> BTreeSet<String> {
+pub(super) fn constant_names(tokens: &[Token]) -> impl Iterator<Item = &str> {
     let mut depth = 0usize;
-    let mut names = BTreeSet::new();
-    for (index, token) in tokens.iter().enumerate() {
+    tokens.iter().enumerate().filter_map(move |(index, token)| {
         match token.kind {
             TokenKind::LBrace | TokenKind::LParen => depth += 1,
             TokenKind::RBrace | TokenKind::RParen => depth = depth.saturating_sub(1),
-            _ if depth == 0 && is_constant(tokens, index) => {
-                names.extend(ident(tokens, index + 1).map(str::to_owned));
-            }
+            _ if depth == 0 && is_constant(tokens, index) => return ident(tokens, index + 1),
             _ => {}
         }
-    }
-    names
+        None
+    })
 }
 
 /// The index of the `;` closing a constant whose shape is admitted.

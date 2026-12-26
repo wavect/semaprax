@@ -209,11 +209,17 @@ fn refusal(message: String, help: &str, span: Span, path: &str) -> Diagnostic {
 /// The word of the clause that the quantifier at `at` is, or is one side of
 /// the `&&` of; nothing for a quantifier anywhere else.
 fn conjunct(tokens: &[Token], at: usize) -> Option<&'static str> {
-    if at == 0 || tokens[at - 1].kind == K::Bang {
-        return None;
+    // A comparison or negation consumes the boolean before the clause does.
+    // Only a direct clause or the right operand of && can fail at the index.
+    let before = at.checked_sub(1)?;
+    if !is(tokens, before, &K::AndAnd) {
+        let start = word(tokens, before)?;
+        return CLAUSES.into_iter().find(|clause| *clause == start);
     }
+    // An earlier comparison can be the left operand of &&. An enclosing ||
+    // or an open group still requires the value of the entire conjunction.
     let mut depth = 0usize;
-    for index in (0..at).rev() {
+    for index in (0..before).rev() {
         let kind = &tokens[index].kind;
         if closes(kind) {
             depth += 1;

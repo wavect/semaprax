@@ -538,3 +538,6 @@ fn canonical_vector_calls_in_a_quantifier_are_not_locals() {
     );
     formats(source, &["requires forall i in 0..v.len(): v[i] >= 0"]);
 }
+
+#[path = "loop_invariants/comparisons.rs"]
+mod comparisons;

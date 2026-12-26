@@ -1,33 +1,27 @@
 //! Bounded, authenticated AST/HIR rename/alias facts with no filesystem, locking,
 //! staging, publication, or runtime authority.
-
 mod classes;
 mod constructor;
 mod invariants;
 mod language;
 mod rows;
 mod tokens;
-pub(crate) use language::is_language_operation;
-use std::collections::BTreeMap;
-use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
-
-use crate::ast::{
-    Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type, TypeDeclarationKind,
-};
-use crate::diagnostic::Diagnostic;
-use crate::hir;
-
 use super::expected_projection::cost::program_carrier_bytes;
 use super::{
     active_builder_limit, graph_error, limit_error, reserve_builder_structure, AuthoredDeclaration,
     WorkspaceOperationDeclaration, WorkspaceOperationImport, WorkspaceOperationOccurrence,
     WorkspaceOperationSidecar, WorkspaceResolvedModule, WorkspaceSource,
 };
-
+use crate::ast::{
+    Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type, TypeDeclarationKind,
+};
+use crate::{diagnostic::Diagnostic, hir};
+pub(crate) use language::is_language_operation;
+use std::collections::BTreeMap;
+use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
 #[path = "operation_sidecar/fingerprint.rs"]
 mod fingerprint;
 mod functions;
-
 pub(super) fn build_operation_sidecar(
     programs: &[Program],
     sources: &[WorkspaceSource],
@@ -261,8 +255,7 @@ fn build_sidecar(
             });
         }
     }
-    // Occurrence binding uses this canonical order for logarithmic direct-import
-    // lookup; the authenticated key is unique from the construction above.
+    // Canonically sorting unique authenticated keys gives O(log n) direct-import lookup for binding.
     imports.sort_by(|left, right| {
         (&left.path, left.kind, &left.target_id, &left.target_module).cmp(&(
             &right.path,
@@ -282,9 +275,8 @@ fn build_sidecar(
                 "workspace operations retained source is absent",
             )]
         })?;
-        // The lexer can produce at most one token per input byte plus EOF. Debit
-        // that conservative envelope before it allocates so operation-sidecar
-        // discovery cannot briefly exceed its active builder authority.
+        // Charge the lexer bound (one token per byte plus EOF) before allocation so sidecar
+        // discovery never exceeds the active builder budget, even temporarily.
         reserve_builder_structure(
             source
                 .len()

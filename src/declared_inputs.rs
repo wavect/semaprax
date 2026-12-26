@@ -747,7 +747,12 @@ fn interpret_all(
         traced || expects,
     )?;
     if expects {
-        run.calls = trace.calls.iter().map(calls::made).collect();
+        run.calls = trace
+            .calls
+            .iter()
+            .enumerate()
+            .map(|(index, call)| calls::describe(call, trace.read_empty(index), &test.inputs.calls))
+            .collect();
         run.more_calls = trace.truncated;
     }
     Ok((run, trace, measured))

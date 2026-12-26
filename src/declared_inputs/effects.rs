@@ -211,7 +211,7 @@ fn walk(
         let accepted = possible.iter().find_map(|change| {
             let wanted = exception(*change);
             let index = exceptions.iter().position(|given| *given == wanted)?;
-            Some((*change, index))
+            (!used[index]).then_some((*change, index))
         });
         if let Some((change, index)) = accepted {
             used[index] = true;

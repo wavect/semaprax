@@ -6,12 +6,15 @@ intentional parse failures against the actual parser.
 
 import ast
 import hashlib
+import io
 import itertools
 import os
 import pathlib
 import re
 import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 import check
 import decode
@@ -67,6 +70,25 @@ def spellings():
                 + locals_ + "    " + (written if body else "") + "\n    0\n}\n"
             )
         yield f"SOURCE-SPELLINGS-V1.md:{number}", source
+
+
+class Decoding(unittest.TestCase):
+    def test_select_one_pair_and_report_timeouts(self):
+        timeout = subprocess.TimeoutExpired("llama", decode.SECONDS)
+        with tempfile.TemporaryDirectory() as keep, mock.patch(
+            "subprocess.run", side_effect=timeout
+        ) as run, mock.patch("sys.stdout", new_callable=io.StringIO) as log:
+            decode.cli(["spx", "llama", "model", keep, "--task-index", "2"])
+            self.assertEqual(run.call_count, 2)
+            for constrained, call in enumerate(run.call_args_list):
+                args = call.args[0]
+                self.assertEqual(args[args.index("-s") + 1], "3011")
+                self.assertEqual(args[args.index("-p") + 1], decode.prompt(decode.TASKS[2]))
+                self.assertEqual(args[args.index("-n") + 1], "120")
+                self.assertEqual("--grammar-file" in args, bool(constrained))
+                self.assertEqual(call.kwargs["timeout"], 150)
+            self.assertEqual(log.getvalue().count("seed=3011 elapsed_seconds="), 2)
+            self.assertEqual(log.getvalue().count("timeout=True closed=False"), 2)
 
 
 class Spacing(unittest.TestCase):

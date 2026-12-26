@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Does decoding under `semaprax.gbnf` give text the parser reads (#3009)?
 
-  decode.py SEMAPRAX LLAMA_COMPLETION MODEL.gguf KEEP_DIR [COUNT [TOKENS]]
+  decode.py SEMAPRAX LLAMA_COMPLETION MODEL.gguf KEEP_DIR [COUNT [TOKENS]] [--task-index N]
+
+Use --task-index 2 to repeat only the pair for seed 3011 in a fresh KEEP_DIR.
+The zero-based index selects one of the original twelve tasks, overriding COUNT.
+Elapsed seconds cover generation through finding the end of main. A timeout counts as an unclosed output.
 
 One local model writes a program for each of COUNT tasks twice, from the same
 prompt and seed: free, and with llama.cpp holding it to the grammar. Counted
@@ -16,10 +20,11 @@ admits one blank, or one or two line ends and up to five levels of four
 blanks, and no comment: a subset of what `semaprax.gbnf` admits.
 """
 
+import argparse
 import pathlib
 import re
 import subprocess
-import sys
+import time
 
 import check
 
@@ -113,11 +118,7 @@ def written(llama, model, task, seed, tokens, grammar):
     command += ["--temp", "0.7", "-no-cnv", "--no-display-prompt"]
     if grammar:
         command += ["--grammar-file", str(grammar)]
-    try:
-        run = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS)
-    except subprocess.TimeoutExpired:
-        # Some states of the grammar cost llama.cpp seconds for each token.
-        return "\n", False
+    run = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS)
     run.check_returncode()
     text = run.stdout.replace("[end of text]", "")
     end = main_end(text)
@@ -133,21 +134,38 @@ def refusal(compiler, command):
     return (found[1] or found[2]) if found else None
 
 
-def main(compiler, llama, model, keep, count="12", tokens="120"):
+def main(compiler, llama, model, keep, count=12, tokens=120, task_index=None):
     keep = pathlib.Path(keep).resolve()
     keep.mkdir(parents=True, exist_ok=True)
-    tasks = (TASKS * (int(count) // len(TASKS) + 1))[: int(count)]
-    for kind, grammar in (("free", None), ("grammar", decoding_grammar(keep))):
+    indices = range(int(count)) if task_index is None else [task_index]
+    if task_index is not None and model != "-":
+        outputs = ("decode.gbnf", f"free-{task_index}.spx", f"grammar-{task_index}.spx")
+        if any((keep / name).exists() for name in outputs):
+            raise SystemExit("use a fresh KEEP_DIR to preserve earlier trials")
+    constrained = decoding_grammar(keep) if model != "-" else None
+    for kind, grammar in (("free", None), ("grammar", constrained)):
         ended = parsed = checked = 0
         codes = {}
-        for seed, task in enumerate(tasks):
-            path = keep / f"{kind}-{seed}.spx"
-            # `-` for the model counts the outputs that an earlier run kept.
-            if model != "-":
-                text, closed = written(llama, model, task, 3009 + seed, int(tokens), grammar)
-                path.write_text(text)
-            else:
+        for index in indices:
+            path = keep / f"{kind}-{index}.spx"
+            # Replay old outputs without assuming an empty file was a timeout.
+            if model == "-":
                 closed = main_end(path.read_text()) is not None
+            else:
+                seed, task = 3009 + index, TASKS[index % len(TASKS)]
+                start = time.monotonic()
+                try:
+                    text, closed = written(llama, model, task, seed, int(tokens), grammar)
+                    timed_out = False
+                except subprocess.TimeoutExpired:
+                    text, closed, timed_out = "\n", False, True
+                elapsed = time.monotonic() - start
+                path.write_text(text)
+                print(
+                    f"{kind} seed={seed} elapsed_seconds={elapsed:.3f} "
+                    f"timeout={timed_out} closed={closed}",
+                    flush=True,
+                )
             if not closed:
                 continue
             ended += 1
@@ -157,12 +175,22 @@ def main(compiler, llama, model, keep, count="12", tokens="120"):
                 continue
             parsed += 1
             checked += refusal(compiler, ["check", str(path)]) is None
-        label = "under the grammar" if grammar else "free"
+        label = "under the grammar" if kind == "grammar" else "free"
         print(
-            f"{label}: {len(tasks)} outputs, {ended} close a main, {parsed} read by the parser, "
+            f"{label}: {len(indices)} outputs, {ended} close a main, {parsed} read by the parser, "
             f"{checked} pass check, parse refusals {codes}"
         )
 
 
+def cli(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("compiler", "llama", "model", "keep"):
+        parser.add_argument(name)
+    parser.add_argument("count", nargs="?", type=int, default=12)
+    parser.add_argument("tokens", nargs="?", type=int, default=120)
+    parser.add_argument("--task-index", type=int, choices=range(len(TASKS)))
+    main(**vars(parser.parse_args(argv)))
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    cli()

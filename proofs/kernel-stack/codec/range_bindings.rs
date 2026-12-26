@@ -132,3 +132,12 @@ fn omitting_one_real_write_would_hide_boundary_overflow() {
         replay(ty, &format!("{prefix} {operation}"), &[(operation, Raw)]);
     }
 }
+
+#[test]
+fn nested_write_in_an_operand_is_in_the_same_inventory() {
+    replay(
+        "i64",
+        "let mut n = 1; let v = { n = 9223372036854775807; 0 }; n + 1",
+        &[("n + 1", Checked)],
+    );
+}

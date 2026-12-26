@@ -62,8 +62,31 @@ class Pure(unittest.TestCase):
         self.assertEqual("finite", printing.general([fn(end), fn(end, clause)]))
         test = ("b", True)
         again = ("done", ("ite", test, ("i", 0), ("call", 0, [])))
-        self.assertIsNone(printing.general([fn(again)]))
-        self.assertIsNone(printing.general([fn(("fork", test, end, again))]))
+        for body in (again, ("fork", test, end, again)):
+            self.assertEqual("ending", printing.general([fn(body)], [0]))
+
+    def test_restart_selection_preserves_nested_and_contract_calls(self):
+        def fn(body, requires=(), ensures=()):
+            return dict(id="app.loop", body=body, requires=requires, ensures=ensures)
+
+        node = dict(id="app.loop", effects=[])
+        call = ("call", 0, [])
+        again = ("done", call)
+        for body in (again, ("done", ("and", ("b", True), call))):
+            self.assertEqual(printing.restarts([fn(body)], [node]), [0])
+            self.assertEqual(printing.callees(body, 0), set())
+        self.assertEqual(printing.restarts([fn(again, ensures=[("b", True)])], [node]), [])
+        printing_node = dict(node, effects=["process.stdout.write"])
+        self.assertEqual(printing.restarts([fn(again)], [printing_node]), [])
+        for body in (
+            ("done", ("call", 0, [call])),
+            ("done", ("ite", call, call, ("i", 1))),
+            ("done", ("or", call, call)),
+            ("act", call, again),
+        ):
+            self.assertEqual(printing.callees(body, 0), {0})
+            self.assertEqual(printing.general([fn(body)], [0]), "deep")
+        self.assertEqual(printing.general([fn(again, requires=[call])], [0]), "deep")
 
     def test_programs_with_loops(self):
         def fn(body):
@@ -76,12 +99,14 @@ class Pure(unittest.TestCase):
         inner = ("act", call, close)
         self.assertEqual("deep", printing.general([fn(("loop", test, inner, end))]))
         # `return` with a call of the function itself becomes a jump as well.
-        self.assertIsNone(printing.general([fn(("give", call))]))
         early = ("when", test, ("give", call), close, end)
-        self.assertIsNone(
-            printing.general([fn(("count", *[("i", 0)] * 2, early, end))])
-        )
-        self.assertIsNone(printing.general([fn(("set", 0, test, ("done", call)))]))
+        for body in (
+            ("give", call),
+            ("count", ("i", 0), ("i", 2), early, end),
+            ("set", 0, test, ("done", call)),
+        ):
+            self.assertTrue(printing.ends_in(body, 0))
+            self.assertEqual("ending", printing.general([fn(body)], [0]))
 
 
 @unittest.skipUnless(os.getenv("SPX"), "set SPX to the semaprax executable")
@@ -249,9 +274,20 @@ class Live(unittest.TestCase):
                 names - {"plainDiffers", "plain" + kind.title()}, {kind, "text"}
             )
             self.assertEqual(len(names), 3)
+
+    def test_self_tail_images(self):
+        self.args.unrun = True
         self.args.source = [HERE / "cases/tail.spx"]
-        with self.assertRaises(ValueError):
-            printing.replay(self.args)
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        self.assertEqual(row["outcome"], {"value": "45150"})
+        self.assertEqual(bytes(row["stdout"]), b"21\n")
+        self.assertEqual(row["stderr"], [])
+        names = {
+            "ending", "plainEnding", "text",
+            "certifiedNoTails", "certifiedAlteredLoop",
+            "plainNoTails", "plainAlteredLoop",
+        }
+        self.assertEqual(set(row["axioms"]), {"PrintCase0." + n for n in names})
 
     def test_a_text_value_is_refused(self):
         path = self.work / "text.spx"

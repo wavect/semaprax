@@ -1,8 +1,10 @@
 # Memory for Wasm kernel certificates
 
 Design for [#3067](https://github.com/wavect/semaprax/issues/3067), steps 3 and 5.
-The [receipt checker](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection) has a
-separate route for one closed Copy projection behind a scalar signature.
+The [receipt checker](WASM-KERNEL-RECEIPT-V1.md#one-copy-projection) has
+separate routes for one closed Copy projection and
+[three closed matches](WASM-KERNEL-RECEIPT-V1.md#three-closed-matches)
+behind a scalar signature.
 The remaining steps below are proof obligations. No public text, list,
 pointer or aggregate arguments or results are covered.
 
@@ -74,6 +76,43 @@ the 940-byte witness from compiler `1339664d6` and eight one-byte mutations.
 The checker reads the supplied module independently of that witness.
 Extending this result to another declaration requires a new proof of its
 source relation, layout and emitted behavior.
+
+## Closed sum workers
+
+The [SumExport cases](../proofs/kernel-stack/codec/test_certificate.py)
+use `Option<i64>::Some`, `Result<i64, i64>::Err` and the authored
+`Choice::Full`. The latter requires the exact declaration of `aff.choice`
+with `Empty` first and `Full` second, carrying one i64 named `value`.
+[SumExport.lean](../proofs/kernel-stack/memory/SumExport.lean) gives each
+source its own constructor and match semantics. It uses the same scanner
+and wrapper as the record projection. Worker 7 must have the exact 238-byte
+body specified by [SumWorker.lean](../proofs/kernel-stack/memory/SumWorker.lean),
+including its locals and final end. This check is independent of the
+source and graph checks. A different worker cannot use this theorem.
+
+| Private range | Use in the successful call |
+| --- | --- |
+| `[65480, 65496)` | Zero both words, write the i64 payload at offset 8, then publish the four-byte tag 1 |
+| `[65496, 65512)` | Copy the constructed value into the local binding |
+| `[65512, 65528)` | Copy the binding to the match site and read the selected payload |
+| `[65528, 65536)` | Publish the scalar result to the wrapper |
+
+Each copy loads both words before storing either. The initial fill
+defines the four padding bytes read with the tag. The unsigned check
+rejects tags at least 2 with internal status −1. Here the tag is 1, so
+the equality test selects the payload arm. The worker returns status 0
+and restores the stack and live call counter. The wrapper restores its
+own stack and loads the result. The separate worker probes for depth and
+stack exhaustion exercise status 18 outside the fresh-call assumptions.
+They do not give an exported failure or trap theorem.
+
+For [one fresh call](WASM-KERNEL-RECEIPT-V1.md#three-closed-matches), the
+48-byte worker frame and eight-byte result slot are the only bytes that
+may change. The result holds for arbitrary initial page contents. It
+assumes exclusive access to one private page, the prescribed initial
+globals, no re-entry or asynchronous mutation, a valid instantiated
+module and enough engine stack. No allocation, memory growth, later
+call or alternative constructor is covered.
 
 ## Proposed claim and trust boundary
 
@@ -249,8 +288,8 @@ LEAN_PATH="$SCRATCH" lean -j1 CopyFrame.lean
    For [small copies](../src/wasm/aggregate/stored_copy.rs), prove that
    loads precede stores even on overlap. Refuse `memory.copy` until the
    proof has snapshot semantics for overlapping ranges.
-3. Add a two-case Copy variant, then monomorphic `Option<i64>` and
-   `Result<i64, i64>` one at a time. Derive discriminants, alignment,
+3. Generalize the closed matches to input-dependent case selection.
+   Cover the other constructors and both arms. Derive discriminants, alignment,
    payload offset and field positions from the declaration and compare to
    the [variant layout](../src/variant_layout.rs). Prove the tag is valid
    before projecting a field, that the inactive payload cannot be observed

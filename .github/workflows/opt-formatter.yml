@@ -1,10 +1,16 @@
 name: OPT formatter and diagnostic replay
 on:
   workflow_dispatch:
+    inputs:
+      diagnostic_regressions:
+        description: Run only the ten parser, verifier and interpreter regressions for OPT 3213–3216
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   formatter:
+    if: ${{ !inputs.diagnostic_regressions }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -69,3 +75,50 @@ jobs:
           python3 benchmarks/cross-language-v1/repair_context/diagnostic_runs.py \
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes \
             --compare benchmarks/cross-language-v1/repair_context/diagnostic-run-cost.json
+
+  diagnostics:
+    if: inputs.diagnostic_regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Require both target engines and fetch locked dependencies
+        run: |
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check both harnesses and require every selected case
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            foreign_syntax_hints::negation_after_a_call_points_to_the_missing_semicolon
+            foreign_syntax_hints::operators_and_statements_from_other_languages_name_the_admitted_form
+            printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
+            printing_web::loop_invariants::a_list_and_a_negated_exists_are_kept_by_fmt
+            verifier_hints::member_methods_are_receiver_scoped_and_override_aware
+            verifier_hints::member_method_ties_use_only_the_effective_argument_count
+            verification_and_cli::envelope_replay_rejects_duplicate_members_before_and_inside_the_digest
+            verification_and_cli::envelope_replay_keeps_internal_strings_strict
+            verification_and_cli::envelope_replay_distinguishes_integer_input_from_emitted_zero
+            verification_and_cli::failed_status_envelopes_replay_and_pin_compiler_owned_statuses
+          )
+          log="$RUNNER_TEMP/diagnostics.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax \
+            --test language --test interpreter_v1 -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for test_name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $test_name ... ok" "$log")" = 1
+          done
+          test "$(grep -Ec '^test result: ok\. [46] passed; 0 failed; 0 ignored;' "$log")" = 2

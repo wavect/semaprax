@@ -550,8 +550,13 @@ fn list_quantifier_indices_do_not_capture_authored_names() {
         let printed = semaprax::formatted(source, path).unwrap();
         assert!(printed.contains(clause), "{printed}");
         assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
-        let project = |text| graph::to_json(&semaprax::check(text, path).unwrap()).unwrap();
-        assert_eq!(project(source), project(&printed));
+        let mut original = semaprax::check(source, path).unwrap();
+        semaprax::write_main_identity(&mut original);
+        let reparsed = semaprax::check(&printed, path).unwrap();
+        assert_eq!(
+            graph::to_json(&original).unwrap(),
+            graph::to_json(&reparsed).unwrap()
+        );
         printed
     }
 

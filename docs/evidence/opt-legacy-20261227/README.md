@@ -208,3 +208,31 @@ compare both import choices with the original identity census and exercise
 HIR, cleanup and scratch accounting. The historical Normalizer refusal
 above predates this change. A smaller forecast alone cannot establish
 admission under the original 64 MiB ceiling.
+
+## Direct view calls in the final forecast (#3274)
+
+The raw [identity census](../../../src/workspace_graph/expected_projection/identity_slots.rs)
+reserves four slots at an ordinary call plus the slots for each operand.
+A direct call to `array_as_slice`, `bytes_as_slice`, `string_as_str` or
+`str_as_bytes` on a named root produces a borrowed place. The call keeps
+its expression ID, compiler operation and root binding. Its result has
+no nominal type ID. Mode six can therefore omit one slot at this call in
+both estimates. A direct read of a borrowed parameter can separately
+qualify under #3262 at the operand. No other operand cost changes.
+
+The [walk](../../../src/workspace_graph/expected_projection/mode6_identity/locals.rs)
+uses the first parameter if unambiguous or a unique local after its
+initializer and within its declaring block. Tracking scope separately
+from scalar classification fits the existing paid row. View results do
+not establish scalar facts. The proof checks the module and function
+against the current source, rejects collisions with declarations, aliases,
+native imports and local names, and excludes generic functions and closures.
+An incomplete scope walk supplies no reduction. Calls with a projected
+or computed argument keep all four slots. Invalid argument types must
+still fail resolution. The formula leaves the live ledger, cleanup,
+loan validation and all earlier estimates unchanged.
+
+The [controls](../../../src/workspace_graph/expected_projection/mode6_identity/view_call_tests.rs)
+compare the resolved operations and both forecasts with independent
+references. A difference in forecasts cannot establish application
+admission, total allocation cost or elapsed time.

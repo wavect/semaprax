@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       resume_carriers:
-        description: With indexed_context, retry CLI and check byte exports and formatter identity. Otherwise select resumed carrier controls
+        description: Resume carrier controls, retry indexed_context or attribute Catalog23 with both original flags
         type: boolean
         default: false
       pure_helpers:
@@ -123,7 +123,7 @@ jobs:
               raise SystemExit(result)
           PYTHON
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
-        if: inputs.original_cap && inputs.original_receivers
+        if: inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers
         shell: bash
         run: |
           set -euo pipefail
@@ -137,7 +137,7 @@ jobs:
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
       - name: Check primitive signature traversal, borrowed preludes and byte frames
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -205,7 +205,7 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check exact UTF-8 validation counts and text comparison behavior
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -230,6 +230,43 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Forward diagnostic caller locations after measuring the uninstrumented owner
+        if: inputs.original_cap && inputs.original_receivers && inputs.resume_carriers
+        id: attribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/catalog-patch.json"
+      - name: Reconcile the original Catalog owner and map the first refusal
+        if: steps.attribution.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_catalog_trace
+          cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$D/catalog-trace.log" | tee "$D/catalog-selected.log" || {
+            tail -c 2400 "$D/catalog-trace.log"
+            exit 1
+          }
+          python3 -IB scripts/opt3372_catalog.py report "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json" "$D/catalog-trace.log" "$D/catalog-selected.log" | tee "$D/catalog-report.json"
+      - name: Measure suffix filter costs and recover earlier alias controls
+        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          session=workspace_graph::expected_projection::shared_local_callees::modular_session
+          cases=(
+            "$session::suffix_tests::suffix_filter_exclusions_collisions_partial_work_and_foreign_lender"
+            "$session::suffix_tests::suffix_filter_cold_exact_short_and_through_drop"
+            "$session::suffix_tests::suffix_filter_normalizer_full_and_retained_through_drop"
+            "$session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
+            "$session::alias_tests::alias_filter_collisions_hits_partial_scans_and_work_refusal"
+            "$session::alias_tests::alias_filter_exact_work_boundary_and_excluded_session"
+          )
+          log="$RUNNER_TEMP/suffix.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -240,6 +277,8 @@ jobs:
             ${{ runner.temp }}/selected.log
             ${{ runner.temp }}/forecast.log
             ${{ runner.temp }}/forecast.json
+            ${{ runner.temp }}/catalog-*
+            ${{ runner.temp }}/suffix.log
           if-no-files-found: error
           retention-days: 7
 

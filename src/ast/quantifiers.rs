@@ -285,6 +285,57 @@ pub fn expanded(program: &Program, label: String, text: impl Fn(&Expr) -> String
     }
 }
 
+/// Preserve literal bytes and line comments across both formatting and
+/// diagnostic projection. A truncated quote cannot justify a replacement.
+fn verbatim(text: &str) -> Option<&str> {
+    if text.starts_with("//") {
+        return Some(&text[..text.find('\n').unwrap_or(text.len())]);
+    }
+    let quote = text.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let mut escaped = false;
+    for (at, ch) in text.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == quote {
+            return Some(&text[..at + ch.len_utf8()]);
+        }
+    }
+    Some(text)
+}
+
+/// A helper's result parameter is a bare name. A longer identifier or
+/// a field ending in the same bytes belongs to the source.
+fn restore_result(condition: &str) -> std::borrow::Cow<'_, str> {
+    if !condition.contains(RESULT) {
+        return condition.into();
+    }
+    let mut text = String::with_capacity(condition.len());
+    let mut rest = condition;
+    while let Some(c) = rest.chars().next() {
+        if let Some(raw) = verbatim(rest) {
+            text.push_str(raw);
+            rest = &rest[raw.len()..];
+        } else if let Some(after) = rest.strip_prefix(RESULT).filter(|after| {
+            !text.ends_with(is_word)
+                && !text.ends_with('.')
+                && !after.starts_with(is_word)
+                && !after.starts_with('(')
+        }) {
+            text.push_str("result");
+            rest = after;
+        } else {
+            text.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    text.into()
+}
+
 /// `text`, which a report quotes, with the reads of a list as an author
 /// writes them: `v[i]` for `vec_get<i64>(v, i)`, `v.len()` for
 /// `vec_len<i64>(v)` and `1` for `1usize`.
@@ -292,6 +343,11 @@ pub(crate) fn plain(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
+        if let Some(raw) = verbatim(rest) {
+            output.push_str(raw);
+            rest = &rest[raw.len()..];
+            continue;
+        }
         let boundary = !output.ends_with(is_word);
         let read = ["vec_get<", "vec_len<"].into_iter().find_map(|call| {
             let typed = rest.strip_prefix(call).filter(|_| boundary)?;
@@ -512,25 +568,9 @@ fn spell(
     let mut rest = text;
     while !rest.is_empty() {
         let boundary = !output.ends_with(is_word);
-        // Preserve comments and string contents, including text that looks like a call.
-        if rest.starts_with("//") {
-            output.push_str(rest);
-            break;
-        }
-        if let Some(quoted) = rest.strip_prefix('"') {
-            let mut escaped = false;
-            let end = quoted.char_indices().find_map(|(at, c)| {
-                if escaped {
-                    escaped = false;
-                } else if c == '\\' {
-                    escaped = true;
-                } else if c == '"' {
-                    return Some(at + 2);
-                }
-                None
-            })?;
-            output.push_str(&rest[..end]);
-            rest = &rest[end..];
+        if let Some(raw) = verbatim(rest) {
+            output.push_str(raw);
+            rest = &rest[raw.len()..];
             continue;
         }
         let called = boundary
@@ -551,7 +591,7 @@ fn spell(
         let word = named(&known.name)?.0;
         let low = respelled(low, clauses, spelling, depth + 1)?;
         let high = respelled(high, clauses, spelling, depth + 1)?;
-        let condition = known.condition.replace(RESULT, "result");
+        let condition = restore_result(&known.condition);
         let condition = spell(&condition, clauses, spelling, depth + 1, known.hard)?;
         let variable = &known.variable;
         let list = list_of(&low, &high).filter(|_| spelling.lists);

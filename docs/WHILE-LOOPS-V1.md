@@ -394,6 +394,9 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   generated identity form is refused with `SPX-P103`. Only the generated
   loop for the enclosing function’s postcondition can borrow its provisional
   list result as a quantifier argument.
+- When writing a postcondition back, only the helper's bare result
+  parameter becomes `result`. Longer names such as `my_quantified_result`,
+  quoted examples of list reads and field names retain their spelling.
 - The condition has no effect: its function declares none, so a call that
   prints or reads is refused there.
 - `check --contract-verdict` reports a clause with a quantifier as sampled,

@@ -651,3 +651,37 @@ fn nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds() {
         assert!(error.message.contains("reads `y`"), "{error:?}");
     }
 }
+
+#[test]
+fn quantified_result_spelling_preserves_literals_and_longer_identifiers() {
+    use semaprax::ast::quantifiers::{respelled, Spelling, Written};
+
+    let clause = Written {
+        name: "forall_1".into(),
+        variable: "i".into(),
+        ty: "i64".into(),
+        hard: true,
+        condition: r#"quantified_result == my_quantified_result && row.quantified_result == quantified_result_count && "é \"quantified_result\"" != "quantified_result" // quantified_result"#.into(),
+    };
+    assert_eq!(
+        respelled("ensures forall_1(0, 1, result)", &[clause], Spelling::default(), 0).as_deref(),
+        Some(r#"ensures forall i in 0..1: result == my_quantified_result && row.quantified_result == quantified_result_count && "é \"quantified_result\"" != "quantified_result" // quantified_result"#)
+    );
+
+    let source = r#"fn f(my_quantified_result: i64) -> i64
+    ensures forall i in 0..1: result == my_quantified_result && i == 0
+{
+    my_quantified_result
+}
+
+fn main() -> i64 { f(7) }
+"#;
+    let path = Path::new("main.spx");
+    let printed = semaprax::formatted(source, path).unwrap();
+    assert!(printed.contains("result == my_quantified_result"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    let mut original = semaprax::check(source, path).unwrap();
+    semaprax::write_main_identity(&mut original);
+    let reparsed = semaprax::check(&printed, path).unwrap();
+    assert_eq!(graph::to_json(&original).unwrap(), graph::to_json(&reparsed).unwrap());
+}

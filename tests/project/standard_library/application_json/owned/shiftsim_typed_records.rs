@@ -390,3 +390,6 @@ fn typed_vec_constructor_retains_exact_explicit_chain_application_control() {
 
 #[path = "shiftsim_id_validation.rs"]
 mod shiftsim_id_validation;
+
+#[path = "shiftsim_portable.rs"]
+mod portable;

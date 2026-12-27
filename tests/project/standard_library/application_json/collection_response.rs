@@ -237,7 +237,7 @@ fn qualify(root: &std::path::Path) {
     qualify_report(root, "response.report", "response.item");
 }
 
-fn qualify_report(root: &std::path::Path, report: &str, row: &str) {
+pub(super) fn qualify_report(root: &std::path::Path, report: &str, row: &str) {
     project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
         semaprax::hir::validate(snapshot.entry_program()).map_err(|e| vec![e])?;
         let graph = snapshot.retain_revision();

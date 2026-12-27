@@ -6,7 +6,7 @@ use std::path::Path;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::{project, workspace_analysis};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::options::{project_context_options, ParsedContextOptions};
 use super::project::is_project_manifest;
@@ -131,88 +131,152 @@ fn member<'a>(value: &'a Value, name: &str) -> Result<&'a Value, Vec<Diagnostic>
         .ok_or_else(invalid_projection)
 }
 
-fn compact(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
-    let full: Value = serde_json::from_str(full).map_err(|_| invalid_projection())?;
-    if member(&full, "schema")? != "semaprax.project-semantic-context.v1" {
+#[cfg(test)]
+mod projection_tests;
+
+// Value's compact Display writes escaped fragments directly into this sink.
+// After the first excess byte, discard the prefix but finish all validation
+// and count the entire projection for the exact SPX-G004 diagnostic.
+#[derive(Default)]
+struct Output {
+    limit: usize,
+    required: usize,
+    text: String,
+    #[cfg(test)]
+    peak_capacity: usize,
+}
+
+impl std::fmt::Write for Output {
+    fn write_str(&mut self, fragment: &str) -> std::fmt::Result {
+        self.required = self
+            .required
+            .checked_add(fragment.len())
+            .ok_or(std::fmt::Error)?;
+        if self.required > self.limit {
+            if self.text.capacity() != 0 {
+                self.text = String::new();
+            }
+            return Ok(());
+        }
+        if self.required > self.text.capacity() {
+            let capacity = self
+                .text
+                .capacity()
+                .saturating_mul(2)
+                .max(256)
+                .max(self.required)
+                .min(self.limit);
+            self.text
+                .try_reserve_exact(capacity - self.text.len())
+                .map_err(|_| std::fmt::Error)?;
+            #[cfg(test)]
+            {
+                self.peak_capacity = self.peak_capacity.max(self.text.capacity());
+            }
+        }
+        self.text.push_str(fragment);
+        Ok(())
+    }
+}
+
+fn rows(out: &mut Output, values: &Value, fields: &[&str]) -> Result<(), Vec<Diagnostic>> {
+    for (i, row) in values
+        .as_array()
+        .ok_or_else(invalid_projection)?
+        .iter()
+        .enumerate()
+    {
+        out.write_str(if i == 0 { "[" } else { ",[" })
+            .map_err(|_| invalid_projection())?;
+        for (index, field) in fields.iter().enumerate() {
+            let separator = if index == 0 { "" } else { "," };
+            write!(out, "{separator}{}", member(row, field)?).map_err(|_| invalid_projection())?;
+        }
+        out.write_char(']').map_err(|_| invalid_projection())?;
+    }
+    Ok(())
+}
+
+fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
+    if member(full, "schema")? != "semaprax.project-semantic-context.v1" {
         return Err(invalid_projection());
     }
-    let target = member(&full, "target")?;
-    let target = json!([
+    let target = member(full, "target")?;
+    let query = member(full, "query")?;
+    let max_bytes = out.limit;
+    write!(
+        out,
+        r#"{{"schema":"{SCHEMA_V1}","project_revision":{},"graph_revision":{},"context_revision":{},"target":[{},{},{},{}],"query":[{},{},{max_bytes},{},{}],"nodes":["#,
+        member(full, "project_revision")?,
+        member(full, "project_graph_digest")?,
+        member(full, "artifact_digest")?,
         member(target, "id")?,
         member(target, "declaration_kind")?,
         member(target, "path")?,
-        member(target, "module")?
-    ]);
-    let query = member(&full, "query")?;
-    let query = json!([
+        member(target, "module")?,
         member(query, "direction")?,
         member(query, "depth")?,
-        max_bytes,
         member(query, "max_nodes")?,
-        member(query, "max_bytes")?
-    ]);
-    let nodes = member(&full, "nodes")?
-        .as_array()
-        .ok_or_else(invalid_projection)?
-        .iter()
-        .map(|node| {
-            Ok(json!([
-                member(node, "id")?,
-                member(node, "kind")?,
-                member(node, "declaration_kind")?,
-                member(node, "path")?,
-                member(node, "module")?,
-                member(node, "minimum_depth")?,
-                member(node, "reached_by")?
-            ]))
-        })
-        .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?;
-    let edges = member(&full, "edges")?
-        .as_array()
-        .ok_or_else(invalid_projection)?
-        .iter()
-        .map(|edge| {
-            Ok(json!([
-                member(edge, "kind")?,
-                member(edge, "caller")?,
-                member(edge, "target")?,
-                member(edge, "caller_path")?,
-                member(edge, "target_path")?,
-                member(edge, "site")?,
-                member(edge, "expression")?
-            ]))
-        })
-        .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?;
-    let budget = member(&full, "budget")?;
-    let budget = json!([
+        member(query, "max_bytes")?,
+    ).map_err(|_| invalid_projection())?;
+    rows(
+        out,
+        member(full, "nodes")?,
+        &[
+            "id",
+            "kind",
+            "declaration_kind",
+            "path",
+            "module",
+            "minimum_depth",
+            "reached_by",
+        ],
+    )?;
+    out.write_str(r#"],"edges":["#)
+        .map_err(|_| invalid_projection())?;
+    rows(
+        out,
+        member(full, "edges")?,
+        &[
+            "kind",
+            "caller",
+            "target",
+            "caller_path",
+            "target_path",
+            "site",
+            "expression",
+        ],
+    )?;
+    let budget = member(full, "budget")?;
+    write!(
+        out,
+        r#"],"truncation":{},"frontier":{},"budget":[{},{},{}],"authority":false}}"#,
+        member(full, "truncation")?,
+        member(full, "frontier")?,
         member(budget, "used_nodes")?,
         member(budget, "used_edges")?,
-        member(budget, "used_depth")?
-    ]);
-    let mut compact = String::new();
-    write!(
-        compact,
-        "{{\"schema\":{},\"project_revision\":{},\"graph_revision\":{},\"context_revision\":{},\"target\":{target},\"query\":{query},\"nodes\":{},\"edges\":{},\"truncation\":{},\"frontier\":{},\"budget\":{budget},\"authority\":false}}",
-        json!(SCHEMA_V1),
-        member(&full, "project_revision")?,
-        member(&full, "project_graph_digest")?,
-        member(&full, "artifact_digest")?,
-        Value::Array(nodes),
-        Value::Array(edges),
-        member(&full, "truncation")?,
-        member(&full, "frontier")?,
+        member(budget, "used_depth")?,
     )
-    .expect("writing to a string cannot fail");
-    if compact.len() > max_bytes {
+    .map_err(|_| invalid_projection())
+}
+
+fn compact(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+    let full: Value = serde_json::from_str(full).map_err(|_| invalid_projection())?;
+    let mut out = Output {
+        limit: max_bytes,
+        ..Output::default()
+    };
+    render(&full, &mut out)?;
+    if out.required > max_bytes {
         return Err(vec![Diagnostic::io(
             "SPX-G004",
             format!(
                 "Project context requires {} output bytes but max_bytes is {max_bytes}",
-                compact.len()
+                out.required
             ),
         )]);
     }
-    Ok(compact)
+    Ok(out.text)
 }
 
 /// Render Project context or selected Rust import status, returning `None` for

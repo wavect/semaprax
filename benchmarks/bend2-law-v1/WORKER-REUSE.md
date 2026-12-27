@@ -40,3 +40,28 @@ printing. All results are checked. Raw started samples are batch nanoseconds.
 The summary divides by 16. Even the once-only schedule pays the full worker
 lifecycle. These private timings cannot establish a general speedup, isolate
 thread launch cost or exclude optimizer simplification of the closed inputs.
+
+## Mac arm64 observations, 27 December 2026
+
+The [complete receipt](evidence/worker-reuse-v1.json) retains all 72
+samples. Each of 36 cold processes returned the expected value. All 576
+invocations in the 36 started batches returned the same schedule-specific
+value. Each row gives the median per invocation in microseconds.
+
+| Schedule | Observation | Serial | Fresh workers | Reused worker |
+| --- | --- | ---: | ---: | ---: |
+| One split | Cold | 2,941.313 | 3,435.208 | 3,032.521 |
+| One split | Started | 0.125 | 24.406 | 33.063 |
+| 32 splits | Cold | 2,044.792 | 2,727.062 | 2,186.500 |
+| 32 splits | Started | 0.156 | 559.875 | 138.063 |
+
+The first cold launches include outliers up to 367 ms. Their ranges
+overlap. The started one-split median grew with reuse. For 32 splits
+the median fell about 75%, with one startup and one join per invocation.
+Serial was fastest in both started comparisons. The serial time is
+consistent with a very small optimized workload. It cannot measure the
+cost of 32 general-purpose computations.
+
+Each schedule passed seven untimed settlement cases plus the mixed-depth
+sequence. The latter made six dispatches and completed one join. These
+observations qualify only the pinned prototype. No runtime policy changed.

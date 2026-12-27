@@ -358,3 +358,24 @@ python3 -IB benchmarks/bend2-law-v1/active_pair.py \
   --scratch "$SCRATCH" --semaprax "$SPX" --bun "$BUN" --bend "$BEND_CHECKOUT" \
   --revision d6db67f76576bdb9d7cdd7b37b2162fb67d4766c > "$REPORT"
 ```
+
+### Canonical pair binding at 54da9584a
+
+The [second count](../benchmarks/bend2-law-v1/evidence/pair-binding-cost-v2.json)
+uses [four formatter outputs](../benchmarks/bend2-law-v1/evidence/pair-binding-canonical-v2.jsonl)
+from the [focused run](https://github.com/wavect/semaprax/actions/runs/52146933820/job/161248664335).
+All seven binding checks passed. The named binding now formats to 321
+bytes and 110 tokens in both pinned tokenizers, down from 366 bytes and
+126 tokens. Projections still cost 366 bytes and 120 tokens. The serial
+control uses 109 tokens and the inline pair uses 112. Authored inputs and
+the three other canonical outputs are unchanged. The earlier reader still
+reproduces its entire receipt byte for byte.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/pair_binding.py" --compact | cmp - "$B/evidence/pair-binding-cost-v2.json"
+```
+
+[Worker reuse](../benchmarks/bend2-law-v1/WORKER-REUSE.md) measures a
+different cost. Repeated dispatch got faster in a private trial, but the
+single-dispatch started median grew and serial execution still won.

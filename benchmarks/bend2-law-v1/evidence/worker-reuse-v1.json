@@ -1,0 +1,964 @@
+{
+  "authority": false,
+  "batch": 16,
+  "clang": {
+    "sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "size": 118928
+  },
+  "files": {
+    "worker_reuse.c": {
+      "sha256": "5cc785dc3185beff05f76b329f25c379f083ce3ba661c0a89483f9ddec22661b",
+      "size": 3124
+    },
+    "worker_reuse.py": {
+      "sha256": "2221f7568a1a292c0a60831b5da9c246d478c534e92bc45de97df9e99107555a",
+      "size": 11987
+    },
+    "worker_reuse_controls.c": {
+      "sha256": "e7aaeb95a79e03579839ecadedec61973e9084ee07f4b8420f421adc157e91d2",
+      "size": 4120
+    }
+  },
+  "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "prior": "b5478b80c60bcf14cbb232f5c17b26cf91dfae7566f503c5a7bc0428748e09d8",
+  "schedules": {
+    "all": {
+      "archive": {
+        "fresh": {
+          "binary": {
+            "sha256": "8370dc9ce97142a53c97cd0335bdb018b46b059254660250c14a9117995f8d15",
+            "size": 34696
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread",
+            "<scratch>/.semaprax-native-22917-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22917-0/program"
+          ],
+          "source": {
+            "sha256": "a0a970b097396b15f5ddf3413001ccf3d274bbc8f19f60e4460b768b867fb75c",
+            "size": 680
+          },
+          "translation_unit": {
+            "sha256": "a814fe0d95683a779aa66ca2896a69cd3d0b3510c7347384dc7faba3857f2a7e",
+            "size": 43137
+          }
+        },
+        "plain": {
+          "binary": {
+            "sha256": "cfb2cd6c921a55a75f59cb3fd26c17a37a12389a4186b92ac82ea01f95f7a9f1",
+            "size": 34312
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "<scratch>/.semaprax-native-22912-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22912-0/program"
+          ],
+          "source": {
+            "sha256": "7adcb457244d5924200881b3a15caa8b575e0fb94a8ecb2de9d55b5c0e556b26",
+            "size": 636
+          },
+          "translation_unit": {
+            "sha256": "5688c993aa034d5f39aa10965dda3f3abbc741ce279eea01f14c0df6dabb57f5",
+            "size": 38892
+          }
+        }
+      },
+      "builds": {
+        "cold-reuse": {
+          "binary": {
+            "sha256": "a05af563246a7cbb5e5942ef55e06591c3d3ee31fee523cd602e2c5d0acc3683",
+            "size": 52664
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "82cd8892070581df488899d5b136d8b1e1c7f8d1fb9b35fd3c168b3b7b024575",
+            "size": 46342
+          }
+        },
+        "control": {
+          "binary": {
+            "sha256": "317e3f60cbf92297df448fba76bee1781f54d9842328c411b58a1e370b7f86fd",
+            "size": 54328
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "8b5ee4c99e1b3b3e6221f22b7bff719d0b30b4d977d045ff5e9d63f0eead4069",
+            "size": 52221
+          }
+        },
+        "started-fresh": {
+          "binary": {
+            "sha256": "9f8b4b28079006e0caef72e5bb05208cd90768f83612f1e6f89fd6dca2fbac6d",
+            "size": 51344
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "8402761bf1f23662204fde5a30b95ab4c42d91333ec75b2dcc7396f5658345df",
+            "size": 43769
+          }
+        },
+        "started-plain": {
+          "binary": {
+            "sha256": "105651f68c6f7554edd3d153e148fd976867d4b9afb19c04d0023ae422195a0f",
+            "size": 50976
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare"
+          ],
+          "unit": {
+            "sha256": "fecb26319cf9ac03c8898cf333d6d9d55b156bdf8a2c5e2ceb2b821fcefc3987",
+            "size": 39524
+          }
+        },
+        "started-reuse": {
+          "binary": {
+            "sha256": "07a67a42d2b91ea40233d7aa7ae94a504f025ef3999843a39be8b1172760cf9f",
+            "size": 52768
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "e7a3e16af29b441a492807b127e542e7853a591dc13209e30e815f77f4981e07",
+            "size": 46974
+          }
+        }
+      },
+      "controls": {
+        "invocations": [
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 32,
+            "drains": 32,
+            "fail_mask": 0,
+            "initial_depth": 0,
+            "joins": 1,
+            "left": 32,
+            "refused_start": 0,
+            "result": 485864673,
+            "right": 32,
+            "starts": 1,
+            "status": 0
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 0,
+            "drains": 0,
+            "fail_mask": 0,
+            "initial_depth": 5,
+            "joins": 0,
+            "left": 32,
+            "refused_start": 1,
+            "result": 485864673,
+            "right": 32,
+            "starts": 0,
+            "status": 0
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 32,
+            "drains": 32,
+            "fail_mask": 1,
+            "initial_depth": 8,
+            "joins": 1,
+            "left": 32,
+            "refused_start": 0,
+            "result": -1,
+            "right": 32,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 32,
+            "drains": 32,
+            "fail_mask": 2,
+            "initial_depth": 11,
+            "joins": 1,
+            "left": 32,
+            "refused_start": 0,
+            "result": -1,
+            "right": 32,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 32,
+            "drains": 32,
+            "fail_mask": 3,
+            "initial_depth": 15,
+            "joins": 1,
+            "left": 32,
+            "refused_start": 0,
+            "result": -1,
+            "right": 32,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 0,
+            "drains": 0,
+            "fail_mask": 3,
+            "initial_depth": 19,
+            "joins": 0,
+            "left": 32,
+            "refused_start": 1,
+            "result": -1,
+            "right": 31,
+            "starts": 0,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 32,
+            "drains": 32,
+            "fail_mask": 0,
+            "initial_depth": 252,
+            "joins": 1,
+            "left": 32,
+            "refused_start": 0,
+            "result": 485864673,
+            "right": 32,
+            "starts": 1,
+            "status": 0
+          }
+        ],
+        "mixed_depth": "mixed 1 1 6 6 1 1 6 6"
+      },
+      "expected": 485864673,
+      "inputs": [
+        31,
+        75,
+        1468,
+        44681,
+        1384297,
+        42912437,
+        1330284806,
+        436638963,
+        650905267,
+        850709791,
+        602199120,
+        1488302941,
+        1040233981,
+        34998153,
+        1084942234,
+        1420954055,
+        1099902279,
+        1884715507,
+        444121828,
+        882874417,
+        1599302801,
+        186262621,
+        1479173678,
+        757227163,
+        1999205339,
+        1845823175,
+        1385943416,
+        14572805,
+        451756837,
+        1119559985,
+        346621122,
+        7836527
+      ],
+      "timings": {
+        "cold": {
+          "per_invocation_ns": {
+            "fresh": {
+              "max": 293617542.0,
+              "median": 2727062.0,
+              "min": 2431500.0
+            },
+            "plain": {
+              "max": 367115250.0,
+              "median": 2044791.5,
+              "min": 1831709.0
+            },
+            "reuse": {
+              "max": 283366916.0,
+              "median": 2186500.0,
+              "min": 2070458.0
+            }
+          },
+          "samples": [
+            {
+              "arm": "plain",
+              "ns": 367115250
+            },
+            {
+              "arm": "fresh",
+              "ns": 293617542
+            },
+            {
+              "arm": "reuse",
+              "ns": 283366916
+            },
+            {
+              "arm": "plain",
+              "ns": 2584750
+            },
+            {
+              "arm": "reuse",
+              "ns": 2412791
+            },
+            {
+              "arm": "fresh",
+              "ns": 2789833
+            },
+            {
+              "arm": "fresh",
+              "ns": 2899042
+            },
+            {
+              "arm": "plain",
+              "ns": 2048500
+            },
+            {
+              "arm": "reuse",
+              "ns": 2196459
+            },
+            {
+              "arm": "fresh",
+              "ns": 2664291
+            },
+            {
+              "arm": "reuse",
+              "ns": 2176541
+            },
+            {
+              "arm": "plain",
+              "ns": 2041083
+            },
+            {
+              "arm": "reuse",
+              "ns": 2133042
+            },
+            {
+              "arm": "plain",
+              "ns": 1916625
+            },
+            {
+              "arm": "fresh",
+              "ns": 2432416
+            },
+            {
+              "arm": "reuse",
+              "ns": 2070458
+            },
+            {
+              "arm": "fresh",
+              "ns": 2431500
+            },
+            {
+              "arm": "plain",
+              "ns": 1831709
+            }
+          ]
+        },
+        "started": {
+          "per_invocation_ns": {
+            "fresh": {
+              "max": 690437.5,
+              "median": 559875.0,
+              "min": 467500.0
+            },
+            "plain": {
+              "max": 375.0,
+              "median": 156.25,
+              "min": 125.0
+            },
+            "reuse": {
+              "max": 395187.5,
+              "median": 138062.5,
+              "min": 133562.5
+            }
+          },
+          "samples": [
+            {
+              "arm": "plain",
+              "ns": 2000
+            },
+            {
+              "arm": "fresh",
+              "ns": 9382000
+            },
+            {
+              "arm": "reuse",
+              "ns": 6323000
+            },
+            {
+              "arm": "plain",
+              "ns": 6000
+            },
+            {
+              "arm": "reuse",
+              "ns": 4270000
+            },
+            {
+              "arm": "fresh",
+              "ns": 11047000
+            },
+            {
+              "arm": "fresh",
+              "ns": 9127000
+            },
+            {
+              "arm": "plain",
+              "ns": 3000
+            },
+            {
+              "arm": "reuse",
+              "ns": 2223000
+            },
+            {
+              "arm": "fresh",
+              "ns": 7657000
+            },
+            {
+              "arm": "reuse",
+              "ns": 2150000
+            },
+            {
+              "arm": "plain",
+              "ns": 3000
+            },
+            {
+              "arm": "reuse",
+              "ns": 2137000
+            },
+            {
+              "arm": "plain",
+              "ns": 2000
+            },
+            {
+              "arm": "fresh",
+              "ns": 7480000
+            },
+            {
+              "arm": "reuse",
+              "ns": 2195000
+            },
+            {
+              "arm": "fresh",
+              "ns": 8789000
+            },
+            {
+              "arm": "plain",
+              "ns": 2000
+            }
+          ]
+        }
+      }
+    },
+    "once": {
+      "archive": {
+        "fresh": {
+          "binary": {
+            "sha256": "ad61b4fd7d0a49e353e5a828a1dca91b4459b324ab1f6017a90ced95bc984359",
+            "size": 34696
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread",
+            "<scratch>/.semaprax-native-22879-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22879-0/program"
+          ],
+          "source": {
+            "sha256": "cdeeb187e5d8dbf7b19a06fe0e37f057d00f8f02eeeb6fb7703a590670fe0600",
+            "size": 681
+          },
+          "translation_unit": {
+            "sha256": "5dee43f0dd7ae61e972ae1be54bc977408f1135c48848a2a95bf5710622ceae7",
+            "size": 43138
+          }
+        },
+        "plain": {
+          "binary": {
+            "sha256": "8f0dbfcc98a39c36dfb6f02191e02618bf0a3460b4fb7b661f418f6703c6fa17",
+            "size": 34312
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "<scratch>/.semaprax-native-22874-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22874-0/program"
+          ],
+          "source": {
+            "sha256": "a1d20f94562b443d7da19167b5772327e93dfc940ea0644d8e4ea9cbfec06f52",
+            "size": 637
+          },
+          "translation_unit": {
+            "sha256": "43d52f50f05cacb62180aadbcdf14d091a7904512472c7fa654fe5fd6761d751",
+            "size": 38893
+          }
+        }
+      },
+      "builds": {
+        "cold-reuse": {
+          "binary": {
+            "sha256": "3f8b0cb1ac286d74021273b6ed8b167401a46a8df585d699db40ca9502caa69c",
+            "size": 52664
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "79f87d036f09a7224081c8dc466d656d81968406cf1facc240b0426237a56a21",
+            "size": 46343
+          }
+        },
+        "control": {
+          "binary": {
+            "sha256": "e7dac458df616d12ea36985b6263fb699a1efe809b0aab12224468de8d2ccc37",
+            "size": 54296
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "13a3efc78a3cb14df5f228def58025489504bedc610836cd65af1c621fcdff62",
+            "size": 51899
+          }
+        },
+        "started-fresh": {
+          "binary": {
+            "sha256": "57e92ff5d9f9562602304184e94df616f75bd25cb03c3fe195ec6a750c3790dc",
+            "size": 51344
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "20f1de9acf8c5911582f9e57cb149c7cbf35cfe515e0df616bd73aa2f70b6a82",
+            "size": 43770
+          }
+        },
+        "started-plain": {
+          "binary": {
+            "sha256": "4adbe95afeee0e8c371e764819d2d5d7fbfb1bb7120a034c4fa0bf76436a77ab",
+            "size": 50976
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare"
+          ],
+          "unit": {
+            "sha256": "f616a4a1114002fa09cb6c09094d96353d0c1b83306164a39327f7b2370e891c",
+            "size": 39525
+          }
+        },
+        "started-reuse": {
+          "binary": {
+            "sha256": "ffa0ef5a9e2acac4c4a8f23dc87cf8250caab840785208d7bb8da98c16a9a70d",
+            "size": 52768
+          },
+          "flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread"
+          ],
+          "unit": {
+            "sha256": "e83ef1af8710b8bc64378dfdf366da12f92b1fe7d083c73bae01a6cee8c40aa6",
+            "size": 46975
+          }
+        }
+      },
+      "controls": {
+        "invocations": [
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 1,
+            "drains": 1,
+            "fail_mask": 0,
+            "initial_depth": 0,
+            "joins": 1,
+            "left": 1,
+            "refused_start": 0,
+            "result": 3263771719,
+            "right": 1,
+            "starts": 1,
+            "status": 0
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 0,
+            "drains": 0,
+            "fail_mask": 0,
+            "initial_depth": 5,
+            "joins": 0,
+            "left": 1,
+            "refused_start": 1,
+            "result": 3263771719,
+            "right": 1,
+            "starts": 0,
+            "status": 0
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 1,
+            "drains": 1,
+            "fail_mask": 1,
+            "initial_depth": 8,
+            "joins": 1,
+            "left": 1,
+            "refused_start": 0,
+            "result": -1,
+            "right": 1,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 1,
+            "drains": 1,
+            "fail_mask": 2,
+            "initial_depth": 11,
+            "joins": 1,
+            "left": 1,
+            "refused_start": 0,
+            "result": -1,
+            "right": 1,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 1,
+            "drains": 1,
+            "fail_mask": 3,
+            "initial_depth": 15,
+            "joins": 1,
+            "left": 1,
+            "refused_start": 0,
+            "result": -1,
+            "right": 1,
+            "starts": 1,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 0,
+            "drains": 0,
+            "fail_mask": 3,
+            "initial_depth": 19,
+            "joins": 0,
+            "left": 1,
+            "refused_start": 1,
+            "result": -1,
+            "right": 0,
+            "starts": 0,
+            "status": 1
+          },
+          {
+            "attempts": 1,
+            "destroyed": 1,
+            "dispatches": 1,
+            "drains": 1,
+            "fail_mask": 0,
+            "initial_depth": 252,
+            "joins": 1,
+            "left": 1,
+            "refused_start": 0,
+            "result": 3263771719,
+            "right": 1,
+            "starts": 1,
+            "status": 0
+          }
+        ],
+        "mixed_depth": "mixed 1 1 6 6 1 1 6 6"
+      },
+      "expected": 3263771719,
+      "inputs": [
+        658017775
+      ],
+      "timings": {
+        "cold": {
+          "per_invocation_ns": {
+            "fresh": {
+              "max": 289774292.0,
+              "median": 3435208.0,
+              "min": 2370666.0
+            },
+            "plain": {
+              "max": 290629000.0,
+              "median": 2941312.5,
+              "min": 2314875.0
+            },
+            "reuse": {
+              "max": 291909709.0,
+              "median": 3032521.0,
+              "min": 2588125.0
+            }
+          },
+          "samples": [
+            {
+              "arm": "plain",
+              "ns": 290629000
+            },
+            {
+              "arm": "fresh",
+              "ns": 289774292
+            },
+            {
+              "arm": "reuse",
+              "ns": 291909709
+            },
+            {
+              "arm": "plain",
+              "ns": 4890500
+            },
+            {
+              "arm": "reuse",
+              "ns": 4373292
+            },
+            {
+              "arm": "fresh",
+              "ns": 4981958
+            },
+            {
+              "arm": "fresh",
+              "ns": 3772458
+            },
+            {
+              "arm": "plain",
+              "ns": 3499375
+            },
+            {
+              "arm": "reuse",
+              "ns": 3263625
+            },
+            {
+              "arm": "fresh",
+              "ns": 3097958
+            },
+            {
+              "arm": "reuse",
+              "ns": 2801417
+            },
+            {
+              "arm": "plain",
+              "ns": 2314875
+            },
+            {
+              "arm": "reuse",
+              "ns": 2647417
+            },
+            {
+              "arm": "plain",
+              "ns": 2383250
+            },
+            {
+              "arm": "fresh",
+              "ns": 2466833
+            },
+            {
+              "arm": "reuse",
+              "ns": 2588125
+            },
+            {
+              "arm": "fresh",
+              "ns": 2370666
+            },
+            {
+              "arm": "plain",
+              "ns": 2351875
+            }
+          ]
+        },
+        "started": {
+          "per_invocation_ns": {
+            "fresh": {
+              "max": 44562.5,
+              "median": 24406.25,
+              "min": 20312.5
+            },
+            "plain": {
+              "max": 187.5,
+              "median": 125.0,
+              "min": 62.5
+            },
+            "reuse": {
+              "max": 62875.0,
+              "median": 33062.5,
+              "min": 27000.0
+            }
+          },
+          "samples": [
+            {
+              "arm": "plain",
+              "ns": 3000
+            },
+            {
+              "arm": "fresh",
+              "ns": 713000
+            },
+            {
+              "arm": "reuse",
+              "ns": 1006000
+            },
+            {
+              "arm": "plain",
+              "ns": 3000
+            },
+            {
+              "arm": "reuse",
+              "ns": 890000
+            },
+            {
+              "arm": "fresh",
+              "ns": 397000
+            },
+            {
+              "arm": "fresh",
+              "ns": 423000
+            },
+            {
+              "arm": "plain",
+              "ns": 2000
+            },
+            {
+              "arm": "reuse",
+              "ns": 554000
+            },
+            {
+              "arm": "fresh",
+              "ns": 384000
+            },
+            {
+              "arm": "reuse",
+              "ns": 504000
+            },
+            {
+              "arm": "plain",
+              "ns": 2000
+            },
+            {
+              "arm": "reuse",
+              "ns": 485000
+            },
+            {
+              "arm": "plain",
+              "ns": 1000
+            },
+            {
+              "arm": "fresh",
+              "ns": 325000
+            },
+            {
+              "arm": "reuse",
+              "ns": 432000
+            },
+            {
+              "arm": "fresh",
+              "ns": 335000
+            },
+            {
+              "arm": "plain",
+              "ns": 2000
+            }
+          ]
+        }
+      }
+    }
+  },
+  "schema": "semaprax.worker-reuse.v1"
+}

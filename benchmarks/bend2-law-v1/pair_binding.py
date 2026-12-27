@@ -1,4 +1,5 @@
 """One serial-to-parallel edit. Count exact authored and compiler-formatted bytes."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -14,8 +15,8 @@ RAW = HERE / "evidence/pair-binding-canonical-v1.jsonl"
 NAMES = ["serial", "projected", "inline", "bound"]
 
 
-def read():
-    rows = [json.loads(line) for line in RAW.read_bytes().splitlines()]
+def read(raw=RAW, revision=REVISION):
+    rows = [json.loads(line) for line in raw.read_bytes().splitlines()]
     if [r["input"] for r in rows] != NAMES or any(r.keys() != {"input", "canonical"} for r in rows):
         raise ValueError("unmatched formatting observations")
     counter = TokenCounter()
@@ -46,9 +47,33 @@ def read():
                 raise ValueError("identity or call count")
         result[key] = dict(authored=cost(authored), canonical=cost(canonical),
                            replace=cost(base[start:old_end]), insert=cost(authored[start:end]))
-    return dict(revision=REVISION, vocabularies=PINNED_TOKENIZERS, inputs=result,
-                observation_sha256=hashlib.sha256(RAW.read_bytes()).hexdigest())
+    return dict(revision=revision, vocabularies=PINNED_TOKENIZERS, inputs=result,
+                observation_sha256=hashlib.sha256(raw.read_bytes()).hexdigest())
+
+
+def recount(observation, revision):
+    """The compiler may change only the canonical bound arm in this comparison."""
+    baseline = read()
+    if baseline != json.loads((HERE / "evidence/pair-binding-cost-v1.json").read_bytes()):
+        raise ValueError("previous cost receipt changed")
+    current = read(observation, revision)
+    for name in NAMES:
+        for column, old in baseline["inputs"][name].items():
+            if (name, column) != ("bound", "canonical") and current["inputs"][name][column] != old:
+                raise ValueError(f"unrelated edit to {name} {column}")
+    return current
 
 
 if __name__ == "__main__":
-    print(json.dumps(read(), indent=2, sort_keys=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compact", action="store_true", help="recount the v2 observation")
+    args = parser.parse_args()
+    if args.compact:
+        receipt = HERE / "evidence/pair-binding-compiler-v2.txt"
+        revision = receipt.read_text(encoding="ascii").strip()
+        if len(revision) != 40 or set(revision) - set("0123456789abcdef") or revision == REVISION:
+            parser.error("the compact observation needs a distinct full Git revision")
+        result = recount(HERE / "evidence/pair-binding-canonical-v2.jsonl", revision)
+    else:
+        result = read()
+    print(json.dumps(result, indent=2, sort_keys=True))

@@ -82,7 +82,9 @@ nothing and reads no other file.
 test of a single file: a case has only the inputs that it
 [declares](PROJECT-TEST-CASES-V1.md), the report is
 `semaprax.declared-input-tests.v1`, and `--target native` or `wasm` runs the
-compiled cases. A `main` that runs as a test needs an `@id`.
+compiled cases. A `main` that runs as a test needs an `@id`. A Project test
+has no clock provider. Selecting a case with `@given_clock` is `SPX-P131`
+even if the Project permits `clock.read` for ordinary runs.
 
 `--list`, `--case`, `--if-revision`, `--json`, `--brief`, `--lines` and
 `--summary` select as in [another Project](PROJECT-TEST-SELECTION-V1.md), with

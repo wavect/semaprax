@@ -57,8 +57,12 @@ impl ProjectProgram {
         &self,
         functions: impl Iterator<Item = &'a Function>,
     ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
-        let tests = declared_inputs::tests_of(functions, &self.joined.path, None)
-            .map_err(|errors| self.locate(errors))?;
+        let tests = declared_inputs::tests_of(
+            functions,
+            &self.joined.path,
+            declared_inputs::TestClock::Project,
+        )
+        .map_err(|errors| self.locate(errors))?;
         Ok(tests
             .into_iter()
             .map(|test| {

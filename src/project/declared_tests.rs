@@ -56,7 +56,7 @@ impl ProjectRevision {
             )
             .with_help("use the source-command.v1 profile, or test the functions in a single file with `semaprax test <file.spx>`")]);
         }
-        declared_inputs::tests(program, true)
+        declared_inputs::select(program, true, declared_inputs::TestClock::Project)
     }
 
     /// Sample the laws of every source outside `dependencies/`, in source order

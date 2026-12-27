@@ -198,3 +198,62 @@ fn compact_loan_rows_preserve_every_field_and_refuse_invalid_counts() {
         "SPX-G304"
     );
 }
+
+#[test]
+fn fixed_clock_appends_one_tag_and_round_trips_without_project_authority() {
+    use crate::ast::{Program, TestInputKind::*};
+    use crate::declared_inputs::{select, TestClock};
+    for (tag, kind) in [
+        GivenFile,
+        GivenEnv,
+        GivenStdin,
+        GivenArgs,
+        ExpectStdout,
+        ExpectStderr,
+        ExpectFile,
+        ExpectCalled,
+        ExpectNotCalled,
+        ExpectFollowedBy,
+        ExpectCallCount,
+        GivenClock,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let wire = (tag as u16).to_le_bytes();
+        assert_eq!(encode(&kind).unwrap(), wire);
+        assert_eq!(decode::<crate::ast::TestInputKind>(&wire).unwrap(), kind);
+    }
+    for tag in [12u16, u16::MAX] {
+        assert_eq!(
+            decode::<crate::ast::TestInputKind>(&tag.to_le_bytes()).unwrap_err()[0].code,
+            "SPX-G304"
+        );
+    }
+    let source = r#"module clock.cache;
+permit { clock.read }
+@id("clock.main") fn main() -> i64 { 0 }
+@id("clock.test_fixed")
+@given_clock("123")
+fn test_fixed() -> i64 uses { clock.read } { clock_read() - 123 }
+"#;
+    let original = crate::check(source, "fixed.spx").unwrap();
+    let wire = encode(&original).unwrap();
+    assert_eq!(
+        decode::<Program>(&wire[..wire.len() - 1]).unwrap_err()[0].code,
+        "SPX-G304"
+    );
+    let restored = decode::<Program>(&wire).unwrap();
+    assert_eq!(original, restored);
+    assert_eq!(encode(&restored).unwrap(), wire);
+    let canonical = crate::format::canonical(&restored);
+    assert_eq!(canonical, crate::format::canonical(&original));
+    assert!(canonical.contains(r#"@given_clock("123")"#));
+    assert_eq!(
+        select(&restored, false, TestClock::Declared).unwrap().len(),
+        1
+    );
+    let errors = select(&restored, false, TestClock::Project).err().unwrap();
+    assert_eq!(errors[0].code, "SPX-P131");
+    assert!(errors[0].message.contains("single-file tests"));
+}

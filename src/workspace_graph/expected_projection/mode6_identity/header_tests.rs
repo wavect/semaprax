@@ -39,7 +39,8 @@ fn function_header_recovers_complete_predecessor_and_root_invoice() {
             crate::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
         )
     };
-    let current = include_str!("mod.rs")
+    let prior = super::byte_reads::tests::prior_source();
+    let current = prior
         .split_once("\n// ast_program_cost calls function_signature")
         .unwrap()
         .0;

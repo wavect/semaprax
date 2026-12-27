@@ -451,6 +451,34 @@ fn discount_functions(
                                 .iter()
                                 .any(|i| i.imports.iter().any(|f| f.name == *name))
                         {
+                            // BEGIN static byte callee
+                            if direct.is_some()
+                                && matches!(
+                                    name.as_str(),
+                                    crate::byte_ops::LEN_NAME | crate::byte_ops::GET_NAME
+                                )
+                                && byte_reads::enabled()
+                            {
+                                if declared.scratch.reserve(byte_reads::STEP).is_none() {
+                                    refused = true;
+                                    return false;
+                                }
+                                if byte_reads::proved(
+                                    program,
+                                    function,
+                                    root,
+                                    expression,
+                                    view,
+                                    &scalar_parameters,
+                                ) {
+                                    let Some(next) = count.checked_add(1) else {
+                                        refused = true;
+                                        return false;
+                                    };
+                                    count = next;
+                                }
+                            }
+                            // END static byte callee
                             match scalar_callee(name, args.len(), declared) {
                                 Some(true) => {
                                     let Some(next) = count.checked_add(2) else {
@@ -623,6 +651,7 @@ const HEADER_STEP: usize =
     std::mem::size_of::<([usize; 8], [Option<usize>; 4], [bool; 8], [Option<()>; 4])>();
 
 #[cfg(test)]
-mod header_tests;
-#[cfg(test)]
 mod byte_callee_tests;
+mod byte_reads;
+#[cfg(test)]
+mod header_tests;

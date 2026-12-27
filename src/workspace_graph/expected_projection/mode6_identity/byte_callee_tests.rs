@@ -13,6 +13,7 @@ use crate::workspace_graph::{index_authored, synthetic_program, HIR_IDENTITY_COP
 
 #[test]
 fn static_byte_calls_keep_both_mode_six_invoices_and_no_callee_backing() {
+    let _before = super::byte_reads::previous();
     // Unmodified at_in and skip_space, including the byte_len postcondition.
     let (source, _) = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

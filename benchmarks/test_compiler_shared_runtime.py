@@ -544,6 +544,35 @@ class SharedRuntimeChecks(unittest.TestCase):
                         broker.run_shared_trial(None, config, arm, 'not sent', Path('candidate'), Path('evidence'))
                     session.assert_not_called()
 
+    def test_trial_root_and_arm_must_match_before_evidence_or_session(self):
+        config = self.config()
+        root = Path('/candidate')
+        for arm, other in [('semaprax', 'typescript'), ('typescript', 'semaprax')]:
+            contract = config['runtime_contracts_sha256'][arm]
+            plan = SimpleNamespace(workspace_root=root, contract_sha256=contract,
+                                   authorize_cwd=mock.Mock(), check_private_path=mock.Mock())
+            self.assertIs(broker._trial_root(plan, config, arm, root), root)
+            plan.authorize_cwd.assert_called_once_with(str(root))
+            plan.authorize_cwd.reset_mock()
+            # Stop at preflight. The real authority still refuses this plan.
+            with self.assertRaises(Refusal):
+                broker.require_authority(plan)
+            with mock.patch.object(broker, 'require_authority'), \
+                    mock.patch.object(runtime, 'Session', side_effect=AssertionError('no session')) as session, \
+                    mock.patch.object(Path, 'mkdir', side_effect=AssertionError('no evidence')) as mkdir:
+                for selected, path in [(other, root), ('unknown', root), ([], root),
+                                       (arm, Path('/elsewhere')), (arm, Path('candidate')),
+                                       (arm, Path('/other/../candidate')), (arm, root / 'child')]:
+                    with self.subTest(arm=arm, selected=selected, path=path), self.assertRaises(Refusal):
+                        broker.run_shared_trial(plan, config, selected, 'not sent', path, Path('evidence'))
+                plan.authorize_cwd.assert_not_called()
+                plan.authorize_cwd.side_effect = Refusal('cwd not authorized')
+                with self.assertRaisesRegex(Refusal, 'cwd not authorized'):
+                    broker.run_shared_trial(plan, config, arm, 'not sent', root, Path('evidence'))
+                plan.check_private_path.assert_not_called()
+                mkdir.assert_not_called()
+                session.assert_not_called()
+
     def test_evidence_collision_does_not_open_or_leak_a_candidate_descriptor(self):
         with tempfile.TemporaryDirectory(prefix='869-resource-only-') as tmp:
             root = Path(tmp)

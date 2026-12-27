@@ -266,6 +266,20 @@ def validate_trusted_receipt(raw, argv, cwd, compiler, selected):
         'inventories': inventories}
 
 
+def _trial_root(authority, configuration, arm, candidate):
+    """Check the selected arm before creating evidence or starting a runtime."""
+    if (type(arm) is not str or arm not in configuration['arms']
+            or configuration['runtime_contracts_sha256'][arm] != authority.contract_sha256):
+        raise Refusal('shared-runtime trial arm/contract differs')
+    # Require the declared spelling, without resolving links or collapsing '..'.
+    # Pass a held path to the broker, never a caller-controlled path-like object.
+    root = authority.workspace_root
+    if os.fspath(candidate) != str(root):
+        raise Refusal('candidate must be the fixed qualified workspace root')
+    authority.authorize_cwd(str(root))
+    return root
+
+
 def run_shared_trial(authority, configuration, arm, prompt, candidate, evidence):
     """Explicit new backend entry; callers retain old codex-exec unless selected.
 
@@ -275,6 +289,7 @@ def run_shared_trial(authority, configuration, arm, prompt, candidate, evidence)
     from compiler_shared_runtime import Session, matched_configuration
     configuration = matched_configuration(configuration)
     require_authority(authority)
+    candidate = _trial_root(authority, configuration, arm, candidate)
     authority.check_private_path(evidence)
     evidence.mkdir()
     with Session(authority, evidence / 'runtime', configuration) as session:

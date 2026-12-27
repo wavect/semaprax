@@ -5,7 +5,14 @@ The existing codex-exec campaign, source/proxy validator and labels are unchange
 
 `compiler_execution_broker.run_shared_trial(authority, configuration, arm, prompt,
 candidate, evidence)` is the explicit opt-in runner entry. `candidate` must be the
-fixed qualified workspace root. Both arms bind the same closed configuration:
+fixed qualified workspace root. Before evidence creation or runtime launch,
+both arms check their own contract digest, the exact absolute candidate path
+and the authority's working-directory decision. A spelling containing `..`
+cannot substitute for that root. The session still checks its arm at thread
+start and the compiler broker rechecks the workspace. These checks do not
+establish effective policy equivalence or grant execution.
+
+Both arms bind the same closed configuration:
 
 ```json
 {

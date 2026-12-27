@@ -7,7 +7,7 @@ pub(super) struct Node<K, V> {
     value: V,
     left: Option<Box<Self>>,
     right: Option<Box<Self>>,
-    height: usize,
+    height: u8,
 }
 impl<K, V> Node<K, V> {
     pub(super) fn leaf(key: K, value: V) -> Self {
@@ -21,10 +21,17 @@ impl<K, V> Node<K, V> {
     }
 }
 pub(super) fn height<K, V>(root: &Option<Box<Node<K, V>>>) -> usize {
-    root.as_ref().map_or(0, |node| node.height)
+    root.as_ref().map_or(0, |node| usize::from(node.height))
 }
 fn update<K, V>(node: &mut Node<K, V>) {
-    node.height = 1 + height(&node.left).max(height(&node.right));
+    // A balanced height h needs at least 2^floor(h/2) - 1 nodes
+    // (minimum node counts satisfy N(h) = 1 + N(h-1) + N(h-2)).
+    // Thus even usize::MAX nodes on a 64-bit target have height <= 129.
+    // Insertion/deletion changes one child height by at most one. Before
+    // balance and during a double rotation we join balanced subtrees under
+    // at most three local nodes, still far below 255. Widen before adding.
+    let next = 1 + height(&node.left).max(height(&node.right));
+    node.height = u8::try_from(next).expect("AVL height fits one byte");
 }
 fn left<K, V>(mut root: Box<Node<K, V>>) -> Box<Node<K, V>> {
     let mut next = root.right.take().expect("AVL right child");
@@ -192,3 +199,6 @@ pub(super) fn remove<K: Ord, V>(root: &mut Option<Box<Node<K, V>>>, key: &K) -> 
     *root = Some(balance(node));
     removed
 }
+
+#[cfg(test)]
+mod height_tests;

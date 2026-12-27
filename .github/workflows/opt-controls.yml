@@ -668,6 +668,13 @@ jobs:
           path: ${{ runner.temp }}/apps/
           if-no-files-found: error
           retention-days: 7
+      - name: Compare checked word spellings with both decoding grammars
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          set -eu
+          export SEMAPRAX_GRAMMAR_COMPILER="$PWD/target/debug/semaprax"
+          cd scripts/grammar
+          python3 -B -m unittest test_grammar.Grammar.test_gbnf_is_current test_grammar.Grammar.test_checked_u32_fixtures test_literals.Literals
       - name: Verify the new source transport and original Project grammar
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |

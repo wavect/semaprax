@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       resume_carriers:
-        description: With carrier_checks, skip already recorded native and clock cases
+        description: With carrier_checks, select pending editor, Wasm, source, cache and library checks
         type: boolean
         default: false
       pure_helpers:
@@ -132,41 +132,6 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
-      - name: Check parsed type identities and per-request range work
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          failed=0
-          check_rows() {
-            local kind=$1 target=$2 name
-            shift 2
-            local log="$RUNNER_TEMP/$target-editor.log"
-            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
-            for name in "$@"; do
-              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
-            done
-          }
-          cases=(
-            cli_driver::cli::lsp::features::dense_imports_parse_each_candidate_once_and_document_only_providers
-            cli_driver::cli::lsp::features::inherited_method_indexes_once_and_visits_each_ancestor_once
-            cli_driver::cli::lsp::features::inherited_method_uses_declaring_aliases_and_refuses_stale_ambiguous_or_cyclic_links
-            cli_driver::cli::lsp::features::header::tests::unrelated_bodies_are_skipped_once_independent_of_import_count
-            cli_driver::cli::lsp::features::header::tests::uncertain_headers_and_tiny_files_keep_full_parsing
-            cli_driver::cli::lsp::hierarchy::types_tests::type_dense_fanout_collects_once_and_scans_each_output_file_once
-            cli_driver::cli::lsp::hierarchy::types_tests::type_protocol_and_record_items_match_admitted_single_root_queries
-            cli_driver::cli::lsp::hierarchy::types_tests::type_refusals_are_scoped_to_the_root_and_the_requested_peers
-          )
-          check_rows --bin semaprax "${cases[@]}"
-          cases=(
-            language_server::hierarchy::language_server_imports_resolve_split_module_headers_in_current_project_text
-            language_server::hierarchy::language_server_follows_imported_parents_to_the_nearest_method
-            language_server::hierarchy::language_server_resolves_a_method_by_the_declared_type_of_its_receiver
-            language_server::hierarchy::language_server_type_hierarchy_uses_checked_identities_and_current_project_text
-            language_server::hierarchy::language_server_type_hierarchy_joins_a_protocol_and_its_records
-          )
-          check_rows --test projections "${cases[@]}"
-          exit "$failed"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -520,8 +485,49 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Check parsed type identities and per-request range work
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-editor.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
+            done
+          }
+          cases=(
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order
+            cli_driver::cli::lsp::hierarchy::types_tests::type_escaped_declarations_and_imports_select_the_same_checked_neighbors
+            cli_driver::cli::lsp::features::dense_imports_parse_each_candidate_once_and_document_only_providers
+            cli_driver::cli::lsp::features::inherited_method_indexes_once_and_visits_each_ancestor_once
+            cli_driver::cli::lsp::features::inherited_method_uses_declaring_aliases_and_refuses_stale_ambiguous_or_cyclic_links
+            cli_driver::cli::lsp::features::header::tests::unrelated_bodies_are_skipped_once_independent_of_import_count
+            cli_driver::cli::lsp::features::header::tests::uncertain_headers_and_tiny_files_keep_full_parsing
+            cli_driver::cli::lsp::hierarchy::types_tests::type_dense_fanout_collects_once_and_scans_each_output_file_once
+            cli_driver::cli::lsp::hierarchy::types_tests::type_protocol_and_record_items_match_admitted_single_root_queries
+            cli_driver::cli::lsp::hierarchy::types_tests::type_refusals_are_scoped_to_the_root_and_the_requested_peers
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::hierarchy::language_server_hierarchies_agree_with_the_editor_projections_on_a_project
+            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
+            language_server::lint::language_server_lints_a_project_like_the_command_line
+            language_server::language_server_keeps_no_related_location_between_checks
+            language_server::hierarchy::language_server_imports_resolve_split_module_headers_in_current_project_text
+            language_server::hierarchy::language_server_follows_imported_parents_to_the_nearest_method
+            language_server::hierarchy::language_server_resolves_a_method_by_the_declared_type_of_its_receiver
+            language_server::hierarchy::language_server_type_hierarchy_uses_checked_identities_and_current_project_text
+            language_server::hierarchy::language_server_type_hierarchy_joins_a_protocol_and_its_records
+          )
+          check_rows --test projections "${cases[@]}"
+          exit "$failed"
       - name: Compare sparse UTF-16 batches with the original editor responses
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
@@ -558,7 +564,7 @@ jobs:
           )
           check_rows --test projections "${cases[@]}"
       - name: Exercise resident summary frames and the exact help catalog
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
@@ -573,8 +579,44 @@ jobs:
           name=resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
           cargo test --offline --locked --color never -p semaprax --test offline_package -- --exact "$name" --test-threads=1 --format pretty | tee "$RUNNER_TEMP/help.log"
           grep -Fxq "test $name ... ok" "$RUNNER_TEMP/help.log"
+      - name: Compare both format packages with the recorded d6db67f76 bytes
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$PWD/target/debug/semaprax"
+          work="$RUNNER_TEMP/format"
+          mkdir "$work"
+          for name in fields aggregate; do
+            cp "docs/evidence/opt-legacy-20261227/format/$name.spx.txt" "$work/$name.spx"
+          done
+          cd "$work"
+          echo "e27ab280ab502f3c08191809b0586dbbfeee7c1ab9a92d4738c1484415e8f32e  fields.spx" | sha256sum --check
+          echo "5ab8fc2ff8b499153794027d3cd0d46b36df8a24c1bb7bec73f931f6e3af3dc8  aggregate.spx" | sha256sum --check
+          "$cli" build fields.spx --target web --profile internal-strings-v1 --export app.main -o old-internal
+          "$cli" build aggregate.spx --target web -o old-web
+          wc -c old-internal/app.wasm old-web/app.wasm
+          echo "97ac1f182c58712f3b238b56ffd4fa3690f1a085b4f4fdc18e3c26b2e7d81f7d  old-internal/app.wasm" | sha256sum --check
+          echo "e196844692f890f8f9c7e2c780e0dc7b8359e6cea2d20d1625783da6706dbc8a  old-web/app.wasm" | sha256sum --check
+      - name: Check both format workers through failure and reentry
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            checked_literal_format::checked_literal_format_wasm_repeats_success_and_after_commit_failure
+            checked_literal_format::checked_literal_format_aggregate_wasm_host_failure_reenters
+            checked_literal_format::checked_literal_format_standalone_counts_private_owners_and_admits_integer_widths
+          )
+          log="$RUNNER_TEMP/format-tests.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Check only the affected carrier receivers
         if: ${{ !cancelled() }}
+        env:
+          RESUME: ${{ inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
@@ -700,6 +742,22 @@ jobs:
             "$projection::shared_local_callees::paired::tests::whole416_entry_sources_and_complete_estimator_body_remain_reconstructible"
             "$projection::shared_local_callees::modular_pair::tests::full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms"
           )
+          if [[ "$RESUME" == true ]]; then
+            cases=(              agent_skill_bundle::tests::committed_bundle_is_pinned_and_regenerates_byte_identical
+              agent_skill_bundle::tests::envelope_is_well_formed_and_bounded
+              source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
+              "$projection::call_carriers::joint::tests::all_current_source_entries_reconstruct_the_complete_immediate_predecessors"
+              "$projection::call_carriers::directory::tests::complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row"
+              "$projection::cached_exact::tests::cached_exact_forecast_uses_all_module_sums_and_exact_one_short_limit"
+              "$projection::cached_exact::tests::scalar_absence_project_cold_and_warm_replay_exact_sources_through_drop"
+              cleanup_plan::replay::paid_type_facts::inventory_flags::tests::complete_flag_only_fold_matches_independent_owned_facts_all_fields_cases_and_receiving_drop
+              cleanup_plan::replay::paid_type_facts::inventory_flags::tests::complete_original_owned_facts_compute_and_builtin_bodies_remain_independent_byte_exact
+              literal_format::tests::literal_format_streaming_retains_only_the_current_fragment_and_stops_on_error
+              literal_format::tests::literal_format_rendering_allocates_only_exact_prepaid_pieces_and_decoded_bytes
+              literal_format::tests::counting_and_materializing_preserve_the_exact_scanner_reservation
+              wasm::aggregate::literal_format::tests::literal_format_worker_cleanup_census_counts_all_failure_guards
+            )
+          fi
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.
           cargo test --offline --locked --no-run -p semaprax --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
@@ -715,6 +773,10 @@ jobs:
               failed=1
             fi
           done
+          if [[ "$RESUME" == true ]]; then
+            "$image" hir::ids::declaration_backing_tests:: --test-threads=1 --format pretty | tee "$log" || failed=1
+            grep -Fq 'test result: ok. 16 passed; 0 failed; 0 ignored;' "$log" || failed=1
+          fi
           exit "$failed"
       - name: Check production library lints for the historical PLAN and forecast issues
         if: ${{ !cancelled() }}

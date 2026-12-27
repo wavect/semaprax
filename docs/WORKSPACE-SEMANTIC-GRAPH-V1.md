@@ -592,6 +592,18 @@ Keep the earlier prices for captures, methods, ambiguous bindings, views,
 defaults and additional materializations. All loan, identity, call-epoch,
 bookkeeping and actual construction charges remain independent.
 
+In both arms of the final mode-six pair (#3398), charge the inventory
+and plan entry-state headers once in the function bundle. Each is inline
+in its parent and contains two vector headers. The raw expression count
+includes one fixed bundle per visited expression, so exclude only these
+duplicate headers (96 bytes per expression on x64). The scratch account
+prepays one checked calculation per arm (232 bytes on x64), even for an
+empty count or a miss. Keep live and conditional parameter payloads,
+variant cases, flags, places, slots, transitions, blocks, edges, regions,
+loans, bookkeeping and live debits. Runtime and generic expansions, cached
+forecasts and earlier modes retain their prior calculation. This changes
+the forecast alone and establishes no application admission.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical

@@ -1,4 +1,4 @@
-"""Measure two production-layout owners in an authenticated disposable 64 MiB image.
+"""Measure three production-layout owners in an authenticated disposable 64 MiB image.
 
 The ordinary library build and the cfg(test) library can bill different
 physical receiver sizes. Keep both records. Never add or subtract a delta
@@ -16,6 +16,7 @@ import opt3299_forecast as forecasts
 import opt3372_catalog as catalog
 import opt3387_shipping as shipping
 
+SHIFT_PIN = "a0f27d07a63ab84043baef5bc172a33de0c6554e2d73d30f835e702910c18459"
 BUILD = "src/workspace_graph/initial_report/build.rs"
 PIN = "4eef9e1083258675d1b9900cca176805f8a35f95a716e17bafbf7b3fbb9176d4"
 ANCHOR = b"        let (core, paid_refusal) = core.into_parts();"
@@ -36,11 +37,26 @@ OBSERVE = b"""
                     "stage": f.stage.expect("staged refusal").label()
                 })
             });
-            eprintln!("OPT3387 {}", serde_json::json!({
-                "initial": active_builder_limit(), "consumed": consumed, "first": first
-            }));
+            if programs.iter().any(|p| p.module == "shiftsim.request_schema") {
+                eprintln!("OPT3401 {}", serde_json::json!({
+                    "initial": active_builder_limit(), "consumed": consumed, "first": first,
+                    "modules": programs.len(), "mode": fallback_mode, "forecast": resolve_builder_bytes
+                }));
+            } else {
+                eprintln!("OPT3387 {}", serde_json::json!({
+                    "initial": active_builder_limit(), "consumed": consumed, "first": first
+                }));
+            }
         }"""
 require = catalog.require
+
+
+def shift_binding():
+    owner = Path(shipping.SHIFT_OWNER.split(":")[0])
+    require(not owner.is_symlink() and catalog.sha(owner.read_bytes()) == SHIFT_PIN, "ShiftSim15 owner")
+    source = catalog.source_digest(Path("examples") / forecasts.SHIFT)
+    require(source == forecasts.OWNERS[forecasts.SHIFT][1], "ShiftSim15 source")
+    return dict(selector=measurement.CASES[shipping.SHIFT], owner=SHIFT_PIN, source=source)
 
 
 def patch():
@@ -62,7 +78,7 @@ def image(revision, directory, observed):
         Path(BUILD).write_bytes(old)
     catalog.image(revision, False)
     receipt = dict(revision=revision, owner_sha256=catalog.sha(log), before=PIN,
-                   observed=catalog.sha(new), source=catalog.source_digest())
+                   observed=catalog.sha(new), source=catalog.source_digest(), shift=shift_binding())
     path = directory / "shipping-image.json"
     if observed:
         require(json.loads(path.read_bytes(), object_pairs_hook=forecasts.unique) == receipt, "image")
@@ -75,13 +91,16 @@ def image(revision, directory, observed):
 
 
 def observe(harness, compiler):
-    label = "Catalog23"
-    case = measurement.CASES[label]
-    result = measurement.observe([harness, "--exact", case, "--test-threads=1", "--show-output",
-                                  "--format", "pretty"], case)
-    normal = measurement.observe([compiler, "check", "examples/catalog-normalizer-project/semaprax.toml"])
-    print(f"## Original 64 MiB diagnostic image\n\n- {label} — {result}\n- Normalizer — {normal}\n")
-    require("unexpected" not in result + normal, "shipping owners")
+    rows = {}
+    for label in (shipping.CAT, shipping.SHIFT):
+        case = measurement.CASES[label]
+        rows[label] = measurement.observe([harness, "--exact", case, "--test-threads=1", "--show-output",
+                                           "--format", "pretty"], case)
+    rows[shipping.CLI] = measurement.observe([compiler, "check", "examples/catalog-normalizer-project/semaprax.toml"])
+    print("## Original 64 MiB diagnostic image\n")
+    for label, result in rows.items():
+        print(f"- {label} — {result}")
+    require(all("unexpected" not in result for result in rows.values()), "shipping owners")
 
 
 def original_site(row):
@@ -120,7 +139,8 @@ def main():
 
 def bind_layouts(observed, name, test_help):
     """Require the same entire static message before comparing distinct live layouts."""
-    label = shipping.CLI if name == forecasts.NORMAL else name
+    label = {forecasts.SHIFT: shipping.SHIFT, forecasts.NORMAL: shipping.CLI}.get(name, name)
+    require(label in observed and label in shipping.MODULES, "layout owner")
     official = observed[label]["help"]
     require(official is not None and isinstance(test_help, str), "layout outcome")
     separator = "resolved-core phase first sticky ledger refusal:"
@@ -132,20 +152,38 @@ def bind_layouts(observed, name, test_help):
                 or re.fullmatch(catalog.SOURCE + r":[1-9][0-9]*:[1-9][0-9]*\.", suffix),
                 "test-layout site")
     m = shipping.LIVE.fullmatch(body)
-    require(m and m[8] in shipping.STAGES and 0 <= int(m[7]) <= int(m[6]) <= shipping.CAP
-            and int(m[5]) + int(m[7]) > int(m[6]), "test-layout refusal")
+    require(m and int(m[2]) == shipping.MODULES[label] and m[8] in shipping.STAGES
+            and 0 <= int(m[7]) <= int(m[6]) <= shipping.CAP
+            and int(m[6]) - int(m[7]) < int(m[5]) < 2**64, "test-layout refusal")
     return official
 
 
+def archived_pair(revision, receipt, trace):
+    # The sole earlier shipped pair has no ShiftSim tap. Its two locations
+    # are outside BUILD. Never accept a missing panel on a new measurement.
+    if revision != "d57ffc5cbebd3d4e02c88e7d207b33f32bda0b55":
+        return False
+    require(catalog.sha(receipt) == "ccca3e13f611cfd8f987a6b846f794ce66e113b372bf95ca6d57de1c1061c41c"
+            and catalog.sha(trace) == "a988a4e30b3b7e94140462fb8da73ab762d5c5684abbec41df1b4b5cba8d14b4",
+            "two-owner archive")
+    return True
+
+
 def report(revision, root):
-    image_receipt = json.loads((root / "shipping-image.json").read_bytes(),
-                               object_pairs_hook=forecasts.unique)
+    raw = (root / "shipping-image.json").read_bytes()
+    image_receipt = json.loads(raw, object_pairs_hook=forecasts.unique)
     original = (root / "measure.log").read_bytes()
     trace = (root / "shipping.log").read_bytes()
     _, new = patch()
-    require(image_receipt == dict(revision=revision, owner_sha256=catalog.sha(original), before=PIN,
-                                 observed=catalog.sha(new), source=catalog.source_digest()), "shipping image")
-    observed = shipping.read(original.decode(), trace.decode(), original_site)
+    old = "shift" not in image_receipt and archived_pair(revision, raw, trace)
+    expected_image = dict(revision=revision, owner_sha256=catalog.sha(original), before=PIN,
+                          observed=catalog.sha(new), source=catalog.source_digest())
+    if old:
+        expected_image["observed"] = "dac1694cbbf5ed825190e2a7122f852bf367811ac61d5983549044233590bed1"
+    else:
+        expected_image["shift"] = shift_binding()
+    require(image_receipt == expected_image, "shipping image")
+    observed = shipping.read(original.decode(), trace.decode(), original_site, require_shift=not old)
     _, hashes = catalog.image(revision, True)
     receipt = dict(revision=revision, owner_sha256=catalog.sha(original), patch=hashes)
     require((root / "catalog-patch.json").read_text() == json.dumps(receipt, sort_keys=True) + "\n",
@@ -157,6 +195,11 @@ def report(revision, root):
         rows = forecasts.read(stream, original.decode(), live=live)
     check = catalog.compare(catalog.owner(original), hashes, root / "catalog-trace.log",
                             root / "catalog-selected.log", live=live)
+    expected = {"codec_generation_and_owner_passed": "passed", "live_refused": "live_refused",
+                "validation_forecast_refused": "static_refused", None: "static_refused"}
+    if not old:
+        require(observed[shipping.SHIFT]["outcome"] == expected.get(rows[0].get("outcome")),
+                "ShiftSim15 outcome")
     require(observed[shipping.CLI]["outcome"] ==
             ("passed" if rows[1].get("outcome") == "manifest_check_passed" else "live_refused"),
             "owner outcome")

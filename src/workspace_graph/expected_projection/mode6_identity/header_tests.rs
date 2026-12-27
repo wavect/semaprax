@@ -177,6 +177,7 @@ fn function_header_full_and_retained_price_authored_only_through_drop() {
 
 #[test]
 fn function_header_keeps_empty_generic_foreign_and_malformed_owners_full() {
+    let _entries = super::entry_headers::previous();
     let check = |program: &Program, owners: &[Program]| {
         let index = index_authored(owners).unwrap();
         let run = |prior: bool| {

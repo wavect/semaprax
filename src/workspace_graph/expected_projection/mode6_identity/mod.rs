@@ -209,6 +209,9 @@ fn discount_functions(
     descriptors: &mut descriptor_discount::Census,
     mut raw: Option<&mut super::StructuralCost>,
 ) -> Option<usize> {
+    if let Some(cost) = raw.as_deref_mut() {
+        entry_headers::account(declared.scratch, cost)?;
+    }
     if raw.is_some() {
         declared.scratch.reserve(ROOT_STEP)?;
         // Record-invariant lowering can resolve a transformed module a
@@ -667,6 +670,7 @@ const HEADER_STEP: usize =
 #[cfg(test)]
 mod byte_callee_tests;
 mod byte_reads;
+mod entry_headers;
 #[cfg(test)]
 mod header_tests;
 mod parameter_reads;

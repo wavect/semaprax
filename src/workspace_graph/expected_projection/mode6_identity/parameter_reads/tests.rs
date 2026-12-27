@@ -20,7 +20,8 @@ fn digest(text: &str) -> String {
 }
 
 pub(in crate::workspace_graph::expected_projection::mode6_identity) fn prior_header() -> String {
-    let source = include_str!("../header_tests.rs").replace(
+    let header = super::super::entry_headers::tests::prior_header();
+    let source = header.replace(
         "    let _storage = super::parameter_reads::previous();\n",
         "",
     );
@@ -43,7 +44,8 @@ pub(in crate::workspace_graph::expected_projection::mode6_identity) fn prior_sou
         digest(&bridge),
         "cb372aceba4d5aa5b07b3cb2c8af792d268d910b125240cdb3264006a6bf9d29"
     );
-    let (prefix, changed) = include_str!("../mod.rs")
+    let original_module = super::super::entry_headers::tests::prior_source();
+    let (prefix, changed) = original_module
         .strip_suffix("mod parameter_reads;\n")
         .unwrap()
         .split_once("                        // BEGIN parameter storage\n")
@@ -91,6 +93,7 @@ fn sample(body: &str) -> Program {
 
 #[test]
 fn parameter_storage_cold_mixed_and_dense_prices_through_drop() {
+    let _entries = super::super::entry_headers::previous();
     let dense = format!(
         "{{ {} x }}",
         (0..64)
@@ -231,6 +234,7 @@ fn compare(p: &Program, owners: &[Program], eligible: usize, attempts: usize) {
 
 #[test]
 fn parameter_storage_authenticates_reads_and_preserves_refusal_frontiers() {
+    let _entries = super::super::entry_headers::previous();
     let check = |p: &Program, hits, attempts| compare(p, std::slice::from_ref(p), hits, attempts);
     let mut p = sample("{ x }");
     check(&p, 1, 1);
@@ -273,6 +277,7 @@ fn parameter_storage_authenticates_reads_and_preserves_refusal_frontiers() {
 
 #[test]
 fn parameter_storage_and_byte_get_reconcile_paired_and_imported_prices() {
+    let _entries = super::super::entry_headers::previous();
     use super::super::byte_reads;
     use crate::cleanup::CleanupStorageOrigin;
     use crate::cleanup_plan::StorageId;

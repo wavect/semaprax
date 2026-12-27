@@ -83,7 +83,16 @@ class SharedRuntimeChecks(unittest.TestCase):
         seal = {'schema': 'semaprax.json-codec-publication-seal.v1', 'nonce': 'runner-owned',
             'receipt_bytes': len(artifact), 'receipt_sha256': 'sha256:' + hashlib.sha256(artifact).hexdigest()}
         raw = encode(seal)
+        self.assertEqual(raw, b'{"schema":"semaprax.json-codec-publication-seal.v1",'
+                         b'"nonce":"runner-owned","receipt_bytes":' + str(len(artifact)).encode() +
+                         b',"receipt_sha256":"sha256:' + hashlib.sha256(artifact).hexdigest().encode() + b'"}\n')
         self.assertEqual(broker.publication_seal(raw, 'runner-owned', artifact), seal)
+        for changed in [encode(dict(reversed(list(seal.items())))), b' ' + raw,
+                        raw.replace(b',"nonce"', b', "nonce"'), raw[:-1] + b' \n',
+                        raw.replace(b'runner-owned', br'\u0072unner-owned'), raw + b'\n']:
+            with self.subTest(changed=changed):
+                self.assertEqual(decode(changed), seal)
+                self.assertRaises(Refusal, broker.publication_seal, changed, 'runner-owned', artifact)
         for changed in [raw[:-1], raw[:-1] + b'\r\n', raw + raw, raw + b'garbage',
                 raw.replace(b'runner-owned', b'foreign'),
                 encode(dict(seal, receipt_bytes=True)), encode(dict(seal, receipt_bytes=len(artifact)+1)),

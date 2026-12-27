@@ -61,13 +61,8 @@ pub(crate) enum Piece<'a> {
     Field,
 }
 
-/// Visit source ranges between fields. Count escaped brace pairs so emitted
-/// literals can use their exact decoded size. Braces are ASCII byte boundaries.
-/// Both counting and materializing consumers use the same scanner reservation.
-fn scan_with<'a>(
-    template: &'a str,
-    mut emit: impl FnMut(Fragment<'a>),
-) -> Result<ScanCounts, ScanError> {
+/// Both counting and rendering make this one reservation before scanning.
+pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
     if template.len() > MAX_TEMPLATE_BYTES {
         return Err(ScanError::TooLong);
     }
@@ -78,6 +73,15 @@ fn scan_with<'a>(
     if !crate::bounded_output::reserve_active_required(scratch_bound) {
         return Err(ScanError::Capacity);
     }
+    scan_with(template, |_| {})
+}
+
+/// Visit source ranges between fields. Count escaped brace pairs so emitted
+/// literals can use their exact decoded size. Braces are ASCII byte boundaries.
+fn scan_with<'a>(
+    template: &'a str,
+    mut emit: impl FnMut(Fragment<'a>),
+) -> Result<ScanCounts, ScanError> {
     let mut cursor = 0;
     let mut literal_start = 0;
     let mut escapes = 0;
@@ -145,14 +149,13 @@ pub(crate) struct ScanCounts {
     pub(crate) pieces: usize,
 }
 
-pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
-    scan_with(template, |_| {})
-}
-
 /// Borrow plain literals and decode doubled braces into one owned string.
+/// A second walk over the same immutable bytes avoids geometric growth and
+/// its replacement overlap without reserving 65 slots for a single literal.
 pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
-    let mut pieces = Vec::new();
-    let counts = scan_with(template, |fragment| {
+    let counts = scan_counts(template)?;
+    let mut pieces = Vec::with_capacity(counts.pieces);
+    scan_with(template, |fragment| {
         pieces.push(match fragment {
             Fragment::Literal {
                 raw, escapes: 0, ..
@@ -401,6 +404,64 @@ mod tests {
             format!("{max_bytes}\0"),
         ] {
             assert_matches_reference(&sample);
+        }
+    }
+
+    #[test]
+    fn literal_format_rendering_allocates_only_exact_prepaid_pieces_and_decoded_bytes() {
+        use crate::test_allocation_observer::{measure, Metrics};
+
+        let full = "x{}".repeat(MAX_FIELDS) + "x";
+        let extra = "{}".repeat(MAX_FIELDS + 1);
+        let long = "x".repeat(MAX_TEMPLATE_BYTES + 1);
+        let slot = std::mem::size_of::<Piece>();
+        // (fields, pieces), requested bytes in owned decoded fragments.
+        for (template, shape, decoded) in [
+            ("", Ok((0, 1)), 0),
+            ("é\0", Ok((0, 1)), 0),
+            ("é\0{{{}}}", Ok((1, 3)), 5),
+            (full.as_str(), Ok((32, 65)), 0),
+            ("x{}y{", Err(ScanError::InvalidBrace), 0),
+            (extra.as_str(), Err(ScanError::TooManyFields), 0),
+            (long.as_str(), Err(ScanError::TooLong), 0),
+        ] {
+            let invoice = 2 * template.len() + (2 * MAX_FIELDS + 1) * slot;
+            for limit in [invoice - 1, invoice] {
+                let expected = if template.len() <= MAX_TEMPLATE_BYTES && limit < invoice {
+                    Err(ScanError::Capacity)
+                } else {
+                    shape
+                };
+                let ((count, counted), refused, used, receipt) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| scan_counts(template).map(|c| (c.fields, c.pieces)))
+                    });
+                assert_eq!(count, expected);
+                assert_eq!(counted, Metrics::default());
+                let ((render, observed), failed, charged, refusal) =
+                    with_limit_usage_refusal(limit, || measure(|| scan_for_rendering(template)));
+                assert_eq!((failed, charged, refusal), (refused, used, receipt));
+                let paid = template.len() <= MAX_TEMPLATE_BYTES && limit == invoice;
+                assert_eq!(used, if paid { invoice } else { 0 });
+                assert_eq!(failed, expected == Err(ScanError::Capacity));
+                match render {
+                    Ok((pieces, fields)) => {
+                        assert_eq!(Ok((fields, pieces.len())), expected);
+                        assert_eq!(pieces.capacity(), pieces.len());
+                        let bytes = pieces.len() * slot + decoded;
+                        assert!(!observed.invalid);
+                        assert_eq!(observed.reallocations, 0);
+                        assert_eq!(observed.allocated, bytes);
+                        assert_eq!(observed.live, bytes);
+                        assert_eq!(observed.highwater, bytes);
+                        assert!(bytes <= used);
+                    }
+                    Err(reason) => {
+                        assert_eq!(Err(reason), expected);
+                        assert_eq!(observed, Metrics::default());
+                    }
+                }
+            }
         }
     }
 

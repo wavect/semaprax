@@ -28,6 +28,16 @@ parsed recipe; validation reparses the template, checks the children
 and fixed result, and cached-module restoration independently resolves the
 synthetic source before Project replay binds it to canonical authored source.
 
+The scanner reserves twice the template byte length plus 65 piece slots
+before scanning. Counting makes one pass without allocating. Rendering
+uses that count to allocate exactly one vector slot per piece, then walks
+the same bytes again under the same reservation. This extra linear pass
+avoids growing a 65-piece vector to 128 slots. Plain fragments borrow their
+source bytes. Only fragments with doubled braces need decoded storage,
+allocated at their exact decoded byte length. This reservation covers the
+scanner alone. A future ordinary typed helper still needs its own expansion
+accounting.
+
 Dynamic arguments evaluate once from left to right. Every scalar is captured
 before the next argument runs. Each owned String enters its canonical
 CallArgument epoch; one complete CallCommit transfers the group before the

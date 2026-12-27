@@ -6,6 +6,38 @@
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedType};
 
+/// Prevent a mismatched unsigned operand or an unsupported operator from
+/// falling through to an i64 helper or a signed comparison.
+pub(super) fn check_u32_binary(
+    op: BinaryOp,
+    left: &ResolvedType,
+    right: &ResolvedType,
+    result: &ResolvedType,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    if *left != ResolvedType::U32 && *right != ResolvedType::U32 {
+        return Ok(());
+    }
+    if *left == ResolvedType::U32
+        && *right == ResolvedType::U32
+        && match op {
+            BinaryOp::Add => *result == ResolvedType::U32,
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => *result == ResolvedType::Bool,
+            _ => false,
+        }
+    {
+        return Ok(());
+    }
+    Err(crate::diagnostic::Diagnostic::io(
+        "SPX-W102",
+        "invalid unsigned 32-bit binary operation",
+    ))
+}
+
 /// Whether a function body or contract contains i32 arithmetic that needs the
 /// reserved i64 scratch pair.
 pub(super) fn needs_i32_wide_scratch(expression: &ResolvedExpr) -> bool {
@@ -104,6 +136,7 @@ pub(super) fn needs_i32_wide_scratch(expression: &ResolvedExpr) -> bool {
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Usize(_)
             | ResolvedExprKind::Float32(_)
             | ResolvedExprKind::Float64(_)
@@ -120,8 +153,8 @@ pub(super) fn needs_i32_wide_scratch(expression: &ResolvedExpr) -> bool {
     false
 }
 
-/// Whether an expression contains checked u8 arithmetic that needs the
-/// function-level scratch locals.
+/// The u8 and u32 paths share the same two raw i32 locals. Each saves
+/// both operands only after their recursive evaluation is complete.
 pub(super) fn contains_u8_arithmetic(expression: &ResolvedExpr) -> bool {
     contains_checked_arithmetic(expression, &ResolvedType::U8)
 }
@@ -136,7 +169,8 @@ fn contains_checked_arithmetic(expression: &ResolvedExpr, target: &ResolvedType)
             .as_deref()
             .is_some_and(|value| contains_checked_arithmetic(value, target)),
         ResolvedExprKind::Binary { op, left, right: _ }
-            if left.ty == *target
+            if (left.ty == *target
+                || (*target == ResolvedType::U8 && left.ty == ResolvedType::U32))
                 && matches!(
                     *op,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
@@ -227,6 +261,7 @@ fn contains_checked_arithmetic(expression: &ResolvedExpr, target: &ResolvedType)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Usize(_)
         | ResolvedExprKind::Float32(_)
         | ResolvedExprKind::Float64(_)
@@ -246,6 +281,37 @@ fn contains_checked_arithmetic(expression: &ResolvedExpr, target: &ResolvedType)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn internal_u32_words_validate_in_both_emitters_and_stay_off_the_public_abi() {
+        for record in [
+            "",
+            r#"@id("word.marker") record Marker { @id("word.field") field: i64, }"#,
+        ] {
+            let source = format!(
+                r#"module internal.words;
+{record}
+@id("word.max") fn largest() -> u32 {{ 4294967295u32 }}
+@id("word.high") fn high(n: u32) -> bool {{ n >= 2147483648u32 }}
+@id("word.sum") fn sum(x: u32, y: u32) -> u32 {{ x + y }}
+@id("word.main") fn main() -> i64 {{
+    let n = sum(2147483647u32, 1u32);
+    if high(n) && n < largest() {{ 7 }} else {{ 0 }}
+}}
+"#
+            );
+            let ast = crate::check(&source, "words.spx").unwrap();
+            let module = crate::wasm::emit_module(&ast).unwrap();
+            wasmparser::Validator::new().validate_all(&module).unwrap();
+            if record.is_empty() {
+                for id in ["word.high", "word.max"] {
+                    let refused = crate::wasm::emit_module_with_scalar_exports(&ast, &[id.into()])
+                        .unwrap_err();
+                    assert_eq!(refused.code, "SPX-W115");
+                }
+            }
+        }
+    }
+
     #[test]
     fn literal_format_arguments_retain_nested_arithmetic_scratch() {
         let ast=crate::check(r#"module format.arithmetic;

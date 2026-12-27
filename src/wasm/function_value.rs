@@ -191,6 +191,7 @@ pub(super) fn collect_locals(
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Usize(_)
         | ResolvedExprKind::Float32(_)
         | ResolvedExprKind::Float64(_)
@@ -251,7 +252,7 @@ pub(super) fn wasm_type(ty: &ResolvedType) -> Result<u8, Diagnostic> {
         ResolvedType::I64 => Ok(I64),
         ResolvedType::I32 => Ok(I32),
         ResolvedType::Char => Ok(I32),
-        ResolvedType::U8 => Ok(I32),
+        ResolvedType::U8 | ResolvedType::U32 => Ok(I32),
         ResolvedType::Usize => Ok(I64),
         ResolvedType::F32 => Ok(F32),
         ResolvedType::F64 => Ok(F64),

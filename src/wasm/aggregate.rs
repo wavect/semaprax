@@ -4731,6 +4731,17 @@ impl Emitter<'_> {
                     ty: ResolvedType::U8,
                 })
             }
+            ResolvedExprKind::Uint32(value) => {
+                let destination = self.plan.expr_scalar(expr)?;
+                self.output.push(0x41);
+                super::write_i32(self.output, *value as i32);
+                self.output.push(0x21);
+                write_u32(self.output, destination);
+                Ok(Value::Scalar {
+                    local: destination,
+                    ty: ResolvedType::U32,
+                })
+            }
             ResolvedExprKind::Usize(value) => {
                 let destination = self.plan.expr_scalar(expr)?;
                 self.output.push(0x42);
@@ -8504,6 +8515,7 @@ impl Emitter<'_> {
             | ResolvedType::Char
             | ResolvedType::I32
             | ResolvedType::U8
+            | ResolvedType::U32
             | ResolvedType::Function { .. } => self.output.extend([0x28, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x29, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x28, 0x02, 0x00]),
@@ -8530,6 +8542,7 @@ impl Emitter<'_> {
             | ResolvedType::Char
             | ResolvedType::I32
             | ResolvedType::U8
+            | ResolvedType::U32
             | ResolvedType::Function { .. } => self.output.extend([0x36, 0x02, 0x00]),
             ty if owned_vec(self.program, ty) => self.output.extend([0x37, 0x03, 0x00]),
             ty if crate::list_ops::is_list(ty) => self.output.extend([0x36, 0x02, 0x00]),

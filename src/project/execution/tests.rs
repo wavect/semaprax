@@ -343,6 +343,7 @@ fn test_envelopes_carry_cases_and_contract_detail_that_replay_and_verify() {
         max_steps: 100,
         failure: Some(contract_failure_fixture()),
         fault: None,
+        depth_site: None,
         decision: None,
     };
     let passing = ProjectTestCase {
@@ -353,6 +354,7 @@ fn test_envelopes_carry_cases_and_contract_detail_that_replay_and_verify() {
         max_steps: 100,
         failure: None,
         fault: None,
+        depth_site: None,
         decision: None,
     };
     let envelope = test_envelope_with_cases(&[passing, failing], None);

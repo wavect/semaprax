@@ -68,6 +68,51 @@ These are separate workloads. Passing the first refusal point might expose a
 later one. The changed first request in Catalog cannot quantify a saving across
 platforms or revisions.
 
+### Recheck at 9cc96ec1a
+
+The [second December 27 run](https://github.com/wavect/semaprax/actions/runs/52093101918/job/161076267879)
+used the same disposable 64 MiB ceiling and fallback, Rust 1.97.1 and Ubuntu
+24.04 x86-64. The driver distinguishes a measured refusal from acceptance.
+Three owners still refused with `SPX-G171`.
+
+| Owner | First observed result |
+| --- | --- |
+| Catalog23 | The 18-module forecast fell by 6,290,723 to 58,508,007 bytes. Live retained loan sidecar acquisition requested 501,590 with 312,721 remaining and no reserved floor. The 23 cases did not run. |
+| ShiftSim15 | The refusal moved past `src/response.spx`. Ten earlier modules retained 63,161,907 forecast bytes. Adding 4,829,280 for `dependencies/std.data.json.doc/0.1.0/doc.spx` exceeded the ceiling by 882,323 before the 15 cases. |
+| Normalizer | Six earlier modules retained 66,297,482 forecast bytes. Adding 868,397 for `dependencies/std.data.ndjson/0.1.0/ndjson.spx` exceeded the ceiling by 57,015. The failing module changed. No functional cases ran. |
+| LogLens49 | All original selected-file assertions passed at native O0 and O2. |
+
+These observations include other changes since 9e046c278. Neither the first
+shortfall nor a sum of forecast differences measures the cost of completing
+an application. Both physical [descriptor controls](../../DESCRIPTOR-FORECAST-V1.md)
+passed. Six related synthetic fixtures stopped at `SPX-P101` before their
+assertions. Two source inverses failed length authentication (#3265).
+A separate certified fallback test exhausted its test thread stack (#3232).
+The library step failed.
+
+The independent passing controls in that run measured the following.
+
+* **Ordinary replay (#892).** At 64 rows the complete old and current
+  receivers charged 21,284,561 and 21,212,781 bytes. The zero and one-row
+  cases each cost 2,980 bytes more. The independent oracles used their own
+  accounts. The callable-limit and primitive-codec controls passed, as did
+  both native codec tests. See [earlier measurements](../../ORDINARY-REPLAY-RECEIVING-V1.md#focused-replay-and-application-results)
+  for the shipping and original-limit distinction.
+* **Shared prefixes (#899).** Both fixtures observed seven pairs, 119 rounds
+  and seven tail or exhaustion turns. With shared identities, seven first
+  heads and 105 subsequent observations were certified with 525 replay work
+  calls. The complete debit fell from 90,788 to 74,338. Equal contents at
+  distinct indices required seven first comparisons and 105 loaded
+  comparisons. That debit rose from 90,788 to 95,079. Neither fixture
+  estimates the frequency of shared identities in an application.
+* **Empty name filters (#3238).** For 2,176 calls the cached forecast
+  fell from 13,142,242 to 12,676,578. Full and retained estimates fell
+  from 16,895,096 and 16,896,383 to 16,290,168 and 16,291,455. The
+  zero-call control was unchanged. Each estimate for the one-call control
+  with a binding rose by 18 bytes. These three estimates are alternatives.
+
+## Projection and application controls
+
 | Issue | Established evidence | Missing evidence and next check |
 | --- | --- | --- |
 | [#764](https://github.com/wavect/semaprax/issues/764) Scalar cleanup absence | [Cached constructor pricing](../../../src/workspace_graph/expected_projection/cached_exact.rs) removes proven absent root storage. | Run `cached_exact::tests::` cold and cached on identical sources. Check owned descendants, lazy failures, fallback, live charges and original-limit applications. |
@@ -90,8 +135,8 @@ Retain cold losses. Composed savings cannot be added to predecessor savings.
 | --- | --- | --- |
 | [#886](https://github.com/wavect/semaprax/issues/886) Pair-local path views | The 115-pair, 266-round fixture saved 30,816 reservation bytes. One cold pair cost more. Both external arms refused application preparation. | Use `pair_scope_tests::` and count actual prepared pairs and rounds on completed production codec calls. Keep the unopted test crosscheck intact and report it separately. |
 | [#888](https://github.com/wavect/semaprax/issues/888) Fused paired consumption | [Paired traversal](../../../src/cleanup_plan/replay/ordinary_plan_history/comparison_owner/paired_value.rs) has immediate #886 controls. | Compare shipping calls before and after fusion, including five extra banks, tails, exhaustion, swaps and right failure after left advancement. Recheck native codecs and full ShiftSim and LogLens commands. |
-| [#889](https://github.com/wavect/semaprax/issues/889) Inline singleton exits | [Borrowed labels](../../../src/cleanup_plan/replay/factored/canonical_shared/inline_singleton.rs) kept 40-byte frames and saved 814 bytes on a 64-chain with cold and many-label losses. | Measure actual arities, signature hits, misses and frame growth. Repeat zero, one and many-label cases and the native and CLI workloads at 64 MiB. |
-| [#892](https://github.com/wavect/semaprax/issues/892) Retained receivers | [Composed receiver](../../ORDINARY-REPLAY-RECEIVING-V1.md) saved 71,780 bytes on 64 rows and cost 2,980 more cold. The [flat tail](../opt892-neutral-sequence-20261211/successor.md) regressed. | Recheck the immediate caller and callable limit, then the primitive codec, Catalog and starter controls at unchanged limits. |
+| [#889](https://github.com/wavect/semaprax/issues/889) Inline singleton exits | [Borrowed labels](../../../src/cleanup_plan/replay/factored/canonical_shared/inline_singleton.rs) kept 40-byte frames and saved 814 bytes on a 64-chain with cold and many-label losses. | The [four added controls](https://github.com/wavect/semaprax/actions/runs/52088968295/job/161062947250) passed at 8567b7070, including grouped targets and capacity crossings. See [rerun limits](../../LEXICAL-CANONICAL-SUCCESSORS-V1.md#historical-scope). |
+| [#892](https://github.com/wavect/semaprax/issues/892) Retained receivers | [Composed receiver](../../ORDINARY-REPLAY-RECEIVING-V1.md) saved 71,780 bytes on 64 rows and cost 2,980 more cold. The [flat tail](../opt892-neutral-sequence-20261211/successor.md) regressed. | The [December 27 recheck](#recheck-at-9cc96ec1a) repeated the receiver saving and the cold loss. Application recovery remains open under #903. |
 | [#898](https://github.com/wavect/semaprax/issues/898) Absent call carriers | [Pricing](../../../src/workspace_graph/expected_projection/cost.rs) deducts six carriers for proven ordinary roots. Some dense cases still cost more. | Run `complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row`. Match independent root census to all old charges, current live windows and original-cap application outcomes. |
 | [#899](https://github.com/wavect/semaprax/issues/899) Shared prefixes | [Profiling capture](../../WORKFLOW-PROFILING-V1.md) reports seven hits, 105 certified observations, 525 work calls and zero captures. | Count actual shared segments in reached application calls, retaining foreign-owner, fallback and unwind controls. Synthetic prefix counts cannot establish application savings. |
 | [#902](https://github.com/wavect/semaprax/issues/902) Certified first heads | [Composed comparison](../../ORDINARY-LEXICAL-PLAN-CURSOR-V1.md) found 17 cheaper and 63 dearer rows. Whole32 reached zero paired calls. | Measure acquired and completed certificates on reached production calls. Preserve mixed work/byte precedence, fallback and cold banks. Keep #900 and #902 attribution separate. |

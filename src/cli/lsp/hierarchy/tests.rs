@@ -271,9 +271,14 @@ fn standalone_call_extents_visit_each_declaration_once() {
         let mut source = String::from("module lab;\r\n");
         for i in 0..n {
             let body = if i == 0 { "1" } else { "f0()" };
+            let name = if i + 1 == n {
+                "main".to_owned()
+            } else {
+                format!("f{i}")
+            };
             write!(
                 source,
-                "@id(\"lab.f{i}\") fn f{i}() -> i64 {{ {body} }} // é🙂\r\n"
+                "@id(\"lab.f{i}\") fn {name}() -> i64 {{ {body} }} // é🙂\r\n"
             )
             .unwrap();
         }

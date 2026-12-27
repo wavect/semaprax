@@ -1,36 +1,18 @@
 import { routeIsolation } from "./route-isolation.mjs";
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { start, stop } from "./fixture.mjs";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
 const appRoot = process.env.SEMAPRAX_WEBAPP_ROOT;
 if (!appRoot) throw new Error("set SEMAPRAX_WEBAPP_ROOT to a freshly generated webapp directory");
 const root = resolve(appRoot);
-let server;
+let fixture;
 let baseURL;
-let dataDir;
 
 test.beforeAll(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
-  server = spawn(process.execPath, [join(root, "server.mjs"), "--port", "0", "--host", "127.0.0.1", "--data", dataDir, "--setup"], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "";
-  const ready = new Promise((resolveReady, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`server did not start: ${output}`)), 10_000);
-    const consume = (chunk) => {
-      output += chunk.toString();
-      const match = /listening on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(output);
-      if (match) { clearTimeout(timeout); resolveReady(match[1]); }
-    };
-    server.stdout.on("data", consume);
-    server.stderr.on("data", consume);
-    server.once("exit", (code) => { clearTimeout(timeout); reject(new Error(`server exited ${code}: ${output}`)); });
-  });
-  baseURL = await ready;
+  fixture = await start(root);
+  baseURL = fixture.baseURL;
 
   // Node fetch has no shared cookie jar. Keep the setup credentials out of
   // Chromium and refuse redirects away from the discovered loopback endpoint.
@@ -65,14 +47,7 @@ test.beforeAll(async () => {
   await create("sprint", { project_id: 1, name: "Browser sprint", start_day: 1, end_day: 10 });
 });
 
-test.afterAll(async () => {
-  if (server && server.exitCode === null) {
-    server.kill("SIGTERM");
-    for (let attempt = 0; attempt < 30 && server.exitCode === null; attempt++) await delay(100);
-    if (server.exitCode === null) server.kill("SIGKILL");
-  }
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
-});
+test.afterAll(async () => stop(fixture));
 
 test("sign in, create and advance a task, filter its list, and export CSV", async ({ page }) => {
   const pageErrors = [];

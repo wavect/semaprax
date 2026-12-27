@@ -29,3 +29,18 @@ SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" npm test
 
 The browser smoke checks the UI against a fresh local fixture. It does not
 exercise hosted deployment, external services, or production data.
+
+For the typed-view case, also generate the second application from the
+repository root and supply both output directories to the same serial run.
+
+```sh
+WORKBOARD="$(mktemp -d)/workboard"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORKBOARD"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" npm test
+```
+
+This case uses a separate database. It checks coordinated workflow changes,
+presentation traps, exact numeric values and exclusion of view fields from
+the snapshot and CSV. Its two very large row IDs come from an intercepted
+read. All writes and the permissions governing them use the generated server.

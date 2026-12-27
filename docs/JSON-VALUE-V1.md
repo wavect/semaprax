@@ -102,6 +102,11 @@ line and column on an error.
 
 A file that only parses a value does not acquire the `json_cut` helper or a
 byte range descriptor. A projection that needs the helper retains its normal
-name conflict checks.
+name conflict checks. If the compact value exceeds the 131,072-byte
+`Slice<u8>` limit, the helper slices the named string view instead. This
+keeps the original byte offsets, including when a small member follows a
+long string. The selected bytes still form an owned result. An engine can
+validate the whole view on each projection. This does not enlarge the
+byte-slice, host-input or execution limits.
 
 The gate is `language::printing_web::json_values`.

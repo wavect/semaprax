@@ -213,6 +213,7 @@ pub(super) const JSON_CUT_SOURCE: &str = r#"
 @id("MODULE.json_cut")
 fn json_cut(text: borrow str, from: i64, to: i64) -> string
 {
+    if str_len_bytes(text) > 131072 { return string_slice(string_from_str(text), from, to); }
     let bytes = str_as_bytes(text);
     let part = byte_range(bytes, usize_from_i64(from), usize_from_i64(to));
     string_from_utf8(part)

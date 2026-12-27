@@ -311,10 +311,54 @@ fn parsing_alone_does_not_reserve_the_projection_helper() {
     assert!(!full.contains("byte_range("));
     let graph = graph::to_json(&program).unwrap();
     assert!(graph.contains("app.own_cut"));
-    assert_eq!(graph, graph::to_json(&parse(&short, path).unwrap()).unwrap());
+    assert_eq!(
+        graph,
+        graph::to_json(&parse(&short, path).unwrap()).unwrap()
+    );
     prints(&short, 7, "");
     let uses_helper = source.replace("=> json_cut()", "=> value.as_i64().unwrap_or(0)");
     let error = parse(&uses_helper, path).unwrap_err();
     assert_eq!(error.code, "SPX-S113");
     assert!(error.message.contains("json_cut"));
+}
+
+#[test]
+fn compact_json_edits_on_both_sides_of_the_slice_limit() {
+    // Use the provided scalar constructor for a known-valid quoted value.
+    // The test spends its steps on field lookup, projection and mutation.
+    let shell = r#"{"pad":"é","n":7}"#.len();
+    let source = r#"module app.json;
+
+fn probe(size: i64) {
+    let mut pad = "x";
+    for i in 0..17 { pad = string_repeat(pad, 2); }
+    let body = string_slice(pad, 0, size - SHELL);
+    let quoted = "\"" + body + "é\"";
+    let mut v = json_with(json_object(), "pad", json_plain(quoted));
+    v["n"] = 7;
+    println(string_len(v.to_string()));
+    println(v["n"].as_i64().unwrap_or(-1));
+    let part = v["pad"];
+    println(string_len(part.to_string()));
+    v["n"] = "🐈";
+    println(v["n"].as_string().unwrap_or("bad"));
+    println(v["n"].as_i64().unwrap_or(-1));
+    v["pad"] = "é";
+    println(v);
+}
+
+fn main() {
+    probe(131072);
+    probe(131073);
+}
+"#
+    .replace("SHELL", &shell.to_string());
+    let mut expected = String::new();
+    for size in [131072, 131073] {
+        let quoted = size - shell + "\"é\"".len();
+        expected.push_str(&format!(
+            "{size}\n7\n{quoted}\n🐈\n-1\n{{\"pad\":\"é\",\"n\":\"🐈\"}}\n"
+        ));
+    }
+    prints(&source, 0, &expected);
 }

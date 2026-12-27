@@ -1,6 +1,7 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/semantic_workspace/reporting.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/semantic_workspace/reporting.rs")),
         "src/diagnostic.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/diagnostic.rs")),
         "src/cli_driver.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli_driver.rs")),
         "src/cleanup_plan/replay/paid_type_facts/inventory_profile.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/paid_type_facts/inventory_profile.rs")),
@@ -782,6 +783,7 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/semantic_workspace/reporting.rs", "857b705abaae5108bee7de9024de498cc3e04ba5a29cc5d8b3de546fd066896a") => Some((45, 213)),
         ("src/source_verify/iterative/enter.rs", "271df9b6184e4c97f2628a850a9c974b0a14fe1190a6bb5b26fc433c3889b134") => Some((30, 8)),
         ("src/hir.rs", "17ab28e9af6d1510d3252f7eefbdfaf3a364b217181b786636743054397a6074") => Some((30, 3)),
         ("src/workspace_graph/expected_projection.rs", "45e8ab3271d3d113f3fa58c334a7aefee014561ed0b8417d412d29f7afd76848") => Some((30, 4)),

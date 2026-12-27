@@ -6,6 +6,10 @@ Status: implementation authored; focused verification pending the complete OPT
 implementation batch. Additive source conventions over v2; the application
 platform completion row remains Partial. No hosted or production evidence.
 
+[Typed webapp views v1](WEBAPP-VIEWS-V1.md) shows how the single-file
+Workboard example uses readable row fields for cards, boards and details.
+Its two workflows demonstrate how to save a coordinated change.
+
 ## Sign-in and CSRF
 
 The generated server accepts at most five sign-in attempts per login and twenty

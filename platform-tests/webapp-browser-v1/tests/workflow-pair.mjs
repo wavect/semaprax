@@ -30,8 +30,17 @@ export async function workflowPair(page, baseURL) {
   const capture = (request) => requests.push(request.url());
   page.on("request", capture);
   try {
-    await page.getByLabel("title").fill(title);
+    await expect(input).toHaveValue("3");
     await expect(preview).toBeHidden();
+    await page.getByLabel("title").fill(title);
+    await expect(preview.locator(".view-subtitle")).toHaveText("Points 3");
+    await input.fill("");
+    await expect(preview).toBeHidden();
+    await button("Create").click();
+    await expect(input).toHaveAccessibleDescription("must be an integer within the signed 64-bit range");
+    await expect(input).toHaveValue("");
+    await input.fill("0");
+    await expect(preview.locator(".view-subtitle")).toHaveText("Points 0");
     await input.fill("7");
     await expect(preview.locator(".view-subtitle")).toHaveText("Points 7");
     await expect(preview.locator(".is-highlighted")).toHaveCount(0);

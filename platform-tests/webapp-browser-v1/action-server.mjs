@@ -75,6 +75,10 @@ try {
   await call(201, "/api/member", '{"email":"worker@example.test","active":true,"viewer":false,"password":"workboard-local"}');
   await call(401, complete, "{}");
   await login();
+  const initial = snapshot();
+  const missing = await call(400, "/api/task", '{"title":"Work","stage":"Open","review":"Open"}');
+  assert.deepEqual(JSON.parse(missing), { errors: [{ field: "points", message: "is required" }] });
+  assert.equal(snapshot(), initial);
   await call(201, "/api/task", row(1));
   await call(201, "/api/task", row("9223372036854775807"));
   const before = snapshot();

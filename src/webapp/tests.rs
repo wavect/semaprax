@@ -863,6 +863,7 @@ mod actions;
 mod changes;
 mod creation_policy;
 mod dashboard;
+mod defaults;
 mod forms;
 mod sg_regressions;
 mod views;

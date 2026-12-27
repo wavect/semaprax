@@ -340,8 +340,12 @@ function formView(e, row, current) {
     choices.set(f.name, allowed);
     if (allowed.length > 1 && e.canWrite?.fields?.includes(f.name)) movable.add(f.name);
   }
+  // Initialize once. Validation, preview and submission always reread
+  // the controls, including deliberate clears, zero and unchecked boxes.
+  const defaults = !row && !isAcc && e.defaults
+    ? new Map(e.defaults.map(({ name, value }) => [name, value])) : null;
   const inputFor = (f) => {
-    const v = row ? row[f.name] : undefined;
+    const v = row ? row[f.name] : defaults?.get(f.name);
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
       const cases = choices.get(f.name) || enums[f.enum];

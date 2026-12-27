@@ -27,7 +27,8 @@ Open the loopback URL printed by the server.
    eight UTF-8 bytes. Choose **Create**. During setup anyone who can reach the
    server has unrestricted access until the first password is set.
 2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
-   Enter `Review release notes` for **Task title** and `8` for **Story points**.
+   Enter `Review release notes` for **Task title**. Change **Story points**
+   from its initial `3` to `8`.
    Both **Delivery stage** and **Review status** start at `Open`. Choose **Create**.
 3. Look for the title, **Points 8** and **Ready** on the detail page. The
    example estimates two hours per point and highlights tasks at 16 hours
@@ -84,7 +85,7 @@ supported. A record name ending in `View` alone does not opt in. A scalar
 
 ## Live draft preview
 
-On **+ New Task**, enter a title and change **Story points** from 7 to 8.
+On **+ New Task**, enter a title and change **Story points** from 3 to 8.
 The draft card highlights immediately. Clear the number to remove the card.
 Enter `9007199254740993` to see the exact integer, or `9223372036854775807`
 to trigger **View unavailable**. Editing the number restores the card.
@@ -257,3 +258,36 @@ field names, validation rules or request keys. For example, the last input
 above is still stored as `points: i64` in the second position. Passwords
 and account forms stay under the built-in sign-in convention. A scalar
 `task_form` still defines a computed field.
+
+## Set editable starting values
+
+Workboard starts each new task at three points. Enter a title to see
+**Points 3** in the preview. Change the estimate to zero to see **Points 0**.
+Clear the field and choose **Create**. The field stays empty and the form
+asks for an integer.
+
+```spx
+record TaskDefaults {
+    points: i64,
+}
+
+fn task_defaults() -> TaskDefaults
+{
+    TaskDefaults {
+        points: 3,
+    }
+}
+```
+
+Pair a pure, parameterless `<entity>_defaults` function with a matching
+`<Entity>Defaults` record. Return a direct record literal. Include at least
+one stored field, matching its name and type exactly. Use literal booleans,
+signed `i64` integers or single-line strings. Integers keep their full
+precision. Text goes into the control as data. Leave out references, variant
+and workflow fields, account entities and computed values. Keep the defaults
+record free of invariants, references to it and other conventions.
+
+These values initialize the create form once, before preview. Editing a
+saved row starts from its stored values. Validation and permissions apply
+as usual. The API still requires every stored field, even when the browser
+supplies a starting value. Defaults add no collection, CSV column or migration.

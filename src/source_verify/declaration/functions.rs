@@ -307,7 +307,8 @@ pub(super) fn check_function_declarations<'p>(
             }
             let mut parameter_names = HashSet::new();
             for parameter in &function.payload().type_parameters {
-                if !source_identifier(&parameter.name)
+                if parameter.name == "u32"
+                    || !source_identifier(&parameter.name)
                     || !parameter_names.insert(parameter.name.as_str())
                 {
                     diagnostics.push(error(

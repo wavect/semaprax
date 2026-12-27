@@ -109,10 +109,6 @@ fn unsupported_operators_and_non_scalar_uses_fail_closed() {
             r#"@id("words.row") record Row { @id("words.row.x") x: u32, } fn main() -> i64 { 0 }"#,
             "SPX-T223",
         ),
-        (
-            r#"@id("words.named") record u32 { @id("words.named.x") x: i64, } fn main() -> i64 { 0 }"#,
-            "SPX-S113",
-        ),
         ("fn main() -> u32 { 0u32 }", "SPX-T104"),
         (
             "fn bad(x: Option<u32>) -> i64 { 0 } fn main() -> i64 { 0 }",
@@ -140,5 +136,50 @@ fn unsupported_operators_and_non_scalar_uses_fail_closed() {
                 .code,
             code
         );
+    }
+}
+
+#[test]
+fn type_binders_cannot_reinterpret_an_old_name_as_an_unsigned_scalar() {
+    for declaration in [
+        "record u32 { x: i64, } fn inspect(x: u32) -> i64 { x.x }",
+        "variant u32 { Empty {} } fn inspect(x: u32) -> u32 { x }",
+        "record Wrapper<u32> { x: u32, }",
+        "fn identity<u32>(x: u32) -> u32 { x }",
+    ] {
+        let source = format!("module words; {declaration} fn main() -> i64 {{ 0 }}");
+        let diagnostic = crate::parse(&source, "width.spx").unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-S113", "{source}: {diagnostic}");
+        let span = diagnostic.span.unwrap();
+        assert_eq!(&source[span.start..span.end], "u32");
+    }
+    let import = r#"module words;
+        use type @id("other.row") from other as u32;
+        fn identity(x: u32) -> u32 { x }
+        fn main() -> i64 { 0 }"#;
+    let diagnostic = crate::parse(import, "width.spx").unwrap_err();
+    assert_eq!(diagnostic.code, "SPX-G170");
+    let span = diagnostic.span.unwrap();
+    assert_eq!(&import[span.start..span.end], "u32");
+    let imported = parse(&import.replace("use type", "use function"));
+    assert_eq!(imported.module_uses[0].alias, "u32");
+
+    // The source verifier also checks declarations on a supplied AST.
+    let mut renamed = accepted("module words; record Row { x: i64, } fn main() -> i64 { 0 }");
+    renamed.types[0].name = "u32".into();
+    refused(&renamed, "SPX-S113");
+}
+
+#[test]
+fn value_names_stay_ordinary_without_any_unsigned_literal() {
+    for declarations in [
+        "fn u32(x: i64) -> i64 { x } fn main() -> i64 { u32(4) }",
+        "fn f(u32: i64) -> i64 { u32 } fn main() -> i64 { f(5) }",
+        "fn main() -> i64 { let u32 = 6; u32 }",
+        "record Row { u32: i64, } fn get(row: Row) -> i64 { row.u32 } fn main() -> i64 { 0 }",
+    ] {
+        let program = accepted(&format!("module words; {declarations}"));
+        let canonical = crate::format::canonical(&program);
+        assert_eq!(crate::format::canonical(&accepted(&canonical)), canonical);
     }
 }

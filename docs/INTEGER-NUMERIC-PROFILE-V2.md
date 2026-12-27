@@ -69,3 +69,9 @@ requires independent HIR and graph checks, hostile cache and cleanup controls,
 interpreter and native O0/O2 and Web parity, and replay of the three
 [digest-bound probes](../benchmarks/bend2-law-v1/README.md#checked-u32-route-admission).
 Even successful replay would leave the five matched law tasks unqualified.
+
+Migration for this staged syntax requires renaming a user type, generic
+parameter or local type import alias spelled `u32`, together with its type
+references. Keep its persistent `@id` unchanged. The frontend refuses the
+conflicting binding even in files without unsigned literals. Function,
+parameter, local and field names retain their ordinary meaning.

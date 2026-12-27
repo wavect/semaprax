@@ -3,13 +3,42 @@
 //! `parser.rs` so the grammar root stays under its module-size budget; the
 //! methods are ordinary `Parser` methods and share its private state.
 
-use crate::ast::{Expr, ExprKind, Type, TypeParameterDeclaration};
+use crate::ast::{Expr, ExprKind, ModuleUseKind, Span, Type, TypeParameterDeclaration};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
 use super::Parser;
 
 impl Parser {
+    // Refuse the binder itself, even when no literal mentions this width.
+    // Functions and values have a different namespace.
+    pub(super) fn type_binding(&mut self, description: &str) -> Result<(String, Span), Diagnostic> {
+        let (name, span) = self.ident(description)?;
+        if name == "u32" {
+            return Err(Diagnostic::error(
+                "SPX-S113",
+                "type name `u32` is reserved for the unsigned 32-bit scalar",
+                span,
+            )
+            .at_path(&self.path)
+            .with_help(
+                "rename the declared type, type parameter or local type alias and its uses",
+            ));
+        }
+        Ok((name, span))
+    }
+
+    pub(super) fn module_use_alias(
+        &mut self,
+        kind: ModuleUseKind,
+    ) -> Result<(String, Span), Diagnostic> {
+        if kind == ModuleUseKind::Type {
+            self.type_binding("workspace module use alias")
+        } else {
+            self.ident("workspace module use alias")
+        }
+    }
+
     pub(super) fn ty(&mut self) -> Result<Type, Diagnostic> {
         // Count edges, so a leaf below exactly 128 constructors is legal.
         // Function results recurse after the parameter list has closed.
@@ -275,7 +304,7 @@ impl Parser {
             return self.type_parameters().map(|parameters| (parameters, None));
         }
         self.bump();
-        let (name, span) = self.ident("generic type parameter")?;
+        let (name, span) = self.type_binding("generic type parameter")?;
         self.expect(&TokenKind::Colon, "`:` before protocol bound")?;
         let (protocol, _) = self.ident("protocol name")?;
         self.expect(&TokenKind::Gt, "`>` after protocol bound")?;
@@ -297,7 +326,7 @@ impl Parser {
             if !matches!(self.current().kind, TokenKind::Ident(_)) {
                 return Err(self.error_here("SPX-P106", "expected generic type parameter"));
             }
-            let (name, span) = self.ident("generic type parameter")?;
+            let (name, span) = self.type_binding("generic type parameter")?;
             parameters.push(TypeParameterDeclaration { name, span });
             if self.at(&TokenKind::Gt) {
                 break;

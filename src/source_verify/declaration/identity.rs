@@ -107,7 +107,8 @@ pub(super) fn check_type_identities<'p>(
         }
         let mut parameter_names = HashSet::new();
         for parameter in &declaration.type_parameters {
-            if !source_identifier(&parameter.name)
+            if parameter.name == "u32"
+                || !source_identifier(&parameter.name)
                 || !parameter_names.insert(parameter.name.as_str())
             {
                 diagnostics.push(error(

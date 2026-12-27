@@ -169,7 +169,7 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$selected")" = 1
           done
           python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
-      - name: Compare scalar parameter storage and previous root and header receipts
+      - name: Check parameter storage, borrowed caller peak and three original projection receipts
         if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
         shell: bash
         run: |
@@ -180,10 +180,14 @@ jobs:
             "$root::byte_reads::tests::"
             "$root::header_tests::"
             "$root::root_tests::"
+            workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_
+            all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
+            complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
+            complete_receiving_sources_reconstruct_pinned_originals
           )
           log="$RUNNER_TEMP/parameter-reads.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -Fq 'test result: ok. 13 passed; 0 failed; 0 ignored;' "$log"
+          grep -Fq 'test result: ok. 19 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
         if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash

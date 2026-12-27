@@ -41,6 +41,7 @@ impl Signature {
             // As in the body, cover format!, growth and trimming before the
             // Arc<str> transfer. Include the decimal parameter index string.
             price.temporary += 6 * len.0 + path_len.0;
+            price.identity_writes += len.0;
             Some(())
         };
         value("result", format_args!(""))?;
@@ -54,8 +55,7 @@ impl Signature {
     }
 
     fn build(id: &DeclarationId, source: Source<'_>) -> Option<Self> {
-        let exact = Self::price(id, source)?.total();
-        reserve_active_required(exact).then_some(())?;
+        Self::price(id, source)?.prepay()?;
         let mut params = Vec::with_capacity(source.operands.len());
         for (i, operand) in source.operands.iter().enumerate() {
             let mut name = String::with_capacity(if i < 9 { 2 } else { 3 });

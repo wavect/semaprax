@@ -237,9 +237,22 @@ struct Price {
     retained: usize,
     carriers: usize,
     temporary: usize,
+    // Part of temporary, charged by hir's budgeted format! as it writes.
+    identity_writes: usize,
 }
 
 impl Price {
+    fn prepay(&self) -> Option<()> {
+        if active_usable_remaining()? < self.total() {
+            assert!(!reserve_active_required(self.total()));
+            return None;
+        }
+        // ValueId constructors pay the formatted bytes, ExpressionId pays its
+        // own shared carrier. Preserve the complete one-short preflight.
+        reserve_active_required(self.retained + self.temporary.checked_sub(self.identity_writes)?)
+            .then_some(())
+    }
+
     fn total(&self) -> usize {
         self.retained + self.carriers + self.temporary
     }
@@ -296,6 +309,7 @@ impl Builder<'_> {
         // Cover initial, grown and trimmed temporary strings conservatively;
         // check *cumulative* actual allocation, including reallocations, below.
         self.price.temporary += path_len + 6 * len.0;
+        self.price.identity_writes += len.0;
         self.emit.then(|| {
             let mut path = String::with_capacity(path_len);
             write!(path, "body.s{i}").unwrap();
@@ -463,12 +477,7 @@ fn pass(owner: &str, emit: bool) -> Builder<'_> {
 
 fn build(input: &Inputs<'_>) -> Option<Expr> {
     let (price, _) = pass(input.owner, false).walk(input)?;
-    if active_usable_remaining()? < price.total() {
-        assert!(!reserve_active_required(price.total()));
-        return None;
-    }
-    // from_owned debits each Arc<String> itself.
-    reserve_active_required(price.retained + price.temporary).then_some(())?;
+    price.prepay()?;
     let (actual, body) = pass(input.owner, true).walk(input)?;
     assert_eq!(price, actual);
     body

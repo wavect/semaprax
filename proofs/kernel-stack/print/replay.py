@@ -331,7 +331,7 @@ theorem kernel : (quiet program).isSome = {str(kernel).lower()} := by decide +ke
     # These fixtures require the plain image too. Other programs may
     # still have optimizations outside the simulation.
     fixture = graph["module"]
-    if fixture not in ("step", "tail", "quotients") or source != read(
+    if fixture not in ("step", "tail", "quotients", "neutral") or source != read(
         HERE / "cases" / (fixture + ".spx")
     ):
         fixture = None
@@ -407,15 +407,19 @@ theorem {prefix}AlteredLoop :
     isImage program {main} {inline} true ({file}.set {offset} 2) true{extra} = false := by
   decide +kernel
 """
-    if fixture == "quotients":
+    if fixture in ("quotients", "neutral"):
         need(kind == "every", "expected a ranked straight-line fixture")
-        # Match local.get 0, i64.const k, i64.div_s or i64.rem_s. The
-        # final / 2 has a nontrivial left operand and will not match.
-        for name, divisor, opcode, other in (
+        # Match local.get 0, i64.const k and the plain operation only.
+        # The final operation follows a checked division and has a different prefix.
+        changes = (
             ("swappedDivision", 2, 0x7F, 0x81),
             ("swappedRemainder", 3, 0x81, 0x7F),
-        ):
-            pattern = bytes([0x20, 0, 0x42, divisor, opcode])
+        ) if fixture == "quotients" else (
+            ("changedAddition", 0, 0x7C, 0x7E),
+            ("changedSubtraction", 0, 0x7D, 0x7E),
+        )
+        for name, constant, opcode, other in changes:
+            pattern = bytes([0x20, 0, 0x42, constant, opcode])
             need(plain.count(pattern) == 1, "expected a unique raw operation")
             at = plain.index(pattern) + len(pattern) - 1
             names.append(name)

@@ -464,7 +464,40 @@ private theorem Site.scratch_iff {S : Site} (known : S.slots = some slots) {Γ :
 private theorem calmArith (way : Way) (op : ArithOp) (rhs : Expr) :
     calm (arithmeticCode way op rhs) = true := by
   unfold arithmeticCode
-  split <;> cases way <;> cases op <;> rfl
+  split
+  · cases op <;> cases way <;> rfl
+  · split <;> cases way <;> cases op <;> rfl
+
+private theorem zeroValue {P n ρ rhs y w}
+    (said : say P n ρ rhs = some (.ok (.i y), w)) (lit : zeroLiteral rhs = true) :
+    y = 0 := by
+  cases rhs <;> simp only [zeroLiteral, Bool.false_eq_true, decide_eq_true_eq] at lit
+  cases n with
+  | zero => simp [say] at said
+  | succ n =>
+    simp only [say] at said
+    split at said
+    · cases said
+      exact lit
+    · contradiction
+
+private theorem rawNeutral (add : Bool) {a : Int} (ha : fits a) (frame : Frame slots Γ ρ s) :
+    Gives bare [.simple (if add then 0x7c else 0x7d)]
+      {s with stack := word (.i 0) :: word (.i a) :: s.stack}
+      (Post slots Γ ρ s .int) (arith (if add then .add else .sub) a 0) := by
+  have ok : arith (if add then .add else .sub) a 0 = .ok (.i a) := by
+    cases add <;> simp [arith, CheckedArith.binary, CheckedArith.checked, ofHost,
+      Int.not_lt.mpr ha.1, Int.not_lt.mpr ha.2]
+  rw [ok]
+  refine .done (t := {s with stack := word (.i a) :: s.stack})
+    ⟨1, ?_⟩ ⟨ha, rfl, rfl, frame⟩
+  rintro (_|n) h
+  · omega
+  cases add
+  · have eq := BitVec.sub_zero (BitVec.ofInt 64 a)
+    exact congrArg (fun x => some (.next {s with stack := .i64 x :: s.stack} : Flow)) eq
+  · have eq := BitVec.add_zero (BitVec.ofInt 64 a)
+    exact congrArg (fun x => some (.next {s with stack := .i64 x :: s.stack} : Flow)) eq
 
 private theorem positiveValue {P n ρ rhs y w}
     (said : say P n ρ rhs = some (.ok (.i y), w)) (lit : positiveLiteral rhs = true) :
@@ -532,12 +565,21 @@ private theorem arithmeticRun {way : Way} {P n env rhs w} (op : ArithOp)
   split
   · rename_i selected
     simp only [Bool.and_eq_true] at selected
-    have positive := positiveValue said selected.2
+    have zero := zeroValue said selected.2
+    subst b
     cases op with
-    | div => exact rawDivide true ha hb positive frame
-    | mod => exact rawDivide false ha hb positive frame
+    | add => exact rawNeutral true ha frame
+    | sub => exact rawNeutral false ha frame
     | _ => exact usual
-  · exact usual
+  · split
+    · rename_i selected
+      simp only [Bool.and_eq_true] at selected
+      have positive := positiveValue said selected.2
+      cases op with
+      | div => exact rawDivide true ha hb positive frame
+      | mod => exact rawDivide false ha hb positive frame
+      | _ => exact usual
+    · exact usual
 
 private theorem calmNeg (way : Way) : calm (negCode way) = true := by cases way <;> rfl
 

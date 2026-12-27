@@ -724,6 +724,33 @@ must be a positive literal for this rule. An interval inferred from a
 binding can justify other raw operations in Rust that still fail the
 plain image test.
 
+### Addition and subtraction of zero (#3429)
+
+For a literal zero on the right, the plain image now emits the same raw
+`i64.add` or `i64.sub` as the compiler. Both operands still execute in
+order. The Lean proof derives the right value from its successful evaluation
+and proves that the machine step preserves every signed left value and
+the surrounding frame. An earlier failure still prevents the step. The
+certified image keeps the arithmetic import. Nonzero and unknown right
+operands keep the earlier addition and subtraction rules.
+
+In [neutral.spx](print/cases/neutral.spx) the two print calls stage the
+signed maximum. The final division by zero fails on the left of another
+addition, selecting arithmetic status 4. Neither output stream publishes
+anything. The checker requires both unaltered modules to match the
+ranked theorem and rejects replacing either of the first two raw operations
+with multiplication. The mutated bytes never execute.
+
+On arm64 macOS the following two cases passed with the local compiler
+built for the profiling check at 7c103c865, Node 24.15.0 and Lean 4.34.0.
+The runner skips the separate fuel-bounded execution in Lean. The common
+proof library is shared between these cases. No general interval inference,
+Rust emission or target conformance theorem follows.
+
+```sh
+"$PY" -IB proofs/kernel-stack/print/test_print.py Live.test_neutral_images Live.test_quotient_images
+```
+
 ### Conditional boundaries in quoted source (#3188)
 
 In the [conditional fixture](print/cases/chain.spx), the statement

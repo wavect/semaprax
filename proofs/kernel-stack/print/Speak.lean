@@ -88,15 +88,31 @@ private def positiveLiteral : Expr → Bool
   | .intLit n => decide (0 < n)
   | _ => false
 
-/-- A positive literal divisor excludes both faults for any signed dividend.
+private def zeroLiteral : Expr → Bool
+  | .intLit n => decide (n = 0)
+  | _ => false
+
+/-- Adding or subtracting literal zero preserves any signed left value.
+    A positive literal divisor excludes both faults for any signed dividend.
     The import-based draft still sees every arithmetic operation. -/
 def arithmeticCode (way : Way) (op : ArithOp) (rhs : Expr) : List Op :=
-  if way.isSome && positiveLiteral rhs then
+  if way.isSome && zeroLiteral rhs then
+    match op with
+    | .add => [.simple 0x7c]
+    | .sub => [.simple 0x7d]
+    | _ => arithCode way op
+  else if way.isSome && positiveLiteral rhs then
     match op with
     | .div => [.simple 0x7f]
     | .mod => [.simple 0x81]
     | _ => arithCode way op
   else arithCode way op
+
+example : arithmeticCode (some 0) .add (.intLit 1) = arithCode (some 0) .add ∧
+    arithmeticCode (some 0) .sub (.var 0) = arithCode (some 0) .sub ∧
+    arithmeticCode none .add (.intLit 0) = arithCode none .add ∧
+    arithmeticCode none .sub (.intLit 0) = arithCode none .sub := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 -- The plain build still needs the checks for zero, signed overflow
 -- and unknown divisors. A certified build always calls the import.

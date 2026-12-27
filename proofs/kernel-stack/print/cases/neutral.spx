@@ -1,0 +1,19 @@
+module neutral;
+
+permit { process.stdout.write }
+
+@id("neutral.show")
+fn show(n: i64, d: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(string_from_i64(n + 0));
+    println(string_from_i64(n - 0));
+    n / d + 0
+}
+
+@id("neutral.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    show(9223372036854775807, 0)
+}

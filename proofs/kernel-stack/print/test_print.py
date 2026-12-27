@@ -314,6 +314,20 @@ class Live(unittest.TestCase):
         self.assertEqual(row["stdout"], [])
         self.assertEqual(row["stderr"], [])
 
+    def test_neutral_images(self):
+        self.args.unrun = True
+        self.args.source = [HERE / "cases/neutral.spx"]
+        (row,) = json.loads(printing.replay(self.args))["cases"]
+        names = {"every", "plainEvery", "text", "changedAddition", "changedSubtraction"}
+        self.assertEqual(set(row["axioms"]), {"PrintCase0." + n for n in names})
+        maximum = 2 ** 63 - 1
+        self.assertEqual([a for slot, a, _ in row["events"] if slot == 8], [[maximum, 0]] * 2)
+        self.assertEqual(row["events"][-1], [3, [maximum, 0], None])
+        self.assertEqual(row["outcome"], {"status": {
+            "schema": "semaprax.status.v1", "domain_id": "semaprax.arithmetic.v1", "code": 4,
+        }})
+        self.assertEqual((row["stdout"], row["stderr"]), ([], []))
+
     def test_self_tail_images(self):
         self.args.unrun = True
         self.args.source = [HERE / "cases/tail.spx"]

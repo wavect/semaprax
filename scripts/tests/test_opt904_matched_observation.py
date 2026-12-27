@@ -97,6 +97,30 @@ class MatchedObservation(unittest.TestCase):
                 groups.append(group)
         RUNNER["compare"](*groups)
 
+    def test_qualification_requires_real_backing_in_each_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "tests.log"
+            for image in MANIFEST["images"]:
+                rows = image_records(image)
+                write_log(log, image, rows)
+                self.assertEqual(list(RUNNER["read_records"](log, image, MANIFEST).values()), [rows])
+                # Keep the two traces identical and recompute each invoice.
+                # Equality alone cannot detect an omitted observation.
+                for requested, acquired, message in (
+                    ([], [], "missing successful frame backing"),
+                    ([0], [0], "zero successful frame capacity"),
+                    ([1, 0], [1, 0], "zero successful frame capacity"),
+                    ([1, 3], [1], "successful full backing incomplete"),
+                ):
+                    with self.subTest(image=image["name"], requested=requested, acquired=acquired):
+                        for case in ("full", "exact"):
+                            row = rows[case]
+                            row.update(requested_capacities=requested, acquired_capacities=acquired,
+                                       full_frame_backing=sum(acquired) * row["frame_size"])
+                        write_log(log, image, rows)
+                        with self.assertRaisesRegex(RuntimeError, message):
+                            RUNNER["read_records"](log, image, MANIFEST)
+
     def test_closed_rows_refuse_false_evidence(self):
         image = MANIFEST["images"][0]
         faults = (
@@ -365,6 +389,23 @@ class DiagnosticCallsLast(unittest.TestCase):
             with patch.dict(errors[0], {"help": "changed between images"}):
                 with self.assertRaisesRegex(RuntimeError, "six-field"):
                     RUNNER["compare"](*paired)
+
+    def test_missing_old_trace_is_diagnostic_only(self):
+        for image in self.manifest["images"]:
+            rows, tail, *_ = self.transcript(image)
+            for row in rows:
+                if row["case"] in ("full", "exact"):
+                    row.update(requested_capacities=[], acquired_capacities=[], full_frame_backing=0)
+            self.write(rows, tail)
+            if image["name"] == "old":
+                groups, refusal = RUNNER["read_diagnostic"](self.log, image, self.manifest)
+                self.assertEqual(len(groups), 10)
+                self.assertTrue(refusal["refused"])
+                for cases in groups.values():
+                    self.assertEqual(cases["full"]["requested_capacities"], [])
+            else:
+                with self.assertRaisesRegex(RuntimeError, "missing successful frame backing"):
+                    RUNNER["read_diagnostic"](self.log, image, self.manifest)
 
     def test_diagnostic_rejects_drift_in_rows_and_refusal(self):
         for image in self.manifest["images"]:

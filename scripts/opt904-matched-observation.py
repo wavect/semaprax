@@ -187,7 +187,7 @@ def read_records(log, image, manifest):
     return validate_groups(records, image, manifest)
 
 
-def validate_groups(records, image, manifest):
+def validate_groups(records, image, manifest, *, diagnostic=False):
     groups = {}
     image_units = None
     image_layout = None
@@ -250,6 +250,14 @@ def validate_groups(records, image, manifest):
         # and actual witness work, leaving allocator metrics independent.
         for key in (*_CAPACITY_FIELDS, *_ROLES, "replacement_bill"):
             require(cases["exact"][key] == full[key], f"exact frame trace differs: {key}")
+        # Both requested and acquired traces now agree across full and
+        # exact. Storage starts empty and pushing Enter needs backing.
+        # Only the unqualified calls-last reader may retain the missing
+        # observations from the historical old image (#3234).
+        capacities = full["requested_capacities"]
+        require(capacities or (diagnostic and image["name"] == "old"),
+                "missing successful frame backing observations")
+        require(all(count > 0 for count in capacities), "zero successful frame capacity")
         require(cases["short"]["limit"] == full["paid"] - 1 and cases["short"]["floor"] == 0, "short boundary drift")
         require(cases["zero"]["limit"] == 0 and cases["zero"]["floor"] == 0, "zero boundary drift")
         require(cases["floor"]["limit"] == full["paid"] and cases["floor"]["floor"] == 1, "floor boundary drift")
@@ -444,7 +452,8 @@ def read_diagnostic(log, image, manifest):
             and summary["ignored"] == summary["measured"] == 0, "unexpected diagnostic test result")
     require(len(records) == 60, "need exactly 60 diagnostic records")
     bindings = {**image["record_bindings"], "observation_source_sha256": DIAGNOSTIC_HASHES[name]}
-    groups = validate_groups(records, {**image, "record_bindings": bindings}, {**manifest, "fixtures": 10})
+    groups = validate_groups(records, {**image, "record_bindings": bindings},
+                             {**manifest, "fixtures": 10}, diagnostic=True)
     sources = diagnostic_sources()
     require([row["source"] for row in records] == [s for s in sources[:-1] for _ in range(6)],
             "diagnostic source order or identity changed")

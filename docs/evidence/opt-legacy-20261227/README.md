@@ -127,3 +127,20 @@ different revisions and cannot isolate a saving from #904. The
 [later scoped replay](../opt903-loan-release-20261113/opt904-scoped/README.md)
 uses a different executable and keeps the reference comparisons on a
 separate account.
+
+### Missing frame requests in the earlier image (#3259)
+
+All ten earlier full calls in [the retained receipt](calls-last.json)
+report a 224-byte frame, an empty request list and zero frame backing.
+The [original validator](https://github.com/wavect/semaprax/blob/8446e3a1794ede157a336cbe1969cfab3aac30ab/src/hir/validation.rs#L2211-L2216)
+pushes an entry frame into empty storage, which
+[requires a positive capacity](https://github.com/wavect/semaprax/blob/8446e3a1794ede157a336cbe1969cfab3aac30ab/src/hir/validation/scope_checkpoint/storage.rs#L69-L80).
+These traces leave the earlier backing cost unknown. The frame sizes and
+later requests cannot establish a saving.
+
+Qualification now requires each image's full and exact runs to report the
+same nonempty sequence of positive requests and acquisitions for each
+fixture. Only the diagnostic calls-last reader accepts the earlier image's
+empty sequences. Both original 64 MiB calls64 refusals still stand. The
+[offline regressions](../../../scripts/tests/test_opt904_matched_observation.py)
+exercise the reader without changing either frozen probe or qualifying a run.

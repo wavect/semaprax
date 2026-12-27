@@ -25,7 +25,7 @@ Existing source/HIR validation precedes all receiving backend paths.
 
 The interpreter compares the actual borrowed backing. Native validates both
 length-delimited views before a length check and bounded memcmp (no empty
-pointer dereference). For each operand of `==` and `!=`, native code may
+pointer dereference). For each operand of equality and ordering, native code may
 reuse an earlier complete check under the same immutable direct-binding
 rule as `str_byte_at`. Foreign parameters still undergo validation at entry,
 even when the comparison will fail on length. Literals, aliases, projections

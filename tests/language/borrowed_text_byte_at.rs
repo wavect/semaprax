@@ -427,6 +427,22 @@ fn pair(a: borrow str, b: borrow str) -> bool {
     let different = b != a;
     same && !different
 }
+@id("keyword.order")
+fn ordered(a: borrow str, b: borrow str) -> i64 {
+    let lt = if a < b { 1 } else { 0 };
+    let le = if a <= b { 2 } else { 0 };
+    let gt = if a > b { 4 } else { 0 };
+    let ge = if a >= b { 8 } else { 0 };
+    lt + le + gt + ge
+}
+@id("keyword.mixed")
+fn mixed() -> i64 {
+    let owner = "é\u{0}x";
+    let view = string_as_str(owner);
+    let alias = view;
+    let skipped = false && view < str"missing";
+    if alias <= view && view >= alias && str"é" < view && view > str"" && !skipped { 42 } else { 0 }
+}
 @id("app.main")
 fn main() -> i64 {
     let owner = "é\u{0}x";
@@ -470,6 +486,8 @@ int main(int argc, char **argv) {
         const uint8_t malformed[4096] = {[4095] = 0xff};
         const spx_str_v1 bad = {malformed, sizeof malformed};
         if (argv[1][0] == 'k') return (int)KIND(&ctx, bad, &value);
+        if (argv[1][0] == 'a') return (int)ORDER(&ctx, bad, right, &value);
+        if (argv[1][0] == 'b') return (int)ORDER(&ctx, left, bad, &value);
         if (argv[1][0] == 'l') return (int)PAIR(&ctx, bad, right, &same);
         return (int)PAIR(&ctx, left, bad, &same);
     }
@@ -488,17 +506,34 @@ int main(int argc, char **argv) {
     watched = NULL;
     CHECK(ENTRY(&ctx, &value) == 0 && value == 42);
     report("alias");
+    const uint8_t prefix[] = {0xc3, 0xa9}, later[] = {0xc3, 0xa9, 0, 'y'}, ascii[] = {0x7f};
+    watched = a;
+    CHECK(ORDER(&ctx, left, right, &value) == 0 && value == 10);
+    report("equal");
+    CHECK(ORDER(&ctx, left, ((spx_str_v1){prefix, sizeof prefix}), &value) == 0 && value == 12);
+    report("prefix");
+    CHECK(ORDER(&ctx, left, ((spx_str_v1){later, sizeof later}), &value) == 0 && value == 3);
+    report("after-nul");
+    CHECK(ORDER(&ctx, ((spx_str_v1){ascii, 1}), left, &value) == 0 && value == 3);
+    report("unsigned");
+    CHECK(ORDER(&ctx, ((spx_str_v1){NULL, 0}), left, &value) == 0 && value == 3);
+    report("empty");
+    watched = NULL;
+    CHECK(MIXED(&ctx, &value) == 0 && value == 42);
+    report("mixed");
     return 0;
 }
 "#
     .replace("KIND", &crate::native_names::declaration("keyword.kind"))
     .replace("PAIR", &crate::native_names::declaration("keyword.pair"))
+    .replace("ORDER", &crate::native_names::declaration("keyword.order"))
+    .replace("MIXED", &crate::native_names::declaration("keyword.mixed"))
     .replace("ENTRY", &crate::native_names::declaration("app.main"));
     crate::native_probe::with_native_probe(&counted, &probe, "keywords", |executable, level| {
         let run = std::process::Command::new(executable).output().unwrap();
         assert!(run.status.success(), "{level}: {run:?}");
         let report = String::from_utf8(run.stdout).unwrap();
-        println!("OPT3360 {level} input_checks other_checks\n{report}");
+        println!("OPT3360 OPT3364 {level} input_checks other_checks\n{report}");
         // Every attempted literal still has a check. The local constructor has
         // two checks and the alias needs another at each comparison.
         assert_eq!(
@@ -508,10 +543,18 @@ int main(int argc, char **argv) {
                 "last 1 8",
                 "default 1 8",
                 "pair 1 1",
-                "alias 0 4"
+                "alias 0 4",
+                "equal 1 1",
+                "prefix 1 1",
+                "after-nul 1 1",
+                "unsigned 1 1",
+                "empty 1 1",
+                // Two producer checks, two aliases, two literals. The lazy
+                // operand must add no check for its literal.
+                "mixed 0 6"
             ]
         );
-        for operand in ["keyword", "left", "right"] {
+        for operand in ["keyword", "left", "right", "a-order", "b-order"] {
             let run = std::process::Command::new(executable)
                 .arg(operand)
                 .output()

@@ -230,6 +230,9 @@ mod owned_utf8_lifetimes;
 mod owned_utf8_npm;
 #[path = "project/package_manifest_v1.rs"]
 mod package_manifest_v1;
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "project/plan_census.rs"]
+mod plan_census;
 #[path = "project/profile_admission.rs"]
 mod profile_admission;
 #[path = "project/program_main.rs"]

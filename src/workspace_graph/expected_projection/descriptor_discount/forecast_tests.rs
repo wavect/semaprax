@@ -23,7 +23,11 @@ const CALLS: &str = r#"@id("app.main") fn main() -> i64 {
 fn sources(imported: bool, calls: &str) -> Vec<Program> {
     let mut programs = Vec::new();
     let declaration = if imported {
-        programs.push(crate::parse(&format!("module rows; {RECORD}"), "rows.spx").unwrap());
+        let provider = format!(
+            r#"module rows; {RECORD}
+@id("rows.anchor") fn anchor() -> i64 {{ 0 }}"#
+        );
+        programs.push(crate::parse(&provider, "rows.spx").unwrap());
         r#"use type @id("rows.r") from rows as R;"#
     } else {
         RECORD

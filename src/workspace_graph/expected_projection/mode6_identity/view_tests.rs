@@ -127,7 +127,9 @@ fn view_reads_exclude_collisions_captures_other_types_and_incomplete_walks() {
     // Only the first view is held inline. A view initializer never makes
     // a local scalar, and a second view does not get the first one's credit.
     slots(
-        &[parse("read(a:borrow str,b:borrow str)->i64 {let v=a; str_len_bytes(v)+str_len_bytes(b)}")],
+        &[parse(
+            "read(a:borrow str,b:borrow str)->i64 {let v=a; str_len_bytes(v)+str_len_bytes(b)}",
+        )],
         1,
     );
     let mut deep = parse("read(value:borrow str)->i64 {str_len_bytes(value)}");

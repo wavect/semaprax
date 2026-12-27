@@ -253,7 +253,8 @@ fn discount_functions(
             for root in roots(function) {
                 if !walk(root, &mut |expression| {
                     if let ExprKind::Var(name) = &expression.kind {
-                        if view == Some(name.as_str()) || scalar_parameters.contains(name.as_str()) {
+                        if view == Some(name.as_str()) || scalar_parameters.contains(name.as_str())
+                        {
                             let Some(next) = count.checked_add(1) else {
                                 refused = true;
                                 return false;

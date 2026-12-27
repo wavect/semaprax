@@ -146,6 +146,7 @@ mod tests {
     @id("rows.s") text: string,
     @id("rows.n") count: i64,
 }
+@id("rows.anchor") fn anchor() -> i64 { 0 }
 "#;
         crate::parse(source, "rows.spx").unwrap().types.remove(0)
     }

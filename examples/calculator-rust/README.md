@@ -68,3 +68,29 @@ checks semantic and host failures, an invalid status class and a caught
 callback panic before printing `42`. Use a fresh directory to repeat the
 build. The CLI uses the same [Native Rust SDK](../../docs/NATIVE-RUST-INTEROP-V1.md)
 as the setup package.
+
+## Call the SDK with a local Rust callback
+
+The two IDs selected above end in `apply` and `adjust`. The generated
+adapter accepts a plain function or a closure that borrows local state.
+
+```rust
+use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdk, NativeRustSdkImportResult};
+
+let mut calls = 0;
+{
+    let mut sdk = NativeRustSdk::new(Callbacks {
+        adjust: |value: i64| {
+            calls += 1;
+            NativeRustSdkImportResult::Success(value + 1)
+        },
+    }, &[]).unwrap();
+    assert_eq!(sdk.apply(19, 22), Ok(42));
+}
+assert_eq!(calls, 1);
+```
+
+The [consumer](callback-consumer/src/main.rs) also checks overflow before
+callback dispatch, host failure and a caught panic. The SDK still requires
+explicit capabilities. For duplicate or reserved ID tails, use the encoded
+export method and implement `NativeRustSdkImports` as shown by `Host`.

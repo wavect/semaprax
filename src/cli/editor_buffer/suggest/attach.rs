@@ -144,6 +144,128 @@ fn count(rows: &[Diagnostic], errors_only: bool) -> BTreeMap<Key<'_>, usize> {
     counts
 }
 
+// A comma is a single checked repair, never the start of a chain. A
+// positional record or a callback can have exactly the same token prefix.
+fn literal_comma(source: &str, path: &Path, row: &Diagnostic, checks: &mut usize) -> Option<Fix> {
+    use semaprax::ast::ExprKind;
+    let span = row.span?;
+    let tokens = lex(source, super::super::LABEL).ok()?;
+    let at = tokens
+        .binary_search_by_key(&span.start, |t| t.span.start)
+        .ok()?;
+    let left = tokens.get(at.checked_sub(1)?)?;
+    let right = tokens.get(at)?;
+    if right.span != span
+        || left.span.end >= span.start
+        || !matches!(
+            tokens.get(at.checked_sub(2)?)?.kind,
+            TokenKind::LParen | TokenKind::Comma
+        )
+        || !matches!(
+            tokens.get(at + 1)?.kind,
+            TokenKind::Comma | TokenKind::RParen
+        )
+    {
+        return None;
+    }
+    for token in [left, right] {
+        let raw = source.get(token.span.start..token.span.end)?;
+        if !matches!(token.kind, TokenKind::Int(_))
+            || raw.is_empty()
+            || !raw.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+    }
+
+    *checks = checks.checked_sub(1)?;
+    let mut edits = vec![Edit {
+        start: left.span.end,
+        end: left.span.end,
+        text: ",".into(),
+        code: row.code.into(),
+    }];
+    let candidate = apply(source, &mut edits)?;
+    let program = semaprax::parse(&candidate, path).ok()?;
+    // The comma moves the second span by one UTF-8 byte. Both complete
+    // arguments must still be the original literals, in this exact order.
+    let mut call = None;
+    let mut ambiguous = false;
+    for owner in &program.functions {
+        for root in owner
+            .requires
+            .iter()
+            .chain(&owner.ensures)
+            .chain([&owner.body])
+        {
+            root.visit_all_nodes(&mut |expr| {
+                let ExprKind::Call {
+                    name,
+                    args,
+                    type_arguments,
+                } = &expr.kind
+                else {
+                    return;
+                };
+                if type_arguments.is_empty()
+                    && args.windows(2).any(|pair| {
+                        pair[0].span == left.span
+                            && pair[1].span.start == span.start + 1
+                            && pair[1].span.end == span.end + 1
+                            && matches!(pair[0].kind, ExprKind::Int(_))
+                            && matches!(pair[1].kind, ExprKind::Int(_))
+                    })
+                {
+                    ambiguous |= call.is_some();
+                    call = Some((owner.span.start, expr.span.start, name.clone(), args.len()));
+                }
+            });
+        }
+    }
+    let (owner_start, start, name, arity) = call?;
+    let callee = tokens.binary_search_by_key(&start, |t| t.span.start).ok()?;
+    if ambiguous
+        || ident(tokens.get(callee)?)? != name
+        || !matches!(tokens.get(callee + 1)?.kind, TokenKind::LParen)
+        || matches!(
+            tokens.get(callee.checked_sub(1)?)?.kind,
+            TokenKind::Dot | TokenKind::ColonColon
+        )
+    {
+        return None;
+    }
+    // A previous non-call use in this function could be a parameter or
+    // a local binding to a function value with exactly the same signature.
+    if tokens[..=callee].windows(2).any(|pair| {
+        pair[0].span.start >= owner_start
+            && ident(&pair[0]) == Some(name.as_str())
+            && pair[1].kind != TokenKind::LParen
+    }) {
+        return None;
+    }
+    let declared = program.functions.iter().any(|f| {
+        f.name == name
+            && f.params.len() == arity
+            && f.type_parameters.is_empty()
+            && f.yields.is_none()
+            && f.follows.is_none()
+            && candidate.get(f.name_span.start..f.name_span.end) == Some(name.as_str())
+    });
+    if !declared
+        || semaprax::verify::analyze(&program)
+            .diagnostics
+            .iter()
+            .any(|d| d.severity.is_error())
+    {
+        return None;
+    }
+    Some(Fix {
+        review: None,
+        edits,
+        candidate,
+    })
+}
+
 /// Grow one diagnostic's edits until the checked text has no added error. An
 /// error the edit exposes, such as a caller that now lacks the effect, must
 /// itself have a certain edit; otherwise the whole fix is withheld.
@@ -177,6 +299,15 @@ fn derive(
             edits,
             candidate,
         });
+    }
+    if row.code == "SPX-P106"
+        && row.message == "expected `)` after call arguments"
+        && source
+            .as_bytes()
+            .get(row.span?.start)
+            .is_some_and(u8::is_ascii_digit)
+    {
+        return literal_comma(source, path, row, checks);
     }
     let key = (row.code, row.message.as_ref());
     let known = count(before, true);

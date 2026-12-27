@@ -420,3 +420,105 @@ fn diagnostic_edits_call_before_negation_preserves_the_original_location() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn diagnostic_edits_literal_comma_rechecks_only_the_original_bytes() {
+    let root = fixture();
+    let file = root.join("app.spx");
+    let before = main_with("    add(12 // 東京 ) 99,\n        345)\n").replace('\n', "\r\n");
+    let start = before.find("345").unwrap();
+    let insert = before.find("12 ").unwrap() + 2;
+    let found = rows(&root, &before);
+    assert_eq!(found.len(), 1);
+    let row = &found[0];
+    assert_eq!(row["code"], "SPX-P106");
+    assert_eq!(row["message"], "expected `)` after call arguments");
+    assert_eq!(row["location"]["start"], start);
+    assert_eq!(row["location"]["end"], start + 3);
+    assert_eq!(row["fix"]["review"], Value::Null);
+    assert_eq!(
+        row["fix"]["edits"],
+        json!([{"start":insert,"end":insert,"replacement":","}])
+    );
+    let expected = before.replace("12 //", "12, //");
+    assert_eq!(rebuild(&before, &row["fix"]), expected);
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(cli(&root, &["app.spx"]).status.code(), Some(1));
+
+    let stale = format!("{before}// drift\r\n");
+    fs::write(&file, &stale).unwrap();
+    let hash = digest(&before);
+    assert_eq!(fix(&root, &[&hash]).status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&file).unwrap(), stale);
+    fs::write(&file, &before).unwrap();
+    let applied = fix(&root, &[&hash]);
+    assert!(applied.status.success(), "{applied:?}");
+    let report: Value = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(report["applied"], json!(["SPX-P106"]));
+    assert_eq!(report["candidate_sha256"], digest(&expected));
+    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    assert!(cli(&root, &["app.spx"]).status.success());
+
+    // Exercise both the two-argument form and two complete interior
+    // arguments following a nested call.
+    for (from, to) in [
+        ("add(1 2)", "add(1, 2)"),
+        ("four(add(0, 0), 1 2, 3)", "four(add(0, 0), 1, 2, 3)"),
+    ] {
+        let source = main_with(&format!("    {from}\n")).replace(
+            ADD,
+            &format!(
+                "{ADD}@id(\"demo.four\") fn four(a:i64,b:i64,c:i64,d:i64)->i64 {{ a+b+c+d }}\n"
+            ),
+        );
+        let found = rows(&root, &source);
+        assert_eq!(rebuild(&source, &found[0]["fix"]), source.replace(from, to));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn diagnostic_edits_literal_comma_refuses_fragments_shadowing_and_second_fixes() {
+    let root = fixture();
+    let definitions = format!("{ADD}@id(\"demo.one\") fn one(x:i64)->i64 {{x}}\n");
+    for body in [
+        "ad(1 2)",
+        "one(1 2)",
+        "add(1 + 2 3)",
+        "add(-1 2)",
+        "add(1 2 + 3)",
+        "add(1 2 3)",
+        "add(1 2) + add(3 4)",
+        "add(1 2]",
+        "add(1 \"2\")",
+        "add(1 2) + ad(3, 4)",
+        "let add = add; add(1 2)",
+        "one(1).add(1 2)",
+        "add(1 2i32)",
+        "add(1 2.0)",
+        "add((1) 2)",
+        "add(1 (2))",
+    ] {
+        let source = main_with(&format!("    {body}\n")).replace(ADD, &definitions);
+        let found = rows(&root, &source);
+        assert!(
+            found.iter().any(|r| r["severity"] == "error"),
+            "{body}: {found:?}"
+        );
+        assert!(
+            found.iter().all(|r| r.get("fix").is_none()),
+            "{body}: {found:?}"
+        );
+    }
+    let record = r#"module demo;
+@id("pair") record Pair { @id("a") a: i64, @id("b") b: i64, }
+@id("main") fn main() -> i64 { let p = Pair(1 2); p.a }
+"#;
+    let found = rows(&root, record);
+    assert_eq!(found[0]["code"], "SPX-P106");
+    assert!(found[0].get("fix").is_none());
+    let refused = fix(&root, &[&digest(record)]);
+    assert!(refused.status.success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), record);
+    fs::remove_dir_all(root).unwrap();
+}

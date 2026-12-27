@@ -150,6 +150,47 @@ comparison boundaries, so the same order cells suffice. Before exploring
 them the tool charges the original bound times one plus the number of
 lazy operands, still capped at eight million units.
 
+### Which inputs reach a requires operand?
+
+Use `--requires` on its own for `semaprax.guard-reach.v3`. This mode
+includes single-flip influence. It visits all candidate input cells in
+the same bounded scalar order profile, including rejected inputs. It
+evaluates preconditions in source order and stops at the first false
+clause. The `domain` field describes whether **any** input is admitted.
+Even an empty domain can have live, influential operands.
+
+```sh
+python3 -IB scripts/graph_review/guard_reach.py --compiler "$SPX" \
+  --source "$SOURCE" --function demo.copy --requires
+```
+
+For example, give `demo.copy` the precondition
+`requires x >= 0 || x == 1`. Every negative input reaches the equality
+and fails it. Flipping that answer admits the input. Adding a second
+clause `requires x >= 0` leaves reachability unchanged but masks the
+equality because the second clause rejects every such input.
+
+Each row gives a zero-based `requires` index and a right operand path.
+A `live` row has a positional `args` witness and a `reach_domain` of
+`admitted_only`, `rejected_only` or `both` across ordinary evaluations.
+Skipped operands distinguish `blocked_by_earlier_requires`,
+`blocked_by_parent` and `guard_dead`. An `influential` row gives
+`influence_witness.args` and the whole admission verdicts `before` and
+`after`. No candidate result participates. A replay can expose a later
+operand without making that operand live in the original preconditions.
+
+Both clause lists must pass the same checks. Before the first input the
+tool charges the complete strength bound, including its result allowance,
+times one plus the number of lazy precondition operands. This evidence
+concerns the stated input relation only. It establishes neither body
+correctness nor the intended admission policy. Run the offline controls
+with the following command. Set `SPX` to an absolute compiler path to
+include the checked example and the earlier postcondition controls.
+
+```sh
+python3 -IB -m unittest discover -s scripts/graph_review -p test_guard_reach.py
+```
+
 ## Receipt and resource limits
 
 `semaprax.module-contract-review.v1` binds exact source and graph hashes,

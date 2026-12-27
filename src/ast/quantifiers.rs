@@ -441,33 +441,49 @@ fn element_name<'a>(variable: &'a str, list: &str, condition: &str) -> Option<&'
 /// `condition` with each read of the element `index` of `list` as `element`,
 /// where it reads the index in no other way.
 fn of_elements(condition: &str, list: &str, index: &str, element: &str) -> Option<String> {
+    use crate::lexer::{lex, TokenKind};
+    let tokens = lex(condition, "quantifier").ok()?;
     if has_word(condition, element) {
-        return None;
+        crate::parser::quantifiers::shadowed_element(&tokens, element, index)?;
     }
     let direct = format!("{list}[{index}]");
     let tail = format!("{list}, {index})");
     let mut output = String::with_capacity(condition.len());
-    let mut rest = condition;
-    while !rest.is_empty() {
-        let boundary = !output.ends_with(is_word);
-        if boundary && rest.starts_with(&direct) {
-            output.push_str(element);
-            rest = &rest[direct.len()..];
+    let mut copied = 0;
+    // Only identifier tokens start a replacement. Preserve all intervening
+    // text verbatim, including quoted examples of the very same read.
+    for token in &tokens {
+        let TokenKind::Ident(name) = &token.kind else {
+            continue;
+        };
+        let start = token.span.start;
+        if start < copied {
             continue;
         }
-        let call = (rest.strip_prefix("vec_get<").filter(|_| boundary))
-            .and_then(|typed| typed.split_once(">("))
-            .and_then(|(_, read)| read.strip_prefix(&tail));
-        if let Some(after) = call {
-            output.push_str(element);
-            rest = after;
+        let rest = &condition[start..];
+        let length = if name == list && rest.starts_with(&direct) {
+            direct.len()
+        } else if name == "vec_get" && rest.starts_with("vec_get<") {
+            let (typed, arguments) = rest.split_once(">(")?;
+            if !typed
+                .chars()
+                .all(|c| is_word(c) || matches!(c, '<' | '>' | ',' | ' '))
+                || !arguments.starts_with(&tail)
+            {
+                continue;
+            }
+            typed.len() + 2 + tail.len()
+        } else if name == index {
+            return None;
+        } else {
             continue;
-        }
-        let c = rest.chars().next()?;
-        output.push(c);
-        rest = &rest[c.len_utf8()..];
+        };
+        output.push_str(&condition[copied..start]);
+        output.push_str(element);
+        copied = start + length;
     }
-    (!has_word(&output, index)).then_some(output)
+    output.push_str(&condition[copied..]);
+    Some(output)
 }
 
 /// `text` with each call of a quantifier as its clause.

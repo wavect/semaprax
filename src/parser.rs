@@ -74,7 +74,7 @@ mod prelude_constructor;
 mod println;
 pub(crate) mod project_records;
 pub(crate) mod protocol_bounds;
-mod quantifiers;
+pub(crate) mod quantifiers;
 mod record_identities;
 mod refinements;
 mod repeated_lists;

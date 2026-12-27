@@ -356,7 +356,10 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   stand for the `:`, and `forall i: usize in …` says the type of the index.
   Without it the bounds determine the index type. A length or a `usize`
   bound selects `usize`, otherwise the index is `i64` even when used to read
-  a list. A nested quantifier may read an outer index.
+  a list. A nested quantifier may read an outer index. Its own name binds
+  only in its condition. In `forall n in 1..3: (exists n in 0..n: n == 0)
+  && n > 0`, both the upper bound of the inner range and the last comparison
+  read the outer `n`. The same rule applies to list elements.
 - The condition runs to the end of its clause. In front of `&&`, `||` or
   another operator the quantifier stands in parentheses.
 - An empty range is true for `forall` and false for `exists`. `&&` and `||`

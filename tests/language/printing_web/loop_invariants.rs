@@ -595,3 +595,59 @@ fn main() -> i64
     assert!(printed.contains("forall x in v: forall x_index in 0..2: x == 7"));
     default_prints(&printed, 9, "");
 }
+
+/// #3225: the inner name hides a value only in its own predicate.
+#[test]
+fn nested_quantifier_binders_keep_free_reads_and_the_outer_list_element() {
+    let source = r#"fn pick(v: Vec<i64>, y: i64) -> i64
+    requires forall i in 0..1: y == 7 && (exists y in 0..1: y == 0) && y == 7
+    requires forall n in 1..3: (exists n: i64 in 0..n: n == 0) && n > 0
+    requires forall x in v: (exists x in 0..1: x == 0) && x == 7
+{
+    y
+}
+
+fn main() -> i64 { pick([7], 7) }
+"#;
+    let printed = semaprax::formatted(source, "main.spx").unwrap();
+    assert!(printed.contains("forall x in v:"), "{printed}");
+    assert!(printed.contains("x == 0) && x == 7"), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, "main.spx").unwrap(), printed);
+    let graph_of = |text: &str| {
+        let mut program = semaprax::check(text, "main.spx").unwrap();
+        semaprax::write_main_identity(&mut program);
+        let wire = graph::to_json(&program).unwrap();
+        serde_json::from_str::<serde_json::Value>(&wire).unwrap()
+    };
+    assert_eq!(graph_of(source), graph_of(&printed));
+    default_prints(&printed, 7, "");
+
+    for (call, index, value) in [("pick([7], 8)", "i", 0), ("pick([7, 8], 7)", "x_index", 1)] {
+        let failed = source.replace("pick([7], 7)", call);
+        let named = format!(" in auto:main.pick\n  arguments: {index} = {value}");
+        default_fails(&failed, [named.as_str(); 2], "semaprax.contract.v1 1");
+    }
+
+    let quoted = source.replace("&& x == 7", r#"&& x == 7 && "v[x_index]" == "v[x_index]""#);
+    let text = semaprax::formatted(&quoted, "main.spx").unwrap();
+    assert!(text.contains("forall x in v:"), "{text}");
+    assert_eq!(text.matches(r#""v[x_index]""#).count(), 2, "{text}");
+    assert_eq!(graph_of(&quoted), graph_of(&text));
+}
+
+#[test]
+fn nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds() {
+    for condition in [
+        "y == 7 && (exists y in 0..1: y == 0)",
+        "(exists y: i64 in 0..1: y == 0) && y == 7",
+        "(exists y in 0..y: y == 0)",
+    ] {
+        let source = format!(
+            "fn f() -> i64 requires forall i in 0..1: {condition} {{ 7 }}\n\
+             fn main() -> i64 {{ f() }}\n"
+        );
+        let error = parse(&source, "main.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P106", "{condition}");
+        assert!(error.message.contains("reads `y`"), "{error:?}");
+    }
+}

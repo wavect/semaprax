@@ -252,6 +252,9 @@ fn test_timeless() -> i64
     }
 }
 
+#[path = "given_clock.rs"]
+mod given_clock;
+
 #[test]
 fn declared_inputs_report_a_wrong_expectation() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-expect");
@@ -401,7 +404,8 @@ fn declared_inputs_are_checked_against_the_test_and_kept_by_fmt() {
     for (attributes, code) in [
         ("@given_stdin(\"a\")\n@id(\"app.r\")\n", "SPX-P131"),
         ("@id(\"app.r\")\n@given_stdin(\"a\")\n", "SPX-P131"),
-        ("@id(\"app.r\")\n@given_clock(\"a\")\n", "SPX-P102"),
+        ("@id(\"app.r\")\n@given_timestamp(\"a\")\n", "SPX-P102"),
+        ("@id(\"app.r\")\n@given_clock(\"a\")\n", "SPX-P131"),
     ] {
         let text = format!("module app.r;\n{attributes}record R {{ @id(\"app.r.x\") x: i64, }}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n");
         assert_eq!(semaprax::parse(&text, "r.spx").unwrap_err().code, code);

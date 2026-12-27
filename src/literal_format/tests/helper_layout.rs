@@ -261,7 +261,7 @@ fn oracle(source: &str) -> Vec<Layout> {
 fn private_layout_reconstructs_and_prepays_each_site() {
     instance_keys();
     for fields in [0, 5, 32] {
-        let template = r"é\0{{x}}".to_owned() + &"{}!".repeat(fields);
+        let template = r"é\u{0}{{x}}".to_owned() + &"{}!".repeat(fields);
         let operands: String = [", \"owned\"", ", 4", ", 5u8", ", 6usize", ", true"]
             .into_iter()
             .cycle()

@@ -1093,9 +1093,10 @@ fn direct_call_ties_keep_the_span_and_match_the_recursive_oracle() {
         ("deight()", "height() -> i64"),
         ("deight(2)", "weight(k: i64) -> i64"),
     ] {
+        // A whole-module verification also reports automatic-ID warnings.
+        // Pin each declaration so the oracle compares the complete output.
         let source = format!(
-            "module demo; fn height() -> i64 {{ 7 }} fn weight(k: i64) -> i64 {{ k }} \
-             fn main() -> i64 {{ {call} }}"
+            r#"module demo; @id("demo.height") fn height() -> i64 {{ 7 }} @id("demo.weight") fn weight(k: i64) -> i64 {{ k }} @id("demo.main") fn main() -> i64 {{ {call} }}"#
         );
         let program = crate::parse(&source, Path::new("tie.spx")).unwrap();
         let current = program.functions.last().unwrap();

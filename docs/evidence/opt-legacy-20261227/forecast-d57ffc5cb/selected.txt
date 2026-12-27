@@ -1,0 +1,6 @@
+
+running 1 test
+test cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_owner_outcomes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12086 filtered out; finished in 10.87s
+

@@ -1,0 +1,55 @@
+
+running 1 test
+test standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases ... FAILED
+
+failures:
+
+---- standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases stdout ----
+
+thread 'standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases' (12245) panicked at tests/project/standard_library/application_json/owned/catalog_scoped_records.rs:100:6:
+called `Result::unwrap()` on an `Err` value: [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 56353093 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20424288 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 24672 bytes with 5014 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.") }]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 888 filtered out; finished in 4.90s
+
+
+
+running 1 test
+test standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus ... FAILED
+
+failures:
+
+---- standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus stdout ----
+
+thread 'standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus' (12249) panicked at tests/project/standard_library/application_json/owned/shiftsim_typed_records.rs:218:6:
+called `Result::unwrap()` on an `Err` value: [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("the static admission pre-charge refused before the graph builder ran, in its final sequential uncached forecast: 13 earlier module(s) retain 65509592 bytes of filtered output, and resolving `dependencies/std.data.json/0.1.0/json.spx` adds its complete 1713940-byte forecast, which exceeds the 67108864-byte budget. Each complete module forecast is charged only while that module resolves; reducing the admitted source of `dependencies/std.data.json/0.1.0/json.spx` or the output retained by earlier modules can reduce this peak.") }]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 888 filtered out; finished in 4.06s
+
+
+
+running 1 test
+test source_command::loglens_selected_file::original_cli49_and_all_retained_assertions_run_on_native_o0_o2 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 888 filtered out; finished in 14.58s
+
+
+error[SPX-G171]: Workspace Semantic Graph `builder_bytes` exceeds 67108864
+  help: live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 65634374 bytes for 12 module(s) and fit within 67108864, with `src/app.spx` the largest at 22752994 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 104 bytes with 41 remaining and 0 reserved floor. Authenticated internal stage: fresh HIR resolution. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown. Reservation caller: src/bounded_output/identity_reservation.rs:101:8.
+
+## Original 64 MiB diagnostic image
+
+- Catalog23 — refused at 64 MiB (unqualified)
+- ShiftSim15 — refused at 64 MiB (unqualified)
+- LogLens49 — passed
+- Normalizer — refused at 64 MiB (unqualified)
+

@@ -50,7 +50,10 @@ fn compare(program: &Program, expected: usize, forecasts: bool) {
             assert_eq!(old.transient_import_clone, new.transient_import_clone);
             assert_eq!(old.retained_hir, new.retained_hir + delta);
             assert_eq!(old.raw_clone_and_hir, new.raw_clone_and_hir + delta);
-            assert_eq!(old.retained_clone_and_hir, new.retained_clone_and_hir + delta);
+            assert_eq!(
+                old.retained_clone_and_hir,
+                new.retained_clone_and_hir + delta
+            );
         }
     }
 }
@@ -220,7 +223,9 @@ fn direct_fields_count_the_generated_shiftsim_response_once() {
     let source =
         include_str!("../../../../../examples/shiftsim-typed-record-successor/src/response.spx");
     let mut program = crate::parse(source, "response.spx").unwrap();
-    let profile = crate::project::JsonCodecProfile::CollectionResponse { max_string_bytes: 16 };
+    let profile = crate::project::JsonCodecProfile::CollectionResponse {
+        max_string_bytes: 16,
+    };
     let mut generated = profile.forecast_fragment(&program, &program.types[2], source);
     program.module_uses.append(&mut generated.module_uses);
     program.types.append(&mut generated.types);

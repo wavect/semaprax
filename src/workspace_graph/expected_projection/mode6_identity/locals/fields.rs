@@ -13,13 +13,14 @@ use crate::workspace_graph::AuthoredKind;
 pub(super) const LOOKUP: usize = 512;
 
 // Same one-byte role as the old in-scope bit. Zero is out of scope, MAX
-// is an ordinary visible binding, otherwise this is a one-based local type
-// index. Calls and scalar reads still see exactly their original scope.
-#[derive(Clone, Copy, Default)]
+// is an ordinary visible binding and MAX-1 a view. Only 1..=16 are local
+// type indices. Calls and scalar reads still see exactly their original scope.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Scope(u8);
 
 impl Scope {
     pub(super) const VISIBLE: Self = Self(u8::MAX);
+    pub(super) const VIEW: Self = Self(u8::MAX - 1);
 
     pub(super) fn visible(self) -> bool {
         self.0 != 0
@@ -96,7 +97,11 @@ pub(super) fn direct(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> bo
     let ExprKind::Var(root) = &base.kind else {
         return false;
     };
-    if root.is_empty() || root.len() > 64 || root == "result" || field.is_empty() || field.len() > 64
+    if root.is_empty()
+        || root.len() > 64
+        || root == "result"
+        || field.is_empty()
+        || field.len() > 64
     {
         return false;
     }
@@ -107,7 +112,7 @@ pub(super) fn direct(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> bo
     } else {
         return false;
     };
-    if !scope.visible() || scope.0 == Scope::VISIBLE.0 {
+    if !scope.visible() || scope == Scope::VISIBLE || scope == Scope::VIEW {
         return false;
     }
     let p = context.declared.program;

@@ -11,7 +11,7 @@ use crate::hir::{self, OwnershipMode, ResolvedExprKind, ResolvedStatement};
 use crate::test_allocation_observer::measure;
 use crate::workspace_graph::{index_authored, synthetic_program, HIR_IDENTITY_COPY_FACTOR};
 
-const SOURCE: &str = r#"module views;
+pub(super) const SOURCE: &str = r#"module views;
 @id("views.main") fn main() -> i64 {
     let raw = [65u8, 66u8];
     let slice = array_as_slice(raw);
@@ -37,6 +37,7 @@ fn slots(programs: &[Program], additional: usize) {
 
 #[test]
 fn view_calls_retain_three_identities_operands_and_cleanup() {
+    let _prior = super::locals::before_view_reads();
     let programs = [crate::check(SOURCE, "views.spx").unwrap()];
     slots(&programs, 4);
     let program = &programs[0];
@@ -212,6 +213,7 @@ fn view_calls_exclude_collisions_incomplete_walks_and_indirect_roots() {
 
 #[test]
 fn view_calls_keep_scratch_exact_short_floor_sticky_and_drop() {
+    let _prior = super::locals::before_view_reads();
     let programs = [crate::parse(SOURCE, "views.spx").unwrap()];
     let index = index_authored(&programs).unwrap();
     for imports in [false, true] {

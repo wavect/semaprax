@@ -150,3 +150,52 @@ distribution, warmup and repeated elapsed samples. For an agent comparison
 retain the entire repair transcript and verify the resulting law on the
 same domain. Tokenizing the accepted source alone misses diagnostic and
 repair costs. Neither comparison is supplied by a count of upstream issues.
+
+## Boolean source cost by interface, 27 December 2026
+
+The [historical recount](../benchmarks/bend2-law-v1/evidence/boolean-source-v1.json)
+authenticates the recorded outcomes and source inventories at Bend
+`947db722640c86247849343657bf2f7ef01cb7f1`. Each file is a separate frame.
+Counts include all authored proofs, drivers, manifests and tests in that arm.
+Both cl100k_base and o200k_base produced the figures below.
+
+| Accepted task and scope | SEMAPRAX bytes | Bend bytes | SEMAPRAX tokens | Bend tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Historical negation | 501 | 327 | 166 | 91 |
+| Historical refactor | 532 | 451 | 173 | 124 |
+| Project before edit | 853 | 427 | 260 | 115 |
+| Project after edit | 879 | 551 | 266 | 148 |
+| Replacement provider only, prior tree retained | 142 | 330 | 40 | 87 |
+| Single file, negation | 264 | 327 | 90 | 91 |
+| Single file, refactor | 290 | 451 | 96 | 124 |
+
+Bend uses fewer tokens for each historical whole input. SEMAPRAX uses fewer
+for the changed file when the client retains the rest of the Project. The
+historical negation and refactor use a selected SEMAPRAX Z3 postcondition
+and score only the false input in main. The Project edit has a separate
+relay and tests in SEMAPRAX. Its entry returns i64 where Bend returns Bool.
+The three rejected attacks have their own counts in the recount and do
+not enter this table.
+
+The [single-file capture](../benchmarks/bend2-law-v1/evidence/boolean-single-file-v1.json)
+uses the local SEMAPRAX debug build from `d6db67f76576bdb9d7cdd7b37b2162fb67d4766c`
+and the same archived Bend inputs. Bend prints two Boolean strings. SEMAPRAX
+packs the false and true results into the high and low bits of an i64.
+The driver evaluated both calls and returned 2 for both implementations.
+The strict test command proved the unchanged `app.not` law by body paths
+in both cases. Identity and constant true returned 1 and 3 and both produced
+counterexamples. The harness independently rejects a removed, weakened or
+renamed law before execution. Each input passes a canonical format check.
+This compares different proof mechanisms and output encodings. The one-token
+margin is sensitive to driver spelling. It establishes no general ranking,
+provider cost, elapsed time, proof equivalence or checked-u32 result.
+
+From the repository root with tiktoken 0.12.0 and both pinned vocabulary
+files in the offline cache, use the following commands. The second command
+requires an existing scratch directory and writes a new capture to stdout.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/law16_boolean_source_tokens.py" --verify "$B/evidence/boolean-source-v1.json"
+python3 -IB "$B/law16_single_file.py" --compiler "$SPX" --scratch "$SCRATCH"
+```

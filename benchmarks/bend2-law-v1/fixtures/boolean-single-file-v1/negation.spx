@@ -1,0 +1,19 @@
+module app;
+
+@id("app.negate")
+fn negate(value: bool) -> bool
+{
+    !value
+}
+
+@id("app.not")
+law complement(value: bool)
+{
+    negate(value) == !value
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if negate(false) { 2 } else { 0 } + if negate(true) { 1 } else { 0 }
+}

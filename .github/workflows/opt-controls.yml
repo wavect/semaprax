@@ -6,6 +6,10 @@ on:
         description: Observe ten historical HIR fixtures and retain the two expected calls64 failures
         type: boolean
         default: false
+      pure_helpers:
+        description: Check only path and calendar operations, regenerate their catalogs and observe the range backing
+        type: boolean
+        default: false
       original_cap:
         description: Measure the three Project owners and Normalizer under the original 64 MiB limit
         type: boolean
@@ -18,7 +22,7 @@ permissions:
   contents: read
 jobs:
   controls:
-    if: ${{ !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers }}
+    if: ${{ !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -124,7 +128,6 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::range_layout::held_range_preserves_mixed_facts_and_measures_replacement_through_drop
             cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
             cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
             cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes
@@ -198,5 +201,92 @@ jobs:
         with:
           name: opt904-calls-last-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          retention-days: 7
+
+  pure-helpers:
+    if: ${{ !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Build only the Project harness under the shipping budget
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --offline --locked --no-run -p semaprax --test project
+          mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
+          test "${#image[@]}" = 1
+          echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
+      - name: Format the two packages and collect the owning catalog projections
+        id: catalog
+        shell: bash
+        env:
+          RUNNER: ${{ steps.project.outputs.runner }}
+        run: |
+          set -euo pipefail
+          for package in std/path std/time; do target/debug/semaprax fmt "$package"; done
+          "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
+          grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
+          git diff --stat
+      - name: Check path and UTC examples, conformance and the import-only consumer
+        shell: bash
+        env:
+          RUNNER: ${{ steps.project.outputs.runner }}
+        run: |
+          set -euo pipefail
+          cases=(
+            standard_library::utc_conformance
+            standard_library::path_policy_conformance
+            standard_library::core_num_backend_audit::utc_consumer_keeps_both_calendar_and_second_guards
+          )
+          "$RUNNER" --include-ignored --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/helpers.log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
+          done
+      - name: Measure held range backing and generate the bundle from the new compiled catalog
+        if: ${{ !cancelled() && steps.catalog.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SEMAPRAX_BUILD_COMMIT
+          cases=(
+            agent_skill_bundle::tests::regenerate_committed_bundle
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::range_layout::held_range_preserves_mixed_facts_and_measures_replacement_through_drop
+          )
+          cargo test --locked --offline --color never -p semaprax --lib -- --include-ignored --exact "${cases[@]}" \
+            --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/layout.log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/layout.log")" = 1
+          done
+      - name: Retain the canonical sources and all four generated artifacts for review
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pure-helpers-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            std/path/src/*.spx
+            std/time/src/*.spx
+            std/catalog.json
+            docs/STANDARD-LIBRARY-CATALOG.md
+            src/cli/help/authoring/tasks/catalog.json
+            docs/AGENT-SKILL-BUNDLE-V1.json
           if-no-files-found: error
           retention-days: 7

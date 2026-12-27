@@ -1,0 +1,169 @@
+{
+  "src/workspace_graph/expected_projection/call_carriers_joint.rs": {
+    "length": 58507,
+    "sha256": "aa7088048193cacfac99c7c9880f582934d8df376a652232995483891df6ec6e",
+    "before": "f3f4d6c037839d5862d88e068b7719f2a8bd3aa37ec9ba96075cde26b0397349",
+    "edits": [
+      [
+        7964,
+        8042,
+        "    // The directory still owns selection and capacity for the coupled entry.\n",
+        "    // The directory owns its original selector and selected capacity. Its\n    // coupled entry will invoke the same visitor below on that already-built DATA.\n"
+      ],
+      [
+        22804,
+        22878,
+        "// Keep the eager control. The live lazy filter still compares spellings.\n",
+        "// The eager receiver remains the executable control for the saved census\n// bodies. The live joint census uses the original name slots and a lazy\n// negative filter. The name spelling always owns the final comparison.\n"
+      ],
+      [
+        30154,
+        30279,
+        "    #[cfg(test)]\n    if walker_tests::previous() {\n        return count_before_stack(context, imports, proof, lookup);\n    }\n",
+        ""
+      ],
+      [
+        30542,
+        30620,
+        "    // Each walk replaces its active prefix. Names still resets per function.\n",
+        "    // The complete array/aggregate is constructed once in this invocation.\n    // Its immutable Program loans can outlive a function iteration; only the\n    // packed active prefix is read, so stale tail slots grant no name authority.\n"
+      ],
+      [
+        31020,
+        31161,
+        "    proof.bytes = proof\n        .bytes\n        .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n    let mut stack = [None; 129];\n",
+        ""
+      ],
+      [
+        31317,
+        31398,
+        "        // Pay the reset and its loans before writing. Retain all per-node fees.\n",
+        "        // Reset scalar/actual-formal mutable and shared scope loans are paid\n        // before the first write. All existing per-node visit/insert/contains\n        // invoices remain complete; no old aggregate credit survives here.\n"
+      ],
+      [
+        33644,
+        33698,
+        "            let mut record = |expression: &'p Expr| {\n",
+        "            proof.bytes = proof\n                .bytes\n                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n            complete &= call_identity::walk(root, &mut |expression| {\n"
+      ],
+      [
+        35032,
+        35120,
+        "            };\n            complete &= call_identity::walk_nodes!(root, stack, record);\n",
+        "            });\n"
+      ],
+      [
+        56605,
+        56658,
+        "    let _prior_stack = walker_tests::Before::hold();\n",
+        ""
+      ],
+      [
+        58347,
+        58507,
+        "#[cfg(test)]\ninclude!(\"shared_local_callees/joint_stack_before.rs\");\n#[cfg(test)]\n#[path = \"shared_local_callees/walker_tests.rs\"]\npub(super) mod walker_tests;\n",
+        ""
+      ]
+    ]
+  },
+  "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs": {
+    "length": 31293,
+    "sha256": "ec9baabfcafe1b7eb0f80d62e5b8469f32dfd0fc6fb1bd52237c144b7328729b",
+    "before": "c158e2787b441a02301eeb4e9a83c887273e6d7dba6d558005f36e1580af8c7c",
+    "edits": [
+      [
+        15674,
+        15674,
+        "",
+        "#[allow(\n    clippy::while_let_on_iterator,\n    reason = \"continue the same root iterator after the first open root\"\n)]\n"
+      ],
+      [
+        16289,
+        16421,
+        "    }\n    #[cfg(test)]\n    if super::walker_tests::previous() {\n        return count_before_stack(context, imports, proof, lookup);\n",
+        ""
+      ],
+      [
+        19271,
+        19562,
+        "    // Every walk writes its active prefix before reading it, including\n    // after an interrupted callback. The stack belongs to this census alone.\n    proof.bytes = proof\n        .bytes\n        .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n    let mut stack = [None; 129];\n",
+        ""
+      ],
+      [
+        21510,
+        21654,
+        "        for root in call_identity::roots(function) {\n            if !closed_root!(root) {\n                complete &= walk_names!(root, stack);\n",
+        "        let mut roots = call_identity::roots(function);\n        // Keep the original root order and terminal next(). An all-closed\n        // function forms no walker; its first open root owns the original full\n        // bank. The same entering frame scans each remaining open root.\n        while let Some(root) = roots.next() {\n            if closed_root!(root) {\n                continue;\n"
+      ],
+      [
+        21668,
+        21668,
+        "",
+        "            proof.bytes = proof\n                .bytes\n                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n            let mut stack = [None; 129];\n            complete &= walk_names!(root, stack);\n            while let Some(root) = roots.next() {\n                if !closed_root!(root) {\n                    complete &= walk_names!(root, stack);\n                }\n            }\n            break;\n"
+      ],
+      [
+        31242,
+        31293,
+        "\n#[cfg(test)]\ninclude!(\"modular_stack_before.rs\");\n",
+        ""
+      ]
+    ]
+  },
+  "src/workspace_graph/expected_projection/call_carriers_tests.rs": {
+    "length": 54495,
+    "sha256": "da3297e2714a84c5bb7f4cf0dc37caf6bc04c560bc3e4164e8ec591392da7347",
+    "before": "84ec4e40d18e68814f31dce13681116161dd8f97925df46a8951b928134413c8",
+    "edits": [
+      [
+        42469,
+        42588,
+        "    let prior = super::joint::walker_tests::prior_source(path);\n    let current = prior.as_deref().unwrap_or(current);\n",
+        ""
+      ]
+    ]
+  },
+  "src/workspace_graph/expected_projection/call_carriers/closed_roots_tests.rs": {
+    "length": 16808,
+    "sha256": "94d6b31c4d214b76a2cf8d830a9d9ba920ee8763648b64803316c92cc3706c00",
+    "before": "4602b49c385851b4e7ecb40a9a51f96bf30c36cec616b2daa399aa9b091f5653",
+    "edits": [
+      [
+        2256,
+        2330,
+        "    let _prior_stack = super::super::joint::walker_tests::Before::hold();\n",
+        ""
+      ],
+      [
+        5059,
+        5133,
+        "    let _prior_stack = super::super::joint::walker_tests::Before::hold();\n",
+        ""
+      ],
+      [
+        10293,
+        10698,
+        "        if let Some(prior) = super::super::joint::walker_tests::prior_source(source) {\n            assert_eq!(prior.len() as u64, pin[\"length\"]);\n            assert_eq!(\n                format!(\n                    \"{:x}\",\n                    crate::digest_hex::LowerHex(Sha256::digest(prior.as_bytes()))\n                ),\n                pin[\"sha256\"]\n            );\n            return prior;\n        }\n",
+        ""
+      ]
+    ]
+  },
+  "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
+    "length": 79764,
+    "sha256": "ee0569bb611154cdea1a60b7c05728d16e351803d3e7d99c6b420314dbcc8f51",
+    "before": "bd777fefbb6a392de6dfdab0f3e8780bf26f4b8f3cb0fa5e7c63e52bfc9b059d",
+    "edits": [
+      [
+        78067,
+        78333,
+        "They retain each original ordered expression invoice and skip that walk and\ncallback. All other roots use the complete old bounded walk. The later call,\nretention and local-callee visitors are unchanged. No constructor allowance, comparison, bound or semantic check\n",
+        "They retain each original ordered expression invoice while physically omitting\nthat pass's fixed129-slot walker and callback. All other roots use the complete\nold bounded walk; the complete later call, retention and local-callee visitors\nare unchanged. No constructor allowance, comparison, bound or semantic check\n"
+      ],
+      [
+        78870,
+        79764,
+        "\nIn mode six each joint or modular call census now constructs and prepays one\n129-frame stack for its binding walk (#3300, #3301). A new walk writes slot\nzero and each child frame before reading it, including after depth or name\noverflow. Only immutable source references survive in the inactive tail.\nEach function still resets its own names. Every root keeps the selector fee,\nand a closed root still skips the walk. Independent censuses pay separately.\n\nThe previous joint owner built one stack per open root. The modular owner\nbuilt one per function with an open root. For either prior count `N`, the\nforecast change is `(1 - N) * size_of::<[Option<(&Expr, usize)>; 129]>()`.\nEmpty and all-closed censuses now pay an extra stack, 2,064 bytes on 64-bit\nhosts. This changes a forecast component only. It grants no additional\nallocation budget and establishes no application admission result.\n",
+        ""
+      ]
+    ]
+  }
+}

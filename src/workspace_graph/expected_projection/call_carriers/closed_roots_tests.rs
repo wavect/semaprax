@@ -64,6 +64,7 @@ fn exact_closed_roots_keep_all_original_node_charges_and_binding_shapes_fall_bac
 }
 #[test]
 fn all_four_complete_callers_keep_proofs_and_exact_actual_scratch_delta() {
+    let _prior_stack = super::super::joint::walker_tests::Before::hold();
     for (n, complex) in [(0, false), (1, false), (64, false), (64, true)] {
         let programs = vec![census_program(n, complex)];
         let authored = crate::workspace_graph::index_authored(&programs).unwrap();
@@ -123,6 +124,7 @@ fn all_four_complete_callers_keep_proofs_and_exact_actual_scratch_delta() {
 }
 #[test]
 fn full_mode6_forecasts_preserve_all_storage_semantics_and_complete_drop() {
+    let _prior_stack = super::super::joint::walker_tests::Before::hold();
     for (n, complex) in [(0, false), (1, false), (64, false), (64, true)] {
         let programs = vec![census_program(n, complex)];
         let authored = crate::workspace_graph::index_authored(&programs).unwrap();
@@ -242,6 +244,17 @@ fn restore_source(
     expected: &serde_json::Value,
 ) -> String {
     let read = |pin: &serde_json::Value| {
+        if let Some(prior) = super::super::joint::walker_tests::prior_source(source) {
+            assert_eq!(prior.len() as u64, pin["length"]);
+            assert_eq!(
+                format!(
+                    "{:x}",
+                    crate::digest_hex::LowerHex(Sha256::digest(prior.as_bytes()))
+                ),
+                pin["sha256"]
+            );
+            return prior;
+        }
         reader::read(
             &root.join(source),
             pin["length"].as_u64().unwrap().try_into().unwrap(),

@@ -1,4 +1,6 @@
 //! Final pre-bound for a core that does not retain staged synthetic ASTs.
+#[path = "uncached_peak/borrowed.rs"]
+pub(in crate::workspace_graph) mod borrowed;
 use super::private_layout::registry::LayoutRegistry;
 use std::collections::BTreeMap;
 

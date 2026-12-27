@@ -186,7 +186,8 @@ pub(crate) fn plan(
                 "unit result is outside the ordinary native value corpus",
             ));
         }
-        ResolvedType::I32
+        ResolvedType::U32
+        | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -1000,7 +1001,8 @@ fn validate_signature(
             ResolvedType::Unit => {
                 return Err(value_error("unit is not an ordinary native parameter"));
             }
-            ResolvedType::I32
+            ResolvedType::U32
+            | ResolvedType::I32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -1063,6 +1065,7 @@ fn validate_signature(
             Ok(())
         }
         ResolvedType::Unit
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8

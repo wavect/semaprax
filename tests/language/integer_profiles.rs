@@ -639,3 +639,50 @@ process.stdout.write(String((await WebAssembly.instantiate(module, { env })).exp
     assert_eq!(output.stdout, b"0");
     fixture.cleanup();
 }
+
+#[test]
+fn checked_u32_preserves_unsigned_order_carry_and_first_status() {
+    const PROGRAM: &str = r#"module test.words;
+@id("words.add") fn add(a:u32,b:u32)->u32 { a + b }
+@id("words.next") fn next(n:u32)->u32
+    requires n < 4294967295u32
+    ensures result == n + 1u32
+{ n + 1u32 }
+@id("words.high") fn high()->i64 {
+    let edge = next(2147483647u32);
+    let largest = next(4294967294u32);
+    if edge > 2147483647u32 && edge >= 2147483648u32 &&
+       0u32 < edge && largest <= 4294967295u32 &&
+       add(0u32, largest) == 4294967295u32 && edge != largest { 42 } else { -1 }
+}
+@id("words.carry") fn carry()->i64 {
+    let bad = add(4294967295u32, 1u32);
+    0
+}
+@id("words.both") fn both()->i64 {
+    let bad = add(add(2147483648u32, 2147483648u32), next(4294967295u32));
+    0
+}
+@id("words.lazy") fn lazy()->i64 {
+    if true || add(4294967295u32, 1u32) == 0u32 { 23 } else { -1 }
+}
+@id("app.main") fn main()->i64 { high() }
+"#;
+    let cases = [
+        ("words.high", "ok|42"),
+        ("words.carry", "semaprax.arithmetic.v1|1"),
+        ("words.both", "semaprax.arithmetic.v1|1"),
+        ("words.lazy", "ok|23"),
+    ];
+    let program = checked_program(PROGRAM);
+    let graph = graph::to_json(&program).unwrap();
+    assert!(graph.contains(r#""kind":"uint32","value":4294967295"#));
+    assert!(graph.contains(r#""kind":"primitive","name":"u32""#));
+    let refusal = wasm::emit_resolved_module_with_scalar_exports(
+        &hir::resolve(&program).unwrap(), &["words.add".to_owned()]
+    ).unwrap_err();
+    assert_eq!(refusal.code, "SPX-W115");
+    parity_cases(PROGRAM, &cases, true);
+    let aggregate = PROGRAM.replace("module test.words;", "module test.words;\n@id(\"words.force\") record Force { @id(\"words.force.value\") value: i64, }");
+    parity_cases(&aggregate, &cases, false);
+}

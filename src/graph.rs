@@ -1074,6 +1074,7 @@ fn collect_result_propagations<'a>(
             }
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -1223,6 +1224,7 @@ fn expression_has_byte_range(expression: &ResolvedExpr) -> bool {
                 pending.extend(fields.iter().map(|field| &field.value));
             }
             ResolvedExprKind::Int(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
@@ -1334,6 +1336,7 @@ fn expression_has_explicit_match_mode(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_explicit_match_mode(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -1634,6 +1637,7 @@ fn expression_has_usize(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_usize(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -1722,6 +1726,7 @@ fn expression_has_while(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_while(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -1893,6 +1898,7 @@ fn expression_has_command_io(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_command_io(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -2015,6 +2021,7 @@ fn expression_has_record_pattern(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_record_pattern(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -2121,6 +2128,7 @@ fn expression_has_refutable_match(expression: &ResolvedExpr) -> bool {
                     .any(|field| expression_has_refutable_match(&field.value))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -2215,6 +2223,7 @@ fn collect_agent_contract_values(expression: &ResolvedExpr, values: &mut BTreeSe
             collect_agent_contract_values(end, values);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -2354,6 +2363,9 @@ pub(crate) fn agent_contract_expr_json(expression: &ResolvedExpr) -> Result<Stri
             "{{\"kind\":\"char\",\"value\":{value},\"display\":{}}}",
             quote_json(&crate::format::canonical_char(*value))
         ),
+        ResolvedExprKind::Uint32(value) => {
+            format!("{{\"kind\":\"uint32\",\"value\":{value}}}")
+        }
         ResolvedExprKind::Uint8(value) => {
             format!("{{\"kind\":\"uint8\",\"value\":{value}}}")
         }
@@ -4655,6 +4667,7 @@ fn visit_call_sites<'a>(
             visit_call_sites(end, visit);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -4798,6 +4811,7 @@ fn collect_expr_type_declarations(
             collect_expr_type_declarations(end, declarations);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -5093,6 +5107,7 @@ fn collect_expr_types(expression: &ResolvedExpr, types: &mut BTreeMap<String, Re
             collect_expr_types(end, types);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -5282,6 +5297,7 @@ fn type_json(ty: &ResolvedType) -> String {
         ResolvedType::Unit => "{\"kind\":\"primitive\",\"name\":\"unit\"}".to_owned(),
         ResolvedType::I64 => "{\"kind\":\"primitive\",\"name\":\"i64\"}".to_owned(),
         ResolvedType::I32 => "{\"kind\":\"primitive\",\"name\":\"i32\"}".to_owned(),
+        ResolvedType::U32 => "{\"kind\":\"primitive\",\"name\":\"u32\"}".to_owned(),
         ResolvedType::Char => "{\"kind\":\"primitive\",\"name\":\"char\"}".to_owned(),
         ResolvedType::U8 => "{\"kind\":\"primitive\",\"name\":\"u8\"}".to_owned(),
         ResolvedType::Usize => "{\"kind\":\"primitive\",\"name\":\"usize\"}".to_owned(),

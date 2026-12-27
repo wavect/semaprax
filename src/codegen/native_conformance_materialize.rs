@@ -329,6 +329,7 @@ fn materialize_result(
         | (ResolvedType::Unit | ResolvedType::Never, _)
         | (ResolvedType::I64, _)
         | (ResolvedType::Char, _)
+        | (ResolvedType::U32, _)
         | (ResolvedType::I32, _)
         | (ResolvedType::U8, _)
         | (ResolvedType::Usize, _)

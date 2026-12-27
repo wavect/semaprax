@@ -42,6 +42,7 @@ impl Evaluator<'_> {
             }
             ResolvedExprKind::Int(value) => Ok(Value::Int(*value)),
             ResolvedExprKind::Int32(value) => Ok(Value::Int32(*value)),
+            ResolvedExprKind::Uint32(value) => Ok(Value::Uint32(*value)),
             ResolvedExprKind::Uint8(value) => Ok(Value::Uint8(*value)),
             ResolvedExprKind::Usize(value) => Ok(Value::Usize(*value)),
             ResolvedExprKind::Char(value) => Ok(Value::Char(*value)),

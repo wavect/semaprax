@@ -910,6 +910,7 @@ fn is_plain(value: &Value) -> bool {
     while let Some(value) = pending.pop() {
         match value {
             Value::Int(_)
+            | Value::Uint32(_)
             | Value::Int32(_)
             | Value::Uint8(_)
             | Value::Usize(_)
@@ -928,6 +929,7 @@ fn is_plain(value: &Value) -> bool {
 fn borrow_alias(value: &Value) -> Result<Value, Flow> {
     Ok(match value {
         Value::Int(value) => Value::Int(*value),
+        Value::Uint32(value) => Value::Uint32(*value),
         Value::Int32(value) => Value::Int32(*value),
         Value::Uint8(value) => Value::Uint8(*value),
         Value::Usize(value) => Value::Usize(*value),

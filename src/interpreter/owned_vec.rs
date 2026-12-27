@@ -706,6 +706,7 @@ impl Evaluator<'_> {
 pub(super) fn copy_scalar(value: &Value) -> Option<Value> {
     Some(match value {
         Value::Int(value) => Value::Int(*value),
+        Value::Uint32(value) => Value::Uint32(*value),
         Value::Int32(value) => Value::Int32(*value),
         Value::Uint8(value) => Value::Uint8(*value),
         Value::Usize(value) => Value::Usize(*value),

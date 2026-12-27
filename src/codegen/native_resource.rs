@@ -56,7 +56,7 @@ impl NativeResourceAbi {
             )),
             ResolvedType::I64 => Ok("int64_t"),
             ResolvedType::I32 => Ok("int32_t"),
-            ResolvedType::Char => Ok("uint32_t"),
+            ResolvedType::Char | ResolvedType::U32 => Ok("uint32_t"),
             ResolvedType::U8 => Ok("uint8_t"),
             ResolvedType::Usize => Ok("uint64_t"),
             ResolvedType::F32 => Ok("float"),

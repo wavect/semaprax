@@ -8,6 +8,7 @@ impl Evaluator<'_> {
     pub(super) fn clone_value(&mut self, value: &Value) -> Result<Value, Flow> {
         Ok(match value {
             Value::Int(value) => Value::Int(*value),
+            Value::Uint32(value) => Value::Uint32(*value),
             Value::Int32(value) => Value::Int32(*value),
             Value::Uint8(value) => Value::Uint8(*value),
             Value::Usize(value) => Value::Usize(*value),

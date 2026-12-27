@@ -322,7 +322,8 @@ pub(super) fn resolved_data_parameter_is_admitted(
 ) -> bool {
     match (ty, ownership) {
         (ty, hir::OwnershipMode::Value)
-            if is_admitted_resolved_scalar(ty)
+            if *ty == ResolvedType::U32
+                || is_admitted_resolved_scalar(ty)
                 || crate::list_ops::is_list(ty)
                 || hir::function_value::is_signature(ty)
                 || matches!(ty, ResolvedType::ArrayU8(_)) =>
@@ -374,7 +375,8 @@ pub(super) fn resolved_data_result_is_admitted(
     ty: &ResolvedType,
     declarations: &hir::DeclarationIndex,
 ) -> bool {
-    is_admitted_resolved_scalar(ty)
+    *ty == ResolvedType::U32
+        || is_admitted_resolved_scalar(ty)
         || crate::list_ops::is_list(ty)
         || hir::function_value::is_signature(ty)
         || matches!(

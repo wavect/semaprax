@@ -461,6 +461,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     ty: ResolvedType::Char,
                 }
             }
+            ResolvedExprKind::Uint32(value) => {
+                self.require_type(&expr.ty, &ResolvedType::U32, "u32 literal")?;
+                CValue {
+                    code: format!("UINT32_C({value})"),
+                    ty: ResolvedType::U32,
+                }
+            }
             ResolvedExprKind::Uint8(value) => {
                 self.require_type(&expr.ty, &ResolvedType::U8, "u8 literal")?;
                 CValue {
@@ -762,6 +769,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 value,
             } => self.emit_lexical_exit(expr, *kind, target, value.as_deref()),
             ResolvedExprKind::Int(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
@@ -2385,6 +2393,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // uint32_t matches the verified ordering exactly.
         let char_operand = matches!(left.ty, ResolvedType::Char);
         let int32_operand = matches!(left.ty, ResolvedType::I32);
+        let word_operand = matches!(left.ty, ResolvedType::U32);
+        if word_operand && !matches!(op, BinaryOp::Add | BinaryOp::Eq | BinaryOp::Ne
+            | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+            return Err(backend_error("unsupported u32 operation"));
+        }
         let narrow_operand = matches!(left.ty, ResolvedType::U8);
         let usize_operand = matches!(left.ty, ResolvedType::Usize);
         let operand_type = match op {
@@ -2393,6 +2406,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             _ if float_operand
                 || char_operand
                 || int32_operand
+                || word_operand
                 || narrow_operand
                 || usize_operand =>
             {
@@ -2402,6 +2416,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         };
         self.require_type(&left.ty, &operand_type, "binary left operand")?;
         let expected_result = match op {
+            BinaryOp::Add if word_operand => ResolvedType::U32,
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
                 if float_operand || int32_operand =>
             {
@@ -2501,6 +2516,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
         ) {
             let helper = match op {
+                BinaryOp::Add if word_operand => "spx_rt_u32_add",
                 BinaryOp::Add if int32_operand => "spx_rt_add_i32",
                 BinaryOp::Sub if int32_operand => "spx_rt_sub_i32",
                 BinaryOp::Mul if int32_operand => "spx_rt_mul_i32",

@@ -52,7 +52,7 @@ pub(super) fn emit_contract_status<O: COutput>(
                 format.push_str("%d");
                 values.push_str(&format!(", (int)spx_param_{index}"));
             }
-            ResolvedType::U8 | ResolvedType::Char => {
+            ResolvedType::U8 | ResolvedType::U32 | ResolvedType::Char => {
                 format.push_str("%u");
                 values.push_str(&format!(", (unsigned int)spx_param_{index}"));
             }

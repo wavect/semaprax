@@ -369,6 +369,7 @@ impl Evaluator<'_> {
 fn scalar_literal(value: &Value) -> Option<String> {
     let scalar = match value {
         Value::Int(_)
+        | Value::Uint32(_)
         | Value::Int32(_)
         | Value::Uint8(_)
         | Value::Usize(_)
@@ -447,6 +448,7 @@ pub(super) fn value_text(value: &Value) -> String {
     match value {
         Value::Int(value) => value.to_string(),
         Value::Int32(value) => format!("{value}i32"),
+        Value::Uint32(value) => format!("{value}u32"),
         Value::Uint8(value) => format!("{value}u8"),
         Value::Usize(value) => format!("{value}usize"),
         Value::Char(value) => {

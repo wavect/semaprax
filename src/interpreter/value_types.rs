@@ -16,6 +16,7 @@ impl Evaluator<'_> {
     pub(super) fn value_has_type(&self, value: &Value, ty: &ResolvedType) -> bool {
         match (value, ty) {
             (Value::Int(_), ResolvedType::I64)
+            | (Value::Uint32(_), ResolvedType::U32)
             | (Value::Int32(_), ResolvedType::I32)
             | (Value::Uint8(_), ResolvedType::U8)
             | (Value::Usize(_), ResolvedType::Usize)

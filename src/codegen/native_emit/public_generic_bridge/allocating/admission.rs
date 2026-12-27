@@ -112,6 +112,7 @@ fn expression(
                 crate::byte_ops::BYTES_AS_SLICE_ID | crate::byte_ops::ARRAY_AS_SLICE_ID
             ) && roots.contains(&place.root)
         }
+        ResolvedExprKind::Uint32(_) => false,
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)

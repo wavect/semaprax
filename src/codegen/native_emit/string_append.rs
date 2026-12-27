@@ -219,6 +219,7 @@ fn is_quiet(expression: &ResolvedExpr) -> bool {
     use crate::string_ops::StringOp;
     match &expression.kind {
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

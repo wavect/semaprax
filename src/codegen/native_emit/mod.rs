@@ -317,6 +317,9 @@ fn emit_native_prelude_inner(
     });
     native_list::emit_runtime(output, program);
     native_nodes::emit_runtime(output, program);
+    if program_uses_arithmetic(program, &ResolvedType::U32) {
+        output.push_str(include_str!("checked_u32.c"));
+    }
     if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::U8) {
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);

@@ -3694,6 +3694,7 @@ fn reject_scan(expression: &ResolvedExpr, reason: &'static str) -> Vec<Diagnosti
 #[derive(Debug, PartialEq)]
 enum Value {
     Int(i64),
+    Uint32(u32),
     Int32(i32),
     Uint8(u8),
     Usize(u64),
@@ -3861,6 +3862,7 @@ fn rendered_scalar(value: &Value) -> Option<(&'static str, String)> {
         Value::Int(value) => ("i64", value.to_string()),
         // Suffixed widths always render with their explicit suffix so each
         // canonical rendering replays uniquely against the closed grammars.
+        Value::Uint32(value) => ("u32", format!("{value}u32")),
         Value::Int32(value) => ("i32", format!("{value}i32")),
         Value::Uint8(value) => ("u8", format!("{value}u8")),
         Value::Usize(value) => ("usize", format!("{value}usize")),
@@ -4601,6 +4603,7 @@ fn scalar_leaf(expression: &ResolvedExpr, environment: &Environment) -> Option<V
                 && matches!(
                     expression.ty,
                     ResolvedType::I64
+                        | ResolvedType::U32
                         | ResolvedType::I32
                         | ResolvedType::U8
                         | ResolvedType::Usize
@@ -4674,6 +4677,10 @@ fn combine_operands(
                     Some(Ok(Value::Int(a % b)))
                 }
             }
+            _ => ordered(a < b, a == b),
+        },
+        (&Value::Uint32(a), &Value::Uint32(b)) => match op {
+            BinaryOp::Add => arithmetic(a.checked_add(b).map(Value::Uint32), StatusCase::AddOverflow),
             _ => ordered(a < b, a == b),
         },
         (&Value::Int32(a), &Value::Int32(b)) => match op {

@@ -330,19 +330,13 @@ fn list_index(variable: &str, domain_and_condition: &[Token]) -> String {
     format!("{base}_{}", occupied.len())
 }
 
-/// The call that stands for the quantifier at `at`, where the quantifier
-/// ends, and its two functions.
-fn one(
-    tokens: &[Token],
-    at: usize,
-    number: usize,
-    path: &str,
-) -> Result<(Vec<Token>, usize, Vec<Token>), Diagnostic> {
+/// The domain starts after `in`. Only the predicate, after the separator,
+/// sees the new binding. Use the same boundaries when lowering and looking
+/// through a clause that has yet to become its own function.
+fn clause(tokens: &[Token], at: usize, path: &str) -> Result<(usize, usize, usize), Diagnostic> {
     let span = tokens[at].span;
     let quantifier = word(tokens, at).unwrap_or_default();
-    let variable = word(tokens, at + 1).unwrap_or_default().to_owned();
-    let stated = is(tokens, at + 2, &K::Colon).then(|| word(tokens, at + 3).unwrap_or_default());
-    let domain = at + if stated.is_some() { 5 } else { 3 };
+    let domain = at + if is(tokens, at + 2, &K::Colon) { 5 } else { 3 };
     let syntax = "write `forall i in 0..n: p` or `exists x in items: p`";
     // The bounds, up to the `:` outside every bracket.
     let mut depth = 0usize;
@@ -387,6 +381,78 @@ fn one(
         let message = format!("`{quantifier}` has no condition after `:`");
         return Err(refusal(message, syntax, span, path));
     }
+    Ok((domain, colon, end))
+}
+
+struct Binder<'a> {
+    name: &'a str,
+    header: std::ops::Range<usize>,
+    predicate: std::ops::Range<usize>,
+}
+
+fn nested<'a>(tokens: &'a [Token], path: &str) -> Result<Vec<Binder<'a>>, Diagnostic> {
+    let mut binders = Vec::new();
+    for at in (0..tokens.len()).filter(|&at| begins(tokens, at)) {
+        // Bound repeated clause scans even before the outer rewrite loop
+        // has had a chance to enforce its own file limit.
+        if binders.len() == MOST {
+            return Err(refusal(
+                format!("more than {MOST} nested quantifiers"),
+                "split the conditions across files",
+                tokens[at].span,
+                path,
+            ));
+        }
+        let (domain, colon, end) = clause(tokens, at, path)?;
+        binders.push(Binder {
+            name: word(tokens, at + 1).unwrap_or_default(),
+            header: at..domain,
+            predicate: colon + 1..end,
+        });
+    }
+    Ok(binders)
+}
+
+fn bound(binders: &[Binder<'_>], at: usize, name: &str) -> bool {
+    binders
+        .iter()
+        .any(|b| b.header.contains(&at) || b.name == name && b.predicate.contains(&at))
+}
+
+/// A same-named inner binding is safe when all uses of the element name
+/// belong to it and no outer index read would be rewritten under it.
+pub(crate) fn shadowed_element(tokens: &[Token], element: &str, index: &str) -> Option<()> {
+    let binders = nested(tokens, "quantifier").ok()?;
+    for at in 0..tokens.len() {
+        let Some(name) = word(tokens, at) else {
+            continue;
+        };
+        if name == element && !bound(&binders, at, name)
+            || name == index
+                && binders
+                    .iter()
+                    .any(|b| b.name == element && b.predicate.contains(&at))
+        {
+            return None;
+        }
+    }
+    Some(())
+}
+
+/// The call that stands for the quantifier at `at`, where the quantifier
+/// ends, and its two functions.
+fn one(
+    tokens: &[Token],
+    at: usize,
+    number: usize,
+    path: &str,
+) -> Result<(Vec<Token>, usize, Vec<Token>), Diagnostic> {
+    let span = tokens[at].span;
+    let quantifier = word(tokens, at).unwrap_or_default();
+    let variable = word(tokens, at + 1).unwrap_or_default().to_owned();
+    let stated = is(tokens, at + 2, &K::Colon).then(|| word(tokens, at + 3).unwrap_or_default());
+    let (domain, colon, end) = clause(tokens, at, path)?;
+    let syntax = "write `forall i in 0..n: p` or `exists x in items: p`";
     let bounds = &tokens[domain..colon];
     let range = (1..bounds.len().saturating_sub(1)).find(|index| {
         let before = &bounds[..*index];
@@ -414,9 +480,11 @@ fn one(
             list = true;
             let index_name = list_index(&variable, &tokens[domain..end]);
             let element = code(&format!("$0 [ {index_name} ]"), &[bounds], span);
+            let binders = nested(&condition, path)?;
             let mut read = Vec::with_capacity(condition.len());
             for (place, token) in condition.iter().enumerate() {
                 let named = matches!(&token.kind, K::Ident(word) if *word == variable)
+                    && !bound(&binders, place, &variable)
                     && !place
                         .checked_sub(1)
                         .is_some_and(|before| condition[before].kind == K::Dot);
@@ -450,11 +518,7 @@ fn one(
     // The bounds are read where the quantifier stands, the condition in its
     // function. A quantifier in the condition has a name of its own.
     let read: Vec<&[Token]> = vec![&condition];
-    let nested = |place: &usize| begins(&condition, *place);
-    let inner: Vec<&str> = (0..condition.len())
-        .filter(nested)
-        .filter_map(|place| word(&condition, place + 1))
-        .collect();
+    let binders = nested(&condition, path)?;
     let mut renamed = false;
     for part in &read {
         // Canonical list reads spell the operation with type arguments.
@@ -464,7 +528,7 @@ fn one(
             let K::Ident(name) = &token.kind else {
                 continue;
             };
-            if nested(&place) || inner.contains(&name.as_str()) {
+            if bound(&binders, place, name) {
                 continue;
             }
             let before = place.checked_sub(1).map(|before| &part[before].kind);
@@ -573,10 +637,11 @@ fn one(
     };
     // `result` under the name of its parameter.
     if renamed {
-        for token in condition.iter_mut() {
-            if matches!(&token.kind, K::Ident(word) if word == "result") {
-                token.kind = kind(RESULT);
-            }
+        let positions: Vec<_> = (0..condition.len())
+            .filter(|&at| word(&condition, at) == Some("result") && !bound(&binders, at, "result"))
+            .collect();
+        for at in positions {
+            condition[at].kind = kind(RESULT);
         }
     }
     let mut declared = Vec::new();

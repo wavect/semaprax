@@ -526,7 +526,10 @@ impl<W: Write> Server<W> {
             let checked = catch_unwind(AssertUnwindSafe(|| self.check(&uri)));
             let reports = checked.unwrap_or_else(|_| {
                 self.checked = Checked::new();
-                vec![(uri, vec![notice("the compiler failed on this file")])]
+                vec![(
+                    uri.clone(),
+                    vec![notice("the compiler failed on this file")],
+                )]
             });
             // Closing an alias may move the report to another open URI or
             // the saved spelling. Clear any notice left under the old key.

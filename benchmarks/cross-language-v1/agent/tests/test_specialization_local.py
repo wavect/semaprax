@@ -170,6 +170,13 @@ class LocalSpecializationTests(unittest.TestCase):
             source, built = local.verify_plan(plan)
             self.assertEqual(source, self.sources)
             self.assertEqual(len(built["rows"]), 81)
+            for key in ("plan", "proposal"):
+                changed = copy.deepcopy(plan)
+                changed[key]["resource_policy"]["max_cost_usd"] = False
+                with patch.object(local, "prepare") as prepare:
+                    with self.assertRaisesRegex(LocalTransportError, "prepared_resource_policy_drift"):
+                        local.verify_plan(changed)
+                    prepare.assert_not_called()
             plan["sampling"]["max_output_tokens"] += 1
             with self.assertRaisesRegex(LocalTransportError, "prepared_plan_or_runtime_drift"):
                 local.verify_plan(plan)

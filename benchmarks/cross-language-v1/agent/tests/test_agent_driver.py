@@ -16,6 +16,7 @@ or as a script:
 """
 from __future__ import annotations
 
+import io
 import json
 import pathlib
 import shutil
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 _SUITE = pathlib.Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_SUITE))
@@ -440,6 +442,86 @@ class SpecializationProtocolTests(unittest.TestCase):
         protocol["authorization"]["status"] = "approved"
         with self.assertRaisesRegex(ProtocolError, "not_authorized"):
             build_plan(protocol, self.inventory())
+
+
+class CostBoundaryTests(unittest.TestCase):
+    INVALID = (False, True, -0.01, float("nan"), float("inf"), -float("inf"),
+               json.loads("1e999"), 10 ** 400, "0")
+
+    def test_invalid_costs_stop_before_request_or_replay(self):
+        for value in self.INVALID:
+            with self.subTest(value=value):
+                for factory in (lambda: mid_budget(max_cost_usd=value),
+                                lambda: PricingRates(value, 0), lambda: PricingRates(0, value)):
+                    with self.assertRaises(ValueError):
+                        factory()
+                proposal = json.loads(SPECIALIZATION_PROTOCOL.read_text())
+                proposal["resource_policy"]["max_cost_usd"] = value
+                with self.assertRaisesRegex(ProtocolError, "max_cost_usd"):
+                    build_plan(proposal, (_SUITE / "tasks.json").read_bytes())
+                with tempfile.TemporaryDirectory() as directory:
+                    path = write_fixture(pathlib.Path(directory), [{"cost_usd": 0}, {"cost_usd": value}])
+                    with self.assertRaisesRegex(ValueError, "cost_usd"):
+                        ReplayTransport(path)
+
+    def test_overflowed_policy_never_creates_a_plan(self):
+        from agent import specialization_protocol
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            source = base / "proposal.json"
+            proposal = json.loads(SPECIALIZATION_PROTOCOL.read_text())
+            proposal["resource_policy"]["max_cost_usd"] = "overflow"
+            source.write_text(json.dumps(proposal).replace('"overflow"', "1e999"))
+            output = base / "absent" / "plan.json"
+            with patch.object(sys, "stderr", io.StringIO()) as err, self.assertRaises(SystemExit) as exc:
+                specialization_protocol.main(["--protocol", str(source), "--tasks", str(_SUITE / "tasks.json"),
+                                              "--output", str(output)])
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("resource_policy.max_cost_usd", err.getvalue())
+            self.assertFalse(output.parent.exists())
+
+    def test_nonfinite_cli_costs_never_reach_the_harness(self):
+        from agent import run_agent
+        args = ("run_agent --task example --language rust --candidate-path candidate.rs "
+                "--transport replay --fixture unused --model-provider mock --model-name test "
+                "--model-revision frozen --temperature 0 --top-p 1 --seed 1 --max-output-tokens 1 "
+                "--max-prompt-tokens 1 --max-completion-tokens 1 --max-total-tokens 2 "
+                "--max-retries 0 --output unused").split()
+        for flags in (["--max-cost-usd", "nan"],
+                      ["--max-cost-usd", "0", "--input-usd-per-1k", "1e999"],
+                      ["--max-cost-usd", "0", "--output-usd-per-1k", "-1"]):
+            with patch.object(sys, "argv", args + flags), patch.object(sys, "stderr", io.StringIO()) as err, \
+                    patch.object(run_agent, "run_module") as harness:
+                with self.assertRaises(SystemExit) as exc:
+                    run_agent.main()
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("finite and nonnegative", err.getvalue())
+                harness.assert_not_called()
+
+    def test_exact_costs_and_atomic_rejections(self):
+        self.assertEqual(PricingRates().cost_for(1, 1), 0)
+        free = BudgetLedger(mid_budget(max_cost_usd=0))
+        free.charge_attempt(1, 1, 0, False)
+        ledger = BudgetLedger(mid_budget(max_cost_usd=0.75))
+        ledger.charge_attempt(1, 2, PricingRates(0.25, 0.5).cost_for(1000, 1000), False)
+        self.assertEqual(ledger.usage.cost_usd, 0.75)
+        previous = ledger.usage.to_dict()
+        for value in self.INVALID:
+            with self.assertRaises(ValueError):
+                ledger.charge_attempt(1, 2, value, True)
+            self.assertEqual(ledger.usage.to_dict(), previous)
+        with self.assertRaises(BudgetExceededError):
+            ledger.charge_attempt(1, 2, 0.125, True)
+        self.assertEqual(ledger.usage.to_dict(), previous)
+        top = sys.float_info.max
+        with self.assertRaises(ValueError):
+            PricingRates(top, top).cost_for(1000, 1000)
+        huge = BudgetLedger(mid_budget(max_cost_usd=top))
+        huge.charge_attempt(1, 2, top, False)
+        previous = huge.usage.to_dict()
+        with self.assertRaises(BudgetExceededError):
+            huge.charge_attempt(1, 2, top, True)
+        self.assertEqual(huge.usage.to_dict(), previous)
 
 
 class BudgetLedgerTests(unittest.TestCase):

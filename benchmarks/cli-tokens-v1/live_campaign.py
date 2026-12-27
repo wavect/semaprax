@@ -206,6 +206,7 @@ by stating which files you wrote and whether the program is complete.
 
 
 def plan(args: argparse.Namespace) -> dict[str, Any]:
+    shared.validate_budget(args.max_budget_usd)
     repo = Path(args.repo).resolve(strict=True)
     commit = resolve_commit(repo, args.base_ref)
     round_number = getattr(args, "round", 3)
@@ -226,8 +227,6 @@ def plan(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(f"at least {MIN_TRIALS_PER_ARM} trials per arm are required")
     if args.timeout_seconds <= 0:
         raise ValueError("timeout-seconds must be positive")
-    if args.max_budget_usd is not None and args.max_budget_usd <= 0:
-        raise ValueError("max-budget-usd must be positive when supplied")
     if args.model != MODEL:
         raise ValueError(f"this matched campaign pins --model {MODEL}")
     if args.effort != EFFORT:
@@ -253,7 +252,7 @@ def plan(args: argparse.Namespace) -> dict[str, Any]:
                               "dependency_helper_sha256": receipt["dependency_helper_sha256"],
                               "node_binary": getattr(args, "node_binary", "node"),
                               "npm_binary": getattr(args, "npm_binary", "npm")}
-    return {
+    settings = {
         "schema": "semaprax.cli-tokens.campaign.v1",
         "created_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "benchmark": "cli-tokens-v1",
@@ -307,6 +306,8 @@ def plan(args: argparse.Namespace) -> dict[str, Any]:
             "excluded": "all other repository files and all original repository history/objects",
         },
     }
+    shared.validate_campaign_costs(settings)
+    return settings
 
 
 def _usage_values(usage: Any) -> dict[str, int | None]:
@@ -508,6 +509,7 @@ def launch_calibration(
     settings: dict[str, Any],
     semaprax_bin: Path,
 ) -> dict[str, Any]:
+    shared.validate_campaign_costs(settings)
     workspace = artifacts / "worktrees" / "calibration"
     workspace.parent.mkdir(parents=True, exist_ok=True)
     row: dict[str, Any] = {"name": "matched-empty-task-context", "workspace": str(workspace)}
@@ -794,6 +796,7 @@ def launch_trial(
     settings: dict[str, Any],
     semaprax_bin: Path,
 ) -> dict[str, Any]:
+    shared.validate_campaign_costs(settings)
     arm = trial["arm"]
     number = trial["number"]
     if settings.get("round", 3) >= 6:
@@ -967,7 +970,7 @@ def summarize(
         provider_costs = [row.get("provider_reported_api_equivalent_total_cost_usd") for row in selected]
         known_provider_costs = [value for value in provider_costs if value is not None]
         known_costs = [value for value in per_trial_costs if value is not None]
-        known_cost = sum(known_costs) if known_costs else None
+        known_cost = shared.cost_sum(known_costs) if known_costs else None
         usage_totals: dict[str, int | None] = {}
         usage_missing: dict[str, int] = {}
         for field in ALL_USAGE_FIELDS:
@@ -1055,7 +1058,7 @@ def summarize(
             **measured_evidence,
             "provider_reported_api_equivalent_total_cost_usd_per_attempt": provider_costs,
             "provider_reported_api_equivalent_cost_known_subtotal_usd": (
-                round(sum(known_provider_costs), 6) if known_provider_costs else None
+                round(shared.cost_sum(known_provider_costs), 6) if known_provider_costs else None
             ),
             "failures": [
                 {"trial": row["number"], "reason": row.get("failure")}
@@ -1070,7 +1073,7 @@ def summarize(
         and len(attempt_costs) == len(results)
         and all(value is not None for value in attempt_costs)
     )
-    total_estimated_cost = calibration_cost + sum(attempt_costs) if campaign_cost_complete else None
+    total_estimated_cost = shared.cost_sum([calibration_cost, shared.cost_sum(attempt_costs)]) if campaign_cost_complete else None
     return {
         "arms": rows,
         "attempt_denominator": sum(row["attempts"] for row in rows),
@@ -1201,6 +1204,7 @@ def recount_results(artifacts: Path, expected_round: int | None = None) -> Path:
     calibration = json.loads(calibration_path.read_text(encoding="utf-8"))
     campaign_meta = source_results.get("campaign")
     campaign_meta = campaign_meta if isinstance(campaign_meta, dict) else {}
+    shared.validate_campaign_costs(campaign_meta)
     round_number = campaign_meta.get("round", 3)
     if not isinstance(round_number, int):
         raise ValueError("campaign round metadata must be an integer")

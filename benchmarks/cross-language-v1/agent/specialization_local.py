@@ -344,6 +344,14 @@ def compare(rows):
     return {"controls": summaries, "comparisons": comparisons}
 
 
+def check_resource_policy(plan, frozen):
+    # Python container equality conflates False with a zero-dollar ceiling.
+    expected = canonical(frozen["resource_policy"])
+    for key in ("proposal", "plan"):
+        if canonical(plan[key].get("resource_policy")) != expected:
+            raise LocalTransportError("prepared_resource_policy_drift")
+
+
 def verify_plan(plan):
     if plan.get("schema") != PLAN_SCHEMA or plan.get("status") != "pending_independent_preflight_review":
         raise LocalTransportError("invalid_prepared_plan")
@@ -354,6 +362,7 @@ def verify_plan(plan):
             plan.get("original_plan_sha256") != accounting.FROZEN_PLAN_SHA256 or
             plan.get("excluded_tasks") != UNAVAILABLE):
         raise LocalTransportError("prepared_input_identity_drift")
+    check_resource_policy(plan, frozen)
     built = protocol.build_plan(plan["proposal"], frozen_bytes["frozen_tasks"])
     if built != plan["plan"] or [accounting._cell_key(r) for r in built["rows"]] != [accounting._cell_key(r) for r in frozen["rows"]]:
         raise LocalTransportError("prepared_schedule_or_proposal_drift")
@@ -531,6 +540,7 @@ def audit(directory, expected_summary):
     if report.get("preflight_authorization") != authorization:
         raise LocalTransportError("preflight_authorization_receipt_drift")
     _, sources, frozen_bytes, _, frozen = snapshot()
+    check_resource_policy(plan, frozen)
     if (plan["runtime_files"] != inputs_identity() or
             plan["source_manifest_sha256"] != "sha256:" + provenance.SOURCE_HASH or
             protocol.build_plan(plan["proposal"], frozen_bytes["frozen_tasks"]) != plan["plan"] or

@@ -243,3 +243,18 @@ python3 -IB benchmarks/bend2-law-v1/reachable_pair.py \
   --scratch "$SCRATCH" --semaprax "$SPX" --revision "$REVISION" \
   --bun "$BUN" --bend "$BEND"
 ```
+
+### Numeric inputs to comparison tools
+
+[Bend PR #2315](https://github.com/bendlang/bend/pull/2315) checks a cache
+threshold before writing a file. The same issue arises for deadlines in
+our law comparison. Python accepts `1e9999` as infinity and `NaN` compares
+neither greater than nor less than zero. The law runner, Boolean driver
+and historical nonadmission driver now require finite, positive seconds
+before tool discovery. The offline checks mock invocation and exercise
+both fractional durations and defaults. They leave the previous result
+files and all measured times unchanged.
+
+```sh
+python3 -IB -m unittest discover -s benchmarks/bend2-law-v1 -p test_driver_deadlines.py
+```

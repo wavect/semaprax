@@ -126,11 +126,14 @@ tests = ["clients.tests"]
 "#
     );
     fs::write(root.join("semaprax.toml"), manifest).unwrap();
-    fs::write(
-        root.join("tests.spx"),
+    let write = |path: &str, source: &str| {
+        let program = semaprax::parse(source, path).unwrap();
+        fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
+    };
+    write(
+        "tests.spx",
         "module clients.tests;\n@id(\"clients.tests.main\") fn main() -> i64 { 0 }\n",
-    )
-    .unwrap();
+    );
     let mut source = String::from(
         "module clients.app;\n@id(\"clients.add\") fn add(left: i64, right: i64) -> i64 { left + right }\n",
     );
@@ -140,7 +143,7 @@ tests = ["clients.tests"]
         ));
     }
     source.push_str("@id(\"clients.main\") fn main() -> i64 { 0 }\n");
-    fs::write(root.join(app), source).unwrap();
+    write(app, &source);
     root
 }
 

@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -154,8 +155,8 @@ def _budget(value: Any) -> dict[str, Any]:
     if parsed["max_total_tokens"] < parsed["max_prompt_tokens"] + parsed["max_completion_tokens"]:
         raise ProtocolError("resource_policy max_total_tokens cannot undercut both component ceilings")
     cost = value["max_cost_usd"]
-    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
-        raise ProtocolError("resource_policy.max_cost_usd must be nonnegative")
+    if type(cost) not in (int, float) or not 0 <= cost <= sys.float_info.max:
+        raise ProtocolError("resource_policy.max_cost_usd must be finite and nonnegative")
     parsed["max_cost_usd"] = cost
     return parsed
 

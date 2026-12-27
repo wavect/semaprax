@@ -9,7 +9,7 @@ recorded outcome rather than silently running past what was declared.
 """
 from __future__ import annotations
 
-from .contracts import Budget, Usage
+from .contracts import Budget, Usage, require_cost
 
 
 class BudgetExceededError(Exception):
@@ -59,6 +59,7 @@ class BudgetLedger:
         cost_usd: float,
         is_retry: bool,
     ) -> None:
+        require_cost(cost_usd, "cost_usd")
         retries_used = self.usage.retries_used + (1 if is_retry else 0)
         if retries_used > self.budget.max_retries:
             raise RetriesExhaustedError(
@@ -93,6 +94,7 @@ class BudgetLedger:
             )
 
         cost_total = self.usage.cost_usd + cost_usd
+        # An overflowing sum also exceeds every admitted finite cap.
         if cost_total > self.budget.max_cost_usd:
             raise BudgetExceededError(
                 f"cost_usd {cost_total:.6f} exceeds max_cost_usd={self.budget.max_cost_usd:.6f}",

@@ -1737,6 +1737,8 @@ impl<'a> PlanBuilder<'a> {
         state: FlowState,
         region: CleanupRegionId,
     ) -> Result<EvalResult, Diagnostic> {
+        use call_parameters::FrameParams;
+
         enum Frame<'e> {
             RestoreRegion(CleanupRegionId),
             Enter {
@@ -1826,7 +1828,7 @@ impl<'a> PlanBuilder<'a> {
                 expression: &'e ResolvedExpr,
                 callee: &'e DeclarationId,
                 args: &'e [ResolvedExpr],
-                params: call_parameters::CallParams<'e>,
+                params: FrameParams<'e>,
                 index: usize,
                 flow: EvalResult,
                 commits: Vec<CallArgumentTransfer>,
@@ -1835,7 +1837,7 @@ impl<'a> PlanBuilder<'a> {
                 expression: &'e ResolvedExpr,
                 callee: &'e DeclarationId,
                 args: &'e [ResolvedExpr],
-                params: call_parameters::CallParams<'e>,
+                params: FrameParams<'e>,
                 index: usize,
                 commits: Vec<CallArgumentTransfer>,
             },
@@ -2056,7 +2058,7 @@ impl<'a> PlanBuilder<'a> {
                     commits,
                     ..
                 } => {
-                    call_parameters::owned_capacity(params)
+                    params.owned_capacity()
                         + eval_result_owned_capacity(flow)
                         + commits.capacity() * std::mem::size_of::<CallArgumentTransfer>()
                         + commits
@@ -2067,7 +2069,7 @@ impl<'a> PlanBuilder<'a> {
                 Frame::CallAfterArg {
                     params, commits, ..
                 } => {
-                    call_parameters::owned_capacity(params)
+                    params.owned_capacity()
                         + commits.capacity() * std::mem::size_of::<CallArgumentTransfer>()
                         + commits
                             .iter()
@@ -2366,10 +2368,10 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: &call.import,
                             args: &call.args,
-                            params: Cow::Owned(super::native_rust::params(
+                            params: FrameParams::Standard(Cow::Owned(super::native_rust::params(
                                 self.program,
                                 &call.import,
-                            )?),
+                            )?)),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2395,7 +2397,7 @@ impl<'a> PlanBuilder<'a> {
                             == crate::hir::ResolvedHostCommandOperation::StdinStreamNext =>
                     {
                         let (callee, params) = finish_call::stream_next_signature(expression)?;
-                        let params = Cow::Owned(params);
+                        let params = FrameParams::Standard(Cow::Owned(params));
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2426,7 +2428,7 @@ impl<'a> PlanBuilder<'a> {
                     ResolvedExprKind::Invoke { .. } | ResolvedExprKind::Closure { .. } => {
                         let (callee, args, params) =
                             crate::hir::function_value::cleanup_call(expression)?;
-                        let params = Cow::Owned(params);
+                        let params = FrameParams::Standard(Cow::Owned(params));
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2456,7 +2458,9 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: crate::vec_field::operation_id(),
                             args,
-                            params: Cow::Owned(crate::vec_field::resolved_params(args)),
+                            params: FrameParams::Standard(Cow::Owned(
+                                crate::vec_field::resolved_params(args),
+                            )),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2471,7 +2475,7 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: crate::literal_format::operation_id(),
                             args,
-                            params: Cow::Owned(crate::literal_format::resolved_params(args)),
+                            params: FrameParams::literal(args),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2615,7 +2619,7 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee,
                             args,
-                            params,
+                            params: FrameParams::Standard(params),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -3218,7 +3222,7 @@ impl<'a> PlanBuilder<'a> {
                         let lend = super::native_rust::lends_string_place(
                             expression,
                             argument,
-                            params[index].ownership,
+                            params.ownership(index),
                         );
                         frames.push(Frame::CallAfterArg {
                             expression,
@@ -3255,8 +3259,8 @@ impl<'a> PlanBuilder<'a> {
                     let argument = &args[index];
                     let evaluated = results.pop().expect("call argument result retained");
                     let mut state = evaluated.state;
-                    if params[index].ownership == OwnershipMode::Own
-                        && self.needs_drop(&params[index].ty)?
+                    if params.ownership(index) == OwnershipMode::Own
+                        && self.needs_drop(params.ty(index))?
                     {
                         let source = evaluated.owned_source.ok_or_else(|| {
                             plan_error(format!(

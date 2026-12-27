@@ -426,6 +426,18 @@ fn list_of<'a>(low: &str, high: &'a str) -> Option<&'a str> {
     (!list.is_empty() && list.chars().all(is_word)).then_some(list)
 }
 
+/// A list index has a numbered suffix only where the unsuffixed name
+/// would capture a word of this clause.
+fn element_name<'a>(variable: &'a str, list: &str, condition: &str) -> Option<&'a str> {
+    if let Some(element) = variable.strip_suffix("_index") {
+        return Some(element);
+    }
+    let (element, suffix) = variable.rsplit_once("_index_")?;
+    let number = suffix.parse::<usize>().ok()?;
+    let base = format!("{element}_index");
+    (number > 0 && (list == base || has_word(condition, &base))).then_some(element)
+}
+
 /// `condition` with each read of the element `index` of `list` as `element`,
 /// where it reads the index in no other way.
 fn of_elements(condition: &str, list: &str, index: &str, element: &str) -> Option<String> {
@@ -526,9 +538,9 @@ fn spell(
         let condition = known.condition.replace(RESULT, "result");
         let condition = spell(&condition, clauses, spelling, depth + 1, known.hard)?;
         let variable = &known.variable;
-        let element = (variable.strip_suffix("_index")).filter(|_| spelling.lists);
-        let listed = element.and_then(|element| {
-            let list = list_of(&low, &high)?;
+        let list = list_of(&low, &high).filter(|_| spelling.lists);
+        let listed = list.and_then(|list| {
+            let element = element_name(variable, list, &condition)?;
             let condition = of_elements(&condition, list, variable, element)?;
             Some(format!("{word} {element} in {list}: {condition}"))
         });

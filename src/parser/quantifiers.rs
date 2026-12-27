@@ -304,6 +304,32 @@ pub(super) fn normalize(
     Ok((tokens, generated))
 }
 
+/// The diagnostic name of an element's index must not bind an identifier
+/// in the list or condition, including a reference inside a nested clause.
+/// Reserve spellings before substituting the element. Each rejected suffix
+/// accounts for a distinct token, so no search beyond that set is needed.
+fn list_index(variable: &str, domain_and_condition: &[Token]) -> String {
+    let base = format!("{variable}_index");
+    let occupied: BTreeSet<_> = domain_and_condition
+        .iter()
+        .filter_map(|token| match &token.kind {
+            K::Ident(name) => name.strip_prefix(&base),
+            _ => None,
+        })
+        .collect();
+    if !occupied.contains("") {
+        return base;
+    }
+    for n in 1..occupied.len() {
+        let suffix = format!("_{n}");
+        if !occupied.contains(suffix.as_str()) {
+            return base + &suffix;
+        }
+    }
+    // The empty suffix occupies one position, leaving this suffix free.
+    format!("{base}_{}", occupied.len())
+}
+
 /// The call that stands for the quantifier at `at`, where the quantifier
 /// ends, and its two functions.
 fn one(
@@ -386,7 +412,7 @@ fn one(
         (None, [items]) if matches!(items.kind, K::Ident(_)) => {
             // Each element by its index, which a failure names.
             list = true;
-            let index_name = format!("{variable}_index");
+            let index_name = list_index(&variable, &tokens[domain..end]);
             let element = code(&format!("$0 [ {index_name} ]"), &[bounds], span);
             let mut read = Vec::with_capacity(condition.len());
             for (place, token) in condition.iter().enumerate() {

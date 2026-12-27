@@ -541,3 +541,52 @@ fn canonical_vector_calls_in_a_quantifier_are_not_locals() {
 
 #[path = "loop_invariants/comparisons.rs"]
 mod comparisons;
+
+/// #3214: a list index used for diagnostics is never an implicit source binding.
+#[test]
+fn list_quantifier_indices_do_not_capture_authored_names() {
+    fn round_trip(source: &str, clause: &str) -> String {
+        let path = "main.spx";
+        let printed = semaprax::formatted(source, path).unwrap();
+        assert!(printed.contains(clause), "{printed}");
+        assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+        let project = |text| graph::to_json(&semaprax::check(text, path).unwrap()).unwrap();
+        assert_eq!(project(source), project(&printed));
+        printed
+    }
+
+    for (binder, index) in [("x", "x_index_1"), ("y", "y_index")] {
+        let clause = format!("requires forall {binder} in v: {binder} == 7 && x_index == 0usize");
+        let source = format!(
+            "fn f(v: Vec<i64>, x_index: usize) -> i64\n    {clause}\n{{ v.len() as i64 }}\n\
+             fn main() -> i64 {{ f([7], 1usize) }}\n"
+        );
+        let printed = round_trip(&source, clause.trim_end_matches("usize"));
+        let named = format!(" in auto:main.f\n  arguments: {index} = 0");
+        default_fails(&printed, [named.as_str(); 2], "semaprax.contract.v1 1");
+    }
+
+    // The list and a local occupy both the default and first alternate.
+    // The inner range binder must not become the index of the outer element.
+    let controls = r#"fn witness(x_index: Vec<i64>) -> i64
+{
+    let x_index_1: usize = 1usize;
+    let found = exists x in x_index: x == 7 && x_index_1 == 1usize;
+    if found { 8 } else { 0 }
+}
+
+fn nested(v: Vec<i64>) -> i64
+    requires forall x in v: forall x_index in 0..2: x == 7
+{
+    v.len() as i64
+}
+
+fn main() -> i64
+{
+    witness([7]) + nested([7])
+}
+"#;
+    let printed = round_trip(controls, "exists x in x_index: x == 7 && x_index_1 == 1");
+    assert!(printed.contains("forall x in v: forall x_index in 0..2: x == 7"));
+    default_prints(&printed, 9, "");
+}

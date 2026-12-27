@@ -348,7 +348,11 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
 
 - The range is `a..b` or `a..=b`. `forall x in items: p` runs over a list by
   its name. `fmt` keeps the element spelling when it reproduces the same
-  checks. The index of `x` in a diagnostic is `x_index`. `=>` may
+  checks. The index of `x` in a diagnostic is normally `x_index`. If that
+  name occurs in the list or condition, including a nested clause, the
+  compiler chooses the first unused `x_index_1`, `x_index_2`, and so on.
+  Only `x` is bound by the element spelling. A reference to `x_index` keeps
+  its ordinary meaning. To bind an index explicitly use a range. `=>` may
   stand for the `:`, and `forall i: usize in …` says the type of the index.
   Without it the bounds determine the index type. A length or a `usize`
   bound selects `usize`, otherwise the index is `i64` even when used to read

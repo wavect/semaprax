@@ -15,8 +15,45 @@ type CheckedFunction<'p> = (&'p Function, usize);
 struct Aliases {
     bits: usize,
     // Sum of (alias bytes + 1). Zero until an entire qualifying scan succeeds.
+    #[cfg(not(target_pointer_width = "64"))]
     base: usize,
+    #[cfg(target_pointer_width = "64")]
+    base: u32,
+    #[cfg(target_pointer_width = "64")]
+    suffix: u32,
 }
+
+// Every successful alias comparison pays at least the increment of base.
+// The two words and all their outer moves stay under the old layout bound.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(super::WORK <= u32::MAX as usize);
+
+// Actual/formal text, byte slice, last byte, fold, mask, narrowing or
+// widening of the bounded sum, selected branch and returned discriminants.
+#[cfg(target_pointer_width = "64")]
+type Suffix<'a> = (
+    [&'a Invoice; 2],
+    [&'a String; 2],
+    [&'a str; 2],
+    [&'a [u8]; 2],
+    [Option<&'a u8>; 2],
+    [Option<u8>; 2],
+    [u8; 4],
+    [usize; 12],
+    [u32; 8],
+    [bool; 4],
+    [Result<(), Failure>; 2],
+);
+
+#[cfg(target_pointer_width = "64")]
+fn suffix_bit(name: &str) -> u32 {
+    let last = usize::from(name.as_bytes().last().copied().unwrap_or(0));
+    1u32 << (((last * 13) ^ name.len()) % 32)
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[path = "suffix_tests.rs"]
+mod suffix_tests;
 
 const _: () = assert!(
     std::mem::size_of::<(Option<&Function>, Option<&Function>, Aliases)>()
@@ -450,14 +487,27 @@ fn unaliased<const BUILD: bool>(
     filter: &mut Aliases,
 ) -> Result<bool, Failure> {
     let count = context.program.module_uses.len();
-    if filter.base != 0 && filter.bits & bit(&function.name) == 0 {
+    #[cfg(all(test, target_pointer_width = "64"))]
+    let suffix = !suffix_tests::previous() && !provider_tests::previous();
+    #[cfg(all(not(test), target_pointer_width = "64"))]
+    let suffix = true;
+
+    let clear = filter.base != 0 && filter.bits & bit(&function.name) == 0;
+    #[cfg(target_pointer_width = "64")]
+    let clear = if suffix && filter.base != 0 {
+        invoice.pay::<Suffix<'_>>()?;
+        clear || filter.suffix & suffix_bit(&function.name) == 0
+    } else {
+        clear
+    };
+    if clear {
         // Exactly the work of all count unsuccessful comparisons. Overflow
         // necessarily exceeds WORK, just like the original sequential walk.
-        invoice.work(
-            filter
-                .base
-                .saturating_add(count.saturating_mul(function.name.len())),
-        )?;
+        #[cfg(target_pointer_width = "64")]
+        let base = filter.base as usize;
+        #[cfg(not(target_pointer_width = "64"))]
+        let base = filter.base;
+        invoice.work(base.saturating_add(count.saturating_mul(function.name.len())))?;
         return Ok(true);
     }
     let mut pending = Aliases::default();
@@ -538,20 +588,36 @@ fn unaliased<const BUILD: bool>(
         if BUILD {
             // The very same scan supplies every key. Neither a matching
             // alias nor an interrupted scan publishes a partial negative.
-            invoice.pay::<(
-                [&Invoice; 2],
-                [&String; 4],
-                [&str; 4],
-                [&[u8]; 4],
-                [Option<&u8>; 2],
+            type Fold<'a> = (
+                [&'a Invoice; 2],
+                [&'a String; 4],
+                [&'a str; 4],
+                [&'a [u8]; 4],
+                [Option<&'a u8>; 2],
                 [Option<u8>; 2],
                 [u8; 4],
                 [usize; 20],
                 [Result<(), Failure>; 2],
-            )>()?;
+            );
+            #[cfg(target_pointer_width = "64")]
+            if suffix {
+                invoice.pay::<(Fold<'_>, Suffix<'_>)>()?;
+                pending.suffix |= suffix_bit(&alias.alias);
+            } else {
+                invoice.pay::<Fold<'_>>()?;
+            }
+            #[cfg(not(target_pointer_width = "64"))]
+            invoice.pay::<Fold<'_>>()?;
             pending.bits |= bit(&alias.alias);
             // The preceding successful work debit bounds this sum by WORK.
-            pending.base += alias.alias.len() + 1;
+            #[cfg(target_pointer_width = "64")]
+            {
+                pending.base += (alias.alias.len() + 1) as u32;
+            }
+            #[cfg(not(target_pointer_width = "64"))]
+            {
+                pending.base += alias.alias.len() + 1;
+            }
         }
     }
 }

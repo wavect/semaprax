@@ -82,6 +82,7 @@ pub(super) fn check_expr(
         ExprKind::Closure { .. } => super::closure::oracle(program, current, expr, variables, functions, types, diagnostics),
         ExprKind::Int(_) => Some(CheckedValue::value(Type::I64)),
         ExprKind::Int32(_) => Some(CheckedValue::value(Type::I32)),
+        ExprKind::Uint32(_) => Some(CheckedValue::value(Type::U32)),
         ExprKind::Char(_) => Some(CheckedValue::value(Type::Char)),
         ExprKind::Uint8(_) => Some(CheckedValue::value(Type::U8)),
         ExprKind::Usize(_) => Some(CheckedValue::value(Type::Usize)),
@@ -343,7 +344,7 @@ pub(super) fn check_expr(
                 .filter(|ty| {
                     matches!(
                         ty,
-                        Type::I64 | Type::I32 | Type::Char | Type::U8 | Type::Usize | Type::F32 | Type::F64 | Type::String | Type::Str
+                        Type::I64 | Type::I32 | Type::U32 | Type::Char | Type::U8 | Type::Usize | Type::F32 | Type::F64 | Type::String | Type::Str
                     )
                 });
             let left_narrow = left_ty
@@ -361,7 +362,19 @@ pub(super) fn check_expr(
             let left_integer = left_ty
                 .as_ref()
                 .map(|value| value.ty.clone())
-                .filter(|ty| matches!(ty, Type::I32));
+                .filter(|ty| matches!(ty, Type::I32) || (*ty == Type::U32 && *op == BinaryOp::Add));
+            if !native_unit_operand
+                && matches!(op, BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem)
+                && left_ty.as_ref().is_some_and(|value| value.ty == Type::U32)
+            {
+                diagnostics.push(error(
+                    program,
+                    "SPX-T208",
+                    format!("operator `{}` does not support u32 operands", op.text()),
+                    expr.span,
+                ));
+                return None;
+            }
             if !native_unit_operand
                 && matches!(op, BinaryOp::Rem)
                 && left_numeric.is_some()

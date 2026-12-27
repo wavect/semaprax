@@ -110,6 +110,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             ExprKind::Closure { .. } => self.enter_closure(expression, scope)?,
             ExprKind::Int(_) => self.values.push(Some(CheckedValue::value(Type::I64))),
             ExprKind::Int32(_) => self.values.push(Some(CheckedValue::value(Type::I32))),
+            ExprKind::Uint32(_) => self.values.push(Some(CheckedValue::value(Type::U32))),
             ExprKind::Char(_) => self.values.push(Some(CheckedValue::value(Type::Char))),
             ExprKind::Uint8(_) => self.values.push(Some(CheckedValue::value(Type::U8))),
             ExprKind::Usize(_) => self.values.push(Some(CheckedValue::value(Type::Usize))),

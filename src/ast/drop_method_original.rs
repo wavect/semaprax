@@ -185,6 +185,7 @@ impl Drop for Original {
                 }
                 ExprKind::Int(_)
                 | ExprKind::Int32(_)
+                | ExprKind::Uint32(_)
                 | ExprKind::Char(_)
                 | ExprKind::Uint8(_)
                 | ExprKind::Usize(_)
@@ -243,6 +244,7 @@ impl Drop for Original {
                 | Type::MutFunctionI64
                 | Type::I64
                 | Type::I32
+                | Type::U32
                 | Type::Char
                 | Type::U8
                 | Type::Usize

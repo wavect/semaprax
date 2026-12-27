@@ -545,6 +545,7 @@ pub(super) fn oracle_match(
         Type::Never
         | Type::I64
         | Type::I32
+        | Type::U32
         | Type::Char
         | Type::U8
         | Type::Usize

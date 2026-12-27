@@ -270,3 +270,119 @@ fn parameter_storage_authenticates_reads_and_preserves_refusal_frontiers() {
     assert!(!errors.is_empty());
     assert_eq!(hir::resolve_source(&leaf, None).err().unwrap(), errors);
 }
+
+#[test]
+fn parameter_storage_and_byte_get_reconcile_paired_and_imported_prices() {
+    use super::super::byte_reads;
+    use crate::cleanup::CleanupStorageOrigin;
+    use crate::cleanup_plan::StorageId;
+    use crate::workspace_graph::HIR_IDENTITY_COPY_FACTOR;
+
+    for imported in [false, true] {
+        let (dependency, body) = if imported {
+            (
+                r#"use function @id("provider.inc") from provider as inc;"#,
+                "inc(3)",
+            )
+        } else {
+            ("", "3")
+        };
+        let source = format!(
+            r#"module reads;
+{dependency}
+@id("reads.zero") fn zero(input:borrow Slice<u8>, index:usize)->bool {{
+    match byte_get(input, index) {{
+        Option::Some {{ value: byte }} => byte == 0u8,
+        Option::None {{}} => false,
+    }}
+}}
+@id("reads.main") fn main()->i64 {{ {body} }}"#
+        );
+        let mut programs = vec![crate::parse(&source, "reads.spx").unwrap()];
+        if imported {
+            programs.push(
+                crate::parse(
+                    r#"module provider; @id("provider.inc") fn inc(x:i64)->i64 {x+1}"#,
+                    "provider.spx",
+                )
+                .unwrap(),
+            );
+        }
+        let p = &programs[0];
+        assert_eq!(p.module_uses.len(), usize::from(imported));
+        let index = index_authored(&programs).unwrap();
+        let width = dependency_identity_max(p, &index, &programs).unwrap();
+        let owned = synthetic_program(p, &index, &programs).unwrap();
+        let resolved = hir::resolve(&owned).unwrap();
+        hir::validate(&resolved).unwrap();
+        let mut sites = 0;
+        for f in &resolved.functions {
+            hir::function_value::walk(f, |expr| {
+                let hir::ResolvedExprKind::Call { callee, args, .. } = &expr.kind else {
+                    return;
+                };
+                if callee.as_str() != crate::byte_ops::GET_ID {
+                    return;
+                }
+                sites += 1;
+                assert!(callee.is_compiler_static());
+                assert_eq!(callee.owned_allocation_bytes(), 0);
+                let read = &args[1];
+                let hir::ResolvedExprKind::Place(place) = &read.kind else {
+                    panic!("expected a direct index read")
+                };
+                assert_eq!(place.root, f.params[1].id);
+                assert!(place.projections.is_empty());
+                assert_eq!(read.ty, hir::ResolvedType::Usize);
+                assert_eq!(read.ownership, hir::OwnershipMode::Value);
+                assert!(f.cleanup.slots.iter().all(|slot| !matches!(
+                    &slot.origin, CleanupStorageOrigin::Temporary { expression } if expression == &read.id
+                )));
+                assert!(f.cleanup_plan.slots.iter().all(|slot| !matches!(
+                    &slot.storage, StorageId::Temporary(id) if id == &read.id
+                )));
+            });
+        }
+        assert_eq!(sites, 1);
+
+        // Three consecutive producers. The import closes the static callee
+        // witness in both arms, but its attempted proof remains payable.
+        let run = || {
+            let (pair, failed, paid, first) = with_limit_usage_refusal(usize::MAX, || {
+                let (full, kept) =
+                    selected_estimates(p, &index, &programs, Some(width), 6, true, None).unwrap();
+                [full, kept]
+            });
+            assert!(!failed && first.is_none());
+            (pair, paid)
+        };
+        let (original, initial) = {
+            let _guard = byte_reads::previous();
+            run()
+        };
+        let (byte_only, prior) = {
+            let _guard = previous();
+            run()
+        };
+        let (both, current) = run();
+        let byte_step = 18 * size_of::<usize>() + 16 + 3 * size_of::<Option<usize>>();
+        let read_step = 14 * size_of::<usize>() + 16 + 2 * size_of::<Option<usize>>();
+        assert_eq!(prior, initial + 2 * byte_step);
+        assert_eq!(current, prior + 2 * read_step);
+        let callee = usize::from(!imported) * width * HIR_IDENTITY_COPY_FACTOR;
+        for (old, new, delta) in [
+            (&original, &byte_only, callee),
+            (&byte_only, &both, storage()),
+        ] {
+            for (a, b) in old.iter().zip(new) {
+                assert_eq!(a.retained_hir, b.retained_hir + delta);
+                assert_eq!(a.raw_clone_and_hir, b.raw_clone_and_hir + delta);
+                assert_eq!(a.retained_clone_and_hir, b.retained_clone_and_hir + delta);
+                assert_eq!(a.synthetic_ast, b.synthetic_ast);
+                assert_eq!(a.transient_import_clone, b.transient_import_clone);
+                assert_eq!(a.runtime, b.runtime);
+                assert_eq!(a.retained_scratch, b.retained_scratch);
+            }
+        }
+    }
+}

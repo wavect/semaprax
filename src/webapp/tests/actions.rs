@@ -3,7 +3,7 @@ use super::*;
 const TASKS: &str = r#"module desk;
 variant Stage { Open, Done, }
 record Task { title: string, points: i64, stage: Stage, review: Stage, }
-    requires points >= 0
+fn task_valid(points: i64) -> bool requires points >= 0 { true }
 fn task_action_count(points: i64) -> i64 requires points >= 0 { points }
 "#;
 
@@ -21,6 +21,15 @@ fn task_action_complete(title: string, points: i64, stage: Stage, review: Stage)
 }
 "#
     );
+    // A row owning text and enum fields cannot yet be constructed with
+    // an executable record invariant. The Web projection must respect
+    // that refusal even though it also enforces invariants at write time.
+    let restricted = source.replace(
+        "fn task_valid(points: i64) -> bool requires points >= 0 { true }",
+        "    requires points >= 0",
+    );
+    let errors = generate(&write_temp("action-restricted", &restricted)).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-T309", "{errors:?}");
     let path = write_temp("action-complete", &source);
     let projected = generate(&path).unwrap();
     let js = schema(&projected);

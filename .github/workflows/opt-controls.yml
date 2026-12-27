@@ -106,6 +106,8 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
+            literal_format::move_tests::literal_format_transfer_inventory_charges_only_fresh_owners_before_insert
+            string_ops::take::tests::added_transfer_inventory_pays_its_node_exact_short_sticky_and_drop
             literal_format::move_tests::direct_formatter_places_transfer_into_group_and_forged_clone_plan_is_rejected
             cleanup_plan::replay::resolved_call::param_view::tests::literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier
             workspace_graph::expected_projection::cached_exact::tests::shared_project_forecast_prices_scalar_and_owned_roots_through_drop
@@ -137,7 +139,7 @@ jobs:
           )
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.
-          cargo test --offline --locked --no-run -p semaprax --features unstable-workflow-profiling --lib --message-format=json > "$RUNNER_TEMP/images.jsonl"
+          cargo test --offline --locked --no-run -p semaprax --features unstable-workflow-profiling --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
           image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
           test -x "$image"
           failed=0
@@ -149,8 +151,10 @@ jobs:
             if [[ "$name" == "$heads::certified_heads_opt_in_counts_every_real_new_packet_after_complete_teardown" ]]; then
               stack=(RUST_MIN_STACK=16777216)
             fi
-            if ! env "${stack[@]}" "$image" --exact "$name" --test-threads=1 --format pretty --show-output 2>&1 | tee "$log" ||
-               ! grep -Fqx "test $name ... ok" "$log"; then
+            # A receiver logs to stderr inside its allocation observation.
+            # libtest's retained capture buffer must stay outside that interval.
+            if ! env "${stack[@]}" "$image" --exact "$name" --test-threads=1 --format pretty --nocapture | tee "$log" ||
+               ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
               failed=1
             fi
           done

@@ -7736,6 +7736,19 @@ fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
     ensures result >= -62135596800 && result <= 253402300799
 ```
 
+### `std.time.local_day_index`
+
+Days since 1970-01-01 at a fixed offset east of UTC. Split off whole
+days before shifting so even the extreme Unix milliseconds fit. The
+signed remainder and offset each have magnitude below one day. Adding
+two days makes truncation equal floor, then we remove those two days.
+
+```semaprax
+fn local_day_index(unix_ms: i64, offset_minutes: i64) -> i64
+    requires offset_minutes >= -1439 && offset_minutes <= 1439
+    ensures result >= -106751991169 && result <= 106751991168
+```
+
 ## `std.tracing`
 
 Package `std/tracing`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.tracing = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

@@ -512,6 +512,65 @@ fn each_loop_yields_the_documented_type() {
     }
 }
 
+/// A length read borrows only for that operation. The same field path in
+/// another invocation must read the new owner, including bytes after NUL.
+#[test]
+fn direct_string_field_length_reads_the_current_owner_without_cloning() {
+    let source = r#"module lengths;
+@id("p") record Pair {
+    @id("p.left") left: string,
+    @id("p.right") right: string,
+}
+@id("measure") fn measure(value: own Pair) -> i64 {
+    string_len(value.left) * 10 + string_len(value.right)
+}
+@id("main") fn main() -> i64 {
+    let pair = Pair { left: "é\u{0}!", right: "x" };
+    let before = string_len(pair.left);
+    let first = measure(pair);
+    let next = Pair { left: "x", right: "é\u{0}!" };
+    before * 100 + first + measure(next)
+}
+"#;
+    let path = Path::new("lengths.spx");
+    let program = semaprax::check(source, path).unwrap();
+    let canonical = format::canonical(&program);
+    assert!(canonical.contains("string_len(pair.left)"), "{canonical}");
+    let again = semaprax::check(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    let document = graph::to_json(&program).unwrap();
+    assert_eq!(graph::to_json(&again).unwrap(), document);
+    for field in ["p.left", "p.right"] {
+        let projection = format!(r#""projections":[{{"kind":"field","field":"{field}"}}]"#);
+        assert!(document.contains(&projection), "{document}");
+    }
+    let native = semaprax::codegen::emit_c(&program).unwrap();
+    assert!(!native.contains(" = spx_string_clone("));
+    super::default_prints(&canonical, 455, "");
+
+    // Giving the field to a local before consuming the whole pair still
+    // needs an independent owner, alive after the call to measure.
+    let copied = source
+        .replace(
+            "let before = string_len(pair.left);",
+            "let kept: string = pair.left;",
+        )
+        .replace("before * 100", "string_len(kept) * 100");
+    let explicit = format::canonical(&semaprax::check(&copied, path).unwrap());
+    assert!(explicit.contains("string_as_str(pair.left)"), "{explicit}");
+    assert!(explicit.contains("string_from_str("), "{explicit}");
+    super::default_prints(&copied, 455, "");
+
+    let moved = source.replace("before * 100", "string_len(pair.left) * 100");
+    let found = errors(&moved);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.code == "SPX-O101" && d.message.contains("pair")),
+        "{found:?}"
+    );
+}
+
 /// Contracts copy nothing.
 #[test]
 fn a_contract_keeps_its_refusal() {

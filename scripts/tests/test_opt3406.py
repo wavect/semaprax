@@ -29,7 +29,7 @@ def synthetic(first):
     # Synthetic sites on real source lines, never an attribution of the archive.
     if first["file"] == probe.IDENTITY:
         return [dict(role="identity", forwarded=104, file=NOMINAL, line=334, column=32), None]
-    return [dict(role="scratch", forwarded=24672, file=VECTOR, line=204, column=43), None]
+    return [dict(role="scratch", forwarded=24672, file=VECTOR, line=217, column=47), None]
 
 
 class Forwarding(unittest.TestCase):

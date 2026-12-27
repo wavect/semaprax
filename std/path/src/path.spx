@@ -122,7 +122,7 @@ fn extension_start(path: borrow Slice<u8>) -> usize
 // Retry only the latest **, consuming one more complete component each time.
 @id("std.path.matches_glob")
 fn matches_glob(path: borrow Slice<u8>, pattern: borrow Slice<u8>) -> bool
-    ensures !result || (byte_len(path) <= 256usize && byte_len(pattern) <= 256usize)
+    ensures !result || byte_len(path) <= 256usize && byte_len(pattern) <= 256usize
 {
     let length = byte_len(path);
     let size = byte_len(pattern);
@@ -153,7 +153,7 @@ fn matches_glob(path: borrow Slice<u8>, pattern: borrow Slice<u8>) -> bool
         let globstar = star && double && stop - rule == 2usize;
         let literal = if star { rule + 1usize } else { rule };
         let width = stop - literal;
-        let mut matched = !globstar && cursor < length && rule < size && (end - cursor == width || (star && end - cursor > width));
+        let mut matched = !globstar && cursor < length && rule < size && (end - cursor == width || star && end - cursor > width);
         let mut index = 0usize;
         while matched && index < width {
             let expected = match byte_get(pattern, literal + index) { Option::Some { value } => value, Option::None {} => 0u8, };

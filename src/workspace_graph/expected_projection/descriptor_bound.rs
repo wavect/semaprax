@@ -21,10 +21,10 @@ const fn part(bytes: usize) -> usize {
 }
 
 const ELEMENT: usize = "nominal:".len() + part(ID) + ":0:".len();
-const LAYOUT: usize = part("owned-record".len()) + part(ELEMENT) + 21
-    + FIELDS * (part(ID) + part("string".len()));
-const SORT: usize = sort_keys::PREFIX.len() + part(ELEMENT) + part(LAYOUT) + 2
-    + FIELDS * (part(ID) + 1);
+const LAYOUT: usize =
+    part("owned-record".len()) + part(ELEMENT) + 21 + FIELDS * (part(ID) + part("string".len()));
+const SORT: usize =
+    sort_keys::PREFIX.len() + part(ELEMENT) + part(LAYOUT) + 2 + FIELDS * (part(ID) + 1);
 const FIELD_TAIL: usize = part(ELEMENT) + part(LAYOUT) + part(ID);
 
 const _: () = {
@@ -98,8 +98,8 @@ fn covered(declaration: &TypeDeclaration, operation: &str, selector: &str) -> bo
     };
     match operation {
         field_unique::NAME => {
-            let legacy = fields.len() == 3
-                && fields.iter().filter(|f| f.ty == Type::Bytes).count() == 2;
+            let legacy =
+                fields.len() == 3 && fields.iter().filter(|f| f.ty == Type::Bytes).count() == 2;
             !legacy && field_unique::source_key(&key.ty)
         }
         field_update::NAME => owned && crate::vec_ops::ast_element_is_admitted(&key.ty),
@@ -181,7 +181,14 @@ mod tests {
     #[test]
     fn descriptor_bound_rejects_uncertain_or_ineligible_layouts() {
         let mut r = row();
-        for bad in ["", "text", "text:asc,", "x:asc", "text:asc,text:desc", "text:a"] {
+        for bad in [
+            "",
+            "text",
+            "text:asc,",
+            "x:asc",
+            "text:asc,text:desc",
+            "text:a",
+        ] {
             price(&r, sort_keys::NAME, bad, FULL);
         }
         price(&r, "other", "count", FULL);

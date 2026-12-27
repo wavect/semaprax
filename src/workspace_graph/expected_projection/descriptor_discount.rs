@@ -8,7 +8,9 @@
 //! bodies, instantiations and defaults at full price. The retained arm still
 //! owns the same local expressions with the same imported type identities.
 use super::Declared;
-use crate::ast::{Expr, ExprKind, ModuleUseKind, Program, Type, TypeDeclaration, TypeDeclarationKind};
+use crate::ast::{
+    Expr, ExprKind, ModuleUseKind, Program, Type, TypeDeclaration, TypeDeclarationKind,
+};
 use crate::vec_ops::{field_unique, field_update, sort_keys};
 use crate::workspace_graph::AuthoredKind;
 
@@ -102,9 +104,9 @@ fn ordinary_name(name: &str) -> bool {
 
 fn ordinary_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
+        && id.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
+        })
         && !crate::prelude::is_compiler_owned_id(id)
 }
 
@@ -194,3 +196,7 @@ fn layout<'a>(
     }
     Some(row)
 }
+
+#[cfg(test)]
+#[path = "descriptor_discount/forecast_tests.rs"]
+mod forecast_tests;

@@ -581,6 +581,12 @@ modules by descending full-minus-retained HIR overhead, with a path tie-break;
 the forecast and resolver use the same order. Completed outputs are restored
 to canonical path order before validation and publication.
 
+For the same mode-six route, [record descriptor forecasts](DESCRIPTOR-FORECAST-V1.md)
+can charge a smaller text buffer for a literal sort, uniqueness check or
+field update on a source-authenticated flat record. This changes only the
+HIR text estimate. Unproved layouts keep their maximum charge. Construction
+and replay still validate and pay for their actual inputs.
+
 For this final mode only, the completed-module retained forecast may distinguish
 constructor-covered reachability scratch from retained output. A separately
 counted, constructor-complete function census may remove only the existing typed

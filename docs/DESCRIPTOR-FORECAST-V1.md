@@ -105,3 +105,22 @@ per-buffer ceiling. It does not release a live reservation. The
 [previous ShiftSim experiment](evidence/opt903-loan-release-20261113/README.md#descriptor-construction-and-decode-at-the-original-limit)
 moved a refusal to a later dependency. Passing an earlier step does not
 establish complete application admission.
+
+## Where the forecast changes
+
+The mode-six identity walk uses the same authored expression roots as the
+raw structural census. Only the local function occurrences in those roots
+can reduce the HIR text term. The raw synthetic AST debit, carried imports,
+generated defaults, generic instances, structural factor, identity slots and
+live constructor charges keep their prior formulas. Both full and retained
+forecasts use the same source declarations. Source lookup requires a single
+matching module and a unique type binding in this invocation's declaration
+index. Foreign indices, conflicting aliases and unverified layouts receive
+the full text charge.
+
+Each of the first eight attempts in each module and forecast arm reserves
+8,192 bytes from the identity walk's scratch budget before lookup, including
+unsuccessful lookups. A ninth site cancels the entire module's reduction.
+The proof reads at most 128 local types and imports together and at most
+128 provider types. A covered site removes 6,291,456 forecast bytes from
+the HIR text term. This amount cannot be subtracted from the live ledger.

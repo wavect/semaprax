@@ -220,3 +220,91 @@ fn divided(a: i64, b: i64) -> i64
         "{text}"
     );
 }
+
+#[test]
+fn require_proof_changes_only_the_exit_for_a_single_file() {
+    let root = fixture();
+    let file = "proof.spx";
+    let verdict = "--contract-verdict";
+    let strict = "--require-proof";
+    let clause = |text: &str| format!(r#"@id("p.echo") fn echo(x: i64) -> i64 {text} {{ x }}"#);
+    for (name, body, default_exit, proof_exit) in [
+        ("proved", clause("ensures result == x"), 0, 0),
+        ("no_contracts", String::new(), 0, 1),
+        ("not_proved", clause("requires x >= 0"), 0, 1),
+        // No test or sample constructs this record to check its invariant.
+        (
+            "incomplete",
+            r#"@id("p.idle") record Idle { @id("p.idle.x") x: i64, } requires x < 100"#.into(),
+            1,
+            1,
+        ),
+        ("counterexample", clause("ensures result > 0"), 1, 1),
+        (
+            "failed",
+            r#"@id("p.fail") fn test_wrong() -> i64 { 1 }"#.into(),
+            1,
+            1,
+        ),
+    ] {
+        fs::write(root.join(file), format!("module p.proof;\n{body}\n{MAIN}")).unwrap();
+        for json in [false, true] {
+            let mut args = vec![file, verdict];
+            if json {
+                args.push("--json");
+            }
+            let ordinary = cli(&root, &args);
+            if name == "proved" {
+                args.insert(2, strict);
+            } else {
+                args.push(strict);
+            }
+            let required = cli(&root, &args);
+            assert_eq!(ordinary.status.code(), Some(default_exit), "{ordinary:?}");
+            assert_eq!(required.status.code(), Some(proof_exit), "{required:?}");
+            assert!(ordinary.stderr.is_empty(), "{ordinary:?}");
+            assert_eq!(required.stderr, ordinary.stderr);
+            assert_eq!(required.stdout, ordinary.stdout, "{name}");
+            if json {
+                let report: Value = serde_json::from_slice(&required.stdout).unwrap();
+                assert_eq!(report["schema"], "semaprax.project-contract-verdict.v1");
+                assert_eq!(report["verdict"], name, "{report}");
+                match name {
+                    "proved" => assert_eq!(report["counts"]["proved_statically"], 1),
+                    "no_contracts" => assert_eq!(report["clauses"], serde_json::json!([])),
+                    "not_proved" => assert_eq!(report["counts"]["run_time"], 1),
+                    "incomplete" => assert_eq!(report["counts"]["not_checked"], 1),
+                    "counterexample" => assert_eq!(report["counts"]["counterexample"], 1),
+                    "failed" => assert_eq!(report["tests"]["status"], "failed"),
+                    _ => unreachable!(),
+                }
+            } else {
+                let text = String::from_utf8(required.stdout).unwrap();
+                assert!(
+                    text.starts_with(&format!("contract verdict: {name}\n")),
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    // Grammar errors are distinct from a computed negative verdict, even
+    // when replay would otherwise fail because the certificate is missing.
+    for args in [
+        &[file, strict][..],
+        &[file, strict, verdict],
+        &[strict, file, verdict],
+        &[file, verdict, strict, strict],
+        &[file, verdict, strict, "--unknown"],
+        &[file, verdict, strict, "--include-dependencies"],
+        &[file, "--emit-certificate", strict],
+        &[file, "--replay-only", strict],
+        &[file, "--replay-only", strict, "--json"],
+    ] {
+        let refused = cli(&root, args);
+        assert_eq!(refused.status.code(), Some(2), "{args:?} {refused:?}");
+        assert!(refused.stdout.is_empty(), "{args:?} {refused:?}");
+        assert!(!refused.stderr.is_empty(), "{args:?} {refused:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

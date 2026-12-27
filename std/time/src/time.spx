@@ -65,8 +65,8 @@ fn saturating_add_milliseconds(left: i64, right: i64) -> i64
     if left > 9223372036854775807 - right { 9223372036854775807 } else { left + right }
 }
 
-/// Check a proleptic Gregorian date in years 1 through 9999.
-/// Months and days start at 1. Only centuries divisible by 400 are leap years.
+// Check a proleptic Gregorian date in years 1 through 9999.
+// Months and days start at 1. Only centuries divisible by 400 are leap years.
 @id("std.time.utc_valid_date")
 fn utc_valid_date(year: i64, month: i64, day: i64) -> bool
     ensures !result || year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= 31
@@ -77,10 +77,10 @@ fn utc_valid_date(year: i64, month: i64, day: i64) -> bool
     year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= days
 }
 
-/// UTC date as year * 10000 + month * 100 + day for signed Unix seconds
-/// since 1970-01-01 00:00:00 UTC. Covers 0001-01-01 through 9999-12-31.
-/// Shift to March-based years so February closes each year. Each 400-year
-/// cycle has 146097 days. March to July and August to December each span 153 days.
+// UTC date as year * 10000 + month * 100 + day for signed Unix seconds
+// since 1970-01-01 00:00:00 UTC. Covers 0001-01-01 through 9999-12-31.
+// Shift to March-based years so February closes each year. Each 400-year
+// cycle has 146097 days. March to July and August to December each span 153 days.
 @id("std.time.utc_date")
 fn utc_date(seconds: i64) -> i64
     requires seconds >= -62135596800 && seconds <= 253402300799
@@ -97,8 +97,8 @@ fn utc_date(seconds: i64) -> i64
     year * 10000 + month * 100 + day
 }
 
-/// Seconds since UTC midnight for Unix seconds in years 1 through 9999.
-/// Every day has 86400 seconds. Leap seconds are excluded.
+// Seconds since UTC midnight for Unix seconds in years 1 through 9999.
+// Every day has 86400 seconds. Leap seconds are excluded.
 @id("std.time.utc_second_of_day")
 fn utc_second_of_day(seconds: i64) -> i64
     requires seconds >= -62135596800 && seconds <= 253402300799
@@ -107,8 +107,8 @@ fn utc_second_of_day(seconds: i64) -> i64
     (seconds + 62135596800) % 86400
 }
 
-/// ISO weekday of Unix seconds in years 1 through 9999, Monday 1 to Sunday 7.
-/// The first day of year 1 was a Monday in the proleptic Gregorian calendar.
+// ISO weekday of Unix seconds in years 1 through 9999, Monday 1 to Sunday 7.
+// The first day of year 1 was a Monday in the proleptic Gregorian calendar.
 @id("std.time.utc_weekday")
 fn utc_weekday(seconds: i64) -> i64
     requires seconds >= -62135596800 && seconds <= 253402300799
@@ -117,9 +117,9 @@ fn utc_weekday(seconds: i64) -> i64
     (seconds + 62135596800) / 86400 % 7 + 1
 }
 
-/// Signed seconds since 1970-01-01 00:00:00 UTC for a valid Gregorian date
-/// in years 1 through 9999 and seconds since midnight, excluding leap seconds.
-/// March 1 of year 0 lies 719468 days before the Unix epoch.
+// Signed seconds since 1970-01-01 00:00:00 UTC for a valid Gregorian date
+// in years 1 through 9999 and seconds since midnight, excluding leap seconds.
+// March 1 of year 0 lies 719468 days before the Unix epoch.
 @id("std.time.unix_seconds")
 fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
     requires utc_valid_date(year, month, day)

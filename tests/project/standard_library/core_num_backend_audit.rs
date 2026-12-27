@@ -38,3 +38,74 @@ fn core_num_random_time_test_execute_on_all_three_backends() {
             .collect(),
     );
 }
+
+// Import just the conversion. The calendar validator is a transitive
+// dependency through its first precondition, even with no other time API.
+#[test]
+fn utc_consumer_keeps_both_calendar_and_second_guards() {
+    let dir = temporary("utc-guards");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = dir.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "utc-consumer"
+version = "0.1.0"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.time = "=0.1.0"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/app.spx"),
+        "module consumer.app;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    for (args, expected) in [
+        ("2000, 2, 29, 0", Some(951782400)),
+        ("1900, 2, 29, 0", None),
+        ("1970, 1, 1, 86400", None),
+        ("1970, 1, 1, -1", None),
+    ] {
+        let snippet = format!(
+            r#"module consumer.tests;
+use function @id("std.time.unix_seconds") from std.time as unix_seconds;
+@id("consumer.tests.main") fn main() -> i64 {{ unix_seconds({args}) }}"#
+        );
+        let ast = semaprax::parse(&snippet, "tests.spx").unwrap();
+        std::fs::write(dir.join("src/tests.spx"), format::canonical(&ast)).unwrap();
+        project::with_authenticated_project(&manifest, |snapshot| {
+            let result = snapshot.execute_test(&project::ProjectExecutionOptions::default())?;
+            match (expected, result.outcome()) {
+                (Some(value), project::ProjectExecutionOutcome::Returned(actual)) => {
+                    assert_eq!(value, *actual)
+                }
+                (None, project::ProjectExecutionOutcome::LanguageFailure(status)) => {
+                    assert_eq!(
+                        status.domain_id(),
+                        semaprax::conformance::CONTRACT_STATUS_DOMAIN_V1
+                    );
+                    assert_eq!(
+                        status.code(),
+                        semaprax::conformance::CONTRACT_REQUIRES_FALSE_CODE
+                    );
+                }
+                (_, actual) => panic!("unix_seconds({args}): {actual:?}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

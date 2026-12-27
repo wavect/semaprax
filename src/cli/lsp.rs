@@ -336,7 +336,9 @@ impl<W: Write> Server<W> {
                     let item = root.and_then(|id| self.types(uri, &id, Types::Prepare));
                     return Ok(item.unwrap_or(Value::Null));
                 }
-                let project = self.project(uri).and_then(Result::ok);
+                let Ok(project) = self.project(uri).transpose() else {
+                    return Ok(Value::Null);
+                };
                 let sources = project.as_ref().map_or(&[][..], |p| p.sources.as_slice());
                 let module = Module::parse(uri, source, sources);
                 if method == "textDocument/hover" {
@@ -502,18 +504,20 @@ impl<W: Write> Server<W> {
     fn project(&self, uri: &str) -> Option<Result<Project, Vec<Diagnostic>>> {
         let path = text::path(uri)?;
         let root = project::locate(&path, &self.folders)?;
-        let open = |path: &Path| {
-            self.documents.iter().find_map(|(uri, document)| {
-                let text = document.text.as_ref().ok()?;
-                (text::path(uri)? == path).then(|| (uri.clone(), text.clone()))
-            })
-        };
-        let project = match Project::load(root, open) {
-            Ok(project) => project,
-            Err(errors) => return Some(Err(errors)),
-        };
-        let member = |source: &project::Source| text::path(&source.uri).as_ref() == Some(&path);
-        project.sources.iter().any(member).then_some(Ok(project))
+        // Decode each open URI once. Only a listed member can block this
+        // project, and two spellings never compete by map order or version.
+        let mut overlays = BTreeMap::new();
+        for (key, document) in &self.documents {
+            if let Some(local) = text::path(key) {
+                let entry = document.text.as_deref().map(|text| (key.as_str(), text));
+                overlays
+                    .entry(local)
+                    .and_modify(|slot| *slot = Err("multiple open URIs for this source"))
+                    .or_insert(entry.map_err(|_| "open source text is unavailable"));
+            }
+        }
+        let open = |path: &Path| overlays.get(path).copied();
+        Project::load(&root, &path, open).transpose()
     }
 
     /// Check every stale document and send its diagnostics.
@@ -524,6 +528,16 @@ impl<W: Write> Server<W> {
                 self.checked = Checked::new();
                 vec![(uri, vec![notice("the compiler failed on this file")])]
             });
+            // Closing an alias may move the report to another open URI or
+            // the saved spelling. Clear any notice left under the old key.
+            if !self.documents.contains_key(&uri)
+                && self.marked.contains(&uri)
+                && !reports.iter().any(|(key, _)| key == &uri)
+            {
+                self.marked.remove(&uri);
+                let params = json!({"uri": uri, "diagnostics": []});
+                self.notify("textDocument/publishDiagnostics", params)?;
+            }
             for (uri, rows) in reports {
                 self.stale.remove(&uri);
                 let shown = self.marked.remove(&uri);
@@ -597,25 +611,18 @@ impl<W: Write> Server<W> {
         let mut reports = Vec::new();
         let mut placed = 0;
         for source in &project.sources {
-            // A source open without usable text keeps its own notice.
-            let refused = self
-                .documents
-                .iter()
-                .any(|(uri, d)| d.text.is_err() && text::path(uri) == text::path(&source.uri));
             let own = errors
                 .iter()
                 .filter(|error| error.path.as_deref() == Some(source.relative.as_str()))
                 .cloned()
                 .collect::<Vec<_>>();
             placed += own.len();
-            if !refused {
-                let locate = |path: Option<&str>| {
-                    let mut sources = project.sources.iter();
-                    let source = sources.find(|source| path == Some(source.relative.as_str()))?;
-                    Some((source.uri.as_str(), source.text.as_str()))
-                };
-                reports.push((source.uri.clone(), rows(&own, &source.text, locate)));
-            }
+            let locate = |path: Option<&str>| {
+                let mut sources = project.sources.iter();
+                let source = sources.find(|source| path == Some(source.relative.as_str()))?;
+                Some((source.uri.as_str(), source.text.as_str()))
+            };
+            reports.push((source.uri.clone(), rows(&own, &source.text, locate)));
         }
         if placed < errors.len() {
             // Errors of the manifest or a package have no open source.

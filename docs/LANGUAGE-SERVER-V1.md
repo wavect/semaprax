@@ -105,6 +105,19 @@ the complete project with the open documents in place of their saved text, and
 reports errors in every listed source. All other documents are checked alone,
 as `semaprax check <file>` does.
 
+Local absolute URIs such as `file:/work/app.spx`, `file:///work/app.spx`
+and `FILE://LOCALHOST/work/app.spx` identify the same path. The server
+compares the scheme and localhost without ASCII case distinctions and
+decodes path escapes once. It excludes remote authorities, queries, fragments,
+network paths, backslashes and parent traversal from project lookup.
+The client URI stays on locations and edits. Versioned edits carry the
+version of the open document.
+
+When two open URIs identify one listed path, or a listed document lacks
+usable text, the server withholds project answers and edits. Close the extra
+document or send a complete replacement for unusable text to resume.
+Formatting and document symbols can still use a single available buffer.
+
 The server reads the manifest, the sources it lists and, for a project with
 package dependencies, the package files that `semaprax check` reads. It
 refuses links to files and folders outside the opened folder. It writes no

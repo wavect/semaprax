@@ -53,13 +53,22 @@ pub(super) fn range(text: &str, start: usize, end: usize) -> Value {
 
 /// The local path of a `file:` URI, or `None` for every other document.
 pub(super) fn path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let slash = rest.find('/')?;
-    if !matches!(&rest[..slash], "" | "localhost") || rest.contains(['?', '#']) {
+    let (scheme, rest) = uri.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") || !rest.starts_with('/') || rest.contains(['?', '#']) {
         return None;
     }
+    let path = if let Some(authority) = rest.strip_prefix("//") {
+        let slash = authority.find('/')?;
+        let host = &authority[..slash];
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return None;
+        }
+        &authority[slash..]
+    } else {
+        rest
+    };
     let mut bytes = Vec::new();
-    let mut rest = rest[slash..].bytes();
+    let mut rest = path.bytes();
     while let Some(byte) = rest.next() {
         if byte != b'%' {
             bytes.push(byte);
@@ -70,6 +79,10 @@ pub(super) fn path(uri: &str) -> Option<PathBuf> {
         bytes.push(u8::try_from(high * 16 + low).ok()?);
     }
     let text = String::from_utf8(bytes).ok()?;
+    // Decoding must not introduce a network or device path.
+    if text.starts_with("//") || text.contains('\\') {
+        return None;
+    }
     let text = match text.as_bytes() {
         [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &text[1..],
         _ => text.as_str(),

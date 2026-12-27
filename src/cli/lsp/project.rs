@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 const MANIFEST_FILE: &str = "semaprax.toml";
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
+type Overlay<'a> = std::result::Result<(&'a str, &'a str), &'static str>;
 
 #[derive(Clone)]
 pub(super) struct Source {
@@ -134,13 +135,23 @@ fn warnings(
 
 impl Project {
     /// `open` returns the URI and text of a document the client has open.
-    pub(super) fn load(
-        root: PathBuf,
-        open: impl Fn(&Path) -> Option<(String, String)>,
-    ) -> Result<Self> {
-        let real = std::fs::canonicalize(&root).map_err(|e| refused(&root, &e.to_string()))?;
+    pub(super) fn load<'a>(
+        root: &Path,
+        document: &Path,
+        open: impl Fn(&Path) -> Option<Overlay<'a>>,
+    ) -> Result<Option<Self>> {
+        let real = std::fs::canonicalize(root).map_err(|e| refused(root, &e.to_string()))?;
         let manifest = read(&real.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
         let manifest = ProjectManifest::parse(&manifest)?;
+        // An unavailable overlay must not block unlisted standalone files.
+        let listed = document.strip_prefix(root).ok();
+        if !manifest
+            .sources()
+            .iter()
+            .any(|name| Some(Path::new(name)) == listed)
+        {
+            return Ok(None);
+        }
         let mut remaining = MAX_TOTAL_SOURCE_BYTES;
         let mut sources = Vec::new();
         for relative in manifest.sources() {
@@ -149,12 +160,13 @@ impl Project {
                 path.extend(relative.split('/'));
                 path
             };
-            let named = below(&root);
+            let named = below(root);
+            let overlay = open(&named).transpose().map_err(|why| refused(&named, why))?;
             let saved = read(&below(&real), remaining);
-            let (uri, text, edited) = match open(&named) {
+            let (uri, text, edited) = match overlay {
                 Some((uri, text)) => {
                     let edited = saved.map_or(true, |saved| saved != text);
-                    (uri, text, edited)
+                    (uri.to_owned(), text.to_owned(), edited)
                 }
                 None => {
                     let uri = text::uri(&named)
@@ -172,11 +184,11 @@ impl Project {
                 edited,
             });
         }
-        Ok(Self {
+        Ok(Some(Self {
             real,
             manifest,
             sources,
-        })
+        }))
     }
 
     /// Check the complete project with the open documents in place. A project

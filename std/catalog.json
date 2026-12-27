@@ -11028,6 +11028,36 @@
           "effects": [],
           "ensures": 1,
           "head": [
+            "fn lcm_fits(left: i64, right: i64) -> bool",
+            "    requires left >= 0 && right >= 0",
+            "    ensures result == (left == 0 || right == 0 || left / gcd(left, right) <= i64_max() / right)"
+          ],
+          "id": "std.num.lcm_fits",
+          "kind": "function",
+          "name": "lcm_fits",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 2,
+          "head": [
+            "fn lcm(left: i64, right: i64) -> i64",
+            "    requires left >= 0 && right >= 0",
+            "    requires lcm_fits(left, right)",
+            "    ensures result == 0 == (left == 0 || right == 0)",
+            "    ensures left == 0 || right == 0 || result == left / gcd(left, right) * right"
+          ],
+          "id": "std.num.lcm",
+          "kind": "function",
+          "name": "lcm",
+          "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
             "fn pow(base: i64, exponent: i64) -> i64",
             "    requires exponent >= 0",
             "    ensures exponent > 0 || result == 1"

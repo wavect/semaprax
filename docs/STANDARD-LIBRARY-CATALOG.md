@@ -6400,6 +6400,24 @@ fn gcd(left: i64, right: i64) -> i64
     ensures result >= 0
 ```
 
+### `std.num.lcm_fits`
+
+```semaprax
+fn lcm_fits(left: i64, right: i64) -> bool
+    requires left >= 0 && right >= 0
+    ensures result == (left == 0 || right == 0 || left / gcd(left, right) <= i64_max() / right)
+```
+
+### `std.num.lcm`
+
+```semaprax
+fn lcm(left: i64, right: i64) -> i64
+    requires left >= 0 && right >= 0
+    requires lcm_fits(left, right)
+    ensures result == 0 == (left == 0 || right == 0)
+    ensures left == 0 || right == 0 || result == left / gcd(left, right) * right
+```
+
 ### `std.num.pow`
 
 ```semaprax

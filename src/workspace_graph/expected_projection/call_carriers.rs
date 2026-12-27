@@ -178,12 +178,32 @@ impl<'a> Names<'a> {
     }
 }
 
-fn compiler_dispatch(name: &str, proof: &mut Proof) -> bool {
+// Added to the original (name, result) invoice for every reached query.
+// Pay arity at both call boundaries, the stream and nested string name
+// loans, option producers/receivers and the by_call filter's captured
+// arity and borrowed op. Short-circuit paths keep the full envelope.
+const DISPATCH_EXTRA: usize = std::mem::size_of::<(
+    [usize; 4],
+    [&str; 4],
+    [Option<crate::stdin_stream_ops::PureOp>; 2],
+    [Option<crate::string_ops::StringOp>; 2],
+    [&usize; 2],
+    [&crate::string_ops::StringOp; 2],
+    [bool; 8],
+)>();
+
+fn compiler_dispatch(name: &str, arity: usize, proof: &mut Proof) -> bool {
+    #[cfg(test)]
+    if tests::dispatch::previous_selected() {
+        return tests::dispatch::previous(name, proof);
+    }
+    proof.bytes = proof.bytes.saturating_add(DISPATCH_EXTRA);
     let result = crate::vec_ops::field_unique::literal_call(name)
         || name == crate::vec_ops::field_update::NAME
         || name == crate::vec_field::NAME
         || name == crate::literal_format::NAME
-        || crate::string_ops::by_name(name).is_some()
+        || crate::stdin_stream_ops::pure_by_name(name).is_some()
+        || crate::string_ops::by_call(name, arity).is_some()
         || crate::str_ops::by_name(name).is_some()
         || crate::vec_ops::by_name(name).is_some()
         || crate::box_ops::by_name(name).is_some()
@@ -206,7 +226,7 @@ fn target(
     proof: &mut Proof,
 ) -> bool {
     proof.charge(&(program, authored, imports, name, arity));
-    if compiler_dispatch(name, proof) {
+    if compiler_dispatch(name, arity, proof) {
         return false;
     }
     for interface in &program.interfaces {

@@ -292,7 +292,7 @@ impl<'a, const N: usize> Directory<'a, N> {
     ) -> bool {
         #[cfg(test)]
         note(Event::Query);
-        if compiler_dispatch(name, proof) {
+        if compiler_dispatch(name, arity, proof) {
             return false;
         }
         // Last position is raw immutable-header DATA only. It cannot bypass

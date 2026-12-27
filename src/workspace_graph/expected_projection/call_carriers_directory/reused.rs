@@ -63,7 +63,7 @@ impl<'p, const N: usize> Lookup<'p> for Directory<'p, N> {
     ) -> Loan<'p> {
         #[cfg(test)]
         note(Event::Query);
-        if compiler_dispatch(name, proof) {
+        if compiler_dispatch(name, arity, proof) {
             return Loan::NONE;
         }
         // Last position is raw immutable-header DATA only. It cannot bypass

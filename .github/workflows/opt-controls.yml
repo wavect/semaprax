@@ -230,6 +230,19 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Compare original and lazy signature paths before any attribution edits
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          group=workspace_graph::expected_projection::call_absence_tests
+          cases=(
+            "$group::type_only_import_edges_match_the_original_call_walk_with_nested_local_calls"
+            "$group::signature_paths_preserve_imported_edges_and_only_charge_possible_references"
+          )
+          log="$RUNNER_TEMP/paths.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Forward diagnostic caller locations after measuring the uninstrumented owner
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         id: attribution
@@ -279,6 +292,7 @@ jobs:
             ${{ runner.temp }}/forecast.json
             ${{ runner.temp }}/catalog-*
             ${{ runner.temp }}/suffix.log
+            ${{ runner.temp }}/paths.log
           if-no-files-found: error
           retention-days: 7
 

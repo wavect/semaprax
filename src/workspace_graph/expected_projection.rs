@@ -779,10 +779,10 @@ pub(super) fn collect_expected_edges(
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     edges: &mut Vec<WorkspaceEdge>,
 ) -> Result<(), Vec<Diagnostic>> {
-    collect_expected_edges_impl::<false>(program, programs, module_paths, authored, edges)
+    collect_expected_edges_impl::<false, false>(program, programs, module_paths, authored, edges)
 }
 
-fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
+fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool, const EAGER_PATHS: bool>(
     program: &Program,
     programs: &[Program],
     module_paths: &BTreeMap<&str, &str>,
@@ -834,14 +834,11 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             TypeDeclarationKind::Resource { .. } => {}
             TypeDeclarationKind::Record { fields } => {
                 for (index, field) in fields.iter().enumerate() {
-                    collect_type_reference_edge(
+                    collect_type_reference_edge::<EAGER_PATHS>(
                         program,
                         &declaration.stable_id,
                         &field.ty,
-                        &budgeted_format(format_args!(
-                            "type.{}.field.{index}",
-                            declaration.stable_id
-                        )),
+                        format_args!("type.{}.field.{index}", declaration.stable_id),
                         declaration_type_uses,
                         module_paths,
                         authored,
@@ -851,13 +848,11 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             }
             TypeDeclarationKind::Class { fields, .. } => {
                 if let Some(parent) = &declaration.extends {
-                    let path =
-                        budgeted_format(format_args!("type.{}.extends", declaration.stable_id));
-                    collect_type_reference_edge(
+                    collect_type_reference_edge::<EAGER_PATHS>(
                         program,
                         &declaration.stable_id,
                         parent,
-                        &path,
+                        format_args!("type.{}.extends", declaration.stable_id),
                         declaration_type_uses,
                         module_paths,
                         authored,
@@ -865,14 +860,11 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                     )?;
                 }
                 for (index, field) in fields.iter().enumerate() {
-                    collect_type_reference_edge(
+                    collect_type_reference_edge::<EAGER_PATHS>(
                         program,
                         &declaration.stable_id,
                         &field.ty,
-                        &budgeted_format(format_args!(
-                            "type.{}.field.{index}",
-                            declaration.stable_id
-                        )),
+                        format_args!("type.{}.field.{index}", declaration.stable_id),
                         declaration_type_uses,
                         module_paths,
                         authored,
@@ -883,14 +875,14 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             TypeDeclarationKind::Variant { cases } => {
                 for (case_index, case) in cases.iter().enumerate() {
                     for (field_index, field) in case.fields.iter().enumerate() {
-                        collect_type_reference_edge(
+                        collect_type_reference_edge::<EAGER_PATHS>(
                             program,
                             &declaration.stable_id,
                             &field.ty,
-                            &budgeted_format(format_args!(
+                            format_args!(
                                 "type.{}.case.{case_index}.field.{field_index}",
                                 declaration.stable_id
-                            )),
+                            ),
                             declaration_type_uses,
                             module_paths,
                             authored,
@@ -907,25 +899,22 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
             shadowed: type_parameters,
         };
         for (index, param) in function.params.iter().enumerate() {
-            collect_type_reference_edge(
+            collect_type_reference_edge::<EAGER_PATHS>(
                 program,
                 &function.stable_id,
                 &param.ty,
-                &budgeted_format(format_args!(
-                    "function.{}.param.{index}",
-                    function.stable_id
-                )),
+                format_args!("function.{}.param.{index}", function.stable_id),
                 function_type_uses,
                 module_paths,
                 authored,
                 edges,
             )?;
         }
-        collect_type_reference_edge(
+        collect_type_reference_edge::<EAGER_PATHS>(
             program,
             &function.stable_id,
             &function.return_type,
-            &budgeted_format(format_args!("function.{}.return", function.stable_id)),
+            format_args!("function.{}.return", function.stable_id),
             function_type_uses,
             module_paths,
             authored,
@@ -1098,21 +1087,26 @@ impl<'a> ScopedTypeUses<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn collect_type_reference_edge(
+fn collect_type_reference_edge<const EAGER_PATHS: bool>(
     program: &Program,
     owner: &str,
     ty: &Type,
-    path: &str,
+    path: std::fmt::Arguments<'_>,
     type_uses: ScopedTypeUses<'_>,
     module_paths: &BTreeMap<&str, &str>,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     edges: &mut Vec<WorkspaceEdge>,
 ) -> Result<(), Vec<Diagnostic>> {
+    // Only named types can contain a reference, including in their
+    // arguments. Keep the eager path for the independent old walk.
+    if !EAGER_PATHS && (type_uses.uses.is_empty() || !matches!(ty, Type::Named { .. })) {
+        return Ok(());
+    }
     collect_type_reference_edge_at(
         program,
         owner,
         ty,
-        path,
+        &budgeted_format(path),
         None,
         type_uses,
         module_paths,

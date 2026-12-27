@@ -108,6 +108,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         list(&mut out, "rollups", &rollups);
         optional(&mut out, "canRead", &entity.can_read);
         optional(&mut out, "canWrite", &entity.can_write);
+        if entity.view.is_some() {
+            optional(&mut out, "view", &entity.view);
+        }
         out.push_str(",\n  },");
     }
     out.push_str("\n];\n");

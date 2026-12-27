@@ -3257,9 +3257,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "af5ed08002647e03042c411355c19bad44429c283e128a7a14674cd444cd4abf",
-      "full_raw_sha256": "c3c5009db87c7f6f0f80dfbc9f32e3075d681009cb2176accb4db4c1c247e7ff",
-      "full_authenticated_production_sha256": "a74604c6ddc682383bfd13f464996b7ca908fc468e6e8fa9817b6dd76626f301"
+      "full_manifest_sha256": "40b2d9e82faac68d81256591f50b6433917a4d685144121f1160cc3f8539ce93",
+      "full_raw_sha256": "b18edd3c456ae3f3072d20e8127afecdc7ff0ef95a57dcf25b1b42792e3a152e",
+      "full_authenticated_production_sha256": "9f9170d242dca0ca54939f83c3fe6754a04e599a6e14844828724cdf9c5a44b9"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3675,6 +3675,7 @@
         "src/workspace_graph/expected_projection/shared_local_callees/before903/paired.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/before903/shared_local_callees/modular_census.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/before_projection.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/classifier_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/constructor_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/controls_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/coupled_projection.rs",
@@ -4569,9 +4570,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "6cee5cde362ddb6caab0e9a66ebf1a0778d3b43ef4e8e9c9adca13d851324a7c",
-      "full_raw_sha256": "0bac3c44fe8317226d312f5ab589f837123ea3dc5c84ce26197d6c10316a1055",
-      "full_authenticated_production_sha256": "a7723f2f3129e302419b72d1124114118e24885e6e73e18d8730e99949cc5da5"
+      "full_manifest_sha256": "e550eacb293f7acffcd0ab6c80b8fd5577306d48e251ddfa058d2c35a8934caf",
+      "full_raw_sha256": "fac38a082050365af069933287dded14befc5325c7cb99eab40487b2d1c7501d",
+      "full_authenticated_production_sha256": "6043d8d807ab63e57f07281857e764e9f9948c4e3da2f1f503ba99ad51fdcf64"
     }
   }
 }

@@ -1362,9 +1362,10 @@ Use pure snake_case functions and direct literals. Paired view and summary recor
   `highlight: bool`. Count readable rows, enum cases or true flags
   (`count_active`), or sum stored i64 fields. No account summaries.
 - `fn task_action_complete(title: string, points: i64, stage: Stage) -> Task`
-  may use `requires`. For non-account rows, POST `{}` to
-  `/api/task/1/actions/complete` with session and CSRF. The server rechecks
-  permissions and validates the updated row.
+  may use `requires` or return a typed subset via `TaskChanges`.
+  For non-account rows, POST `{}` to
+  `/api/task/1/actions/complete` with session and CSRF. The server checks
+  permissions and the resulting row.
 
 - Unique `fn customer_key(email: string) -> string { email }` accepts any
   scalar key. Join fields with `string_concat`.

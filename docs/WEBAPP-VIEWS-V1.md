@@ -134,11 +134,16 @@ functions. For example, Workboard completes both workflow fields in a
 single operation.
 
 ```spx
-fn task_action_complete(title: string, points: i64, stage: Stage) -> Task
+record TaskChanges {
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+
+fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
     requires stage == Stage::Open {}
 {
-    Task {
-        title: title,
+    TaskChanges {
         points: points,
         stage: Stage::Done {},
         review: Stage::Done {},
@@ -148,8 +153,18 @@ fn task_action_complete(title: string, points: i64, stage: Stage) -> Task
 
 Define a pure `<entity>_action_<verb>` function on a stored entity other
 than the account. Use snake case for the entity path and verb. Bind
-parameters to stored fields by name and type. Return the entity itself
-with a direct record literal. Preconditions and field expressions use the
+parameters to stored fields by name and type. Return a direct record
+literal of the entity itself or a paired `<Entity>Changes` record.
+
+Declare each field that an action will replace with its exact stored name
+and type. A changes record must have at least one field. Multiple actions
+can share it. The compiler evaluates the initializers once in source order
+and fills the remaining fields from the current row. For example, neither
+action needs to receive or copy the title. The changes record has no
+collection, route or independent constraints. Keep invariants on the
+stored entity. The server validates the entire resulting row.
+
+Preconditions and field expressions use the
 same checked expression subset as other webapp functions. The compiler
 emits the available routes in `webapp --api`. An existing scalar
 `task_action_cost` still defines a computed field.

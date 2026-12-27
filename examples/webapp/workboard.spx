@@ -68,22 +68,26 @@ fn task_view(title: string, points: i64, stage: Stage) -> TaskView
     }
 }
 
-fn task_action_complete(title: string, points: i64, stage: Stage) -> Task
+record TaskChanges {
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+
+fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
     requires stage == Stage::Open {}
 {
-    Task {
-        title: title,
+    TaskChanges {
         points: points,
         stage: Stage::Done {},
         review: Stage::Done {},
     }
 }
 
-fn task_action_add_point(title: string, points: i64, stage: Stage, review: Stage) -> Task
+fn task_action_add_point(points: i64, stage: Stage, review: Stage) -> TaskChanges
     requires stage == Stage::Open {}
 {
-    Task {
-        title: title,
+    TaskChanges {
         points: points + 1,
         stage: stage,
         review: review,

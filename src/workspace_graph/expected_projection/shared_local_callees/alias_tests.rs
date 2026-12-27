@@ -38,6 +38,7 @@ fn fixture(count: usize) -> [Program; 2] {
 
 #[test]
 fn alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop() {
+    let _prior_signatures = super::record_signatures::deferred_tests::previous();
     let _before_provider = super::provider_tests::select_previous(true);
     // The independently frozen constructor preserves the previous layout.
     assert_eq!(
@@ -143,6 +144,7 @@ fn alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop() {
 
 #[test]
 fn alias_filter_collisions_hits_partial_scans_and_work_refusal() {
+    let _prior_signatures = super::record_signatures::deferred_tests::previous();
     for name in ["helper", "main", "héllo", "hxxxxx", ""] {
         let mut p = fixture(12);
         p[0].module_uses[11].alias = name.into();
@@ -189,6 +191,7 @@ fn alias_filter_collisions_hits_partial_scans_and_work_refusal() {
 
 #[test]
 fn alias_filter_exact_work_boundary_and_excluded_session() {
+    let _prior_signatures = super::record_signatures::deferred_tests::previous();
     let mut p = fixture(12);
     {
         let index = crate::workspace_graph::index_authored(&p).unwrap();

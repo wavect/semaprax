@@ -52,6 +52,7 @@ fn chain(position: usize, calls: usize) -> Vec<Program> {
 
 #[test]
 fn provider_position_cold_dense_and_complete_estimates() {
+    let _prior_signatures = super::record_signatures::deferred_tests::previous();
     for (position, calls) in [(1, 1), (1, 20), (14, 1), (14, 20)] {
         let p = chain(position, calls);
         let index = crate::workspace_graph::index_authored(&p).unwrap();
@@ -155,6 +156,7 @@ fn provider_position_cold_dense_and_complete_estimates() {
 
 #[test]
 fn provider_position_missing_copy_foreign_and_exhaustion_remain_closed() {
+    let _prior_signatures = super::record_signatures::deferred_tests::previous();
     let p = chain(14, 1);
     let index = crate::workspace_graph::index_authored(&p).unwrap();
     let program = &p[13];

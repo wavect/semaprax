@@ -97,6 +97,20 @@ backing, receivers and teardown keep their complete new invoice even when
 zero calls qualify. Cold losses and whole-caller deltas require actual owning
 measurements, not subtraction of a source-derived expression alone.
 
+### Modular signature ancestry (#3361)
+
+A modular local-call proof session delays its record ancestry array until the first
+nonprimitive result or parameter type (#3361). Its prepaid signature prefix
+covers the header, primitive discriminants, parameter iterator and terminal
+advance. Every result type still costs one logical visit. Each parameter
+still costs a separate advance and visit. The first nonprimitive type and
+the remaining iterator move to a separately prepaid record walk. That walk
+retains the complete earlier ancestry and recursive checks, including cycle,
+alias and provider checks. No type is visited twice. A record result can
+cost more because the prefix and transfer are additional charges. The
+signature proof alone grants no callee slot. Local binding, compiler-name
+exclusion, ownership of the source and arity checks remain independent.
+
 ### Byte callees and temporary signatures (#3353)
 
 The mode-six estimate still charges the entire extra callee slot for

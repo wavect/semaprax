@@ -182,7 +182,22 @@ jobs:
           descriptors=$projection::mode6_identity::descriptor_discount
           bound=$descriptors::descriptor_bound
           carriers=$projection::call_carriers
+          authority=$projection::private_layout::authority
           cases=(
+            "$authority::view_tests::borrowed_view_matches_saved_old_roots_and_verdicts_and_charges_only_its_proof"
+            "$authority::view_tests::class_methods_keep_the_saved_owned_map_with_identical_roots"
+            "$authority::view_tests::stale_partial_wider_forged_duplicate_and_foreign_bindings_refuse"
+            "$authority::view_tests::same_cardinality_child_replacements_and_current_slice_entry_forgeries_refuse_in_the_proof"
+            "$authority::view_tests::borrowed_authority_retains_only_frames_and_roots_with_exact_one_short_and_drop"
+            "$authority::invocation::scratch::tests::sequential_leases_repeat_complete_old_roots_work_queries_and_current_callbacks"
+            "$authority::invocation::scratch::tests::roots_backing_is_paid_once_exact_short_floor_sticky_and_drop_are_observed"
+            "$authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible"
+            "$authority::invocation::scratch::tests::foreign_bindings_overlap_current_work_and_unwind_cannot_reuse_stale_authority"
+            "$authority::invocation::scratch::tests::incomplete_partial_walk_and_overflow_layout_never_publish_roots"
+            "$authority::invocation::scratch::tests::all_four_complete_consumers_match_independent_previous_receivers_and_six_diagnostic_fields"
+            "$authority::invocation::tests::one_invocation_preserves_old_authority_universe_and_current_caller_checks"
+            "$authority::invocation::tests::foreign_same_cardinality_authority_and_map_binding_fail_stickily"
+            "$authority::invocation::tests::held_frames_are_funded_once_and_repeated_roots_keep_exact_short_and_drop_controls"
             workspace_graph::loan_retention::scratch_tests::compact_endpoints::exact_ordered_endpoint_backing_and_refusal_through_drop
             "$descriptors::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing"
             "$descriptors::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"

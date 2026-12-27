@@ -113,7 +113,7 @@ exclusion, ownership of the source and arity checks remain independent.
 
 ### Byte callees and temporary signatures (#3353)
 
-The mode-six estimate still charges the entire extra callee slot for
+The original mode-six estimate charged the entire extra callee slot for
 `byte_len` and `byte_get`. The test-only observation starts with resolved,
 validated calls. A spelling alone cannot distinguish lexical bindings,
 imports, methods, generated calls or malformed inputs. No source selector or
@@ -162,6 +162,34 @@ carriers through drop, the complete staged plans, and the ledger at every
 limit and floor through one byte above the signature debit. These measure
 requested allocations within the observation window. The full callee
 allowance remains in both estimates.
+
+### Direct byte reads in the final uncached estimate (#3353)
+
+After #3363, a direct compiler call on the unique first borrowed slice
+can omit its one static callee text slot. The original characterization
+still runs with this rule disabled. The proof uses the existing complete
+binding, owner and method checks. It requires an explicit monomorphic
+function, no imports, interfaces or declared types, at most 32 functions,
+no colliding name or operation ID, ordinary call spans and no type arguments.
+A get index must be a usize literal or a unique unshadowed usize value
+parameter among at most eight parameters. Uncertain calls retain the slot.
+The expression and operand identities, existing scalar result calculation,
+nominal Option result, shared carriers and live ID writes stay independent.
+
+Ordinary replay borrows the operation tag. Selected retained replay
+independently prepays parameter storage, the exact temporary string and
+shared ID backing, names and type clones in `typed_storage::static_params`.
+The recursive owned construction is a test oracle. Candidate descriptors
+are outside this uncached build.
+
+Both estimates pay `byte_reads::STEP` before each attempted proof, including
+misses. On a 64-bit host this is 208 bytes per attempt per estimate. The
+`byte_callees_reconcile_document_slots_scratch_and_real_hir` control requires
+26 of the 28 calls in the checked-in JSON document module to qualify. Two
+gets use local indices. At width 30 this would remove 12,480 bytes from
+each estimate and add 11,648 bytes of scratch across both. The invoices
+are separate. A miss can cost scratch without saving any retained bytes.
+This calculation establishes neither application admission nor an RSS change.
 
 ## Ordinary empty-renewal branch clone
 

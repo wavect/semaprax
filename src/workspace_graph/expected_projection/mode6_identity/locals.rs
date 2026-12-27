@@ -215,14 +215,23 @@ fn initializer(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<b
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Proof {
     Unknown,
+    // Only the call itself may supply a view initializer. This marker
+    // never passes through a block, conditional, alias or scalar proof.
+    DirectView,
     Structural,
     Extended,
 }
 
 impl Proof {
+    fn scalar(self) -> bool {
+        matches!(self, Self::Structural | Self::Extended)
+    }
+
     fn both(self, other: Self) -> Self {
         match (self, other) {
-            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            (Self::Unknown | Self::DirectView, _) | (_, Self::Unknown | Self::DirectView) => {
+                Self::Unknown
+            }
             (Self::Structural, Self::Structural) => Self::Structural,
             _ => Self::Extended,
         }
@@ -244,7 +253,12 @@ fn leaf(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<Proof> {
                 && name != "result"
                 && context.declared.program.interfaces.is_empty()
                 && context.declared.program.module_uses.len() <= 64
-                && !context.declared.program.module_uses.iter().any(|u| u.alias == *name)
+                && !context
+                    .declared
+                    .program
+                    .module_uses
+                    .iter()
+                    .any(|u| u.alias == *name)
                 && crate::byte_ops::by_name(name).is_none()
                 && crate::map_ops::by_name(name).is_none()
                 && crate::list_ops::by_name(name).is_none()
@@ -290,15 +304,17 @@ fn visit(
     if depth >= 128 {
         return Some(None);
     }
+    let direct = direct_view(expression, context);
     let mut count = usize::from(
-        direct_view(expression, context)
+        direct
             || (context.fields.is_some()
                 && matches!(expression.kind, ExprKind::Project { .. })
                 && {
                     context.declared.scratch.reserve(fields::LOOKUP)?;
                     fields::direct(expression, context)
                 })
-            || matches!(&expression.kind, ExprKind::Var(name) if context.counts.get(name.as_str()).is_some_and(|binding| binding.active)),
+            || matches!(&expression.kind, ExprKind::Var(name) if context.counts.get(name.as_str())
+                .is_some_and(|binding| binding.active || binding.scope == Scope::VIEW)),
     );
     let proof;
     if let ExprKind::Block { statements, tail } = &expression.kind {
@@ -324,6 +340,8 @@ fn visit(
             if let Statement::Let {
                 name,
                 declared,
+                mutable,
+                syntax,
                 value,
                 ..
             } = statement
@@ -338,21 +356,34 @@ fn visit(
                     // initializer rule for reads, including compiler calls.
                     let scalar = if let Some(ty) = declared {
                         primitive(ty)
-                    } else if value_proof != Proof::Unknown {
+                    } else if value_proof.scalar() {
                         true
                     } else if matches!(value.kind, ExprKind::Var(_) | ExprKind::Call { .. }) {
                         initializer(value, context)?
                     } else {
                         false
                     };
-                    let scope = if context.fields.is_some() && declared.is_none() {
+                    // A direct unshadowed view returns Str or SliceU8.
+                    // A later read keeps its expression and Place root.
+                    // Only the nominal slot is absent. Reuse this walk's
+                    // call verdict and scope byte, with no second lookup.
+                    let scope = if value_proof == Proof::DirectView
+                        && !scalar
+                        && !*mutable
+                        && declared.is_none()
+                        && matches!(syntax, crate::ast::LetSyntax::Authored)
+                        && !name.is_empty()
+                        && name != "result"
+                    {
+                        Scope::VIEW
+                    } else if context.fields.is_some() && declared.is_none() {
                         Scope::initializer(value, context.declared)?
                     } else {
                         Scope::VISIBLE
                     };
                     let binding = context.counts.get_mut(name.as_str()).unwrap();
                     binding.scope = scope;
-                    binding.result_scalar = scalar && value_proof != Proof::Unknown;
+                    binding.result_scalar = scalar && value_proof.scalar();
                     if scalar {
                         if active_count == MAX_NAMES {
                             return Some(None);
@@ -369,7 +400,11 @@ fn visit(
             return Some(None);
         };
         count = count.checked_add(tail_count)?;
-        proof = tail_proof;
+        proof = if tail_proof.scalar() {
+            tail_proof
+        } else {
+            Proof::Unknown
+        };
         for statement in statements {
             if let Statement::Let { name, .. } = statement {
                 let binding = context.counts.get_mut(name.as_str()).unwrap();
@@ -435,7 +470,9 @@ fn visit(
                         return Some(None);
                     }
                 }
-                if need_leaf {
+                if need_leaf && direct && view_reads() {
+                    Proof::DirectView
+                } else if need_leaf {
                     leaf(expression, context)?
                 } else if scalar_expression_identity_discount(&expression.kind) != 0 {
                     Proof::Structural
@@ -461,6 +498,33 @@ fn visit(
 }
 
 #[cfg(test)]
-mod result_tests;
-#[cfg(test)]
 mod field_tests;
+#[cfg(test)]
+mod result_tests;
+
+fn view_reads() -> bool {
+    #[cfg(test)]
+    if BEFORE_VIEW_READS.get() {
+        return false;
+    }
+    true
+}
+
+#[cfg(test)]
+thread_local! {
+    static BEFORE_VIEW_READS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(super) fn before_view_reads() -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BEFORE_VIEW_READS.set(self.0);
+        }
+    }
+    Restore(BEFORE_VIEW_READS.replace(true))
+}
+
+#[cfg(test)]
+mod view_read_tests;

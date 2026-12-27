@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       loop_guards:
-        description: With carrier_checks, indexed_context and resume_carriers, retry only guards and indexed bytes
+        description: With checked_word, also check pair syntax, scalar failures and byte exports. Or retry with indexed_context and resume_carriers
         type: boolean
         default: false
       indexed_context:
@@ -696,6 +696,18 @@ jobs:
           for name in "${cases[@]}"; do
             grep -F "$name" "$log" | grep -Eq '^test .* \.\.\. ok$'
           done
+      - name: Check public byte exports and legacy ABI
+        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_bytes.sh
+      - name: Check first failures, exact timed units and canonical pair projections
+        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_runtime.sh
+      - name: Check the frozen scalar template, prior source receipts and validation reuse
+        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_controls.sh
       - name: Preserve individual check and run receipts
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -704,6 +716,7 @@ jobs:
           path: |
             ${{ runner.temp }}/u32/
             ${{ runner.temp }}/word-*.log
+            ${{ runner.temp }}/opt-*.log
           if-no-files-found: error
           retention-days: 7
 
@@ -735,21 +748,7 @@ jobs:
       - name: Check public byte exports and legacy ABI
         if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            standard_library::byte_spans::byte_spans_execute_on_all_three_backends
-            owned_bytes_npm::legacy_project_v3_wasm_projection_remains_byte_pinned
-            owned_bytes_npm::legacy_project_v3_leaf_guards_cover_reentry_and_exclude_mixed_modules
-            byte_outcome_helpers::public_word_matches_run_real_library_exports_with_fixed_scratch_and_status
-            byte_outcome_helpers::public_word_matches_refuse_storage_escape_guards_and_other_sources
-            byte_outcome_helpers::a_byte_export_calls_helpers_with_an_authored_option
-          )
-          log="$RUNNER_TEMP/opt-0.log"
-          cargo test --offline --locked --color never -p semaprax --test project --test useful_data --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
+        run: bash scripts/opt_guard_bytes.sh
       - name: Check portable ShiftSim and bounded byte scans
         if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
@@ -776,51 +775,11 @@ jobs:
       - name: Check first failures, exact timed units and canonical pair projections
         if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            casts::casts_out_of_range_fail_checked
-            status_abi::native_entry_wrapper_preserves_arithmetic_failure_compatibility
-            status_abi::native_scalar_status_out_abi_preserves_poison_and_exact_failures
-            status_abi::native_status_arena_exhaustion_never_returns_a_language_token
-            status_abi::loop_guards_match_complete_measured_translation_units
-            printing_web::scoped_pair::pair_binding_compacts_in_order_and_keeps_comments_and_generated_names
-            printing_web::scoped_pair::pair_binding_keeps_explicit_projections_and_other_discards_visible
-            printing_web::scoped_pair::pair_binding_revalidates_edited_projections_and_new_readers
-            printing_web::scoped_pair::pair_binding_preserves_multiple_uses_and_the_canonical_graph
-            printing_web::scoped_pair::pair_binding_avoids_capture_and_respects_function_shadowing
-            printing_web::scoped_pair::pair_binding_keeps_shape_checks_and_first_failure
-            printing_web::scoped_pair::pair_binding_right_finishes_first_without_reordering_results_or_failures
-          )
-          log="$RUNNER_TEMP/opt-1.log"
-          cargo test --offline --locked --color never -p semaprax --test language --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
+        run: bash scripts/opt_guard_runtime.sh
       - name: Check the frozen scalar template, prior source receipts and validation reuse
         if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            workspace_graph::expected_projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
-            workspace_graph::expected_projection::import_stub::core_proofs::tests::complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
-            workspace_graph::expected_projection::prelude_forecast::tests::complete_receiving_sources_reconstruct_pinned_originals
-            codegen::tests::scalar_c_output_matches_the_committed_pre_resource_template_baseline
-            cache_codec::carriers::tests::scoped_pair_syntax_roundtrip_keeps_binding_and_rejects_unknown_tag
-            codegen::native_scalar_runtime::tests::plain_scalar_runtime_preserves_checked_code_and_refuses_other_profiles
-            codegen::native_emit::emission::validation_reuse_tests::ordinary_route_matches_complete_previous_emission_and_removes_one_validation
-            codegen::native_emit::emission::validation_reuse_tests::hostile_hir_and_profile_diagnostics_keep_original_precedence
-            codegen::native_emit::emission::validation_reuse_tests::initial_h006_refusal_is_unchanged_and_never_reaches_abi
-            codegen::native_emit::emission::validation_reuse_tests::active_budget_removes_exactly_the_duplicate_validator_debits
-            codegen::native_emit::emission::validation_reuse_tests::ordinary_receivers_replay_loan_inventory_cleanup_status_and_identity
-            codegen::native_emit::emission::validation_reuse_tests::inherited_ordinary_provider_receipt_refuses_foreign_programs_and_selected_profiles
-            codegen::native_emit::emission::validation_reuse_tests::candidate_staged_receipt_preserves_native_bytes_and_output_refusal
-            codegen::native_emit::emission::validation_reuse_tests::candidate_staged_receipt_refuses_mutated_hir_before_emission
-          )
-          log="$RUNNER_TEMP/opt-2.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+        run: bash scripts/opt_guard_controls.sh
       - name: Check reversible context, help and checked comma edits
         if: ${{ !cancelled() && !inputs.loop_guards && steps.deps.outcome == 'success' }}
         shell: bash

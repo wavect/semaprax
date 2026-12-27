@@ -4,7 +4,7 @@
 //! space: `file_read in/a.txt`. An expectation names an operation, which then
 //! matches each of its calls, or one such call.
 
-use super::{ARGUMENTS, ENVIRONMENT, FILE_READ, FILE_WRITE, STDERR, STDIN, STDOUT};
+use super::{ARGUMENTS, CLOCK, ENVIRONMENT, FILE_READ, FILE_WRITE, STDERR, STDIN, STDOUT};
 use crate::ast::{TestInput, TestInputKind};
 use crate::filesystem_provider::validate_path;
 use crate::interpreter::effect_trace::{EffectCall, EffectOperand};
@@ -14,7 +14,7 @@ const MAX_LISTED: usize = 16;
 
 /// The operations an expectation can name, with the effect each one uses.
 /// `stdout_append` and `println` are `stdout_write` calls, as in a recording.
-static OPERATIONS: [(&str, &str); 12] = [
+static OPERATIONS: [(&str, &str); 13] = [
     ("args_len", ARGUMENTS),
     ("arg_utf8", ARGUMENTS),
     ("stdin_read", STDIN),
@@ -27,6 +27,7 @@ static OPERATIONS: [(&str, &str); 12] = [
     ("file_write_atomic", FILE_WRITE),
     ("stdout_write", STDOUT),
     ("stderr_write", STDERR),
+    ("clock_read", CLOCK),
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]

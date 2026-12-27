@@ -3,6 +3,9 @@ use super::native_test::{NativeFixture, MANIFEST};
 use super::*;
 use serde_json::Value;
 
+#[path = "declared_inputs/clock_calls.rs"]
+mod clock_calls;
+
 const PERMITS: &str = "fs.read, fs.write, process.args.read, process.environment.read, process.stderr.write, process.stdin.read, process.stdout.write";
 
 /// Functions that use every channel, then `test`.

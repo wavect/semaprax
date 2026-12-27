@@ -311,3 +311,5 @@ fn private_layout_reconstructs_and_prepays_each_site() {
         assert_eq!(seen, [true; 2]);
     }
 }
+
+mod ordinary;

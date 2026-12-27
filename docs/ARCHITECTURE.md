@@ -4865,7 +4865,11 @@ that revision's typed cross-file analysis index and the calls inside one file
 (`src/workspace_analysis/local_calls.rs`). The CLI projects those
 authenticated facts into positional `semaprax.project-agent-context.v1` rows,
 binding the complete underlying artifact digest while applying the caller's
-byte bound only to transferred compact bytes. File inputs retain the existing
+byte bound only to transferred compact bytes. The explicit Project
+`--indexed` projection uses the same revision and replaces repeated edge
+endpoints by positions in that response’s node array. The [v2 wire
+format](AGENT-CONTEXT-V2.md#indexed-project-edges) preserves unmatched
+identity and path pairs inline. File inputs retain the existing
 Agent Context v1/v2 route and bytes. Direction, depth, and node bounds map
 exactly; Project context rejects file-only facet filters.
 

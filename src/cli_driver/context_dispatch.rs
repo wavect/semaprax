@@ -8,9 +8,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("context requires a symbol name or stable id");
         2
     })?;
-    let (context_args, rust_index, candidates) = cli::context::split_rust_index_option(args)?;
+    let (context_args, rust_index, projection) = cli::context::split_context_options(args)?;
     let options = context_options(&context_args)?;
-    if candidates {
+    if projection == cli::context::Projection::Candidates {
         let output = cli::context::candidates(
             &path,
             symbol,
@@ -32,6 +32,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         &context_args[3..],
         &options,
         rust_index.as_deref().map(Path::new),
+        projection,
         |errors| report(errors, false),
     )? {
         println!("{context}");

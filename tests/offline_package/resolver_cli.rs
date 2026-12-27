@@ -147,6 +147,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         (PACKET, ""),
+        ("semaprax context <project> <stable-id> --indexed [--direction forward|reverse|both] [--depth N] [--max-bytes N] [--max-nodes N]\n", ""),
         (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--fail-undecided] [--max-steps N] [--max-bytes N] [--target interpreter]\n",
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--target interpreter]\n",

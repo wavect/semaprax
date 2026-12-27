@@ -243,6 +243,7 @@ fn authenticated_calculator_directory_and_manifest_match_previous_projection() {
             &args[3..],
             &options,
             None,
+            super::Projection::Standard,
             |errors| panic!("{errors:?}"),
         )
         .unwrap()

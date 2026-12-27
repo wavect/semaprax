@@ -1,3 +1,15 @@
+## Project context and JSON boundaries
+
+- [Indexed Project context](docs/AGENT-CONTEXT-V2.md#indexed-project-edges)
+  offers shorter call edges with `context <project> <stable-id> --indexed`.
+  The default projection keeps its wire format. Both bound their rendered
+  output while counting the complete size of a refused answer (#3350, #3351).
+- JSON unwrap reports the final error location even when a duplicate key
+  contains apparent byte offsets. The parser checks the input limit before
+  taking ownership (#3333, #3334).
+- The editor reads complete header names and keeps extension fields from
+  changing the next message’s byte count (#3340).
+
 ## Source packets and partial Wasm proofs
 
 - [Exact text packets](docs/SOURCE-PACKET-V1.md#exact-text-with-contracts-and-effects-3202)

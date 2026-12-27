@@ -316,7 +316,10 @@ fn parsing_alone_does_not_reserve_the_projection_helper() {
         graph::to_json(&parse(&short, path).unwrap()).unwrap()
     );
     prints(&short, 7, "");
-    let uses_helper = source.replace("=> json_cut()", "=> value.as_i64().unwrap_or(0)");
+    let uses_helper = source.replace(
+        "=> json_cut()",
+        "=> { let held: Json = value; held.as_i64().unwrap_or(0) }",
+    );
     let error = parse(&uses_helper, path).unwrap_err();
     assert_eq!(error.code, "SPX-S113");
     assert!(error.message.contains("json_cut"));
@@ -334,7 +337,7 @@ fn probe(size: i64) {
     for i in 0..17 { pad = string_repeat(pad, 2); }
     let body = string_slice(pad, 0, size - SHELL);
     let quoted = "\"" + body + "é\"";
-    let mut v = json_with(json_object(), "pad", json_plain(quoted));
+    let mut v: Json = json_with(json_object(), "pad", json_plain(quoted));
     v["n"] = 7;
     println(string_len(v.to_string()));
     println(v["n"].as_i64().unwrap_or(-1));

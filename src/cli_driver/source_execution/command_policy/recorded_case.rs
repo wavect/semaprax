@@ -2,7 +2,7 @@
 //! run as a test on declared inputs, printed to append to the file.
 use super::recording::Recording;
 use super::{checked_with_text, report};
-use semaprax::declared_inputs::{case_from_recording, RecordedRun};
+use semaprax::declared_inputs::{case_from_recording_with_clock_reads, RecordedRun};
 use semaprax::interpreter::command_journal::JournalCall;
 use std::path::Path;
 
@@ -44,6 +44,7 @@ pub(crate) fn print_case(args: &[String]) -> Result<(), u8> {
         returned,
         ..RecordedRun::default()
     };
+    let mut clock_reads = Vec::new();
     for call in recording.take_calls()? {
         match call {
             JournalCall::StdoutWrite(bytes) => run.stdout.extend(bytes),
@@ -58,17 +59,25 @@ pub(crate) fn print_case(args: &[String]) -> Result<(), u8> {
                     "a file read failed, and a declared file is always readable",
                 ))
             }
-            JournalCall::ClockRead { .. } => {
-                return Err(refuse(
-                    "the program read the clock, and no attribute declares a time",
-                ))
-            }
+            JournalCall::ClockRead { ms } => clock_reads.push(ms),
             JournalCall::ArgsLen | JournalCall::ArgUtf8 { .. } | JournalCall::StdinRead => {}
         }
     }
+    if !clock_reads.is_empty() && !recording.grants_clock() {
+        return Err(refuse(
+            "recording lacks a clock.read grant or has invalid grants",
+        ));
+    }
     let (_, text) = checked_with_text(path, false)?;
-    let case = case_from_recording(&text, path, name, &run, recording.max_steps)
-        .map_err(|errors| report(&errors, false))?;
+    let case = case_from_recording_with_clock_reads(
+        &text,
+        path,
+        name,
+        &run,
+        recording.max_steps,
+        &clock_reads,
+    )
+    .map_err(|errors| report(&errors, false))?;
     print!("{case}");
     Ok(())
 }

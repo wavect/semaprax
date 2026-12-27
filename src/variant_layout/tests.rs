@@ -545,3 +545,30 @@ fn compiler_owned_two_owned_result_rejects_retained_declaration_drift() {
     assert!(VariantLayout::for_type(&program, VariantTarget::Native64, &instance).is_err());
     assert_eq!(hir::validate(&program).unwrap_err().code, "SPX-H006");
 }
+
+#[test]
+fn unsigned_word_is_not_a_variant_payload_even_with_i32_layout() {
+    let mut program = resolved();
+    let variant = DeclarationId::new("choice.type");
+    for target in [VariantTarget::Native64, VariantTarget::Wasm32] {
+        for ty in [ResolvedType::I32, ResolvedType::U32] {
+            let item = program
+                .types
+                .iter_mut()
+                .find(|item| item.id == variant)
+                .unwrap();
+            let ResolvedTypeDeclarationKind::Variant { cases } = &mut item.kind else {
+                unreachable!()
+            };
+            cases[1].fields[0].ty = ty.clone();
+            let layout = VariantLayout::for_variant(&program, target, &variant);
+            if ty == ResolvedType::I32 {
+                layout.unwrap();
+            } else {
+                let error = layout.unwrap_err();
+                assert_eq!(error.code, "SPX-H006");
+                assert!(error.message.contains("not a direct Copy scalar"));
+            }
+        }
+    }
+}

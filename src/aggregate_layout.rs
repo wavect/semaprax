@@ -370,7 +370,7 @@ pub(crate) fn scalar_size_align(
 ) -> Result<(u32, u32), Diagnostic> {
     match ty {
         ResolvedType::I64 => Ok((8, 8)),
-        ResolvedType::I32 | ResolvedType::U32 => Ok((4, 4)),
+        ResolvedType::I32 => Ok((4, 4)),
         ResolvedType::Char => Ok((4, 4)),
         ResolvedType::U8 => match target {
             AggregateTarget::Native64 => Ok((1, 1)),
@@ -636,7 +636,6 @@ fn bounded_layout_instance_is_admitted(
             }
             Frame::Type(
                 ResolvedType::I64
-                | ResolvedType::U32
                 | ResolvedType::I32
                 | ResolvedType::Char
                 | ResolvedType::U8
@@ -674,7 +673,9 @@ fn bounded_layout_instance_is_admitted(
                         arguments.as_slice(),
                         [ResolvedType::I64 | ResolvedType::Bool]
                     );
+                // A phantom parameter need not appear in any substituted field.
                 if arguments.len() != item.type_parameters.len()
+                    || arguments.contains(&ResolvedType::U32)
                     || (owned_text
                         && ((!arguments.is_empty() && !vector_root)
                             || program
@@ -696,6 +697,7 @@ fn bounded_layout_instance_is_admitted(
             }
             Frame::Type(
                 ResolvedType::Never
+                | ResolvedType::U32
                 | ResolvedType::Unit
                 | ResolvedType::ArrayU8(_)
                 | ResolvedType::String

@@ -110,3 +110,41 @@ fn cached_unsigned_word_rejects_forged_operations_types_and_ownership() {
         assert_eq!(error.code, "SPX-H006", "mutation {change}: {error:?}");
     }
 }
+
+#[test]
+fn cached_unsigned_word_is_not_a_collection_element_or_callback_slot() {
+    let source = r#"module test.words;
+@id("words.count") fn count(values: borrow Vec<i64>) -> usize { vec_len<i64>(values) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let ast = crate::check(source, "words.spx").unwrap();
+    let original = cached(&hir::resolve(&ast).unwrap());
+    hir::validate(&original).unwrap();
+    let validator = super::HirValidator::new(&original).unwrap();
+    validator.validate_type(&T::U32).unwrap();
+    for ty in [
+        crate::vec_ops::resolved_vec(T::U32),
+        T::Function {
+            parameters: vec![T::U32],
+            result: Box::new(T::I64),
+        },
+        T::Function {
+            parameters: vec![T::I64],
+            result: Box::new(T::U32),
+        },
+    ] {
+        assert_eq!(validator.validate_type(&ty).unwrap_err().code, "SPX-H006");
+    }
+    let mut forged = cached(&original);
+    let count = forged
+        .functions
+        .iter_mut()
+        .find(|f| f.name == "count")
+        .unwrap();
+    assert_eq!(count.params[0].ty, crate::vec_ops::resolved_vec(T::I64));
+    count.params[0].ty = crate::vec_ops::resolved_vec(T::U32);
+    assert_eq!(
+        hir::validate(&cached(&forged)).unwrap_err().code,
+        "SPX-H006"
+    );
+}

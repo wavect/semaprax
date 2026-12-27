@@ -726,6 +726,12 @@ jobs:
           cat "$WORK/wrong.log"
           [[ $status == 1 ]]
           grep -F 'error[E0271]' "$WORK/wrong.log"
+          for check in conflict:E0499 lifetime:E0597 receiver:E0631; do
+            status=0
+            "${probe[@]}" "$src/${check%:*}.rs" 2>"$WORK/$check.log" || status=$?
+            test "$status" = 1
+            grep -F "error[${check#*:}]" "$WORK/$check.log"
+          done
 
       - name: Check row transformations, presentation and the unmodified Project inputs
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -736,6 +742,7 @@ jobs:
             webapp::tests::actions::
             webapp::tests::changes::
             webapp::tests::forms::
+            webapp::tests::defaults::
             webapp::tests::the_language_card_web_example_projects
             preplan_census_
             webapp::tests::views::
@@ -747,7 +754,7 @@ jobs:
           )
           log="$RUNNER_TEMP/recheck.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 30 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 34 passed; 0 failed;' "$log"
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web

@@ -24,10 +24,15 @@ test("summary counts true flags and renders hostile markup as text", async ({ pa
     for (const [id, active, count] of [[1, false, 0], [2, true, 1], [3, true, 2]]) {
       await page.goto(url("#/flag/new"));
       await form();
+      await expect(note).toHaveValue("<img src=x onerror=alert(1)> & draft");
+      await expect(enabled).toBeChecked();
       await enabled.setChecked(active);
       if (id === 1) {
+        await note.fill("");
         await page.getByRole("button", { name: "Create" }).click();
         await expect(note).toHaveAccessibleDescription(/string_len\(note\) > 0/);
+        await expect(note).toHaveValue("");
+        await expect(enabled).not.toBeChecked();
         expect(writes).toEqual([]);
       }
       await note.fill("Flag " + id);
@@ -41,6 +46,10 @@ test("summary counts true flags and renders hostile markup as text", async ({ pa
       await expect(card.locator("img")).toHaveCount(0);
       await expect(card.locator(".big")).toHaveText(String(count));
     }
+    await page.goto(url("#/flag/1/edit"));
+    await form();
+    await expect(note).toHaveValue("Flag 1");
+    await expect(enabled).not.toBeChecked();
     await page.goto(url("#/flag/3/edit"));
     await form();
     await expect(note).toHaveValue("Flag 3");

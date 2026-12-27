@@ -951,7 +951,19 @@ fn length_filter_direct_constructor_invoice_reports_miss_hit_and_empty_costs() {
             }
         };
         let old = observe(true);
-        let current = observe(false);
+        // Keep the entire earlier filter comparison on the prior lookup.
+        let current = joint::empty_tests::previous(|| observe(false));
+        let selected = observe(false);
+        assert_eq!(selected.0 .0, current.0 .0);
+        assert_eq!(selected.1, current.1);
+        let selector = 2 * size_of::<usize>() + 2 * size_of::<bool>();
+        let skipped = if input.is_empty() {
+            size_of::<([usize; 24], [&str; 2], [bool; 4])>()
+        } else {
+            0
+        };
+        assert_eq!(selected.0 .1 + 32 * skipped, current.0 .1 + 32 * selector);
+        eprintln!("EMPTY_NAME_DIRECT family={label} selected={selected:?}");
         assert_eq!(old.0 .0, current.0 .0);
         for heap in [&old.1, &current.1] {
             assert!(!heap.invalid);

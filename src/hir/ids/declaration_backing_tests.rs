@@ -555,7 +555,10 @@ fn sealed_field_identity_census_rejects_missing_duplicate_and_drifted_payers() {
             source.replacen(SEALED_ARM, &SEALED_ARM.replace("bytes,", "0,"), 1),
             source.replacen("sealed_field(&ty, depth)", "sealed_field(&ty, 0)", 1),
         ] {
-            assert!(!sealed_replay_matches(&changed, current, previous), "{path}");
+            assert!(
+                !sealed_replay_matches(&changed, current, previous),
+                "{path}"
+            );
         }
         assert!(!sealed_replay_matches(source, current, current));
     }

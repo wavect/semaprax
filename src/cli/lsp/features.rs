@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+mod header;
+
 const LABEL: &str = "editor.spx";
 
 /// The path a document is parsed under. A file without a header takes its
@@ -85,6 +87,15 @@ impl<'a> Module<'a> {
         text: &'a str,
         project: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Option<Self> {
+        Self::parse_candidates(uri, text, project, header::unrelated)
+    }
+
+    fn parse_candidates(
+        uri: &'a str,
+        text: &'a str,
+        project: impl IntoIterator<Item = (&'a str, &'a str)>,
+        skip: impl Fn(&str, &BTreeSet<String>) -> bool,
+    ) -> Option<Self> {
         let mut files = vec![File::parse(uri, text)?];
         let tokens = lexer::lex(text, LABEL).ok()?;
         let wanted: BTreeSet<_> = files[0]
@@ -97,7 +108,7 @@ impl<'a> Module<'a> {
             for (other, source) in project {
                 // A qualified name may be split by whitespace or comments.
                 // Discard unrelated programs before constructing their docs.
-                if other == uri {
+                if other == uri || skip(source, &wanted) {
                     continue;
                 }
                 if let Some(file) = File::parse_if(other, source, |name| wanted.contains(name)) {

@@ -7,8 +7,8 @@ use super::{
 };
 use crate::codegen::native_bytes::NativeBytesProducer as _;
 use crate::diagnostic::Diagnostic;
-use std::borrow::Cow;
 use crate::hir::{ExpressionId, ResolvedExpr, ResolvedProgram, ResolvedType};
+use std::borrow::Cow;
 
 pub(super) fn emit_runtime(
     output: &mut impl COutput,
@@ -92,7 +92,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             let value = self.emit_expr(arg)?;
             self.require_type(&value.ty, &arg.ty, "literal format argument")?;
             values.push(if arg.ty == ResolvedType::String {
-                let (value, flag) = self.stage_format_string(&expression.id, index, arg, &value.code)?;
+                let (value, flag) =
+                    self.stage_format_string(&expression.id, index, arg, &value.code)?;
                 Staged::Owner { value, flag }
             } else {
                 let snapshot = self.temporary(&value.ty)?;
@@ -271,7 +272,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             self.require_type(&value.ty, &arg.ty, "literal format argument")?;
             let digits = match value.ty {
                 ResolvedType::String => {
-                    let (owner, flag) = self.stage_format_string(&expression.id, index, arg, &value.code)?;
+                    let (owner, flag) =
+                        self.stage_format_string(&expression.id, index, arg, &value.code)?;
                     let size = format!("spx_string_length_v10({owner})");
                     fields.push((Cow::Borrowed(owner), size));
                     owners.push((owner, flag));

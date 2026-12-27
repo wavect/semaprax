@@ -684,6 +684,20 @@ origin, candidate, pruning decision or lookup authority. Empty independent
 results compare the complete empty schema too. The original complete planner,
 materializer, canonical caller and append remain independently executable.
 
+For nonempty derivations, one prepaid count word per independent CFG point
+replaces two temporary start and kill directories. Each draft adds one
+start. Each termination edge adds one kill at its destination, including
+repeated destinations. Each addition compares the derived ID with the
+attachment at the current ordinal using checked access. The endpoint pass
+checks the final lengths. A missing or mismatched entry cannot stop the
+derivation or displace an earlier error.
+
+The low nine bits hold at most 256 starts. The upper 23 hold up to
+256 × 4,096 kills. The point count comes from the independently derived CFG.
+The captured owner pays for the vector and its backing, reading both
+counts and comparing each event. This can cost more on event-heavy
+graphs. The public plan, retained proof charge and output order are unchanged.
+
 The one-shot canonical receiver borrows the raw ordered rows and emits the
 existing final local/identity/live lookup tuples directly. The two original
 ordered-union vector producers and their full fees remain. No intermediate

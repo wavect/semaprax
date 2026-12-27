@@ -74,6 +74,14 @@ write digits, literals and owned texts into the result with one allocation, and
 read a view, a slice or a literal argument where it is, unless a later argument
 could end its owner. The limit, the status and the settlement are the same.
 
+Both Wasm profiles reuse one typed field plan for snapshots and failure
+cleanup. The field order and scalar locals are checked against the arguments
+and scratch layout. Owned strings are checked against their canonical call
+argument carriers. Native staging looks up each owned string by call,
+ordinal and exact value expression. It requires a single unprojected String
+leaf and retains that slot's value and flag. Both backends still check the
+whole grouped commit before rendering.
+
 The aggregate Wasm host adds one format-only private import,
 `spx_format_step_v1`. It returns zero for checked String allocation refusal;
 the generated worker then releases its owned inputs and reports

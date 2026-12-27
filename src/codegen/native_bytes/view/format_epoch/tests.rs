@@ -38,13 +38,22 @@ fn native_format_epoch_borrows_exact_value_and_flag_through_drop() {
         with_site(count, |plan, cleanup, call, args| {
             let view = NativeBytesView::ordinary(&plan, cleanup);
             view.authenticate_literal_format_commit(call, args).unwrap();
-            let owners = args.iter().enumerate().filter(|(_, arg)| arg.ty == ResolvedType::String);
+            let owners = args
+                .iter()
+                .enumerate()
+                .filter(|(_, arg)| arg.ty == ResolvedType::String);
             let mut expected = 0;
             for (index, arg) in owners.clone() {
                 let (place, value, flag) = view.format_epoch(call, index, arg).unwrap();
-                assert_eq!(place.storage, view.call_argument_storage(call, index as u32).unwrap());
+                assert_eq!(
+                    place.storage,
+                    view.call_argument_storage(call, index as u32).unwrap()
+                );
                 assert!(place.projections.is_empty());
-                assert_eq!((value, flag, false), view.call_argument(call, index as u32).unwrap());
+                assert_eq!(
+                    (value, flag, false),
+                    view.call_argument(call, index as u32).unwrap()
+                );
                 expected += value.len() + flag.len();
             }
             // Only lookup and carrier names. Plan construction, transfer C
@@ -93,7 +102,9 @@ fn native_format_epoch_refuses_foreign_duplicate_or_projected_carriers() {
         let reject = |bad: &NativeBytesPlan| {
             let changed = NativeBytesView::ordinary(bad, cleanup);
             // The grouped source transition is still correct in isolation.
-            changed.authenticate_literal_format_commit(call, args).unwrap();
+            changed
+                .authenticate_literal_format_commit(call, args)
+                .unwrap();
             assert!(changed.format_epoch(call, 0, arg).is_err());
         };
         let mut bad = plan.clone();
@@ -106,7 +117,9 @@ fn native_format_epoch_refuses_foreign_duplicate_or_projected_carriers() {
         bad.slots.get_mut(place).unwrap().kind = OwnedLeafKind::Bytes;
         reject(&bad);
         let mut projected = place.clone();
-        projected.projections.push(DeclarationId::new("not.a.field"));
+        projected
+            .projections
+            .push(DeclarationId::new("not.a.field"));
         let mut bad = plan.clone();
         bad.slots.get_mut(place).unwrap().place = projected.clone();
         reject(&bad);
@@ -124,14 +137,18 @@ fn native_format_epoch_refuses_foreign_duplicate_or_projected_carriers() {
         for (index, other) in [(0, 5), (5, 0)] {
             let (current, _, _) = view.format_epoch(call, index, &args[index]).unwrap();
             let mut alternate = current.clone();
-            let StorageId::CallArgument { value_expression, .. } = &mut alternate.storage else {
+            let StorageId::CallArgument {
+                value_expression, ..
+            } = &mut alternate.storage
+            else {
                 panic!()
             };
             *value_expression = args[other].id.clone();
             for (storage, slots) in [(true, false), (false, true), (true, true)] {
                 let mut bad = plan.clone();
                 if storage {
-                    bad.storage_leaves.insert(alternate.storage.clone(), vec![alternate.clone()]);
+                    bad.storage_leaves
+                        .insert(alternate.storage.clone(), vec![alternate.clone()]);
                 }
                 if slots {
                     let mut extra = bad.slots[current].clone();

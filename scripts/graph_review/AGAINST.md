@@ -64,6 +64,8 @@ module, without package resolution, exported API discovery or Git history.
   original preconditions. If the remaining premises are impossible the
   clause is `vacuous`. Otherwise absence of such an example means
   `redundant`. Two duplicate clauses can each be individually redundant.
+  The [joint review](JOINT_STRENGTH.md) finds a smallest set of those clauses
+  whose combined removal would admit a new input or result.
   Removing both together can change behavior.
 - `empty_domain` means there is no admitted input. `infeasible` means an
   admitted input has no permitted output. `feasible` requires at least one

@@ -88,7 +88,10 @@ fn input(function: &ResolvedFunction, selected: bool) -> Input<'_> {
             .range(..node.key.clone())
             .next_back()
             .map_or(NIL, |(_, &i)| i);
-        let after = keys.range(node.key.clone()..).next().map_or(NIL, |(_, &i)| i);
+        let after = keys
+            .range(node.key.clone()..)
+            .next()
+            .map_or(NIL, |(_, &i)| i);
         assert!(keys.insert(node.key.clone(), i).is_none());
         neighbours.push((before, after));
     }
@@ -240,16 +243,17 @@ fn observe<'hir, T: Row<'hir>>(inputs: &[&Input<'hir>], controls: usize) -> (usi
     let exact = backing + controls;
     let mut complete = None;
     for limit in [exact, exact - 1, 0] {
-        let ((result, metrics), refused, paid) = crate::bounded_output::with_limit_usage(limit, || {
-            measure(|| {
-                let mut payer = PhysicalReservation::new(usize::MAX);
-                let result = replay::<T>(inputs, &mut payer);
-                if result.is_err() {
-                    assert_eq!(payer.reserve(0), Err(PhysicalRefusal::EnclosingBudget));
-                }
-                result
-            })
-        });
+        let ((result, metrics), refused, paid) =
+            crate::bounded_output::with_limit_usage(limit, || {
+                measure(|| {
+                    let mut payer = PhysicalReservation::new(usize::MAX);
+                    let result = replay::<T>(inputs, &mut payer);
+                    if result.is_err() {
+                        assert_eq!(payer.reserve(0), Err(PhysicalRefusal::EnclosingBudget));
+                    }
+                    result
+                })
+            });
         assert!(!metrics.invalid);
         assert_eq!(metrics.live, 0);
         assert_eq!(metrics.freed, metrics.allocated);
@@ -298,7 +302,12 @@ fn successor_order_payload_and_paid_replacement_through_drop() {
         let dense = input(get("dense"), selected);
         let mixed = input(get("mixed"), selected);
         assert!(plain.arena.nodes.iter().all(|n| n.fact.is_none()));
-        let calls = dense.arena.nodes.iter().filter(|n| n.fact.is_some()).count();
+        let calls = dense
+            .arena
+            .nodes
+            .iter()
+            .filter(|n| n.fact.is_some())
+            .count();
         assert_eq!(calls, 24);
         for (name, inputs) in [
             ("plain", vec![&plain]),

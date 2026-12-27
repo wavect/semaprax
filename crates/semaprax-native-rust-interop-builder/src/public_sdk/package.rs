@@ -148,11 +148,16 @@ fn host_names(facts: &DescriptorFacts) -> Option<Vec<&str>> {
 
 fn host_bound(import: &Import, style: HostStyle) -> String {
     let result = import.result.rust();
-    let args = closure_parameters(&import.parameters);
+    let mut args = closure_parameters(&import.parameters);
+    if matches!(style, HostStyle::Stateful) {
+        args.insert_str(0, "&mut S,");
+    }
     match (style, &import.failure_domain) {
         (HostStyle::Callbacks, _) => format!("FnMut({args})->NativeRustSdkImportResult<{result}>"),
-        (HostStyle::Functions, None) => format!("FnMut({args})->{result}"),
-        (HostStyle::Functions, Some(_)) => format!("FnMut({args})->Result<{result},ImportError>"),
+        (HostStyle::Functions | HostStyle::Stateful, None) => format!("FnMut({args})->{result}"),
+        (HostStyle::Functions | HostStyle::Stateful, Some(_)) => {
+            format!("FnMut({args})->Result<{result},ImportError>")
+        }
     }
 }
 
@@ -162,20 +167,57 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
     let Some(names) = host_names(facts) else {
         return;
     };
-    render_host(output, &facts.imports, &names, HostStyle::Callbacks);
-    render_host(output, &facts.imports, &names, HostStyle::Functions);
+    let types = (0..names.len())
+        .map(|i| format!("F{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    for style in [
+        HostStyle::Callbacks,
+        HostStyle::Functions,
+        HostStyle::Stateful,
+    ] {
+        render_host(output, &facts.imports, &names, &types, style);
+    }
 }
 
 #[derive(Clone, Copy)]
 enum HostStyle {
     Callbacks,
     Functions,
+    Stateful,
 }
 
-fn render_host(output: &mut String, imports: &[Import], names: &[&str], style: HostStyle) {
+fn render_host(
+    output: &mut String,
+    imports: &[Import],
+    names: &[&str],
+    types: &str,
+    style: HostStyle,
+) {
     let host = match style {
         HostStyle::Callbacks => "Callbacks",
         HostStyle::Functions => "Functions",
+        HostStyle::Stateful => {
+            if names.is_empty() {
+                return;
+            }
+            // Keep the receiver separate from every authored field, including
+            // `state` or `with_state`. Rust method calls and field accesses differ.
+            writeln!(
+                output,
+                "pub struct StatefulFunctions<'a,S,{types}>(&'a mut S,Functions<{types}>);"
+            )
+            .expect("writing generated Rust cannot fail");
+            writeln!(output, "impl<{types}> Functions<{types}>{{pub fn with_state<S>(self,state:&mut S)->StatefulFunctions<'_,S,{types}>{{StatefulFunctions(state,self)}}}}")
+            .expect("writing generated Rust cannot fail");
+            write!(
+                output,
+                "impl<S,{types}> NativeRustSdkImports for StatefulFunctions<'_,S,{types}> where "
+            )
+            .expect("writing generated Rust cannot fail");
+            render_host_methods(output, imports, names, HostStyle::Stateful);
+            return;
+        }
     };
     if names.is_empty() {
         writeln!(
@@ -196,10 +238,6 @@ impl std::error::Error for ImportError{}
 "#,
         );
     }
-    let types = (0..names.len())
-        .map(|i| format!("F{i}"))
-        .collect::<Vec<_>>()
-        .join(",");
     write!(output, "pub struct {host}<{types}>{{").expect("writing generated Rust cannot fail");
     for (i, name) in names.iter().enumerate() {
         write!(output, "pub {name}:F{i},").expect("writing generated Rust cannot fail");
@@ -209,13 +247,21 @@ impl std::error::Error for ImportError{}
         "}}impl<{types}> NativeRustSdkImports for {host}<{types}> where "
     )
     .expect("writing generated Rust cannot fail");
+    render_host_methods(output, imports, names, style);
+}
+
+fn render_host_methods(output: &mut String, imports: &[Import], names: &[&str], style: HostStyle) {
     for (i, import) in imports.iter().enumerate() {
         write!(output, "F{i}:{},", host_bound(import, style))
             .expect("writing generated Rust cannot fail");
     }
     output.push('{');
     for (name, import) in names.iter().zip(imports) {
-        let call = format!("(self.{name})({})", arguments(&import.parameters));
+        let args = arguments(&import.parameters);
+        let call = match style {
+            HostStyle::Stateful => format!("(self.1.{name})(&mut *self.0,{args})"),
+            _ => format!("(self.{name})({args})"),
+        };
         write!(
             output,
             "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
@@ -226,11 +272,11 @@ impl std::error::Error for ImportError{}
         .expect("writing generated Rust cannot fail");
         match (style, &import.failure_domain) {
             (HostStyle::Callbacks, _) => output.push_str(&call),
-            (HostStyle::Functions, None) => {
+            (HostStyle::Functions | HostStyle::Stateful, None) => {
                 write!(output, "NativeRustSdkImportResult::Success({call})")
                     .expect("writing generated Rust cannot fail");
             }
-            (HostStyle::Functions, Some(_)) => {
+            (HostStyle::Functions | HostStyle::Stateful, Some(_)) => {
                 output.push_str("match ");
                 output.push_str(&call);
                 output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");

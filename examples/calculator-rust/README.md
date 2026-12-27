@@ -202,8 +202,8 @@ retry flag. The bridge preserves the declared domain and Import class.
 through `NativeRustSdk::new(Functions { double, adjust }, &["host.math"])`.
 It checks missing and extra capabilities, both retry flags, containment of
 a panic in the first function, and a successful subsequent call. The second
-function reports a checked addition overflow as code 18 and runs exactly
-five times across six calls.
+function reports a checked addition overflow as code 18. In the stateless
+SDK example it runs exactly five times across six calls.
 
 The generated admission and call errors and the optional `ImportError`
 implement `Display` and `std::error::Error`. A Rust caller can use `?`
@@ -221,6 +221,30 @@ Semantic errors preserve the domain, class, nonzero code and retry flag.
 The error text omits call arguments and panic payloads. Rust's panic hook
 still runs before the bridge catches a panic. The example silences it
 temporarily during the deliberate overflow and restores it before reuse.
+
+### Share mutable state across imports
+
+When two Rust methods update the same value, pass the methods themselves
+and borrow the receiver once. In [main.rs](functions/main.rs) the two
+methods record their calls in one ordered log.
+
+```rust
+let mut host = Host::default();
+{
+    let methods = Functions { double: Host::double, adjust: Host::adjust };
+    let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
+    assert_eq!(sdk.apply(20)?, 42);
+}
+assert_eq!(&host.events[..host.count], &[("double", 20), ("adjust", 40)]);
+```
+
+Each method takes `&mut self` before the arguments shown by preview.
+Rust prevents conflicting access while the SDK needs the borrow. A panic
+in `double` skips `adjust` and leaves the first log entry observable.
+The example checks the typed failure, calls the SDK again and then lends
+the same host to a second SDK.
+
+### Preview and run the mixed example
 
 Preview both directions before configuring native tools. Add `--json`
 for the versioned report with source revision and descriptor digest.
@@ -250,7 +274,9 @@ cargo run --offline --locked --manifest-path "$manifest"
 Expect `42` and LF. To check the required Rust return type with the same
 built SDK on Linux, use Bash and the same absolute `RUSTC`. The negative
 control [wrong.rs](functions/wrong.rs) returns an integer from `adjust`
-and must fail with E0271.
+and must fail with E0271. The other controls try a conflicting mutable
+borrow, a receiver that expires too early and an incompatible receiver
+signature.
 
 ```bash
 deps="$WORK/callback-consumer/target/debug/deps"
@@ -260,7 +286,11 @@ probe=("$RUSTC" --edition=2021 --crate-name functions_probe --emit=metadata
        --error-format=short -L "dependency=$deps" -o "$WORK/probe.rmeta"
        --extern "semaprax_generated_native_rust_sdk=${libs[0]}")
 "${probe[@]}" "$src/main.rs" || exit 1
-status=0
-"${probe[@]}" "$src/wrong.rs" 2>"$WORK/wrong.log" || status=$?
-[[ $status == 1 ]] && grep -F 'error[E0271]' "$WORK/wrong.log"
+for row in wrong:E0271 conflict:E0499 lifetime:E0597 receiver:E0631; do
+    name=${row%:*}
+    code=${row#*:}
+    status=0
+    "${probe[@]}" "$src/$name.rs" 2>"$WORK/$name.log" || status=$?
+    [[ $status == 1 ]] && grep -F "error[$code]" "$WORK/$name.log" || exit 1
+done
 ```

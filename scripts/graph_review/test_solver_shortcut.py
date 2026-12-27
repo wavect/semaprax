@@ -187,6 +187,99 @@ class SolverShortcutTest(unittest.TestCase):
             for terms in ([impossible, bad], [bad, impossible]):
                 self.assertEqual(body_proof._check(terms, []), ("unknown", None))
 
+    def test_only_exact_terminal_negation_within_the_condition_bound(self):
+        p, q = z3.Bools("premise_p premise_q")
+        term = z3.And(p, q)
+        for conditions in (
+            [p, z3.Not(p)],
+            (term, term, z3.Not(z3.And(p, q))),
+            [q] * 31 + [p, z3.Not(p)],
+        ):
+            expected = body_proof._solve(conditions, [])
+            self.assertEqual(expected, ("unsat", None))
+            with patch.object(body_proof, "_solve", side_effect=AssertionError):
+                self.assertEqual(body_proof._check(conditions, []), expected)
+
+        for conditions in (
+            [], [z3.Not(p)], [p, z3.Not(q)], [z3.Not(p), p],
+            [p, z3.Not(p), q], [term, z3.Not(p)],
+            [term, z3.Not(z3.And(q, p))], [p, z3.Not(z3.And(p, True))],
+            [p] * 33 + [z3.Not(p)],
+        ):
+            with patch.object(body_proof, "_solve", wraps=body_proof._solve) as solve:
+                actual = body_proof._check(conditions, [])
+                solve.assert_called_once_with(conditions, [])
+            self.assertEqual(actual, body_proof._solve(conditions, []))
+
+    def test_premise_match_requires_full_validation(self):
+        p = z3.Bool("premise")
+        other = z3.Bool("premise", z3.Context())
+        for bad in (object(), z3.BitVec("bad", 64), other):
+            with patch.object(body_proof, "_negates_premise", side_effect=AssertionError):
+                for conditions in ([p, bad, z3.Not(p)], [bad, p, z3.Not(p)]):
+                    self.assertEqual(body_proof._check(conditions, []), ("unknown", None))
+        self.assertEqual(body_proof._check([p, z3.Not(other)], []), ("unknown", None))
+
+    def compare_lowered(self, node, counts):
+        def run():
+            with patch.object(z3, "Solver", wraps=z3.Solver) as solver:
+                return body_proof.prove(node), solver.call_count
+
+        with patch.object(body_proof, "_check", body_proof._solve):
+            expected, fresh = run()
+        with patch.object(body_proof, "_negates_premise", return_value=False):
+            previous, prior = run()
+        actual, current = run()
+        self.assertEqual(previous, expected)
+        self.assertEqual(actual, expected)
+        self.assertEqual((fresh, prior, current), counts)
+        return actual
+
+    def test_lowered_premise_reuse_keeps_domain_witness_and_counterexample(self):
+        node = function(place("x"))
+        node["id"] = "seven"
+        for n, counts in ((1, (5, 2, 1)), (8, (26, 9, 1))):
+            node["requires_graph"] = [binary("==", place("x"), integer(7), "bool")] * n
+            node["ensures_graph"] = [binary("==", place("r"), integer(7), "bool")] * n
+            proof = self.compare_lowered(node, counts)
+            self.assertEqual(proof["status"], "proved")
+            self.assertEqual(proof["obligations"][n]["args"], ["7"])
+        node["requires_graph"] = node["requires_graph"][:1]
+        node["ensures_graph"] = [binary("==", place("r"), integer(8), "bool")]
+        failure = self.compare_lowered(node, (5, 2, 2))["obligations"][-1]
+        self.assertEqual(failure["reason"], "postcondition")
+        self.assertEqual(failure["args"], ["7"])
+
+    def test_only_the_second_repeated_guarantee_has_a_premise(self):
+        node = function(place("x"))
+        node["id"] = "repeat"
+        node["ensures_graph"] = [binary(">=", place("r"), place("x"), "bool")] * 2
+        proof = self.compare_lowered(node, (6, 3, 2))
+        self.assertEqual(proof["status"], "proved")
+
+    def test_lowered_premise_cannot_skip_safety_or_admit_an_empty_domain(self):
+        # The value of 0 / x lowers to zero even where evaluation is unsafe.
+        node = function(place("x"))
+        node["id"] = "division"
+        node["requires_graph"] = [binary("==", integer(0), place("x"), "bool")]
+        divided = binary("/", integer(0), place("x"))
+        node["ensures_graph"] = [binary("==", divided, place("r"), "bool")]
+        failure = self.compare_lowered(node, (4, 2, 2))["obligations"][-1]
+        self.assertEqual(failure["reason"], "arithmetic")
+        self.assertEqual(failure["args"], ["0"])
+
+        x = place("x", "bool")
+        node = function(x)
+        node["id"] = "empty"
+        node["params"][0]["type_id"] = "bool"
+        node["return_type_id"] = node["result"]["type_id"] = "bool"
+        node["requires_graph"] = [x, expr("unary", "bool", op="!", value=x)]
+        node["ensures_graph"] = [place("r", "bool")]
+        proof = self.compare_lowered(node, (3, 1, 0))
+        self.assertEqual(proof["status"], "incomplete")
+        self.assertEqual(proof["obligations"][2]["reason"], "impossible preconditions")
+        self.assertEqual(proof["obligations"][-1]["status"], "blocked")
+
     def test_unknown_and_malformed_inputs_fail_closed(self):
         x = z3.Bool("shortcut_unknown")
         with patch.object(

@@ -33,6 +33,14 @@ def _obviously_false(term):
     return scalar and z3.eq(left, right)
 
 
+def _negates_premise(conditions):
+    # At most two terms per requires/ensures plus the body's safety.
+    if not 2 <= len(conditions) <= 4 * MAX_CLAUSES + 1 or not z3.is_not(conditions[-1]):
+        return False
+    premise = conditions[-1].arg(0)
+    return any(z3.eq(conditions[i], premise) for i in range(len(conditions) - 1))
+
+
 def _check(conditions, args):
     try:
         # Validate the entire input before considering any shortcut so
@@ -40,7 +48,7 @@ def _check(conditions, args):
         if isinstance(conditions, (tuple, list)) and all(
             z3.is_bool(c) and c.ctx == z3.main_ctx() for c in conditions
         ):
-            if any(_obviously_false(c) for c in conditions):
+            if any(_obviously_false(c) for c in conditions) or _negates_premise(conditions):
                 return "unsat", None
         return _solve(conditions, args)
     except (z3.Z3Exception, TypeError, ValueError):

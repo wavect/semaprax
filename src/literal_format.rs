@@ -229,43 +229,46 @@ pub(crate) fn moving_string_operands(
     checked_moving_string_operands(function).expect("unlimited test inventory")
 }
 
-/// New transfer entries reserve their maximum tree-node backing on the held
-/// compiler ledger before insertion. The legacy concat/format census remains
-/// unchanged; this does not claim funding for its existing traversal scratch.
+/// Each fresh take or direct formatter transfer reserves a tree node before
+/// cloning the shared ID. This does not fund legacy concat or walk scratch.
 pub(crate) fn checked_moving_string_operands(
     function: &crate::hir::ResolvedFunction,
 ) -> Result<std::collections::BTreeSet<crate::hir::ExpressionId>, crate::diagnostic::Diagnostic> {
-    use crate::hir::{OwnershipMode, ResolvedExprKind, ResolvedType};
+    use crate::cleanup_plan::compiler_btree_node_upper;
+    use crate::hir::{ExpressionId, OwnershipMode, ResolvedExprKind, ResolvedType};
     let mut operands = crate::string_ops::same_owner_concat_operands(function);
+    let mut insert = |id: &ExpressionId| {
+        if operands.contains(id) {
+            return true;
+        }
+        let Some(bytes) = compiler_btree_node_upper::<ExpressionId, ()>() else {
+            crate::bounded_output::refuse_active_required(usize::MAX);
+            return false;
+        };
+        if !crate::bounded_output::reserve_active_required(bytes) {
+            return false;
+        }
+        operands.insert(id.clone());
+        true
+    };
     let mut refused = false;
     crate::hir::function_value::walk(function, |expression| {
         if refused {
             return;
         }
         if let Some(argument) = crate::string_ops::take::operand(expression) {
-            if !operands.contains(&argument.id) {
-                let bytes =
-                    crate::cleanup_plan::compiler_btree_node_upper::<crate::hir::ExpressionId, ()>(
-                    );
-                if bytes.is_none_or(|bytes| !crate::bounded_output::reserve_active_required(bytes))
+            refused = !insert(&argument.id);
+        } else if let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind {
+            for argument in args {
+                if argument.ty == ResolvedType::String
+                    && argument.ownership == OwnershipMode::Own
+                    && matches!(argument.kind, ResolvedExprKind::Place(_))
+                    && !insert(&argument.id)
                 {
-                    crate::bounded_output::refuse_active_required(usize::MAX);
                     refused = true;
-                    return;
+                    break;
                 }
-                operands.insert(argument.id.clone());
             }
-        }
-        if let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind {
-            operands.extend(
-                args.iter()
-                    .filter(|argument| {
-                        argument.ty == ResolvedType::String
-                            && argument.ownership == OwnershipMode::Own
-                            && matches!(argument.kind, ResolvedExprKind::Place(_))
-                    })
-                    .map(|argument| argument.id.clone()),
-            );
         }
     });
     if refused {

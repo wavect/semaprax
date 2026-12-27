@@ -710,12 +710,14 @@ use type @id("base.root") from base as Parent;
 @id("mid.child") class Leaf : Parent {
     @id("mid.child.speak") fn speak(self: Leaf) -> i64 { 2 }
 }
+@id("mid.helper") fn helper() -> i64 { 0 }
 "#;
     let base = r#"module base;
 @id("base.root") class Root {
     @id("base.read") fn read(self: Root) -> i64 { 1 }
     @id("base.speak") fn speak(self: Root) -> i64 { 1 }
 }
+@id("base.helper") fn helper() -> i64 { 0 }
 "#;
     let providers = [("file:///mid.spx", mid), ("file:///base.spx", base)];
     fn lookup<'a>(
@@ -745,6 +747,7 @@ use type @id("base.root") from base as Parent;
     let cycle = r#"module base;
 use type @id("mid.child") from mid as Back;
 @id("base.root") class Root : Back {}
+@id("cycle.helper") fn helper() -> i64 { 0 }
 "#;
     METHOD_WORK.set((0, 0));
     assert!(lookup(app, &[providers[0], ("file:///base.spx", cycle)], "read").is_none());

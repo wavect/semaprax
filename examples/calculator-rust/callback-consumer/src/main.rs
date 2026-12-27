@@ -109,6 +109,54 @@ fn main() {
     assert_eq!(calls, 3);
     assert_eq!(seen, [41, 0, 3]);
 
+    let mut history = [0i64; 4];
+    let mut count = 0;
+    {
+        let mut sdk = NativeRustSdk::new(
+            Callbacks {
+                adjust: |value| {
+                    history[count] = value;
+                    count += 1;
+                    if value == 0 {
+                        NativeRustSdkImportResult::Status {
+                            code: NonZeroU32::new(7).unwrap(),
+                            class: NativeRustSdkStatusClass::Import,
+                            retryable: true,
+                        }
+                    } else {
+                        NativeRustSdkImportResult::Success(value + count as i64)
+                    }
+                },
+            },
+            &[],
+        )
+        .unwrap();
+        {
+            let mut apply = sdk.apply_callback();
+            let mut pairs = [(19, 22), (20, 20), (1, -1), (12, 26)].into_iter();
+            let mut delivered = [0i64; 2];
+            let result = pairs.by_ref().enumerate().try_for_each(|(i, (a, b))| {
+                let value = apply(a, b)?;
+                delivered[i] = value;
+                Ok::<(), NativeRustSdkCallError>(())
+            });
+            assert_eq!(delivered, [42, 42]);
+            assert_eq!(
+                result,
+                Err(NativeRustSdkCallError::Semantic {
+                    domain_id: "calculator.callback.v1",
+                    code: NonZeroU32::new(7).unwrap(),
+                    class: NativeRustSdkStatusClass::Import,
+                    retryable: true,
+                })
+            );
+            assert_eq!(pairs.next(), Some((12, 26)));
+        }
+        assert_eq!(sdk.apply(12, 26), Ok(42));
+    }
+    assert_eq!(count, 4);
+    assert_eq!(history, [41, 40, 0, 38]);
+
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(OUTPUT).unwrap();
     stdout.flush().unwrap();

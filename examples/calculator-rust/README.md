@@ -94,3 +94,38 @@ The [consumer](callback-consumer/src/main.rs) also checks overflow before
 callback dispatch, host failure and a caught panic. The SDK still requires
 explicit capabilities. For duplicate or reserved ID tails, use the encoded
 export method and implement `NativeRustSdkImports` as shown by `Host`.
+
+## Pass the checked export to Rust code
+
+Within the same SDK scope, borrow the export for a synchronous iterator.
+Each call returns a `Result`. Here `try_fold` stops at the first error.
+
+```rust
+let total = {
+    let mut apply = sdk.apply_callback();
+    [(19, 22), (20, 20)].into_iter().try_fold(0i64, |sum, (a, b)| {
+        apply(a, b).map(|value| sum + value)
+    })
+};
+assert_eq!(total, Ok(83));
+```
+
+The consumer checks the exact error, the untouched next input, reuse of
+the SDK after dropping the adapter, and host state after dropping the SDK.
+If a selected ID already ends in `apply_callback`, use the original method
+in a local closure such as `|a, b| sdk.apply(a, b)`.
+
+After the locked consumer run above, set `RUSTC` to the same absolute compiler
+used by Cargo. From the repository root, reuse that build for compile-only
+controls with a fresh scratch path and an isolated dependency directory.
+
+```sh
+bash scripts/opt3413.sh "$WORK/callback-consumer/target/debug/deps" "$WORK/probes"
+```
+
+If Cargo used a separate target directory, pass its `debug/deps` instead.
+The script requires exactly one generated SDK rlib. It checks a valid borrow
+and expects E0499 for overlapping mutable uses, E0271 for losing the error
+channel, E0277 for thread transfer and E0597 for escaping the SDK lifetime.
+It uses Rust metadata emission and leaves the sources and diagnostics in
+the scratch directory.

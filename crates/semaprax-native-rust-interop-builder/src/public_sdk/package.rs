@@ -75,15 +75,42 @@ fn direct_name<'a>(facts: &DescriptorFacts, id: &'a str) -> Option<&'a str> {
     {
         return None;
     }
-    let ids = facts
+    (selected_tails(facts).filter(|tail| *tail == name).count() == 1).then_some(name)
+}
+
+fn selected_tails(facts: &DescriptorFacts) -> impl Iterator<Item = &str> {
+    facts
         .exports
         .iter()
         .map(|item| &item.id)
-        .chain(facts.imports.iter().map(|item| &item.id));
-    (ids.filter(|other| other.rsplit('.').next() == Some(name))
-        .count()
-        == 1)
-        .then_some(name)
+        .chain(facts.imports.iter().map(|item| &item.id))
+        .filter_map(|id| id.rsplit('.').next())
+}
+
+// Appending the suffix is injective, but a direct tail takes precedence.
+// In particular, "spx" alone would cross into the encoded namespace.
+fn render_export_callback(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    name: &str,
+    export: &Export,
+    args: &str,
+) {
+    let adapter = format!("{name}_callback");
+    if adapter.starts_with("spx_") || selected_tails(facts).any(|tail| tail == adapter) {
+        return;
+    }
+    write!(output, "pub fn {adapter}(&mut self)->impl FnMut(")
+        .expect("writing generated Rust cannot fail");
+    for parameter in &export.parameters {
+        write!(output, "{},", parameter.ty.rust()).expect("writing generated Rust cannot fail");
+    }
+    writeln!(
+        output,
+        ")->Result<{},NativeRustSdkCallError> + '_{{move |{args}|self.{name}({args})}}",
+        export.result.rust()
+    )
+    .expect("writing generated Rust cannot fail");
 }
 
 // One concrete type parameter per field. Neither a boxed closure nor a
@@ -198,6 +225,7 @@ fn render_lib(
             if let Some(name) = direct_name(facts, &export.id) {
                 writeln!(output, "pub fn {name}(&mut self,{})->Result<{},NativeRustSdkCallError>{{self.{}({args})}}",
                     parameters(&export.parameters), export.result.rust(), export.public_method).expect("writing generated Rust cannot fail");
+                render_export_callback(&mut output, facts, name, export, &args);
             }
         }
     }

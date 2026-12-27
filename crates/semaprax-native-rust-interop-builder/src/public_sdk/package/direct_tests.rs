@@ -45,6 +45,8 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
         "pub fn answer(&mut self,)->Result<i64,NativeRustSdkCallError>{self.spx_app_dot_answer()}"
     ));
 
+    assert!(lib.contains("pub fn answer_callback(&mut self)->impl FnMut()->Result<i64,NativeRustSdkCallError> + '_{move ||self.answer()}"));
+
     let single = facts(&["app.apply"], &["host.adjust"]);
     let lib = render_lib(&single, &[], &[], None);
     assert_eq!(lib, render_lib(&single, &[], &[], None));
@@ -52,6 +54,8 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     assert!(lib.contains("pub struct Callbacks<F0>{pub adjust:F0,}"));
     assert!(lib.contains("F0:FnMut(i64,)->NativeRustSdkImportResult<i64>"));
     assert!(lib.contains("fn spx_host_dot_adjust(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64>{(self.adjust)(arg_0)}"));
+
+    assert!(lib.contains("pub fn apply_callback(&mut self)->impl FnMut(i64,)->Result<i64,NativeRustSdkCallError> + '_{move |arg_0|self.apply(arg_0)}"));
 
     let mut multiple = facts(&["app.apply"], &["a.notify", "b.test_2"]);
     multiple.imports[0].parameters.clear();
@@ -61,9 +65,12 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
         ty: Scalar::Bool,
     });
     multiple.imports[1].result = Scalar::Bool;
+    multiple.exports[0].parameters = multiple.imports[1].parameters.clone();
+    multiple.exports[0].result = Scalar::Unit;
     let lib = render_lib(&multiple, &[], &[], None);
     assert!(lib.contains("pub struct Callbacks<F0,F1>{pub notify:F0,pub test_2:F1,}"));
     assert!(lib.contains("F0:FnMut()->NativeRustSdkImportResult<()>,F1:FnMut(i64,bool,)->NativeRustSdkImportResult<bool>"));
+    assert!(lib.contains("pub fn apply_callback(&mut self)->impl FnMut(i64,bool,)->Result<(),NativeRustSdkCallError> + '_{move |arg_0, arg_1|self.apply(arg_0, arg_1)}"));
     assert!(lib.contains("(self.notify)()"));
     assert!(lib.contains("(self.test_2)(arg_0, arg_1)"));
 }
@@ -109,6 +116,7 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
     ] {
         let lib = render_lib(&selection, &[], &[], None);
         assert!(!lib.contains("pub fn call("));
+        assert!(!lib.contains("pub fn call_callback("));
         assert_eq!(
             lib.contains("pub struct Callbacks"),
             selection.imports[0].id == "x.adjust"
@@ -120,4 +128,24 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
             assert!(lib.contains(&format!("fn {}(", import.public_method)));
         }
     }
+
+    for ids in [
+        ["a.apply", "b.apply_callback"],
+        ["b.apply_callback", "a.apply"],
+    ] {
+        let lib = render_lib(&facts(&ids, &[]), &[], &[], None);
+        assert!(lib.contains("pub fn apply_callback(&mut self,arg_0: i64)"));
+        assert_eq!(lib.matches("pub fn apply_callback(").count(), 1);
+        assert!(lib.contains("pub fn apply_callback_callback(&mut self)->impl FnMut("));
+    }
+    let lib = render_lib(
+        &facts(&["apply", "spx", "callback"], &["a.apply_callback"]),
+        &[],
+        &[],
+        None,
+    );
+    assert!(!lib.contains("pub fn apply_callback("));
+    assert!(lib.contains("pub apply_callback:F0"));
+    assert_eq!(lib.matches("pub fn spx_callback(").count(), 1);
+    assert!(!lib.contains("pub fn spx_callback(&mut self)->impl FnMut("));
 }

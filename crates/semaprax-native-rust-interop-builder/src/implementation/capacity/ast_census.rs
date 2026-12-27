@@ -75,6 +75,7 @@ pub(in crate::implementation) fn scan_ast_capacity<'a>(
                     | crate::ast::ExprKind::Int32(_)
                     | crate::ast::ExprKind::Char(_)
                     | crate::ast::ExprKind::Uint8(_)
+                    | crate::ast::ExprKind::Uint32(_)
                     | crate::ast::ExprKind::Usize(_)
                     | crate::ast::ExprKind::ArrayU8(_)
                     | crate::ast::ExprKind::RepeatArrayU8 { .. }
@@ -422,6 +423,7 @@ fn ast_resource_leaf_count(
                 | crate::ast::Type::I32
                 | crate::ast::Type::Char
                 | crate::ast::Type::U8
+                | crate::ast::Type::U32
                 | crate::ast::Type::Usize
                 | crate::ast::Type::F32
                 | crate::ast::Type::F64

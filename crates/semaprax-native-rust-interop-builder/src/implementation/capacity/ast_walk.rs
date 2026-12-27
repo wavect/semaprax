@@ -236,6 +236,7 @@ pub(in crate::implementation) fn ast_child<'a>(
         | crate::ast::ExprKind::Int32(_)
         | crate::ast::ExprKind::Char(_)
         | crate::ast::ExprKind::Uint8(_)
+        | crate::ast::ExprKind::Uint32(_)
         | crate::ast::ExprKind::Usize(_)
         | crate::ast::ExprKind::ArrayU8(_)
         | crate::ast::ExprKind::RepeatArrayU8 { .. }
@@ -349,6 +350,7 @@ pub(super) fn ast_child_identity_path_increment(
         | crate::ast::ExprKind::Int32(_)
         | crate::ast::ExprKind::Char(_)
         | crate::ast::ExprKind::Uint8(_)
+        | crate::ast::ExprKind::Uint32(_)
         | crate::ast::ExprKind::Usize(_)
         | crate::ast::ExprKind::ArrayU8(_)
         | crate::ast::ExprKind::RepeatArrayU8 { .. }
@@ -407,6 +409,10 @@ fn ast_type_identity_key_len(program: &Program, root: &crate::ast::Type) -> Opti
             }
             Frame::Enter(crate::ast::Type::U8) => {
                 results[result_len] = "u8".len();
+                result_len = result_len.checked_add(1)?;
+            }
+            Frame::Enter(crate::ast::Type::U32) => {
+                results[result_len] = "u32".len();
                 result_len = result_len.checked_add(1)?;
             }
             Frame::Enter(crate::ast::Type::Usize) => {

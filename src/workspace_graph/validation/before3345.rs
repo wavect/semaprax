@@ -500,7 +500,7 @@ mod differential {
         let module = &programs[0].module;
         if current {
             let mut receiver = CurrentIndex::new(programs)?;
-            receiver.record_module(module, resolved, programs)?;
+            receiver.record_module_before3348(module, resolved, programs)?;
             receiver.validate_stub_signatures(programs)?;
             receiver.finish(programs)
         } else {

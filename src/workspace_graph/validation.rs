@@ -206,37 +206,21 @@ impl WorkspaceValidationIndex {
             .any(|function| function.name == "main")
             && !self.expected.contains_key(synthetic_main.as_str())
             && !self.expected_compiler.contains_key(synthetic_main.as_str());
+        let mut rows = compiler_rows(&resolved.declarations, hir::DeclarationIndex::declarations)?;
         let mut compiler = BTreeMap::new();
-        for declaration in resolved.declarations.workspace_declarations() {
+        loop {
+            compiler_charge(ROW_STEP)?;
+            let Some(declaration) = rows.next() else {
+                break;
+            };
             // An invariant function is compiler-owned, but its record declares it.
             if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
                 && !self.expected.contains_key(declaration.id.as_str())
             {
-                reserve_validation_entry::<WorkspaceDeclarationFact>()?;
-                let fact = WorkspaceDeclarationFact {
-                    kind: declaration.kind,
-                    origin: declaration.identity_origin,
-                    owner: declaration
-                        .owner
-                        .map(|owner| crate::bounded_output::budgeted_clone(owner.as_str())),
-                    path: None,
-                    module: None,
-                };
-                if compiler
-                    .insert(
-                        crate::bounded_output::budgeted_clone(declaration.id.as_str()),
-                        fact,
-                    )
-                    .is_some()
-                {
-                    return Err(vec![graph_error(
-                        "SPX-G173",
-                        "compiler-owned workspace declaration identity is duplicated",
-                    )]);
-                }
+                compiler_insert(&mut compiler, declaration)?;
                 continue;
             }
-            let top = top_level_declaration(&resolved.declarations, &declaration);
+            let top = top_level_declaration(&resolved.declarations, declaration);
             let Some(top_fact) = self.expected.get(top.as_str()) else {
                 if synthetic_main_is_allowed
                     && declaration.id.as_str() == synthetic_main.as_str()
@@ -293,13 +277,7 @@ impl WorkspaceValidationIndex {
                 )]);
             }
         }
-        if compiler != expected_module_compiler {
-            return Err(vec![graph_error(
-                "SPX-G173",
-                "compiler-owned prelude declaration facts disagree with the independent prelude map",
-            )]);
-        }
-        Ok(())
+        compiler_matches(&compiler, &expected_module_compiler)
     }
 
     #[cfg(test)]
@@ -469,6 +447,96 @@ impl WorkspaceValidationIndex {
         }
         Ok(facts)
     }
+}
+
+// A compiler row is needed only until the end of this module. Index by
+// its actual ID, not by the enclosing index key or a pointer. No borrowed
+// reference escapes into the cross-module signature or authored fact maps.
+type CompilerRows<'a> = BTreeMap<&'a str, &'a hir::Declaration>;
+type ActualIter<'a> = std::collections::btree_map::Iter<'a, &'a str, &'a hir::Declaration>;
+type ExpectedIter<'a> = std::collections::btree_map::Iter<'a, String, WorkspaceDeclarationFact>;
+type Pairs<'a> = std::iter::Zip<ActualIter<'a>, ExpectedIter<'a>>;
+
+const ROW_STEP: usize = size_of::<&mut ()>() + size_of::<Option<&hir::Declaration>>();
+const INSERT: usize = 2 * size_of::<(&str, &hir::Declaration)>()
+    + size_of::<&mut CompilerRows<'_>>()
+    + size_of::<(&str, &hir::Declaration)>()
+    + size_of::<Option<&hir::Declaration>>();
+const PAIR_SETUP: usize = size_of::<ActualIter<'_>>()
+    + size_of::<ExpectedIter<'_>>()
+    + size_of::<Pairs<'_>>()
+    + 2 * size_of::<&()>()
+    + 2 * size_of::<usize>();
+const PAIR_STEP: usize =
+    size_of::<&mut Pairs<'_>>() + size_of::<Option<<Pairs<'_> as Iterator>::Item>>();
+
+fn compiler_charge(bytes: usize) -> Result<(), Vec<Diagnostic>> {
+    if crate::bounded_output::reserve_active_required(bytes) {
+        Ok(())
+    } else {
+        Err(vec![super::limit_error(
+            "builder_bytes",
+            super::active_builder_limit(),
+        )])
+    }
+}
+
+// Infer the opaque iterator layout without constructing it before payment.
+fn compiler_rows<'a, I: ExactSizeIterator<Item = &'a hir::Declaration>>(
+    index: &'a hir::DeclarationIndex,
+    open: impl FnOnce(&'a hir::DeclarationIndex) -> I,
+) -> Result<I, Vec<Diagnostic>> {
+    compiler_charge(
+        size_of::<CompilerRows<'_>>() + size_of::<&hir::DeclarationIndex>() + size_of::<I>(),
+    )?;
+    Ok(open(index))
+}
+
+fn compiler_insert<'a>(
+    actual: &mut CompilerRows<'a>,
+    declaration: &'a hir::Declaration,
+) -> Result<(), Vec<Diagnostic>> {
+    compiler_charge(INSERT)?;
+    if actual
+        .insert(declaration.id.as_str(), declaration)
+        .is_some()
+    {
+        return Err(vec![graph_error(
+            "SPX-G173",
+            "compiler-owned workspace declaration identity is duplicated",
+        )]);
+    }
+    Ok(())
+}
+
+fn compiler_matches(
+    actual: &CompilerRows<'_>,
+    expected: &BTreeMap<String, WorkspaceDeclarationFact>,
+) -> Result<(), Vec<Diagnostic>> {
+    compiler_charge(PAIR_SETUP)?;
+    if actual.len() == expected.len() {
+        let mut pairs = actual.iter().zip(expected);
+        loop {
+            compiler_charge(PAIR_STEP)?;
+            let Some(((id, declaration), (key, fact))) = pairs.next() else {
+                return Ok(());
+            };
+            if *id != key.as_str()
+                || declaration.kind != fact.kind
+                || declaration.identity_origin != fact.origin
+                || declaration.owner.as_ref().map(hir::DeclarationId::as_str)
+                    != fact.owner.as_deref()
+                || fact.path.is_some()
+                || fact.module.is_some()
+            {
+                break;
+            }
+        }
+    }
+    Err(vec![graph_error(
+        "SPX-G173",
+        "compiler-owned prelude declaration facts disagree with the independent prelude map",
+    )])
 }
 
 // Map receiver, borrowed key, lookup result and comparison result.
@@ -1240,3 +1308,5 @@ pub(in crate::workspace_graph) mod before_roots;
 use super::{class_shapes, index_authored, invariant_functions};
 #[cfg(test)]
 pub(super) mod before3345;
+#[cfg(test)]
+mod before3348;

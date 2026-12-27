@@ -267,12 +267,19 @@ moved toward zero and toward the integers written in the function while the
 refutation still holds. When `requires` admits no value here, nothing is
 claimed.
 
-The evidence of a counterexample ends with the call to paste into a test, as in
-`to reproduce, call \`average(-5, 2)\``. It is left out when an argument has no
-literal (a record or variant with a field that is not a scalar, a generic one, a
-view or an infinite float) and for a method, a
-law, a record invariant or a function with a type parameter or a borrowed
-parameter.
+When a counterexample has a source replay, its evidence ends with a call to
+paste into a test, as in `average(-5, 2)`. Methods, laws,
+record invariants and generic functions get no call. A view, an infinite
+float or another argument without a faithful spelling also rules out advice.
+
+For sampled `Vec<i64>` arguments (including borrows) and `borrow Vec<string>`,
+the suggested block binds a typed owner for each vector before the call.
+For example, `{ let sample0: Vec<i64> = []; first(sample0) }` keeps the
+element type even when the witness is empty. The report retains the original
+argument values. Only the suggested source uses SEMAPRAX string escapes,
+so a JSON element `"a\u0000b"` becomes `"a\u{0}b"`. Other borrowed parameters
+still rule out advice. A block replays the sampled inputs in the declaring
+module. It does not import the function or run a test.
 
 Plain `check`, `check --lint`, their `--sarif` form and the language server
 report the refutations from the body and the

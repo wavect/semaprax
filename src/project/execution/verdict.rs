@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{ProjectContractFailure, ProjectExecutionOptions, ProjectExecutionOutcome};
 use super::{ProjectRevision, ProjectTestCase};
-use crate::ast::{Expr, ParamMode, Program, TypeDeclarationKind};
+use crate::ast::{Expr, Function, ParamMode, Program, Type, TypeDeclarationKind};
 use crate::diagnostic::{terminal_field, Diagnostic};
 use crate::interpreter::observation;
 use crate::properties::LawSample;
@@ -84,6 +84,8 @@ struct Clause {
     unran: Option<String>,
     /// The function's name, when a test can call it with literals.
     call: Option<String>,
+    /// Vector owners can be reconstructed only from typed property samples.
+    vector_call: Option<String>,
     /// A `requires` of a law, which chooses its samples.
     guard: bool,
 }
@@ -190,7 +192,21 @@ fn clauses_of(
     decided: &ProjectDecidedClauses,
     found: &mut Vec<Clause>,
 ) {
-    let mut add = |owner: &str, call: Option<&str>, phase: &'static str, list: &[Expr]| {
+    let mut add = |owner: &str, function: Option<&Function>, phase: &'static str, list: &[Expr]| {
+        let vector = function.is_some_and(|f| {
+            f.params
+                .iter()
+                .any(|p| matches!(&p.ty, Type::Named { name, .. } if name == "Vec"))
+        });
+        let call = function.filter(|f| {
+            !vector
+                && f.params
+                    .iter()
+                    .all(|p| matches!(p.mode, ParamMode::Value | ParamMode::Own))
+        });
+        let vector_call = function.filter(|f| {
+            vector && source.get(f.name_span.start..f.name_span.end) == Some(f.name.as_str())
+        });
         for (index, clause) in list.iter().enumerate() {
             let place = (path.to_owned(), clause.span.start, clause.span.end);
             let decision = decided.get(&place);
@@ -216,7 +232,8 @@ fn clauses_of(
                 evaluated: Vec::new(),
                 at: clause.span.start,
                 unran: None,
-                call: call.map(str::to_owned),
+                call: call.map(|f| f.name.clone()),
+                vector_call: vector_call.map(|f| f.name.clone()),
                 guard: false,
             });
         }
@@ -239,13 +256,7 @@ fn clauses_of(
         if crate::ast::quantifiers::is_minted(function) {
             continue;
         }
-        // A generic call or a borrowed argument takes more than literals.
-        let literal = function.type_parameters.is_empty()
-            && function
-                .params
-                .iter()
-                .all(|param| matches!(param.mode, ParamMode::Value | ParamMode::Own));
-        let call = (literal && !function.is_law()).then_some(function.name.as_str());
+        let call = (function.type_parameters.is_empty() && !function.is_law()).then_some(function);
         add(&function.stable_id, call, "requires", &function.requires);
         if function.is_law() {
             let proposition = std::slice::from_ref(function.proposition());
@@ -289,29 +300,91 @@ fn reproduce(function: Option<&str>, values: &[&str]) -> String {
     };
     let mut literals = Vec::new();
     for value in values {
-        let special = value.starts_with('<')
-            || value.starts_with("inf")
-            || value.starts_with("-inf")
-            || value.starts_with("NaN")
-            || value.starts_with('"') && value.contains("\\u");
-        if special {
+        let Some(text) = literal(value) else {
             return String::new();
-        }
-        // A float literal with an exponent needs a point: `1.0e300`.
-        let digits = value.strip_prefix('-').unwrap_or(value);
-        let whole = digits.len()
-            - digits
-                .trim_start_matches(|c: char| c.is_ascii_digit())
-                .len();
-        literals.push(if whole != 0 && digits[whole..].starts_with('e') {
-            let at = value.len() - digits.len() + whole;
-            format!("{}.0{}", &value[..at], &value[at..])
-        } else {
-            (*value).to_owned()
-        });
+        };
+        literals.push(text);
     }
     let literals = literals.join(", ");
     format!("; to reproduce, call `{function}({literals})`")
+}
+
+fn literal(value: &str) -> Option<String> {
+    let special = value.starts_with('<')
+        || value.starts_with("inf")
+        || value.starts_with("-inf")
+        || value.starts_with("NaN")
+        || value.starts_with('"') && value.contains("\\u");
+    if special {
+        return None;
+    }
+    // A float literal with an exponent needs a point: `1.0e300`.
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    let whole = digits.len()
+        - digits
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
+    Some(if whole != 0 && digits[whole..].starts_with('e') {
+        let at = value.len() - digits.len() + whole;
+        format!("{}.0{}", &value[..at], &value[at..])
+    } else {
+        value.to_owned()
+    })
+}
+
+// A property report carries lists as JSON, not as SEMAPRAX expressions.
+// Keep that evidence untouched and construct a separate source projection.
+fn vector_example(function: &str, row: &Value, values: &[&str]) -> Option<String> {
+    use crate::format::{canonical_int, canonical_string};
+    use std::fmt::Write;
+    let params = row["signature"]["params"].as_array()?;
+    let args = row["counterexample"]["arguments"].as_array()?;
+    if params.len() != values.len() || row["name"].as_str()? != function {
+        return None;
+    }
+    let mut bindings = String::new();
+    let mut arguments = Vec::new();
+    for (index, (param, value)) in params.iter().zip(values).enumerate() {
+        if param["name"].as_str()? != args.get(index)?["name"].as_str()? {
+            return None;
+        }
+        let ty = param["type"].as_str()?;
+        let items: Vec<_> = match ty {
+            "Vec<i64>" | "borrow Vec<i64>" => serde_json::from_str::<Vec<i64>>(value)
+                .ok()?
+                .into_iter()
+                .map(canonical_int)
+                .collect(),
+            "borrow Vec<string>" => serde_json::from_str::<Vec<String>>(value)
+                .ok()?
+                .iter()
+                .map(|s| canonical_string(s))
+                .collect(),
+            "string" => {
+                arguments.push(canonical_string(&serde_json::from_str::<String>(value).ok()?));
+                continue;
+            }
+            "i64" | "i32" | "u8" | "usize" | "bool" | "char" | "f32" | "f64" => {
+                arguments.push(literal(value)?);
+                continue;
+            }
+            _ => return None,
+        };
+        let mut name = format!("sample{index}");
+        if name == function {
+            name.push('_');
+        }
+        let owner = ty.strip_prefix("borrow ").unwrap_or(ty);
+        write!(bindings, "let {name}: {owner} = [{}]; ", items.join(", ")).ok()?;
+        arguments.push(name);
+    }
+    if bindings.is_empty() {
+        return None;
+    }
+    let arguments = arguments.join(", ");
+    Some(format!(
+        "; to reproduce, call `{{ {bindings}{function}({arguments}) }}`"
+    ))
 }
 
 /// A sampled value as a report shows it. The sample report carries a float as
@@ -470,7 +543,10 @@ fn judge_samples(report: Option<String>, path: &str, clauses: &mut [Clause]) -> 
                 .collect::<Vec<_>>()
                 .join(", ");
             let values: Vec<_> = values.iter().map(String::as_str).collect();
-            let call = reproduce(clause.call.as_deref(), &values);
+            let call = match &clause.vector_call {
+                Some(name) => vector_example(name, row, &values).unwrap_or_default(),
+                None => reproduce(clause.call.as_deref(), &values),
+            };
             clause.violated = Some(format!("property sample with {arguments}{call}"));
         }
     }

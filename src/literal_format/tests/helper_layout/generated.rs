@@ -12,6 +12,8 @@ use crate::interpreter::{
 use crate::test_allocation_observer::{measure, Metrics};
 use std::fmt::{self, Write};
 
+mod retained;
+
 struct Count(usize);
 impl Write for Count {
     fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -408,9 +410,15 @@ fn generated_worker_prepays_source_and_replays_against_authored_fields() {
             let parsed = crate::check(text, "worker.spx").unwrap();
             let checked = hir::resolve(&parsed).unwrap();
             hir::validate(&checked).unwrap();
-            (crate::format::canonical(&parsed) == expected).then_some(checked)
+            let canonical = crate::format::canonical(&parsed) == expected;
+            // Each existing source forgery must also fail the independent typed comparison.
+            if !canonical {
+                retained::reject(&ast, &program, &checked);
+            }
+            canonical.then_some(checked)
         };
         let checked = replay(&generated).unwrap();
+        retained::observe(&ast, &program, &checked);
         let find = |id: &str| {
             checked
                 .functions

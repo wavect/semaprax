@@ -189,7 +189,11 @@ fn text_import_hint_binds_the_original_call() {
     }
 
     let source = "module consumer.ops;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    let line = str\"ab\";\n    let loud = str_to_ascii_upper(line);\n    string_len(loud)\n}\n";
-    for name in ["to_ascii_upper", "str_to_ascii_upper", "string_to_ascii_upper"] {
+    for name in [
+        "to_ascii_upper",
+        "str_to_ascii_upper",
+        "string_to_ascii_upper",
+    ] {
         let hint = help(&source.replace("str_to_ascii_upper", name));
         assert!(hint.contains(&format!(
             "use function @id(\"std.text.ops.to_ascii_upper\") from std.text.ops as {name};"

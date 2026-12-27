@@ -10,6 +10,10 @@ on:
         description: Check calendar and HTML text writers, depth diagnostics, URI aliases and generated catalogs
         type: boolean
         default: false
+      catalog_sidecars:
+        description: Reconcile the original Catalog23 sidecar refusal in a pinned disposable checkout
+        type: boolean
+        default: false
       original_cap:
         description: Measure the three Project owners and Normalizer under the original 64 MiB limit
         type: boolean
@@ -22,7 +26,7 @@ permissions:
   contents: read
 jobs:
   controls:
-    if: ${{ !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers }}
+    if: ${{ !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -112,6 +116,16 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
+      - name: Apply the suggested text import to the original Project call
+        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=standard_library::text::text_import_hint_binds_the_original_call
+          log="$RUNNER_TEMP/text-import.log"
+          cargo test --offline --locked --color never --features unstable-workflow-profiling \
+            -p semaprax --test project -- --exact "$name" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          test "$(grep -Fxc "test $name ... ok" "$log")" = 1
       - name: Count PLAN sites on three authenticated Project checks at the original limit
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
@@ -207,6 +221,57 @@ jobs:
             fi
           done
           exit "$failed"
+
+  catalog-sidecars:
+    if: inputs.catalog_sidecars && !inputs.calls_last && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/opt3270_catalog.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: 9cc96ec1a5d8adf0335c752cae7309af4f3d0df7
+          path: historical
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Observe the original Catalog sidecar subtotal through the first refusal
+        working-directory: historical
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C ../driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = 9cc96ec1a5d8adf0335c752cae7309af4f3d0df7
+          python3 -IB ../driver/scripts/opt3270_catalog.py apply .
+          git diff --stat
+          git diff | sha256sum
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --offline --locked --no-run -p semaprax --test project
+          mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
+          test "${#image[@]}" = 1
+          name=standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases
+          log="$RUNNER_TEMP/catalog.log"
+          status=0
+          "${image[0]}" --exact "$name" --test-threads=1 --format pretty --nocapture > "$log" 2>&1 || status=$?
+          cat "$log"
+          test "$status" = 101
+          grep -Fxq 'running 1 test' "$log"
+          grep -Fq '0 passed; 1 failed; 0 ignored;' "$log"
+          grep -Fq "test $name ..." "$log"
+          python3 -IB ../driver/scripts/opt3270_catalog.py report "$log"
 
   calls-last:
     if: inputs.calls_last

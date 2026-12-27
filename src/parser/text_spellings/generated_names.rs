@@ -352,7 +352,7 @@ pub(super) fn environment(text: &str) -> Vec<Edit> {
         let key = cursor.name()?;
         cursor.eat(&format!(" = env_name_utf8({index}); if {key} == "))?;
         let _ = cursor.eat("str");
-        let rest = text[cursor.at..].as_bytes();
+        let rest = &text.as_bytes()[cursor.at..];
         if rest.first() != Some(&b'"') {
             return None;
         }

@@ -51,7 +51,7 @@ impl Source<'_> {
             until > from
                 && (until - from) % 2 == 1
                 && (from..until).all(|index| {
-                    if (index - from) % 2 == 0 {
+                    if (index - from).is_multiple_of(2) {
                         self.word(index).is_some()
                     } else {
                         self.is(index, &TokenKind::Dot)

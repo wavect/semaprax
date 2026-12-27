@@ -1137,9 +1137,7 @@ fn braced_name(text: &str, names: &std::collections::BTreeSet<String>) -> Option
             continue;
         }
         at = open + 1;
-        let Some(close) = text[at..].find('}').map(|found| at + found) else {
-            return None;
-        };
+        let close = at + text[at..].find('}')?;
         let group = &text[at..close];
         let (value, spec) = group.split_once(':').unwrap_or((group, ""));
         let name = value.split('.').next().unwrap_or("");

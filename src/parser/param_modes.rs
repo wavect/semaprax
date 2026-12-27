@@ -231,12 +231,14 @@ struct Place {
     field: bool,
 }
 
+type ParameterBinding = (usize, bool, Option<Type>);
+
 struct Walk<'a> {
     types: Types<'a>,
     signatures: &'a Signatures,
     result: &'a Type,
     /// Names for a parameter or a part of one; `None` hides an outer name.
-    names: Vec<(String, Option<(usize, bool, Option<Type>)>)>,
+    names: Vec<(String, Option<ParameterBinding>)>,
     /// Where each root is first given away, and how.
     given: Vec<Option<(Span, String)>>,
     /// The `match`es without a mode that need one.
@@ -319,11 +321,9 @@ impl Walk<'_> {
                 scrutinee,
                 arms,
             } => self.matched(value.span, *mode, scrutinee, arms, why),
-            ExprKind::LexicalExit { value, .. } => {
-                if let Some(value) = value {
-                    self.walk(value, Some(RETURNS));
-                }
-            }
+            ExprKind::LexicalExit {
+                value: Some(value), ..
+            } => self.walk(value, Some(RETURNS)),
             ExprKind::Call { name, args, .. } => {
                 for (index, arg) in args.iter().enumerate() {
                     let owns = match self.signatures.functions.get(name) {

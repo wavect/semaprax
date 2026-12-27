@@ -161,8 +161,8 @@ pub(crate) fn variant_declaration_admitted(declaration: &crate::ast::TypeDeclara
         && declaration.type_parameters.is_empty()
         && matches!(&declaration.kind, TypeDeclarationKind::Variant { cases }
             if !cases.is_empty()
-            && 1 + cases.iter().map(|case| case.fields.len()).sum::<usize>()
-                <= crate::hir::copy_record_collection::MAX_FIELDS
+            && cases.iter().map(|case| case.fields.len()).sum::<usize>()
+                < crate::hir::copy_record_collection::MAX_FIELDS
             && cases.iter().flat_map(|case| &case.fields)
                 .all(|field| crate::vec_ops::ast_element_is_admitted(&field.ty)
                     || matches!(&field.ty, Type::Named { name, arguments }

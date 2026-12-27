@@ -108,14 +108,12 @@ impl Evaluator<'_> {
     /// Keep whether the operation of `function` agrees with the source.
     pub(super) fn settle_provided_text(&mut self, function: &ResolvedFunction, agrees: bool) {
         let address = function as *const ResolvedFunction as usize;
-        if let Some((_, _, provided, _)) = self.frame_facts.known.get_mut(&address) {
-            if let Some((_, compared)) = provided {
-                *compared = if agrees {
-                    Compared::Agrees
-                } else {
-                    Compared::Differs
-                };
-            }
+        if let Some((_, _, Some((_, compared)), _)) = self.frame_facts.known.get_mut(&address) {
+            *compared = if agrees {
+                Compared::Agrees
+            } else {
+                Compared::Differs
+            };
         }
     }
 

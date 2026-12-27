@@ -72,15 +72,13 @@ pub(crate) const ALLOCATION_FAILURE_CODE: u32 = 3;
 /// The elements of a vector whose element has `scalars` scalars and `texts`
 /// texts and owns nothing else.
 pub(crate) const fn element_limit(scalars: u64, texts: u64) -> u64 {
-    let by_scalars = if scalars == 0 {
-        SCALAR_LIMIT
-    } else {
-        SCALAR_LIMIT / scalars
+    let by_scalars = match SCALAR_LIMIT.checked_div(scalars) {
+        Some(limit) => limit,
+        None => SCALAR_LIMIT,
     };
-    let by_texts = if texts == 0 {
-        SCALAR_LIMIT
-    } else {
-        TEXT_LIMIT / texts
+    let by_texts = match TEXT_LIMIT.checked_div(texts) {
+        Some(limit) => limit,
+        None => SCALAR_LIMIT,
     };
     if by_scalars < by_texts {
         by_scalars

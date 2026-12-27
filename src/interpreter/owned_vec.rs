@@ -173,11 +173,11 @@ pub(super) fn element_value_matches_type(
     let scalars = fields
         .iter()
         .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty));
-    if !(if scalars {
-        copy() || owned()
-    } else {
-        owned() || copy()
-    }) {
+    let admitted = match scalars {
+        true => copy() || owned(),
+        false => owned() || copy(),
+    };
+    if !admitted {
         return false;
     }
     record_matches_fields(declarations, record, declaration, fields)

@@ -337,7 +337,7 @@ pub(super) fn settle(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnost
         record.holds_vector(&all, &mut BTreeSet::new()) && record.identities().is_some()
     };
     let mut without: BTreeSet<&str> = BTreeSet::new();
-    for row in diagnostics.iter_mut().filter(|row| about(&**row)) {
+    for row in diagnostics.iter_mut().filter(|row| about(row)) {
         let Some(span) = row.span else { continue };
         let help = match row.code {
             "SPX-U109" => assigned_help(program, &all, span),

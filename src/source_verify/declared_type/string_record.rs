@@ -211,9 +211,7 @@ fn layout<'t>(root: &Type, types: &TypeTable<'t>) -> Option<Option<&'t TypeDecla
                 if depth > crate::cleanup::MAX_CLEANUP_SHAPE_DEPTH {
                     return None;
                 }
-                let Some(declaration) = types.declaration(&name) else {
-                    return None;
-                };
+                let declaration = types.declaration(&name)?;
                 if !arguments.is_empty() || !declaration.type_parameters.is_empty() {
                     return None;
                 }

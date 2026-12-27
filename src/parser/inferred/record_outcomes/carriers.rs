@@ -1306,9 +1306,10 @@ impl Lowering<'_> {
                         };
                         // One `match` for each field of the record: every
                         // case with names of its own, and what `picked` reads.
+                        type Pick<'a> = dyn Fn(usize, &[(String, String)]) -> Expr + 'a;
                         let mut read = |parser: &mut crate::parser::Parser,
                                         mode: MatchMode,
-                                        picked: &dyn Fn(usize, &[(String, String)]) -> Expr| {
+                                        picked: &Pick<'_>| {
                             let arms = cases
                                 .iter()
                                 .enumerate()

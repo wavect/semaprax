@@ -763,7 +763,7 @@ pub(super) fn element_fields(text: &str) -> Vec<Edit> {
                 return None;
             };
             (is_name(list) && *same == list)
-                .then(|| field(*name))
+                .then(|| field(name))
                 .flatten()
                 .map(|name| format!("{list}[{}].{name} = {value};", plain(at)))
         })();

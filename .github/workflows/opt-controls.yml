@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       resume_carriers:
-        description: With carrier_checks, select JSON, ShiftSim, format, LSP and storage controls
+        description: With indexed_context, retry CLI and check byte exports and formatter identity. Otherwise select resumed carrier controls
         type: boolean
         default: false
       pure_helpers:
@@ -514,8 +514,25 @@ jobs:
           clang --version
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check public byte exports and legacy ABI
+        if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            standard_library::byte_spans::byte_spans_execute_on_all_three_backends
+            owned_bytes_npm::legacy_project_v3_wasm_projection_remains_byte_pinned
+            byte_outcome_helpers::public_word_matches_run_real_library_exports_with_fixed_scratch_and_status
+            byte_outcome_helpers::public_word_matches_refuse_storage_escape_guards_and_other_sources
+            byte_outcome_helpers::a_byte_export_calls_helpers_with_an_authored_option
+          )
+          log="$RUNNER_TEMP/opt-0.log"
+          cargo test --offline --locked --color never -p semaprax --test project --test useful_data --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Check portable ShiftSim and bounded byte scans
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -562,8 +579,32 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Check literal formatter identity and public byte boundaries
+        if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            hir::validation::string_intrinsic::tests::every_string_operation_reserves_its_exact_authored_identity
+            hir::validation::string_intrinsic::tests::reserved_declaration_metadata_is_not_authority_after_cache_decode
+            hir::validation::string_intrinsic::tests::reserved_identity_with_a_matching_index_key_is_rejected_for_every_declaration_kind
+            hir::validation::string_intrinsic::tests::resource_and_interface_declarations_cannot_alias_string_operation_identities
+            hir::validation::string_intrinsic::tests::graph_replay_rejects_reserved_declaration_reminting_in_graph_or_source
+            hir::validation::string_intrinsic::tests::reserved_function_headers_templates_and_instances_cannot_impersonate_intrinsics
+            hir::validation::string_intrinsic::tests::ordinary_namespaced_identity_and_nonfunction_field_names_remain_admitted
+            hir::validation::string_intrinsic::tests::literal_format_reserves_exact_source_id_before_cleanup_replay
+            hir::validation::string_intrinsic::tests::literal_format_accepts_distinct_ids_and_rejects_cached_function_name_alias
+            source_verify::recovery_tests::source_guard_views::every_registered_full_receiver_has_an_exact_inverse
+            source_verify::declaration::functions::signature_refusal::tests::full_production_sources_and_complete_public_predecessors_keep_exact_inverses
+            wasm::data_exports::tests::exact_public_abi_is_sorted_and_stable
+            wasm::data_exports::tests::hostile_public_shapes_and_closed_programs_are_rejected
+            wasm::data_exports::tests::command_stdout_accepts_only_selected_external_slice_roots
+          )
+          log="$RUNNER_TEMP/opt-2.log"
+          cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check byte callee invoices and declaration controls
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -588,7 +629,7 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Require actual checked-u32 denial before any run
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -609,7 +650,7 @@ jobs:
           print(report["semaprax"], report["status"], sorted(rows))
           PYTHON
       - name: Capture the directory and manifest context pairs
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail

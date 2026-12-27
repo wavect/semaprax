@@ -143,6 +143,15 @@ anything. The maximum accepted result and the exact addition failure
 must both match. A syntax error, crash or different executable cannot
 substitute for checked overflow. The probe makes no JavaScript ABI claim.
 
+At `54da9584a` the [admission receipt](../benchmarks/bend2-law-v1/evidence/checked-u32-admission-54da9584a/report.json)
+records three successful checks and three matching interpreter outcomes,
+including the refusal of `4294967295u32 + 1u32`. The [same run](https://github.com/wavect/semaprax/actions/runs/52146933820/job/161248664335)
+passed all three integer profile tests, covering unsigned order, carry and
+first failure in the interpreter, native O0 and O2 and both Core Wasm
+emitters. Other steps in that job failed. This result admits the three
+fixed internal scalar probes only. The five historical law tasks still
+need their own checked obligations and matched measurements.
+
 [Bend #2431](https://github.com/bendlang/bend/issues/2431) reports different
 instruction counts with the same loop text. For a speed comparison retain
 the whole translation unit, compiler version, target and options, input

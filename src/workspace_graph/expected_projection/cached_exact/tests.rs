@@ -537,3 +537,111 @@ fn shared_project_forecast_prices_scalar_and_owned_roots_through_drop() {
         }
     }
 }
+
+#[test]
+fn scalar_absence_project_cold_and_warm_replay_exact_sources_through_drop() {
+    use crate::bounded_output::stage_debits::take_last_completed;
+    use crate::project::{
+        ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, ProjectRevision,
+        ProjectSemanticImage,
+    };
+    use crate::test_allocation_observer::{current_metrics, measure_with_capacity};
+    use std::sync::Arc;
+
+    let manifest = ProjectManifest::parse(
+        r#"schema = "semaprax.project.v16"
+name = "scalar-absence"
+version = "0.1.0"
+profile = "useful-data.v2"
+entry = "exact.absence"
+sources = ["src/app.spx", "src/tests.spx"]
+web_exports = []
+tests = ["exact.tests"]
+"#,
+    )
+    .unwrap();
+    let sources = [
+        ("src/app.spx", ABSENCE),
+        (
+            "src/tests.spx",
+            r#"module exact.tests; @id("exact.tests.main") fn main()->i64 { 0 }"#,
+        ),
+    ]
+    .map(|(path, text)| {
+        let canonical = crate::format::canonical(&crate::parse(text, path).unwrap());
+        ProjectFrontendSource::new(path, &canonical).unwrap()
+    });
+
+    // Price mode 7 separately on the same canonical bytes. A small successful
+    // Project may settle in an earlier mode and never need this fallback.
+    let programs = sources
+        .iter()
+        .map(|source| crate::parse(source.source(), source.path()).unwrap())
+        .collect::<Vec<_>>();
+    let authored = crate::workspace_graph::index_authored(&programs).unwrap();
+    let forecast = summed(&programs, &authored, Retention::SharedProject).unwrap();
+    assert_eq!(
+        forecast,
+        summed(&programs, &authored, Retention::Parsed).unwrap()
+    );
+
+    // Establish the uncached HIR reference and initialize the image producer
+    // outside the measured interval. No borrowed result enters the checked cache.
+    let reference = ProjectFrontendCache::new()
+        .build(&manifest, &sources)
+        .unwrap();
+    let expected = reference.revision();
+    let image = |revision: &Arc<ProjectRevision>| {
+        ProjectSemanticImage::derive(Arc::clone(revision), revision.project_revision()).unwrap()
+    };
+    let expected_image = image(expected);
+    let ((cold_trace, warm_trace, cold_end, warm_end), whole) =
+        measure_with_capacity(1 << 16, || {
+            let mut cache = ProjectFrontendCache::new_with_semantic_cache();
+            take_last_completed();
+            let cold = cache.build(&manifest, &sources).unwrap();
+            let cold_trace = take_last_completed().expect("cold resolved core");
+            let cold_end = current_metrics();
+            let warm = cache.build(&manifest, &sources).unwrap();
+            let warm_trace = take_last_completed().expect("warm resolved core");
+            let warm_end = current_metrics();
+
+            // Reports and images run after both allocation snapshots. Both
+            // revisions, their cache, and all comparison products drop here.
+            for (build, resolved, reused) in [(&cold, 2, 0), (&warm, 0, 2)] {
+                let report: serde_json::Value = serde_json::from_str(build.to_json()).unwrap();
+                assert_eq!(report["work"]["modules_resolved"], resolved);
+                assert_eq!(report["work"]["checked_HIR_reused"], reused);
+                let actual = build.revision();
+                assert_eq!(actual.sources(), expected.sources());
+                assert_eq!(actual.workspace_manifest(), expected.workspace_manifest());
+                assert_eq!(actual.workspace_revision(), expected.workspace_revision());
+                assert_eq!(actual.project_revision(), expected.project_revision());
+                assert_eq!(actual.entry_program(), expected.entry_program());
+                assert_eq!(actual.test_program(), expected.test_program());
+                assert_eq!(actual.public_api_program(), expected.public_api_program());
+                assert_eq!(actual.semantic_graph(), expected.semantic_graph());
+                let actual_image = image(actual);
+                assert_eq!(actual_image.image_digest(), expected_image.image_digest());
+                assert_eq!(actual_image.to_json(), expected_image.to_json());
+            }
+            (cold_trace, warm_trace, cold_end, warm_end)
+        });
+    assert!(!whole.invalid);
+    assert_eq!(whole.live, 0);
+    assert_eq!(whole.allocated, whole.freed);
+    assert!(cold_end.allocated > 0 && warm_end.allocated > cold_end.allocated);
+    eprintln!("scalar absence mode7 (resolve, total)={forecast:?}");
+    for (phase, trace, requested) in [
+        ("cold", cold_trace, cold_end.allocated),
+        ("warm", warm_trace, warm_end.allocated - cold_end.allocated),
+    ] {
+        assert_eq!(trace.sum(), trace.consumed);
+        assert!(trace.consumed > 0);
+        eprintln!(
+            "scalar absence {phase} mode={} prebound={} consumed={} stages={:?} requested={requested}",
+            trace.mode, trace.prebound, trace.consumed, trace.debits
+        );
+    }
+    eprintln!("scalar absence both builds, comparisons and Drop {whole:?}");
+}

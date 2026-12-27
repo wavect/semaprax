@@ -180,3 +180,43 @@ fn occupied_application_scratch_cannot_change_the_measured_source_inventory() {
         b"unlisted source from another test invocation"
     );
 }
+
+/// Capture only the current refusing pass. The independent Project/CLI owners
+/// must report the same diagnostic before any row can be used (#3299).
+#[test]
+#[ignore = "diagnostic only, requires the original 64 MiB image and matched owner logs"]
+fn original_cap_forecast_rows() {
+    assert_eq!(crate::workspace_graph::MAX_BUILDER_BYTES, 67_108_864);
+    for (name, prefix) in APPLICATIONS.into_iter().skip(1) {
+        let report = crate::workspace_graph::forecast_observation::Report::prepare(name);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples")
+            .join(name);
+        let original = digest(&source);
+        let scratch = TempDir::new(LABEL);
+        copy_application(&source, &scratch);
+        assert_eq!(digest(&scratch), original);
+        let result = {
+            let _capture = report.capture();
+            match prefix {
+                Some(prefix) => generate(&scratch, prefix),
+                None => {
+                    project::with_authenticated_project(&scratch.join("semaprax.toml"), |_| Ok(()))
+                }
+            }
+        };
+        let errors = result.expect_err("re-evaluate the diagnostic probe after admission");
+        assert_eq!(errors.len(), 1);
+        let error = &errors[0];
+        assert_eq!(error.code, "SPX-G171");
+        assert_eq!(digest(&source), original);
+        assert_eq!(digest(&scratch), original);
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "schema": "semaprax.forecast-owner.v1", "application": name, "source": original,
+                "message": error.message, "help": error.help, "code": error.code,
+            })
+        );
+    }
+}

@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       original_receivers:
-        description: Measure just the Normalizer under the original 64 MiB limit
+        description: Measure Normalizer alone, or audit both forecast refusals when combined with original_cap
         type: boolean
         default: false
 permissions:
@@ -51,7 +51,7 @@ jobs:
   original-cap:
     if: ${{ inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
@@ -114,6 +114,33 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
+      - name: Reconcile ShiftSim and Normalizer forecasts against the exact refusing owners
+        if: inputs.original_cap && inputs.original_receivers
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_forecast_rows
+          cd "$GITHUB_WORKSPACE"
+          cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$RUNNER_TEMP/forecast.log" | tee "$RUNNER_TEMP/selected.log" || {
+            tail -c 2400 "$RUNNER_TEMP/forecast.log"
+            exit 1
+          }
+          test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+          python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
+      - name: Keep the original refusal and the independently observed rows
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forecasts-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/measure.log
+            ${{ runner.temp }}/selected.log
+            ${{ runner.temp }}/forecast.log
+            ${{ runner.temp }}/forecast.json
+          if-no-files-found: error
+          retention-days: 7
+
   catalog-sidecars:
     if: inputs.catalog_sidecars && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
     runs-on: ubuntu-24.04

@@ -490,3 +490,35 @@ walk of super-call argument expressions. The corrected decoder SHA-256
 is `5007d23027e20e8cc50737bee8db72b03a9665379f815f7e4532453b1b28cf77`.
 It applies only to the #888 pair. Any resulting comparison describes
 corrected sources. The shipping decoder and the #886 pair are unchanged.
+
+### Recheck at 4eddc3f2d
+
+The [December 27 original-cap job](https://github.com/wavect/semaprax/actions/runs/52109215335/job/161128052243)
+repeated the same four owners. Its success means that all four
+outcomes were classified. Only LogLens49 passed. The other three
+returned `SPX-G171` before their functional checks.
+
+| Owner | Observed 64 MiB boundary |
+| --- | --- |
+| Catalog23 | The 18-module forecast fit at 57,976,887 bytes. Live loan candidate inventory requested 96 bytes with 44 left and zero floor. This is the first refused request. |
+| ShiftSim15 | Ten earlier modules retained 62,793,459 forecast bytes. Adding 4,733,760 for `doc.spx` exceeded the limit by 418,355. The comparable step at 9cc96ec1a exceeded it by 882,323. |
+| Normalizer | The earlier `limits.spx` boundary passed. Nine earlier modules retained 66,495,752 forecast bytes. Adding 4,503,430 for `doc.spx` exceeded the limit by 3,890,318. The previous 148,453-byte gap at 034b9843d concerned a different module. |
+
+The branch includes changes to scalar results, live loan events, record
+fields, call lookup and view reads (#3281, #3284, #3290–#3292). These
+application comparisons do not isolate any one change. The static entries
+describe failed steps. Additional modules and later validation can raise
+the complete requirement.
+
+For #3299, select both `original_cap` and `original_receivers` in the
+manual workflow while both owners still refuse during module forecasting.
+It runs one additional ignored library test against the same disposable
+image. This test takes the existing ShiftSim generator and Normalizer
+manifest through their original receiver. It pins the manifest and flat
+source directory using length-prefixed relative paths and file bytes.
+The [reader](../../../scripts/opt3299_forecast.py) checks the selected
+pass, actual component equations, the first over-budget step in the
+compiler's order and the matching owner diagnostics before reporting a
+sum. That sum uses already computed retained estimates, including modules
+whose resolution never ran. It excludes later validation. Any change to
+the fixtures, refusal stage or admission requires a new comparison.

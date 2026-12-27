@@ -364,7 +364,7 @@ impl Lexer<'_> {
                     return Err(self
                         .error(
                             "SPX-P003",
-                            "integer literals accept only an `i32`, `u8`, or `usize` suffix",
+                            "integer literals accept only an `i32`, `u32`, `u8`, or `usize` suffix",
                             self.span_from(start, line, column),
                         )
                         .with_help(integers::malformed_help(

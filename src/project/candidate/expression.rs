@@ -1027,6 +1027,7 @@ fn ast_children(expression: &Expr) -> Vec<&Expr> {
             .chain(fields.iter().map(|field| &field.value))
             .collect(),
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
@@ -1107,6 +1108,7 @@ fn ast_children_mut(expression: &mut Expr) -> Vec<&mut Expr> {
             .chain(fields.iter_mut().map(|field| &mut field.value))
             .collect(),
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
@@ -1127,6 +1129,7 @@ fn ast_kind(kind: &ExprKind) -> &'static str {
         ExprKind::VecConstructor { .. } => "vec_constructor",
         ExprKind::Closure { .. } => "closure",
         ExprKind::Int(_) => "i64",
+        ExprKind::Uint32(_) => "u32",
         ExprKind::Int32(_) => "i32",
         ExprKind::Char(_) => "char",
         ExprKind::Uint8(_) => "u8",
@@ -1161,6 +1164,7 @@ fn hir_kind(kind: &ResolvedExprKind) -> &'static str {
     match kind {
         ResolvedExprKind::Closure { .. } => "closure",
         ResolvedExprKind::Int(_) => "i64",
+        ResolvedExprKind::Uint32(_) => "u32",
         ResolvedExprKind::Int32(_) => "i32",
         ResolvedExprKind::Char(_) => "char",
         ResolvedExprKind::Uint8(_) => "u8",

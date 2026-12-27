@@ -333,11 +333,11 @@ fn unsupported_i64_suffix_points_to_unsuffixed_i64() {
     assert_eq!(diagnostic.code, "SPX-P003");
     assert_eq!(
         diagnostic.message,
-        "integer literals accept only an `i32`, `u8`, or `usize` suffix"
+        "integer literals accept only an `i32`, `u32`, `u8`, or `usize` suffix"
     );
     assert_eq!(
         diagnostic.help.as_deref(),
-        Some("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`")
+        Some("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u32`, `u8`, and `usize`")
     );
 
     let parsed = crate::parse(&source.replace("4i64", "4"), path).unwrap();

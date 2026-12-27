@@ -634,6 +634,7 @@ fn precheck_program(program: &Program) -> Result<AstUsage, Vec<Diagnostic>> {
         match &expression.kind {
             ExprKind::Closure { body, .. } => stack.push(body),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)

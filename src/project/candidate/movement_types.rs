@@ -387,6 +387,7 @@ fn signature(
 fn checked_type(module: &WorkspaceGraphProjectionModule, ty: &ResolvedType) -> Result<()> {
     match ty {
         ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -506,6 +507,7 @@ fn rewrite_type(
 ) -> Result<()> {
     match ty {
         Type::I64
+        | Type::U32
         | Type::I32
         | Type::U8
         | Type::Usize

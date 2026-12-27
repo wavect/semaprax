@@ -519,6 +519,7 @@ pub(crate) fn type_needs_resource_cleanup(
             | ResolvedType::Never
             | ResolvedType::Unit
             | ResolvedType::I64
+            | ResolvedType::U32
             | ResolvedType::I32
             | ResolvedType::Char
             | ResolvedType::U8

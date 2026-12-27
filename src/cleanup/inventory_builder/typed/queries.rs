@@ -185,6 +185,7 @@ macro_rules! primitive_drop {($ty:expr)=>{{use crate::hir::ResolvedType;let ty:&
         | ResolvedType::OnceFunctionI64Pair => true,
         ResolvedType::Unit
         | ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8

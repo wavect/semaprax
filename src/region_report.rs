@@ -574,6 +574,7 @@ fn collect_expr(
             collect_expr(source, scope_end, resolved, facts);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

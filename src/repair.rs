@@ -446,6 +446,7 @@ pub(crate) fn precheck_program(program: &Program) -> Result<(), Vec<Diagnostic>>
         match &expression.kind {
             ExprKind::Closure { body, .. } => expressions.push(body),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
@@ -599,6 +600,7 @@ fn scalar_expr(expression: &Expr) -> bool {
         ExprKind::LexicalExit { .. } => false,
         ExprKind::Closure { .. } => false,
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)

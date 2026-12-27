@@ -410,6 +410,7 @@ fn walk(
         }
         ResolvedExprKind::FunctionReference { .. }
         | ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -486,6 +487,7 @@ fn edge_entries(expression: &ResolvedExpr) -> Result<usize> {
         ResolvedExprKind::UpdateRecord { fields, .. } => sum(&[fields.len(), 1])?,
         ResolvedExprKind::FunctionReference { .. }
         | ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

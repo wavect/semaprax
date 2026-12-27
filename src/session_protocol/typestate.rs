@@ -249,6 +249,7 @@ fn collect_bindings(expr: &Expr, names: &mut HashSet<String>) {
             }
         }
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
@@ -403,6 +404,7 @@ fn contains_via_call(expr: &Expr, via_names: &BTreeSet<&str>) -> bool {
         }
         ExprKind::Closure { body, .. } => contains_via_call(body, via_names),
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)

@@ -381,6 +381,7 @@ impl PersistentCallIndex {
                     }
                 }
                 ResolvedExprKind::Int(_)
+                | ResolvedExprKind::Uint32(_)
                 | ResolvedExprKind::Int32(_)
                 | ResolvedExprKind::Char(_)
                 | ResolvedExprKind::Uint8(_)

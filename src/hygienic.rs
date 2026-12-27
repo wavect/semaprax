@@ -388,6 +388,7 @@ impl ScanState<'_> {
         match &expression.kind {
             ExprKind::Closure { .. } => Some(REASON_UNSUPPORTED_CALLEE),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

@@ -44,6 +44,7 @@ pub(super) fn needs_drop(ty: &ResolvedType) -> Result<bool, Diagnostic> {
         | ResolvedType::OnceFunctionI64Pair => Ok(true),
         ResolvedType::Unit
         | ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8

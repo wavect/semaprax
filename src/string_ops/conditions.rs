@@ -73,6 +73,7 @@ fn leaves_owners(expression: &ResolvedExpr, nodes: &mut u32) -> bool {
     *nodes = rest;
     match &expression.kind {
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

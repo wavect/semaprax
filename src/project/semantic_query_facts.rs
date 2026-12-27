@@ -340,6 +340,7 @@ fn push_children<'a>(expression: &'a ResolvedExpr, pending: &mut Vec<&'a Resolve
             pending.push(callable);
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -705,6 +706,7 @@ fn expression_kind(kind: &ResolvedExprKind) -> &'static str {
     match kind {
         ResolvedExprKind::Closure { .. } => "closure",
         ResolvedExprKind::Int(_) => "i64",
+        ResolvedExprKind::Uint32(_) => "u32",
         ResolvedExprKind::Int32(_) => "i32",
         ResolvedExprKind::Char(_) => "char",
         ResolvedExprKind::Uint8(_) => "u8",

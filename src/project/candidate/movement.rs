@@ -336,6 +336,7 @@ fn plan(revision: &ProjectRevision, programs: &[Program], target: &str) -> Resul
     intent::walk_function(&mut inspected, &mut nodes, &mut |expression| {
         match &expression.kind {
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

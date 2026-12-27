@@ -7,6 +7,7 @@ use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
 use semaprax::lexer::{self, Token, TokenKind};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 const LABEL: &str = "editor.spx";
@@ -348,36 +349,31 @@ impl<'a> Module<'a> {
 
     pub(super) fn symbols(&self) -> Value {
         let file = &self.files[0];
+        let index = Outline::new(file);
+        let range = |start, end| index.range(start, end);
         let mut rows = Vec::new();
         for entry in &file.document.entries {
+            if entry.kind == "method" {
+                continue;
+            }
             let (start, end) = (entry.location.start, entry.location.end);
-            let span = extent(&file.program, start).unwrap_or((start, end));
+            let span = index.span((start, end));
             let mut children: Vec<_> = entry
                 .members
                 .iter()
                 .map(|member| {
                     let name = (member.location.start, member.location.end);
-                    symbol(file, &member.name, &member.id, member.kind, name, name)
+                    symbol(range, &member.name, &member.id, member.kind, name, name)
                 })
                 .collect();
             if entry.kind == "class" {
-                let owned = |method: &&Entry| {
-                    method.kind == "method"
-                        && method
-                            .facts
-                            .iter()
-                            .any(|fact| fact.label == "Owner" && fact.values.contains(&entry.id))
-                };
-                for method in file.document.entries.iter().filter(owned) {
+                for method in index.methods.get(entry.id.as_str()).into_iter().flatten() {
                     let name = (method.location.start, method.location.end);
-                    let span = extent(&file.program, name.0).unwrap_or(name);
-                    children.push(symbol(file, &method.name, &method.id, "method", span, name));
+                    let span = index.span(name);
+                    children.push(symbol(range, &method.name, &method.id, "method", span, name));
                 }
             }
-            if entry.kind == "method" {
-                continue;
-            }
-            let mut row = symbol(file, &entry.name, &entry.id, entry.kind, span, (start, end));
+            let mut row = symbol(range, &entry.name, &entry.id, entry.kind, span, (start, end));
             row["children"] = json!(children);
             rows.push((start, row));
         }
@@ -404,6 +400,10 @@ fn field<'e>(entry: &'e Entry, case: Option<&str>, name: &str) -> Option<&'e Mem
 
 /// The full range of the declaration whose name starts at `name`.
 pub(super) fn extent(program: &Program, name: usize) -> Option<(usize, usize)> {
+    extents(program).find_map(|(start, span)| (start == name).then_some(span))
+}
+
+fn extents(program: &Program) -> impl Iterator<Item = (usize, (usize, usize))> + '_ {
     let functions = program.functions.iter().map(|f| (f.name_span, f.span));
     let types = program.types.iter().flat_map(|ty| {
         let methods = match &ty.kind {
@@ -419,12 +419,112 @@ pub(super) fn extent(program: &Program, name: usize) -> Option<(usize, usize)> {
         .chain(types)
         .chain(interfaces)
         .chain(protocols)
-        .find(|(at, _): &(Span, Span)| at.start == name)
-        .map(|(at, whole)| (whole.start.min(at.start), whole.end.max(at.end)))
+        .map(|(at, whole): (Span, Span)| {
+            (at.start, (whole.start.min(at.start), whole.end.max(at.end)))
+        })
+}
+
+/// One projection of one parsed version. Retain only the requested endpoints,
+/// even on a document with a million empty lines.
+struct Outline<'a> {
+    spans: BTreeMap<usize, (usize, usize)>,
+    methods: BTreeMap<&'a str, Vec<&'a Entry>>,
+    positions: BTreeMap<usize, (usize, usize)>,
+    #[cfg(test)]
+    scanned_bytes: usize,
+    #[cfg(test)]
+    visited_spans: usize,
+}
+
+impl<'a> Outline<'a> {
+    fn new(file: &'a File<'_>) -> Self {
+        let mut index = Self {
+            spans: BTreeMap::new(),
+            methods: BTreeMap::new(),
+            positions: BTreeMap::new(),
+            #[cfg(test)]
+            scanned_bytes: 0,
+            #[cfg(test)]
+            visited_spans: 0,
+        };
+        for (start, span) in extents(&file.program) {
+            // The single-lookup path takes the first match in declaration order.
+            index.spans.entry(start).or_insert(span);
+            #[cfg(test)]
+            {
+                index.visited_spans += 1;
+            }
+        }
+        for entry in &file.document.entries {
+            let name = (entry.location.start, entry.location.end);
+            index.include(name);
+            index.include(index.span(name));
+            for member in &entry.members {
+                index.include((member.location.start, member.location.end));
+            }
+            if entry.kind == "method" {
+                for fact in entry.facts.iter().filter(|fact| fact.label == "Owner") {
+                    for owner in &fact.values {
+                        let group = index.methods.entry(owner.as_str()).or_default();
+                        // Repeated owner facts still select the method only once.
+                        if !group.last().is_some_and(|last| std::ptr::eq(*last, entry)) {
+                            group.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+        index.locate(file.text);
+        index
+    }
+
+    fn span(&self, name: (usize, usize)) -> (usize, usize) {
+        self.spans.get(&name.0).copied().unwrap_or(name)
+    }
+
+    fn include(&mut self, (start, end): (usize, usize)) {
+        self.positions.insert(start, (0, 0));
+        self.positions.insert(end, (0, 0));
+    }
+
+    fn locate(&mut self, text: &str) {
+        let (mut cursor, mut line, mut column) = (0, 0, 0);
+        for (&byte, position) in &mut self.positions {
+            // Match text::position even inside a scalar or between CR and LF.
+            let mut end = byte.min(text.len());
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            for (offset, ch) in text[cursor..end].char_indices() {
+                let lone_cr =
+                    ch == '\r' && text.as_bytes().get(cursor + offset + 1) != Some(&b'\n');
+                if ch == '\n' || lone_cr {
+                    line += 1;
+                    column = 0;
+                } else {
+                    column += ch.len_utf16();
+                }
+            }
+            #[cfg(test)]
+            {
+                self.scanned_bytes += end - cursor;
+            }
+            cursor = end;
+            *position = (line, column);
+        }
+    }
+
+    fn range(&self, start: usize, end: usize) -> Value {
+        let position = |byte: usize| {
+            let (line, character) = self.positions[&byte];
+            json!({"line": line, "character": character})
+        };
+        json!({"start": position(start), "end": position(end.max(start))})
+    }
 }
 
 fn symbol(
-    file: &File<'_>,
+    range: impl Fn(usize, usize) -> Value,
     name: &str,
     id: &str,
     kind: &str,
@@ -444,8 +544,8 @@ fn symbol(
     };
     json!({
         "name": name, "detail": id, "kind": kind,
-        "range": text::range(file.text, span.0, span.1),
-        "selectionRange": text::range(file.text, selection.0, selection.1),
+        "range": range(span.0, span.1),
+        "selectionRange": range(selection.0, selection.1),
     })
 }
 
@@ -467,4 +567,136 @@ pub(super) fn format(uri: &str, source: &str) -> Option<Value> {
     }
     let (start, end, replacement) = super::super::fmt::editor_edit(source, &canonical);
     Some(json!([{"range": text::range(source, start, end), "newText": replacement}]))
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use super::*;
+
+    // Original projection, with independent prefix scans and per-entry searches.
+    fn previous(file: &File<'_>) -> (Value, usize, usize) {
+        let prefixes = std::cell::Cell::new(0);
+        let range = |start: usize, end: usize| {
+            prefixes.set(prefixes.get() + start + end.max(start));
+            text::range(file.text, start, end)
+        };
+        let mut probes = 0;
+        let mut first = |name| {
+            extents(&file.program)
+                .inspect(|_| probes += 1)
+                .find_map(|(start, span)| (start == name).then_some(span))
+        };
+        let mut rows = Vec::new();
+        for entry in &file.document.entries {
+            let (start, end) = (entry.location.start, entry.location.end);
+            let span = first(start).unwrap_or((start, end));
+            let mut children: Vec<_> = entry
+                .members
+                .iter()
+                .map(|member| {
+                    let name = (member.location.start, member.location.end);
+                    symbol(range, &member.name, &member.id, member.kind, name, name)
+                })
+                .collect();
+            if entry.kind == "class" {
+                let owned = |method: &&Entry| {
+                    method.kind == "method"
+                        && method
+                            .facts
+                            .iter()
+                            .any(|fact| fact.label == "Owner" && fact.values.contains(&entry.id))
+                };
+                for method in file.document.entries.iter().filter(owned) {
+                    let name = (method.location.start, method.location.end);
+                    let span = first(name.0).unwrap_or(name);
+                    children.push(symbol(range, &method.name, &method.id, "method", span, name));
+                }
+            }
+            if entry.kind == "method" {
+                continue;
+            }
+            let mut row = symbol(range, &entry.name, &entry.id, entry.kind, span, (start, end));
+            row["children"] = json!(children);
+            rows.push((start, row));
+        }
+        rows.sort_by_key(|(start, _)| *start);
+        let result = rows.into_iter().map(|(_, row)| row).collect();
+        (result, probes, prefixes.get())
+    }
+
+    #[test]
+    fn outline_indexes_match_all_byte_boundaries_and_first_extent() {
+        let source = "module lab;\r\nfn a() -> i64 { 1 }\rfn b() -> i64 { 2 }\n// é🙂";
+        let mut file = File::parse(LABEL, source).unwrap();
+        let first = file.program.functions[0].name_span;
+        file.program.functions[1].name_span = first;
+        let mut index = Outline::new(&file);
+        assert_eq!(
+            index.spans[&first.start],
+            extent(&file.program, first.start).unwrap()
+        );
+        for byte in 0..=source.len() + 1 {
+            index.include((byte, byte));
+        }
+        index.locate(source);
+        for byte in 0..=source.len() + 1 {
+            assert_eq!(index.range(byte, 0), text::range(source, byte, 0));
+        }
+    }
+
+    #[test]
+    fn outline_indexes_preserve_method_order_and_ownership() {
+        let source = r#"module lab;
+@id("lab.a")
+class A {
+    @id("a.x") x: i64,
+    @id("a.second") fn second(self: A) -> i64 { 2 }
+    @id("a.first") fn first(self: A) -> i64 { 1 }
+}
+@id("lab.b")
+class B {
+    @id("b.x") x: i64,
+    @id("b.first") fn first(self: B) -> i64 { 3 }
+}
+"#;
+        let module = Module::parse(LABEL, source, &[]).unwrap();
+        let actual = module.symbols();
+        assert_eq!(actual[0]["children"][1]["detail"], "a.second");
+        assert_eq!(actual[0]["children"][2]["detail"], "a.first");
+        assert_eq!(actual[1]["children"][1]["detail"], "b.first");
+        assert_eq!(actual.to_string(), previous(&module.files[0]).0.to_string());
+    }
+
+    #[test]
+    fn outline_indexes_scan_each_prefix_once() {
+        use std::fmt::Write;
+        for count in [1usize, 16, 128, 512] {
+            let mut source = String::from("module lab;\r\n");
+            for i in 0..count {
+                let newline = ["\r", "\n", "\r\n"][i % 3];
+                write!(
+                    source,
+                    "@id(\"lab.f{i}\") fn f{i}() -> i64 {{ string_len(\"é🙂\") }}{newline}"
+                )
+                .unwrap();
+            }
+            let module = Module::parse(LABEL, &source, &[]).unwrap();
+            let file = &module.files[0];
+            let (before, probes, prefixes) = previous(file);
+            let after = module.symbols();
+            assert_eq!(after.as_array().unwrap().len(), count);
+            assert_eq!(after.to_string(), before.to_string());
+            let index = Outline::new(file);
+            assert_eq!(probes, count * (count + 1) / 2);
+            assert_eq!(index.visited_spans, count);
+            assert_eq!(index.positions.len(), 4 * count);
+            assert_eq!(index.scanned_bytes, source.trim_end().len());
+            assert!(prefixes > count * index.scanned_bytes);
+            eprintln!(
+                "{count} functions: extent visits {probes} -> {}, endpoint prefix bytes \
+                 {prefixes} -> {} (excludes line lookahead, tree operations and JSON)",
+                index.visited_spans, index.scanned_bytes
+            );
+        }
+    }
 }

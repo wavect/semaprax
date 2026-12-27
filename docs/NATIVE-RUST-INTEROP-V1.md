@@ -505,6 +505,17 @@ fields add no descriptor rows or ABI symbols. The authenticated package
 includes the changed facade bytes. Indexed packages keep their existing
 generated hosts. See the [borrowing example](../examples/calculator-rust/README.md).
 
+Each eligible direct export also offers a synchronous `<name>_callback()`
+method unless the resulting name matches any selected ID tail or starts
+with `spx_`. The direct method takes precedence. For example,
+`sdk.apply_callback()` returns
+`impl FnMut(i64, i64) -> Result<i64, NativeRustSdkCallError> + '_`.
+Zero-argument exports produce `FnMut()`. The closure borrows the SDK
+exclusively and forwards arguments to the direct method on every call.
+It keeps the same explicit error and panic handling. The SDK cannot be
+used separately during that borrow or sent through it to another thread.
+This adapter neither registers a callback nor stores a SEMAPRAX environment.
+
 `SEMAPRAX_ARCHIVER` must select one explicit absolute held image. Linux uses
 the frozen deterministic `rcsD` invocation; macOS admits only
 `/usr/bin/libtool -static -D`; x86-64 Windows admits only the exact

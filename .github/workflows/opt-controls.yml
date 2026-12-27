@@ -287,6 +287,8 @@ jobs:
           unset SEMAPRAX_BUILD_COMMIT
           cases=(
             agent_skill_bundle::tests::regenerate_committed_bundle
+            interpreter::string_operations::memory_tests::literal_format_reserve_failure_discards_the_prefix_and_keeps_its_own_status
+            interpreter::string_operations::memory_tests::a_text_without_memory_is_the_status_of_native_code
             interpreter::evaluation_stack::tests::new_entries_clear_unconsumed_sites_and_bound_hostile_fields
             interpreter::evaluation_stack::tests::the_report_names_the_limit_that_ended_the_call
           )

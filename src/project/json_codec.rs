@@ -437,3 +437,19 @@ fn profile_fragment(
     };
     Ok(fragment)
 }
+
+#[cfg(test)]
+impl JsonCodecProfile {
+    // Exercise the real source generator in isolated projection controls.
+    // These fragments have no Project admission or publication authority.
+    pub(crate) fn forecast_fragment(
+        self,
+        program: &crate::ast::Program,
+        declaration: &TypeDeclaration,
+        authored: &str,
+    ) -> crate::ast::Program {
+        let fragment = profile_fragment(program, declaration, self).unwrap();
+        let fragment = template::discard_bindings(&fragment, authored, &program.path).unwrap();
+        crate::parse(&fragment, &program.path).unwrap()
+    }
+}

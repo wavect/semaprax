@@ -3,6 +3,9 @@ use super::names::Names;
 use super::{complete_pattern, primitive, roots, scalar_callee, walk, Declared};
 use crate::ast::{Expr, ExprKind, Function, Program, Statement};
 
+mod fields;
+use fields::Scope;
+
 const MAX_NAMES: usize = 4096;
 
 pub(super) fn discount(
@@ -20,9 +23,14 @@ pub(super) fn discount(
         blocked.entry(&parameter.name, scratch)?;
     }
     let mut refused = false;
+    let mut projects = false;
+    let mut method = false;
     for root in roots(function) {
         if !walk(root, &mut |expression| {
             match &expression.kind {
+                ExprKind::Project { .. } => projects = true,
+                // Inherited method lowering can re-enter a receiver.
+                ExprKind::MethodCall { .. } | ExprKind::SuperMethod { .. } => method = true,
                 ExprKind::Block { statements, .. } => {
                     for statement in statements {
                         match statement {
@@ -81,10 +89,20 @@ pub(super) fn discount(
             return if refused { None } else { Some(0) };
         }
     }
+    let fields = if projects
+        && !method
+        && calls.is_some()
+        && function.explicit_id
+        && std::ptr::eq(program, declared.program)
+    {
+        Some(Scope::parameter(function, declared)?)
+    } else {
+        None
+    };
     let mut context = Context {
         counts,
         blocked,
-        program,
+        fields,
         parameters,
         declared,
         shadowed,
@@ -104,7 +122,7 @@ pub(super) fn discount(
 struct Binding {
     declarations: u8,
     active: bool,
-    in_scope: bool,
+    scope: Scope,
     // Preserve legacy reads even when an initializer (such as an imported
     // alias) cannot establish a new result proof.
     result_scalar: bool,
@@ -117,7 +135,7 @@ const _: () = assert!(size_of::<(&str, Binding)>() == size_of::<(&str, (u8, bool
 struct Context<'a, 'b, 'program, 'index> {
     counts: Names<'a, Binding>,
     blocked: Names<'a, ()>,
-    program: &'b Program,
+    fields: Option<Scope>,
     parameters: &'b Names<'b, ()>,
     declared: &'b Declared<'program, 'index, 'b>,
     shadowed: &'b Names<'b, ()>,
@@ -157,7 +175,7 @@ fn direct_view(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> bool {
             || context
                 .counts
                 .get(root)
-                .is_some_and(|binding| binding.in_scope))
+                .is_some_and(|binding| binding.scope.visible()))
 }
 
 fn initializer(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<bool> {
@@ -177,6 +195,7 @@ fn initializer(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<b
             if !(type_arguments.is_empty()
                 && !context.shadowed.contains(name.as_str())
                 && !context
+                    .declared
                     .program
                     .interfaces
                     .iter()
@@ -223,9 +242,9 @@ fn leaf(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<Proof> {
             if context.calls.is_some()
                 && !name.is_empty()
                 && name != "result"
-                && context.program.interfaces.is_empty()
-                && context.program.module_uses.len() <= 64
-                && !context.program.module_uses.iter().any(|u| u.alias == *name)
+                && context.declared.program.interfaces.is_empty()
+                && context.declared.program.module_uses.len() <= 64
+                && !context.declared.program.module_uses.iter().any(|u| u.alias == *name)
                 && crate::byte_ops::by_name(name).is_none()
                 && crate::map_ops::by_name(name).is_none()
                 && crate::list_ops::by_name(name).is_none()
@@ -273,6 +292,12 @@ fn visit(
     }
     let mut count = usize::from(
         direct_view(expression, context)
+            || (context.fields.is_some()
+                && matches!(expression.kind, ExprKind::Project { .. })
+                && {
+                    context.declared.scratch.reserve(fields::LOOKUP)?;
+                    fields::direct(expression, context)
+                })
             || matches!(&expression.kind, ExprKind::Var(name) if context.counts.get(name.as_str()).is_some_and(|binding| binding.active)),
     );
     let proof;
@@ -320,8 +345,13 @@ fn visit(
                     } else {
                         false
                     };
+                    let scope = if context.fields.is_some() && declared.is_none() {
+                        Scope::initializer(value, context.declared)?
+                    } else {
+                        Scope::VISIBLE
+                    };
                     let binding = context.counts.get_mut(name.as_str()).unwrap();
-                    binding.in_scope = true;
+                    binding.scope = scope;
                     binding.result_scalar = scalar && value_proof != Proof::Unknown;
                     if scalar {
                         if active_count == MAX_NAMES {
@@ -344,7 +374,7 @@ fn visit(
             if let Statement::Let { name, .. } = statement {
                 let binding = context.counts.get_mut(name.as_str()).unwrap();
                 binding.active = false;
-                binding.in_scope = false;
+                binding.scope = Scope::default();
                 binding.result_scalar = false;
             }
         }
@@ -432,3 +462,5 @@ fn visit(
 
 #[cfg(test)]
 mod result_tests;
+#[cfg(test)]
+mod field_tests;

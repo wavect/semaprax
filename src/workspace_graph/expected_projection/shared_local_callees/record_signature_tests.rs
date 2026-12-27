@@ -264,6 +264,32 @@ fn optional_cycle_walk_exhaustion_cannot_publish_a_partial_record_certificate() 
     );
 }
 
+// Restore the complete 5cf45d3f1 session before the existing provider,
+// alias and record inverses. The provider inverse pins the resulting SHA.
+fn before_suffix(current: &str) -> String {
+    assert_eq!(
+        format!(
+            "{:x}",
+            crate::digest_hex::LowerHex(Sha256::digest(current.as_bytes()))
+        ),
+        "e3d257facbc9869fce2b38b41711578a285d79399fcb5e9a75373b9e901be881"
+    );
+    let mut previous = current.to_owned();
+    for (start, end, original) in [
+        (21064, 21340, "            pending.base += alias.alias.len() + 1;\n"),
+        (20564, 20941, "            )>()?;\n"),
+        (20240, 20435, "            invoice.pay::<(\n                [&Invoice; 2],\n                [&String; 4],\n                [&str; 4],\n                [&[u8]; 4],\n                [Option<&u8>; 2],\n"),
+        (17758, 18011, "        invoice.work(\n            filter\n                .base\n                .saturating_add(count.saturating_mul(function.name.len())),\n        )?;\n"),
+        (17083, 17605, "    if filter.base != 0 && filter.bits & bit(&function.name) == 0 {\n"),
+        (981, 1935, ""),
+        (867, 979, ""),
+        (805, 850, ""),
+    ] {
+        previous.replace_range(start..end, original);
+    }
+    previous
+}
+
 pub(in crate::workspace_graph::expected_projection) fn restore(
     path: &str,
     current: &str,
@@ -284,7 +310,7 @@ pub(in crate::workspace_graph::expected_projection) fn restore(
     let current = if canonical
         == "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs"
     {
-        session = super::super::alias_tests::previous_source(&current903);
+        session = super::super::alias_tests::previous_source(&before_suffix(&current903));
         session.as_str()
     } else {
         current903.as_str()

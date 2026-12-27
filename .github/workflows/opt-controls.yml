@@ -88,6 +88,8 @@ jobs:
             printing_web::loop_invariants::quantified_result_spelling_preserves_literals_and_longer_identifiers
             printing_web::loop_invariants::quantifier_loop_names_keep_the_values_of_captured_parameters
             printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
+            printing_web::quantifier_bounds::length_named_quantifier_parameters_keep_their_declared_integer_type
+            printing_web::quantifier_bounds::length_named_quantifier_locals_count_over_a_signed_range
             printing_web::quantifier_bounds::the_element_type_decides_direct_and_canonical_quantifier_bounds
             printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
             printing_web::quantifier_bounds::local_vector_bounds_use_the_element_unless_the_read_itself_is_cast
@@ -112,6 +114,7 @@ jobs:
           pair=$owner::pair_scope_tests
           shared=$owner::shared_prefix_tests
           heads=$shared::certified_head_tests
+          carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
             workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
@@ -121,6 +124,15 @@ jobs:
             "$frame::acyclic_singleton_preserves_both_distinct_targets_under_one_label"
             "$frame::singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short"
             "$frame::every_signature_state_and_cumulative_frame_capacity_matches_the_whole_old_owner"
+            "$carriers::tests::dispatch::carrier_dispatch_rechecks_arity_and_intrinsics_on_local_and_imported_headers"
+            "$carriers::tests::dispatch::nullary_integer_constants_price_actual_carriers_and_dispatch_in_the_forecast"
+            "$carriers::tests::independent_cold_invoice_prices_zero_and_every_closed_dense_proof_role"
+            "$carriers::tests::length_filter_direct_constructor_invoice_reports_miss_hit_and_empty_costs"
+            "$carriers::tests::census_scratch_all_four_complete_old_bodies_and_sources_remain_independent"
+            "$carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
+            "$carriers::joint::empty_tests::empty_selector_prices_both_name_words_and_reuses_no_stale_binding"
+            "$carriers::directory::tests::paid_empty_names_compare_complete_cold_and_balanced_forecasts"
+            "$carriers::directory::tests::current_exact_short_zero_and_source_drift_keep_real_forecast_order_and_drop"
             "$overlay::v27_reconstructs_paths_before_archive_names_and_keeps_logical_authentication"
             "$overlay::v27_counts_physical_paths_only_and_bounds_the_whole_intermediate"
             "$overlay::v27_refuses_bad_ordinals_truncation_and_non_paths"

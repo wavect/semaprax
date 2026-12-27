@@ -725,9 +725,10 @@ fn one(
                     if field || length && matches!(after, Some(K::LParen | K::Lt)) {
                         return length;
                     }
-                    declared_type(word).map_or(length, |ty| {
-                        matches!(ty.as_slice(), [one] if one.kind == kind("usize"))
-                    })
+                    declared_type(word).map_or(
+                        length,
+                        |ty| matches!(ty.as_slice(), [one] if one.kind == kind("usize")),
+                    )
                 }
                 _ => false,
             })

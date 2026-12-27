@@ -317,6 +317,8 @@ mod tests {
     use super::*;
     use crate::bounded_output::with_limit_usage_refusal;
 
+    mod helper_layout;
+
     fn reference_scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
         if template.len() > MAX_TEMPLATE_BYTES {
             return Err(ScanError::TooLong);

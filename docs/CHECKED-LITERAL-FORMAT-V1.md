@@ -29,8 +29,12 @@ and fixed result, and cached-module restoration independently resolves the
 synthetic source before Project replay binds it to canonical authored source.
 
 The scanner reserves twice the template byte length plus 65 piece slots
-before scanning. Counting makes one pass without allocating. Rendering
-uses that count to allocate exactly one vector slot per piece, then walks
+before scanning. Counting makes one pass without allocating. Both Wasm
+workers validate the template and field count before staging arguments.
+After the grouped commit they scan those same bytes again, consuming one
+piece at a time without building a vector. The first emission error stops
+the walk. The scanner reservation and guard count stay unchanged.
+Callers that need the complete sequence use the count to allocate exactly one vector slot per piece, then walks
 the same bytes again under the same reservation. This extra linear pass
 avoids growing a 65-piece vector to 128 slots. Plain fragments borrow their
 source bytes. Only fragments with doubled braces need decoded storage,

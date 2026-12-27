@@ -185,6 +185,7 @@ fn type_escaped_declarations_and_imports_select_the_same_checked_neighbors() {
     let app = r#"module family.app;
 use type @id("family.animal") from family.base as Animal;
 @id("family.cat") class Cat : Animal { @id("family.lives") lives: i64, }
+@id("family.main") fn main() -> i64 { 0 }
 "#;
     let base = BASE.replace(") class Animal", ")\nclass Animal");
     let plain = [

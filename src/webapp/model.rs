@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+mod actions;
 mod v3;
 mod views;
 
@@ -37,6 +38,7 @@ pub(super) struct Entity {
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
     pub(super) view: Option<String>,
+    pub(super) actions: Vec<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -71,6 +73,7 @@ enum Kind {
     CanWrite,
     Computed,
     View,
+    Action(String),
 }
 
 /// A computed field's signature, known before any body is translated so
@@ -274,7 +277,13 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let kind = if views.contains(function.name.as_str()) {
             Kind::View
         } else {
-            kind(&entities[index], &suffix)
+            match actions::classify(function, &entities, index, &suffix, &enums) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            }
         };
         if kind == Kind::Computed {
             let fields = &entities[index].fields;
@@ -312,6 +321,28 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    for (function, index, suffix, kind) in &classified {
+        if !matches!(kind, Kind::Action(_)) {
+            continue;
+        }
+        if signatures
+            .iter()
+            .any(|s| s.entity == *index && s.name == *suffix)
+        {
+            errors.push(shape_error(
+                format!("action `{}` shadows a computed field", function.name),
+                function.name_span,
+                "use a distinct action name",
+            ));
+        }
+        if Some(*index) == account_entity {
+            errors.push(shape_error(
+                format!("account action `{}` is not supported", function.name),
+                function.name_span,
+                "use actions only on non-account entities",
+            ));
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -410,6 +441,18 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
+            Kind::Action(verb) => translator
+                .action(function, &bound, &entity.fields)
+                .map(|body| {
+                    entity.actions.push(format!(
+                        "{{ name: {}, apply: {body} }}",
+                        translate::js_string(verb)
+                    ));
+                    entity.summary.push(format!(
+                        "action POST /api/{}/<id>/actions/{verb} {{}}",
+                        entity.path
+                    ));
+                }),
             Kind::View => translator
                 .view(function, &bound)
                 .map(|view| entity.view = Some(view)),

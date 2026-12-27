@@ -34,6 +34,15 @@ pub(super) fn separate<'p>(
         let Some(record) = entities.iter().find(|e| e.name == *name) else {
             continue;
         };
+        // e.g. task_action_reset_view returns Task itself. Its verb ends
+        // in _view, but this is not a request to hide the stored record.
+        if function
+            .name
+            .strip_prefix(record.path.as_str())
+            .is_some_and(|s| s.starts_with("_action_"))
+        {
+            continue;
+        }
         let error = |reason: &str| {
             vec![shape_error(
                 format!("invalid view `{}`: {reason}", function.name),

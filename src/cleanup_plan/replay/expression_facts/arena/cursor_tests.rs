@@ -569,7 +569,8 @@ mod range_layout {
  let view=bytes_as_slice(input);
  let part=byte_range(view,0usize,1usize);
  add(byte_len(part),one())
-}"#,
+}
+@id("ranges.main") fn main()->i64 {0}"#,
             "ranges.spx",
         )
         .unwrap();

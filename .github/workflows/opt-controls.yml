@@ -124,6 +124,7 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::range_layout::held_range_preserves_mixed_facts_and_measures_replacement_through_drop
             cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
             cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
             cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes

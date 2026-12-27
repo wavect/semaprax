@@ -557,6 +557,10 @@ fn failure_report(
             failure_text(execution.failure(), execution.fault()),
             decision_text(execution.decision())
         ));
+        if let Some(site) = execution.depth_site() {
+            report.push_str(site);
+            report.push('\n');
+        }
     }
     for case in cases.iter().filter(|case| !case.passed()) {
         report.push_str(&format!(
@@ -566,6 +570,10 @@ fn failure_report(
             failure_text(case.failure(), case.fault()),
             decision_text(case.decision())
         ));
+        if let Some(site) = case.depth_site() {
+            report.push_str(site);
+            report.push('\n');
+        }
     }
     let failure_count = if main_failed {
         format!("main plus {failed_cases} of {} named cases", cases.len())

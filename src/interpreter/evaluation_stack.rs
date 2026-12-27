@@ -46,6 +46,8 @@ fn granted(reserve: impl Fn(usize) -> bool) -> usize {
 pub(crate) struct Denied {
     stack_depth: Option<usize>,
     site: String,
+    lookup_id: Option<String>,
+    span: crate::ast::Span,
 }
 
 pub(crate) type Refusal = Arc<Mutex<Option<Denied>>>;
@@ -102,11 +104,34 @@ fn field(text: &str) -> String {
 /// Called on the single refused entry, never while unwinding its callers.
 #[cold]
 pub(super) fn record(stack_depth: Option<usize>, name: &str, id: &str, span: crate::ast::Span) {
-    let mut site = format!("\n  refused call to fn {} @id(\"{}\")", field(name), field(id));
+    let site = format!("  refused call to fn {} @id(\"{}\")", field(name), field(id));
+    // A lookup must never use a display escape or a truncated identity.
+    let lookup_id = (id.len() <= 512).then(|| id.to_owned());
+    *shared().lock().unwrap_or_else(PoisonError::into_inner) = Some(Denied {
+        stack_depth,
+        site,
+        lookup_id,
+        span,
+    });
+}
+
+/// Consume this test's denial before another evaluation resets the slot.
+/// Only the held Project can supply a file for these declaration coordinates.
+pub(crate) fn take_depth_site<'a>(
+    locate: impl FnOnce(&str, crate::ast::Span) -> Option<&'a str>,
+) -> Option<String> {
+    let Denied {
+        mut site,
+        lookup_id,
+        span,
+        ..
+    } = take()?;
     if span.line != 0 && span.column != 0 {
-        site.push_str(&format!(" at {}:{}", span.line, span.column));
+        if let Some(path) = lookup_id.as_deref().and_then(|id| locate(id, span)) {
+            site.push_str(&format!(" at {}:{}:{}", field(path), span.line, span.column));
+        }
     }
-    *shared().lock().unwrap_or_else(PoisonError::into_inner) = Some(Denied { stack_depth, site });
+    Some(site)
 }
 
 /// Whether the call at `depth` could overflow the stack, where the host would
@@ -148,7 +173,12 @@ pub fn call_depth_refusal(subject: &str) -> String {
         ),
     };
     if let Some(call) = refused {
+        text.push('\n');
         text.push_str(&call.site);
+        let span = call.span;
+        if span.line != 0 && span.column != 0 {
+            text.push_str(&format!(" at {}:{}", span.line, span.column));
+        }
     }
     text
 }

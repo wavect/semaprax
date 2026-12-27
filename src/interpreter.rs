@@ -2119,7 +2119,9 @@ fn interpret_worker(
         .unwrap_or_else(|_| Err(vec![guard_error("evaluation thread panicked")]))
 }
 
-pub(crate) use evaluation_stack::{adopt as adopt_refusal, current as shared_refusal};
+pub(crate) use evaluation_stack::{
+    adopt as adopt_refusal, current as shared_refusal, take_depth_site,
+};
 pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 
 fn interpret_on_current_thread(

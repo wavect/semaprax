@@ -624,6 +624,23 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
+An ordinary interpreted Project test that exceeds call depth keeps its
+`call-depth bound exceeded` failure line. When the interpreter recorded a
+denied entry, the human report adds a line such as
+`  refused call to fn count @id("core.count") at src/core.spx:3:1`.
+This identifies the denied declaration. Its location can differ from the
+wrapper or test that called it. The test module's `main` and each named case
+capture their own site before the next evaluation. No case is rerun.
+
+The path comes only from the held Project revision, looked up by the full
+identity and checked against the retained source span. Without that mapping
+or usable coordinates, the line gives only the function and identity.
+The interpreter escapes fields and limits each to 512 characters before
+escaping. It skips source lookup for identities longer than 512 bytes.
+No site is reconstructed from saved JSON. Summaries, envelopes and step
+charges are unchanged. This behavior applies to ordinary interpreter tests
+and makes no claim about native, Web or declared-input adapters.
+
 `semaprax run` puts one plain sentence first for a failed run, `error: <what
 failed>` with ` at <file>:<line>:<column>` where the place is retained, and
 keeps its lines `project execution failed with language status

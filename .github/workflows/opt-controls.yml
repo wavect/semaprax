@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       resume_carriers:
-        description: Resume carrier controls, retry indexed_context or attribute Catalog23 with both original flags
+        description: Resume carrier or checked_word controls, retry indexed_context or attribute Catalog23 with both original flags
         type: boolean
         default: false
       pure_helpers:
@@ -638,6 +638,7 @@ jobs:
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Check interpreter, both native levels and both Web emitters
+        if: ${{ !inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
@@ -650,7 +651,7 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Require positive checks and exact success, boundary and overflow outcomes
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -674,6 +675,8 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            flat_adjacency_and_borrowed_children_match_the_saved_original_at_every_point
+            saved_planner_refuses_new_discard_in_body_and_contracts_before_shared_helpers
             source_verify::checked_u32::
             checked_u32_suffix_preserves_magnitude_and_rejects_bad_boundaries
             internal_u32_words_validate_in_both_emitters_and_stay_off_the_public_abi
@@ -696,12 +699,27 @@ jobs:
           for name in "${cases[@]}"; do
             grep -F "$name" "$log" | grep -Eq '^test .* \.\.\. ok$'
           done
+      - name: Retry the two-channel policy and the native scalar template companions
+        if: ${{ !cancelled() && inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            command_policy_cli::command_policy_cli_early_stderr_and_late_stdout_settle_together
+            status_abi::loop_guards_match_complete_measured_translation_units
+            status_abi::native_scalar_status_out_abi_preserves_poison_and_exact_failures
+          )
+          log="$RUNNER_TEMP/opt-retry.log"
+          cargo test --offline --locked --color never -p semaprax --test useful_data --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Check transitive spans, staged transcripts, public byte exports and legacy ABI
-        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
         shell: bash
         run: bash scripts/opt_guard_bytes.sh
       - name: Check first failures, exact timed units and canonical pair projections
-        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
         shell: bash
         run: bash scripts/opt_guard_runtime.sh
       - name: Check the frozen scalar template, prior source receipts and validation reuse

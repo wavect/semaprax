@@ -795,16 +795,17 @@ fn main() -> i64
 clock. A test fixes the time: with
 [`"clock": {"fixed_ms": N}`](HOSTED-COMMAND-BUDGETS-V1.md#grant-a-clock) in a
 command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
-with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
-[declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
-`declared_inputs::tests_at`. A default Web package
+with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A single-file test can declare
+[`@given_clock("1700000000123")`](PROJECT-TEST-CASES-V1.md#a-given-clock)
+or receive the time from the Rust runner `declared_inputs::tests_at`. A default Web package
 takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
 profiles do not admit `clock.read`.
 
 #### Time in a Project
 
-A Project module that permits `clock.read` is refused (`SPX-G172`), because the
-Project profiles have a fixed set of effects. A Project that needs the time
+The fixed-effect Project profiles refuse `clock.read` (`SPX-G172`).
+[Joined programs](PROJECT-PROGRAM-V1.md) have their own run permissions.
+Project tests cannot declare `@given_clock`. A Project that needs the time
 takes it as data: write the logic as a function with a parameter such as
 `now_ms: i64`, and let the host pass the value. A web or component caller passes
 it as an argument of the export. A source command reads it from its arguments,

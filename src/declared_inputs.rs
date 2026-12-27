@@ -1,4 +1,4 @@
-//! Tests that declare the files, environment, stdin and arguments they read
+//! Tests that declare the files, environment, stdin, arguments and time they read
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 //!
 //! The declared answers are the whole world of the test. No provider here, and
@@ -77,18 +77,21 @@ pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("SPX-P131", message, span)
 }
 
+/// Only single-file tests can have a fixed clock. A runner and an
+/// attribute cannot both select a time, even when their answers agree.
+#[derive(Clone, Copy)]
+pub(crate) enum TestClock {
+    Declared,
+    Runner(i64),
+    Project,
+}
+
 impl DeclaredInputs {
     /// Check the attributes of `function` against its shape and its `uses`
     /// set. A function without attributes declares nothing, which is only
-    /// sound while it reads nothing. `clock_ms` is the runner's time for a
-    /// test that uses `clock.read`; without one, such a test is refused.
-    pub(crate) fn of(function: &Function, clock_ms: Option<i64>) -> Result<Self, Diagnostic> {
+    /// sound while it reads nothing or the runner supplies its only input.
+    pub(crate) fn of(function: &Function, clock: TestClock) -> Result<Self, Diagnostic> {
         let mut inputs = Self::default();
-        if let Some(time) = clock_ms.filter(|_| function.effects.iter().any(|used| used == CLOCK)) {
-            inputs
-                .supply_clock(time)
-                .map_err(|message| rule_error(function.name_span, message))?;
-        }
         let items = function
             .test_inputs()
             .map_or(&[][..], |declared| &declared.items);
@@ -100,6 +103,13 @@ impl DeclaredInputs {
             .with_help("a test is `fn test_<name>() -> i64` with an explicit `@id`"));
         }
         let uses = |effect: &str| function.effects.iter().any(|used| used == effect);
+        if let TestClock::Runner(time) = clock {
+            if uses(CLOCK) {
+                inputs
+                    .supply_clock(time)
+                    .map_err(|message| rule_error(function.name_span, message))?;
+            }
+        }
         let mut given: Vec<Vec<TestInput>> = Vec::new();
         for item in items {
             let refuse = |message: String| Err(rule_error(item.span, message));
@@ -113,6 +123,7 @@ impl DeclaredInputs {
                 TestInputKind::GivenEnv => &[ENVIRONMENT],
                 TestInputKind::GivenStdin => &[STDIN],
                 TestInputKind::GivenArgs => &[ARGUMENTS],
+                TestInputKind::GivenClock => &[CLOCK],
                 TestInputKind::ExpectStdout => &[STDOUT],
                 TestInputKind::ExpectStderr => &[STDERR],
                 TestInputKind::ExpectFile => &[FILE_WRITE],
@@ -146,6 +157,13 @@ impl DeclaredInputs {
                     format!("`@{name}` needs `{}` in the test's `uses`", needed[0]),
                 )
                 .with_help("a declared input answers an effect the test names; it grants none"));
+            }
+            // The time is fixed across all combinations of other answers.
+            if item.kind == TestInputKind::GivenClock {
+                inputs
+                    .declare_clock(clock, &item.values[0])
+                    .map_err(|message| rule_error(item.span, message))?;
+                continue;
             }
             let first = item.values.first().cloned().unwrap_or_default();
             let second = item.values.get(1).cloned().unwrap_or_default();
@@ -186,7 +204,8 @@ impl DeclaredInputs {
                 TestInputKind::GivenStdin => false,
                 TestInputKind::ExpectStdout => inputs.stdout.replace(first).is_some(),
                 TestInputKind::ExpectStderr => inputs.stderr.replace(first).is_some(),
-                TestInputKind::ExpectCalled
+                TestInputKind::GivenClock
+                | TestInputKind::ExpectCalled
                 | TestInputKind::ExpectNotCalled
                 | TestInputKind::ExpectFollowedBy
                 | TestInputKind::ExpectCallCount => unreachable!("handled above"),
@@ -238,7 +257,13 @@ impl DeclaredInputs {
                 !inputs.environment.is_empty(),
                 TestInputKind::GivenEnv,
             ),
+            (CLOCK, inputs.clock_ms.is_some(), TestInputKind::GivenClock),
         ] {
+            // A Project or main cannot resolve this by adding an attribute.
+            // Keep the existing unsupported-effect diagnostic below.
+            if effect == CLOCK && (matches!(clock, TestClock::Project) || !is_case(function)) {
+                continue;
+            }
             if uses(effect) && !declared {
                 return Err(rule_error(
                     function.name_span,
@@ -284,6 +309,37 @@ impl DeclaredInputs {
             (TestInputKind::GivenArgs, values) => self.arguments = Some(values.to_vec()),
             _ => unreachable!("a checked attribute gives one answer"),
         }
+    }
+
+    fn declare_clock(&mut self, clock: TestClock, text: &str) -> Result<(), String> {
+        match clock {
+            TestClock::Project => {
+                return Err("`@given_clock` is only for single-file tests".to_owned())
+            }
+            TestClock::Runner(_) => {
+                return Err("`@given_clock` conflicts with the runner's fixed time".to_owned())
+            }
+            TestClock::Declared if self.clock_ms.is_some() => {
+                return Err("`@given_clock` may appear only once".to_owned())
+            }
+            TestClock::Declared => {}
+        }
+        if text.is_empty()
+            || (text.starts_with('0') && text.len() != 1)
+            || !text.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(
+                "`@given_clock` takes decimal milliseconds without a sign or leading zeros"
+                    .to_owned(),
+            );
+        }
+        let time = text.parse::<i64>().map_err(|_| {
+            format!(
+                "the supplied time must be between 0 and {} milliseconds",
+                crate::clock_ops::MAX_MS
+            )
+        })?;
+        self.supply_clock(time)
     }
 
     /// Fix the time that `clock_read` returns in this test, in milliseconds
@@ -537,45 +593,45 @@ pub fn declares(program: &Program) -> bool {
 
 /// The `test_` cases of `program`, after its `main` when `with_main`.
 ///
-/// A test that uses `clock.read` is refused, because nothing supplies a time.
+/// A test that uses `clock.read` must declare one fixed `@given_clock`.
 pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
-    select(program, with_main, None)
+    select(program, with_main, TestClock::Declared)
 }
 
 /// [`tests`] at a fixed time: `clock_read` returns `clock_ms`, milliseconds
 /// since 1970, in every test that uses `clock.read`, on both engines. The
-/// real clock is never read.
+/// real clock is never read. An explicit `@given_clock` conflicts with this input.
 pub fn tests_at(
     program: &Program,
     with_main: bool,
     clock_ms: i64,
 ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
-    select(program, with_main, Some(clock_ms))
+    select(program, with_main, TestClock::Runner(clock_ms))
 }
 
-fn select(
+pub(crate) fn select(
     program: &Program,
     with_main: bool,
-    clock_ms: Option<i64>,
+    clock: TestClock,
 ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let main = program
         .functions
         .iter()
         .filter(|function| with_main && function.name == "main");
     let cases = program.functions.iter().filter(|item| is_case(item));
-    tests_of(main.chain(cases), &program.path, clock_ms)
+    tests_of(main.chain(cases), &program.path, clock)
 }
 
 /// The runs of `functions`, each a case or a `main`, of the file `path`.
 pub(crate) fn tests_of<'a>(
     functions: impl Iterator<Item = &'a Function>,
     path: &str,
-    clock_ms: Option<i64>,
+    clock: TestClock,
 ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut tests = Vec::new();
     for function in functions {
-        match DeclaredInputs::of(function, clock_ms) {
+        match DeclaredInputs::of(function, clock) {
             Ok(inputs) => {
                 let (runs, combinations) = answers::runs(inputs);
                 tests.extend(runs.into_iter().map(|run| DeclaredTest {

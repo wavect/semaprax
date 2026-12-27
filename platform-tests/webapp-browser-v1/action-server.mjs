@@ -72,7 +72,7 @@ const login = () => call(200, "/api/session", '{"login":"worker@example.test","p
 const row = (points, title = "Work") => `{"title":"${title}","points":${points},"stage":"Open","review":"Open"}`;
 try {
   await start();
-  await call(201, "/api/member", '{"email":"worker@example.test","active":true,"password":"workboard-local"}');
+  await call(201, "/api/member", '{"email":"worker@example.test","active":true,"viewer":false,"password":"workboard-local"}');
   await call(401, complete, "{}");
   await login();
   await call(201, "/api/task", row(1));

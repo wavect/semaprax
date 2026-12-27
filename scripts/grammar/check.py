@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 SPACE = r"[\u0009-\u000D \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"
 # A separator joins two nonempty digit runs in the same radix.
 RADICES = (("0x", "[0-9a-fA-F]"), ("0o", "[0-7]"), ("0b", "[01]"), ("", "[0-9]"))
+INTEGER_SUFFIXES = ("usize", "i32", "u32", "u8")
 INTEGER = "|".join(f"{prefix}{digit}+(?:_{digit}+)*" for prefix, digit in RADICES)
 
 # One to three hex digits always fit. Four significant positions exclude
@@ -30,7 +31,7 @@ UNICODE = r"\\u\{" + SCALAR + r"\}"
 NAMED = {
     "IDENT": r"[A-Za-z_][A-Za-z0-9_]*",
     "FLOAT": r"[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)(f32|f64)?",
-    "INT": rf"(?:{INTEGER})(usize|i32|u8)?",
+    "INT": rf"(?:{INTEGER})({'|'.join(INTEGER_SUFFIXES)})?",
     # The escapes of the lexer and no other; a text may span lines.
     "STRING": rf'"(\\[nrt"\'\\]|{UNICODE}|[^"\\])*"',
     "CHAR": rf"'({UNICODE}|\\[nrt0'\\]|[^'\\\n])'",
@@ -335,6 +336,7 @@ def gbnf(grammar):
         (quote(prefix) + " " if prefix else "") + f'{digit}+ ("_" {digit}+)*'
         for prefix, digit in RADICES
     )
+    suffixes = " | ".join(map(quote, INTEGER_SUFFIXES))
     lines = [
         "# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.",
         f'root ::= {start} ws ("//" [^\\n]*)?',
@@ -346,7 +348,7 @@ def gbnf(grammar):
         r"IDENT ::= [A-Za-z_] [A-Za-z0-9_]*",
         r'FLOAT ::= [0-9]+ ("." [0-9]+ EXP? | EXP) ("f32" | "f64")?',
         r'EXP ::= [eE] [+-]? [0-9]+',
-        f'INT ::= ({integers}) ("usize" | "i32" | "u8")?',
+        f'INT ::= ({integers}) ({suffixes})?',
         f"HEX ::= {HEX}",
         r"BMP ::= ([0-9a-cA-Ce-fE-F] HEX | [dD] [0-7]) HEX HEX",
         r'UNICODE ::= "\\u{" (HEX (HEX HEX?)? | ("0" "0"?)? BMP | ("0"? [1-9a-fA-F] | "10") HEX HEX HEX HEX) "}"',

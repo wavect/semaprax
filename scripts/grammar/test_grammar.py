@@ -22,13 +22,18 @@ import derive
 import gbnf_reader
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-# Two unsupported u32 literals, an incomplete call, and a template with holes.
-# Exercise these through both readers too. A changed fixture must be reviewed.
-INVALID = {
+# The overflow expression is well formed. Its failure is a runtime decision.
+CHECKED_U32 = {
+    "benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx":
+        "4425fc6dbe957712ee578c5dcee6a8f0fb3dd8d7962c5d67302c0158b238396d",
     "benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx":
         "513e6e823f2a3f41dfd531a5f22741978a00ce35a483c8c1e8bf46104f83d427",
     "benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx":
         "348dbde02c2f1956f982700ee0af57af577800800d2157230de1f4556f840a38",
+}
+
+# An incomplete call and a template with holes. Review any fixture change.
+INVALID = {
     "benchmarks/hot-reload-v1/fixtures/invalid/src/app.spx":
         "75baec7fbdcdbede32ad5620d2a1aeb85e36a5239a87c246ece9d4ce008d2917",
     "tests/project_owned_failure_fsm_v1/source.spx":
@@ -179,7 +184,7 @@ class Grammar(unittest.TestCase):
     def test_every_committed_source_is_admitted(self):
         listed = subprocess.check_output(["git", "ls-files", "-z", "*.spx"], cwd=ROOT)
         names = listed.decode().rstrip("\0").split("\0")
-        self.assertTrue(INVALID.keys() <= set(names))
+        self.assertTrue((INVALID.keys() | CHECKED_U32.keys()) <= set(names))
         for name in names:
             with self.subTest(path=name):
                 path = ROOT / name
@@ -195,6 +200,19 @@ class Grammar(unittest.TestCase):
                         self.assertGreater(result.returncode, 0)
                         self.assertRegex(result.stdout + result.stderr, r'"code":\s*"SPX-P\d+"')
                 self.assert_reads(source, name not in INVALID)
+
+    def test_checked_u32_fixtures(self):
+        from verdict import refusal
+
+        compiler = os.environ.get("SEMAPRAX_GRAMMAR_COMPILER")
+        for name, digest in CHECKED_U32.items():
+            with self.subTest(path=name):
+                path = ROOT / name
+                raw = path.read_bytes()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+                self.assert_reads(raw.decode("utf-8"))
+                if compiler:
+                    self.assertIsNone(refusal(compiler, ["fmt", str(path), "--check", "--json"]))
 
     def test_map_literals(self):
         self.assert_reads("fn empty() -> Map<string, i64> { {} }")

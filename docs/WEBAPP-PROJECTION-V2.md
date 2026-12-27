@@ -171,3 +171,22 @@ field names, paused PUT deletion/workflow/auth races, canonical single-writer
 claims, mirror staging failure rollback, and snapshot restart recovery with
 exactly one history entry. This is local Node/filesystem evidence; it does not
 claim browser, hosted, multi-process coordination or production support.
+
+## Workflow boards
+
+A generated entity list with a workflow has a **Board** button. Declare
+`task_status_step` for a `Task` record with a variant field named
+`status`, for example. The board follows the variant's declared cases in
+order. With several workflows, choose **Board by** followed by the field
+name. Entities without workflows keep the list only.
+
+The list and board share the same readable rows, search, enumeration
+filters, sort order and page. Each lane counts only the current page.
+Switch back to the list to change sorting. CSV continues to export the
+filtered result across pages. Use a card's title for details or **Edit**
+to choose an allowed next state. Saving still requires the server's ordinary
+authentication, CSRF, policy, transition and validation checks.
+
+To try the 20-entity application on an empty local data directory, follow
+the [TeamDesk browser recipe](../platform-tests/webapp-browser-v1/README.md).
+Its automated setup seeds the prerequisites for creating a task.

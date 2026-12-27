@@ -1,3 +1,4 @@
+import { routeIsolation } from "./route-isolation.mjs";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,13 +107,36 @@ test("sign in, create and advance a task, filter its list, and export CSV", asyn
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("heading", { name: "Task Browser smoke task" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Edit" }).click();
+  // The actual workflow determines the columns and the edit form. No
+  // separate client action is allowed to bypass a forbidden transition.
+  await page.goto(new URL("#/task", baseURL).href);
+  const board = page.getByRole("button", { name: "Board", exact: true });
+  const list = page.getByRole("button", { name: "List", exact: true });
+  await board.press("Enter");
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  const lanes = page.getByRole("region", { name: "Workflow by status" });
+  await expect(lanes.getByRole("heading")).toHaveText(["Todo", "Doing", "Review", "Done"]);
+  const lane = (name) => lanes.getByRole("region", { name, exact: true });
+  await expect(lane("Todo")).toContainText("Browser smoke task");
+  await expect(lane("Doing")).toContainText("No rows on this page");
+  await lane("Todo").getByRole("link", { name: "Edit" }).click();
+  await expect(page.getByLabel("status").locator("option")).toHaveText(["Todo", "Doing"]);
   await page.getByLabel("status").selectOption("Doing");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("status: Todo → Doing")).toBeVisible();
 
   await page.goto(new URL("#/task", baseURL).href);
+  await expect(lane("Doing")).toContainText("Browser smoke task");
+  await expect(lane("Todo")).not.toContainText("Browser smoke task");
+  await page.getByLabel("filter status").selectOption("Todo");
+  await expect(lanes.getByRole("listitem")).toHaveCount(0);
   await page.getByLabel("filter status").selectOption("Doing");
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(lane("Doing").getByRole("link", { name: "Browser smoke task" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await list.press("Space");
+  await expect(list).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("row").filter({ hasText: "Browser smoke task" })).toBeVisible();
   const csvLink = page.getByRole("link", { name: "Export CSV" });
   await expect(csvLink).toHaveAttribute("href", "/api/task?format=csv&status=Doing");
@@ -120,5 +144,6 @@ test("sign in, create and advance a task, filter its list, and export CSV", asyn
   const csv = readFileSync(await download.path(), "utf8");
   expect(csv).toContain("Browser smoke task");
   expect(csv).toContain(",Doing,");
+  await routeIsolation(page, baseURL);
   expect(pageErrors).toEqual([]);
 });

@@ -24,10 +24,13 @@ fn format_writer_html_text_executes_on_all_three_backends() {
 #[test]
 fn format_writer_html_text_preflights_expansion_and_cursor() {
     // "&" expands to five bytes. Only four remain after the prefix.
-    preflight("format-html", &[
-        r#"let text = "&"; let output = Writer { data: bytes_zeroed(5usize), position: 1usize }; let written = append_html_text(string_as_str(text), output); written.position"#,
-        r#"let text = ""; let output = Writer { data: bytes_zeroed(1usize), position: 2usize }; let written = append_html_text(string_as_str(text), output); written.position"#,
-    ]);
+    preflight(
+        "format-html",
+        &[
+            r#"let text = "&"; let output = Writer { data: bytes_zeroed(5usize), position: 1usize }; let written = append_html_text(string_as_str(text), output); written.position"#,
+            r#"let text = ""; let output = Writer { data: bytes_zeroed(1usize), position: 2usize }; let written = append_html_text(string_as_str(text), output); written.position"#,
+        ],
+    );
 }
 
 #[test]
@@ -53,20 +56,37 @@ fn preflight(label: &str, cases: &[&str]) {
         std::fs::create_dir_all(directory.join("src")).unwrap();
         let manifest = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"format-consumer\"\nversion = \"0.1.0\"\nprofile = \"useful-data.v2\"\n\n[modules]\nentry = \"consumer.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = []\n\n[dependencies]\nstd.format = \"=0.1.0\"\n";
         std::fs::write(directory.join("semaprax.toml"), manifest).unwrap();
-        std::fs::write(directory.join("src/app.spx"), "module consumer.app;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    0\n}\n").unwrap();
+        std::fs::write(
+            directory.join("src/app.spx"),
+            "module consumer.app;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        )
+        .unwrap();
         let source = format!("module consumer.tests;\nuse type @id(\"std.io.writer\") from std.io as Writer;\nuse function @id(\"std.format.append-html-text\") from std.format as append_html_text;\nuse function @id(\"std.format.append-str\") from std.format as append_str;\nuse function @id(\"std.format.append-i64\") from std.format as append_i64;\nuse function @id(\"std.format.append-usize\") from std.format as append_usize;\nuse function @id(\"std.format.append-bool\") from std.format as append_bool;\nuse function @id(\"std.format.append-str-left\") from std.format as append_str_left;\nuse function @id(\"std.format.append-usize-right\") from std.format as append_usize_right;\nuse function @id(\"std.format.append-fill\") from std.format as append_fill;\n@id(\"consumer.invalid\") fn invalid() -> usize {{ {body} }}\n@id(\"consumer.tests.main\") fn main() -> i64 {{ if invalid() == 0usize {{ 0 }} else {{ 1 }} }}\n");
         let parsed = semaprax::parse(&source, "format-contract.spx").unwrap();
-        std::fs::write(directory.join("src/tests.spx"), semaprax::format::canonical(&parsed)).unwrap();
+        std::fs::write(
+            directory.join("src/tests.spx"),
+            semaprax::format::canonical(&parsed),
+        )
+        .unwrap();
         project::with_authenticated_project(&directory.join("semaprax.toml"), |snapshot| {
             for _ in 0..2 {
                 let report = snapshot.execute_test(&ProjectExecutionOptions::default())?;
-                let ProjectExecutionOutcome::LanguageFailure(status) = report.outcome() else { panic!("case {index}: {report:?}"); };
+                let ProjectExecutionOutcome::LanguageFailure(status) = report.outcome() else {
+                    panic!("case {index}: {report:?}");
+                };
                 assert_eq!(status.class(), semaprax::conformance::StatusClass::Contract);
-                assert_eq!(status.domain_id(), semaprax::conformance::CONTRACT_STATUS_DOMAIN_V1);
-                assert_eq!(status.code(), semaprax::conformance::CONTRACT_REQUIRES_FALSE_CODE);
+                assert_eq!(
+                    status.domain_id(),
+                    semaprax::conformance::CONTRACT_STATUS_DOMAIN_V1
+                );
+                assert_eq!(
+                    status.code(),
+                    semaprax::conformance::CONTRACT_REQUIRES_FALSE_CODE
+                );
             }
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
     }
     std::fs::remove_dir_all(scratch).unwrap();
 }

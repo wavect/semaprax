@@ -31,5 +31,5 @@ export async function stop({ server, dataDir } = {}) {
     for (let attempt = 0; attempt < 30 && server.exitCode === null; attempt++) await delay(100);
     if (server.exitCode === null) server.kill("SIGKILL");
   }
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
 }

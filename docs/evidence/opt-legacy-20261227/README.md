@@ -863,3 +863,83 @@ The second peak includes a clone. Both measurements ended at zero live
 bytes. Each constructed piece has its own budget boundary. Whole-module
 site authentication, continuous reservation through planning, allocation
 failure behavior and production fuel parity remain open under #719.
+
+## Local application results at 58bf1e667
+
+The unmodified 128 MiB builder passed three selected Project tests on
+arm64 macOS with Rust 1.98.0 and the single-threaded compiler settings
+[recorded here](forwarding-93618a7c8/README.md). The native Catalog23
+and ShiftSim15 tests passed their retained cases at O0 and O2. The
+[portable ShiftSim check](../../../tests/project/standard_library/application_json/owned/shiftsim_portable.rs)
+returned 728 under the interpreter, native C at O0 and O2 and Core Wasm.
+The check requires identical results for reordered fields and an escaped
+key, as well as rejection of a repeated key written two ways. The duplicate
+must yield code 2, byte offset 14 and field 1. It also checks malformed
+syntax and a separate domain error.
+
+The CLI verified the Catalog Normalizer project with digest
+`sha256:1c76cc13569dac44ac364bf5840962e35792deedf886227a0e51339c00758cbb`.
+This check did not run its functional corpus. No paid agent trial ran.
+The original [64 MiB measurements at 93618a7c8](forwarding-93618a7c8/README.md)
+remain separate. LogLens49 passed there. Catalog23, ShiftSim15 and
+Normalizer fit their forecasts and then refused live work.
+
+### Disposition of the frozen comparisons
+
+The two [pair-local](pair886/result.json) and two [fused](pair888/result.json)
+revisions each refused both fixtures before the native assertions. Each
+pair matched only eight of 48 checkpoints. We retired #886 and #888 as
+historical comparisons. A new cap or later code would invalidate the
+required pairs. The [later native observations](plan-3642d593e.txt)
+cannot establish a saving for either change. The original application
+qualification remains open.
+
+## Ten focused compiler checks from 58bf1e667
+
+The [local output](focused-58bf1e667.txt) records ten passes on arm64
+macOS. The memory guard stopped an earlier attempt to compile the normal
+library harness. For this run a disposable source copy excluded unrelated
+test functions with `cfg(any())` and kept three imported test helpers as
+ordinary functions. The selected tests, shipping functions and accounting
+limits were unchanged. The same compiler settings as the application run
+were used with paths remapped, warnings allowed and one test thread. This
+is a reduced test image. It supplies no full-harness, lint or CI result.
+
+* **Mode-six entry headers (#3398).** The two controls checked the
+  full and retained estimates, including overflow, exact and short
+  payments, nonempty owned payloads and conditional paths. On 2, 66, 14
+  and 15 expressions the estimates fell by 192, 6,336, 1,344 and 1,440
+  bytes respectively. Each pair of estimates paid 464 additional bytes
+  for the calculation. All four construction measurements ended at zero
+  live bytes. A smaller forecast cannot guarantee admission.
+* **Project revision construction (#3399).** Both ordinary and typed
+  reporting routes on the four-file `std-num-ratio-consumer` project
+  reduced public prelude parse calls from eight to four. The four
+  independent replay calls remain. Cached construction needed zero.
+  This counter excludes initial comment-preserving parsing. Each route
+  preserved its own graph bytes. Replacing the 818-byte forwarding
+  allowance with 22,888 bytes of reporting controls predicted the typed
+  total of 4,967,276 from 4,945,206 bytes and reproduced the digest.
+  The [earlier Linux run](https://github.com/wavect/semaprax/actions/runs/52155791325/job/161277036563)
+  compared these distinct graphs directly. No timing improvement was measured.
+* **Loop renewal (#3415).** Both branch tests and the whole-family
+  collector comparison passed. The table gives complete backing debits,
+  work and requested heap bytes for the paired controls. Each route
+  exercised the exact debit and refusals one byte or one work unit short.
+  Heap requests matched in both arms. The skipped scans used stack
+  arrays. These results do not identify a Catalog refusal.
+* **Literal formatting (#3419).** Four private tests bound the complete
+  fresh module, including prelude and unrelated declarations, before
+  cleanup planning. They rejected unsupported sites and checked the
+  inventory and operand bounds. The census alone required 624 bytes of
+  budget and zero heap allocation. No generated helper can be published
+  on this route. Continuous funding through planning, failure and fuel
+  parity and production adoption remain separate work under #719.
+
+| Loop case | Backing bytes before → after | Work before → after | Heap bytes in each arm |
+| --- | ---: | ---: | ---: |
+| Consuming body | 26,424 → 1,752 | 1,561 → 1,515 | 656 |
+| Condition | 25,432 → 760 | 462 → 451 | 288 |
+| Lexical condition | 25,432 → 760 | 516 → 505 | 288 |
+| Nested ordinary loop | 1,864 → 1,864 | 2,041 → 2,041 | 720 |
+| Outside join | 25,488 → 25,488 | 529 → 529 | 320 |

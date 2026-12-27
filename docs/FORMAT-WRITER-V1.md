@@ -36,6 +36,45 @@ The helper functions `byte`, `digit_byte`, `usize_len`, `usize_byte`,
 used by the append operations. Their contracts reject out-of-range byte or
 digit requests and out-of-range indexes before a write.
 
+## HTML element text
+
+```text
+std.format.html_text_len(value: borrow str) -> usize
+std.format.append_html_text(value: borrow str, output: own std.io.Writer)
+    -> std.io.Writer
+```
+
+Use these helpers for plain text between ordinary HTML tags, such as a
+label inside a paragraph. The caller supplies the tags separately. The
+writer emits the following entities and copies every other UTF-8 byte.
+
+| Input | Output |
+| --- | --- |
+| `&` | `&amp;` |
+| `<` | `&lt;` |
+| `>` | `&gt;` |
+| `"` | `&quot;` |
+| `'` | `&#39;` |
+
+An input of `&amp;` therefore writes `&amp;amp;` once. The result is ordinary
+bytes with no safety type. This operation does not sanitize markup. It is
+unsuitable for attributes, URLs, scripts, styles or other embedded languages.
+
+Both functions require at most 3,074,457,345,618,258,602 input bytes,
+the largest `usize` divided by six and rounded down. Six is the longest
+replacement, so the exact length and all intermediate sums fit. The writer
+checks its cursor before subtracting it from capacity, then checks the
+entire expanded length against the remainder. It writes from a fixed
+24-byte table without constructing an escaped string. See the [label
+example](../std/format/src/examples.spx).
+
+The HTML addition has separate [focused controls](../tests/project/standard_library/formatting.rs).
+`format_writer_html_text_executes_on_all_three_backends` selects
+[`test_html_text`](../std/format/src/tests.spx) for the interpreter, native
+C11 and Core Wasm. `format_writer_html_text_preflights_expansion_and_cursor`
+checks interpreter contract refusal for a one-byte short buffer and a forged
+position. The release evidence below predates these additions.
+
 ## Field padding
 
 Aligned output is the additive half of the same profile:

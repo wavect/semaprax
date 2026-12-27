@@ -161,6 +161,7 @@ class CompletionChannel:
                 or cwd != pending.cwd
                 or self._binding(owner, argv, cwd) != pending.binding_sha256):
             raise Refusal('completion adoption invocation or runtime scope differs')
+        owner._remaining()
         return MappingProxyType(dict(result, completion_binding_schema=SCHEMA,
                                      completion_binding_sha256=pending.binding_sha256))
 

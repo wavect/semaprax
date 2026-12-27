@@ -63,6 +63,144 @@ class CompletionChannelChecks(unittest.TestCase):
     def execute(self, session, owned):
         return session.execute_owned(owned, self.argv(), '/candidate')
 
+    def test_deadline_buffered_decode_and_write_readiness(self):
+        session, _ = self.session()
+        session._record = mock.Mock()
+        raw = runtime.encode({'id': 7, 'result': {}})
+        session.buffer = bytearray(raw)
+        with mock.patch.object(runtime.time, 'monotonic', return_value=7) as clock:
+            with self.assertRaisesRegex(Refusal, 'timeout'):
+                runtime.Session._next(session, 7)
+            self.assertEqual(session.buffer, raw)
+            session._record.assert_not_called()
+            clock.return_value = 6.99
+            self.assertEqual(runtime.Session._next(session, 7)['id'], 7)
+            session.buffer.extend(raw)
+            session._record.side_effect = lambda _: setattr(clock, 'return_value', 7)
+            with self.assertRaisesRegex(Refusal, 'timeout'):
+                runtime.Session._next(session, 7)
+            clock.return_value = 6.9
+            session.process = SimpleNamespace(poll=lambda: None, stdin=object())
+
+            def delayed(_, writable, __, wait):
+                self.assertAlmostEqual(wait, 0.1)
+                clock.return_value = 7
+                return [], writable, []
+
+            with session._within(.1), mock.patch.object(runtime.select, 'select', delayed), \\
+                    mock.patch.object(runtime.os, 'write') as write:
+                with self.assertRaisesRegex(Refusal, 'timeout'):
+                    runtime.Session.send(session, {'method': 'initialized'})
+                write.assert_not_called()
+
+    def test_deadline_queued_reply_inherits_outer_and_restores_it(self):
+        with mock.patch.object(runtime, 'require_authority'), \\
+                mock.patch.object(runtime.time, 'monotonic', return_value=4) as clock:
+            for delay, expired in [(1.99, False), (2, True)]:
+                session, _ = self.session()
+                clock.return_value = 4
+
+                def reply(request):
+                    self.assertEqual(session._deadline, 6)
+                    session._dispatch({'id': request['id'], 'result': 'ready'})
+                    clock.return_value += delay
+
+                session.send = reply
+                with session._within(2):
+                    if expired:
+                        with self.assertRaisesRegex(Refusal, 'timeout'):
+                            session.request('initialize', {}, 20)
+                    else:
+                        self.assertEqual(session.request('initialize', {}, 20), 'ready')
+                    self.assertEqual(session._deadline, 6)
+                self.assertIsNone(session._deadline)
+                self.assertFalse(session.pending or session.responses)
+
+    def test_deadline_includes_start_deferred_handler_and_queued_completion(self):
+        with mock.patch.object(runtime, 'require_authority'), \\
+                mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:
+            for stage in ('start', 'handler', 'queued', 'timely'):
+                session, _ = self.session()
+                session.thread_id, session.turn_id = 'thread', None
+                session.config = {'model': 'synthetic', 'effort': 'medium'}
+                session.server_ids, session.call_ids = set(), set()
+                session.deferred_requests = []
+                clock.return_value = 0
+                done = {'id': 'turn', 'items': [], 'status': 'completed'}
+                session.events.append({'method': 'turn/completed',
+                    'params': {'threadId': 'thread', 'turn': done}})
+                sent = []
+
+                def send(message):
+                    if 'result' in message:
+                        sent.append(message)
+                        if stage == 'queued':
+                            clock.return_value = 5
+                        return
+                    self.assertEqual(session._deadline, 5)
+                    session._dispatch({'method': 'item/tool/call', 'id': 30, 'params': {
+                        'arguments': {}, 'callId': 'one', 'threadId': 'thread',
+                        'turnId': 'turn', 'tool': runtime.TOOL}})
+                    session._dispatch({'id': message['id'], 'result': {
+                        'turn': dict(done, status='inProgress')}})
+                    clock.return_value = 5 if stage == 'start' else 4
+
+                def handler(_):
+                    self.assertEqual(session._deadline, 5)
+                    clock.return_value = 5 if stage == 'handler' else 4.99
+                    return {'success': False, 'contentItems': [
+                        {'type': 'inputText', 'text': 'synthetic refusal'}]}
+
+                session.send = send
+                if stage == 'timely':
+                    self.assertEqual(session.run_turn('fixture', handler, 5)['turn'], done)
+                else:
+                    with self.assertRaisesRegex(Refusal, 'timeout'):
+                        session.run_turn('fixture', handler, 5)
+                    self.assertTrue(session.events)
+                self.assertEqual(len(sent), int(stage in ('queued', 'timely')))
+                self.assertIsNone(session._deadline)
+
+    def test_deadline_revokes_late_command_and_burns_late_adoption(self):
+        with mock.patch.object(runtime, 'require_authority'), \\
+                mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:
+            for stage in ('response', 'completion', 'adoption'):
+                clock.return_value = 0
+                session, _ = self.session()
+                owned = channel.CompletionChannel(session)
+                receive = session._next
+                complete = owned._complete
+
+                def next_frame(deadline):
+                    self.assertEqual(deadline, 3)
+                    frame = receive(deadline)
+                    if stage == 'response' and 'result' in frame:
+                        clock.return_value = 3
+                    return frame
+
+                def delayed(*args):
+                    token = complete(*args)
+                    if stage == 'completion':
+                        clock.return_value = 3
+                    return token
+
+                session._next = next_frame
+                with session._within(3), mock.patch.object(channel.CompletionChannel,
+                        '_complete', side_effect=delayed) as publish:
+                    if stage == 'adoption':
+                        token = self.execute(session, owned)
+                        clock.return_value = 3
+                        with self.assertRaisesRegex(Refusal, 'timeout'):
+                            owned.consume(session, token, self.argv(), '/candidate')
+                    else:
+                        with self.assertRaisesRegex(Refusal, 'timeout'):
+                            self.execute(session, owned)
+                        session.close.assert_called_once()
+                    self.assertEqual(publish.call_count, int(stage != 'response'))
+                    self.assertIsNone(owned._active)
+                    self.assertIsNone(session.command)
+                    self.assertFalse(session.pending or session.responses)
+
     def test_actual_session_request_dispatch_binds_one_immutable_completion(self):
         with mock.patch.object(runtime, 'require_authority'):
             session, sent = self.session()

@@ -52,6 +52,15 @@ fields or schema-valid authority widening. Policy admits one fixed writable root
 no network, no implicit /tmp or TMPDIR writes; process/socket/loader/effective
 policy proof remains a separate required authority obligation.
 
+A turn uses one monotonic deadline from entry, including startup, deferred
+requests and nested compiler calls. A nested request can only shorten the
+active interval. A buffered reply or queued event must still be observed
+before expiry. The five-second command settlement allowance cannot extend
+the turn. Late command replies revoke their tickets. A late adoption attempt
+burns its token. These are checks at runner boundaries. They cannot interrupt
+synchronous handler code, undo already written bytes or establish enforcement
+by the runtime.
+
 Compiler requests accept only the existing retained-codec selector grammar.
 The runner injects a fresh nonce and invokes the protected compiler ONCE via
 `command/exec`, observing the actual connection-scoped response/status/output.

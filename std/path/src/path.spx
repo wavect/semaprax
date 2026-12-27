@@ -112,3 +112,59 @@ fn extension_start(path: borrow Slice<u8>) -> usize
     }
     extension
 }
+
+// Both inputs are normalized relative POSIX byte paths of at most 256 bytes.
+// A leading * consumes any prefix of one component, including an empty prefix.
+// Only a whole ** may cross slashes. Other placements of * fail closed.
+// Retry only the latest **, consuming one more complete component each time.
+@id("std.path.matches_glob")
+fn matches_glob(path: borrow Slice<u8>, pattern: borrow Slice<u8>) -> bool
+    ensures !result || (byte_len(path) <= 256usize && byte_len(pattern) <= 256usize)
+{
+    let length = byte_len(path);
+    let size = byte_len(pattern);
+    let mut valid = length <= 256usize && size <= 256usize && is_normalized_relative(path) && is_normalized_relative(pattern);
+    let mut cursor = 0usize;
+    let mut rule = 0usize;
+    let mut restart = 0usize;
+    let mut advance = 0usize;
+    while valid && (cursor < length || rule < size) {
+        let mut end = cursor;
+        let mut scanning = true;
+        while scanning && end < length {
+            scanning = match byte_get(path, end) { Option::Some { value } => value != 47u8, Option::None {} => false, };
+            end = if scanning { end + 1usize } else { end };
+            0
+        }
+        let mut stop = rule;
+        let mut reading = true;
+        while reading && stop < size {
+            reading = match byte_get(pattern, stop) { Option::Some { value } => value != 47u8, Option::None {} => false, };
+            stop = if reading { stop + 1usize } else { stop };
+            0
+        }
+        let next = if end < length { end + 1usize } else { length };
+        let following = if stop < size { stop + 1usize } else { size };
+        let star = match byte_get(pattern, rule) { Option::Some { value } => value == 42u8, Option::None {} => false, };
+        let double = match byte_get(pattern, rule + 1usize) { Option::Some { value } => value == 42u8, Option::None {} => false, };
+        let globstar = star && double && stop - rule == 2usize;
+        let literal = if star { rule + 1usize } else { rule };
+        let width = stop - literal;
+        let mut matched = !globstar && cursor < length && rule < size && (end - cursor == width || (star && end - cursor > width));
+        let mut index = 0usize;
+        while matched && index < width {
+            let expected = match byte_get(pattern, literal + index) { Option::Some { value } => value, Option::None {} => 0u8, };
+            let actual = match byte_get(path, end - width + index) { Option::Some { value } => value, Option::None {} => 0u8, };
+            matched = expected != 42u8 && expected == actual;
+            index = index + 1usize;
+            0
+        }
+        restart = if globstar { rule } else { restart };
+        advance = if globstar { if cursor < length { next } else { 0usize } } else { advance };
+        valid = globstar || matched || advance > 0usize;
+        rule = if globstar || matched { following } else { restart };
+        cursor = if globstar { cursor } else { if matched { next } else { advance } };
+        0
+    }
+    valid
+}

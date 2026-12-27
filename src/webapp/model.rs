@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 mod actions;
+mod dashboard;
 mod v3;
 mod views;
 
@@ -38,6 +39,7 @@ pub(super) struct Entity {
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
     pub(super) view: Option<String>,
+    pub(super) dashboard: Option<String>,
     pub(super) actions: Vec<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
@@ -72,8 +74,34 @@ enum Kind {
     CanRead,
     CanWrite,
     Computed,
-    View,
+    Presentation(Presentation),
     Action(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Presentation {
+    View,
+    Summary,
+}
+
+impl Presentation {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::View => "view",
+            Self::Summary => "summary",
+        }
+    }
+
+    pub(super) fn field_type(self, name: &str) -> Option<Ty> {
+        match (self, name) {
+            (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
+                Some(Ty::Str)
+            }
+            (_, "highlight") => Some(Ty::Bool),
+            (Self::Summary, "value") => Some(Ty::Int),
+            _ => None,
+        }
+    }
 }
 
 /// A computed field's signature, known before any body is translated so
@@ -264,7 +292,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
-    let views = views::separate(program, &mut entities, &enums)?;
+    let presentations = views::separate(program, &mut entities, &enums)?;
 
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
@@ -274,8 +302,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             continue;
         };
         let suffix = function.name[prefix + 1..].to_owned();
-        let kind = if views.contains(function.name.as_str()) {
-            Kind::View
+        let kind = if let Some(&role) = presentations.get(function.name.as_str()) {
+            Kind::Presentation(role)
         } else {
             match actions::classify(function, &entities, index, &suffix, &enums) {
                 Ok(kind) => kind,
@@ -322,6 +350,15 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
     for (function, index, suffix, kind) in &classified {
+        if matches!(kind, Kind::Presentation(Presentation::Summary))
+            && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account summary `{}` is not supported", function.name),
+                function.name_span,
+                "summarize only non-account entities",
+            ));
+        }
         if !matches!(kind, Kind::Action(_)) {
             continue;
         }
@@ -401,6 +438,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             }
             continue;
         }
+        if matches!(kind, Kind::Presentation(Presentation::Summary)) {
+            match dashboard::project(
+                function,
+                *index,
+                &entities[*index],
+                &signatures,
+                &enums,
+                &mut translator,
+            ) {
+                Ok(value) => entities[*index].dashboard = Some(value),
+                Err(mut more) => errors.append(&mut more),
+            }
+            continue;
+        }
         let bound = match bind(
             function,
             *index,
@@ -453,8 +504,11 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                         entity.path
                     ));
                 }),
-            Kind::View => translator
-                .view(function, &bound)
+            Kind::Presentation(Presentation::Summary) => {
+                unreachable!("aggregate binding handled above")
+            }
+            Kind::Presentation(Presentation::View) => translator
+                .presentation(function, &bound, Presentation::View)
                 .map(|view| entity.view = Some(view)),
             Kind::Valid => translator
                 .rules(function, &bound)

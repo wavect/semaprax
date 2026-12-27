@@ -111,6 +111,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if !entity.actions.is_empty() {
             list(&mut out, "actions", &entity.actions);
         }
+        if entity.dashboard.is_some() {
+            optional(&mut out, "dashboard", &entity.dashboard);
+        }
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
         }

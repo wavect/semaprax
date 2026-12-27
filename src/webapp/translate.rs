@@ -245,12 +245,14 @@ impl<'a> Translator<'a> {
 
     /// Only the direct constructor is special. Each initializer uses the
     /// existing checked expression translator, in source order, exactly once.
-    pub(super) fn view(
+    pub(super) fn presentation(
         &mut self,
         function: &'a Function,
         params: &[Bound],
+        role: super::model::Presentation,
     ) -> Result<String, Vec<Diagnostic>> {
-        let fields = Self::constructor(function, "view")?;
+        let label = role.label();
+        let fields = Self::constructor(function, label)?;
         self.enter(params);
         self.used.clear();
         let mut out = String::from("(r) => { ");
@@ -258,14 +260,11 @@ impl<'a> Translator<'a> {
         for field in fields {
             let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
             let name = &field.name;
-            if !matches!(
-                (name.as_str(), ty),
-                ("title" | "subtitle" | "badge", Ty::Str) | ("highlight", Ty::Bool)
-            ) {
-                return Err(vec![outside("this view field", &field.value)]);
+            if role.field_type(name) != Some(ty) {
+                return Err(vec![outside(&format!("this {label} field"), &field.value)]);
             }
-            out.push_str(&format!("const view_{name} = {value}; "));
-            properties.push(format!("{name}: view_{name}"));
+            out.push_str(&format!("const {label}_{name} = {value}; "));
+            properties.push(format!("{name}: {label}_{name}"));
         }
         out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));
         Ok(out)

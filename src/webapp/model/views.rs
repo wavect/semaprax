@@ -1,12 +1,15 @@
-//! Resolve view ownership before removing presentation records. Otherwise
+//! Resolve view and summary ownership before removing presentation records. Otherwise
 //! e.g. task_view_can_read could silently become a computed field on Task.
 use super::{
-    default_policy_kind, kind, owning_entity, shape_error, Entity, Kind, Program, Ty, Type,
+    default_policy_kind, kind, owning_entity, shape_error, Entity, Kind, Presentation, Program,
+    Type,
 };
 use crate::diagnostic::Diagnostic;
 use std::collections::{BTreeMap, BTreeSet};
 
-const HELP: &str = "use a pure <entity>_view function returning a direct <RecordName>View literal with title: string and optional subtitle: string, badge: string, highlight: bool; keep that record separate from stored entities and policies";
+const VIEW_HELP: &str = "use a pure <entity>_view function returning a direct <RecordName>View literal with title: string and optional subtitle: string, badge: string, highlight: bool; keep that record separate from stored entities and policies";
+
+const SUMMARY_HELP: &str = "use a pure <entity>_summary function returning a direct <RecordName>Summary literal with title: string, value: i64 and optional detail: string, highlight: bool; keep that record separate from stored entities and policies";
 
 fn prefix(entity: &Entity, name: &str) -> bool {
     name == entity.path || name == entity.name.to_ascii_lowercase()
@@ -20,13 +23,18 @@ pub(super) fn separate<'p>(
     program: &'p Program,
     entities: &mut Vec<Entity>,
     enums: &BTreeMap<String, Vec<String>>,
-) -> Result<BTreeSet<&'p str>, Vec<Diagnostic>> {
-    let mut views = BTreeSet::new();
+) -> Result<BTreeMap<&'p str, Presentation>, Vec<Diagnostic>> {
+    let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     for function in &program.functions {
-        let Some(path) = function.name.strip_suffix("_view") else {
+        let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
+            (Presentation::View, "_view", "View", VIEW_HELP)
+        } else if function.name.ends_with("_summary") {
+            (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
+        } else {
             continue;
         };
+        let path = &function.name[..function.name.len() - suffix.len()];
         let Type::Named { name, arguments } = &function.return_type else {
             continue;
         };
@@ -45,9 +53,9 @@ pub(super) fn separate<'p>(
         }
         let error = |reason: &str| {
             vec![shape_error(
-                format!("invalid view `{}`: {reason}", function.name),
+                format!("invalid {} `{}`: {reason}", role.label(), function.name),
                 function.name_span,
-                HELP,
+                help,
             )]
         };
         let mut owners = entities.iter().filter(|e| prefix(e, path));
@@ -57,9 +65,9 @@ pub(super) fn separate<'p>(
         if owners.next().is_some()
             || owner.path != path
             || default_policy_kind(&function.name).is_some()
-            || *name != format!("{}View", owner.name)
+            || *name != format!("{}{record_suffix}", owner.name)
             || !arguments.is_empty()
-            || owner.fields.iter().any(|field| field.name == "view")
+            || owner.fields.iter().any(|field| field.name == role.label())
         {
             return Err(error("ambiguous entity, field or result type"));
         }
@@ -68,15 +76,17 @@ pub(super) fn separate<'p>(
             || function.yields.is_some()
             || function.follows.is_some()
         {
-            return Err(error("view functions cannot carry contracts or protocols"));
+            return Err(error(
+                "presentation functions cannot carry contracts or protocols",
+            ));
         }
         if !record.fields.iter().any(|field| field.name == "title")
-            || record.fields.iter().any(|field| {
-                !matches!(
-                    (field.name.as_str(), &field.ty),
-                    ("title" | "subtitle" | "badge", Ty::Str) | ("highlight", Ty::Bool)
-                )
-            })
+            || (role == Presentation::Summary
+                && !record.fields.iter().any(|field| field.name == "value"))
+            || record
+                .fields
+                .iter()
+                .any(|field| role.field_type(&field.name).as_ref() != Some(&field.ty))
             || program
                 .types
                 .iter()
@@ -102,12 +112,10 @@ pub(super) fn separate<'p>(
                 || (other.name != function.name
                     && other
                         .name
-                        .strip_suffix("_view")
+                        .strip_suffix(suffix)
                         .is_some_and(|n| prefix(owner, n)))
             {
-                return Err(error(
-                    "a second view or convention shadows the presentation record",
-                ));
+                return Err(error("a second convention shadows the presentation record"));
             }
             // Pairwise constraints and rollups also use longest-prefix
             // lookup. Do not let removing a route redirect them to a parent.
@@ -145,8 +153,8 @@ pub(super) fn separate<'p>(
             }
         }
         hidden.insert(name.as_str());
-        views.insert(function.name.as_str());
+        presentations.insert(function.name.as_str(), role);
     }
     entities.retain(|e| !hidden.contains(e.name.as_str()));
-    Ok(views)
+    Ok(presentations)
 }

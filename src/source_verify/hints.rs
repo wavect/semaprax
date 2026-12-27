@@ -367,7 +367,7 @@ pub(super) fn unknown_function(
     let library = ["string_", "str_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
-        .filter(|bare| standard_functions().contains_key(*bare))
+        .filter(|_| !standard_functions().contains_key(name))
         .unwrap_or(name);
     if let Some(owners) = standard_functions().get(library) {
         // `min` and `pow` have a form that needs no Project and no import.
@@ -393,10 +393,37 @@ pub(super) fn unknown_function(
             id,
             signature,
         } = function;
+        // A text prefix is a lookup convenience. The alias must bind the
+        // spelling already in the call. A second import of the same identity
+        // is invalid even under a different alias.
+        if library != name
+            && (!matches!(provider.as_str(), "std.text" | "std.text.ops")
+                || !super::diagnostics::source_identifier(name)
+                || bindings.contains_key(name)
+                || functions.get(name).is_some()
+                || functions.iter().any(|(_, f)| f.payload().stable_id == *id)
+                || crate::str_ops::by_name(name).is_some()
+                || crate::string_ops::by_name(name).is_some()
+                || program.module_uses().iter().any(|item| {
+                    item.kind == crate::ast::ModuleUseKind::Function
+                        && (item.alias == name || item.persistent_id == *id)
+                })
+                || program
+                    .interfaces()
+                    .iter()
+                    .flat_map(|interface| &interface.imports)
+                    .any(|item| item.name == name))
+        {
+            return diagnostic.with_help(format!(
+                "`{signature}` in `{provider}` uses `[dependencies] {dependency}` and \
+                 `[package] profile = \"{profile}\"`. Compare the call and existing bindings \
+                 before choosing an alias (`semaprax help library {library}`)"
+            ));
+        }
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {library};`{local}"
+             @id(\"{id}\") from {provider} as {name};`{local}"
         ));
     }
     if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {

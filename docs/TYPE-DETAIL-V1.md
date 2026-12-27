@@ -79,6 +79,13 @@ break a method tie. Field ties stay unresolved.
 
 ### Projects
 
+For an unknown call, an exact catalog name takes precedence over stripping a
+`str_` or `string_` prefix. A unique text helper can be imported under the
+spelling already in the call. For example, `str_to_ascii_upper(line)` needs
+`use function @id("std.text.ops.to_ascii_upper") from std.text.ops as str_to_ascii_upper;`.
+Multiple owners or a known conflict with the proposed alias or identity leave
+the choice to the caller. The hint does not change the manifest or source.
+
 When no function near the written name is in the importing module or the
 compiler, and no bundled library function has the name or is one edit from it,
 `check` of a Project ranks the functions that the other listed modules declare

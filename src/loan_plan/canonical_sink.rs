@@ -13,8 +13,22 @@ pub(crate) struct Source<'hir, 'payer> {
     cfg: Cfg<'hir>,
     drafts: Vec<PaidDraft>,
     edge_live: Vec<Vec<LoanId>>,
-    starts: Vec<Vec<LoanId>>,
-    kills: Vec<Vec<LoanId>>,
+    events: Events,
+}
+
+// Each loan has one start and at most one termination per CFG edge.
+// Nine low bits include 256. The upper 23 include 256 * 4096, even if
+// every edge terminates every loan at the same destination.
+pub(crate) const KILL: u32 = 1 << 9;
+const _: () = {
+    assert!(MAX_LOANS_PER_FUNCTION_V1 < KILL as usize);
+    assert!(MAX_LOANS_PER_FUNCTION_V1 * MAX_LOAN_EDGES_V1 <= (u32::MAX / KILL) as usize);
+};
+
+pub(crate) enum Events {
+    Counts(Vec<u32>),
+    #[cfg(test)]
+    Dense(Vec<Vec<LoanId>>, Vec<Vec<LoanId>>),
 }
 
 /// One borrowed whole-CFG descriptor, not a per-endpoint callback or output row.
@@ -22,8 +36,7 @@ pub(crate) struct Parts<'a> {
     pub(crate) points: &'a [LoanProgramPoint],
     pub(crate) edges: &'a [(u16, u16)],
     pub(crate) live: &'a [Vec<LoanId>],
-    pub(crate) starts: &'a [Vec<LoanId>],
-    pub(crate) kills: &'a [Vec<LoanId>],
+    pub(crate) events: &'a Events,
     pub(crate) successors: &'a [u16],
     pub(crate) predecessor_offsets: &'a [u16],
     pub(crate) predecessors: &'a [u16],
@@ -52,6 +65,12 @@ type EmitArgs<'a, 'p, F> = (
 /// before the receiver or Source is constructed. These are additional roles;
 /// no removed endpoint backing is treated as a call/Result credit.
 pub(super) fn acquire<F>(payer: &CfgReservation) -> Result<(), Refused> {
+    // Retain the complete previous Source and Parts transport banks, including
+    // both dense directories and both borrowed slices on the compact path.
+    const SOURCE_SPARE: usize =
+        2 * std::mem::size_of::<Vec<Vec<LoanId>>>() - std::mem::size_of::<Events>();
+    const PARTS_SPARE: usize =
+        2 * std::mem::size_of::<&[Vec<LoanId>]>() - std::mem::size_of::<&Events>();
     payer.reserve(
         // New exact-program/function/ledger check call tuple and returned bool,
         // plus the three pointer comparisons inside it, before any arguments.
@@ -76,8 +95,8 @@ pub(super) fn acquire<F>(payer: &CfgReservation) -> Result<(), Refused> {
             + 8 * std::mem::size_of::<Result<(), Refused>>()
             + 8 * std::mem::size_of::<F>()
             + 8 * std::mem::size_of::<&CfgReservation>()
-            + 4 * std::mem::size_of::<Source<'_, '_>>()
-            + 4 * std::mem::size_of::<Parts<'_>>()
+            + 4 * (std::mem::size_of::<Source<'_, '_>>() + SOURCE_SPARE)
+            + 4 * (std::mem::size_of::<Parts<'_>>() + PARTS_SPARE)
             + 8 * std::mem::size_of::<bool>(),
     )
 }
@@ -112,8 +131,7 @@ impl Source<'_, '_> {
             points: &self.cfg.points,
             edges: &self.cfg.edges,
             live: &self.edge_live,
-            starts: &self.starts,
-            kills: &self.kills,
+            events: &self.events,
             successors,
             predecessor_offsets,
             predecessors,
@@ -132,6 +150,54 @@ impl Source<'_, '_> {
         }
         Ok(())
     }
+}
+
+// Two count-vector transports plus setup, tag, access and Drop controls.
+// The existing two borrowed slice roles per endpoint cover the two length
+// operands in append_source. Keep their full charge and all old loop fees.
+// Add the packed load and both quotient/remainder results for every point,
+// including any absent endpoint. The CFG length is independently capped.
+const LENGTHS: usize = 3 * std::mem::size_of::<u32>();
+const COUNT_SETUP: usize = 2 * std::mem::size_of::<Vec<u32>>()
+    + 4 * std::mem::size_of::<&Events>()
+    + 8 * std::mem::size_of::<usize>()
+    + 8 * std::mem::size_of::<bool>();
+// One event replaces a push. Count both sides of the endpoint and ID
+// lookups, expected ID, ordinal, checked references and count update.
+const EVENT: usize = 2 * std::mem::size_of::<Option<&LoanEndpoint>>()
+    + 2 * std::mem::size_of::<Option<&LoanId>>()
+    + 2 * std::mem::size_of::<&[LoanId]>()
+    + 2 * std::mem::size_of::<&mut u32>()
+    + 4 * std::mem::size_of::<usize>()
+    + 4 * std::mem::size_of::<u32>()
+    + 2 * std::mem::size_of::<LoanId>()
+    + 4 * std::mem::size_of::<bool>();
+
+macro_rules! observe {
+    ($counts:ident, $attached:ident, $matched:ident, $node:ident, $index:ident, $field:ident, $step:expr, $op:tt) => {{
+        let count = &mut $counts[$node];
+        let ordinal = (*count $op KILL) as usize;
+        $matched &= $attached
+            .endpoints
+            .get($node)
+            .and_then(|row| row.$field.get(ordinal))
+            == Some(&LoanId($index as u16));
+        *count += $step;
+    }};
+}
+
+#[cfg(test)]
+thread_local! { static DENSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+#[cfg(test)]
+pub(crate) fn with_dense<T>(operation: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            DENSE.set(self.0);
+        }
+    }
+    let _reset = Reset(DENSE.replace(true));
+    operation()
 }
 
 #[allow(
@@ -190,8 +256,7 @@ where
             storage::marker()
         })?;
     payer.reserve(bytes).map_err(|_| storage::marker())?;
-    // Preserve original start/kill directory construction and payments; only
-    // the complete final Loan/Endpoint/Edge materialization is absent.
+    // Attachment contents select no storage, work or diagnostic frontier.
     let schema = if cfg
         .expressions
         .iter()
@@ -244,24 +309,52 @@ where
     payer
         .reserve(2 * std::mem::size_of::<Vec<Vec<LoanId>>>())
         .map_err(|_| storage::marker())?;
-    let mut starts = storage::filled(cfg.points.len(), Vec::<LoanId>::new(), Some(payer))?;
-    let mut kills = storage::filled(cfg.points.len(), Vec::<LoanId>::new(), Some(payer))?;
-    for (index, draft) in drafts.iter().enumerate() {
-        let start = &cfg.points[draft.start as usize];
-        let end_edges = &termination_edges[index];
-        storage::push(
-            &mut starts[*cfg.nodes.get(start).expect("start point retained") as usize],
-            LoanId(index as u16),
-            Some(payer),
-        )?;
-        for edge in end_edges {
-            storage::push(
-                &mut kills[cfg.edges[*edge as usize].1 as usize],
-                LoanId(index as u16),
-                Some(payer),
-            )?;
+    // The full old pair of Vec headers remains paid above. Keep the prior
+    // producer executable with its original pushes and allocation order.
+    let events = 'events: {
+        #[cfg(test)]
+        if DENSE.get() {
+            let mut starts = storage::filled(cfg.points.len(), Vec::<LoanId>::new(), Some(payer))?;
+            let mut kills = storage::filled(cfg.points.len(), Vec::<LoanId>::new(), Some(payer))?;
+            for (index, draft) in drafts.iter().enumerate() {
+                let start = &cfg.points[draft.start as usize];
+                let end_edges = &termination_edges[index];
+                storage::push(
+                    &mut starts[*cfg.nodes.get(start).expect("start point retained") as usize],
+                    LoanId(index as u16),
+                    Some(payer),
+                )?;
+                for edge in end_edges {
+                    storage::push(
+                        &mut kills[cfg.edges[*edge as usize].1 as usize],
+                        LoanId(index as u16),
+                        Some(payer),
+                    )?;
+                }
+            }
+            break 'events Events::Dense(starts, kills);
         }
-    }
+        // The same outer and inner producer walks and point lookups survive.
+        // Prepay the replacement count buffer's formation, publication and
+        // Drop, and each indexed comparison before forming its operands.
+        payer
+            .reserve(COUNT_SETUP + LENGTHS * cfg.points.len())
+            .map_err(|_| storage::marker())?;
+        let mut counts = storage::filled(cfg.points.len(), 0u32, Some(payer))?;
+        for (index, draft) in drafts.iter().enumerate() {
+            let start = &cfg.points[draft.start as usize];
+            let end_edges = &termination_edges[index];
+            payer.reserve(EVENT).map_err(|_| storage::marker())?;
+            let node = *cfg.nodes.get(start).expect("start point retained") as usize;
+            observe!(counts, attached, matched, node, index, starts, 1, %);
+            for edge in end_edges {
+                payer.reserve(EVENT).map_err(|_| storage::marker())?;
+                let node = cfg.edges[*edge as usize].1 as usize;
+                observe!(counts, attached, matched, node, index, kills, KILL, /);
+            }
+        }
+        break 'events Events::Counts(counts);
+    };
     // Every retained draft origin comes from clone_place's exact vector or
     // funded::resolve's exact count allocation (which rejects excess capacity).
     // This source does not admit arbitrary externally constructed Drafts.
@@ -275,8 +368,7 @@ where
         cfg,
         drafts,
         edge_live,
-        starts,
-        kills,
+        events,
     };
     receive(Some(&mut source), matched)
 }
@@ -285,3 +377,6 @@ where
 pub(crate) fn with_work_limit<T>(limit: usize, operation: impl FnOnce() -> T) -> T {
     funded_flat::with_inventory_work_limit(limit, operation)
 }
+
+#[cfg(test)]
+mod ordinal_tests;

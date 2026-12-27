@@ -1,5 +1,7 @@
 //! Complete receiving controls. All are authored, not qualification evidence.
-use super::super::super::tests::{borrowed_gateway_saving, restore_owned_receiver_sources};
+use super::super::super::tests::{
+    before_ordinals, borrowed_gateway_saving, restore_owned_receiver_sources,
+};
 use super::*;
 use crate::bounded_output::{self, with_limit_usage_refusal};
 use crate::test_allocation_observer::{measure, Metrics};
@@ -18,8 +20,9 @@ fn selected_stage<T>(stage: u8, operation: impl FnOnce() -> T) -> T {
     match stage {
         0 => with_before(operation),
         1 => with_owned_before(operation),
-        2 => operation(),
-        _ => unreachable!("three explicit compiler-owned test stages"),
+        2 => canonical_sink::with_dense(operation),
+        3 => operation(),
+        _ => unreachable!("four explicit compiler-owned test stages"),
     }
 }
 // The retained append now pays its ordinal rewrite even on an empty row.
@@ -194,7 +197,7 @@ fn current_raw_and_shared_receiving_preserve_exact_short_zero_floor_sticky_and_f
         .size();
     let (expected, deferred) = selected(true, || prepare_with_comparison(&seed, &program)).unwrap();
     deferred.finish(&program).unwrap();
-    for stage in [0, 1, 2] {
+    for stage in [0, 1, 2, 3] {
         for shared in [true, false] {
             let run = |limit, floor| {
                 with_limit_usage_refusal(limit, || {
@@ -283,7 +286,7 @@ fn current_raw_and_shared_receiving_preserve_exact_short_zero_floor_sticky_and_f
                         }
                     } else {
                         use bounded_output::ReservationStage;
-                        let (stage, request) = if stage == 2 {
+                        let (stage, request) = if stage >= 2 {
                             (ReservationStage::CanonicalLoanStorage, EMPTY_CLEAR_BYTES)
                         } else {
                             (
@@ -380,7 +383,7 @@ fn complete_direct_caller_has_honest_large_net_and_keeps_its_cold_loss_visible()
     ] {
         let seed = ConstructorSeed::authenticate(program, None).unwrap();
         let mut results = Vec::new();
-        for stage in [0, 2, 1] {
+        for stage in [0, 2, 1, 3] {
             let (((), metrics), refused, paid, first) =
                 with_limit_usage_refusal(usize::MAX, || {
                     measure(|| {
@@ -401,6 +404,7 @@ fn complete_direct_caller_has_honest_large_net_and_keeps_its_cold_loss_visible()
             "immediate owned V2 complete caller: shape={shape} allocated={} paid={} highwater={}",
             results[2].0.allocated, results[2].1, results[2].0.highwater
         );
+        ordinals::compare(shape, results[1], results[3], program);
         comparisons.push((shape, require_gain, results));
     }
     for (shape, require_gain, results) in comparisons {
@@ -542,14 +546,14 @@ fn independent_selected_capacity_covers_duplicate_branches_starts_kills_and_zero
     ];
     let edges = [(0, 1), (0, 2)];
     let live = [vec![LoanId(0)], vec![LoanId(0)]];
-    let starts = [vec![LoanId(7)], vec![], vec![]];
-    let kills = [vec![], vec![LoanId(9)], vec![]];
+    let starts = vec![vec![LoanId(7)], vec![], vec![]];
+    let kills = vec![vec![], vec![LoanId(9)], vec![]];
+    let events = canonical_sink::Events::Dense(starts, kills);
     let parts = Parts {
         points: &points,
         edges: &edges,
         live: &live,
-        starts: &starts,
-        kills: &kills,
+        events: &events,
         successors: &[0, 2, 2, 2],
         predecessor_offsets: &[0, 0, 1, 2],
         predecessors: &[0, 0],
@@ -569,8 +573,7 @@ fn independent_selected_capacity_covers_duplicate_branches_starts_kills_and_zero
             points: &points,
             edges: &[],
             live: &[],
-            starts: &starts,
-            kills: &kills,
+            events: &events,
             successors: &[0, 0, 0, 0],
             predecessor_offsets: &[0, 0, 0, 0],
             predecessors: &[],
@@ -704,7 +707,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         ("src/loan_plan/paid_materialize/ordered_union.rs", include_str!("../../../../loan_plan/paid_materialize/ordered_union.rs")),
         ("src/loan_plan/paid_plan.rs", &crate::source_reflows::original_fixture_source("src/loan_plan/paid_plan.rs", "5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2", include_str!("../../../../loan_plan/paid_plan.rs"))),
         ("src/loan_plan/paid_plan/retained.rs", include_str!("../../../../loan_plan/paid_plan/retained.rs")),
-        ("src/loan_plan/canonical_sink.rs", include_str!("../../../../loan_plan/canonical_sink.rs")),
+        ("src/loan_plan/canonical_sink.rs", before_ordinals("src/loan_plan/canonical_sink.rs", include_str!("../../../../loan_plan/canonical_sink.rs"))),
         ("src/hir/canonical_loan_storage/caller/stream.rs", stream_before_empty.as_ref()),
         ("src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs", { let reader_current = include_str!("../../../../workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs"); include!("reader_before_repair.rs") }),
         ("src/loan_plan/paid_materialize/owned_inputs_tests.rs", include_str!("../../../../loan_plan/paid_materialize/owned_inputs_tests.rs")),
@@ -873,6 +876,9 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         let pin = row["after_sha256"].as_str().unwrap();
         assert_eq!(digest(compiled.as_bytes()), pin);
         let physical = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(match *path {
+            "src/loan_plan/canonical_sink.rs" => {
+                "e/a7bdde26b1a259f15cd605da5dcede8a91faad94e3ca17bfaf69e980b81b2c71"
+            }
             "docs/SHARED-LOAN-PLAN-V1.md" => {
                 "e/06a8c5b29fa2fd8513a0f56cdcc59b1c97657213600b0cec4df7b9f58cccd6f1"
             }
@@ -937,17 +943,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap(),
         include_str!("../../caller.rs")
     );
-    assert_eq!(
-        source_reader::read(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/hir/canonical_loan_storage/caller/stream.rs"),
-            17186,
-            "6871bba711362f0d36b9a252b972ad3aead38faba80948210f4596a1bf4a069f",
-            2 * 1024 * 1024
-        )
-        .unwrap(),
-        include_str!("../stream.rs")
-    );
+    before_ordinals("src/hir/canonical_loan_storage/caller/stream.rs", include_str!("../stream.rs"));
     assert_eq!(
         snapshot["immediate_owned_stage"]["commit"],
         "548dee26c5643d49307b0dd1fde60a36a6ac1434"
@@ -1497,3 +1493,5 @@ fn both_new_first_positive_receiver_requests_refuse_before_any_terminal_or_appen
         deferred.finish(&program).unwrap();
     }
 }
+
+mod ordinals;

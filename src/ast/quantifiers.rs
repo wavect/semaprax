@@ -140,9 +140,9 @@ fn invocation<'a>(
                 } = &node.kind
                 {
                     if found.is_none() && called == name && args.len() >= 2 {
-                        let result = args[2..].iter().position(|arg| {
-                            matches!(&arg.kind, ExprKind::Var(name) if name == "result")
-                        });
+                        let result = args[2..].iter().position(
+                            |arg| matches!(&arg.kind, ExprKind::Var(name) if name == "result"),
+                        );
                         found = Some((caller, text(node), result));
                     }
                 }

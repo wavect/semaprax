@@ -98,13 +98,32 @@ fn quantified_result_is_an_ordinary_argument_until_the_call_passes_result() {
 @id("m.main") fn main() -> i64 { pick(7, 7) }
 "#;
     let printed = result_round_trip(source);
-    assert!(printed.contains("requires forall i in 0..1: quantified_result == 7"), "{printed}");
+    assert!(
+        printed.contains("requires forall i in 0..1: quantified_result == 7"),
+        "{printed}"
+    );
     let clause = "forall i in 0..1: result == quantified_result && result == quantified_result_1";
     assert!(printed.contains(clause), "{printed}");
     let program = check(&printed, "result.spx").unwrap();
-    let each = program.functions.iter().find(|f| f.name == "forall_2_at").unwrap();
-    let names = each.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
-    assert_eq!(names, ["i", "quantified_result_2", "quantified_result", "quantified_result_1"]);
+    let each = program
+        .functions
+        .iter()
+        .find(|f| f.name == "forall_2_at")
+        .unwrap();
+    let names = each
+        .params
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            "i",
+            "quantified_result_2",
+            "quantified_result",
+            "quantified_result_1"
+        ]
+    );
     super::default_prints(&printed, 7, "");
     let failed = printed.replace("pick(7, 7)", "pick(7, 8)");
     let label = format!("ensures {clause} in m.pick");
@@ -123,11 +142,16 @@ fn quantified_results_do_not_capture_indices_or_fields() {
              @id(\"m.main\") fn main() -> i64 {{ f() }}\n"
         );
         let printed = result_round_trip(&source);
-        assert!(printed.contains("quantified_result + 7 == result"), "{printed}");
+        assert!(
+            printed.contains("quantified_result + 7 == result"),
+            "{printed}"
+        );
         let program = check(&printed, "result.spx").unwrap();
-        for each in program.functions.iter().filter(|f| {
-            quantifiers::check(&f.stable_id).is_some_and(|check| check.each)
-        }) {
+        for each in program
+            .functions
+            .iter()
+            .filter(|f| quantifiers::check(&f.stable_id).is_some_and(|check| check.each))
+        {
             let label = quantifiers::clause(&program, each, |expr| semaprax::format::expr(expr, 0))
                 .unwrap();
             assert!(label.contains("quantified_result + 7 == result"), "{label}");
@@ -142,5 +166,8 @@ fn quantified_results_do_not_capture_indices_or_fields() {
 @id("m.main") fn main() -> i64 { 0 }
 "#;
     let printed = result_round_trip(fields);
-    assert!(printed.contains("result == row.result && result == row.quantified_result"), "{printed}");
+    assert!(
+        printed.contains("result == row.result && result == row.quantified_result"),
+        "{printed}"
+    );
 }

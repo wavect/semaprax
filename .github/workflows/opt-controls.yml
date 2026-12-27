@@ -79,6 +79,8 @@ jobs:
           cases=(
             printing_web::loop_invariants::nested_quantifier_binders_keep_free_reads_and_the_outer_list_element
             printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
+            printing_web::quantifier_names::quantified_result_is_an_ordinary_argument_until_the_call_passes_result
+            printing_web::quantifier_names::quantified_results_do_not_capture_indices_or_fields
             printing_web::loop_invariants::quantified_result_spelling_preserves_literals_and_longer_identifiers
             printing_web::loop_invariants::quantifier_loop_names_keep_the_values_of_captured_parameters
             printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names

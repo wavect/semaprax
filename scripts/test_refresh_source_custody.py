@@ -717,6 +717,32 @@ class OverlayV24Tests(unittest.TestCase):
                 decoded = self.codec['expand_compressed_page'](wire)
                 self.assertEqual(self.codec['canonical'](decoded), self.codec['canonical'](subject))
 
+    def test_dense_v26_retries_only_after_page_overflow(self):
+        from types import ModuleType
+
+        # No hex alias, so the first eligible representation is V26.
+        page = self.page | {"path": self.page["pins"][0] + ".txt",
+                            "padding": "x" * self.codec["PAGE_CAP"]}
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            calls.append((numiterations, blocksplittingmax))
+            return zlib.compress(data, 9 if numiterations >= threshold else 0)
+
+        codec.compress = compress
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for threshold in (20, 80, 160):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec, page, self.codec["V23_SCHEMA"], retry_v24=True,
+                )
+                self.assertEqual(calls, [(n, 0) for n in (20, 80, 160) if n <= threshold])
+                self.assertEqual(wire["schema"], self.codec["V26_SCHEMA"])
+                self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
     def test_v26_filename_references(self):
         encode = self.codec['try_encode_v26']
         self.assertIsNone(encode(self.page))

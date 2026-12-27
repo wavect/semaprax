@@ -20,6 +20,37 @@ or reconstruct an edit. No proposal, drift, extra diagnostics or invalid
 data return exit 1 with empty stdout. Each buffer is limited to 256 KiB,
 the plan to 1 MiB. Inputs and document paths are never modified.
 
+## One independent attempt
+
+Keep the original UTF-8 snapshot for every retry. On Unix with Python
+3.11 or later, pass its absolute regular-file path and one request.
+
+```sh
+python3 -IB scripts/check_edits/attempt.py --base "$BASE" < request.json
+```
+
+The request is `[digest,edits]` in compact UTF-8 JSON with no trailing
+newline. Use the 64 lowercase SHA-256 hex digits of the exact original
+bytes, without a prefix. To replace the first byte of `abc` with `z`,
+encode the following array without the code block's final LF.
+
+```json
+["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",[[0,1,"z"]]]
+```
+
+The Python API is `restore(base: bytes, request: bytes) -> bytes`.
+Encode with `json.dumps([digest, edits], ensure_ascii=False, separators=(",", ":")).encode("utf-8")`.
+Use one round of 1–128 edits under the range rules below. Every offset
+refers to the original, including after a failed attempt. Both base and
+candidate are capped at 256 KiB. The resident frame cap is 1 MiB per
+frame, including JSON escaping and the restored `sha256:` prefix.
+
+Exit 0 writes the exact candidate bytes to stdout. Invalid input or a
+changed base on reread returns 2 with empty stdout. The API raises
+`ValueError` on invalid input. Keep the base stable between reads.
+The digest binds the snapshot but grants no authority. The receiver
+never edits the base, compiles or runs the candidate. Check it separately.
+
 ## Resident edits
 
 `resident.py` checks one local UTF-8 snapshot and successive rounds of byte

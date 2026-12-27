@@ -544,3 +544,18 @@ compiler's order and the matching owner diagnostics before reporting a
 sum. That sum uses already computed retained estimates, including modules
 whose resolution never ran. It excludes later validation. Any change to
 the fixtures, refusal stage or admission requires a new comparison.
+The [corrected run](https://github.com/wavect/semaprax/actions/runs/52111557015/job/161135531563)
+compiled both inputs. The [receipt](pair888/result.json) records the source
+and decoder hashes, commands and complete diagnostics. Each of the four
+case logs beside it decompresses to the recorded SHA-256. Eight of the 48
+checkpoints matched. All four cases stopped during initial preparation
+under 67,108,864 bytes, at HIR final validation with `SPX-G171`.
+
+| Corrected revision | Requested at first refusal | Remaining |
+| --- | ---: | ---: |
+| 6d08c02f8 | 1,210 | 926 |
+| cdb282bcb | 289 | 256 |
+
+This resolves the decoder compilation problem. Neither revision reached
+the native allocation assertions. The refusing operations may differ, so
+these balances cannot establish a fusion gain or qualify #888.

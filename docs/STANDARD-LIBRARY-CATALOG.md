@@ -266,8 +266,8 @@ assumed:
    requires `std.auth.tests` to `use function` import every `@id`'d
    declaration in this module, and `use function` cannot import a
    function whose signature mentions a record at all (`SPX-G172`,
-   "function `..` cannot be imported here: its parameter is `..`") —
-   checked directly by adding such functions and watching
+   "function signature leaves the admitted scalar/Copy workspace
+   domain") — checked directly by adding such functions and watching
    the conformance gate, not assumed. This independent import boundary
    keeps the shipped `Secret<T>` values call-local here:
    constructed and read with a literal and `.value`, exactly like
@@ -838,8 +838,8 @@ declaration in this module — checked directly, not assumed, by adding
 exactly these functions and watching that gate fail with "conformance
 module does not import `std.auth.secret.wrap_i64`" before removing them
 again. `use function` cannot import a function whose signature mentions a
-record (`SPX-G172`, "function `..` cannot be imported here: its parameter
-is `..`" — see point 4 above), so no wrap/expose/match function
+record (`SPX-G172`, "function signature leaves the admitted scalar/Copy
+workspace domain" — see point 4 above), so no wrap/expose/match function
 over `Secret<T>` can satisfy both gates at once today. `Secret<T>` values
 therefore stay call-local, constructed and read with a literal and `.value`
 exactly like `secret_self_check` below — the only shape this tranche can
@@ -6564,6 +6564,17 @@ fn is_absolute(path: borrow Slice<u8>) -> bool
 fn has_trailing_separator(path: borrow Slice<u8>) -> bool
 ```
 
+### `std.path.is_normalized_relative`
+
+Accept a nonempty relative POSIX byte path with no NUL or empty,
+dot or parent components. Backslash is ordinary data. This lexical
+check does not follow symlinks or grant filesystem access.
+
+```semaprax
+fn is_normalized_relative(path: borrow Slice<u8>) -> bool
+    ensures !result || byte_len(path) > 0usize
+```
+
 ### `std.path.segment_count`
 
 ```semaprax
@@ -6590,6 +6601,18 @@ fn parent_end(path: borrow Slice<u8>) -> usize
 ```semaprax
 fn extension_start(path: borrow Slice<u8>) -> usize
     ensures result <= byte_len(path)
+```
+
+### `std.path.matches_glob`
+
+Both inputs are normalized relative POSIX byte paths of at most 256 bytes.
+A leading * consumes any prefix of one component, including an empty prefix.
+Only a whole ** may cross slashes. Other placements of * fail closed.
+Retry only the latest **, consuming one more complete component each time.
+
+```semaprax
+fn matches_glob(path: borrow Slice<u8>, pattern: borrow Slice<u8>) -> bool
+    ensures !result || byte_len(path) <= 256usize && byte_len(pattern) <= 256usize
 ```
 
 ## `std.path.normalize`
@@ -7653,6 +7676,64 @@ fn elapsed_milliseconds(start_milliseconds: i64, end_milliseconds: i64) -> i64
 fn saturating_add_milliseconds(left: i64, right: i64) -> i64
     requires left >= 0 && right >= 0
     ensures result >= left && result >= right
+```
+
+### `std.time.utc_valid_date`
+
+Check a proleptic Gregorian date in years 1 through 9999.
+Months and days start at 1. Only centuries divisible by 400 are leap years.
+
+```semaprax
+fn utc_valid_date(year: i64, month: i64, day: i64) -> bool
+    ensures !result || year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= 31
+```
+
+### `std.time.utc_date`
+
+UTC date as year * 10000 + month * 100 + day for signed Unix seconds
+since 1970-01-01 00:00:00 UTC. Covers 0001-01-01 through 9999-12-31.
+Shift to March-based years so February closes each year. Each 400-year
+cycle has 146097 days. March to July and August to December each span 153 days.
+
+```semaprax
+fn utc_date(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 10101 && result <= 99991231
+```
+
+### `std.time.utc_second_of_day`
+
+Seconds since UTC midnight for Unix seconds in years 1 through 9999.
+Every day has 86400 seconds. Leap seconds are excluded.
+
+```semaprax
+fn utc_second_of_day(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 0 && result < 86400
+```
+
+### `std.time.utc_weekday`
+
+ISO weekday of Unix seconds in years 1 through 9999, Monday 1 to Sunday 7.
+The first day of year 1 was a Monday in the proleptic Gregorian calendar.
+
+```semaprax
+fn utc_weekday(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 1 && result <= 7
+```
+
+### `std.time.unix_seconds`
+
+Signed seconds since 1970-01-01 00:00:00 UTC for a valid Gregorian date
+in years 1 through 9999 and seconds since midnight, excluding leap seconds.
+March 1 of year 0 lies 719468 days before the Unix epoch.
+
+```semaprax
+fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
+    requires utc_valid_date(year, month, day)
+    requires second_of_day >= 0 && second_of_day < 86400
+    ensures result >= -62135596800 && result <= 253402300799
 ```
 
 ## `std.tracing`

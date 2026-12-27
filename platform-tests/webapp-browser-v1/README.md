@@ -4,7 +4,15 @@ This local Chromium smoke exercises the generated TeamDesk v2 UI through a real
 browser: first-account setup and sign-in, task creation, a permitted workflow
 transition, a status-filtered list, and CSV download. It also fails on browser
 JavaScript page errors. The server and its disposable data directory stay on
-loopback; the test removes the data directory when it exits.
+loopback. The test removes the data directory when it exits.
+
+During first-account setup, a separate Node.js 22+ client first checks that
+a team POST without credentials receives HTTP 403 with `invalid CSRF token`.
+Before each of the five fixture writes it calls `GET /api/session/csrf` and
+sends the returned `csrfSeed` cookie and `X-CSRF-Token` together, following
+[the v3 mutation protocol](../../docs/WEBAPP-PROJECTION-V3.md#sign-in-and-csrf).
+The client refuses redirects. Chromium starts with its own empty cookie jar
+and uses the generated UI for account creation and sign-in.
 
 Generate the app with the compiler under test, then install the pinned test
 dependency and Chromium once:

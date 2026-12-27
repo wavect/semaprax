@@ -31,17 +31,33 @@ test.beforeAll(async () => {
   });
   baseURL = await ready;
 
+  // Node fetch has no shared cookie jar. Keep the setup credentials out of
+  // Chromium and refuse redirects away from the discovered loopback endpoint.
+  const post = (path, row, headers = {}) => fetch(new URL(`api/${path}`, baseURL), {
+    method: "POST",
+    redirect: "error",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(row),
+  });
+  const team = { name: "Browser Smoke Team", description: "Local browser fixture" };
+  const denied = await post("team", team);
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toEqual({ error: "invalid CSRF token" });
+
   const create = async (path, row) => {
-    const response = await fetch(new URL(`api/${path}`, baseURL), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(row),
-    });
+    const csrf = await fetch(new URL("api/session/csrf", baseURL), { redirect: "error" });
+    expect(csrf.status).toBe(200);
+    const cookie = csrf.headers.get("set-cookie")?.split(";", 1)[0];
+    const { token } = await csrf.json();
+    if (!/^csrfSeed=[0-9a-f]{64}$/.test(cookie) || typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) {
+      throw new Error("invalid setup CSRF credentials");
+    }
+    const response = await post(path, row, { cookie, "X-CSRF-Token": token });
     const text = await response.text();
     if (response.status !== 201) throw new Error(`fixture ${path} failed (${response.status}): ${text}`);
     return JSON.parse(text);
   };
-  await create("team", { name: "Browser Smoke Team", description: "Local browser fixture" });
+  await create("team", team);
   await create("customer", { company: "Browser Smoke Customer", contact: "Smoke User", email: "customer@example.test", phone: "555-0100", tier: "Free", seats: 3 });
   await create("project", { team_id: 1, customer_id: 1, name: "Browser Smoke Project", code: "SMOKE604", status: "Planned", budget: 1000, start_day: 1, due_day: 10 });
   await create("milestone", { project_id: 1, title: "Browser milestone", due_day: 5, done: false });

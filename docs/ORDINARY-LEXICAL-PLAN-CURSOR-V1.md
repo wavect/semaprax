@@ -90,6 +90,9 @@ adoption or performance claims; no cap, fee factor or application profile change
 
 ## Identity-certified fresh-entry suffix (#899)
 
+The following description and probe equations apply to the historical
+per-item probe generation. The current comparison has a separate census below.
+
 The source successor retains both original preparations, every ordinary first
 observation, and their content comparison. Only nested successful first-head
 branches of the left and right LOADs can compare their existing popped arena
@@ -139,6 +142,26 @@ capture exposes the same bounded counters and actual admitted banks, with all
 hooks absent from default builds. It is instrumented-production-algorithm data,
 not a default-shipping census. No current compile, net saving, application
 admission at 64 MiB, physical-memory or performance claim follows from source.
+
+### Current shared and independent item census
+
+The default library test
+`shared_prefix_fallback_counts_certified_and_compared_items_without_tail_rounds`
+uses the four paths of the [scoped capture](WORKFLOW-PROFILING-V1.md#899-scoped-capture-receipt)
+with a 64 MiB builder limit. It requires seven pairs with 16 equal items
+each and seven separate deciding rounds on tails or exhaustion.
+
+* With a shared arena index the test expects seven certified first heads,
+  seven suffix probes and 105 subsequent observations. These observations
+  account for 525 work charges and zero per-item replay bodies.
+* With equal contents at distinct indices it expects seven first-head
+  comparisons and 105 further comparisons in the loaded independent loop.
+  Eliminating ordinary cursor STEP packets here still leaves both item
+  reads and the content comparison on each turn.
+
+The test compares results, allocation metrics, swaps and the builder byte
+equation with the frozen comparator. Its counts concern complete synthetic
+pairs only. They do not measure application traffic or whole-caller fit.
 
 ## Reachable primitive-site continuation
 

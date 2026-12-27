@@ -539,3 +539,6 @@ fn fresh_suffix_and_complete_shared_step_generation_keep_every_work_refusal_and_
         }
     }
 }
+
+#[path = "fallback_observations.rs"]
+mod fallback_observations;

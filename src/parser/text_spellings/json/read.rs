@@ -227,7 +227,8 @@ fn json_must(text: borrow str) -> Json
 {
     let value = match json_parse(text) { Ok(value) => value, Err(error) => {
         let mut marker = string_len(error) - 9;
-        while marker > 0 && !json_has_word(string_as_str(error), marker, str" at byte ") {
+        let detail = string_as_str(error);
+        while marker > 0 && !json_has_word(detail, marker, str" at byte ") {
             marker = marker - 1;
         }
         let from = marker + 9;

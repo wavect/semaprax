@@ -229,7 +229,14 @@ class ExternalFrame(unittest.TestCase):
                         source_sha256="35369957f4544972df85e2778f15714e3afc4f6a010049f18817aa85eda1521d")
         with patch.object(Path, "read_bytes", side_effect=AssertionError), \
                 patch.object(self.catalog, "git", side_effect=AssertionError):
-            for first, source, other in [(self.first, self.expected, expected), (mac, expected, self.expected)]:
+            installed = "/opt/homebrew/Cellar/rust/1.98.0/lib/rustlib/src/rust/library/core/src/ops/function.rs"
+            local = dict(mac, file=installed)
+            for bad in [installed.replace("1.98.0", "1.98.1"), installed + "/..",
+                        installed.replace("/Cellar/", "/Cellar/../Cellar/")]:
+                with self.assertRaises(ValueError):
+                    self.catalog.mapped_site(dict(local, file=bad))
+            for first, source, other in [(self.first, self.expected, expected), (mac, expected, self.expected),
+                                         (local, dict(expected, file=installed), self.expected)]:
                 with self.subTest(path=first["file"]):
                     data = shipping.read(log(False, first, None), log(True, first, None),
                                          self.image.original_site)

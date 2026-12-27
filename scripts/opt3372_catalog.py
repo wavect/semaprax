@@ -136,6 +136,10 @@ RUST_FRAMES = {
     (RUST_FN, 166, 5): (RUST_SHA256, RUST_DECL),
     ("/rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs", 166, 5):
         ("35369957f4544972df85e2778f15714e3afc4f6a010049f18817aa85eda1521d", RUST_DECL),
+    # Homebrew emits its physical rust-src label. Compare as opaque text
+    # only. Never resolve a path supplied in an observation.
+    ("/opt/homebrew/Cellar/rust/1.98.0/lib/rustlib/src/rust/library/core/src/ops/function.rs", 166, 5):
+        ("35369957f4544972df85e2778f15714e3afc4f6a010049f18817aa85eda1521d", RUST_DECL),
 }
 SOURCE = r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rs"
 

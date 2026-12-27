@@ -46,6 +46,7 @@ fn write_type(program: &ResolvedProgram, ty: &ResolvedType, depth: usize, text: 
         ResolvedType::Unit => text.push_str("()"),
         ResolvedType::I64 => text.push_str("i64"),
         ResolvedType::I32 => text.push_str("i32"),
+        ResolvedType::U32 => text.push_str("u32"),
         ResolvedType::Char => text.push_str("char"),
         ResolvedType::U8 => text.push_str("u8"),
         ResolvedType::Usize => text.push_str("usize"),

@@ -28,6 +28,10 @@ pub(super) fn render_expr(
             output.push_str(&value.to_string());
             output.push_str("i32");
         }
+        ResolvedExprKind::Uint32(value) => {
+            output.push_str(&value.to_string());
+            output.push_str("u32");
+        }
         ResolvedExprKind::Uint8(value) => {
             output.push_str(&value.to_string());
             output.push_str("u8");
@@ -396,7 +400,7 @@ pub(super) fn scalar_type_name(ty: &Type) -> Option<&'static str> {
         Type::I64 => Some("i64"),
         Type::I32 => Some("i32"),
         Type::U8 => Some("u8"),
-        Type::Usize => None,
+        Type::U32 | Type::Usize => None,
         Type::F32 => Some("f32"),
         Type::F64 => Some("f64"),
         Type::Bool => Some("bool"),

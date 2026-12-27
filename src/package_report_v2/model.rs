@@ -646,6 +646,7 @@ pub(super) fn type_json(ty: &ResolvedType) -> String {
         ResolvedType::Unit => bounded_output::budgeted_clone("{\"kind\":\"unit\"}"),
         ResolvedType::I64 => primitive("i64"),
         ResolvedType::I32 => primitive("i32"),
+        ResolvedType::U32 => primitive("u32"),
         ResolvedType::Char => primitive("char"),
         ResolvedType::U8 => primitive("u8"),
         ResolvedType::Usize => primitive("usize"),

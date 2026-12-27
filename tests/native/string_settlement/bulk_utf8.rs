@@ -146,12 +146,26 @@ fn json_value_copies_only_scanned_tokens_from_borrowed_input() {
 }
 @id("probe.main") fn main() -> i64 { previous(str "[]") + read(str "[]") }
 "#;
-    let program = semaprax::check(source, "json-copy.spx").unwrap();
+    let program = checked(source);
     let generated = codegen::emit_c(&program).unwrap();
     // Only the explicit copy observer is active. The parser also allocates
     // resizable vectors, which the string-only allocator does not track.
+    let reads = r#"
+#undef memcpy
+static size_t validation_reads;
+static void *observe_json(const char *caller, void *out, const void *input, size_t count) {
+    if (strcmp(caller, "spx_str_require_valid") == 0) {
+        /* The ASCII validator loads a word into a local. This is read work,
+         * separate from copying bytes into the owner's payload. */
+        validation_reads += count;
+        return memcpy(out, input, count);
+    }
+    return fixture_bulk_memcpy(out, input, count);
+}
+#define memcpy(out, in, count) observe_json(__func__, out, in, count)
+"#;
     let probe = format!(
-        "{STDIO}\n{OBSERVER}\n{COPY_OBSERVER}\n#undef malloc\n#undef free\n\
+        "{STDIO}\n{OBSERVER}\n{COPY_OBSERVER}\n{reads}\n#undef malloc\n#undef free\n\
          #define main fixture_generated_main\n{generated}\n#undef main\n#undef memcpy\n\
          #define FIXTURE_PREVIOUS {}\n#define FIXTURE_READ {}\n{}",
         symbol("probe.previous"),

@@ -245,4 +245,49 @@ fn a_form_without_a_meaning_names_what_to_write() {
     }
 }
 
+#[path = "json_values/unwrap.rs"]
 mod unwrap;
+
+/// Inputs are written independently of the Json printer. Its own output
+/// would never exercise all these escape spellings or decoded duplicates.
+#[test]
+fn borrowed_json_tokens_keep_alternate_spellings_and_slice_boundaries() {
+    use std::fmt::Write;
+    let mut source = String::from(
+        "module app.json;\n\nfn show(text: string) {\n    match json_parse(text) { \
+         Ok(v) => println(v), Err(e) => println(e), }\n}\n\nfn main() {\n",
+    );
+    let mut expected = String::new();
+    for text in [
+        r#""\/\u002f\u002F\u005C\u0022\u0000""#,
+        r#""\u0008\u000C\u000a\u000D\u0009""#,
+        r#""\uD7FF\ue000\uD800\uDC00\uDbFf\udFfF""#,
+        r#""é\u00e9🐈\uD83D\uDC08""#,
+    ] {
+        let value: String = serde_json::from_str(text).unwrap();
+        writeln!(source, "    show({text:?});").unwrap();
+        writeln!(expected, "{}", serde_json::to_string(&value).unwrap()).unwrap();
+    }
+    for prefix in [
+        r#"{"🐈":0,"#,
+        r#"{"🐈":0,"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"#,
+    ] {
+        let text = format!(r#"{prefix}"\uD83D\udc08":8}}"#);
+        writeln!(source, "    show({text:?});").unwrap();
+        writeln!(
+            expected,
+            "the key \"🐈\" stands twice in one object at byte {} (line 1, column {})",
+            prefix.len(),
+            prefix.chars().count() + 1
+        )
+        .unwrap();
+    }
+    // Complete the first token, then refuse at the following byte.
+    // Neither side of the Slice<u8> limit may fail during extraction.
+    source.push_str("    let mut padding = \"x\";\n");
+    source.push_str("    for i in 0..16 { padding = string_repeat(padding, 2); }\n");
+    source.push_str("    show(\"0\" + padding + string_slice(padding, 1, 65536));\n");
+    source.push_str("    show(\"0\" + padding + padding);\n}\n");
+    expected.push_str(&"expected the end of the text at byte 1 (line 1, column 2)\n".repeat(2));
+    prints(&source, 0, &expected);
+}

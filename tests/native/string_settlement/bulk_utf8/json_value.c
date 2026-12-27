@@ -5,7 +5,11 @@ static void check_json(const char *text, int64_t accepted, size_t pieces, size_t
     struct spx_context context = {0};
     REQUIRE(spx_context_init(&context, 72, entries, 8, NULL, NULL, NULL));
     size_t length = strlen(text);
-    spx_str_v1 input = {.data = (const uint8_t *)text, .len = length};
+    /* Keep the watched interval separate from pooled compiler literals. */
+    uint8_t storage[8193];
+    REQUIRE(length < sizeof storage);
+    memcpy(storage, text, length);
+    spx_str_v1 input = {.data = storage, .len = length};
     int64_t result = -1;
     fixture_watch(input.data, length);
     REQUIRE(FIXTURE_PREVIOUS(&context, input, &result) == SPX_STATUS_SUCCESS);
@@ -31,7 +35,9 @@ int main(void) {
     memset(padded, ' ', sizeof padded);
     memcpy(padded + 4096, "null", 4);
     padded[8192] = 0;
+    validation_reads = 0;
     check_json(padded, 1, 1, 4);
+    REQUIRE(validation_reads >= 2 * 8192); /* both validated roots */
     (void)puts("native-ordinary-strings-settled");
     return 0;
 }

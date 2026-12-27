@@ -16,7 +16,7 @@ fn fixture(width: usize, depth: usize) -> ResolvedProgram {
     source.push('}');
     crate::hir::resolve(&crate::check(&source, "cfg-rootmap.spx").unwrap()).unwrap()
 }
-fn same_cfg(a: &Cfg<'_>, b: &Cfg<'_>) {
+pub(in crate::loan_plan::paid_cfg) fn same_cfg(a: &Cfg<'_>, b: &Cfg<'_>) {
     let Cfg {
         points,
         nodes,
@@ -126,7 +126,7 @@ fn rootmap_identity_membership_keeps_duplicate_identity_first_error_and_work_ord
     assert!(!refused);
     assert_eq!(first, None);
 }
-fn observe(
+pub(in crate::loan_plan::paid_cfg) fn observe(
     function: &ResolvedFunction,
     old: bool,
     limit: usize,
@@ -207,12 +207,12 @@ fn rootmap_identity_membership_removes_one_actual_box_per_expression_and_funds_d
         let ((ok, current), refused, exact, first) = observe(function, false, usize::MAX);
         assert!(old_ok && ok && !old_refused && !refused);
         assert_eq!(first, None);
-        // This complete fixture is independently compiled against three
+        // This complete fixture is independently compiled against four
         // successive builders. The common old builder has four AVL nodes per
         // expression: seen, root, and two points. The first snapshot removes
-        // seen; the second also merges the point pair; the live builder also
-        // reuses discovery and moves the root into a growing Vec. Each uses
-        // the new edge Vec instead of the old edge AVL plus one drained Vec.
+        // seen. The second merges the point pair. The third reuses discovery
+        // and moves the root into a growing Vec. The fourth drops this Vec.
+        // All replace the old edge AVL and drained Vec with a growing edge Vec.
         // Count each actual owner's exact removals and Vec growth separately.
         // These straight-line fixtures push no duplicate edges.
         assert_eq!(
@@ -222,8 +222,10 @@ fn rootmap_identity_membership_removes_one_actual_box_per_expression_and_funds_d
                 0 => count + edges + 1 - growths(edges),
                 // The next saved builder combines each Before/After pair.
                 1 => 2 * count + edges + 1 - growths(edges),
-                // The live builder also reuses discovery and moves roots to Vec.
+                // The third builder also reuses discovery and moves roots to Vec.
                 2 => 3 * count + edges + 1 - growths(count) - growths(edges),
+                // The live builder tracks roots without a second growing Vec.
+                3 => 3 * count + edges + 1 - growths(edges),
                 _ => panic!("unknown complete CFG receiver snapshot"),
             },
             "removed AVL Boxes per expression and edge net of the new Vec growth"

@@ -45,16 +45,11 @@ pub(super) fn build<'a>(
         work.allocation,
     )?;
     let mut expressions = cfg_directory::fresh(payer)?;
-    let mut expression_roots = cfg_directory::fresh(payer)?;
     let mut root_by_expression = cfg_directory::Map::<ExpressionId, Option<[u16; 2]>>::new(payer)?;
     let mut pending = cfg_directory::fresh(payer)?;
-    storage::extend(
-        &mut pending,
-        roots.iter().rev().map(|root| (*root, *root)),
-        work.allocation,
-    )?;
+    storage::extend(&mut pending, roots.iter().rev().copied(), work.allocation)?;
     let mut child_scratch: Option<Vec<&'a ResolvedExpr>> = None;
-    while let Some((expression, root)) = pending.pop() {
+    while let Some(expression) = pending.pop() {
         charge(work)?;
         // Both old directories received identical keys at each completed
         // iteration. Keep the old set insertion's zero-byte authentication
@@ -70,7 +65,6 @@ pub(super) fn build<'a>(
             work.allocation,
         )?;
         storage::push(&mut expressions, expression, work.allocation)?;
-        storage::push(&mut expression_roots, root, work.allocation)?;
         // Acquire at the original child frontier, after work/identity checks.
         // Only borrowed references enter this one invocation-owned scratch.
         if child_scratch.is_none() {
@@ -81,11 +75,7 @@ pub(super) fn build<'a>(
         let children = child_scratch.as_mut().expect("child scratch acquired");
         children.clear();
         paid_children::push_children(expression, children, work.allocation)?;
-        storage::extend(
-            &mut pending,
-            children.iter().copied().map(|child| (child, root)),
-            work.allocation,
-        )?;
+        storage::extend(&mut pending, children.iter().copied(), work.allocation)?;
         children.clear();
     }
     // No scratch backing is retained in the returned CFG or point phase.
@@ -140,12 +130,9 @@ pub(super) fn build<'a>(
             .copied()
             .ok_or_else(|| error("CFG child point is not indexed"))
     };
-    let root_after = |expression: &ResolvedExpr| {
-        let before = nodes
-            .get(&point(expression, LoanPointPhase::Before))
-            .ok_or_else(|| error("CFG expression lacks a function-exit root"))?;
-        let root = expression_roots
-            .get(usize::from(*before) / 2)
+    let root_after = |index: usize| {
+        let root = roots
+            .get(index)
             .ok_or_else(|| error("CFG expression lacks a function-exit root"))?;
         nodes
             .get(&LoanProgramPoint {
@@ -160,8 +147,22 @@ pub(super) fn build<'a>(
         crate::bounded_output::ReservationStage::LoanCfgEdges,
     );
     let mut edge_pairs = cfg_directory::fresh::<(u16, u16)>(payer)?;
+    // Discovery seeds the LIFO stack in reverse root order. Every child
+    // goes above all later roots, so each whole subtree is contiguous. A root
+    // is a distinct HIR object, never a descendant of another root. Advance
+    // only on that exact object, independent of how its ID is spelled.
+    payer
+        .reserve(ROOT_CURSOR_BYTES)
+        .map_err(|_| storage::marker())?;
+    let mut root_index = 0usize;
     for expression in &expressions {
         charge(work)?;
+        if roots
+            .get(root_index + 1)
+            .is_some_and(|next| std::ptr::eq(*next, *expression))
+        {
+            root_index += 1;
+        }
         let before = node(expression, LoanPointPhase::Before)?;
         let after = node(expression, LoanPointPhase::After)?;
         match &expression.kind {
@@ -181,7 +182,7 @@ pub(super) fn build<'a>(
                     storage::push(&mut edge_pairs, (before, after), work.allocation)?;
                 }
                 let destination = if *kind == crate::ast::LexicalExitKind::Return {
-                    root_after(expression)?
+                    root_after(root_index)?
                 } else {
                     node(
                         lexical_exit::destination(expression, &expressions, work)?,
@@ -394,7 +395,7 @@ pub(super) fn build<'a>(
                 // live only on the normal path and terminates it on return.
                 storage::push(
                     &mut edge_pairs,
-                    (operand_after, root_after(expression)?),
+                    (operand_after, root_after(root_index)?),
                     work.allocation,
                 )?;
             }
@@ -462,6 +463,11 @@ pub(super) fn build<'a>(
     })
 }
 
+// Cursor, next index, call argument and receiver, borrowed lookahead and decision.
+const ROOT_CURSOR_BYTES: usize = 4 * std::mem::size_of::<usize>()
+    + std::mem::size_of::<Option<&&ResolvedExpr>>()
+    + std::mem::size_of::<bool>();
+
 // Option uses Vec's non-null niche; the single inline carrier stays identical.
 const _: () = assert!(
     std::mem::size_of::<Option<Vec<&ResolvedExpr>>>() == std::mem::size_of::<Vec<&ResolvedExpr>>()
@@ -491,7 +497,14 @@ pub(super) fn build_original<'a>(
 #[path = "paid_cfg/rootmap_tests.rs"]
 mod rootmap_tests;
 #[cfg(test)]
-const ROOTMAP_ALLOCATION_STAGE: u8 = 2;
+const ROOTMAP_ALLOCATION_STAGE: u8 = 3;
 #[cfg(test)]
 #[path = "paid_cfg/seen_before.rs"]
 mod seen_before;
+
+#[cfg(test)]
+mod root_cursor_tests;
+#[cfg(test)]
+mod vector_before;
+#[cfg(test)]
+pub(super) use root_cursor_tests::root_cursor_saving;

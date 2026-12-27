@@ -352,7 +352,7 @@ fn emit_validated_provider(
 ) -> Result<NativeOwnedDataProviderArtifact, Diagnostic> {
     let program = validated.program();
     let descriptor = crate::project::replay_public_api_descriptor_validated(
-        validated.proof(),
+        &validated.proof(),
         selected,
         subject,
         descriptor_bytes,

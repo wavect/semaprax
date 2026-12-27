@@ -128,23 +128,24 @@ fn emit_hir_c_with_receiving(
 
 /// A complete staged validation tied to the immutable program used for emission.
 pub(crate) struct CandidateNative<'a> {
-    validated: native_resource::OrdinaryValidatedProgram<'a>,
+    validated: crate::call_index::OrdinaryValidatedProgram<'a>,
 }
 impl<'a> CandidateNative<'a> {
     pub(crate) fn prepare(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
         super::super::reject_native_rust_for_native(program)?;
         Ok(Self {
-            validated: native_resource::OrdinaryValidatedProgram::validate_staged(program)?,
+            validated: crate::call_index::OrdinaryValidatedProgram::validate_staged(program)?,
         })
     }
     /// The validation that this value holds, for another target of the same
     /// program.
     pub(crate) fn receipt(&self) -> &crate::call_index::OrdinaryValidatedProgram<'a> {
-        self.validated.proof()
+        &self.validated
     }
     pub(crate) fn emit(self) -> Result<String, Diagnostic> {
+        let validated = native_resource::OrdinaryValidatedProgram::from_validated(self.validated);
         let result = emit_hir_c_with_validated_kind(
-            self.validated.program(),
+            validated.program(),
             &HashMap::new(),
             NativeOutputProfile::Legacy,
             None,
@@ -152,7 +153,7 @@ impl<'a> CandidateNative<'a> {
             None,
             None,
             None,
-            Some(InheritedValidation::Candidate(self.validated)),
+            Some(InheritedValidation::Candidate(validated)),
             None,
         );
         if crate::bounded_output::active_refused() {

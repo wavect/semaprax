@@ -5452,9 +5452,13 @@ ordinary HIR/cleanup replay. Record-match results use the same transfer before
 settlement across verifier, HIR, interpreter, C11, and Wasm. No target repairs
 the canonical plan.
 
-`call_index.rs` owns a sealed ordinary validation receipt containing one shared
-`ResolvedProgram` reference; its only constructor runs complete live HIR
-validation. Its read-only index builder still rebuilds every map and authenticates
+`call_index.rs` owns a sealed `ValidatedBorrow` containing one shared
+`ResolvedProgram` reference after complete live HIR validation. A staged
+`CandidateNative` retains the validator's static-text decision alongside
+that borrow for Wasm, then discards the decision on transfer to native
+emission. An ordinary receipt reconstructed for descriptor replay carries
+only the original proof and no static-text decision. The read-only index
+builder still rebuilds every map and authenticates
 sticky budget state. `codegen/native_resource.rs` wraps that same receipt for
 ordinary native receiving. Ordinary native emission constructs it
 at its complete HIR validation boundary and consumes it at resource ABI

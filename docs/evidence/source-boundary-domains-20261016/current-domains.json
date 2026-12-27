@@ -3259,9 +3259,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "ec1acc8c31eec5ca09dd3fed2dc84fcef5f67eab32c5bd509c06901a68fad640",
-      "full_raw_sha256": "c88f6188a30571a5feb6af570f924c7e445edf7596ae7603cd3d4e24b6c8749f",
-      "full_authenticated_production_sha256": "56471433518b9a24544a9475f64da81f019541cc604005e55346560b3cb336a6"
+      "full_manifest_sha256": "5cdb64ac1619e467eaea8ed27cb5efab5c06145cf38b6006e105a66bf1c0a3c4",
+      "full_raw_sha256": "00402fa031862b025a764d5b2264fc06704a99ca05ad0429e91ccd460cee1291",
+      "full_authenticated_production_sha256": "edff9348d111ddf196bea56df6b25e3f778e4c6de465db4b31e2a61e056ad854"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3627,6 +3627,7 @@
         "src/workspace_graph/expected_projection/import_stub_original.rs",
         "src/workspace_graph/expected_projection/local_identity.rs",
         "src/workspace_graph/expected_projection/mode6_identity/locals.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/locals/result_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
         "src/workspace_graph/expected_projection/mode6_identity/tests.rs",
@@ -4582,9 +4583,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "e05c820451eda1a430ed729980dabe67b4c1b5b5399ed844f4da30af20b951d9",
-      "full_raw_sha256": "03c8e12628f8009ef54f0c56eef62167880d9ae9597c00eda08c73e6a7c02262",
-      "full_authenticated_production_sha256": "3dae86fda0eb5a402661e5fc906713b63fe88f79d5aad0499851080aae714cad"
+      "full_manifest_sha256": "cd200d5fd543e9ca4aa1534bfd3cf4d7e55dbd5866fc9667f7d563bbe22979e1",
+      "full_raw_sha256": "457bbb8e7cff8e566ee0d8fb33190b7e20db278ff98b665b0fb9e13be18af257",
+      "full_authenticated_production_sha256": "a4d8a64c5cf374e57c7ee660cf69af0078df99949aa0c230862453e164ce8337"
     }
   }
 }

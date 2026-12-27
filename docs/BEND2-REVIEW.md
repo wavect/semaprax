@@ -199,3 +199,47 @@ B=benchmarks/bend2-law-v1
 python3 -IB "$B/law16_boolean_source_tokens.py" --verify "$B/evidence/boolean-source-v1.json"
 python3 -IB "$B/law16_single_file.py" --compiler "$SPX" --scratch "$SCRATCH"
 ```
+
+## Reachable, untaken parallel branch, 27 December 2026
+
+[Bend #2382](https://github.com/bendlang/bend/issues/2382) asks how a
+reachable parallel expression changes sequential execution. In this
+[local comparison](../benchmarks/bend2-law-v1/evidence/reachable-pair-v1.json)
+each program starts with 1 and performs 12,000,000 steps. The next word is
+`(31 * acc + n) mod 2^32` with n descending from 11,999,999 to zero.
+Both variants pass false to the branch in step. Only the unused arm changes
+from ordinary calls to a parallel pair. Each of the 20 fresh processes
+printed the independent oracle's 1953391233 with a newline and exited
+successfully with empty stderr.
+
+| Input | Source bytes | cl100k_base | o200k_base | Executable bytes | Median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SEMAPRAX plain | 581 | 205 | 205 | 34,280 | 23.763 |
+| Bend plain | 543 | 212 | 211 | 71,288 | 11.090 |
+| SEMAPRAX pair | 625 | 213 | 213 | 34,280 | 23.707 |
+| Bend pair | 535 | 210 | 209 | 71,704 | 48.802 |
+
+Each source file was counted alone with tiktoken 0.12.0. After one
+warmup per arm, four balanced blocks rotate every arm through every
+position. Times include process startup, output and exit. Bend won the
+plain loop. SEMAPRAX won the pair case. The small difference between
+the two SEMAPRAX times is within the variation of this short run.
+
+The local arm64 Mac used Apple clang 21.0.0. SEMAPRAX debug compiler
+`d6db67f76576bdb9d7cdd7b37b2162fb67d4766c` built native C at its default
+-O2, with a while loop, checked i64 arithmetic and explicit remainder.
+Bend `6dda2093ab084e21529e1906b3d0e55b8b5ebe50` used Bun 1.2.5 to emit C,
+then clang -O3 with pthread and libm, a Nat countdown and wrapping U32.
+The harness sets BENDRTS to --threads 2. The receipt includes tool,
+source, C and binary hashes, flags, order and individual observations.
+These costs include runtime and arithmetic differences. This run measures
+neither active fork throughput nor the original issue's workload.
+
+To repeat in an offline environment with a clean Bend checkout, an empty
+scratch directory and clang on PATH, provide the build revision explicitly.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/reachable_pair.py \
+  --scratch "$SCRATCH" --semaprax "$SPX" --revision "$REVISION" \
+  --bun "$BUN" --bend "$BEND"
+```

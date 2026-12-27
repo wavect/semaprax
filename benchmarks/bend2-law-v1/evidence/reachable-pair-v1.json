@@ -1,0 +1,293 @@
+{
+  "arms": {
+    "pair.bend": {
+      "argv": [
+        "bun",
+        "--no-install",
+        "bend2/main.ts",
+        "pair.bend",
+        "-o",
+        "arm3.c"
+      ],
+      "binary": {
+        "sha256": "6c5ee8a41bd00f1d5870f0384517a2c8f3550bcdb534b42ba4ed8e75abbb4143",
+        "size": 71704
+      },
+      "build_stderr_bytes": 0,
+      "clang_argv": [
+        "-std=c11",
+        "-O3",
+        "<unit.c>",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<output>"
+      ],
+      "median_ns": 48802354.0,
+      "source": {
+        "sha256": "cecec32b85eb86b798812da57df36d05599ac925bc286fcf21f9ad542244696f",
+        "size": 535
+      },
+      "translation_unit": {
+        "sha256": "e307ec34af57f0a64461cfe17f50d4e8565e8e1f3b5ef0bb5e1190e3d9f8dd51",
+        "size": 83365
+      }
+    },
+    "pair.spx": {
+      "argv": [
+        "semaprax",
+        "build",
+        "pair.spx",
+        "--target",
+        "native",
+        "-o",
+        "arm1"
+      ],
+      "binary": {
+        "sha256": "e98d718b5c083c9593e5bb34ec1c0a0e214e45ce60592b3f854486456012b737",
+        "size": 34280
+      },
+      "build_stderr_bytes": 0,
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "<unit.c>",
+        "-o",
+        "<output>"
+      ],
+      "median_ns": 23707312.5,
+      "source": {
+        "sha256": "f5e3fe5b78dd019062664e582af8c9d933e4a1975b05a1d19e3badc5b1ceef65",
+        "size": 625
+      },
+      "translation_unit": {
+        "sha256": "02a5bd4b6c8eac1d170fbad04b28b0900af5badc83256e6f0179cc8ecac9d9e1",
+        "size": 41861
+      }
+    },
+    "plain.bend": {
+      "argv": [
+        "bun",
+        "--no-install",
+        "bend2/main.ts",
+        "plain.bend",
+        "-o",
+        "arm2.c"
+      ],
+      "binary": {
+        "sha256": "978fe101830d3d5139dde62bd4c0a88c420d0cbf1f75b678a7e98a780066282e",
+        "size": 71288
+      },
+      "build_stderr_bytes": 0,
+      "clang_argv": [
+        "-std=c11",
+        "-O3",
+        "<unit.c>",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<output>"
+      ],
+      "median_ns": 11090354.0,
+      "source": {
+        "sha256": "93cda5e81b996d190051fefc9d67ec27a48231986976e04f855a0cb36021de2f",
+        "size": 543
+      },
+      "translation_unit": {
+        "sha256": "97b2b2eb1fc2db4101a1446d8ac1e0f8d129f2a4f9f598f3aab3f8c666fc5559",
+        "size": 80257
+      }
+    },
+    "plain.spx": {
+      "argv": [
+        "semaprax",
+        "build",
+        "plain.spx",
+        "--target",
+        "native",
+        "-o",
+        "arm0"
+      ],
+      "binary": {
+        "sha256": "eae229309b08c5c11daa57589694bd4523789ac6f3bb6080f64743900e9114b3",
+        "size": 34280
+      },
+      "build_stderr_bytes": 0,
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "<unit.c>",
+        "-o",
+        "<output>"
+      ],
+      "median_ns": 23763333.0,
+      "source": {
+        "sha256": "c502303c6f9cfb71d0eca88953fe343f6fe3cda8f6d5ed693c2721e9e14d2c7e",
+        "size": 581
+      },
+      "translation_unit": {
+        "sha256": "60540a711d528e6ed365f1fc352c8275490cdb6362fcef0fa050857cf7da61c5",
+        "size": 37616
+      }
+    }
+  },
+  "authority": false,
+  "bend_revision": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50",
+  "bendrts": "--threads 2",
+  "bun": "1.2.5",
+  "clang": [
+    "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "Target: arm64-apple-darwin25.5.0"
+  ],
+  "expected": "1953391233\n",
+  "os": "Darwin",
+  "release": "25.5.0",
+  "samples": [
+    {
+      "arm": "plain.spx",
+      "block": "warmup",
+      "ns": 452881625,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.spx",
+      "block": "warmup",
+      "ns": 466965125,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.bend",
+      "block": "warmup",
+      "ns": 409770625,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.bend",
+      "block": "warmup",
+      "ns": 404121042,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.spx",
+      "block": 0,
+      "ns": 24498459,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.spx",
+      "block": 0,
+      "ns": 23826792,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.bend",
+      "block": 0,
+      "ns": 50606208,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.bend",
+      "block": 0,
+      "ns": 11134708,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.spx",
+      "block": 1,
+      "ns": 23758792,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.bend",
+      "block": 1,
+      "ns": 11148667,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.spx",
+      "block": 1,
+      "ns": 23902250,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.bend",
+      "block": 1,
+      "ns": 46998500,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.bend",
+      "block": 2,
+      "ns": 11046000,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.bend",
+      "block": 2,
+      "ns": 46197875,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.spx",
+      "block": 2,
+      "ns": 23599458,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.spx",
+      "block": 2,
+      "ns": 23624416,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.bend",
+      "block": 3,
+      "ns": 52467958,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.spx",
+      "block": 3,
+      "ns": 23587209,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "plain.bend",
+      "block": 3,
+      "ns": 10958583,
+      "stdout": "1953391233\n"
+    },
+    {
+      "arm": "pair.spx",
+      "block": 3,
+      "ns": 23655833,
+      "stdout": "1953391233\n"
+    }
+  ],
+  "schema": "semaprax.reachable-pair.native.v1",
+  "supplied_semaprax_revision": "d6db67f76576bdb9d7cdd7b37b2162fb67d4766c",
+  "target": "arm64",
+  "tools": {
+    "bun": {
+      "sha256": "abe991b29c5151ab11b5344be65dee3a675b0a4a55b8fc493e3cfbe256e61781",
+      "size": 57940512
+    },
+    "clang": {
+      "sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+      "size": 118928
+    },
+    "semaprax": {
+      "sha256": "474f4d452a69585979c98b7a4edbe1b6efd361f0bf02f5c5210d49bf89dbc44a",
+      "size": 273534992
+    }
+  }
+}

@@ -1,3 +1,4 @@
+use super::super::identity_slots::scalar_expression_identity_discount;
 use super::names::Names;
 use super::{complete_pattern, primitive, roots, scalar_callee, walk, Declared};
 use crate::ast::{Expr, ExprKind, Function, Program, Statement};
@@ -91,7 +92,7 @@ pub(super) fn discount(
     };
     let mut total = 0usize;
     for root in roots(function) {
-        let Some(count) = visit(root, &mut context, 0, 0)? else {
+        let Some((count, _)) = visit(root, &mut context, 0, 0, false)? else {
             return Some(0);
         };
         total = total.checked_add(count)?;
@@ -104,9 +105,12 @@ struct Binding {
     declarations: u8,
     active: bool,
     in_scope: bool,
+    // Preserve legacy reads even when an initializer (such as an imported
+    // alias) cannot establish a new result proof.
+    result_scalar: bool,
 }
 
-// Names pays for complete (&str, Binding) rows. One more flag fits in
+// Names pays for complete (&str, Binding) rows. The extra flags fit in
 // existing padding on all supported targets, including the first inline row.
 const _: () = assert!(size_of::<(&str, Binding)>() == size_of::<(&str, (u8, bool))>());
 
@@ -182,8 +186,71 @@ fn initializer(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<b
             }
             scalar_callee(name, args.len(), context.declared)
         }
-        kind => Some(super::super::identity_slots::scalar_expression_identity_discount(kind) != 0),
+        _ => Some(false),
     }
+}
+
+// Only a complete walk below the raw 128-level ceiling can contribute.
+// Structural reproduces the raw result-only rule, including Match. Extended
+// depends on a local name and therefore cannot already have raw credit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Proof {
+    Unknown,
+    Structural,
+    Extended,
+}
+
+impl Proof {
+    fn both(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            (Self::Structural, Self::Structural) => Self::Structural,
+            _ => Self::Extended,
+        }
+    }
+}
+
+// Context.calls witnesses exact program and function membership and the
+// absence of generics and closures. Never infer through an import, even
+// in the estimate that omits imported signatures. Bound the alias scan.
+fn leaf(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<Proof> {
+    let proven = match &expression.kind {
+        ExprKind::Var(name) if context.calls.is_some() && name != "result" && !name.is_empty() => {
+            context.parameters.contains(name)
+                || context.counts.get(name).is_some_and(|b| b.result_scalar)
+        }
+        ExprKind::Call { name, .. }
+            if context.calls.is_some()
+                && !name.is_empty()
+                && name != "result"
+                && context.program.interfaces.is_empty()
+                && context.program.module_uses.len() <= 64
+                && !context.program.module_uses.iter().any(|u| u.alias == *name)
+                && crate::byte_ops::by_name(name).is_none()
+                && crate::map_ops::by_name(name).is_none()
+                && crate::list_ops::by_name(name).is_none()
+                && crate::stdin_stream_ops::pure_by_name(name).is_none()
+                && name != crate::literal_format::NAME
+                && name != crate::clock_ops::NAME
+                && name != crate::vec_field::NAME
+                && name != crate::vec_ops::string_slot::NAME
+                && !crate::vec_ops::field_unique::literal_call(name)
+                && name != crate::vec_ops::field_update::NAME =>
+        {
+            // The same paid directory excludes nonprimitive results, generic
+            // declarations, wrong arities and duplicates. initializer excludes
+            // shadowing, explicit type arguments and other compiler operations.
+            initializer(expression, context)?
+        }
+        kind => {
+            return Some(if scalar_expression_identity_discount(kind) != 0 {
+                Proof::Structural
+            } else {
+                Proof::Unknown
+            });
+        }
+    };
+    Some(if proven { Proof::Extended } else { Proof::Unknown })
 }
 
 /// Declaration-order traversal, not inferred global name typing. A candidate
@@ -195,7 +262,8 @@ fn visit(
     context: &mut Context<'_, '_, '_, '_>,
     mut active_count: usize,
     depth: usize,
-) -> Option<Option<usize>> {
+    need_leaf: bool,
+) -> Option<Option<(usize, Proof)>> {
     if depth >= 128 {
         return Some(None);
     }
@@ -203,16 +271,25 @@ fn visit(
         direct_view(expression, context)
             || matches!(&expression.kind, ExprKind::Var(name) if context.counts.get(name.as_str()).is_some_and(|binding| binding.active)),
     );
+    let proof;
     if let ExprKind::Block { statements, tail } = &expression.kind {
         for statement in statements {
+            let mut value_proof = Proof::Unknown;
             for index in 0..statement.child_count() {
                 let Some(child) = statement.child(index) else {
                     return Some(None);
                 };
-                let Some(child_count) = visit(child, context, active_count, depth + 1)? else {
+                let Some((child_count, child_proof)) = visit(
+                    child,
+                    context,
+                    active_count,
+                    depth + 1,
+                    matches!(statement, Statement::Let { .. }),
+                )? else {
                     return Some(None);
                 };
                 count = count.checked_add(child_count)?;
+                value_proof = child_proof;
             }
             if let Statement::Let {
                 name,
@@ -227,11 +304,20 @@ fn visit(
                     .is_some_and(|binding| binding.declarations == 1)
                     && !context.blocked.contains(name.as_str())
                 {
-                    let scalar = declared
-                        .as_ref()
-                        .map_or_else(|| initializer(value, context), |ty| Some(primitive(ty)))?;
+                    // Let has exactly one child. Keep the older direct
+                    // initializer rule for reads, including compiler calls.
+                    let scalar = if let Some(ty) = declared {
+                        primitive(ty)
+                    } else if value_proof != Proof::Unknown {
+                        true
+                    } else if matches!(value.kind, ExprKind::Var(_) | ExprKind::Call { .. }) {
+                        initializer(value, context)?
+                    } else {
+                        false
+                    };
                     let binding = context.counts.get_mut(name.as_str()).unwrap();
                     binding.in_scope = true;
+                    binding.result_scalar = scalar && value_proof != Proof::Unknown;
                     if scalar {
                         if active_count == MAX_NAMES {
                             return Some(None);
@@ -242,24 +328,84 @@ fn visit(
                 }
             }
         }
-        let Some(tail_count) = visit(tail, context, active_count, depth + 1)? else {
+        let Some((tail_count, tail_proof)) = visit(tail, context, active_count, depth + 1, depth != 0)? else {
             return Some(None);
         };
         count = count.checked_add(tail_count)?;
+        proof = tail_proof;
         for statement in statements {
             if let Statement::Let { name, .. } = statement {
                 let binding = context.counts.get_mut(name.as_str()).unwrap();
                 binding.active = false;
                 binding.in_scope = false;
+                binding.result_scalar = false;
             }
         }
     } else {
-        for child in expression.children() {
-            let Some(child_count) = visit(child, context, active_count, depth + 1)? else {
+        let mut descend = |child: &Expr, needed: bool| -> Option<Option<Proof>> {
+            let Some((child_count, result)) = visit(child, context, active_count, depth + 1, needed)? else {
                 return Some(None);
             };
             count = count.checked_add(child_count)?;
-        }
+            Some(Some(result))
+        };
+        proof = match &expression.kind {
+            ExprKind::If { condition, then_branch, else_branch } => {
+                let Some(_) = descend(condition, false)? else {
+                    return Some(None);
+                };
+                let Some(yes) = descend(then_branch, true)? else {
+                    return Some(None);
+                };
+                let Some(no) = descend(else_branch, true)? else {
+                    return Some(None);
+                };
+                yes.both(no)
+            }
+            ExprKind::Match { scrutinee, arms, .. } => {
+                let Some(_) = descend(scrutinee, false)? else {
+                    return Some(None);
+                };
+                let mut structural = !arms.is_empty();
+                for arm in arms {
+                    if let Some(guard) = &arm.guard {
+                        if descend(guard, false)?.is_none() {
+                            return Some(None);
+                        }
+                    }
+                    let Some(result) = descend(&arm.value, false)? else {
+                        return Some(None);
+                    };
+                    structural &= result == Proof::Structural;
+                }
+                if structural { Proof::Structural } else { Proof::Unknown }
+            }
+            _ => {
+                for child in expression.children() {
+                    if descend(child, false)?.is_none() {
+                        return Some(None);
+                    }
+                }
+                if need_leaf {
+                    leaf(expression, context)?
+                } else if scalar_expression_identity_discount(&expression.kind) != 0 {
+                    Proof::Structural
+                } else {
+                    Proof::Unknown
+                }
+            }
+        };
     }
-    Some(Some(count))
+    // Never narrow the function/contract root. For a nested scalar result
+    // retain its expression ID and every child, but no nominal ID or owned
+    // temporary. Calls and reads keep their separate, original discounts.
+    if depth != 0 && proof == Proof::Extended
+        && matches!(expression.kind, ExprKind::Block { .. } | ExprKind::If { .. })
+    {
+        count = count.checked_add(2)?;
+    }
+    Some(Some((count, proof)))
 }
+
+#[cfg(test)]
+mod result_tests;

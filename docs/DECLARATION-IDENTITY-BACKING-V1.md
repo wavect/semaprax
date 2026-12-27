@@ -127,10 +127,10 @@ admission credit follows from these examples.
 | Call index | The site and forward set clone the static ID. The owned expression key stays charged. |
 | Validation sets | Byte parameter validation and replay can consult the operation tag. They still check arguments and result types. |
 | Cleanup inventory | Argument traversal retains its own storage and expression identities. |
-| Cleanup plan | Neither operation propagates a failing call status. The builder still creates an owned temporary signature with the operation text in each parameter ID. |
+| Cleanup plan | Neither operation propagates a failing call status. The #3353 baseline builder creates an owned temporary signature with the operation text in each parameter ID. |
 | Retained call edges | A compiler operation has no authored function import edge. Clones in call sets preserve the static ID. |
 
-In particular, `cleanup_plan/build.rs` calls `byte_ops::resolved_params`.
+In the baseline, `cleanup_plan/build.rs` calls `byte_ops::resolved_params`.
 Each temporary `ValueId::intrinsic_parameter` formats the 14-byte operation
 name, `.param.` and one digit. The active ledger charges 22 bytes for length
 and 44 for get. The temporary vector, names, string buffers and shared ID
@@ -147,6 +147,21 @@ full and retained estimates, including the previous header calculation.
 The printed four-slot envelope is a gross comparison with zero credit.
 The controls also exercise exact and short payments and observe requested
 allocation through drop. They make no application fit or RSS claim.
+
+### Byte signatures in iterative cleanup (#3363)
+
+After the monomorphic and arity checks, the iterative builder now carries
+the operation tag for these two signatures in the existing call frame.
+It obtains types and ownership directly from the compiler table. The
+recursive oracle keeps the owned construction. The iterative path still
+charges each parameter ID write in order, including optional floor misses
+and sticky refusal. It changes neither the forecast nor the replay checks.
+
+The `call_parameter_tests::byte_frames` controls compare the old and new
+carriers through drop, the complete staged plans, and the ledger at every
+limit and floor through one byte above the signature debit. These measure
+requested allocations within the observation window. The full callee
+allowance remains in both estimates.
 
 ## Ordinary empty-renewal branch clone
 

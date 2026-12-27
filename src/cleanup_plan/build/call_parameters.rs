@@ -1,7 +1,8 @@
 //! Resolved parameter signatures carried by iterative cleanup call frames.
 //!
 //! Authored and generic targets are read-only program inventory and stay
-//! borrowed. Literal formatting needs only the checked arguments. Other
+//! borrowed. Literal formatting uses checked arguments, and byte_len and
+//! byte_get borrow the compiler signature from the operation tag. Other
 //! intrinsic signatures stay owned with their resolver checks intact.
 use std::borrow::Cow;
 use std::fmt::Display;
@@ -20,13 +21,14 @@ pub(super) type CallParams<'a> = Cow<'a, [ResolvedParam]>;
 pub(super) enum FrameParams<'a> {
     Standard(CallParams<'a>),
     Literal(&'a [ResolvedExpr]),
+    Byte(crate::byte_ops::ByteOp),
 }
 
 // Keep the extra tag in the existing Cow niche on each supported target.
 const _: () = assert!(size_of::<FrameParams<'_>>() == size_of::<CallParams<'_>>());
 
 impl<'a> FrameParams<'a> {
-    pub(super) fn literal(args: &'a [ResolvedExpr]) -> Self {
+    fn charge_ids(operation: &str, count: usize) {
         use crate::bounded_output::{active_limit, active_refused, reserve_active};
         use std::fmt::{self, Write};
 
@@ -44,17 +46,52 @@ impl<'a> FrameParams<'a> {
             }
         }
         if active_limit().is_some() {
-            let operation = crate::literal_format::ID;
-            for index in 0..args.len() {
+            for index in 0..count {
                 let _ = write!(Charge, "{operation}.param.{index}");
             }
         }
+    }
+
+    pub(super) fn literal(args: &'a [ResolvedExpr]) -> Self {
+        Self::charge_ids(crate::literal_format::ID, args.len());
         Self::Literal(args)
+    }
+
+    pub(super) fn byte(op: crate::byte_ops::ByteOp) -> Self {
+        use crate::byte_ops::ByteOp;
+        #[cfg(test)]
+        if super::call_parameter_tests::byte_frames::previous_selected() {
+            return Self::Standard(Cow::Owned(crate::byte_ops::resolved_params(op)));
+        }
+        match op {
+            ByteOp::Len | ByteOp::Get => {
+                Self::charge_ids(op.id(), op.arity());
+                Self::Byte(op)
+            }
+            _ => Self::Standard(Cow::Owned(crate::byte_ops::resolved_params(op))),
+        }
+    }
+
+    pub(super) fn owner_count(&self) -> usize {
+        match self {
+            Self::Standard(params) => params
+                .iter()
+                .filter(|param| param.ownership == OwnershipMode::Own)
+                .count(),
+            Self::Byte(op) => (0..op.arity())
+                .filter(|&index| op.param_ownership(index) == OwnershipMode::Own)
+                .count(),
+            Self::Literal(args) => args
+                .iter()
+                .filter(|arg| arg.ty == ResolvedType::String)
+                .count(),
+        }
     }
 
     pub(super) fn ownership(&self, index: usize) -> OwnershipMode {
         match self {
             Self::Standard(params) => params[index].ownership,
+            Self::Byte(op) => op.param_ownership(index),
             Self::Literal(args) if args[index].ty == ResolvedType::String => OwnershipMode::Own,
             Self::Literal(_) => OwnershipMode::Value,
         }
@@ -63,6 +100,7 @@ impl<'a> FrameParams<'a> {
     pub(super) fn ty(&self, index: usize) -> &ResolvedType {
         match self {
             Self::Standard(params) => &params[index].ty,
+            Self::Byte(op) => &op.param_types()[index],
             Self::Literal(args) => &args[index].ty,
         }
     }
@@ -71,7 +109,7 @@ impl<'a> FrameParams<'a> {
     pub(super) fn owned_capacity(&self) -> usize {
         match self {
             Self::Standard(params) => owned_capacity(params),
-            Self::Literal(_) => 0,
+            Self::Literal(_) | Self::Byte(_) => 0,
         }
     }
 }

@@ -449,3 +449,6 @@ fn literal_format_plan_matches_recursive_bytes_and_refuses_one_short() {
         original
     );
 }
+
+#[path = "byte_frames.rs"]
+pub(super) mod byte_frames;

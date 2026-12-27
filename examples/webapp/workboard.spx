@@ -1,0 +1,58 @@
+module workboard;
+
+variant Stage {
+    Open,
+    Done,
+}
+
+record Member {
+    email: string,
+    active: bool,
+}
+    requires string_contains(email, "@")
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+record Task {
+    title: string,
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+    requires string_len(title) > 0
+    requires points >= 0
+
+fn task_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Done {}
+}
+
+fn task_review_step(from: Stage, to: Stage) -> bool
+{
+    task_stage_step(from, to)
+}
+
+fn task_can_write(stage: Stage, review: Stage) -> bool
+{
+    stage == review
+}
+
+record TaskView {
+    title: string,
+    subtitle: string,
+    badge: string,
+    highlight: bool,
+}
+
+fn task_view(title: string, points: i64, stage: Stage) -> TaskView
+{
+    TaskView {
+        title: title,
+        subtitle: string_concat("Points ", string_from_i64(points)),
+        badge: if stage == Stage::Done {} { "Complete" } else { "Ready" },
+        highlight: points * 2 >= 16,
+    }
+}

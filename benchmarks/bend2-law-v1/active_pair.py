@@ -182,10 +182,20 @@ def capture(args, result):
                GIT_OPTIONAL_LOCKS="0", BEND_NO_TELEMETRY="1", BENDRTS="--threads 2", REAL_CLANG=str(clang),
                CLANG_MODULE_CACHE_PATH=str(root / "modules"), LC_ALL="C")
 
+    # Keep compiler flags and paths relative to their declared roots. The
+    # machine-specific installation directories have no evidentiary value.
+    def portable(arg):
+        text = str(arg)
+        for tag, path in (("semaprax", spx), ("bun", bun), ("clang", clang),
+                          ("bend", bend), ("scratch", root)):
+            if text == str(path) or text.startswith(str(path) + os.sep):
+                return "<" + tag + ">" + text[len(str(path)):]
+        return text
+
     def command(argv, *, observe=None, sample=None):
         opts = dict(cwd=root, env=env if not observe else dict(env, OBSERVE=str(observe)),
                     stdin=subprocess.DEVNULL, capture_output=True, timeout=90 if sample is None else 15)
-        row = dict(argv=list(map(str, argv)))
+        row = dict(argv=list(map(portable, argv)))
         result["processes"].append(row)
         start = time.perf_counter_ns()
         try:
@@ -216,6 +226,9 @@ def capture(args, result):
                   tools=tools(), os=platform.platform(), bendrts=env["BENDRTS"],
                   base_receipt=identity(BASE), driver=identity(Path(__file__)),
                   python=platform.python_version(), vocabularies=PINNED_TOKENIZERS, schedules={})
+    prior = json.loads(BASE.read_bytes())
+    require(prior["tools"] == result["tools"] and prior["supplied_semaprax_revision"] == args.revision,
+            "compiler identity differs from reachable-pair-v1")
     command([clang, "--version"])
     command([bun, "--version"])
     counter = TokenCounter()
@@ -281,6 +294,9 @@ def capture(args, result):
             require(len(samples) == 4, "incomplete blocks")
             arm.update(median_ns=statistics.median(samples), min_ns=min(samples), max_ns=max(samples))
     require(tools() == result["tools"], "tool drift")
+    for case in result["schedules"].values():
+        for arm in case["arms"].values():
+            arm["clang_flags"] = list(map(portable, arm["clang_flags"]))
 
 
 if __name__ == "__main__":

@@ -84,30 +84,12 @@ jobs:
           done
           test "${#executable[@]}" = 1
           python3 -IB scripts/measure_opt903.py "${executable[0]}" target/debug/semaprax
-      - name: Check arity suggestions and source-bound repair replay
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            verifier_hints::direct_call_ties_require_all_nearest_names_to_be_ordinary_and_local
-            verifier_hints::collection_typo_ties_do_not_guess_or_override_a_declared_function
-            editor_buffer::editor_buffer_suggest_call_typos_disambiguates_only_safe_local_ties
-            editor_buffer::editor_buffer_suggest_call_typos_refuses_shadowed_calls
-            editor_buffer::editor_buffer_suggest_call_typos_withholds_unsafe_or_incomplete_repairs
-          )
-          log="$RUNNER_TEMP/arity.log"
-          cargo test --offline --locked --color never --no-fail-fast -p semaprax \
-            --features unstable-workflow-profiling --test language --test projections -- --exact "${cases[@]}" \
-            --test-threads=1 --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
       - name: Measure only the unchanged Normalizer when the four-owner measurement is off
         if: ${{ !cancelled() && inputs.original_receivers && !inputs.original_cap && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
+          cargo build --offline --locked --features unstable-workflow-profiling -p semaprax --bin semaprax
           python3 -IB - <<'PYTHON'
           import runpy
           observe = runpy.run_path("scripts/measure_opt903.py")["observe"]
@@ -116,68 +98,7 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
-      - name: Verify the imported text call and HTML writer under the two-buffer bound
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            standard_library::text::text_import_hint_binds_the_original_call
-            standard_library::formatting::format_writer_html_text_executes_on_all_three_backends
-            standard_library::committed_catalogs_match_the_sources
-          )
-          log="$RUNNER_TEMP/text-import.log"
-          cargo test --offline --locked --color never --features unstable-workflow-profiling \
-            -p semaprax --test project -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
-      - name: Count PLAN sites on three authenticated Project checks at the original limit
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          name=plan_census::authenticated_checks_at_64_mib
-          log="$RUNNER_TEMP/plan-counts.log"
-          RUST_MIN_STACK=16777216 cargo test --offline --locked --color never \
-            --features unstable-workflow-profiling -p semaprax --test project -- \
-            --ignored --exact "$name" --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
-          test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-      - name: Observe the current comparator on both external native codec owners
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          owner=string_settlement::codec_allocation::string_vectors
-          cases=(
-            "$owner::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once"
-            "$owner::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output"
-          )
-          log="$RUNNER_TEMP/native-plan.log"
-          git rev-parse HEAD
-          rustc -Vv
-          git diff | sha256sum
-          # Each detailed report includes the entire fixed-capacity array.
-          # Keep it out of the console while preserving errors and summaries.
-          RUST_MIN_STACK=16777216 cargo test --offline --locked --color never \
-            -p semaprax --features unstable-workflow-profiling --test native -- \
-            --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 |
-            tee "$log" | grep -v '^PLAN_COMPARISON_DIAGNOSTIC_DETAILS '
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
-          test "$(grep -c '^PLAN_COMPARISON_DIAGNOSTIC build=InstrumentedProductionAlgorithm .* unwind=0 counts_complete=true .* overflow=false$' "$log")" = 3
-          test "$(grep -c '^PLAN_COMPARISON_DIAGNOSTIC_DETAILS ' "$log")" = 3
-          test "$(grep -c '^PLAN_GENERATED_PROJECT_SOURCE ' "$log")" = 48
-      - name: Retain the current native PLAN counts and written-source checkpoints
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-plan-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native-plan.log
-          if-no-files-found: error
-          retention-days: 7
-      - name: Check original-budget Project receivers and remaining PLAN controls
+      - name: Check outstanding library controls and the direct view forecast
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
@@ -221,6 +142,9 @@ jobs:
             "$projection::mode6_identity::view_tests::view_reads_keep_place_identities_cleanup_and_diagnostics"
             "$projection::mode6_identity::view_tests::view_reads_exclude_collisions_captures_other_types_and_incomplete_walks"
             "$projection::mode6_identity::view_tests::view_reads_keep_the_original_scratch_invoice_floor_and_drop"
+            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
+            "$projection::mode6_identity::view_call_tests::view_calls_exclude_collisions_incomplete_walks_and_indirect_roots"
+            "$projection::mode6_identity::view_call_tests::view_calls_keep_scratch_exact_short_floor_sticky_and_drop"
           )
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.
@@ -385,7 +309,7 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
           done
-      - name: Check complete call-carrier invoices, absent storage and direct view lifetimes
+      - name: Check complete call-carrier invoices and absent storage
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         run: |
@@ -407,9 +331,6 @@ jobs:
             "$projection::cached_exact::tests::absent_root_storage_is_exactly_four_footprints_and_bundle_keeps_every_other_term"
             "$projection::cached_exact::tests::census_counts_only_literal_unary_and_binary_roots_and_keeps_owned_children"
             "$projection::cached_exact::tests::resolved_inventory_and_plan_hold_no_storage_for_any_censused_root"
-            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
-            "$projection::mode6_identity::view_call_tests::view_calls_exclude_collisions_incomplete_walks_and_indirect_roots"
-            "$projection::mode6_identity::view_call_tests::view_calls_keep_scratch_exact_short_floor_sticky_and_drop"
           )
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.

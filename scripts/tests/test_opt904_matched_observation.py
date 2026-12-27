@@ -253,3 +253,141 @@ class OldSourceProof(unittest.TestCase):
             for row, message in controls:
                 with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
                     bound_proof(row)
+
+
+class DiagnosticCallsLast(unittest.TestCase):
+    """The two moved fixtures can be observed without qualifying the failed pair."""
+
+    def setUp(self):
+        self.manifest = json.loads((PACKAGE / "manifest.json").read_bytes())
+        self.primary = self.manifest["selector"] + "actual_image_cold_public_caller_invoices_diagnostics_refusals_and_drop"
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.log = Path(directory.name) / "diagnostic.log"
+
+    def observer(self, image):
+        patch_bytes = (PACKAGE / image["patch"]["path"]).read_bytes()
+        header = b"+++ b/src/hir/validation/lexical_exit/matched_observation.rs\n"
+        self.assertEqual(patch_bytes.count(header), 1)
+        hunk = patch_bytes.split(header)[1].split(b"diff --git ", 1)[0].splitlines(keepends=True)
+        self.assertEqual(hunk[0], f"@@ -0,0 +1,{len(hunk) - 1} @@\n".encode())
+        self.assertTrue(all(line.startswith(b"+") for line in hunk[1:]))
+        body = b"".join(line[1:] for line in hunk[1:])
+        self.assertEqual(RUNNER["digest"](body), image["record_bindings"]["observation_source_sha256"])
+        return body
+
+    def test_exact_rotation_and_fixture_bytes_on_both_frozen_observers(self):
+        transform = RUNNER["diagnostic_observer"]
+        old, current = self.manifest["images"]
+        for image, foreign in [(old, current), (current, old)]:
+            original = self.observer(image)
+            lines = original.splitlines(keepends=True)
+            at = next(i for i, line in enumerate(lines) if b'format!("module calls;' in line)
+            self.assertIn(b"module variant_witness;", lines[at + 1])
+            self.assertIn(b"module generic_guard;", lines[at + 2])
+            rotated = transform(original, image)
+            self.assertEqual(rotated, b"".join(lines[:at] + lines[at + 1:at + 3] + [lines[at]] + lines[at + 3:]))
+            self.assertEqual(RUNNER["digest"](rotated), RUNNER["DIAGNOSTIC_HASHES"][image["name"]])
+            for bad in [rotated, original + b" ", original[:-1], self.observer(foreign)]:
+                with self.assertRaises(RuntimeError):
+                    transform(bad, image)
+
+            # Replay only the three literal format! arguments. Decode all
+            # other rows from the frozen source, independent of the runner.
+            nested = "0"
+            for _ in range(16):
+                nested = "match 0 {0=>" + nested + ", _=>0,}"
+            values = {"nested": nested, "binary": "(" * 64 + "1" + "+1)" * 64,
+                      "calls": "+".join(["f(0)"] * 64)}
+            expected = []
+            for line in lines[at - 8:at + 3]:
+                literal = line.decode().strip().removesuffix(",")
+                if literal.startswith("format!("):
+                    expected.append(json.loads(literal[len("format!("):-1]).format(**values))
+                else:
+                    expected.append(json.loads(literal.removesuffix(".to_owned()")))
+            self.assertEqual(RUNNER["diagnostic_sources"](), expected[:8] + expected[9:] + [expected[8]])
+
+    def transcript(self, image):
+        sources = RUNNER["diagnostic_sources"]()
+        rows = []
+        for source in sources[:-1]:
+            for row in image_records(image).values():
+                row.update(source=source, source_bytes=len(source.encode()),
+                           source_sha256=RUNNER["digest"](source.encode()),
+                           observation_source_sha256=RUNNER["DIAGNOSTIC_HASHES"][image["name"]])
+                rows.append(row)
+        if image["name"] == "old":
+            paid, requested, remaining = 67108842, 48, 22
+            reason = "cleanup replay physical reservation exhausted during ordinary plan shared suffix pattern probe"
+        else:
+            paid, requested, remaining = 67108693, 2536, 171
+            reason = "ordinary builder already failed"
+        diagnostic = {"code": "SPX-H006", "severity": "error", "span": None, "path": None, "help": None,
+                      "message": "cleanup plan for function `main` failed independent replay: " + reason}
+        errors = json.dumps([diagnostic], separators=(",", ":"), sort_keys=True)
+        panic = (f"assertion `left == right` failed: source={sources[-1]}; diagnostics={errors}; "
+                 f"refused=true; paid={paid}; first=Some(ReservationRefusal {{ requested: {requested}, "
+                 f"remaining: {remaining}, floor: 0, stage: Some(HirValidation) }})")
+        tail = [panic, "  left: 1", " right: 0", "FAILED", "", "failures:", "", "    " + self.primary, "",
+                f"test result: FAILED. {image['tests'] - 1} passed; 1 failed; 0 ignored; 0 measured; "
+                "2413 filtered out; finished in 0.03s"]
+        return rows, tail, diagnostic, paid, requested, remaining
+
+    def write(self, rows, tail):
+        lines = [RUNNER["MARKER"] + json.dumps(row) for row in rows]
+        lines[0] = f"test {self.primary} ... " + lines[0]
+        self.log.write_text("\n".join(lines + tail) + "\n", encoding="utf-8")
+
+    def test_complete_diagnostic_keeps_calls_refusal_and_never_qualifies(self):
+        paired = []
+        for image in self.manifest["images"]:
+            rows, tail, error, paid, requested, remaining = self.transcript(image)
+            self.write(rows, tail)
+            groups, refusal = RUNNER["read_diagnostic"](self.log, image, self.manifest)
+            self.assertEqual(len(groups), 10)
+            for row in rows:
+                self.assertEqual(groups[row["source_sha256"]][row["case"]], row)
+            source = RUNNER["diagnostic_sources"]()[-1]
+            self.assertEqual(refusal["source"], source)
+            self.assertEqual(refusal["source_sha256"], RUNNER["digest"](source.encode()))
+            self.assertEqual(refusal["diagnostics"], [error])
+            self.assertEqual((refusal["paid"], refusal["limit"], refusal["floor"]), (paid, 64 << 20, 0))
+            self.assertIs(refusal["refused"], True)
+            self.assertEqual(refusal["first_refusal"], {"requested": requested, "remaining": remaining,
+                                                        "floor": 0, "stage": "HirValidation"})
+            paired.append(groups)
+            with self.assertRaises(RuntimeError):
+                RUNNER["read_records"](self.log, image, self.manifest)
+        RUNNER["compare"](*paired)
+        for source in RUNNER["diagnostic_sources"]()[8:10]:
+            errors = paired[1][RUNNER["digest"](source.encode())]["hostile"]["diagnostics"]
+            with patch.dict(errors[0], {"help": "changed between images"}):
+                with self.assertRaisesRegex(RuntimeError, "six-field"):
+                    RUNNER["compare"](*paired)
+
+    def test_diagnostic_rejects_drift_in_rows_and_refusal(self):
+        for image in self.manifest["images"]:
+            rows, tail, _, paid, requested, _ = self.transcript(image)
+            panic = tail[0]
+            faults = {
+                "original prefix only": (rows[:48], tail),
+                "swapped fixtures": (rows[:48] + rows[54:] + rows[48:54], tail),
+                "duplicate fixture": (rows[:54] + rows[48:54], tail),
+                "wrong observer": (rows[:-1] + [{**rows[-1], **image["record_bindings"]}], tail),
+                "moved exact trace": (rows[:49] + [{**rows[49], "requested_capacities": [8, 24, 32]}] + rows[50:], tail),
+                "missing panic": (rows, tail[1:]),
+                "two panics": (rows, [panic] + tail),
+                "different source": (rows, [panic.replace("module calls;", "module stale;")] + tail[1:]),
+                "wrong diagnostic": (rows, [panic.replace("SPX-H006", "SPX-H007")] + tail[1:]),
+                "wrong paid": (rows, [panic.replace(f"paid={paid}", "paid=0")] + tail[1:]),
+                "wrong request": (rows, [panic.replace(f"requested: {requested}", "requested: 0")] + tail[1:]),
+                "wrong failed test": (rows, tail[:7] + ["    another_test"] + tail[8:]),
+                "false success": (rows, tail[:-1] + [f"test result: ok. {image['tests']} passed; 0 failed; "
+                                                      "0 ignored; 0 measured; 2413 filtered out"]),
+            }
+            for label, (bad_rows, bad_tail) in faults.items():
+                with self.subTest(image=image["name"], fault=label):
+                    self.write(bad_rows, bad_tail)
+                    with self.assertRaises(RuntimeError):
+                        RUNNER["read_diagnostic"](self.log, image, self.manifest)

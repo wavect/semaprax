@@ -300,7 +300,10 @@ fn statement_headers_prepay_hits_misses_floor_and_sticky_refusals() {
             } else {
                 let refused = first.unwrap();
                 assert_eq!(refused.floor, floor);
-                assert_eq!(refused.requested, if limit < owner { owner } else { probe });
+                assert_eq!(
+                    refused.requested,
+                    if limit - floor < owner { owner } else { probe }
+                );
             }
             assert_eq!(
                 raw.exact_fixed_discount,

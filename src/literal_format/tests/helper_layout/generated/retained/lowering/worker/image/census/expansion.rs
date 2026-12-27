@@ -325,32 +325,65 @@ fn qualified(case: &Case<'_>) {
         assert_eq!((heap.live, heap.freed), (0, heap.allocated));
     }
 
-    // Execution has its own existing fuel controls and is excluded from
-    // the expansion charge. The observer sees the actual private program.
-    let (ok, failed, _, first) = with_limit_usage_refusal(ROOM, || {
-        expand(&text, &mut Charges::default(), |image, origins| {
-            case.authenticate(&original, image, origins, &expected)?;
-            let old = lookup(&original, case.target)?;
-            let worker = lookup(image, case.id)?;
-            let tail = block(&lookup(image, case.target)?.body)?;
-            mapped(old, worker, tail, origins)?;
-            let mut swapped: Vec<_> = origins
-                .iter()
-                .map(|o| Origin {
-                    source: o.source.clone(),
-                    span: o.span,
-                    root: o.root.clone(),
-                    argument: o.argument.clone(),
-                    read: o.read.clone(),
-                })
-                .collect();
-            swapped.swap(0, 1);
-            assert!(mapped(old, worker, tail, &swapped).is_none());
-            execute(&original, image, &expected);
-            Some(())
-        })
-    });
-    assert_eq!((ok, failed, first), (Some(()), false, None));
+    // Each interpreter invocation validates its input again. Give each
+    // fuel trial its own source invocation and keep the image inside that
+    // invocation through drop. Only the execution result leaves the observer.
+    let evaluate = |program: &ResolvedProgram, fuel| {
+        evaluate_resolved_profile_i64_entry(
+            program,
+            program.entrypoint.as_str(),
+            fuel,
+            ResolvedFunctionProfile::OwnedData,
+        )
+        .unwrap()
+    };
+    let run_image = |fuel| {
+        let mut result = None;
+        let (ok, failed, _, first) = with_limit_usage_refusal(ROOM, || {
+            expand(&text, &mut Charges::default(), |image, origins| {
+                case.authenticate(&original, image, origins, &expected)?;
+                let old = lookup(&original, case.target)?;
+                let worker = lookup(image, case.id)?;
+                let tail = block(&lookup(image, case.target)?.body)?;
+                mapped(old, worker, tail, origins)?;
+                let mut swapped: Vec<_> = origins
+                    .iter()
+                    .map(|o| Origin {
+                        source: o.source.clone(),
+                        span: o.span,
+                        root: o.root.clone(),
+                        argument: o.argument.clone(),
+                        read: o.read.clone(),
+                    })
+                    .collect();
+                swapped.swap(0, 1);
+                assert!(mapped(old, worker, tail, &swapped).is_none());
+                result = Some(evaluate(image, fuel));
+                Some(())
+            })
+        });
+        assert_eq!((ok, failed, first), (Some(()), false, None));
+        result.unwrap()
+    };
+    let prior = evaluate(&original, 100_000);
+    let oracle = evaluate(&expected, 100_000);
+    let ordinary = run_image(100_000);
+    assert_eq!(prior.outcome, Outcome::ReturnedI64(0));
+    assert_eq!(ordinary.outcome, prior.outcome);
+    assert_eq!(ordinary.outcome, oracle.outcome);
+    assert_eq!(ordinary.steps_used, oracle.steps_used);
+    assert!(ordinary.steps_used > prior.steps_used);
+    for (fuel, outcome) in [
+        (ordinary.steps_used, Outcome::ReturnedI64(0)),
+        (ordinary.steps_used - 1, Outcome::FuelExhausted),
+    ] {
+        assert_eq!(run_image(fuel).outcome, outcome);
+        assert_eq!(evaluate(&expected, fuel).outcome, outcome);
+    }
+    eprintln!(
+        "OPT719 literal_steps={} ordinary_steps={}",
+        prior.steps_used, ordinary.steps_used
+    );
 }
 
 #[test]

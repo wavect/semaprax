@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "block_statement/pairs.rs"]
+pub(super) mod pairs;
+
 /// Renders one statement of a multi-line block body. Unsafe boundary
 /// statements open their own indented braces; their ordinary block bodies
 /// recurse through this same helper.
@@ -43,7 +46,7 @@ fn write_block_statement(
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("unsafe bodies always parse as blocks");
             };
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -68,7 +71,7 @@ fn write_block_statement(
                 write_record_literal_delimited_expr(output, measure);
             }
             writeln!(output, " {{").unwrap();
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -89,7 +92,7 @@ fn write_block_statement(
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("for bodies always parse as blocks");
             };
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -125,6 +128,7 @@ pub(super) fn write_block_items(
     tail: &Expr,
     depth: usize,
     placement: &comments::Placement,
+    compact: bool,
 ) {
     let mut index = 0;
     while let Some(statement) = statements.get(index) {
@@ -134,7 +138,18 @@ pub(super) fn write_block_items(
         }
         let start = statement_span(statement).start;
         placement.leading(output, start, depth);
-        if let Some(range) = range_for::prepare(&statements[index..]) {
+        let pair = if compact {
+            pairs::binding(&statements[index..])
+        } else {
+            None
+        };
+        if let Some((left, right, value)) = pair {
+            write_indent(output, depth);
+            write!(output, "let ({left}, {right}) = ").unwrap();
+            write_expr(output, value, 0);
+            writeln!(output, ";").unwrap();
+            index += 3;
+        } else if let Some(range) = range_for::prepare(&statements[index..]) {
             write_indent(output, depth);
             write!(output, "for {} in ", range.item).unwrap();
             write_expr(output, range.first, 0);
@@ -143,7 +158,14 @@ pub(super) fn write_block_items(
                 write_expr(output, limit, 0);
             }
             writeln!(output, " {{").unwrap();
-            write_block_items(output, range.statements, range.tail, depth + 1, placement);
+            write_block_items(
+                output,
+                range.statements,
+                range.tail,
+                depth + 1,
+                placement,
+                false,
+            );
             placement.closing(output, range.body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();

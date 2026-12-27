@@ -641,6 +641,12 @@ impl Parser {
             let declared = declared.clone();
             let name = self.tuple_temporary(statements, span, declared, value);
             let fields = if scoped {
+                if let Some(Statement::Let { syntax, .. }) = statements.last_mut() {
+                    *syntax = LetSyntax::ScopedPair(crate::ast::ScopedPairSyntax {
+                        left: targets[0].span.start,
+                        right: targets[1].span.start,
+                    });
+                }
                 &super::scoped_pair::FIELDS[..]
             } else {
                 &FIELDS[..]

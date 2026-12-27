@@ -57,9 +57,26 @@ This spelling accepts exactly two immutable names in a flat, untyped
 A function declared or imported as `parallel` follows the ordinary
 [tuple rules](TUPLES-V1.md) for its own return type.
 
-Canonical source evaluates the pair once in a fresh local and binds
-`a` to its `.left` and `b` to its `.right`. These projections preserve
-the same record and field identities, argument checks, failure order
+The parser lowers the pair to one evaluation in a fresh local and binds `a` to its
+`.left` and `b` to its `.right`. Canonical formatting keeps the short binding
+when it can reproduce those same locals in order. For example, the
+[pricing input](../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/bound.spx)
+retains `let (goods, fee) = parallel(net(cents), tax(cents));`.
+An explicitly written temporary and projections stay explicit.
+
+The compact projection requires the parser's binding marker and the
+ordered projections, expected temporary name and matching spans. It checks the entire module
+for uses of the temporary namespace and for other hidden bindings. It
+covers at most 32 ordinary local functions with `i64` signatures, scalar
+expressions less than 32 levels deep, and immutable, untyped bindings at
+function scope. The pair must be the only record. Imports, other generated
+forms, a conflicting name even in a later function, or an edit exposing a
+temporary keep the expanded source. Comments on one binding stay with that
+statement. Both projections keep the same checked operations. As elsewhere,
+the graph revision includes canonical bytes, so formatting a compact input
+can change its revision relative to an older compiler.
+
+The projections preserve the same record and field identities, argument checks, failure order
 and dispatch conditions as an explicit pair. The
 [pricing examples](../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/)
 show the same serial calculation and three parallel spellings. Only

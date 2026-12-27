@@ -56,7 +56,10 @@ fn bound(program: &mut Program, visit: &mut dyn FnMut(&mut String, bool)) {
         if let ExprKind::Block { statements, .. } = &mut value.kind {
             for statement in statements.iter_mut() {
                 if let Statement::Let { syntax, name, .. } = statement {
-                    visit(name, *syntax != LetSyntax::Authored);
+                    visit(
+                        name,
+                        !matches!(syntax, LetSyntax::Authored | LetSyntax::ScopedPair(_)),
+                    );
                 }
             }
         }

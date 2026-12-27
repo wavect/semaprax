@@ -459,7 +459,7 @@ pub(crate) fn write_canonical_commented(
                     }
                     let _expression_scope = expression_statement::whole_function_scope(method);
                     agents::write_contracts(method, output, 2);
-                    write_indented_function_body(output, &method.body, 2, placement);
+                    write_indented_function_body(output, &method.body, 2, placement, false);
                     placement.trailing(output, method.span.start, 1);
                 }
                 placement.closing(output, declaration.span.end.saturating_sub(1), 1);
@@ -596,12 +596,13 @@ pub(crate) fn write_canonical_commented(
     }
     session_protocol::write_session_protocols(&program.session_protocols, placement, output);
     agents::write_agents(program, placement, output);
+    let pairs = block_statement::pairs::eligible(program);
     for (index, function) in program.functions.iter().enumerate() {
         if agents::is_embedded(program, index) || loop_invariants::is_check(function) {
             continue;
         }
         writeln!(output).unwrap();
-        agents::write_function(function, output, placement, 0);
+        agents::write_function(function, output, placement, 0, pairs);
     }
     placement.file_end(output);
 }
@@ -1460,19 +1461,12 @@ fn write_record_match_pattern(
     }
 }
 
-fn write_function_body(
-    output: &mut impl std::fmt::Write,
-    body: &Expr,
-    placement: &comments::Placement,
-) {
-    write_indented_function_body(output, body, 1, placement);
-}
-
 fn write_indented_function_body(
     output: &mut impl std::fmt::Write,
     body: &Expr,
     depth: usize,
     placement: &comments::Placement,
+    pairs: bool,
 ) {
     let _scope = expression_statement::scope(body);
     let indent = "    ".repeat(depth);
@@ -1480,7 +1474,7 @@ fn write_indented_function_body(
     if let ExprKind::Block { statements, tail } = &body.kind {
         // The measure stands with the clauses.
         let (_, statements) = crate::ast::measure::split(statements);
-        write_block_items(output, statements, tail, depth, placement);
+        write_block_items(output, statements, tail, depth, placement, pairs);
         placement.closing(output, body.span.end.saturating_sub(1), depth);
     } else {
         output.write_str(&indent).unwrap();

@@ -168,3 +168,89 @@ use function @id("std.time.local_day_index") from std.time as local_day_index;
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[cfg(not(windows))]
+fn std_num_lcm_examples_and_conformance_on_all_three_backends() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|package| package.module == "std.num")
+            .collect(),
+    );
+}
+
+// Import only the declaration under test. The lcm guard must bring in
+// lcm_fits and its dependencies even when the caller does no fit check.
+#[test]
+fn std_num_lcm_consumer_keeps_domain_and_fit_guards() {
+    let dir = crate::temp_dir::TempDir::new("lcm-guards");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = dir.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "lcm-consumer"
+version = "0.1.0"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = ["consumer.main"]
+
+[dependencies]
+std.num = "=0.1.0"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/app.spx"),
+        "module consumer.app;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    for (name, body, expected) in [
+        ("lcm", "lcm(9223372036854775807, 7)", Some(i64::MAX)),
+        ("lcm", "lcm(0, 0)", Some(0)),
+        ("lcm", "lcm(-1, 0)", None),
+        ("lcm", "lcm(0, -1)", None),
+        ("lcm", "lcm(27, 341606371735362067)", None),
+        ("lcm_fits", "if lcm_fits(0, -1) { 1 } else { 0 }", None),
+        ("lcm_fits", "if lcm_fits(-1, 0) { 1 } else { 0 }", None),
+    ] {
+        let snippet = format!(
+            r#"module consumer.tests;
+use function @id("std.num.{name}") from std.num as {name};
+@id("consumer.tests.main") fn main() -> i64 {{ {body} }}"#
+        );
+        let ast = semaprax::parse(&snippet, "tests.spx").unwrap();
+        std::fs::write(dir.join("src/tests.spx"), format::canonical(&ast)).unwrap();
+        project::with_authenticated_project(&manifest, |snapshot| {
+            let result = snapshot.execute_test(&project::ProjectExecutionOptions::default())?;
+            match (expected, result.outcome()) {
+                (Some(value), project::ProjectExecutionOutcome::Returned(actual)) => {
+                    assert_eq!(value, *actual, "{body}");
+                }
+                (None, project::ProjectExecutionOutcome::LanguageFailure(status)) => {
+                    assert_eq!(
+                        status.domain_id(),
+                        semaprax::conformance::CONTRACT_STATUS_DOMAIN_V1,
+                        "{body}"
+                    );
+                    assert_eq!(
+                        status.code(),
+                        semaprax::conformance::CONTRACT_REQUIRES_FALSE_CODE,
+                        "{body}"
+                    );
+                }
+                (_, actual) => panic!("{body}: {actual:?}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}

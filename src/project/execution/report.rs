@@ -429,6 +429,7 @@ fn verify_cases(
             steps_used,
             max_steps,
             failure,
+            depth_site: None,
             fault: None,
             decision: None,
         });

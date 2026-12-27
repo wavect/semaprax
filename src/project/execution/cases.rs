@@ -100,6 +100,7 @@ pub struct ProjectTestCase {
     pub(super) max_steps: usize,
     pub(super) failure: Option<ProjectContractFailure>,
     pub(super) fault: Option<ProjectRuntimeFault>,
+    pub(super) depth_site: Option<String>,
     pub(super) decision: Option<ProjectTestDecision>,
 }
 
@@ -133,6 +134,11 @@ impl ProjectTestCase {
         self.fault.as_ref()
     }
 
+    /// Human-only detail captured before the next test. Absent on wire replay.
+    pub fn depth_site(&self) -> Option<&str> {
+        self.depth_site.as_deref()
+    }
+
     pub const fn decision(&self) -> Option<&ProjectTestDecision> {
         self.decision.as_ref()
     }
@@ -146,6 +152,20 @@ impl ProjectTestCase {
 pub(super) enum CaseRun {
     Completed(Vec<ProjectTestCase>),
     Cancelled { before_step: usize },
+}
+
+/// The interpreter records the denied declaration, which may be in a
+/// different module from the test. Do not infer a location from the caller.
+pub(super) fn depth_site(snapshot: &ProjectRevision) -> Option<String> {
+    interpreter::take_depth_site(|id, span| {
+        let function = snapshot.semantic.rename_function(id)?;
+        let source = snapshot
+            .sources
+            .iter()
+            .find(|source| source.path() == function.path)?;
+        let declaration = source.source().get(span.start..span.end)?;
+        (!declaration.is_empty()).then_some(source.path())
+    })
 }
 
 /// Project the interpreter's frame detail onto the retained sources.
@@ -374,6 +394,10 @@ pub(super) fn run_selected<'a>(
                 ))]);
             }
         };
+        let depth_site = match outcome {
+            ProjectExecutionOutcome::CallDepthExceeded => depth_site(snapshot),
+            _ => None,
+        };
         let detail = evaluated
             .failure
             .as_ref()
@@ -396,6 +420,7 @@ pub(super) fn run_selected<'a>(
             max_steps: evaluated.max_steps,
             failure,
             fault,
+            depth_site,
             decision,
         });
     }

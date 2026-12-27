@@ -262,6 +262,7 @@ impl ProjectProgram {
                     steps_used: measured.steps_used,
                     max_steps: measured.max_steps,
                     failure: self.contract_failure(&run),
+                    depth_site: None,
                     fault: None,
                     decision: None,
                 },

@@ -36,6 +36,17 @@ remain unchanged. A parser-call regression covers unchanged calculator builds
 in both cache modes; this is local work-elimination evidence, not a measured
 speedup or a claim that every Project profile performs zero parser calls.
 
+An ordinary uncached Project build also uses a restored AST to select
+the prelude while constructing each file revision (#3399). It reads the
+same slot in the graph's current source directory and requires the original
+metadata allocation, path and bytes. Detached or unmatched inputs use fresh
+parsing. Native laws keep their separate grammar. Uncached validation still
+recomputes each revision independently from the bytes. The
+`ordinary_project_revision_` controls compare these passes on
+`std-num-ratio-consumer`, including withheld dependency functions restored
+before revision construction. The public parser counter excludes the initial
+comment-preserving parse.
+
 ## Host API
 
 ```rust

@@ -31,7 +31,7 @@ pub(super) fn build_owned(
 ) -> Result<BuiltProject, Vec<Diagnostic>> {
     let (mut sources, law_sources, law_source_facts) = partition_law_sources(manifest, sources)?;
     let path_set = prepare_workspace_sources(manifest, &mut sources)?;
-    let preflight = semantic_workspace::preflight_owned(&path_set, sources)?;
+    let preflight = semantic_workspace::preflight_owned_project(&path_set, sources)?;
     finish_build(manifest, preflight, None, law_sources, law_source_facts)
 }
 

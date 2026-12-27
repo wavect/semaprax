@@ -133,3 +133,24 @@ impl std::ops::Deref for SourceMetadata {
         &self.input
     }
 }
+
+impl super::WorkspaceGraphBuild {
+    /// Only for constructing ordinary Project file facts, before taking the
+    /// parsed owners. SelectionPlan::complete authenticated the same moved
+    /// slots *after* restoring withheld dependency functions. Even an equal
+    /// metadata copy from a different invocation grants no such association.
+    pub(crate) fn original_project_program(
+        &self,
+        slot: usize,
+        metadata: &Arc<SourceMetadata>,
+        path: &str,
+        source: &str,
+    ) -> Option<&Program> {
+        let owner = self.current_sources.as_ref()?.get(slot)?;
+        (owner.is_associated_with(metadata)
+            && owner.program().path == path
+            && owner.input().path == path
+            && owner.input().source == source)
+            .then(|| owner.program())
+    }
+}

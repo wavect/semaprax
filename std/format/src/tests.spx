@@ -208,8 +208,9 @@ fn test_pad_columns() -> i64
     if position == 8usize && equal(bytes_as_slice(bytes), array_as_slice(expected)) { 0 } else { 1 }
 }
 
-@id("std.format.tests.html-text")
-fn test_html_text() -> i64
+// Release the exact-fit writer and its input before the suffix case.
+@id("std.format.tests.html-exact")
+fn html_exact() -> bool
 {
     let label = "é&<>\"'";
     let view = string_as_str(label);
@@ -217,19 +218,22 @@ fn test_html_text() -> i64
     let exact = append_html_text(view, prefix);
     let end = writer_position(exact);
     let bytes = writer_finish(exact);
-    let expected = "[é&amp;&lt;&gt;&quot;&#39;";
-    let rendered = string_as_str(expected);
-    let complete = html_text_len(view) == 26usize && end == 27usize && equal(bytes_as_slice(bytes), str_as_bytes(rendered));
-    let empty = "";
-    let blank = string_as_str(empty);
+    let rendered = str"[é&amp;&lt;&gt;&quot;&#39;";
+    html_text_len(view) == 26usize && end == 27usize && equal(bytes_as_slice(bytes), str_as_bytes(rendered))
+}
+
+@id("std.format.tests.html-text")
+fn test_html_text() -> i64
+{
+    let complete = html_exact();
+    let blank = str"";
     let start = append_html_text(blank, writer_from_bytes(bytes_set(bytes_zeroed(10usize), 9usize, 88u8)));
     let unchanged = html_text_len(blank) == 0usize && writer_position(start) == 0usize;
     let literal = "&amp;";
     let escaped = append_html_text(string_as_str(literal), start);
     let position = writer_position(escaped);
     let result_bytes = writer_finish(escaped);
-    let wanted = "&amp;amp;X";
-    let wanted_view = string_as_str(wanted);
+    let wanted_view = str"&amp;amp;X";
     if complete && unchanged && position == 9usize && equal(bytes_as_slice(result_bytes), str_as_bytes(wanted_view)) { 0 } else { 1 }
 }
 

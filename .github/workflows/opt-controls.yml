@@ -116,16 +116,22 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
-      - name: Apply the suggested text import to the original Project call
+      - name: Verify the imported text call and HTML writer under the two-buffer bound
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          name=standard_library::text::text_import_hint_binds_the_original_call
+          cases=(
+            standard_library::text::text_import_hint_binds_the_original_call
+            standard_library::formatting::format_writer_html_text_executes_on_all_three_backends
+            standard_library::committed_catalogs_match_the_sources
+          )
           log="$RUNNER_TEMP/text-import.log"
           cargo test --offline --locked --color never --features unstable-workflow-profiling \
-            -p semaprax --test project -- --exact "$name" --test-threads=1 --format pretty 2>&1 | tee "$log"
-          test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            -p semaprax --test project -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Count PLAN sites on three authenticated Project checks at the original limit
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash

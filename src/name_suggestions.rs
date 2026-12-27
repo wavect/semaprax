@@ -3,7 +3,8 @@
 //!
 //! A candidate that the written name is a prefix of, or that is a prefix of
 //! the written name, ranks above every candidate found by edit distance. A
-//! suggestion is made only when one candidate is best. The line under the
+//! direct call can break a spelling tie by arity among eligible local
+//! declarations. A suggestion requires one best candidate. The line under the
 //! suggestion is a line of a hole report (`docs/TYPED-HOLES-V1.md`), so one
 //! reader serves both. `docs/TYPE-DETAIL-V1.md` owns the contract.
 
@@ -46,6 +47,22 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
+    nearest_matching(name, candidates, |_| None)
+}
+
+/// Resolve a spelling tie only when every tied candidate can be classified
+/// and exactly one matches. Lower ranks never compete on this second key.
+pub(crate) fn nearest_matching<I, S>(
+    name: &str,
+    candidates: I,
+    matches: impl Fn(&str) -> Option<bool>,
+) -> Nearest
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut matching = None;
+    let mut certain = true;
     let threshold = 1 + name.len() / 5;
     let mut best: Option<((usize, usize), String)> = None;
     let mut tied = false;
@@ -65,14 +82,31 @@ where
             }
         };
         let held = best.as_ref().map(|(held, _)| *held);
-        if held == Some(rank) {
+        if let Some((_, first)) = best.as_ref().filter(|(old, _)| *old == rank) {
+            if certain {
+                // Classify the first name once, only when a tie arises.
+                let previous = (!tied).then_some(first.as_str());
+                for tied_name in previous.into_iter().chain([candidate]) {
+                    match matches(tied_name) {
+                        Some(false) => {}
+                        Some(true) if matching.is_none() => matching = Some(tied_name.to_owned()),
+                        _ => {
+                            certain = false;
+                            break;
+                        }
+                    }
+                }
+            }
             tied = true;
         } else if held.is_none_or(|held| rank < held) {
             best = Some((rank, candidate.to_owned()));
             tied = false;
+            matching = None;
+            certain = true;
         }
     }
     match best {
+        Some(_) if tied && certain => matching.map_or(Nearest::Tied, Nearest::Unique),
         Some(_) if tied => Nearest::Tied,
         Some((_, candidate)) => Nearest::Unique(candidate),
         None => Nearest::Absent,

@@ -308,6 +308,29 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The saved verifier paths pass only a span and retain their old tie rule.
+pub(super) struct CallSite(Span, Option<usize>);
+
+impl From<Span> for CallSite {
+    fn from(span: Span) -> Self {
+        Self(span, None)
+    }
+}
+
+impl From<&Expr> for CallSite {
+    fn from(call: &Expr) -> Self {
+        let count = match &call.kind {
+            ExprKind::Call {
+                args,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() => Some(args.len()),
+            _ => None,
+        };
+        Self(call.span, count)
+    }
+}
+
 /// `unknown function` with the nearest declared or compiler-owned name when one
 /// is unambiguous and close, or the output hint for print-family names.
 pub(super) fn unknown_function(
@@ -315,8 +338,9 @@ pub(super) fn unknown_function(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
     bindings: &HashMap<String, super::binding::Binding>,
-    span: Span,
+    site: impl Into<CallSite>,
 ) -> Diagnostic {
+    let CallSite(span, count) = site.into();
     let diagnostic = error(
         program,
         "SPX-T203",
@@ -378,7 +402,38 @@ pub(super) fn unknown_function(
     if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
         return diagnostic.with_help(help);
     }
-    match nearest_function_name(name, functions) {
+    let compatible = |candidate: &str| {
+        let count = count?;
+        let target = functions.get(candidate)?;
+        let function = target.payload();
+        // A projected or imported signature is not evidence that the author
+        // declared this exact local name. A duplicate also makes it uncertain.
+        let crate::ast::program_source::Subject::Owned(owned) = program.subject() else {
+            return None;
+        };
+        if !owned.module_uses.is_empty()
+            || !owned.interfaces.is_empty()
+            || owned.functions.len() != functions.keys().len()
+            || target.is_signature()
+            || function.name != candidate
+            || function.name_span.end.checked_sub(function.name_span.start) != Some(candidate.len())
+            || bindings.contains_key(candidate)
+            || !function.type_parameters.is_empty()
+            || !function.effects.is_empty()
+            || function.yields.is_some()
+            || function.follows.is_some()
+            || candidate == "main"
+            || candidate == crate::clock_ops::NAME
+            // Some intrinsic names can also declare a zero-argument
+            // function. Neither interpretation can disambiguate a tie.
+            || crate::string_ops::by_name(candidate).is_some()
+            || super::check_bound_name(program, function).is_err()
+        {
+            return None;
+        }
+        Some(function.params.len() == count)
+    };
+    match nearest_function_name(name, functions, compatible) {
         Nearest::Unique(candidate) => {
             // Call resolution gives a local binding priority over a named
             // function. A callback with the same signature can pass every
@@ -410,6 +465,7 @@ use crate::name_suggestions::Nearest;
 fn nearest_function_name(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
+    compatible: impl Fn(&str) -> Option<bool>,
 ) -> Nearest {
     let mut candidates = functions
         .keys()
@@ -470,7 +526,7 @@ fn nearest_function_name(
     );
     candidates.sort();
     candidates.dedup();
-    crate::name_suggestions::nearest(name, candidates)
+    crate::name_suggestions::nearest_matching(name, candidates, compatible)
 }
 
 pub(super) fn nearest_variant_case_name(

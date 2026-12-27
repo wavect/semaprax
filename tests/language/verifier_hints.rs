@@ -1455,3 +1455,26 @@ fn an_undeclared_list_of_text_shows_a_text_declaration() {
 
 #[path = "verifier_hints/printed_forms.rs"]
 mod printed_forms;
+
+#[test]
+fn direct_call_ties_require_all_nearest_names_to_be_ordinary_and_local() {
+    // When the two best spellings take no arguments, a worse spelling
+    // accepting the supplied argument must not move up in rank.
+    for source in [
+        "module t; fn height() -> i64 { 7 } fn weight() -> i64 { 2 } \
+         fn heights(n: i64) -> i64 { n } fn main() -> i64 { deight(2) }",
+        "module t; fn height() -> i64 { 7 } fn weight<T>(k: T) -> T { k } \
+         fn main() -> i64 { deight() }",
+        "module t; permit { clock.read } fn height() -> i64 uses { clock.read } { 7 } \
+         fn weight(k: i64) -> i64 { k } fn main() -> i64 { deight(2) }",
+        // i64_min() can be declared locally, while the two-argument
+        // spelling is compiler-owned. Do not select either by arity.
+        "module t; fn i64_min() -> i64 { 7 } fn i64_man(k: i64) -> i64 { k } \
+         fn main() -> i64 { i64_men(2) }",
+        "module t; fn height() -> i64 { 7 } fn weight(k: i64) -> i64 { k } \
+         fn depth(height: fn() -> i64) -> i64 { deight(2) } fn main() -> i64 { 0 }",
+    ] {
+        let diagnostic = only(source, "SPX-T203");
+        assert!(help(&diagnostic).starts_with("declare `"), "{diagnostic}");
+    }
+}

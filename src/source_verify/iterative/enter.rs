@@ -843,7 +843,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             name,
                             self.functions,
                             &self.scopes[scope].bindings,
-                            expression.span,
+                            expression,
                         ));
                     }
                     if target.is_some_and(|target| args.len() != target.payload().params.len()) {

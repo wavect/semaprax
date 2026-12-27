@@ -60,11 +60,22 @@ or imports and the compiler-owned functions.
    nearer the better.
 
 A suggestion is made only when one candidate is best. In the example `total`
-starts `total_of`, which therefore outranks `totem`, two edits away. Two best
-function candidates of one rank are a tie, and a tie suggests nothing.
+starts `total_of`, which therefore outranks `totem`, two edits away.
+A direct call without type arguments can break a spelling tie when exactly
+one of the equally best functions takes the supplied number of arguments.
+For example, given `height()` and `weight(k: i64)`, `deight()` suggests
+`height` and `deight(2)` suggests `weight`. No lower rank participates.
+
+This tie rule is limited to modules checked directly without imports or
+interfaces. Every tied name must denote an unshadowed local, ordinary, pure,
+nongeneric declaration. The entry point, compiler operations, projected
+signatures and uncertain bindings cannot break ties. Argument count alone
+establishes neither argument types nor intent. The editor still checks the
+entire proposed repair against the exact buffer before offering a checked edit.
+
 [Method and field suggestions](MEMBER-HINTS.md) use bounded edit distance
-with adjacent swaps. Only a method tie can be broken by a unique match
-on the number of arguments after `self`.
+with adjacent swaps. A unique match on argument count after `self` can
+break a method tie. Field ties stay unresolved.
 
 ### Projects
 

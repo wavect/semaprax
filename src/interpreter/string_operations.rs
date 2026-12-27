@@ -36,6 +36,15 @@ impl Evaluator<'_> {
             };
             staged.push(value);
         }
+        self.render_literal_format(pieces, staged, String::try_reserve_exact)
+    }
+
+    fn render_literal_format(
+        &mut self,
+        pieces: Vec<crate::literal_format::Piece<'_>>,
+        staged: Vec<Value>,
+        mut reserve: impl FnMut(&mut String, usize) -> Result<(), std::collections::TryReserveError>,
+    ) -> Result<Value, Flow> {
         let mut result = self.materialize_utf8_copy("")?;
         let mut fields = staged.into_iter();
         for piece in pieces {
@@ -72,9 +81,8 @@ impl Evaluator<'_> {
                 return Err(adapter_failure("semaprax.string-format.v1", 1));
             }
             self.charge_utf8_join(&result, &part)?;
-            result
-                .try_reserve_exact(part.len())
-                .map_err(|_| no_memory())?;
+            reserve(&mut result, part.len())
+                .map_err(|_| adapter_failure("semaprax.string-format.v1", 1))?;
             result.push_str(&part);
         }
         Ok(Value::String(result))
@@ -670,6 +678,39 @@ mod memory_tests {
         for number in [0_i128, 7, 10, -1].into_iter().chain(ends) {
             assert_eq!(Digits::of(number).as_str(), number.to_string());
         }
+    }
+
+    #[test]
+    fn literal_format_reserve_failure_discards_the_prefix_and_keeps_its_own_status() {
+        let admitted = BTreeMap::new();
+        let declarations = hir::DeclarationIndex::default();
+        let mut evaluator = Evaluator::new_prepared(
+            FunctionLookup::Borrowed(&admitted),
+            BTreeMap::new(),
+            &declarations,
+            100,
+            0,
+            PreparedCancellation::Never,
+        );
+        let pieces = || crate::literal_format::scan_for_rendering("a{}{}").unwrap().0;
+        let staged = || vec![Value::String("é".into()), Value::String("tail".into())];
+        let refused = evaluator.render_literal_format(pieces(), staged(), |text, extra| {
+            if text.is_empty() {
+                return text.try_reserve_exact(extra);
+            }
+            // Fail on the first owned field with another still staged. Capacity
+            // overflow gives a real TryReserveError without a host allocation.
+            assert_eq!(text.as_str(), "a");
+            assert_eq!(extra, "é".len());
+            text.try_reserve_exact(usize::MAX)
+        });
+        let Err(Flow::Failure(status)) = refused else {
+            panic!("a failed join must not publish the prefix");
+        };
+        assert_eq!(status.domain_id(), "semaprax.string-format.v1");
+        assert_eq!(status.code(), 1);
+        let retry = evaluator.render_literal_format(pieces(), staged(), String::try_reserve_exact);
+        assert!(matches!(retry, Ok(Value::String(text)) if text == "aétail"));
     }
 
     #[test]

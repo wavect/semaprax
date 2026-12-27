@@ -38,6 +38,12 @@ allocated at their exact decoded byte length. This reservation covers the
 scanner alone. A future ordinary typed helper still needs its own expansion
 accounting.
 
+The iterative cleanup builder borrows the checked argument types. Each
+`String` parameter takes ownership and the scalar parameters pass by value.
+The builder retains the per-write reservation order of the synthetic
+parameter identities without constructing their text. The recursive plan
+oracle still constructs the complete parameter vector for comparison.
+
 Dynamic arguments evaluate once from left to right. Every scalar is captured
 before the next argument runs. Each owned String enters its canonical
 CallArgument epoch; one complete CallCommit transfers the group before the

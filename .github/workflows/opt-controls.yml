@@ -124,6 +124,15 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
+            cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
+            cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
+            cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes
+            cleanup_plan::build::call_parameter_tests::hostile_authored_call_arity_fails_identically_in_both_routes
+            literal_format::move_tests::direct_formatter_places_transfer_into_group_and_forged_clone_plan_is_rejected
+            cleanup_plan::replay::resolved_call::param_view::tests::literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier
+            workspace_graph::expected_projection::cached_exact::tests::shared_project_forecast_prices_scalar_and_owned_roots_through_drop
+            workspace_graph::expected_projection::cached_exact::tests::absence_fixture_admits_exact_limit_and_refuses_one_short
+            workspace_graph::expected_projection::cached_exact::tests::fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_census
             interpreter::property_case::tests::text_list_roots_charge_empty_elements_and_reject_oversized_inputs
             workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible
             workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::incomplete_visibility_keeps_the_original_empty_roots_but_paid_backing_failure

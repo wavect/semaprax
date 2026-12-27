@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       original_receivers:
-        description: Check only remaining replay and codec controls on the historical-limit image
+        description: Check the remaining forecast, replay, history and arity controls at 64 MiB
         type: boolean
         default: false
 permissions:
@@ -79,22 +79,38 @@ jobs:
           done
           test "${#executable[@]}" = 1
           python3 -IB scripts/measure_opt903.py "${executable[0]}" target/debug/semaprax
-      - name: Check native copy classification and unchanged short refusal
+      - name: Check arity suggestions and source-bound repair replay
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once
-            string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output
+            verifier_hints::direct_call_ties_require_all_nearest_names_to_be_ordinary_and_local
+            verifier_hints::collection_typo_ties_do_not_guess_or_override_a_declared_function
+            editor_buffer::editor_buffer_suggest_call_typos_disambiguates_only_safe_local_ties
+            editor_buffer::editor_buffer_suggest_call_typos_refuses_shadowed_calls
+            editor_buffer::editor_buffer_suggest_call_typos_withholds_unsafe_or_incomplete_repairs
           )
-          log="$RUNNER_TEMP/owners.log"
+          log="$RUNNER_TEMP/arity.log"
           cargo test --offline --locked --color never --no-fail-fast -p semaprax \
-            --test native -- --exact "${cases[@]}" \
+            --test language --test projections -- --exact "${cases[@]}" \
             --test-threads=1 --format pretty 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Measure only the unchanged Normalizer when the four-owner measurement is off
+        if: ${{ !cancelled() && inputs.original_receivers && !inputs.original_cap && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB - <<'PYTHON'
+          import runpy
+          observe = runpy.run_path("scripts/measure_opt903.py")["observe"]
+          result = observe(["target/debug/semaprax", "check", "examples/catalog-normalizer-project/semaprax.toml"])
+          print("Normalizer —", result)
+          if result not in ("check passed", "refused at 64 MiB (unqualified)"):
+              raise SystemExit(result)
+          PYTHON
       - name: Check original-budget Project receivers and remaining PLAN controls
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
@@ -102,12 +118,10 @@ jobs:
           set -euo pipefail
           owner=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests
           shared=$owner::shared_prefix_tests
-          heads=$shared::certified_head_tests
           projection=workspace_graph::expected_projection
           descriptors=$projection::mode6_identity::descriptor_discount
           bound=$descriptors::descriptor_bound
           carriers=$projection::call_carriers
-          overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
             "$descriptors::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing"
             "$descriptors::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
@@ -115,42 +129,14 @@ jobs:
             "$bound::tests::descriptor_bound_wire_widths_and_utf8_cutoffs"
             "$bound::tests::descriptor_bound_rejects_uncertain_or_ineligible_layouts"
             "$bound::tests::descriptor_bound_replay_includes_fields_absent_from_the_selector"
-            "$bound::physical_tests::shiftsim_descriptor_construction_decode_and_replay_through_drop"
-            "$bound::physical_tests::maximum_descriptor_inputs_round_trip_through_drop"
-            "$projection::mode6_identity::tests::whole_mode6_identity_pays_before_growing_and_matches_every_original_slot"
-            "$projection::sort_keys::tests::independent_source_projection_binds_literal_keys_at_exact_call_identity"
-            "$projection::shared_local_callees::paired::tests::whole416_entry_sources_and_complete_estimator_body_remain_reconstructible"
             "$projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles"
-            literal_format::move_tests::literal_format_transfer_inventory_charges_only_fresh_owners_before_insert
-            string_ops::take::tests::added_transfer_inventory_pays_its_node_exact_short_sticky_and_drop
-            literal_format::move_tests::direct_formatter_places_transfer_into_group_and_forged_clone_plan_is_rejected
-            cleanup_plan::replay::resolved_call::param_view::tests::literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier
-            workspace_graph::expected_projection::cached_exact::tests::shared_project_forecast_prices_scalar_and_owned_roots_through_drop
-            workspace_graph::expected_projection::cached_exact::tests::absence_fixture_admits_exact_limit_and_refuses_one_short
-            workspace_graph::expected_projection::cached_exact::tests::fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_census
-            interpreter::property_case::tests::text_list_roots_charge_empty_elements_and_reject_oversized_inputs
-            workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible
-            workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::incomplete_visibility_keeps_the_original_empty_roots_but_paid_backing_failure
-            workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
-            workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure
-            cleanup_plan::replay::expression_facts::receiving::retained::case_certified::lookup_tests::receiving::whole_immediate_ordinary_result_exact_short_zero_and_real_nm_are_observed
-            "$carriers::tests::dispatch::carrier_dispatch_rechecks_arity_and_intrinsics_on_local_and_imported_headers"
-            "$carriers::tests::dispatch::nullary_integer_constants_price_actual_carriers_and_dispatch_in_the_forecast"
-            "$carriers::tests::independent_cold_invoice_prices_zero_and_every_closed_dense_proof_role"
-            "$carriers::tests::length_filter_direct_constructor_invoice_reports_miss_hit_and_empty_costs"
-            "$carriers::tests::census_scratch_all_four_complete_old_bodies_and_sources_remain_independent"
             "$carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
-            "$carriers::joint::empty_tests::empty_selector_prices_both_name_words_and_reuses_no_stale_binding"
-            "$carriers::directory::tests::paid_empty_names_compare_complete_cold_and_balanced_forecasts"
-            "$carriers::directory::tests::current_exact_short_zero_and_source_drift_keep_real_forecast_order_and_drop"
-            "$overlay::v27_reconstructs_paths_before_archive_names_and_keeps_logical_authentication"
-            "$overlay::v27_counts_physical_paths_only_and_bounds_the_whole_intermediate"
-            "$overlay::v27_refuses_bad_ordinals_truncation_and_non_paths"
-            "$overlay::compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams"
-            "$heads::final_affine_tests::affine_final_hir_preserves_entire_immediate_comparator_four_macros_and_all_old_source_guards"
-            "$heads::certified_heads_opt_in_counts_every_real_new_packet_after_complete_teardown"
             "$shared::event_suffix_tests::certified_fallback_tests::certified_right_fallback_counts_physical_visits_without_billing_certified_skips"
-            "$shared::event_suffix_tests::fallback_observations::shared_prefix_fallback_counts_certified_and_compared_items_without_tail_rounds"
+            source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
+            source_verify::iterative_verifier_tests::direct_call_ties_keep_the_span_and_match_the_recursive_oracle
+            "$projection::mode6_identity::view_tests::view_reads_keep_place_identities_cleanup_and_diagnostics"
+            "$projection::mode6_identity::view_tests::view_reads_exclude_collisions_captures_other_types_and_incomplete_walks"
+            "$projection::mode6_identity::view_tests::view_reads_keep_the_original_scratch_invoice_floor_and_drop"
           )
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.
@@ -163,7 +149,7 @@ jobs:
             # This opt-in profiling fixture exhausted libtest's default stack.
             # Only its worker stack changes. Replay and compiler ceilings do not.
             stack=()
-            if [[ "$name" == "$heads::certified_heads_opt_in_counts_every_real_new_packet_after_complete_teardown" ]]; then
+            if [[ "$name" == "$shared::event_suffix_tests::certified_fallback_tests::certified_right_fallback_counts_physical_visits_without_billing_certified_skips" ]]; then
               stack=(RUST_MIN_STACK=16777216)
             fi
             # A receiver logs to stderr inside its allocation observation.

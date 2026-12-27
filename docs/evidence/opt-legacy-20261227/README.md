@@ -474,3 +474,19 @@ The two first refusals may occur at different operations. Subtracting their
 remaining balances would not measure savings. Neither arm reached the
 final generated sources or native allocation assertions. The instrumented
 counts at 3642d593e remain separate.
+
+### Historical decoder precondition for #888
+
+The [first attempt](https://github.com/wavect/semaprax/actions/runs/52108374595/job/161125402783)
+stopped compiling 6d08c02f8 with [E0026](pair888/initial-build.txt).
+No case ran. The historical AST and decoder have identical Git blobs
+on 6d08c02f8 and cdb282bcb. Only a method call carries type arguments.
+The decoder tried to inspect that field on a super call as well.
+
+The [fixture installer](../../../scripts/opt886_fixture.py) checks both
+original blobs and the syntax tree traversal before it edits either
+disposable checkout. It preserves the method type scan and the shared
+walk of super-call argument expressions. The corrected decoder SHA-256
+is `5007d23027e20e8cc50737bee8db72b03a9665379f815f7e4532453b1b28cf77`.
+It applies only to the #888 pair. Any resulting comparison describes
+corrected sources. The shipping decoder and the #886 pair are unchanged.

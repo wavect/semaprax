@@ -68,6 +68,7 @@ const DEPTH: usize = 3;
 /// Tuple shapes one file uses.
 #[derive(Default)]
 pub(super) struct Tuples {
+    pub(super) imported_parallel: bool,
     /// The variants of the file that may be an element.
     variants: BTreeSet<String>,
     named: BTreeSet<String>,
@@ -559,7 +560,33 @@ impl Parser {
             }
             _ => None,
         };
-        let Some(count) = shape.as_ref().map(Vec::len).or(written) else {
+        // The compiler pair has no tuple type. Keep the call intact until
+        // scoped_pair::lower checks the children and binds its record IDs.
+        let scoped = binds
+            && declared.is_none()
+            && shape.is_none()
+            && matches!(&value.kind, ExprKind::Call { name, .. } if name == "parallel")
+            && !self.tuples.imported_parallel
+            && !self.strings.declares_function("parallel");
+        let count = if scoped {
+            if targets.len() != super::scoped_pair::FIELDS.len()
+                || targets
+                    .iter()
+                    .any(|target| target.mutable || target.name == "_")
+            {
+                return Err(Diagnostic::error(
+                    "SPX-P106",
+                    "parallel needs two immutable result names",
+                    span,
+                )
+                .at_path(&self.path)
+                .with_help("write `let (a, b) = parallel(f(x), g(y));`"));
+            }
+            Some(super::scoped_pair::FIELDS.len())
+        } else {
+            shape.as_ref().map(Vec::len).or(written)
+        };
+        let Some(count) = count else {
             let imported = matches!(&value.kind, ExprKind::Call { name, .. }
                 if self.imports_function(name));
             return Err(Diagnostic::error(
@@ -613,7 +640,12 @@ impl Parser {
             let value_span = value.span;
             let declared = declared.clone();
             let name = self.tuple_temporary(statements, span, declared, value);
-            values.extend(FIELDS.iter().take(count).map(|field| Expr {
+            let fields = if scoped {
+                &super::scoped_pair::FIELDS[..]
+            } else {
+                &FIELDS[..]
+            };
+            values.extend(fields.iter().take(count).map(|field| Expr {
                 kind: ExprKind::Project {
                     base: Box::new(variable(name.clone(), value_span)),
                     field: (*field).to_owned(),

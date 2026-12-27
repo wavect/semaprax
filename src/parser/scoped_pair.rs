@@ -4,7 +4,7 @@ use super::*;
 use crate::ast::{Type, SCOPED_PAIR};
 use std::collections::BTreeSet;
 
-const FIELDS: [&str; 2] = ["left", "right"];
+pub(super) const FIELDS: [&str; 2] = ["left", "right"];
 
 fn leaf(function: &Function) -> bool {
     if !matches!(
@@ -111,6 +111,11 @@ fn rewrite(
     result
 }
 
+pub(super) fn imported(uses: &[ModuleUse]) -> bool {
+    uses.iter()
+        .any(|u| u.kind == ModuleUseKind::Function && u.alias == "parallel")
+}
+
 pub(super) fn lower(program: &mut Program, tokens: &[Token]) -> Result<(), Diagnostic> {
     let mut found = false;
     for token in tokens {
@@ -129,10 +134,7 @@ pub(super) fn lower(program: &mut Program, tokens: &[Token]) -> Result<(), Diagn
     // Keep an imported function call intact for resolution by persistent ID.
     if !found
         || program.functions.iter().any(|f| f.name == "parallel")
-        || program
-            .module_uses
-            .iter()
-            .any(|u| u.kind == ModuleUseKind::Function && u.alias == "parallel")
+        || imported(&program.module_uses)
     {
         return Ok(());
     }

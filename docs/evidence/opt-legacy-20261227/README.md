@@ -697,3 +697,39 @@ workload. An incomplete transcript grants no admission.
 ```sh
 python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
 ```
+
+### Original limit at 47ba9f68f, including a failed reconciliation
+
+The [original-limit job](https://github.com/wavect/semaprax/actions/runs/52132210312/job/161201498217)
+passed all 53 selected library cases and 14 language cases. The
+[owner output](forecast-47ba9f68f/owners.txt) and
+[observation rows](forecast-47ba9f68f/rows.jsonl) disagree about the
+first live Normalizer refusal. The reader rejected this pair. There is
+deliberately no accepted forecast receipt for this revision.
+
+The following sums use each live module row once. The shared-callee
+column uses pass 1 retained components only. Both columns give cumulative
+estimated bytes. Earlier values come from the f1da761a0 rows above.
+
+| Application | Retained before | Retained after | Shared callee before | Shared callee after |
+| --- | ---: | ---: | ---: | ---: |
+| ShiftSim | 72,765,428 | 67,730,042 | 2,509,391 | 2,211,909 |
+| Normalizer | 67,917,789 | 66,593,754 | 6,109,436 | 4,797,721 |
+
+In ShiftSim, the fixed allowance fell by 1,572,864 for order and
+3,145,728 for schedule (#3357). There were additional changes in JSON
+dependencies. Normalizer's 66,605,360-byte precharge fit. The CLI
+requested 43 bytes with 18 left during expected edge construction.
+The diagnostic probe requested 208 with 145 left. #3365 changes the
+probe to use the same charged reporting route as the CLI. ShiftSim
+still refused the JSON module during the sorted forecast. LogLens passed.
+Catalog passed the 56,492,983-byte precharge and later refused 240 bytes
+with 54 remaining during fresh HIR resolution.
+
+The [paired controls](forecast-47ba9f68f/controls.txt) isolate the
+primitive signature path in #3361. The combined full and retained charges
+changed from 62,008 to 49,614 for the cold case and 496,956 to 354,222
+for the dense case. Mixed signatures fell from 100,760 to 98,954.
+The record-only case grew from 123,200 to 125,372. A miss fell from
+38,890 to 38,650. The observer separately reports physical requests
+and peak live bytes. All five fixtures had zero live bytes after drop.

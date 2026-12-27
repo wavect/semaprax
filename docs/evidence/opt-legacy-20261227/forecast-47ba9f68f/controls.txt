@@ -1,0 +1,10 @@
+OPT3361 cold arm=0 prior=22320 now=16123 pair=62008->49614 hir=219016->212819 heap=Metrics { allocations: 2, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 160, invalid: false }
+OPT3361 cold arm=1 prior=22320 now=16123 pair=62008->49614 hir=195775->189578 heap=Metrics { allocations: 2, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 160, invalid: false }
+OPT3361 dense arm=0 prior=239794 now=168427 pair=496956->354222 hir=629687->558320 heap=Metrics { allocations: 2, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 160, invalid: false }
+OPT3361 dense arm=1 prior=239794 now=168427 pair=496956->354222 hir=605990->534623 heap=Metrics { allocations: 2, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 160, invalid: false }
+OPT3361 mixed arm=0 prior=42288 now=41385 pair=100760->98954 hir=263163->262260 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }
+OPT3361 mixed arm=1 prior=42288 now=41385 pair=100760->98954 hir=239922->239019 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }
+OPT3361 record arm=0 prior=54116 now=55202 pair=123200->125372 hir=238693->239779 heap=Metrics { allocations: 2, reallocations: 0, allocated: 224, freed: 224, live: 0, highwater: 128, invalid: false }
+OPT3361 record arm=1 prior=54116 now=55202 pair=123200->125372 hir=215452->216538 heap=Metrics { allocations: 2, reallocations: 0, allocated: 224, freed: 224, live: 0, highwater: 128, invalid: false }
+OPT3361 miss arm=0 prior=11353 now=11233 pair=38890->38650 hir=232964->232844 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }
+OPT3361 miss arm=1 prior=11353 now=11233 pair=38890->38650 hir=209723->209603 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }

@@ -236,8 +236,15 @@ fn candidate_terminal_exact_alias_lookups_payment_and_drop() {
     // Independent AVL layouts: key, payload, two links and height. Both
     // initializer and heap are charged. The short chain pays four Vec slots.
     let header = size_of::<cfg_directory::Set<ValueId>>();
-    let seen = size_of::<(ValueId, [usize; 3])>();
-    let memo = size_of::<(ValueId, bool, [usize; 3])>();
+    let seen = size_of::<(ValueId, [usize; 2], u8)>();
+    let memo = size_of::<(ValueId, bool, [usize; 2], u8)>();
+    // Both terminal-walk variants use the live directory. Reconcile
+    // each against its independent pre-#3332 node on the measured host.
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert_eq!(seen, size_of::<(ValueId, [usize; 3])>());
+        assert_eq!(memo + 8, size_of::<(ValueId, bool, [usize; 3])>());
+    }
     let chain = 4 * size_of::<ValueId>();
     for (case, mode, provisional, value) in [
         (Direct, Some(Own), false, true),

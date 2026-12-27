@@ -19,6 +19,8 @@ OWNERS = {
 OWNER = "semaprax.forecast-owner.v1"
 STEP = "semaprax.forecast-live-precharge.v1"
 MODULE = "semaprax.forecast-live-module.v1"
+PASS = "semaprax.forecast-pass.v1"
+PREFIX = "semaprax.forecast-mode6-step.v1"
 TERMS = "fixed_upper,call_proof,shared_callee_proof,prelude_hir,identity_carrier,identity_occurrence,hir_upper"
 ORDER = ("raw_total,raw_strings,raw_exact_expressions,raw_literal_absence,runtime_total,"
          "runtime_strings,runtime_exact_expressions,structure_input,string_input,fixed_before,"
@@ -54,6 +56,14 @@ def check_module(row, position, step):
             and row["pass_id"] == step["pass_id"] and row["hir_term_order"] == TERMS, path)
     for key in ("receiving", "retired_scratch_bytes", "full_cost", "retained_cost"):
         require(number(row[key]), key)
+    count = row["covered_expressions"]
+    maximum = row["maximum_covered_function"]
+    functions = row["covered_functions"]
+    # Two points each with 256 loan bits, two u16 queue slots and a flag.
+    require(all(map(number, (count, maximum, functions)))
+            and maximum <= min(count, 4096 // 2)
+            and functions <= count <= functions * maximum
+            and row["retired_scratch_bytes"] == 2 * (32 + 4 + 1) * count, path)
     for arm in ("full", "retained"):
         terms = row[f"actual_{arm}_hir_terms"]
         amounts = row[f"actual_{arm}_components"]
@@ -67,10 +77,33 @@ def check_module(row, position, step):
                 and retired <= upper and upper - retired + row["receiving"] == row[f"{arm}_cost"], path)
 
 
+def ordered(modules):
+    return sorted(modules, key=lambda r: (
+        -max(0, r["full_cost"] - r["retained_cost"]), r["path"]))
+
+
+def check_pass(name, step, modules, history):
+    # The observer's older ring can lose its prefix. Its terminal pass
+    # marker and these at most 16 immediately preceding steps fit together.
+    rows = [r for r in history if r["application"] == name and r["pass_id"] == step["pass_id"]]
+    require(len(rows) == step["sorted_step"] + 1 and all(number(r["pass_id"]) for r in rows), name)
+    marker = rows[-1]
+    require(marker["schema"] == PASS and marker["execution_mode"] == 6
+            and marker["completed"] is False, name)
+    retained = peak = 0
+    for i, (actual, module) in enumerate(zip(rows[:-1], ordered(modules))):
+        peak = max(peak, retained + module["full_cost"])
+        expected = dict(schema=PREFIX, path=module["path"], module_index=module["module_index"],
+                        sorted_step=i, retained_before=retained, peak_after=peak,
+                        full_cost=module["full_cost"], retained_cost=module["retained_cost"])
+        retained += module["retained_cost"]
+        expected["retained_after"] = retained
+        require(all(type(actual[k]) is type(v) and actual[k] == v for k, v in expected.items()), name)
+
+
 def refusal(modules):
     retained = 0
-    for i, row in enumerate(sorted(modules, key=lambda r: (
-            -max(0, r["full_cost"] - r["retained_cost"]), r["path"]))):
+    for i, row in enumerate(ordered(modules)):
         for phase, key in (("resolve", "full_cost"), ("retain", "retained_cost")):
             if retained + row[key] > CAP:
                 return row, phase, i, retained, row[key]
@@ -121,9 +154,11 @@ def reconcile(name, records, log):
 def read(lines, log):
     rows = [json.loads(line, object_pairs_hook=unique) for line in lines if line.startswith("{")]
     selected = [r for r in rows if r.get("schema") in (OWNER, STEP, MODULE)]
+    history = [r for r in rows if r.get("schema") in (PASS, PREFIX)]
     results = []
     for name, (count, _) in OWNERS.items():
         results.append(reconcile(name, selected[:count + 2], log))
+        check_pass(name, selected[1], selected[2:count + 2], history)
         selected = selected[count + 2:]
     require(not selected, "extra owner")
     return results

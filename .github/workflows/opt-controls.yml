@@ -134,6 +134,10 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_restores_decimal_fields_before_paths_and_authenticates_the_logical_page
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_bounds_packed_bytes_and_never_interprets_the_binary_trailer
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_rejects_malformed_markers_columns_and_delimiters
             cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_layout_old_invoice_and_selected_exact_short_sticky
             cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_noncall_neighbours_duplicates_and_foreign_owner
             cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_cold_and_reused_backing_through_drop

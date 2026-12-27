@@ -4,6 +4,7 @@ The sum is a lower bound before later validation. No compiler path is replayed
 and no unobserved pass is described as having completed.
 """
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -86,19 +87,39 @@ def check_pass(name, step, modules, history):
     # The observer's older ring can lose its prefix. Its terminal pass
     # marker and these at most 16 immediately preceding steps fit together.
     rows = [r for r in history if r["application"] == name and r["pass_id"] == step["pass_id"]]
-    require(len(rows) == step["sorted_step"] + 1 and all(number(r["pass_id"]) for r in rows), name)
+    later = step["phase"] == "later_validation"
+    done = later and step["would_refuse"] is False
+    length = len(modules) if later else step["sorted_step"]
+    require(len(rows) == length + 1 and all(number(r["pass_id"]) for r in rows), name)
     marker = rows[-1]
     require(marker["schema"] == PASS and marker["execution_mode"] == 6
-            and marker["completed"] is False, name)
+            and marker["completed"] is done, name)
     retained = peak = 0
+    winner = None
     for i, (actual, module) in enumerate(zip(rows[:-1], ordered(modules))):
-        peak = max(peak, retained + module["full_cost"])
+        if retained + module["full_cost"] > peak:
+            peak = retained + module["full_cost"]
+            winner = module["module_index"]
         expected = dict(schema=PREFIX, path=module["path"], module_index=module["module_index"],
                         sorted_step=i, retained_before=retained, peak_after=peak,
                         full_cost=module["full_cost"], retained_cost=module["retained_cost"])
         retained += module["retained_cost"]
         expected["retained_after"] = retained
         require(all(type(actual[k]) is type(v) and actual[k] == v for k, v in expected.items()), name)
+
+    if done:
+        term = "resolve_step"
+        if step["total"] > max(peak, retained):
+            winner, term = None, "later_validation"
+        elif retained > peak:
+            winner, term = ordered(modules)[-1]["module_index"], "retained_sum"
+        peak = max(peak, step["total"], retained)
+        require(marker["complete_attribution"] is True and number(marker["global_peak"])
+                and number(marker["retained_sum"]) and marker["global_peak"] == peak
+                and marker["retained_sum"] == retained and marker["winning_term"] == term
+                and type(marker["winning_module_index"]) is type(winner)
+                and marker["winning_module_index"] == winner, name)
+    return peak
 
 
 def refusal(modules):
@@ -108,7 +129,7 @@ def refusal(modules):
             if retained + row[key] > CAP:
                 return row, phase, i, retained, row[key]
         retained += row["retained_cost"]
-    raise ValueError("no refused module")
+    return None
 
 
 def reconcile(name, records, log):
@@ -116,14 +137,26 @@ def reconcile(name, records, log):
     count, digest = OWNERS[name]
     require([r["schema"] for r in records] == [OWNER, STEP] + [MODULE] * count
             and all(r["application"] == name for r in records), name)
-    require(owner["source"] == digest and owner["message"] == LIMIT and owner["code"] == "SPX-G171"
+    require(owner["source"] == digest
             and number(step["limit"]) and step["limit"] == CAP and number(step["pass_id"])
             and number(step["expected_modules"]) and step["expected_modules"] == count
-            and step["complete_live_components"] is True and step["would_refuse"] is True, name)
+            and step["complete_live_components"] is True, name)
     for index, row in enumerate(modules):
         check_module(row, index, step)
     require(len({r["path"] for r in modules}) == count, name)
-    row, phase, i, before, extra = refusal(modules)
+    total = sum(r["retained_cost"] for r in modules)
+    summary = dict(application=name, source=digest, retained_sum=total,
+                   retained_shortfall=max(0, total - CAP),
+                   receiving=sum(r["receiving"] for r in modules),
+                   retired_scratch=sum(r["retired_scratch_bytes"] for r in modules),
+                   before_retirement={key: sum(r["actual_retained_hir_terms"][j] for r in modules)
+                                      for j, key in enumerate(TERMS.split(","))})
+    stop = refusal(modules)
+    if stop is None:
+        return later_window(name, owner, step, modules, summary, log)
+    require(owner["message"] == LIMIT and owner["code"] == "SPX-G171"
+            and step["would_refuse"] is True, name)
+    row, phase, i, before, extra = stop
     expected = dict(module_index=row["module_index"], phase=phase, sorted_step=i, retained_before=before,
                     full_cost=row["full_cost"], retained_cost=row["retained_cost"],
                     additional=extra, total=before + extra)
@@ -134,6 +167,11 @@ def reconcile(name, records, log):
     help_text = owner["help"]
     require(f"{i} earlier module(s) retain {before} bytes of filtered output, and {operation}, "
             f"which exceeds the {CAP}-byte budget." in help_text, path)
+    match_denial(name, help_text, log)
+    return dict(summary, first_refusal=expected, path=path)
+
+
+def match_denial(name, help_text, log):
     if name == SHIFT:
         marker = f"test {CASES['ShiftSim15']} ... FAILED\n"
         require(log.count(marker) == 1, name)
@@ -142,13 +180,56 @@ def reconcile(name, records, log):
                                    f'path: None, span: None, help: Some("{help_text}")') == 1, name)
     else:
         require(log.count(f"error[SPX-G171]: {LIMIT}\n  help: {help_text}\n") == 1, name)
-    total = sum(r["retained_cost"] for r in modules)
-    return dict(application=name, first_refusal=expected, path=path, source=digest,
-                retained_sum=total, retained_shortfall=max(0, total - CAP),
-                receiving=sum(r["receiving"] for r in modules),
-                retired_scratch=sum(r["retired_scratch_bytes"] for r in modules),
-                before_retirement={key: sum(r["actual_retained_hir_terms"][j] for r in modules)
-                                   for j, key in enumerate(TERMS.split(","))})
+
+
+def later_window(name, owner, step, modules, summary, log):
+    """Only after both charges of every sorted module independently fit."""
+    total = summary["retained_sum"]
+    scratch = 74 * max(r["maximum_covered_function"] for r in modules)
+    count = sum(r["covered_functions"] for r in modules)
+    fixed, stride = owner["directory_fixed"], owner["directory_entry"]
+    require(number(fixed) and fixed and number(stride) and stride, name)
+    directory = (fixed + count * stride) if count else 0
+    extra = scratch + directory
+    end = total + extra
+    require(number(end), name)
+    expected = dict(module_index=None, sorted_step=None, full_cost=None, retained_cost=None,
+                    phase="later_validation", retained_before=total,
+                    maximum_scratch_bytes=scratch, directory_bytes=directory,
+                    additional=extra, total=end, would_refuse=end > CAP)
+    require(all(type(step[k]) is type(v) and step[k] == v for k, v in expected.items()), name)
+    failed = owner["code"] == "SPX-G171" and owner["message"] == LIMIT
+    label = "ShiftSim15" if name == SHIFT else "Normalizer"
+    summaries = [line for line in log.splitlines() if line.startswith(f"- {label} — ")]
+    if failed:
+        require(summaries == [f"- {label} — refused at 64 MiB (unqualified)"], name)
+        help_text = owner["help"]
+        match_denial(name, help_text, log)
+        if end > CAP:
+            require(f"final retained-validation forecast: all {len(modules)} module(s) retain "
+                    f"{total} bytes of filtered output, and one function's maximum rebuild scratch "
+                    f"plus the canonical lookup directory requires {extra} more bytes beside that "
+                    f"complete retained output, which exceeds the {CAP}-byte budget." in help_text, name)
+            result = "validation_forecast_refused"
+        else:
+            require(help_text.startswith("live graph construction, not the static admission pre-charge, "
+                                         "exceeded the budget: the pre-charge forecast "), name)
+            result = "live_refused"
+    else:
+        require(end <= CAP and all(owner[k] is None for k in ("code", "message", "help")), name)
+        if name == SHIFT:
+            marker = f"test {CASES['ShiftSim15']} ... "
+            require(log.count(marker) == 1 and marker + "ok\n" in log
+                    and summaries == ["- ShiftSim15 — passed"], name)
+            result = "codec_generation_and_owner_passed"
+        else:
+            require(summaries == ["- Normalizer — check passed"]
+                    and len(re.findall(r"^verified project catalog-normalizer \(sha256:[0-9a-f]{64}\)$",
+                                       log, re.M)) == 1
+                    and f"error[SPX-G171]: {LIMIT}" not in log, name)
+            result = "manifest_check_passed"
+    return dict(summary, outcome=result, validation_window=expected,
+                first_refusal=expected if end > CAP else None)
 
 
 def read(lines, log):
@@ -158,7 +239,10 @@ def read(lines, log):
     results = []
     for name, (count, _) in OWNERS.items():
         results.append(reconcile(name, selected[:count + 2], log))
-        check_pass(name, selected[1], selected[2:count + 2], history)
+        peak = check_pass(name, selected[1], selected[2:count + 2], history)
+        if results[-1].get("outcome") == "live_refused":
+            require(f"forecast {peak} bytes for {count} module(s) and fit within {CAP},"
+                    in selected[0]["help"], name)
         selected = selected[count + 2:]
     require(not selected, "extra owner")
     return results

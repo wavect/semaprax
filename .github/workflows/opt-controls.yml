@@ -127,7 +127,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_forecast_rows
+          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_owner_outcomes
           cd "$GITHUB_WORKSPACE"
           cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$RUNNER_TEMP/forecast.log" | tee "$RUNNER_TEMP/selected.log" || {
             tail -c 2400 "$RUNNER_TEMP/forecast.log"

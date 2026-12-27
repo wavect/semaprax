@@ -111,3 +111,94 @@ class Forecast(unittest.TestCase):
                     probe.reconcile(name, rows, bad)
         with self.assertRaises(ValueError):
             probe.read(['{"schema":"one","schema":"two"}'], "")
+
+
+def validation_case(outcome):
+    """Independent 12-module receipt. One nonempty directory, scratch max 74."""
+    name = probe.NORMAL
+    records, _ = fixture(name)
+    owner, step, *modules = records
+    owner.update(directory_fixed=128, directory_entry=16)
+    late = outcome == "validation_forecast_refused"
+    peak = probe.CAP + int(late)
+    retained = peak - 218
+    # Put the only covered function in the first module. Its retired scratch
+    # is live again during validation. No individual module exceeds CAP.
+    for index, row in enumerate(modules[:2]):
+        charge = (retained - 11 * 67 + 74) if index == 0 else 67
+        row.update(full_hir=charge-2, retained_hir_before_scratch=charge-2,
+                   full_cost=charge, retained_cost=charge)
+        for arm in ("full", "retained"):
+            terms = row[f"actual_{arm}_hir_terms"]
+            components = row[f"actual_{arm}_components"]
+            terms[0] = components[10] = charge-17
+            terms[6] = components[13] = components[18] = charge-2
+    modules[0].update(covered_expressions=1, maximum_covered_function=1, covered_functions=1,
+                      retired_scratch_bytes=74, retained_cost=retained - 11 * 67)
+    step.update(module_index=None, phase="later_validation", sorted_step=None, full_cost=None,
+                retained_cost=None, retained_before=retained, maximum_scratch_bytes=74,
+                directory_bytes=144, additional=218, total=peak, would_refuse=late)
+    history, running, maximum = [], 0, 0
+    for i, row in enumerate(modules):
+        maximum = max(maximum, running + row["full_cost"])
+        history.append(dict(schema=probe.PREFIX, application=name, pass_id=4, path=row["path"],
+                            module_index=i, sorted_step=i, retained_before=running, peak_after=maximum,
+                            full_cost=row["full_cost"], retained_cost=row["retained_cost"],
+                            retained_after=running + row["retained_cost"]))
+        running += row["retained_cost"]
+    history.append(dict(schema=probe.PASS, application=name, pass_id=4, completed=not late,
+                        complete_attribution=not late, execution_mode=6, global_peak=None if late else peak,
+                        retained_sum=None if late else retained, winning_module_index=None,
+                        winning_term=None if late else "later_validation"))
+    if outcome == "manifest_check_passed":
+        owner.update(code=None, message=None, help=None)
+        log = "verified project catalog-normalizer (sha256:" + "1"*64 + ")\n- Normalizer — check passed\n"
+    else:
+        if late:
+            text = (f"final retained-validation forecast: all 12 module(s) retain {retained} bytes of "
+                    "filtered output, and one function's maximum rebuild scratch plus the canonical "
+                    "lookup directory requires 218 more bytes beside that complete retained output, "
+                    f"which exceeds the {probe.CAP}-byte budget.")
+        else:
+            text = ("live graph construction, not the static admission pre-charge, exceeded the budget: "
+                    f"the pre-charge forecast {peak} bytes for 12 module(s) and fit within {probe.CAP}, "
+                    "with a.spx the largest.")
+        owner["help"] = text
+        log = f"error[SPX-G171]: {probe.LIMIT}\n  help: {text}\n- Normalizer — refused at 64 MiB (unqualified)\n"
+    return records + history, log
+
+
+class LaterValidation(unittest.TestCase):
+    def test_exact_limit_one_over_and_live_failure_are_distinct(self):
+        first, prefix = capture(probe.SHIFT)
+        for kind in ("validation_forecast_refused", "live_refused", "manifest_check_passed"):
+            rows, log = validation_case(kind)
+            result = probe.read(map(json.dumps, first + rows), prefix + log)[1]
+            self.assertEqual(result["outcome"], kind)
+            self.assertEqual(result["retained_shortfall"], 0)
+            self.assertEqual(result["first_refusal"] is None, kind != "validation_forecast_refused")
+
+    def test_contradictory_later_evidence_is_rejected(self):
+        first, prefix = capture(probe.SHIFT)
+        for kind in ("validation_forecast_refused", "live_refused", "manifest_check_passed"):
+            rows, log = validation_case(kind)
+            for i, key, wrong in ((0, "directory_fixed", 127), (1, "maximum_scratch_bytes", 0),
+                                  (1, "sorted_step", 12), (1, "total", 0), (1, "additional", 219),
+                                  (1, "would_refuse", 1), (-2, "peak_after", 0),
+                                  (-1, "completed", kind == "validation_forecast_refused")):
+                bad = copy.deepcopy(rows)
+                bad[i][key] = wrong
+                with self.subTest(kind=kind, key=key), self.assertRaises(ValueError):
+                    probe.read(map(json.dumps, first + bad), prefix + log)
+            for bad in ("", log + log, log.replace("Normalizer", "another")):
+                with self.subTest(kind=kind), self.assertRaises(ValueError):
+                    probe.read(map(json.dumps, first + rows), prefix + bad)
+
+    def test_both_original_refusal_snapshots_round_trip(self):
+        base = Path(__file__).resolve().parents[2] / "docs/evidence/opt-legacy-20261227"
+        for revision in ["e41f56a87", "f1da761a0"]:
+            root = base / f"forecast-{revision}"
+            with (root / "rows.jsonl").open() as stream:
+                report = probe.read(stream, (root / "owners.txt").read_text())
+            self.assertEqual(json.dumps(report, indent=2, sort_keys=True) + "\n",
+                             (root / "forecast.json").read_text())

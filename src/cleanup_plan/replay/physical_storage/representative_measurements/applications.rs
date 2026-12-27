@@ -186,6 +186,18 @@ fn occupied_application_scratch_cannot_change_the_measured_source_inventory() {
 #[test]
 #[ignore = "diagnostic only, requires the original 64 MiB image and matched owner logs"]
 fn original_cap_forecast_rows() {
+    observe_cap_owners(false);
+}
+
+/// Same receiving routes as #3299. Require the exact independent owner
+/// transcript even after the final retained-validation pre-charge fits.
+#[test]
+#[ignore = "diagnostic only, requires original 64 MiB and matched owner logs"]
+fn original_cap_owner_outcomes() {
+    observe_cap_owners(true);
+}
+
+fn observe_cap_owners(allow_complete: bool) {
     assert_eq!(crate::workspace_graph::MAX_BUILDER_BYTES, 67_108_864);
     for (name, prefix) in APPLICATIONS.into_iter().skip(1) {
         let report = crate::workspace_graph::forecast_observation::Report::prepare(name);
@@ -205,17 +217,36 @@ fn original_cap_forecast_rows() {
                 }
             }
         };
-        let errors = result.expect_err("re-evaluate the diagnostic probe after admission");
-        assert_eq!(errors.len(), 1);
-        let error = &errors[0];
-        assert_eq!(error.code, "SPX-G171");
         assert_eq!(digest(&source), original);
-        assert_eq!(digest(&scratch), original);
+        let errors = match result {
+            Err(errors) => {
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, "SPX-G171");
+                errors
+            }
+            Ok(()) if allow_complete => Vec::new(),
+            Ok(()) => panic!("re-evaluate the diagnostic probe after admission"),
+        };
+        // A successful generation installs both codecs in this private
+        // directory. An error, or a read-only project, must leave it intact.
+        if !errors.is_empty() || prefix.is_none() {
+            assert_eq!(digest(&scratch), original);
+        }
+        let error = errors.first();
+        // Derive the target's per-entry and nonempty fixed allowance
+        // independently of the observed live directory.
+        let directory = crate::hir::retained_scalar_directory_bound;
+        let one = directory(1).unwrap();
+        let stride = directory(2).unwrap().checked_sub(one).unwrap();
+        assert_eq!(directory(0), Some(0));
+        assert!(stride > 0 && one > stride);
         eprintln!(
             "{}",
             serde_json::json!({
                 "schema": "semaprax.forecast-owner.v1", "application": name, "source": original,
-                "message": error.message, "help": error.help, "code": error.code,
+                "message": error.map(|e| &e.message), "help": error.map(|e| &e.help),
+                "code": error.map(|e| e.code), "directory_fixed": one - stride,
+                "directory_entry": stride,
             })
         );
     }

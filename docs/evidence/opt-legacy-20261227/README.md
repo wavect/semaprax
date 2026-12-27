@@ -673,3 +673,27 @@ fixtures do not identify the Catalog23 refusal. Of 27 library controls,
 26 passed. The source reconstruction correctly detected that the temporary
 ceiling patch changed `src/workspace_graph.rs` from 229,877 bytes to
 229,876. It requires the unmodified shipping checkout.
+
+### What if the final module fits?
+
+The #3365 observer keeps the older refusal-only selector. The additional
+`original_cap_owner_outcomes` selector also captures completed pre-charges.
+It uses the same sources, digest checks and application entry points.
+A successful ShiftSim generation writes the two generated sources in a
+private copy. The original source must remain unchanged on every outcome.
+
+After every sorted module fits, the [reader](../../../scripts/opt3299_forecast.py)
+checks the later validation window independently. The largest covered
+function contributes 74 bytes per expression. The directory contributes
+one target-specific carrier charge if nonempty, plus one entry per covered
+function across all modules. The observer derives the two sizes from the
+actual one- and two-entry layouts on that target. The reader checks the
+whole prefix history, final pass marker, retained sum, peak and winning
+term before accepting a completed pass. A live refusal has to name that
+same forecast in the independent owner's output. Passing the Normalizer
+manifest check still requires a separate functional run to qualify the
+workload. An incomplete transcript grants no admission.
+
+```sh
+python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+```

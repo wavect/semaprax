@@ -259,10 +259,19 @@ matches any path and `"file_read_text in/a.txt"` matches only `in/a.txt`.
 
 The operations are `args_len`, `arg_utf8`,
 `stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
-`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
-`stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
+`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write`,
+`stderr_write` and `clock_read`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
 `stdout_append` and `println` are `stdout_write` calls, one for each write, and
 `stderr_append` and `eprintln` are `stderr_write` calls.
+
+All four call expectations accept `clock_read` in a single-file interpreter
+test with `clock.read` and [a fixed time](#a-given-clock). For example,
+`@expect_call_count("clock_read", "1")` distinguishes reading once from
+reading once per item, even though the time stays fixed.
+`@expect_followed_by("clock_read", "stdout_write")` requires a later write
+after every read. A skipped branch makes no call. The trace lists only
+`clock_read`, without the time. A path or answer qualifier is `SPX-P131`.
+An expectation never supplies a time or enables the host clock.
 
 ```semaprax
 module order.tests;

@@ -44,12 +44,16 @@ def measure(nodes):
 
     with patch.object(body_proof, "_check", body_proof._solve):
         oracle, fresh = run()
-    with patch.object(body_proof, "_obviously_false", literal_only):
-        before, old = run()
-    with patch.object(body_proof, "_obviously_false", reflexive):
-        previous, prior = run()
-    after, current = run()
-    require(oracle == before == previous == after, "complete proof rows differ")
+    # Freeze all three historical predicates, including the #3150 result.
+    with patch.object(body_proof, "_negates_premise", return_value=False):
+        with patch.object(body_proof, "_obviously_false", literal_only):
+            before, old = run()
+        with patch.object(body_proof, "_obviously_false", reflexive):
+            previous, prior = run()
+        after, current = run()
+    live, count = run()
+    require(oracle == before == previous == after == live, "complete proof rows differ")
+    require(count == current, "unexpected premise shortcut on the identity trial")
     return after, fresh, old, prior, current
 
 

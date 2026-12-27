@@ -45,7 +45,7 @@ import json
 import pathlib
 
 from .budget import BudgetLedger, RetriesExhaustedError
-from .contracts import SolverRequest, SolverResponse, TranscriptEntry
+from .contracts import SolverRequest, SolverResponse, TranscriptEntry, require_cost
 from .transport import SolverTransport
 
 FIXTURE_SCHEMA = "benchmark.cross_language.agent.replay_fixture.v1"
@@ -68,6 +68,8 @@ class ReplayTransport(SolverTransport):
                 f"expected {FIXTURE_SCHEMA!r}"
             )
         self.attempts = document["attempts"]
+        for row in self.attempts:
+            require_cost(row["cost_usd"], "cost_usd")
 
     def complete(self, request: SolverRequest) -> SolverResponse:
         ledger = BudgetLedger(request.budget)

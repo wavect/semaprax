@@ -126,6 +126,31 @@ own oracle pass by rewriting it.
 
 ## Budget enforcement fails closed
 
+The driver validates the cost ceiling and both per-1K rates before constructing
+a request. Dollar amounts must be finite nonnegative numbers representable
+within the floating-point range. Booleans are invalid. Zero is valid, including
+for the local no-spend protocol. Specialization plans validate this ceiling
+before writing a schedule. For #326, accounting authenticates the finite-cost
+validator first, then reverses just its changes to verify and report the exact
+historical builder bytes. Both plan digests remain pinned. Local replay binds
+the proposal and schedule to the exact frozen resource policy before any
+model probe.
+
+Replay validates every recorded charge before applying the first attempt.
+The ledger compares the unrounded cumulative amount against the inclusive
+ceiling. A rejected or overflowing addition leaves all usage counters intact.
+Pricing a token count separately rejects a nonfinite estimate. The replay
+charges come from the fixture, independent of the rate estimate.
+
+The [CLI](../../cli-tokens-v1/live_campaign.py) and
+[event simulation](../../event-sim-tokens-v1/campaign.py) Claude campaigns
+use a different policy. An optional per-attempt cap must be strictly positive
+and finite. Both validate the cap and rate card at planning and on receipt
+before setting up calibration or a trial. Estimates and totals reject
+overflow. The Codex adapter still refuses a supplied cap. These checks cover
+local inputs and accounting only. They neither authorize a run nor establish
+what a provider charged.
+
 ```sh
 # Same command as above, but --max-prompt-tokens 10 instead of 100000.
 python3 benchmarks/cross-language-v1/agent/run_agent.py ... --max-prompt-tokens 10 --output /tmp/agent-budget.json

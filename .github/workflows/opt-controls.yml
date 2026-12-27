@@ -194,6 +194,24 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Compare exact compact Project context and CLI byte limits
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          projection=cli_driver::cli::context::projection_tests
+          cases=(
+            "$projection::compact_matches_complete_projection_at_exact_and_one_short_utf8_sizes"
+            "$projection::repeated_edges_count_to_the_end_without_retaining_oversized_output"
+            "$projection::malformed_tail_still_wins_after_output_overflow"
+            "$projection::authenticated_calculator_directory_and_manifest_match_previous_projection"
+            cli_context_accepts_an_authenticated_project_without_graph_transfer
+          )
+          log="$RUNNER_TEMP/context.log"
+          cargo test --offline --locked --color never -p semaprax --bin semaprax --test agent_context_v2 --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

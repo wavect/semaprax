@@ -25,6 +25,13 @@ preserves v1's forward traversal default. Project context covers its six
 structural edge families and the calls inside one file, and therefore rejects the single-file `--filters`
 option rather than pretending that filter changed the result.
 
+The Project renderer borrows the decoded input fields and bounds its output
+buffer by the public byte limit. On overflow it discards the buffered prefix
+and counts the remaining escaped bytes to report the complete size. A later
+malformed field still fails structural validation. The CLI newline is outside
+this limit. The authenticated source and its decoded JSON have separate
+storage costs.
+
 To avoid repeating field names on every fact, the compact schema uses closed
 positional rows:
 

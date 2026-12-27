@@ -594,3 +594,38 @@ Only the three Cargo log lines are excluded.
 dir=docs/evidence/opt-legacy-20261227/forecast-e41f56a87
 python3 -B scripts/opt3299_forecast.py "$dir/rows.jsonl" "$dir/owners.txt" | cmp - "$dir/forecast.json"
 ```
+
+### Paid backing and header comparisons at 65b541265
+
+The [serial Linux job](https://github.com/wavect/semaprax/actions/runs/52123195611/job/161172602634)
+passed the 12 selected library controls and production library Clippy.
+The [recorded rows](backing-65b541265.txt) retain the separate payer, work
+and through-release observations on this 64-bit target.
+
+For #3336, immutable command declarations reduced the callee field from
+24 to 8 bytes and the arena row from 120 to 104 bytes. The table occupies
+544 static bytes, excluding linker padding, dispatch code and jump tables.
+Each host dispatch pays 194 bytes and one work unit. Both payers gave
+the same charges for the tested backing and payloads.
+
+| Fixture | Current bytes | Trial bytes |
+| --- | ---: | ---: |
+| No calls | 16,864 | 16,816 |
+| Dense | 24,376 | 23,368 |
+| Mixed | 18,350 | 18,304 |
+| Host | 16,884 | 17,030 |
+| Alternating | 90,770 | 90,150 |
+| Reused host, 16 passes | 264,744 | 267,800 |
+
+For #3337, the packed initial edge masks saved 2,688 charged bytes on
+510 edges with no live loans. They cost 1,392 more on an empty graph,
+71,856 more with a single loan, 114,736 more on mixed rows, 142,704 more
+on dense rows, and 196,880 more at 32 loans. At 33 loans the unchanged
+fallback paid 392 additional bytes. The trial includes ordered publication
+and termination rows. It excludes later terminal recomputation and endpoint
+union. Neither trial changes production storage.
+
+For #3339 the two-function fixture saved 6,192 bytes on each forecast arm
+with or without an import. Pair payment rose by 576 bytes in both cases.
+Full HIR construction requested 455,201 and 604,786 bytes respectively
+through release. These observations cannot establish application admission.

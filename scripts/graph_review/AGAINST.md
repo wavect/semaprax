@@ -99,6 +99,34 @@ integers together within one gap, preserving order and equality and
 keeping Boolean values separate. A witness for **absence** of a result
 retains its original spacing. No general theorem prover is invoked.
 
+## Can an ensures guard hide a bad result?
+
+For one persistent function in a checked snapshot, inspect every lazy
+`&&` and `||` in its postconditions. Use an absolute compiler path in
+`SPX` and a private scratch directory in `TMPDIR`.
+
+```sh
+python3 -IB scripts/graph_review/guard_reach.py --compiler "$SPX" \
+  --source "$SOURCE" --function demo.copy
+"$SPX" interpret "$SOURCE" --function demo.copy --arg 7
+```
+
+In `copy(x: i64) -> i64` with `requires x >= 0`, the clause
+`ensures x >= 0 || result == x` skips the equality on every admitted
+input. A body returning `0` succeeds for `7`. Changing the guard to
+`x < 0` makes the equality live and the same call fails its postcondition.
+Returning `x` then yields `7` with the equality still live.
+
+The `semaprax.guard-reach.v1` report lists right operands in operator
+preorder by zero-based `ensures` index and graph field `path`. It distinguishes
+`empty_domain`, `blocked_by_earlier_ensures`, `blocked_by_parent` and
+`guard_dead` (the operator runs but always skips its right side). A `live`
+witness gives positional arguments and a candidate result reaching the
+operand. It may fail that clause or differ from the actual body result.
+The same scalar order cells and eight-million-unit valuation cap apply.
+Exit 0 means analysis completed. Unsupported clauses and budget overruns
+exit 1 without a report.
+
 ## Receipt and resource limits
 
 `semaprax.module-contract-review.v1` binds exact source and graph hashes,

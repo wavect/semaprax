@@ -489,7 +489,8 @@ impl<W: Write> Server<W> {
     /// The project that lists the document, or why it could not be read.
     fn project(&self, uri: &str) -> Option<Result<Project, Vec<Diagnostic>>> {
         let path = text::path(uri)?;
-        let root = project::locate(&path, &self.folders)?;
+        let mut roots = project::roots(&path, &self.folders).peekable();
+        roots.peek()?;
         // Decode each open URI once. Only a listed member can block this
         // project, and two spellings never compete by map order or version.
         let mut overlays = BTreeMap::new();
@@ -503,7 +504,9 @@ impl<W: Write> Server<W> {
             }
         }
         let open = |path: &Path| overlays.get(path).copied();
-        Project::load(&root, &path, open).transpose()
+        // Only Ok(None), a valid manifest omitting this path, can continue.
+        // A read, parse or overlay failure belongs to this request.
+        roots.find_map(|root| Project::load(root, &path, open).transpose())
     }
 
     /// Check every stale document and send its diagnostics.

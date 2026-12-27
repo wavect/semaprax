@@ -134,9 +134,13 @@ functions but not of its types.
 ## Project files
 
 A document below a folder the client opened (`rootUri` or `workspaceFolders`)
-belongs to the nearest `semaprax.toml` that lists it. The server then checks
-the complete project with the open documents in place of their saved text, and
-reports errors in every listed source. All other documents are checked alone,
+belongs to the nearest `semaprax.toml` that lists it. If a valid nested
+manifest omits the document, the server continues up to the opened folder.
+An unreadable or invalid manifest stops the search. Once a manifest lists
+the document, errors in its sources or open buffers cannot send the request
+to a parent project. The server checks the complete project with open
+documents in place of their saved text and reports errors in every listed
+source. If no manifest lists the document, the server checks it alone,
 as `semaprax check <file>` does.
 
 Local absolute URIs such as `file:/work/app.spx`, `file:///work/app.spx`

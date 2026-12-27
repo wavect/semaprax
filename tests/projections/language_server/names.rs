@@ -526,3 +526,72 @@ fn language_server_explains_a_type_mismatch_on_request() {
         shop.session.stop();
     }
 }
+
+fn nested_shop(shop: &Shop, manifest: &str) {
+    std::fs::create_dir(shop.root.join("src/src")).unwrap();
+    for (name, text) in &shop.texts {
+        std::fs::write(shop.root.join(format!("src/src/{name}.spx")), text).unwrap();
+    }
+    std::fs::write(shop.root.join("src/semaprax.toml"), manifest).unwrap();
+}
+
+#[test]
+fn language_server_nested_manifest_skips_only_unlisted_projects_within_the_open_folder() {
+    let mut shop = Shop::open(json!({}));
+    let expected = shop.found("    price", true);
+    assert_eq!(expected.len(), 4);
+    nested_shop(&shop, MANIFEST);
+    assert_eq!(shop.found("    price", true), expected);
+
+    let base = shop.uri("base");
+    let shifted = BASE.replace(r#"@id("shop.price")"#, "// Unsaved 🙂\n@id(\"shop.price\")");
+    assert_eq!(shop.session.open(&base, &shifted), json!([]));
+    let line = shifted
+        .lines()
+        .position(|l| l.starts_with("fn price"))
+        .unwrap();
+    assert_eq!(
+        shop.ask("definition", "    price", json!({}))["result"],
+        json!({"uri":base, "range":span(line, 3, 8)})
+    );
+    let app = shop.uri("app");
+    shop.session.stop();
+
+    // Now only the inner folder is open. The outer provider is out of scope.
+    let mut inner = Session::start(Some(&shop.root.join("src")));
+    inner.open(&app, APP);
+    assert_eq!(inner.at("definition", &app, 13, 5), Value::Null);
+    let separate = uri(&shop.root.join("src/separate.spx"));
+    assert_eq!(inner.open(&separate, SAMPLE), json!([]));
+    inner.stop();
+}
+
+#[test]
+fn language_server_nested_manifest_keeps_the_nearest_owner_and_its_refusals() {
+    let mut shop = Shop::open(json!({}));
+    // Both manifests list src/app.spx, each with a different provider path.
+    nested_shop(&shop, &MANIFEST.replace("src/app.spx", "app.spx"));
+    let base = uri(&shop.root.join("src/src/base.spx"));
+    assert_eq!(shop.session.open(&base, BASE), json!([]));
+    let definition =
+        |shop: &mut Shop| shop.ask("definition", "    price", json!({}))["result"].take();
+    assert_eq!(definition(&mut shop)["uri"], base);
+    let alias = base.replace("base.spx", "%62ase.spx");
+    assert_eq!(shop.session.open(&alias, BASE)[0]["code"], "SPX-I001");
+    assert_eq!(definition(&mut shop), Value::Null);
+    shop.session.tell(
+        "textDocument/didClose",
+        json!({"textDocument":{"uri":alias}}),
+    );
+    assert_eq!(definition(&mut shop)["uri"], base);
+
+    // A parse error or failed UTF-8 read must not select the valid parent.
+    let path = shop.root.join("src/semaprax.toml");
+    for invalid in [b"invalid manifest".as_slice(), &[0xff]] {
+        std::fs::write(&path, invalid).unwrap();
+        assert_eq!(definition(&mut shop), Value::Null);
+    }
+    std::fs::write(path, MANIFEST).unwrap();
+    assert_eq!(definition(&mut shop)["uri"], shop.uri("base"));
+    shop.session.stop();
+}

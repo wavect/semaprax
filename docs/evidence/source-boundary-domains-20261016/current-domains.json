@@ -3231,6 +3231,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/fields.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
         "src/workspace_graph/expected_projection/prelude_forecast.rs",
         "src/workspace_graph/expected_projection/record_traversal.rs",
         "src/workspace_graph/expected_projection/retained_scratch.rs",
@@ -3270,9 +3271,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "fcbf2098f202d5cf3950e8cfb14ed2bc633faffc5045bfeba7dda8d96d30b2d1",
-      "full_raw_sha256": "7cdb3a71520b513259c9cc81f642d313850974c0ac6cbc1354c97be26aea2c0a",
-      "full_authenticated_production_sha256": "9fcb0a1a99e07f2fcc138e151d3635ceffd5e7978857e4a35cb56befd27309ae"
+      "full_manifest_sha256": "f35aae4204cdf73a046d894a84b555eee1e8f1b2ebcffe7acbe3b615af2fe95c",
+      "full_raw_sha256": "6b77733f904543ebdc3ea48af638a4923120ff8978b3b749b62d0ac647e6421f",
+      "full_authenticated_production_sha256": "61df037cb052ea27d71ad62f7da89d52aa08514dd6885822556d63275349adbd"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3649,6 +3650,8 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/view_read_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads/tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/root_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/view_call_tests.rs",
@@ -3818,6 +3821,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/fields.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
         "src/workspace_graph/expected_projection/prelude_forecast.rs",
         "src/workspace_graph/expected_projection/private_layout.rs",
         "src/workspace_graph/expected_projection/private_layout/authority.rs",
@@ -4615,9 +4619,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "ca491fc44bdeb38a641c0a81dffef74fa581c2a525590310e7595293aa401366",
-      "full_raw_sha256": "729d939299a4757c7fdbf46c328f115e253719b14a9aa68cd2266f6b2cba0628",
-      "full_authenticated_production_sha256": "47c9006e17ce76c5de54a996963b7336fa0ecd37ae1079e43211fbd88f57d286"
+      "full_manifest_sha256": "f7209bf8b925574fba5e9d750621afd163479cdc425ab1835d1a40eafa434a51",
+      "full_raw_sha256": "f3e8f86c406e79334dcc01e57503e19f1a99c1c521c0d089c8d302bd3f589f79",
+      "full_authenticated_production_sha256": "28450558131210b9ecaf3d6da27d1a9c3513bab9af72453811fd1f31917777fe"
     }
   }
 }

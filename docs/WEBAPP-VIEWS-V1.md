@@ -1,0 +1,104 @@
+# Typed webapp views v1
+
+[Workboard](../examples/webapp/workboard.spx) defines a task tracker in one
+SEMAPRAX module. Its records and functions describe the stored data, sign-in
+rule, workflow, write policy and presentation. The compiler generates the
+browser and server. Change the module and generate again to change the view.
+There is no HTML or JavaScript to maintain.
+
+This is a local example. Focused compiler and browser verification is pending.
+
+## Try Workboard
+
+From the repository root, use a SEMAPRAX compiler with typed webapp views,
+Node.js 22 or later, and a current Chromium browser. Use a fresh directory
+for this example and keep the server on loopback.
+
+```sh
+WORKBOARD="$(mktemp -d)"
+semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
+node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
+```
+
+Open the loopback URL printed by the server.
+
+1. Choose **Member**, then **+ New Member**. Enter an email such as
+   `alex@example.test`, check **active**, and set a new password of at least
+   eight UTF-8 bytes. Choose **Create**. During setup anyone who can reach the
+   server has unrestricted access until the first password is set.
+2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
+   Enter `Review release notes` for **title** and `8` for **points**.
+   Both **stage** and **review** start at `Open`. Choose **Create**.
+3. Look for the title, **Points 8** and **Ready** on the detail page. The
+   example estimates two hours per point and highlights tasks at 16 hours
+   or more. Choose **Back to list**. Switch between **Cards**, **List**,
+   **Board by stage** and **Board by review** on the same filtered page.
+4. Choose **Edit** on the card in either board. Set **stage** to `Done`
+   and choose **Save**. The mixed proposal is refused. Leave **stage** at
+   `Done`, set **review** to `Done` and save both together. The badge
+   becomes **Complete**. Neither workflow permits a return to `Open`.
+
+To revisit the same data, stop the server with Ctrl+C and run the following
+in the same shell. Sign in again if prompted.
+
+```sh
+node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data"
+```
+
+Use disposable credentials and data. Workboard admits active members and
+does not restrict member administration or task reads by role. Its task
+policy checks agreement between two fields. It is unsuitable for a shared
+deployment requiring account isolation.
+
+## Declare a view
+
+For an entity named `Task`, pair a presentation record named `TaskView` with
+one pure function named `task_view`. Use the entity's canonical snake-case
+path as the function prefix. In [the example](../examples/webapp/workboard.spx)
+the function takes `title: string`, `points: i64` and `stage: Stage`.
+Parameters select fields of the current row by exact name and type. Omit
+fields you do not need. The body returns a direct literal of the matching
+view record. The compiler evaluates its field expressions once each in
+the order written, using the supported webapp expression subset.
+
+| Field | Type | Browser behavior |
+| --- | --- | --- |
+| `title` | `string`, required | Card and board link text or detail heading. An empty title falls back to the row number. |
+| `subtitle` | `string`, optional | Supporting text, omitted when empty. |
+| `badge` | `string`, optional | Short label, omitted when empty. |
+| `highlight` | `bool`, optional | Selects predefined emphasis when true. |
+
+All text becomes text nodes. Try a task titled `<b>Review</b>` to see the
+literal brackets. The generated client owns the layout, styles, links and
+actions. View values cannot supply markup, URLs, CSS or event handlers.
+
+Use ordinary row invariants for stored values. Workboard requires a nonempty
+title and nonnegative points. A view record cannot carry invariants, and a
+view function cannot carry effects, contracts or protocols. A conflicting
+`view` field, ambiguous owner, reference to the presentation record or
+second convention on it can produce `SPX-WA102`. For `SPX-WA103`, check
+that the result is a direct record literal and each field expression is
+supported. A record name ending in `View` alone does not opt in. A scalar
+`task_view` retains the ordinary computed-field convention.
+
+## Data, permissions and failure
+
+The browser evaluates views on readable rows. The presentation record has
+no collection, storage schema, migration, form field or CSV columns.
+Changing only presentation does not migrate stored rows. Use
+`semaprax webapp examples/webapp/workboard.spx --api` to inspect the data
+surface. Omitting a field from a view does not hide it from the API.
+
+Workboard's `task_can_write` requires `stage == review`. Each selector
+offers legal individual steps, and the browser evaluates the combined row
+when saving. The server independently checks the current row, the proposed
+row, transitions and invariants. A view cannot grant read or write access.
+See [coordinated workflow changes](WEBAPP-PROJECTION-V3.md#coordinated-workflow-changes)
+and [sign-in and CSRF](WEBAPP-PROJECTION-V3.md#sign-in-and-csrf).
+
+For a checked arithmetic example, create a second task with
+`9223372036854775807` points. The value fits an `i64` and satisfies the
+record invariant. Doubling it in `highlight` overflows. That task's view
+falls back to its row number and **View unavailable**. The other cards
+remain visible. Use **List** or the row number to inspect the stored data
+and edit the points down to a representable estimate.

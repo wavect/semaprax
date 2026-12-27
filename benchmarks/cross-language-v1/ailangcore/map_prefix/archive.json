@@ -1,0 +1,689 @@
+{
+  "map_chunks.c": [
+    [
+      5,
+      6,
+      [
+        " * of one chunk and counts up the starts of the chunks after it, so few chunks\n",
+        " * are short and many are long. */\n"
+      ]
+    ],
+    [
+      10,
+      11,
+      [
+        "    uint32_t len;\n",
+        "    uint32_t shared; /* the bytes at the start of all its text keys that `leads` leave out */\n"
+      ]
+    ],
+    [
+      12,
+      12,
+      [
+        "\n",
+        "/* The most bytes at the start of all text keys that `firsts` leave out. */\n",
+        "#define SPX_MAP_SHARED UINT64_C(64)\n"
+      ]
+    ],
+    [
+      16,
+      17,
+      [
+        "    uint64_t *starts;      /* the rank of the first entry of each chunk */\n",
+        "    uint64_t *firsts;      /* the lead of its text key, in the block of `starts` */\n"
+      ]
+    ],
+    [
+      18,
+      18,
+      [
+        "    uint64_t shared;       /* every text key starts with `shared` bytes of `prefix` */\n",
+        "    char prefix[SPX_MAP_SHARED];\n"
+      ]
+    ],
+    [
+      29,
+      47,
+      []
+    ],
+    [
+      52,
+      53,
+      [
+        "        if (rows->starts[middle] <= rank) low = middle; else high = middle;\n"
+      ]
+    ],
+    [
+      71,
+      72,
+      [
+        "        rank -= rows->starts[at];\n"
+      ]
+    ],
+    [
+      79,
+      83,
+      [
+        " * comparison: 1 the last entry, -1 the first one, 0 no prediction. The halving\n",
+        " * takes no branch on a comparison, which costs less than a wrong prediction. */\n",
+        "static inline __attribute__((always_inline, unused)) bool spx_rows_search(\n"
+      ]
+    ],
+    [
+      84,
+      85,
+      [
+        "    spx_rows_order *order, const void *key, spx_map_place *out\n"
+      ]
+    ],
+    [
+      106,
+      115,
+      [
+        "        first += half & -(uint64_t)(found <= 0);\n",
+        "        left -= half;\n"
+      ]
+    ],
+    [
+      125,
+      137,
+      [
+        "        at += half & -(uint64_t)(found <= 0);\n",
+        "        left -= half;\n"
+      ]
+    ],
+    [
+      145,
+      146,
+      [
+        "    const uint64_t start = rows->count == 0 ? 0 : rows->starts[place.chunk];\n"
+      ]
+    ],
+    [
+      155,
+      156,
+      [
+        "    uint64_t *starts = malloc(2 * room * sizeof(uint64_t));\n"
+      ]
+    ],
+    [
+      162,
+      162,
+      [
+        "        /* The leads of a sequence without a directory leave out as much. */\n"
+      ]
+    ],
+    [
+      164,
+      164,
+      [
+        "        starts[room] = rows->only.ring.leads ? rows->only.ring.leads[rows->only.ring.head] : 0;\n"
+      ]
+    ],
+    [
+      169,
+      169,
+      [
+        "        memcpy(starts + room, rows->firsts, rows->count * sizeof(uint64_t));\n"
+      ]
+    ],
+    [
+      174,
+      174,
+      [
+        "    rows->firsts = starts + room;\n"
+      ]
+    ],
+    [
+      182,
+      182,
+      [
+        "    memmove(rows->firsts + at + 1, rows->firsts + at, tail * sizeof(uint64_t));\n"
+      ]
+    ],
+    [
+      184,
+      184,
+      [
+        "    rows->firsts[at] = 0;\n"
+      ]
+    ],
+    [
+      192,
+      192,
+      [
+        "    memmove(rows->firsts + at, rows->firsts + at + 1, tail * sizeof(uint64_t));\n"
+      ]
+    ],
+    [
+      195,
+      204,
+      [
+        "/* The bytes of a text key, which need no header. */\n",
+        "typedef struct spx_map_text_key {\n",
+        "    const char *text;\n",
+        "    uint64_t len;\n",
+        "} spx_map_text_key;\n",
+        "\n",
+        "/* The eight bytes of a text key behind its first `shared` ones, as a number that\n",
+        " * orders like them, with zeros behind a shorter text. The leads of a chunk lie\n",
+        " * together, apart from its entries, so a search reads few cache lines and one text. */\n",
+        "static __attribute__((unused)) uint64_t spx_map_lead(spx_map_text_key key, uint64_t shared) {\n",
+        "    if (key.len <= shared) return 0;\n",
+        "    const uint64_t left = key.len - shared;\n",
+        "    uint64_t lead = 0;\n",
+        "    if (key.len >= 8) {\n",
+        "        /* Of a short rest, read the last eight bytes and drop those before it. */\n",
+        "        const char *from = key.text + (left >= 8 ? shared : key.len - 8);\n",
+        "        for (uint64_t at = 0; at < 8; ++at) lead = lead << 8 | (unsigned char)from[at];\n",
+        "        return left >= 8 ? lead : lead << (8 * (8 - left));\n",
+        "    }\n",
+        "    for (uint64_t at = shared; at < key.len; ++at) lead = lead << 8 | (unsigned char)key.text[at];\n",
+        "    return lead << (8 * (8 - left));\n",
+        "}\n",
+        "\n",
+        "/* The text key at `slot`. An entry starts with its text. */\n",
+        "static spx_map_text_key spx_ring_text(const spx_map_ring *ring, size_t width, uint64_t slot) {\n",
+        "    const char *held;\n",
+        "    memcpy(&held, ring->data + slot * width, sizeof(held));\n",
+        "    return (spx_map_text_key){held, spx_string_length_v10(held)};\n",
+        "}\n",
+        "\n",
+        "/* The order of two keys that have their first `known` bytes in common, as far as\n",
+        " * they are so long. `next` is the lead of `key` behind them. */\n",
+        "static __attribute__((unused)) int spx_map_text_order(\n",
+        "    spx_map_text_key held, const spx_map_text_key *key, uint64_t known, uint64_t next\n",
+        ") {\n",
+        "    const uint64_t lead = spx_map_lead(held, known);\n",
+        "    if (lead != next) return lead < next ? -1 : 1;\n",
+        "    known += 8;\n",
+        "    const uint64_t both = held.len < key->len ? held.len : key->len;\n",
+        "    const int order =\n",
+        "        both > known ? memcmp(held.text + known, key->text + known, (size_t)(both - known)) : 0;\n",
+        "    return order != 0 ? (order < 0 ? -1 : 1) : (held.len > key->len) - (held.len < key->len);\n",
+        "}\n",
+        "\n",
+        "/* How many of the first `most` bytes of both texts are the same ones. */\n",
+        "static uint64_t spx_map_common(const char *a, const char *b, uint64_t most) {\n",
+        "    uint64_t same = 0;\n",
+        "    while (most - same >= 8 && memcmp(a + same, b + same, 8) == 0) same += 8;\n",
+        "    while (same < most && a[same] == b[same]) ++same;\n",
+        "    return same;\n",
+        "}\n",
+        "\n",
+        "/* The bytes that all keys of a chunk share: those of the first and the last one. */\n",
+        "static uint64_t spx_chunk_common(const spx_map_chunk *chunk, size_t width) {\n",
+        "    const spx_map_ring *ring = &chunk->ring;\n",
+        "    const spx_map_text_key first = spx_ring_text(ring, width, ring->head);\n",
+        "    const spx_map_text_key last =\n",
+        "        spx_ring_text(ring, width, spx_ring_slot(ring, chunk->len - 1));\n",
+        "    const uint64_t most = first.len < last.len ? first.len : last.len;\n",
+        "    return spx_map_common(first.text, last.text, most < UINT32_MAX ? most : UINT32_MAX);\n",
+        "}\n",
+        "\n",
+        "/* Give all keys of a chunk leads that leave out `shared` bytes. */\n",
+        "static void spx_chunk_leads(spx_map_chunk *chunk, size_t width, uint64_t shared) {\n",
+        "    chunk->shared = (uint32_t)shared;\n",
+        "    for (uint64_t rank = 0; rank < chunk->len; ++rank) {\n",
+        "        const uint64_t slot = spx_ring_slot(&chunk->ring, rank);\n",
+        "        chunk->ring.leads[slot] = spx_map_lead(spx_ring_text(&chunk->ring, width, slot), shared);\n",
+        "    }\n",
+        "}\n",
+        "\n",
+        "/* Leave out more where all leads of a chunk are equal, as they then tell nothing. */\n",
+        "static void spx_chunk_settle(spx_map_chunk *chunk, size_t width) {\n",
+        "    const spx_map_ring *ring = &chunk->ring;\n",
+        "    if (ring->leads[ring->head] != ring->leads[spx_ring_slot(ring, chunk->len - 1)]) return;\n",
+        "    const uint64_t shared = spx_chunk_common(chunk, width);\n",
+        "    if (shared > chunk->shared) spx_chunk_leads(chunk, width, shared);\n",
+        "}\n",
+        "\n",
+        "/* Note the lead of the first entry of a chunk. */\n",
+        "static void spx_rows_first(spx_map_rows *rows, size_t width, uint64_t at) {\n",
+        "    const spx_map_ring *ring = &rows->chunks[at].ring;\n",
+        "    rows->firsts[at] = spx_map_lead(spx_ring_text(ring, width, ring->head), rows->shared);\n",
+        "}\n",
+        "\n",
+        "/* Compare the bytes of `key` behind `from` ones with those that others share: 0 if\n",
+        " * it has them too, or -1 or 1 if it is below or above all of the others. */\n",
+        "static __attribute__((unused)) int spx_map_outside(\n",
+        "    const spx_map_text_key *key, const char *prefix, uint64_t from, uint64_t shared\n",
+        ") {\n",
+        "    const uint64_t both = key->len < shared ? key->len : shared;\n",
+        "    const int order =\n",
+        "        both > from ? memcmp(key->text + from, prefix + from, (size_t)(both - from)) : 0;\n",
+        "    return order != 0 ? (order < 0 ? -1 : 1) : -(int)(key->len < shared);\n",
+        "}\n",
+        "\n",
+        "/* `spx_rows_search` for a text key: by the leads, and by the texts among equal ones. */\n",
+        "static __attribute__((unused)) bool spx_rows_text_search(\n",
+        "    const spx_map_rows *rows, size_t width, uint64_t len, int edge,\n",
+        "    const spx_map_text_key *key, spx_map_place *out\n",
+        ") {\n",
+        "    *out = (spx_map_place){0, 0};\n",
+        "    if (len == 0) return false;\n",
+        "    const uint64_t shared = rows->shared, end = rows->count == 0 ? 0 : rows->count - 1;\n",
+        "    int outside = spx_map_outside(key, rows->prefix, 0, shared);\n",
+        "    if (outside != 0) {\n",
+        "        if (outside > 0) *out = (spx_map_place){end, spx_rows_chunk_at(rows, end)->len};\n",
+        "        return false;\n",
+        "    }\n",
+        "    if (edge != 0) {\n",
+        "        const spx_map_chunk *chunk = spx_rows_chunk_at(rows, edge > 0 ? end : 0);\n",
+        "        const uint64_t at = edge > 0 ? chunk->len - 1 : 0;\n",
+        "        const int found = spx_map_text_order(\n",
+        "            spx_ring_text(&chunk->ring, width, spx_ring_slot(&chunk->ring, at)), key, shared,\n",
+        "            spx_map_lead(*key, shared));\n",
+        "        if (found == 0 || (found < 0) == (edge > 0)) {\n",
+        "            *out = (spx_map_place){edge > 0 ? end : 0, at + (uint64_t)(found < 0)};\n",
+        "            return found == 0;\n",
+        "        }\n",
+        "    }\n",
+        "    uint64_t lead = 0, first = 0;\n",
+        "    if (end != 0) {\n",
+        "        const uint64_t *firsts = rows->firsts;\n",
+        "        lead = spx_map_lead(*key, shared);\n",
+        "        for (uint64_t left = end + 1; left > 1;) {\n",
+        "            const uint64_t half = left / 2;\n",
+        "            first += half & -(uint64_t)(firsts[first + half] <= lead);\n",
+        "            left -= half;\n",
+        "        }\n",
+        "        if (first != 0 && firsts[first] == lead) {\n",
+        "            const uint64_t next = spx_map_lead(*key, shared + 8);\n",
+        "            uint64_t low = 0, high = first + 1;\n",
+        "            while (high - low > 1) {\n",
+        "                const uint64_t middle = low + (high - low) / 2;\n",
+        "                const spx_map_ring *ring = &rows->chunks[middle].ring;\n",
+        "                const spx_map_text_key held = spx_ring_text(ring, width, ring->head);\n",
+        "                if (firsts[middle] < lead || spx_map_text_order(held, key, shared + 8, next) <= 0)\n",
+        "                    low = middle;\n",
+        "                else\n",
+        "                    high = middle;\n",
+        "            }\n",
+        "            first = low;\n",
+        "        }\n",
+        "    }\n",
+        "    const spx_map_chunk *chunk = spx_rows_chunk_at(rows, first);\n",
+        "    const spx_map_ring *ring = &chunk->ring;\n",
+        "    if (chunk->shared != shared) {\n",
+        "        const spx_map_text_key held = spx_ring_text(ring, width, ring->head);\n",
+        "        outside = spx_map_outside(key, held.text, shared, chunk->shared);\n",
+        "        if (outside != 0) {\n",
+        "            *out = (spx_map_place){first, outside < 0 ? 0 : chunk->len};\n",
+        "            return false;\n",
+        "        }\n",
+        "    }\n",
+        "    if (end == 0 || chunk->shared != shared) lead = spx_map_lead(*key, chunk->shared);\n",
+        "    const uint64_t *leads = ring->leads;\n",
+        "    const uint64_t head = ring->head, allocated = ring->allocated, known = chunk->shared + 8;\n",
+        "    uint64_t at = 0;\n",
+        "    for (uint64_t left = chunk->len; left > 1;) {\n",
+        "        const uint64_t half = left / 2;\n",
+        "        uint64_t slot = head + at + half;\n",
+        "        slot -= allocated & -(uint64_t)(slot >= allocated);\n",
+        "        at += half & -(uint64_t)(leads[slot] <= lead);\n",
+        "        left -= half;\n",
+        "    }\n",
+        "    uint64_t slot = spx_ring_slot(ring, at);\n",
+        "    if (leads[slot] != lead) {\n",
+        "        *out = (spx_map_place){first, at + (uint64_t)(leads[slot] < lead)};\n",
+        "        return false;\n",
+        "    }\n",
+        "    const uint64_t next = spx_map_lead(*key, known);\n",
+        "    if (at != 0 && leads[spx_ring_slot(ring, at - 1)] == lead) {\n",
+        "        uint64_t low = 0, high = at + 1;\n",
+        "        while (high - low > 1) {\n",
+        "            const uint64_t middle = low + (high - low) / 2;\n",
+        "            slot = spx_ring_slot(ring, middle);\n",
+        "            if (leads[slot] < lead) {\n",
+        "                low = middle;\n",
+        "                continue;\n",
+        "            }\n",
+        "            const int found = spx_map_text_order(spx_ring_text(ring, width, slot), key, known, next);\n",
+        "            if (found == 0) {\n",
+        "                *out = (spx_map_place){first, middle};\n",
+        "                return true;\n",
+        "            }\n",
+        "            if (found < 0) low = middle; else high = middle;\n",
+        "        }\n",
+        "        at = low;\n",
+        "        slot = spx_ring_slot(ring, at);\n",
+        "        if (leads[slot] < lead) {\n",
+        "            *out = (spx_map_place){first, at + 1};\n",
+        "            return false;\n",
+        "        }\n",
+        "    }\n",
+        "    const int found = spx_map_text_order(spx_ring_text(ring, width, slot), key, known, next);\n",
+        "    *out = (spx_map_place){first, at + (uint64_t)(found < 0)};\n",
+        "    return found == 0;\n",
+        "}\n",
+        "\n",
+        "/* Prepare for a new text key: `shared` counts the bytes that it has too. */\n",
+        "static void spx_rows_text_admit(spx_map_rows *rows, size_t width, uint64_t len,\n",
+        "                                const spx_map_text_key *key) {\n",
+        "    uint64_t most = key->len < SPX_MAP_SHARED ? key->len : SPX_MAP_SHARED;\n",
+        "    if (len == 0) {\n",
+        "        if (most != 0) memcpy(rows->prefix, key->text, (size_t)most);\n",
+        "        rows->shared = (uint32_t)most;\n",
+        "        spx_rows_chunk_at(rows, 0)->shared = (uint32_t)most;\n",
+        "        return;\n",
+        "    }\n",
+        "    if (most > rows->shared) most = rows->shared;\n",
+        "    const uint64_t shared = spx_map_common(key->text, rows->prefix, most);\n",
+        "    if (shared == rows->shared) return;\n",
+        "    rows->shared = (uint32_t)shared;\n",
+        "    if (rows->count == 0) spx_chunk_leads(&rows->only, width, shared);\n",
+        "    for (uint64_t at = 0; at < rows->count; ++at) spx_rows_first(rows, width, at);\n",
+        "}\n",
+        "\n",
+        "/* Note the lead of a new text key at `place`. Its entry is not filled yet. */\n",
+        "static void spx_rows_text_note(spx_map_rows *rows, size_t width, spx_map_place place,\n",
+        "                               const spx_map_text_key *key) {\n",
+        "    spx_map_chunk *chunk = spx_rows_chunk_at(rows, place.chunk);\n",
+        "    spx_map_ring *ring = &chunk->ring;\n",
+        "    const uint64_t slot = spx_ring_slot(ring, place.at);\n",
+        "    if (chunk->shared != rows->shared) {\n",
+        "        /* The chunk had entries before: compare with one of them. */\n",
+        "        const uint64_t other = spx_ring_slot(ring, place.at == 0 ? 1 : 0);\n",
+        "        const uint64_t most = key->len < chunk->shared ? key->len : chunk->shared;\n",
+        "        const uint64_t shared =\n",
+        "            spx_map_common(key->text, spx_ring_text(ring, width, other).text, most);\n",
+        "        if (shared != chunk->shared) {\n",
+        "            chunk->shared = (uint32_t)shared;\n",
+        "            for (uint64_t rank = 0; rank < chunk->len; ++rank) {\n",
+        "                const uint64_t held = spx_ring_slot(ring, rank);\n",
+        "                if (held != slot)\n",
+        "                    ring->leads[held] = spx_map_lead(spx_ring_text(ring, width, held), shared);\n",
+        "            }\n",
+        "        }\n",
+        "    }\n",
+        "    ring->leads[slot] = spx_map_lead(*key, chunk->shared);\n",
+        "    if (rows->count != 0 && place.at == 0)\n",
+        "        rows->firsts[place.chunk] = spx_map_lead(*key, rows->shared);\n"
+      ]
+    ],
+    [
+      207,
+      211,
+      [
+        " * to fill. `key` is its text key, or NULL for another one. The caller checked\n",
+        " * len < capacity. Without memory, change no entry and give NULL. Inlined, a call\n",
+        " * with NULL has no step for texts. */\n",
+        "static inline __attribute__((always_inline)) void *spx_rows_insert(spx_map_rows *rows, size_t width, uint64_t capacity, uint64_t len,\n",
+        "                             spx_map_place place, const spx_map_text_key *key) {\n",
+        "    const bool text = key != NULL;\n",
+        "    if (text) spx_rows_text_admit(rows, width, len, key);\n"
+      ]
+    ],
+    [
+      213,
+      215,
+      [
+        "        if (!spx_ring_insert(&rows->only.ring, width, text, capacity, len, place.at)) return NULL;\n",
+        "        rows->only.len = (uint32_t)(len + 1);\n",
+        "        if (text) spx_rows_text_note(rows, width, place, key);\n"
+      ]
+    ],
+    [
+      224,
+      225,
+      [
+        "            if (!spx_ring_insert(&added.ring, width, text, full, 0, 0)) return NULL;\n",
+        "            if (text) spx_chunk_settle(&rows->chunks[place.chunk], width);\n",
+        "            added.shared = (uint32_t)rows->shared;\n"
+      ]
+    ],
+    [
+      226,
+      227,
+      [
+        "            spx_rows_open(rows, place.chunk, added, last ? len : 0);\n"
+      ]
+    ],
+    [
+      229,
+      235,
+      [
+        "            if (!spx_ring_open(&added.ring, width, text, held)) return NULL;\n",
+        "            added.len = (uint32_t)(held - half);\n",
+        "            spx_ring_copy(&added.ring, 0, &rows->chunks[place.chunk].ring, width, half, added.len);\n",
+        "            added.shared = rows->chunks[place.chunk].shared;\n",
+        "            rows->chunks[place.chunk].len = (uint32_t)half;\n"
+      ]
+    ],
+    [
+      236,
+      236,
+      [
+        "            if (text) {\n",
+        "                spx_chunk_settle(&rows->chunks[place.chunk], width);\n",
+        "                spx_chunk_settle(&rows->chunks[place.chunk + 1], width);\n",
+        "                spx_rows_first(rows, width, place.chunk + 1);\n",
+        "            }\n"
+      ]
+    ],
+    [
+      244,
+      245,
+      [
+        "    if (chunk->len != 0 &&\n",
+        "        !spx_ring_insert(&chunk->ring, width, text, full, chunk->len, place.at))\n"
+      ]
+    ],
+    [
+      247,
+      248,
+      [
+        "    for (uint64_t next = place.chunk + 1; next < rows->count; ++next) ++rows->starts[next];\n",
+        "    if (text) spx_rows_text_note(rows, width, place, key);\n"
+      ]
+    ],
+    [
+      258,
+      262,
+      [
+        "    spx_map_ring joined;\n",
+        "    if (!spx_ring_open(&joined, width, left->ring.leads != NULL, full)) return;\n",
+        "    spx_ring_copy(&joined, 0, &left->ring, width, 0, left->len);\n",
+        "    spx_ring_copy(&joined, left->len, &right->ring, width, 0, right->len);\n"
+      ]
+    ],
+    [
+      263,
+      264,
+      [
+        "    left->ring = joined;\n"
+      ]
+    ],
+    [
+      265,
+      265,
+      [
+        "    if (joined.leads) {\n",
+        "        /* Keys in order: what the outer two share, all share. */\n",
+        "        uint64_t shared = spx_chunk_common(left, width);\n",
+        "        if (shared > left->shared) shared = left->shared;\n",
+        "        if (shared > right->shared) shared = right->shared;\n",
+        "        if (shared != left->shared || shared != right->shared)\n",
+        "            spx_chunk_leads(left, width, shared);\n",
+        "    }\n"
+      ]
+    ],
+    [
+      273,
+      274,
+      [
+        "        rows->only.len = (uint32_t)(len - 1);\n"
+      ]
+    ],
+    [
+      280,
+      281,
+      [
+        "    for (uint64_t next = at + 1; next < rows->count; ++next) --rows->starts[next];\n"
+      ]
+    ],
+    [
+      285,
+      285,
+      [
+        "    if (chunk->ring.leads && place.at == 0 && chunk->len != 0) spx_rows_first(rows, width, at);\n"
+      ]
+    ],
+    [
+      297,
+      326,
+      []
+    ]
+  ],
+  "map_ring.c": [
+    [
+      5,
+      6,
+      [
+        "    uint64_t *leads; /* with text keys, one for each slot, behind `data` */\n",
+        "    uint32_t head, allocated; /* at most a chunk, so that four words hold it */\n"
+      ]
+    ],
+    [
+      8,
+      8,
+      [
+        "/* A block without entries. Without memory, change nothing and give false. */\n",
+        "static bool spx_ring_open(spx_map_ring *ring, size_t width, bool text, uint64_t allocated) {\n",
+        "    unsigned char *data = malloc(allocated * (width + (text ? sizeof(uint64_t) : 0)));\n",
+        "    if (!data) return false;\n",
+        "    *ring = (spx_map_ring){\n",
+        "        data, text ? (uint64_t *)(void *)(data + allocated * width) : NULL, 0, (uint32_t)allocated\n",
+        "    };\n",
+        "    return true;\n",
+        "}\n",
+        "\n"
+      ]
+    ],
+    [
+      9,
+      10,
+      [
+        "    uint64_t slot = (uint64_t)ring->head + rank;\n"
+      ]
+    ],
+    [
+      34,
+      34,
+      [
+        "        if (ring->leads) memmove(ring->leads + dst, ring->leads + src, span * sizeof(uint64_t));\n"
+      ]
+    ],
+    [
+      38,
+      38,
+      [
+        "/* The `count` entries from `rank` on, in order, at `at` of a block from its start. */\n",
+        "static void spx_ring_copy(spx_map_ring *to, uint64_t at, const spx_map_ring *ring, size_t width,\n",
+        "                          uint64_t rank, uint64_t count) {\n",
+        "    if (count == 0) return;\n",
+        "    uint64_t slot = spx_ring_slot(ring, rank), first = ring->allocated - slot;\n",
+        "    if (first > count) first = count;\n",
+        "    memcpy(to->data + at * width, ring->data + slot * width, first * width);\n",
+        "    if (ring->leads) memcpy(to->leads + at, ring->leads + slot, first * sizeof(uint64_t));\n",
+        "    if (count == first) return;\n",
+        "    memcpy(to->data + (at + first) * width, ring->data, (count - first) * width);\n",
+        "    if (ring->leads)\n",
+        "        memcpy(to->leads + at + first, ring->leads, (count - first) * sizeof(uint64_t));\n",
+        "}\n",
+        "\n"
+      ]
+    ],
+    [
+      40,
+      41,
+      [
+        "static bool spx_ring_insert(spx_map_ring *ring, size_t width, bool text, uint64_t capacity,\n"
+      ]
+    ],
+    [
+      45,
+      57,
+      [
+        "        spx_map_ring wider;\n",
+        "        if (!spx_ring_open(&wider, width, text, grown)) return false;\n",
+        "        spx_ring_copy(&wider, 0, ring, width, 0, len);\n",
+        "        free(ring->data);\n",
+        "        *ring = wider;\n"
+      ]
+    ],
+    [
+      75,
+      76,
+      [
+        "        ring->head = (uint32_t)spx_ring_slot(ring, 1);\n"
+      ]
+    ]
+  ],
+  "string_collections.rs": [
+    [
+      202,
+      203,
+      [
+        "typedef struct spx_map_entry_v1 { char *key; int64_t value; } spx_map_entry_v1;\n"
+      ]
+    ],
+    [
+      231,
+      235,
+      []
+    ],
+    [
+      238,
+      240,
+      [
+        "    return spx_rows_text_search(&map->rows, sizeof(spx_map_entry_v1), map->len,\n",
+        "        updating ? map->edge : 0, key, place_out);\n"
+      ]
+    ],
+    [
+      251,
+      252,
+      [
+        "    const spx_map_text_key wanted = {key, len};\n"
+      ]
+    ],
+    [
+      275,
+      276,
+      [
+        "    const spx_map_text_key wanted = {key, len};\n"
+      ]
+    ],
+    [
+      291,
+      292,
+      [
+        "        spx_rows_insert(\n",
+        "            &map->rows, sizeof(spx_map_entry_v1), map->capacity, map->len, place, &wanted);\n"
+      ]
+    ],
+    [
+      297,
+      298,
+      [
+        "    *entry = (spx_map_entry_v1){copy, value};\n"
+      ]
+    ],
+    [
+      312,
+      313,
+      [
+        "    const spx_map_text_key wanted = {key, len};\n"
+      ]
+    ],
+    [
+      353,
+      354,
+      [
+        "    const spx_map_text_key wanted = {key, len};\n"
+      ]
+    ]
+  ]
+}

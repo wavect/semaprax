@@ -745,6 +745,13 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
                     compress(data, numiterations=20, blocksplittingmax=0))
                 if compact is not None:
                     return compact
+        if 'try_encode_v28' in overlay:
+            # First exhaust the available V27 encodings. The new reader can
+            # recover the V27 frame before expanding any path or digest.
+            compact = overlay['try_encode_v28'](
+                page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+            if compact is not None:
+                return compact
         # Retain the original bytes whenever the default split budget fits.
         # A growing inventory can benefit from more DEFLATE block boundaries
         # before the binary trailer. The wire and decoded caps stay fixed.

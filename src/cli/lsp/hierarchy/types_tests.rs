@@ -170,6 +170,8 @@ fn other() -> i64 { 0 }
             Types::Sub,
         )
     };
-    assert_eq!(with_big(&big), Some(alone));
+    assert_eq!(with_big(&big), Some(alone.clone()));
+    assert_eq!(with_big(&format!(r#"{big}// "a\\b""#)), Some(alone));
+    assert!(with_big(&format!(r#"{big}// "family.\u{{64}}og""#)).is_none());
     assert!(with_big(&format!("{big}// \"family.dog\"")).is_none());
 }

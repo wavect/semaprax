@@ -390,17 +390,47 @@ pub(crate) fn type_index(texts: &[(&str, &str)], project: bool, root: &str) -> O
     // A source outside the parser cap cannot grant any relation. Only rule
     // out participation when none of the possible quoted spellings can match.
     // Scan consecutive quote pairs once, including any in comments.
+    let quoted_id = root.contains('"')
+        || index
+            .above
+            .iter()
+            .chain(&index.below)
+            .any(|id| id.contains('"'));
     for source in unavailable {
-        let mut pieces = source.split('"').skip(1).peekable();
-        while let Some(piece) = pieces.next() {
-            if pieces.peek().is_none() {
-                break;
-            }
-            if piece.contains('\\') {
-                return None;
-            }
-            if piece == root || index.above.contains(piece) || index.below.contains(piece) {
-                index.refused.insert(piece.to_owned());
+        let mut quotes = source.match_indices('"').map(|(offset, _)| offset);
+        let Some(mut start) = quotes.next() else {
+            continue;
+        };
+        for end in quotes {
+            let piece = &source[start + 1..end];
+            let literal = &source[start..=end];
+            start = end;
+            let tokens;
+            let candidate = if piece.contains('\\') {
+                // A quoted ID could straddle two pieces. Otherwise no ID
+                // accepted by Nodes::insert exceeds 256 ten-byte escapes.
+                if quoted_id && piece.ends_with('\\') {
+                    return None;
+                }
+                if piece.len() > 256 * 10 {
+                    continue;
+                }
+                let Ok(lexed) = semaprax::lexer::lex(literal, "editor.spx") else {
+                    continue;
+                };
+                tokens = lexed;
+                let semaprax::lexer::TokenKind::String(value) = &tokens.first()?.kind else {
+                    return None;
+                };
+                value.as_str()
+            } else {
+                piece
+            };
+            if candidate == root
+                || index.above.contains(candidate)
+                || index.below.contains(candidate)
+            {
+                index.refused.insert(candidate.to_owned());
             }
         }
     }

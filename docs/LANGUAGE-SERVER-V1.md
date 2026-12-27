@@ -68,8 +68,9 @@ module; in a project a parent or child may be in another module.
 Type requests use decoded declaration and import identities. Quoted prose in
 a parsed module cannot add a type or block a lookup. A participating module
 outside the projection still prevents an answer. If a project source cannot
-be parsed within the projection limit, a possible quoted match or escaped
-spelling conservatively prevents an answer.
+be parsed within the projection limit, a possible quoted match still prevents
+an answer. The server decodes bounded escape sequences and refuses ambiguous
+quote boundaries for identities containing quotes.
 
 After project admission and initial cursor resolution, the hierarchy projection
 parses each bounded source at most once and builds at most one protocol fact

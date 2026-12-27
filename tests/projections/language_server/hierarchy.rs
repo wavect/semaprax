@@ -589,14 +589,19 @@ fn language_server_type_hierarchy_uses_checked_identities_and_current_project_te
         session.on(prepare, &base_uri, &base, "Animal {"),
         json!([animal])
     );
-    assert_eq!(session.on(prepare, &app_uri, &app, "Animal {"), json!([animal]));
+    assert_eq!(
+        session.on(prepare, &app_uri, &app, "Animal {"),
+        json!([animal])
+    );
     assert_eq!(session.on(prepare, &app_uri, &app, "Cat :"), json!([cat]));
     assert_eq!(session.of(sub, &animal), json!(children));
     assert_eq!(session.of(above, &cat), json!([animal]));
 
     // Change the imported class's child without touching the root document.
     // The old identity now occurs only in a string. The new child sorts last.
-    let edited = app.replace("family.cat", "family.zebra").replace("Cat", "Zebra");
+    let edited = app
+        .replace("family.cat", "family.zebra")
+        .replace("Cat", "Zebra");
     let zebra = family_class(&app_uri, &edited, "Zebra", "family.zebra");
     assert_eq!(session.change(&app_uri, 2, &edited), json!([]));
     assert_eq!(session.of(above, &cat), Value::Null);

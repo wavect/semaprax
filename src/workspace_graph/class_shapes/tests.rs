@@ -831,7 +831,12 @@ fn retained_parents_share_exact_index_backing_and_preserve_legacy_order_through_
     let modules = resolved(&programs);
     let index = &modules[0].1.declarations;
     let app = &mut programs[0];
-    let child = app.types.iter().find(|ty| ty.name == "Vip").unwrap().clone();
+    let child = app
+        .types
+        .iter()
+        .find(|ty| ty.name == "Vip")
+        .unwrap()
+        .clone();
     let other = app
         .types
         .iter()
@@ -856,7 +861,10 @@ fn retained_parents_share_exact_index_backing_and_preserve_legacy_order_through_
             assert!(key.shared_allocation_key().is_some());
             assert!(value.shared_allocation_key().is_some());
             assert_eq!(class.shared_allocation_key(), key.shared_allocation_key());
-            assert_eq!(parent.shared_allocation_key(), value.shared_allocation_key());
+            assert_eq!(
+                parent.shared_allocation_key(),
+                value.shared_allocation_key()
+            );
         }
 
         // Hold both inputs and the expected sequence outside measurement.

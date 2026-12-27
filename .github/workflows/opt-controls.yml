@@ -282,7 +282,7 @@ jobs:
           for name in "${cases[@]}"; do
             grep -Fqx "test $name ... ok" "$RUNNER_TEMP/outline.log"
           done
-      - name: Check refusal lifetimes and generate the bundle from the new compiled catalog
+      - name: Check refusal lifetimes and retained class links, and regenerate the bundle
         if: ${{ !cancelled() && steps.catalog.outcome == 'success' }}
         shell: bash
         run: |
@@ -290,6 +290,12 @@ jobs:
           unset SEMAPRAX_BUILD_COMMIT
           cases=(
             agent_skill_bundle::tests::regenerate_committed_bundle
+            workspace_graph::class_shapes::tests::retained_parents_share_exact_index_backing_and_preserve_legacy_order_through_drop
+            workspace_graph::class_shapes::tests::every_class_validator_accepts_the_declared_shape
+            workspace_graph::class_shapes::tests::every_class_validator_refuses_altered_members
+            workspace_graph::class_shapes::tests::every_class_validator_refuses_another_parent
+            workspace_graph::class_shapes::tests::every_class_validator_refuses_another_method
+            workspace_graph::class_shapes::tests::the_linker_refuses_a_class_that_disagrees_with_its_parent
             interpreter::string_operations::memory_tests::literal_format_reserve_failure_discards_the_prefix_and_keeps_its_own_status
             interpreter::string_operations::memory_tests::a_text_without_memory_is_the_status_of_native_code
             interpreter::evaluation_stack::tests::new_entries_clear_unconsumed_sites_and_bound_hostile_fields

@@ -38,3 +38,36 @@ single cause. This fixture is not a general language or editor benchmark.
 See the [first run](local.json) and [independent repeat](replay.json).
 Compare all non-time fields exactly. Recompute each cumulative median from
 `wall_ns` before interpreting `first_lower_prefix`.
+
+## Complete resident requests
+
+[The paired request receipt](resident-cost.json) reconstructs all 32 SEMAPRAX
+sources and original request frames from both archived runs. The new sender
+chooses between a single covering range and disjoint line edits for each
+successive pair. Both plans recover every original buffer exactly. The client
+reads the initial file separately and receives the other 31 strings as one
+array. The plan is local. Wire totals include the initial source, each digest
+and all 32 line feeds. Each message is tokenized separately.
+
+| Input or output | UTF-8 bytes | cl100k_base | o200k_base |
+| --- | ---: | ---: | ---: |
+| Client candidate array | 44,973 | 20,445 | 20,445 |
+| Original covering plan | 43,819 | 20,171 | 20,172 |
+| Sender plan | 1,454 | 734 | 735 |
+| Original wire | 47,548 | 22,058 | 22,057 |
+| Sender wire | 5,183 | 2,621 | 2,620 |
+
+On the tiny change from `abc` to `zbc` both plans use 88 bytes and both
+streams use 96 bytes and 48 tokens with either encoding. The sender chooses
+by serialized length. Token savings depend on the input. This replay measures
+requests only and says nothing about replies, billed usage, latency, or the
+current AILANG implementation.
+
+With tiktoken 0.12.0 and both pinned encoding tables available offline, run
+from the repository root.
+
+```sh
+dir=benchmarks/cross-language-v1/ailang/feedback
+python3 -IB -m unittest discover -s "$dir" -p test_resident_cost.py
+python3 -IB "$dir/resident_cost.py" | diff -u "$dir/resident-cost.json" -
+```

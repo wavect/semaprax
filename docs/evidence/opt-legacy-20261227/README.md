@@ -144,3 +144,22 @@ fixture. Only the diagnostic calls-last reader accepts the earlier image's
 empty sequences. Both original 64 MiB calls64 refusals still stand. The
 [offline regressions](../../../scripts/tests/test_opt904_matched_observation.py)
 exercise the reader without changing either frozen probe or qualifying a run.
+
+## Borrowed parameter reads in the final forecast (#3262)
+
+Mode six keeps one name inline for the first parameter declared as
+`borrow str` or `borrow Slice<u8>` in an authenticated nongeneric function.
+Each direct read retains its expression and binding identities. Neither
+view has a nominal type identity, so each read removes one slot worth
+16 times the module's maximum reachable identity length. This applies
+independently to the full and retained estimates. The loan plan, cleanup,
+live charges, local initializer proofs and call classifications are unchanged.
+
+The [reader](../../../src/workspace_graph/expected_projection/mode6_identity/mod.rs)
+keeps the previous estimate for a duplicate or shadowed name, a function
+with closures, an incomplete scope walk or a different source owner.
+The [focused controls](../../../src/workspace_graph/expected_projection/mode6_identity/view_tests.rs)
+compare both import choices with the original identity census and exercise
+HIR, cleanup and scratch accounting. The historical Normalizer refusal
+above predates this change. A smaller forecast alone cannot establish
+admission under the original 64 MiB ceiling.

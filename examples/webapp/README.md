@@ -13,7 +13,8 @@ node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/da
 ```
 
 Open the printed URL. Under **Member**, create an active member with an
-email and a password of at least eight UTF-8 bytes, then sign in. Keep
+email and a password of at least eight UTF-8 bytes. Leave **viewer** off
+for this first member, then sign in. Keep
 setup private. Access is unrestricted until the first password is set.
 
 Create a task with eight points. On either workflow board, edit **stage**
@@ -29,3 +30,8 @@ or **Complete**. These buttons come from `task_action_add_point` and
 `task_action_complete` in the same source. The browser sends the operation
 name and the server computes the new row. Both operations require an open
 task. Completing it changes both workflow fields together.
+
+Choose the dashboard to see **Open tasks**. The `task_summary` function
+counts and totals readable tasks. Add a task worth nine points. Create a
+second active member with **viewer** on and sign in as that member. Only
+the eight-point task is visible and counted. This role cannot edit rows.

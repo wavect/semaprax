@@ -723,6 +723,7 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            webapp::tests::dashboard::
             webapp::tests::actions::
             webapp::tests::views::
             webapp::tests::projects_entities_rules_computed_and_helpers
@@ -733,7 +734,7 @@ jobs:
           )
           log="$RUNNER_TEMP/recheck.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 14 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 18 passed; 0 failed;' "$log"
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web

@@ -23,7 +23,7 @@ node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/da
 Open the loopback URL printed by the server.
 
 1. Choose **Member**, then **+ New Member**. Enter an email such as
-   `alex@example.test`, check **active**, and set a new password of at least
+   `alex@example.test`, check **active**, leave **viewer** off and set a password of at least
    eight UTF-8 bytes. Choose **Create**. During setup anyone who can reach the
    server has unrestricted access until the first password is set.
 2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
@@ -45,10 +45,11 @@ in the same shell. Sign in again if prompted.
 node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data"
 ```
 
-Use disposable credentials and data. Workboard admits active members and
-does not restrict member administration or task reads by role. Its task
-policy checks agreement between two fields. It is unsuitable for a shared
-deployment requiring account isolation.
+Use disposable credentials and data. Active members with **viewer** off
+can administer members and edit tasks. To try the read-only role, create
+another active member with **viewer** on, then sign in as that member.
+They can read tasks worth up to eight points and see the member directory.
+They cannot edit tasks or members. This example has no tenant isolation.
 
 ## Declare a view
 
@@ -89,7 +90,8 @@ Changing only presentation does not migrate stored rows. Use
 `semaprax webapp examples/webapp/workboard.spx --api` to inspect the data
 surface. Omitting a field from a view does not hide it from the API.
 
-Workboard's `task_can_write` requires `stage == review`. Each selector
+Workboard's `task_can_write` requires a non-viewer and `stage == review`.
+Each selector
 offers legal individual steps, and the browser evaluates the combined row
 when saving. The server independently checks the current row, the proposed
 row, transitions and invariants. A view cannot grant read or write access.
@@ -148,3 +150,35 @@ result. A checked failure returns HTTP 400 without committing a row.
 A successful update publishes one row and its normal update history
 entry. These operations cover one existing row per request. There is
 no cross-table transaction, background job or arbitrary code endpoint.
+
+## Dashboard totals
+
+Choose the dashboard after creating a task. Workboard's **Open tasks**
+tile displays the number still open, the number of tasks and their total
+points. Complete a task to change only the open count. Create a nine-point
+task, then sign in as a viewer. The task disappears from both the list and
+the totals.
+
+Pair a pure `task_summary` function with a `TaskSummary` record. Return a
+direct literal with `title: string` and `value: i64`. Optional fields are
+`detail: string` and `highlight: bool`. The title and detail are plain text.
+The account entity cannot define a summary. Like a view, this presentation
+record adds no stored fields or routes.
+
+Each input is an `i64` passed by value. For example, Workboard uses the
+first, third and fourth forms in this table.
+
+| Parameter | Input |
+| --- | --- |
+| `count_rows` | All rows this reader can see in the collection |
+| `count_active` | Rows with a stored boolean `active` set to true |
+| `count_stage_open` | Rows with stored variant field `stage` equal to `Open` |
+| `sum_points` | Checked sum of the stored integer field `points` |
+
+Use the exact field spelling and the snake-case variant name. The compiler
+rejects ambiguous inputs, names that shadow stored or computed fields,
+references and computed values. The client computes each input over the
+server-authorized collection before local filtering and pagination.
+An empty sum is zero. An overflowing intermediate sum or a failed
+expression shows **Summary unavailable** on that tile. Other tiles and
+navigation remain usable.

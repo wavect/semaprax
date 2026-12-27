@@ -1234,10 +1234,9 @@ are unexecuted; no positive application admission or physical heap claim follows
 The private Names census now has a prepaid closed-root selector before its
 first binding-only walk. Literal and no-argument-call roots, and empty blocks
 with one such tail, cannot add a local, closure parameter or match binding.
-They retain each original ordered expression invoice while physically omitting
-that pass's fixed129-slot walker and callback. All other roots use the complete
-old bounded walk; the complete later call, retention and local-callee visitors
-are unchanged. No constructor allowance, comparison, bound or semantic check
+They retain each original ordered expression invoice and skip that walk and
+callback. All other roots use the complete old bounded walk. The later call,
+retention and local-callee visitors are unchanged. No constructor allowance, comparison, bound or semantic check
 is discounted by this selector. Its own actual/formal, branch and field loans
 are paid before use, including fallback. The complete immediate old four
 callers remain independently executable, with original Names scratch reuse and
@@ -1245,3 +1244,17 @@ length filtering. Original719 tiny-loss controls keep their explicit oldstage;
 separate full current controls report actual tiny, dense and fallback results.
 All controls are source-authored and unexecuted. Whole application admission
 and scoped production qualification at existing limits remain required.
+
+In mode six each joint or modular call census now constructs and prepays one
+129-frame stack for its binding walk (#3300, #3301). A new walk writes slot
+zero and each child frame before reading it, including after depth or name
+overflow. Only immutable source references survive in the inactive tail.
+Each function still resets its own names. Every root keeps the selector fee,
+and a closed root still skips the walk. Independent censuses pay separately.
+
+The previous joint owner built one stack per open root. The modular owner
+built one per function with an open root. For either prior count `N`, the
+forecast change is `(1 - N) * size_of::<[Option<(&Expr, usize)>; 129]>()`.
+Empty and all-closed censuses now pay an extra stack, 2,064 bytes on 64-bit
+hosts. This changes a forecast component only. It grants no additional
+allocation budget and establishes no application admission result.

@@ -372,10 +372,6 @@ macro_rules! before_modular_closed_roots_body {
     }};
 }
 
-#[allow(
-    clippy::while_let_on_iterator,
-    reason = "continue the same root iterator after the first open root"
-)]
 pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
     context: Context<'p, 'a>,
     imports: bool,
@@ -390,6 +386,10 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
     #[cfg(test)]
     if crate::workspace_graph::expected_projection::call_carriers::before_scratch_selected() {
         return before_scratch_body!(context, imports, proof, lookup);
+    }
+    #[cfg(test)]
+    if super::walker_tests::previous() {
+        return count_before_stack(context, imports, proof, lookup);
     }
     let program = context.program;
     proof.charge(&(program, context.authored, imports));
@@ -453,6 +453,12 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
             )
         }};
     }
+    // Every walk writes its active prefix before reading it, including
+    // after an interrupted callback. The stack belongs to this census alone.
+    proof.bytes = proof
+        .bytes
+        .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());
+    let mut stack = [None; 129];
     for function in &program.functions {
         proof.charge(&function);
         if !function.type_parameters.is_empty() {
@@ -505,25 +511,10 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
             proof.retention_closed &= scalar;
             names.insert(&p.name, &mut proof)
         });
-        let mut roots = call_identity::roots(function);
-        // Keep the original root order and terminal next(). An all-closed
-        // function forms no walker; its first open root owns the original full
-        // bank. The same entering frame scans each remaining open root.
-        while let Some(root) = roots.next() {
-            if closed_root!(root) {
-                continue;
+        for root in call_identity::roots(function) {
+            if !closed_root!(root) {
+                complete &= walk_names!(root, stack);
             }
-            proof.bytes = proof
-                .bytes
-                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());
-            let mut stack = [None; 129];
-            complete &= walk_names!(root, stack);
-            while let Some(root) = roots.next() {
-                if !closed_root!(root) {
-                    complete &= walk_names!(root, stack);
-                }
-            }
-            break;
         }
         proof.charge(&complete);
         if !complete {
@@ -779,3 +770,6 @@ pub(in crate::workspace_graph::expected_projection) fn linear_loan(
     let loan = lookup.target(context.authored, name, arity, &mut Proof::default());
     (loan.auxiliary, loan.local.is_some())
 }
+
+#[cfg(test)]
+include!("modular_stack_before.rs");

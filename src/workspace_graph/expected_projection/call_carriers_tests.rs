@@ -1027,6 +1027,8 @@ fn scratch_source_before(path: &str, current: &str) -> String {
     // before applying this earlier inverse.
     let later: serde_json::Value =
         serde_json::from_str(include_str!("call_carriers/closed_roots_inverse.json")).unwrap();
+    let prior = super::joint::walker_tests::prior_source(path);
+    let current = prior.as_deref().unwrap_or(current);
     let stage = &later["successor_sources"][path];
     assert_eq!(stage["current"]["length"], current.len());
     assert_eq!(stage["current"]["sha256"], digest(current.as_bytes()));

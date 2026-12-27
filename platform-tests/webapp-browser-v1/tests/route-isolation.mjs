@@ -1,3 +1,4 @@
+import { mutationIsolation } from "./mutation-isolation.mjs";
 import { expect } from "@playwright/test";
 
 // Continue the signed-in TeamDesk smoke test. Delay only the chosen collection
@@ -96,6 +97,8 @@ export async function routeIsolation(page, baseURL) {
     await expect(filter).toHaveValue("");
     await expect(page.getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/api/task?format=csv");
     expect(await page.evaluate(() => window.routeProbe.writes)).toEqual(["DELETE", "POST"]);
+    await page.evaluate(() => { window.fetch = window.routeProbe.original; });
+    await mutationIsolation(page, baseURL);
     expect(errors).toEqual([]);
   } finally {
     await page.evaluate(() => {

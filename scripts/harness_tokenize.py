@@ -3,8 +3,8 @@
 
 Usage: harness_tokenize.py <cl100k_base|o200k_base>
 
-Reuses scripts/token_measurement.py (local tiktoken cache only, sockets
-refused while loading). Handshake line: {"name","fingerprint"} or {"error"}.
+Reuses scripts/token_measurement.py (verified local vocabulary bytes,
+no cache repair). Handshake line: {"name","fingerprint"} or {"error"}.
 Then per request line {"text": ...} replies {"tokens": n}. No network, no
 billing, no telemetry; text is counted and discarded.
 """

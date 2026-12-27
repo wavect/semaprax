@@ -66,6 +66,25 @@ def node_inventory(root: Path) -> dict[str, list[dict[str, Any]]]:
     return selected
 
 
+def tool_digests(inventory: dict[str, list[dict[str, Any]]], lock: dict[str, Any]) -> dict[str, str]:
+    """Bind the two commands promised in the prompt without executing either."""
+    files = {row["path"]: row for row in inventory["files"]}
+    links = {row["path"]: row["target"] for row in inventory["symlinks"]}
+    result = {}
+    for command, package, entry in (("tsc", "typescript", "bin/tsc"), ("vite", "vite", "bin/vite.js")):
+        name = f"node_modules/{package}"
+        bins = lock["packages"][name].get("bin")
+        target = files.get(f"{name}/{entry}")
+        # A direct npm link and a regular-file inventory row exclude chains,
+        # redirected package directories and links to some other executable.
+        if (not isinstance(bins, dict) or bins.get(command) != entry
+                or links.get(f"node_modules/.bin/{command}") != f"../{package}/{entry}"
+                or target is None or not target["mode"] & stat.S_IXUSR):
+            raise ValueError(f"bootstrap requires the locked executable for {command}")
+        result[command] = target["sha256"]
+    return result
+
+
 def package_versions(root: Path) -> dict[str, str]:
     return {name: load(root / "node_modules" / name / "package.json")["version"]
             for name in CORE_PACKAGES}
@@ -122,6 +141,7 @@ def prepare(reference: Path, summary: Path, destination: Path, node_binary: str)
             continue
         if load(installed).get("version") != entry.get("version"):
             raise ValueError("bootstrap installed dependency differs from locked version")
+    tools = tool_digests(original, lock)
     if destination.exists() or destination.is_symlink():
         raise ValueError("bootstrap destination must be new")
     destination.mkdir(parents=True)
@@ -142,6 +162,8 @@ def prepare(reference: Path, summary: Path, destination: Path, node_binary: str)
     if any(row["path"].split("/")[0] != "node_modules"
            for rows in inventory.values() for row in rows):
         raise ValueError("bootstrap contains non-dependency paths")
+    if tool_digests(inventory, lock) != tools:
+        raise ValueError("bootstrap tool bytes differ from reference")
     receipt = {"schema": SCHEMA, "bundle_path": str(bundle.resolve()), "inventory": inventory,
                "inventory_sha256": dependencies.dependency_fingerprint(inventory),
                "source_inventory_sha256": dependencies.dependency_fingerprint(original),
@@ -175,8 +197,13 @@ def validate(receipt_path: Path, node_binary: str, *, spec_sha256: str | None = 
             or node_inventory(bundle) != inventory or package_versions(bundle) != receipt["packages"]
             or any(not row["mode"] & stat.S_IWUSR for row in inventory["files"])):
         raise ValueError("bootstrap closed dependency inventory drift")
-    if dependencies.dependency_fingerprint(node_inventory(Path(q["reference_path"]))) != receipt["source_inventory_sha256"]:
+    reference = Path(q["reference_path"])
+    original = node_inventory(reference)
+    if dependencies.dependency_fingerprint(original) != receipt["source_inventory_sha256"]:
         raise ValueError("bootstrap reference dependency drift")
+    lock = load(reference / "package-lock.json")
+    if tool_digests(inventory, lock) != tool_digests(original, lock):
+        raise ValueError("bootstrap tool bytes differ from reference")
     return receipt
 
 

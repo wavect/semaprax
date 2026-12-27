@@ -57,7 +57,7 @@ class WebappCampaignTests(unittest.TestCase):
             {"device": 1, "path": "/fixture", "free_bytes": 10 * 1024**3}]))
         self.enterContext(patch("campaign_resources.host_snapshot", side_effect=healthy_host))
 
-    def bootstrap_fixture(self, root):
+    def bootstrap_fixture(self, root, *, missing_vite_bin=False):
         self.enterContext(patch.object(bootstrap, "runtime_identity", return_value={
             "node_sha256": "node", "node": {"versions": {"node": "24.3.0"},
                                             "platform": "fixture", "arch": "fixture"},
@@ -69,9 +69,14 @@ class WebappCampaignTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"name": name, "version": "1.2.3"}))
             packages[f"node_modules/{name}"] = {"version": "1.2.3"}
-        executable = reference / "node_modules/typescript/bin/tsc"
-        executable.parent.mkdir(); executable.write_text("#!/bin/sh\nexit 0\n"); executable.chmod(0o555)
-        link = reference / "node_modules/.bin/tsc"; link.parent.mkdir(); link.symlink_to("../typescript/bin/tsc")
+        for command, package, entry in (("tsc", "typescript", "bin/tsc"), ("vite", "vite", "bin/vite.js")):
+            packages[f"node_modules/{package}"]["bin"] = {command: entry}
+            executable = reference / "node_modules" / package / entry
+            executable.parent.mkdir(); executable.write_text("#!/bin/sh\nexit 0\n"); executable.chmod(0o555)
+            link = reference / "node_modules/.bin" / command
+            link.parent.mkdir(exist_ok=True); link.symlink_to(f"../{package}/{entry}")
+        if missing_vite_bin:
+            del packages["node_modules/vite"]["bin"]
         (reference / "package.json").write_text(json.dumps({"scripts": {"secret": "reference app"}}))
         (reference / "package-lock.json").write_text(json.dumps({"packages": packages}))
         (reference / "app.ts").write_text("qualified app must never be supplied")
@@ -101,12 +106,63 @@ class WebappCampaignTests(unittest.TestCase):
             self.assertEqual(private.stat().st_mode & 0o777, 0o755)
             self.assertNotEqual(private.stat().st_ino, source.stat().st_ino)
             self.assertEqual(os.readlink(candidate / "node_modules/.bin/tsc"), "../typescript/bin/tsc")
+            vite = candidate / "node_modules/.bin/vite"
+            self.assertEqual(os.readlink(vite), "../vite/bin/vite.js")
+            self.assertEqual(vite.stat().st_mode & 0o777, 0o755)
             private.write_text("candidate can modify its tools")
             self.assertIn("exit 0", source.read_text())
             self.assertIn("exit 0", (reference / "node_modules/typescript/bin/tsc").read_text())
             self.assertFalse(setup["application_source_supplied"])
             self.assertFalse(setup["package_manifest_supplied"])
             self.assertEqual(setup["initial_inventory_sha256"], bootstrap.load(receipt)["inventory_sha256"])
+
+    def test_bootstrap_requires_both_locked_executables_before_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "locked executable for vite"):
+                self.bootstrap_fixture(root, missing_vite_bin=True)
+            self.assertFalse((root / "tooling").exists())
+        for fault in ("missing", "redirect", "directory", "mode"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                _, reference, summary = self.bootstrap_fixture(root)
+                modules = reference / "node_modules"
+                link = modules / ".bin/vite"
+                if fault == "missing":
+                    link.unlink()
+                elif fault == "redirect":
+                    link.unlink()
+                    link.symlink_to("../typescript/bin/tsc")
+                elif fault == "directory":
+                    target = modules / "vite/bin/vite.js"
+                    target.unlink()
+                    target.mkdir()
+                else:
+                    (modules / ".bin/tsc").chmod(0o655)
+                with self.assertRaisesRegex(ValueError, "locked executable"):
+                    bootstrap.prepare(reference, summary, root / "second", "fixture-node")
+                self.assertFalse((root / "second").exists())
+
+    def test_bootstrap_revalidates_tools_even_with_recomputed_inventory(self):
+        for fault in ("redirect", "bytes"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                receipt, _, summary = self.bootstrap_fixture(root)
+                bundle = root / "tooling/bundle"
+                link = bundle / "node_modules/.bin/tsc"
+                if fault == "redirect":
+                    link.unlink()
+                    link.symlink_to("../vite/bin/vite.js")
+                else:
+                    link.write_text("replacement")
+                data = bootstrap.load(receipt)
+                data["inventory"] = dependencies.dependency_inventory(bundle)
+                data["inventory_sha256"] = dependencies.dependency_fingerprint(data["inventory"])
+                receipt.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "locked executable|tool bytes differ"):
+                    bootstrap.provision(receipt, root / "candidate", "fixture-node",
+                                        spec_sha256="spec", summary_sha256=dependencies.digest(summary))
+                self.assertFalse((root / "candidate").exists())
 
     def test_bootstrap_refuses_helper_runtime_platform_and_qualification_drift(self):
         with tempfile.TemporaryDirectory() as directory:

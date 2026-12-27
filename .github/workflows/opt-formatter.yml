@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       repair_checks:
-        description: Run only the file, editor and float checks or the two proof controls
+        description: Run only the file, editor and float checks or the library controls
         type: choice
         options: [none, repairs, proofs, both]
         default: none
@@ -147,7 +147,7 @@ jobs:
           for test_name in "${cases[@]}"; do
             test "$(grep -Fxc "test $test_name ... ok" "$log")" = 1
           done
-      - name: Compare both Project visitors with their predecessor and method advice with the oracle
+      - name: Check the two Project visitors, verifier advice and scanner storage
         if: inputs.repair_checks == 'proofs' || inputs.repair_checks == 'both'
         shell: bash
         run: |
@@ -155,6 +155,8 @@ jobs:
           cases=(
             workspace_graph::expected_projection::call_carriers::joint::classifier_tests::failed_classifier_suffix_preserves_both_censuses_and_prices_live_bodies
             source_verify::iterative_verifier_tests::member_spelling_advice_matches_recursive_oracle
+            literal_format::tests::literal_format_rendering_allocates_only_exact_prepaid_pieces_and_decoded_bytes
+            literal_format::tests::counting_and_materializing_preserve_the_exact_scanner_reservation
           )
           log="$RUNNER_TEMP/proofs.log"
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" \

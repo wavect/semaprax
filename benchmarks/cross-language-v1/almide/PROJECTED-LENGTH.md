@@ -5,19 +5,19 @@ checking what happens **before** reading a stored byte length. This is a
 SEMAPRAX-only native probe for #3208. It compares two expressions on the
 same live, immutable, invariant-free record with two owned strings.
 
-| Source expression | Work checked during 200 reads |
+| Source expression | Work checked during 100 reads |
 | --- | --- |
 | `string_len(pair.left)` | One String clone per read as the positive control |
 | `str_len_bytes(string_as_str(pair.left))` | No String clone or constructor request |
 
 The second expression forms a [rooted borrowed view](../../../docs/PROJECTED-STRING-VIEWS-V1.md)
 and immediately uses it. Keep the record alive and the field in place
-through the read. The driver spells out 200 additions to remove loop
+through the read. The driver spells out 100 additions to remove loop
 admission and loop control from the comparison. Both inputs start with
 `é`, contain an embedded NUL, and end with `!`. Python checks the UTF-8
 byte counts of 32 and 16,384. After the measured interval, the program
 compares both fields to their complete expected strings and returns the
-sum only on success. Expected sums are 6,400 and 3,276,800.
+sum only on success. Expected sums are 3,200 and 1,638,400.
 
 ## Replay
 
@@ -52,3 +52,21 @@ cases. Source or target refusals get separate rows without counters and an
 overall nonzero exit. Build infrastructure errors, C shape drift, wrong
 results and unexpected counts fail the probe. A future optimization of
 the positive control requires review before updating its expectation.
+
+## Observations at f03b1f382
+
+In the [first run](projected-length-200.json) the [200-read driver](https://github.com/wavect/semaprax/blob/5cb42bdeb/benchmarks/cross-language-v1/almide/projected_length.py)
+produced both direct sums but the view versions hit SPX-H006. The 256
+shared-loan limit counts both views and borrowed calls. Those two cases
+have no allocation measurement. We reduced **both** unrolled programs
+to 100 reads to compare the same number of operations.
+
+| UTF-8 bytes | Sum on both paths | Direct clones | Direct bytes requested | Direct bytes copied | View clones / bytes requested / bytes copied |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 3,200 | 100 | 4,100 | 3,200 | 0 / 0 / 0 |
+| 16,384 | 1,638,400 | 100 | 1,639,300 | 1,638,400 | 0 / 0 / 0 |
+
+[Four native runs](projected-length.json) retained both original fields.
+For repeated inspections of one unchanged field, keep a single borrowed
+view while its owner stays live. The table measures the inline view form.
+This probe says nothing about another language's timing.

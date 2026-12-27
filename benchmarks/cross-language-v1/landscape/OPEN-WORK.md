@@ -108,3 +108,18 @@ was measured.
   to execute. The sender here accepts an explicit trusted compiler. The
   text being transmitted cannot select a tool. A digest detects a stale
   base without authorizing the candidate.
+
+## Two controls that change the conclusion
+
+* **A check can run without affecting acceptance.** With
+  `((false || result == x) || true) && result >= 0`, the result equality
+  runs. The fallback always accepts its containing disjunction. The
+  nonnegative check still matters. The [influence mode](../../../scripts/graph_review/AGAINST.md#can-an-ensures-guard-hide-a-bad-result)
+  flips one evaluated operand at a time and compares the complete verdict,
+  including later clauses. It raises the work charge before enumerating.
+* **A stored length can be cheap to read and expensive to access.** In
+  [100 native field reads](../almide/PROJECTED-LENGTH.md) the direct
+  spelling copied 1,638,400 payload bytes for a 16,384-byte field. The
+  rooted view copied zero and returned the same sum. Unrolling 200 view
+  expressions first hit a shared-loan limit. That failure has no timing
+  or allocation result.

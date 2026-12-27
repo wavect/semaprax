@@ -1,0 +1,58 @@
+{
+  "compiler_sha256": "d8d144c2a7cf85db80c7745c684a70cede451b003a5a4dfc007294de0944110d",
+  "driver_sha256": "268e259c56dcff70384b09c148947cd575341586bc3dfc80bb2d3421a7f8a10d",
+  "reads": 200,
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "flags": [
+    "-std=c11",
+    "-O0",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-tautological-compare"
+  ],
+  "cases": [
+    {
+      "mode": "direct",
+      "utf8_bytes": 32,
+      "source_sha256": "ee34440d4f96f650c72343fc85e2cf806006fec8496223582a9583752630714a",
+      "emitted_sha256": "8eb856b657a772b19fc138b7135c63e784f075c28c620969ab5e63531a81fe9a",
+      "measured_sha256": "e9dd95d3adcd9a74cf439f1a5ffcc4d2d4a20dca713cf67ef888bbdfd002b1d4",
+      "status": "ok",
+      "total": 6400,
+      "clone_calls": 200,
+      "string_requests": 200,
+      "requested_bytes": 8200,
+      "copied_payload_bytes": 6400
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 32,
+      "source_sha256": "452551ba73c4d4f48463ebd7ff0aa240e1ce0e1a8925ceb90cd369df977e6e94",
+      "status": "refused",
+      "exit": 1,
+      "detail": "error[SPX-H006]: function exceeds 256 shared loans at case.spx:13:18\n  help: every borrowed call and view in one function counts; move part of the body into a helper function that takes the borrowed values\n"
+    },
+    {
+      "mode": "direct",
+      "utf8_bytes": 16384,
+      "source_sha256": "ca6ef6baa8bb0bc11df5613d4350c2b8f06d4a70a338c3b7c3843c8e4ae77913",
+      "emitted_sha256": "c8e902af81675b4ae1e6d614d64e3e20b448c20c8373623086398bb002934aa6",
+      "measured_sha256": "e4e6680b488fc8b4020eaef58923b47394807669bfb2f52af6849095bdfa5cd0",
+      "status": "ok",
+      "total": 3276800,
+      "clone_calls": 200,
+      "string_requests": 200,
+      "requested_bytes": 3278600,
+      "copied_payload_bytes": 3276800
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 16384,
+      "source_sha256": "d51e4c3f5cfaed87188250ef54e4cafeceb2953d48b04b61003108d38aa58ed5",
+      "status": "refused",
+      "exit": 1,
+      "detail": "error[SPX-H006]: function exceeds 256 shared loans at case.spx:13:18\n  help: every borrowed call and view in one function counts; move part of the body into a helper function that takes the borrowed values\n"
+    }
+  ]
+}

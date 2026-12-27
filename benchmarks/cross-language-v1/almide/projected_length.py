@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve()
-READS = 200
+READS = 100
 OPERANDS = {
     "direct": "string_len(pair.left)",
     "view": "str_len_bytes(string_as_str(pair.left))",

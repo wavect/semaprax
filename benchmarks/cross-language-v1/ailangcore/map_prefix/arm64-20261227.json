@@ -1,0 +1,886 @@
+{
+  "base": "54da9584a18cf652cb66d702230c5ddbf300df91",
+  "binary_sha256": "f7debe90bd1c1c341a98c7a0f3c9ebff857f57eb8011f39625e6d493b93de908",
+  "build": {
+    "argv": [
+      "/usr/bin/clang",
+      "-std=c11",
+      "-O2",
+      "matched.c",
+      "-o",
+      "matched"
+    ],
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "cases": [
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 688,
+          "orders": 687,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 354,
+          "ties": 370
+        },
+        "build_ns": [
+          101000,
+          43000,
+          38000,
+          30000,
+          29000,
+          25000,
+          25000,
+          24000
+        ],
+        "bytes": 17624,
+        "entries": 688,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1376,
+          "orders": 13441,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 4512,
+          "ties": 5033
+        },
+        "lookup_ns": [
+          4617000,
+          3210000,
+          3125000,
+          2659000,
+          2652000,
+          2301000,
+          2308000,
+          2100000
+        ],
+        "median_build_ns": 29500.0,
+        "median_lookup_ns": 2655500.0,
+        "name": "current",
+        "order": "sorted",
+        "shape": "mixed"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 2133,
+          "orders": 687,
+          "prefix": 3,
+          "refresh": 64,
+          "side": 0,
+          "suffix": 354,
+          "ties": 370
+        },
+        "build_ns": [
+          83000,
+          55000,
+          40000,
+          43000,
+          36000,
+          32000,
+          30000,
+          30000
+        ],
+        "bytes": 17832,
+        "entries": 688,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 8076,
+          "orders": 4902,
+          "prefix": 128,
+          "refresh": 0,
+          "side": 22703,
+          "suffix": 3332,
+          "ties": 3852
+        },
+        "lookup_ns": [
+          4569000,
+          4109000,
+          3284000,
+          3242000,
+          2867000,
+          2792000,
+          2573000,
+          2529000
+        ],
+        "median_build_ns": 38000.0,
+        "median_lookup_ns": 3054500.0,
+        "name": "draft",
+        "order": "sorted",
+        "shape": "mixed"
+      },
+      "extra_bytes": 208,
+      "order": "sorted",
+      "shape": "mixed"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 688,
+          "orders": 6233,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 2026,
+          "ties": 2078
+        },
+        "build_ns": [
+          101000,
+          86000,
+          74000,
+          66000,
+          66000,
+          66000,
+          67000,
+          57000
+        ],
+        "bytes": 38328,
+        "entries": 688,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1376,
+          "orders": 13209,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 4600,
+          "ties": 5129
+        },
+        "lookup_ns": [
+          2188000,
+          2118000,
+          2078000,
+          1986000,
+          1983000,
+          1939000,
+          1915000,
+          1876000
+        ],
+        "median_build_ns": 66500.0,
+        "median_lookup_ns": 1984500.0,
+        "name": "current",
+        "order": "shuffled",
+        "shape": "mixed"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 4143,
+          "orders": 1966,
+          "prefix": 115,
+          "refresh": 229,
+          "side": 10298,
+          "suffix": 1535,
+          "ties": 1618
+        },
+        "build_ns": [
+          108000,
+          92000,
+          80000,
+          79000,
+          76000,
+          74000,
+          67000,
+          66000
+        ],
+        "bytes": 38664,
+        "entries": 688,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 7527,
+          "orders": 4207,
+          "prefix": 314,
+          "refresh": 0,
+          "side": 22699,
+          "suffix": 2705,
+          "ties": 3299
+        },
+        "lookup_ns": [
+          2309000,
+          2218000,
+          2123000,
+          2128000,
+          2050000,
+          2039000,
+          1993000,
+          1995000
+        ],
+        "median_build_ns": 77500.0,
+        "median_lookup_ns": 2086500.0,
+        "name": "draft",
+        "order": "shuffled",
+        "shape": "mixed"
+      },
+      "extra_bytes": 336,
+      "order": "shuffled",
+      "shape": "mixed"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 640,
+          "orders": 639,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 639,
+          "ties": 639
+        },
+        "build_ns": [
+          20000,
+          15000,
+          15000,
+          19000,
+          19000,
+          14000,
+          15000,
+          19000
+        ],
+        "bytes": 15768,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1280,
+          "orders": 12090,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 12090,
+          "ties": 12090
+        },
+        "lookup_ns": [
+          3352000,
+          3364000,
+          3404000,
+          3364000,
+          3395000,
+          3438000,
+          3412000,
+          3356000
+        ],
+        "median_build_ns": 17000.0,
+        "median_lookup_ns": 3379500.0,
+        "name": "current",
+        "order": "sorted",
+        "shape": "shared"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 1924,
+          "orders": 639,
+          "prefix": 5751,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 627,
+          "ties": 627
+        },
+        "build_ns": [
+          22000,
+          28000,
+          21000,
+          28000,
+          21000,
+          27000,
+          28000,
+          21000
+        ],
+        "bytes": 15912,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 11078,
+          "orders": 7918,
+          "prefix": 1280,
+          "refresh": 0,
+          "side": 25284,
+          "suffix": 0,
+          "ties": 646
+        },
+        "lookup_ns": [
+          2327000,
+          2220000,
+          2315000,
+          2233000,
+          2317000,
+          2264000,
+          2282000,
+          2321000
+        ],
+        "median_build_ns": 24500.0,
+        "median_lookup_ns": 2298500.0,
+        "name": "draft",
+        "order": "sorted",
+        "shape": "shared"
+      },
+      "extra_bytes": 144,
+      "order": "sorted",
+      "shape": "shared"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 640,
+          "orders": 5738,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 5738,
+          "ties": 5738
+        },
+        "build_ns": [
+          97000,
+          95000,
+          93000,
+          91000,
+          90000,
+          93000,
+          89000,
+          103000
+        ],
+        "bytes": 36152,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1280,
+          "orders": 12189,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 12189,
+          "ties": 12189
+        },
+        "lookup_ns": [
+          4415000,
+          4476000,
+          4454000,
+          4438000,
+          4478000,
+          4407000,
+          4475000,
+          4233000
+        ],
+        "median_build_ns": 93000.0,
+        "median_lookup_ns": 4446000.0,
+        "name": "current",
+        "order": "shuffled",
+        "shape": "shared"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 5657,
+          "orders": 3332,
+          "prefix": 6096,
+          "refresh": 142,
+          "side": 11407,
+          "suffix": 0,
+          "ties": 0
+        },
+        "build_ns": [
+          78000,
+          81000,
+          79000,
+          77000,
+          69000,
+          75000,
+          85000,
+          77000
+        ],
+        "bytes": 36360,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 10351,
+          "orders": 6352,
+          "prefix": 1598,
+          "refresh": 0,
+          "side": 25795,
+          "suffix": 0,
+          "ties": 654
+        },
+        "lookup_ns": [
+          2516000,
+          2455000,
+          2471000,
+          2479000,
+          2442000,
+          2530000,
+          2425000,
+          2375000
+        ],
+        "median_build_ns": 77500.0,
+        "median_lookup_ns": 2463000.0,
+        "name": "draft",
+        "order": "shuffled",
+        "shape": "shared"
+      },
+      "extra_bytes": 208,
+      "order": "shuffled",
+      "shape": "shared"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 640,
+          "orders": 639,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 638,
+          "ties": 638
+        },
+        "build_ns": [
+          16000,
+          22000,
+          15000,
+          21000,
+          16000,
+          21000,
+          16000,
+          21000
+        ],
+        "bytes": 15768,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1280,
+          "orders": 12090,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 11194,
+          "ties": 11194
+        },
+        "lookup_ns": [
+          2382000,
+          2398000,
+          2365000,
+          2376000,
+          2380000,
+          2397000,
+          2392000,
+          2406000
+        ],
+        "median_build_ns": 18500.0,
+        "median_lookup_ns": 2387000.0,
+        "name": "current",
+        "order": "sorted",
+        "shape": "ties"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 2230,
+          "orders": 635,
+          "prefix": 1609,
+          "refresh": 314,
+          "side": 0,
+          "suffix": 319,
+          "ties": 319
+        },
+        "build_ns": [
+          22000,
+          27000,
+          22000,
+          28000,
+          23000,
+          30000,
+          22000,
+          29000
+        ],
+        "bytes": 15912,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 8200,
+          "orders": 3784,
+          "prefix": 2432,
+          "refresh": 0,
+          "side": 19714,
+          "suffix": 3208,
+          "ties": 3784
+        },
+        "lookup_ns": [
+          1675000,
+          1727000,
+          1700000,
+          1718000,
+          1679000,
+          1741000,
+          1663000,
+          1743000
+        ],
+        "median_build_ns": 25000.0,
+        "median_lookup_ns": 1709000.0,
+        "name": "draft",
+        "order": "sorted",
+        "shape": "ties"
+      },
+      "extra_bytes": 144,
+      "order": "sorted",
+      "shape": "ties"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 640,
+          "orders": 5738,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 5247,
+          "ties": 5247
+        },
+        "build_ns": [
+          88000,
+          95000,
+          83000,
+          90000,
+          81000,
+          91000,
+          80000,
+          89000
+        ],
+        "bytes": 36152,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 1280,
+          "orders": 12189,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 11356,
+          "ties": 11356
+        },
+        "lookup_ns": [
+          3143000,
+          3126000,
+          3141000,
+          3117000,
+          3093000,
+          3115000,
+          3199000,
+          3095000
+        ],
+        "median_build_ns": 88500.0,
+        "median_lookup_ns": 3121500.0,
+        "name": "current",
+        "order": "shuffled",
+        "shape": "ties"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 5581,
+          "orders": 3002,
+          "prefix": 1995,
+          "refresh": 274,
+          "side": 10229,
+          "suffix": 2997,
+          "ties": 2997
+        },
+        "build_ns": [
+          92000,
+          86000,
+          83000,
+          82000,
+          71000,
+          80000,
+          70000,
+          79000
+        ],
+        "bytes": 36360,
+        "entries": 640,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 9360,
+          "orders": 4928,
+          "prefix": 2464,
+          "refresh": 0,
+          "side": 21610,
+          "suffix": 4336,
+          "ties": 4928
+        },
+        "lookup_ns": [
+          2803000,
+          2742000,
+          2812000,
+          2799000,
+          2765000,
+          2798000,
+          2749000,
+          2799000
+        ],
+        "median_build_ns": 81000.0,
+        "median_lookup_ns": 2798500.0,
+        "name": "draft",
+        "order": "shuffled",
+        "shape": "ties"
+      },
+      "extra_bytes": 208,
+      "order": "shuffled",
+      "shape": "ties"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 193,
+          "orders": 192,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 191,
+          "ties": 191
+        },
+        "build_ns": [
+          7000,
+          6000,
+          6000,
+          5000,
+          6000,
+          5000,
+          6000,
+          6000
+        ],
+        "bytes": 6232,
+        "entries": 193,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 386,
+          "orders": 2971,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 2953,
+          "ties": 2954
+        },
+        "lookup_ns": [
+          825000,
+          880000,
+          886000,
+          869000,
+          880000,
+          852000,
+          887000,
+          881000
+        ],
+        "median_build_ns": 6000.0,
+        "median_lookup_ns": 880000.0,
+        "name": "current",
+        "order": "sorted",
+        "shape": "shrink"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 64,
+        "build": {
+          "leads": 767,
+          "orders": 191,
+          "prefix": 1720,
+          "refresh": 192,
+          "side": 0,
+          "suffix": 188,
+          "ties": 188
+        },
+        "build_ns": [
+          8000,
+          8000,
+          8000,
+          8000,
+          9000,
+          8000,
+          8000,
+          8000
+        ],
+        "bytes": 6312,
+        "entries": 193,
+        "last_refresh": 192,
+        "lookup": {
+          "leads": 3725,
+          "orders": 2954,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 6813,
+          "suffix": 2953,
+          "ties": 2954
+        },
+        "lookup_ns": [
+          1181000,
+          1262000,
+          1180000,
+          1177000,
+          1204000,
+          1186000,
+          1227000,
+          1254000
+        ],
+        "median_build_ns": 8000.0,
+        "median_lookup_ns": 1195000.0,
+        "name": "draft",
+        "order": "sorted",
+        "shape": "shrink"
+      },
+      "extra_bytes": 80,
+      "order": "sorted",
+      "shape": "shrink"
+    },
+    {
+      "current": {
+        "after_shared": 0,
+        "before_shared": 0,
+        "build": {
+          "leads": 193,
+          "orders": 1391,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 1382,
+          "ties": 1382
+        },
+        "build_ns": [
+          31000,
+          24000,
+          30000,
+          22000,
+          28000,
+          25000,
+          30000,
+          29000
+        ],
+        "bytes": 6232,
+        "entries": 193,
+        "last_refresh": 0,
+        "lookup": {
+          "leads": 386,
+          "orders": 2971,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 0,
+          "suffix": 2953,
+          "ties": 2954
+        },
+        "lookup_ns": [
+          973000,
+          939000,
+          980000,
+          972000,
+          974000,
+          944000,
+          979000,
+          976000
+        ],
+        "median_build_ns": 28500.0,
+        "median_lookup_ns": 973500.0,
+        "name": "current",
+        "order": "shuffled",
+        "shape": "shrink"
+      },
+      "draft": {
+        "after_shared": 0,
+        "before_shared": 64,
+        "build": {
+          "leads": 1796,
+          "orders": 1019,
+          "prefix": 1720,
+          "refresh": 192,
+          "side": 2848,
+          "suffix": 4,
+          "ties": 4
+        },
+        "build_ns": [
+          27000,
+          20000,
+          24000,
+          20000,
+          24000,
+          19000,
+          23000,
+          19000
+        ],
+        "bytes": 6312,
+        "entries": 193,
+        "last_refresh": 192,
+        "lookup": {
+          "leads": 3725,
+          "orders": 2954,
+          "prefix": 0,
+          "refresh": 0,
+          "side": 6813,
+          "suffix": 2953,
+          "ties": 2954
+        },
+        "lookup_ns": [
+          1333000,
+          1242000,
+          1293000,
+          1243000,
+          1321000,
+          1244000,
+          1281000,
+          1248000
+        ],
+        "median_build_ns": 21500.0,
+        "median_lookup_ns": 1264500.0,
+        "name": "draft",
+        "order": "shuffled",
+        "shape": "shrink"
+      },
+      "extra_bytes": 80,
+      "order": "shuffled",
+      "shape": "shrink"
+    }
+  ],
+  "clang_sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+  "compiler": "21.0.0 (clang-2100.1.1.101)",
+  "draft": "e3e78fb4f96973729daaf10f89fee784ae4bf40a",
+  "host": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "pins": {
+    "map_chunks.c": [
+      "d9fdd10abc7fbb01e45810a08f5fa40a2ecc47de75ee84c518885c539ac6d9ab",
+      "4c0cd7b5a3bbb396cc10c8e5257473dc6cb1d0c3d6303bc97cf06bb16a655c6b"
+    ],
+    "map_ring.c": [
+      "4999ba9c45369da2968cb82565ced1fc0d96c194c6b93fa1e01272755ca6e004",
+      "d082b510490623b07aca29e6295e7c81435f3b7e4bd9a9a984c71bc31ad9825a"
+    ],
+    "string_collections.rs": [
+      "f85ee85bb33e614f37941462a57e4f40c49d9a1cfa6284a201366ca477b9b7fa",
+      "0c9762ff107f1fc42e966461a55868bc34e6dfd2aa5b0af5cbb77f8ef7aa2228"
+    ]
+  },
+  "run": {
+    "argv": [
+      "./matched"
+    ],
+    "status": 0,
+    "stderr": "",
+    "stdout": "21.0.0 (clang-2100.1.1.101)\n{\"shape\":\"mixed\",\"order\":\"sorted\",\"name\":\"current\",\"entries\":688,\"bytes\":17624,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":687,\"ties\":370,\"side\":0,\"prefix\":0,\"suffix\":354,\"leads\":688,\"refresh\":0},\"lookup\":{\"orders\":13441,\"ties\":5033,\"side\":0,\"prefix\":0,\"suffix\":4512,\"leads\":1376,\"refresh\":0}}\n{\"shape\":\"mixed\",\"order\":\"sorted\",\"name\":\"draft\",\"entries\":688,\"bytes\":17832,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":687,\"ties\":370,\"side\":0,\"prefix\":3,\"suffix\":354,\"leads\":2133,\"refresh\":64},\"lookup\":{\"orders\":4902,\"ties\":3852,\"side\":22703,\"prefix\":128,\"suffix\":3332,\"leads\":8076,\"refresh\":0}}\ndraft -1 82000 5847000\ncurrent -1 71000 5057000\ncurrent 0 101000 4617000\ndraft 0 83000 4569000\ndraft 1 55000 4109000\ncurrent 1 43000 3210000\ncurrent 2 38000 3125000\ndraft 2 40000 3284000\ndraft 3 43000 3242000\ncurrent 3 30000 2659000\ncurrent 4 29000 2652000\ndraft 4 36000 2867000\ndraft 5 32000 2792000\ncurrent 5 25000 2301000\ncurrent 6 25000 2308000\ndraft 6 30000 2573000\ndraft 7 30000 2529000\ncurrent 7 24000 2100000\n{\"shape\":\"mixed\",\"order\":\"shuffled\",\"name\":\"current\",\"entries\":688,\"bytes\":38328,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":6233,\"ties\":2078,\"side\":0,\"prefix\":0,\"suffix\":2026,\"leads\":688,\"refresh\":0},\"lookup\":{\"orders\":13209,\"ties\":5129,\"side\":0,\"prefix\":0,\"suffix\":4600,\"leads\":1376,\"refresh\":0}}\n{\"shape\":\"mixed\",\"order\":\"shuffled\",\"name\":\"draft\",\"entries\":688,\"bytes\":38664,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":1966,\"ties\":1618,\"side\":10298,\"prefix\":115,\"suffix\":1535,\"leads\":4143,\"refresh\":229},\"lookup\":{\"orders\":4207,\"ties\":3299,\"side\":22699,\"prefix\":314,\"suffix\":2705,\"leads\":7527,\"refresh\":0}}\ndraft -1 123000 2479000\ncurrent -1 115000 2355000\ncurrent 0 101000 2188000\ndraft 0 108000 2309000\ndraft 1 92000 2218000\ncurrent 1 86000 2118000\ncurrent 2 74000 2078000\ndraft 2 80000 2123000\ndraft 3 79000 2128000\ncurrent 3 66000 1986000\ncurrent 4 66000 1983000\ndraft 4 76000 2050000\ndraft 5 74000 2039000\ncurrent 5 66000 1939000\ncurrent 6 67000 1915000\ndraft 6 67000 1993000\ndraft 7 66000 1995000\ncurrent 7 57000 1876000\n{\"shape\":\"shared\",\"order\":\"sorted\",\"name\":\"current\",\"entries\":640,\"bytes\":15768,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":639,\"ties\":639,\"side\":0,\"prefix\":0,\"suffix\":639,\"leads\":640,\"refresh\":0},\"lookup\":{\"orders\":12090,\"ties\":12090,\"side\":0,\"prefix\":0,\"suffix\":12090,\"leads\":1280,\"refresh\":0}}\n{\"shape\":\"shared\",\"order\":\"sorted\",\"name\":\"draft\",\"entries\":640,\"bytes\":15912,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":639,\"ties\":627,\"side\":0,\"prefix\":5751,\"suffix\":627,\"leads\":1924,\"refresh\":0},\"lookup\":{\"orders\":7918,\"ties\":646,\"side\":25284,\"prefix\":1280,\"suffix\":0,\"leads\":11078,\"refresh\":0}}\ndraft -1 26000 2220000\ncurrent -1 16000 3280000\ncurrent 0 20000 3352000\ndraft 0 22000 2327000\ndraft 1 28000 2220000\ncurrent 1 15000 3364000\ncurrent 2 15000 3404000\ndraft 2 21000 2315000\ndraft 3 28000 2233000\ncurrent 3 19000 3364000\ncurrent 4 19000 3395000\ndraft 4 21000 2317000\ndraft 5 27000 2264000\ncurrent 5 14000 3438000\ncurrent 6 15000 3412000\ndraft 6 28000 2282000\ndraft 7 21000 2321000\ncurrent 7 19000 3356000\n{\"shape\":\"shared\",\"order\":\"shuffled\",\"name\":\"current\",\"entries\":640,\"bytes\":36152,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":5738,\"ties\":5738,\"side\":0,\"prefix\":0,\"suffix\":5738,\"leads\":640,\"refresh\":0},\"lookup\":{\"orders\":12189,\"ties\":12189,\"side\":0,\"prefix\":0,\"suffix\":12189,\"leads\":1280,\"refresh\":0}}\n{\"shape\":\"shared\",\"order\":\"shuffled\",\"name\":\"draft\",\"entries\":640,\"bytes\":36360,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":3332,\"ties\":0,\"side\":11407,\"prefix\":6096,\"suffix\":0,\"leads\":5657,\"refresh\":142},\"lookup\":{\"orders\":6352,\"ties\":654,\"side\":25795,\"prefix\":1598,\"suffix\":0,\"leads\":10351,\"refresh\":0}}\ndraft -1 93000 2508000\ncurrent -1 101000 4420000\ncurrent 0 97000 4415000\ndraft 0 78000 2516000\ndraft 1 81000 2455000\ncurrent 1 95000 4476000\ncurrent 2 93000 4454000\ndraft 2 79000 2471000\ndraft 3 77000 2479000\ncurrent 3 91000 4438000\ncurrent 4 90000 4478000\ndraft 4 69000 2442000\ndraft 5 75000 2530000\ncurrent 5 93000 4407000\ncurrent 6 89000 4475000\ndraft 6 85000 2425000\ndraft 7 77000 2375000\ncurrent 7 103000 4233000\n{\"shape\":\"ties\",\"order\":\"sorted\",\"name\":\"current\",\"entries\":640,\"bytes\":15768,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":639,\"ties\":638,\"side\":0,\"prefix\":0,\"suffix\":638,\"leads\":640,\"refresh\":0},\"lookup\":{\"orders\":12090,\"ties\":11194,\"side\":0,\"prefix\":0,\"suffix\":11194,\"leads\":1280,\"refresh\":0}}\n{\"shape\":\"ties\",\"order\":\"sorted\",\"name\":\"draft\",\"entries\":640,\"bytes\":15912,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":635,\"ties\":319,\"side\":0,\"prefix\":1609,\"suffix\":319,\"leads\":2230,\"refresh\":314},\"lookup\":{\"orders\":3784,\"ties\":3784,\"side\":19714,\"prefix\":2432,\"suffix\":3208,\"leads\":8200,\"refresh\":0}}\ndraft -1 25000 1678000\ncurrent -1 21000 2394000\ncurrent 0 16000 2382000\ndraft 0 22000 1675000\ndraft 1 27000 1727000\ncurrent 1 22000 2398000\ncurrent 2 15000 2365000\ndraft 2 22000 1700000\ndraft 3 28000 1718000\ncurrent 3 21000 2376000\ncurrent 4 16000 2380000\ndraft 4 23000 1679000\ndraft 5 30000 1741000\ncurrent 5 21000 2397000\ncurrent 6 16000 2392000\ndraft 6 22000 1663000\ndraft 7 29000 1743000\ncurrent 7 21000 2406000\n{\"shape\":\"ties\",\"order\":\"shuffled\",\"name\":\"current\",\"entries\":640,\"bytes\":36152,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":5738,\"ties\":5247,\"side\":0,\"prefix\":0,\"suffix\":5247,\"leads\":640,\"refresh\":0},\"lookup\":{\"orders\":12189,\"ties\":11356,\"side\":0,\"prefix\":0,\"suffix\":11356,\"leads\":1280,\"refresh\":0}}\n{\"shape\":\"ties\",\"order\":\"shuffled\",\"name\":\"draft\",\"entries\":640,\"bytes\":36360,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":3002,\"ties\":2997,\"side\":10229,\"prefix\":1995,\"suffix\":2997,\"leads\":5581,\"refresh\":274},\"lookup\":{\"orders\":4928,\"ties\":4928,\"side\":21610,\"prefix\":2464,\"suffix\":4336,\"leads\":9360,\"refresh\":0}}\ndraft -1 93000 2812000\ncurrent -1 103000 3174000\ncurrent 0 88000 3143000\ndraft 0 92000 2803000\ndraft 1 86000 2742000\ncurrent 1 95000 3126000\ncurrent 2 83000 3141000\ndraft 2 83000 2812000\ndraft 3 82000 2799000\ncurrent 3 90000 3117000\ncurrent 4 81000 3093000\ndraft 4 71000 2765000\ndraft 5 80000 2798000\ncurrent 5 91000 3115000\ncurrent 6 80000 3199000\ndraft 6 70000 2749000\ndraft 7 79000 2799000\ncurrent 7 89000 3095000\n{\"shape\":\"shrink\",\"order\":\"sorted\",\"name\":\"current\",\"entries\":193,\"bytes\":6232,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":192,\"ties\":191,\"side\":0,\"prefix\":0,\"suffix\":191,\"leads\":193,\"refresh\":0},\"lookup\":{\"orders\":2971,\"ties\":2954,\"side\":0,\"prefix\":0,\"suffix\":2953,\"leads\":386,\"refresh\":0}}\n{\"shape\":\"shrink\",\"order\":\"sorted\",\"name\":\"draft\",\"entries\":193,\"bytes\":6312,\"before_shared\":64,\"after_shared\":0,\"last_refresh\":192,\"build\":{\"orders\":191,\"ties\":188,\"side\":0,\"prefix\":1720,\"suffix\":188,\"leads\":767,\"refresh\":192},\"lookup\":{\"orders\":2954,\"ties\":2954,\"side\":6813,\"prefix\":0,\"suffix\":2953,\"leads\":3725,\"refresh\":0}}\ndraft -1 8000 1253000\ncurrent -1 7000 882000\ncurrent 0 7000 825000\ndraft 0 8000 1181000\ndraft 1 8000 1262000\ncurrent 1 6000 880000\ncurrent 2 6000 886000\ndraft 2 8000 1180000\ndraft 3 8000 1177000\ncurrent 3 5000 869000\ncurrent 4 6000 880000\ndraft 4 9000 1204000\ndraft 5 8000 1186000\ncurrent 5 5000 852000\ncurrent 6 6000 887000\ndraft 6 8000 1227000\ndraft 7 8000 1254000\ncurrent 7 6000 881000\n{\"shape\":\"shrink\",\"order\":\"shuffled\",\"name\":\"current\",\"entries\":193,\"bytes\":6232,\"before_shared\":0,\"after_shared\":0,\"last_refresh\":0,\"build\":{\"orders\":1391,\"ties\":1382,\"side\":0,\"prefix\":0,\"suffix\":1382,\"leads\":193,\"refresh\":0},\"lookup\":{\"orders\":2971,\"ties\":2954,\"side\":0,\"prefix\":0,\"suffix\":2953,\"leads\":386,\"refresh\":0}}\n{\"shape\":\"shrink\",\"order\":\"shuffled\",\"name\":\"draft\",\"entries\":193,\"bytes\":6312,\"before_shared\":64,\"after_shared\":0,\"last_refresh\":192,\"build\":{\"orders\":1019,\"ties\":4,\"side\":2848,\"prefix\":1720,\"suffix\":4,\"leads\":1796,\"refresh\":192},\"lookup\":{\"orders\":2954,\"ties\":2954,\"side\":6813,\"prefix\":0,\"suffix\":2953,\"leads\":3725,\"refresh\":0}}\ndraft -1 29000 1281000\ncurrent -1 26000 930000\ncurrent 0 31000 973000\ndraft 0 27000 1333000\ndraft 1 20000 1242000\ncurrent 1 24000 939000\ncurrent 2 30000 980000\ndraft 2 24000 1293000\ndraft 3 20000 1243000\ncurrent 3 22000 972000\ncurrent 4 28000 974000\ndraft 4 24000 1321000\ndraft 5 19000 1244000\ncurrent 5 25000 944000\ncurrent 6 30000 979000\ndraft 6 23000 1281000\ndraft 7 19000 1248000\ncurrent 7 29000 976000\n"
+  },
+  "source_sha256": "823eebf4e441a977f072a3314fc6af9bc123f77fbb3eb0f68b5e6cd9e2e33939"
+}

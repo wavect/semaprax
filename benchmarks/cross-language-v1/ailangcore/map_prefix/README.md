@@ -59,3 +59,28 @@ measurements. It requires all 192 previous leads to be recomputed.
   recomputations from stored entries for ring or directory maintenance.
   These counts omit byte-at-a-time prefix work, moves, and hardware effects.
   Fewer comparisons alone cannot establish a speedup.
+
+## 27 December 2026 on macOS arm64
+
+[All samples and counts](arm64-20261227.json) came from Clang 21.0.0
+at `-O2`. Both implementations matched the reference model for every
+construction and query. The columns give median microseconds for 32 query
+passes and additional bytes of retained map capacity.
+
+| Shape | Order | Current µs | Draft µs | Extra bytes |
+| --- | --- | ---: | ---: | ---: |
+| Mixed | Sorted | 2655.5 | 3054.5 | 208 |
+| Mixed | Shuffled | 1984.5 | 2086.5 | 336 |
+| Shared | Sorted | 3379.5 | 2298.5 | 144 |
+| Shared | Shuffled | 4446 | 2463 | 208 |
+| Ties | Sorted | 2387 | 1709 | 144 |
+| Ties | Shuffled | 3121.5 | 2798.5 | 208 |
+| Shrink | Sorted | 880 | 1195 | 80 |
+| Shrink | Shuffled | 973.5 | 1264.5 | 80 |
+
+The draft reduced text comparator calls in every cell. Sorted mixed
+lookups still took longer despite dropping from 13,441 to 4,902 calls
+per pass. The draft also did 22,703 side probes there. Each shrink case
+recomputed 192 leads at the last insertion. The shared and tie workloads
+benefited in both orders. The mixed and shrink workloads lost in both.
+These results do not justify switching every text map to the draft layout.

@@ -210,6 +210,8 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            printing_web::scoped_pair::reachable_pair_dispatches_only_on_taken_iterations
+            printing_web::scoped_pair::scoped_worker_exhaustion_preserves_serial_order_without_replaying_children
             borrowed_text_byte_at::native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views
             borrowed_text_byte_at::native_parameter_reads_validate_each_view_once
             borrowed_str_equality::borrowed_str_equality_source_graph_and_hostile_modes

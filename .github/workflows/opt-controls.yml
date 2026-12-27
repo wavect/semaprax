@@ -123,7 +123,7 @@ jobs:
               raise SystemExit(result)
           PYTHON
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
-        if: inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers
+        if: inputs.original_cap && inputs.original_receivers
         shell: bash
         run: |
           set -euo pipefail
@@ -231,14 +231,14 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
       - name: Forward diagnostic caller locations after measuring the uninstrumented owner
-        if: inputs.original_cap && inputs.original_receivers && inputs.resume_carriers
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         id: attribution
         shell: bash
         run: |
           set -euo pipefail
           python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/catalog-patch.json"
       - name: Reconcile the original Catalog owner and map the first refusal
-        if: steps.attribution.outcome == 'success'
+        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail

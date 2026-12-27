@@ -153,6 +153,8 @@ def main():
     scratch = args.scratch_root.resolve(strict=True)
     args.output.mkdir(mode=0o700)
     env = os.environ.copy()
+    # read_case expects the status line before the captured checkpoints.
+    env.pop("RUST_TEST_NOCAPTURE", None)
     for key in ("RUSTC", "RUSTDOC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_ENCODED_RUSTFLAGS"):
         env.pop(key, None)
     env.update(ENV)

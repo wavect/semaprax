@@ -405,3 +405,48 @@ Both alignments were eight. The later column comes from the earlier
 revisions for `witness` and `borrowed`. These are capacity charges only.
 Neither executable qualified all 66 records. The table cannot isolate a
 net change in whole-caller cost.
+
+## Shipping checks at 49828fe2a
+
+The [unmodified run](https://github.com/wavect/semaprax/actions/runs/52104327575/job/161112383511)
+passed three Wasm cases, three Project cases, catalog regeneration and
+30 of 31 selected library tests. The five earlier failures at 034b9843d
+passed. Regeneration changed the agent bundle's package and diagnostic
+catalog identities and its envelope digest. [50df1d1e6](https://github.com/wavect/semaprax/commit/50df1d1e644b2ae347fd716b7dcbec146733aa85)
+records that bundle.
+
+The four #3281 witnesses passed. For the Normalizer dependency
+`doc.spx`, both the full and retained estimates fell by 73,920 bytes.
+Those are alternative estimates for the same module. This run did not
+exercise the complete application at 64 MiB.
+
+The #898 accounting identity passed for repeated statement calls with 64
+headers, 128 groups and 2,048 qualifying argument calls. Its mode 5
+comparison then failed. The proof cost 2,974,004 bytes and avoided
+2,048 × 1,360 bytes. The result was 13,220,540 bytes against 13,031,816
+before the proof, a 188,724-byte loss. The failure stopped that test
+before the remaining rows. [#3291](https://github.com/wavect/semaprax/issues/3291)
+retains the original comparisons and reuses a borrowed raw header within
+a single lookup. Only its position can survive that query.
+
+### Literal formatting costs
+
+Both Wasm artifacts matched the d6db67f76 files byte for byte. The
+#3282 staging probe observed the following requested bytes and peak
+live bytes. Every allocation was released.
+
+| Fields | Earlier total / peak | Current total / peak | Earlier allocations / reallocations | Current allocations / reallocations |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 5 | 116 / 96 | 40 / 40 | 3 / 1 | 1 / 0 |
+| 32 | 608 / 384 | 256 / 256 | 5 / 3 | 1 / 0 |
+
+The separate #3272 private wire control required 187 and 188 bytes for
+zero fields, 1,327 and 1,333 for five, and 7,506 and 7,539 for 32.
+All six measured totals matched the initial charge and were released.
+That check does not establish ordinary HIR support for #719.
+
+For #3289 the same d6db67f76 compiler and the identical standalone source
+produced a 49,228-byte native translation unit. Its SHA-256 is
+`b310ebb3e9cd4ae547b422d21e342bd551733d9fb2295a87e0d5bd1ac69db5e1`.
+The native control captures the C file supplied to Clang before execution.

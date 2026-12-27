@@ -206,14 +206,23 @@ impl<'a> Site<'a> {
 // start at .arg.1 because the template occupied .arg.0. Ordinary args start
 // at .arg.0, and a string_take's own read is one level below that argument.
 fn bound(source: &Function, reference: &Function, trial: &Replacement) -> Option<()> {
+    bound_at(source, reference, &trial.tail, &trial.origins, "probe.2")
+}
+
+fn bound_at(
+    source: &Function,
+    reference: &Function,
+    actual: &Expr,
+    origins: &[Origin],
+    worker: &str,
+) -> Option<()> {
     let old = block(&source.body)?;
     let E::LiteralFormat { args: inputs, .. } = &old.kind else {
         return None;
     };
     let expected = block(&reference.body)?;
-    let actual = &trial.tail;
-    let args = call(actual, "probe.2")?;
-    let target = call(expected, "probe.2")?;
+    let args = call(actual, worker)?;
+    let target = call(expected, worker)?;
     if actual.id != old.id
         || actual.id != expected.id
         || actual.span != old.span
@@ -221,13 +230,11 @@ fn bound(source: &Function, reference: &Function, trial: &Replacement) -> Option
         || actual.ownership != expected.ownership
         || inputs.len() != args.len()
         || args.len() != target.len()
-        || args.len() != trial.origins.len()
+        || args.len() != origins.len()
     {
         return None;
     }
-    for (((input, arg), expected), origin) in
-        inputs.iter().zip(args).zip(target).zip(&trial.origins)
-    {
+    for (((input, arg), expected), origin) in inputs.iter().zip(args).zip(target).zip(origins) {
         let (read, expected_read) = if input.ty == T::String {
             (op::take::operand(arg)?, op::take::operand(expected)?)
         } else {

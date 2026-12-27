@@ -8,6 +8,7 @@ use crate::hir::{Place, ResolvedBinding, ResolvedParam};
 use crate::literal_format::{self as lf, Fragment, Piece};
 use op::StringOp;
 
+mod image;
 mod tests;
 
 const OWNER: &str = "probe.2";
@@ -15,11 +16,17 @@ const OWNER: &str = "probe.2";
 // No generated source, donor body, candidate pieces or statement identities
 // cross this boundary. Spans refer to original tokens, including the full
 // quoted template for a literal run (decoding need not preserve byte offsets).
-struct Inputs<'a> {
+#[derive(Clone, Copy)]
+struct Source<'a> {
     template: &'a str,
     quoted: Span,
     site: Span,
     operands: &'a [Expr],
+}
+
+struct Inputs<'a> {
+    source: Source<'a>,
+    owner: &'a str,
     params: &'a [ResolvedParam],
 }
 
@@ -55,10 +62,21 @@ fn matches_id(actual: &str, owner: &str, kind: &str, path: impl fmt::Display) ->
 }
 
 fn checked<'a>(ast: &'a Program, caller: &'a Function, worker: &'a Function) -> Option<Inputs<'a>> {
+    if caller.id.as_str() != "probe.render"
+        || worker.id.as_str() != OWNER
+        || worker.name != "worker2"
+        || !plain(worker)
+    {
+        return None;
+    }
+    source(ast, caller)?.bind(OWNER, &worker.params, &worker.result_id)
+}
+
+fn source<'a>(ast: &'a Program, caller: &'a Function) -> Option<Source<'a>> {
     let source = ast
         .functions
         .iter()
-        .find(|f| f.stable_id == "probe.render")?;
+        .find(|f| f.stable_id == caller.id.as_str())?;
     let ExprKind::Block { statements, tail } = &source.body.kind else {
         return None;
     };
@@ -86,9 +104,6 @@ fn checked<'a>(ast: &'a Program, caller: &'a Function, worker: &'a Function) -> 
     if caller_id != source.stable_id
         || caller.name != source.name
         || !plain(caller)
-        || worker.id.as_str() != OWNER
-        || worker.name != "worker2"
-        || !plain(worker)
         || !statements.is_empty()
         || name != lf::NAME
         || !type_arguments.is_empty()
@@ -98,14 +113,13 @@ fn checked<'a>(ast: &'a Program, caller: &'a Function, worker: &'a Function) -> 
         || template != decoded
         || template.len() > lf::MAX_TEMPLATE_BYTES
         || vars.len() != operands.len()
-        || operands.len() != worker.params.len()
         || operands.len() > lf::MAX_FIELDS
         || !matches_id(site.id.as_str(), caller_id, "expression", "body.tail")
-        || !matches_id(worker.result_id.as_str(), OWNER, "value:result", "")
+        || lf::scan_with(template, |_| {}).ok()?.fields != operands.len()
     {
         return None;
     }
-    for (i, ((var, operand), param)) in vars.iter().zip(operands).zip(&worker.params).enumerate() {
+    for (i, (var, operand)) in vars.iter().zip(operands).enumerate() {
         let ExprKind::Var(v) = &var.kind else {
             return None;
         };
@@ -114,12 +128,8 @@ fn checked<'a>(ast: &'a Program, caller: &'a Function, worker: &'a Function) -> 
             || !lf::accepts_hir_type(&operand.ty)
             || var.span != operand.span
             || root.ty != operand.ty
-            || param.ty != operand.ty
             || root.ownership != ownership(&operand.ty)
             || operand.ownership != root.ownership
-            || param.ownership != operand.ownership
-            || !numbered(&param.name, 'p', i + 1)
-            || !matches_id(param.id.as_str(), OWNER, "value:param", i)
             || !matches_id(
                 operand.id.as_str(),
                 caller_id,
@@ -130,13 +140,45 @@ fn checked<'a>(ast: &'a Program, caller: &'a Function, worker: &'a Function) -> 
             return None;
         }
     }
-    Some(Inputs {
+    Some(Source {
         template,
         quoted: quoted.span,
         site: site.span,
         operands,
-        params: &worker.params,
     })
+}
+
+impl<'a> Source<'a> {
+    fn bind<'b>(
+        self,
+        owner: &'b str,
+        params: &'b [ResolvedParam],
+        result: &ValueId,
+    ) -> Option<Inputs<'b>>
+    where
+        'a: 'b,
+    {
+        if owner.len() > 64
+            || !matches_id(result.as_str(), owner, "value:result", "")
+            || params.len() != self.operands.len()
+        {
+            return None;
+        }
+        for (i, (param, operand)) in params.iter().zip(self.operands).enumerate() {
+            if param.ty != operand.ty
+                || param.ownership != operand.ownership
+                || !numbered(&param.name, 'p', i + 1)
+                || !matches_id(param.id.as_str(), owner, "value:param", i)
+            {
+                return None;
+            }
+        }
+        Some(Inputs {
+            source: self,
+            owner,
+            params,
+        })
+    }
 }
 
 // Clone only the checked shell, never its body or attachments.
@@ -176,13 +218,13 @@ impl fmt::Display for Path {
     }
 }
 
-fn write_id(out: &mut impl Write, path: Path, suffix: &str) -> fmt::Result {
+fn write_id(out: &mut impl Write, owner: &str, path: Path, suffix: &str) -> fmt::Result {
     let mut len = Count(0);
     write!(len, "{path}{suffix}")?;
     write!(
         out,
-        "declaration:{}:{OWNER}:expression:{}:{path}{suffix}",
-        OWNER.len(),
+        "declaration:{}:{owner}:expression:{}:{path}{suffix}",
+        owner.len(),
         len.0
     )
 }
@@ -203,16 +245,17 @@ impl Price {
     }
 }
 
-struct Builder {
+struct Builder<'a> {
+    owner: &'a str,
     emit: bool,
     path: Path,
     price: Price,
 }
 
-impl Builder {
+impl Builder<'_> {
     fn node(&mut self, suffix: &str, span: Span, ty: T, kind: impl FnOnce() -> E) -> Option<Expr> {
         let mut len = Count(0);
-        write_id(&mut len, self.path, suffix).unwrap();
+        write_id(&mut len, self.owner, self.path, suffix).unwrap();
         self.price.retained += len.0;
         self.price.carriers += ExpressionId::SHARED_ALLOCATION_CARRIER_BYTES;
         // Top-level body and Let initializers are inline. Every other node
@@ -222,7 +265,7 @@ impl Builder {
         }
         self.emit.then(|| {
             let mut text = String::with_capacity(len.0);
-            write_id(&mut text, self.path, suffix).unwrap();
+            write_id(&mut text, self.owner, self.path, suffix).unwrap();
             let id = ExpressionId::from_owned(text);
             id.owned_allocation_bytes().unwrap();
             Expr {
@@ -241,8 +284,9 @@ impl Builder {
         let mut len = Count(0);
         write!(
             len,
-            "declaration:{}:{OWNER}:value:local:{path_len}:body.s{i}",
-            OWNER.len()
+            "declaration:{}:{}:value:local:{path_len}:body.s{i}",
+            self.owner.len(),
+            self.owner
         )
         .unwrap();
         // ValueId owns an Arc<str> with the same layout as a shared declaration.
@@ -258,7 +302,7 @@ impl Builder {
             let mut name = String::with_capacity(1 + digits);
             write!(name, "t{i}").unwrap();
             ResolvedBinding {
-                id: ValueId::monomorphic_local(OWNER, &path),
+                id: ValueId::monomorphic_local(self.owner, &path),
                 name,
                 span,
                 ownership: O::Own,
@@ -314,7 +358,7 @@ impl Builder {
     }
 
     fn walk(mut self, input: &Inputs<'_>) -> Option<(Price, Option<Expr>)> {
-        let counts = lf::scan_with(input.template, |_| {}).ok()?;
+        let counts = lf::scan_with(input.source.template, |_| {}).ok()?;
         if counts.fields != input.params.len() {
             return None;
         }
@@ -329,8 +373,8 @@ impl Builder {
         let mut tail = None;
         let mut index = 0;
         let mut field = 0;
-        let span = input.site;
-        lf::scan_with(input.template, |part| {
+        let span = input.source.site;
+        lf::scan_with(input.source.template, |part| {
             self.path = if index == locals {
                 Path::Tail
             } else {
@@ -348,13 +392,13 @@ impl Builder {
             };
             let right = match part {
                 Fragment::Field => {
-                    let piece = self.field(input.operands[field].span, &input.params[field]);
+                    let piece = self.field(input.source.operands[field].span, &input.params[field]);
                     field += 1;
                     piece
                 }
                 Fragment::Literal { raw, escapes, .. } => {
                     self.price.retained += raw.len() - escapes;
-                    self.node(".arg.1", input.quoted, T::String, || {
+                    self.node(".arg.1", input.source.quoted, T::String, || {
                         let Piece::Literal(text) = part.decode() else {
                             unreachable!()
                         };
@@ -408,8 +452,9 @@ fn unary(op: StringOp, arg: Expr) -> E {
     operation(op, vec![arg])
 }
 
-fn pass(emit: bool) -> Builder {
+fn pass(owner: &str, emit: bool) -> Builder<'_> {
     Builder {
+        owner,
         emit,
         path: Path::Body,
         price: Price::default(),
@@ -417,20 +462,24 @@ fn pass(emit: bool) -> Builder {
 }
 
 fn build(input: &Inputs<'_>) -> Option<Expr> {
-    let (price, _) = pass(false).walk(input)?;
+    let (price, _) = pass(input.owner, false).walk(input)?;
     if active_usable_remaining()? < price.total() {
         assert!(!reserve_active_required(price.total()));
         return None;
     }
     // from_owned debits each Arc<String> itself.
     reserve_active_required(price.retained + price.temporary).then_some(())?;
-    let (actual, body) = pass(true).walk(input)?;
+    let (actual, body) = pass(input.owner, true).walk(input)?;
     assert_eq!(price, actual);
     body
 }
 
 fn measured(input: &Inputs<'_>) -> Expr {
-    let (price, _) = pass(false).walk(input).unwrap();
+    measured_for(input, "OPT3392")
+}
+
+fn measured_for(input: &Inputs<'_>, label: &str) -> Expr {
+    let (price, _) = pass(input.owner, false).walk(input).unwrap();
     let exact = price.total();
     let ((held, heap), failed, paid, first) = with_limit_usage_refusal(exact, || {
         measure(|| {
@@ -456,7 +505,7 @@ fn measured(input: &Inputs<'_>) -> Expr {
         (true, 0, exact, exact - 1)
     );
     assert_eq!(short, Metrics::default());
-    eprintln!("OPT3392 body paid={exact} {price:?} held={held} heap={heap:?} short={short:?}");
+    eprintln!("{label} body paid={exact} {price:?} held={held} heap={heap:?} short={short:?}");
     let (body, failed, paid, first) = with_limit_usage_refusal(exact, || build(input));
     assert_eq!((failed, paid, first), (false, exact, None));
     body.unwrap()
@@ -492,22 +541,22 @@ fn relocate(expr: &mut Expr, span: Span) -> Option<()> {
 
 fn expected(input: &Inputs<'_>, reference: &Expr) -> Option<Expr> {
     let mut copy = reference.clone();
-    copy.span = input.site;
+    copy.span = input.source.site;
     let E::Block { statements, tail } = &mut copy.kind else {
         return None;
     };
-    let mut operands = input.operands.iter();
+    let mut operands = input.source.operands.iter();
     let mut stamp = |value: &mut Expr| {
-        value.span = input.site;
+        value.span = input.source.site;
         let E::Call { args, .. } = &mut value.kind else {
             return None;
         };
         let [left, piece] = args.as_mut_slice() else {
             return None;
         };
-        relocate(left, input.site)?;
+        relocate(left, input.source.site)?;
         let origin = if matches!(piece.kind, E::String(_)) {
-            input.quoted
+            input.source.quoted
         } else {
             operands.next()?.span
         };
@@ -523,8 +572,8 @@ fn expected(input: &Inputs<'_>, reference: &Expr) -> Option<Expr> {
         else {
             return None;
         };
-        *span = input.site;
-        binding.span = input.site;
+        *span = input.source.site;
+        binding.span = input.source.site;
         stamp(value)?;
     }
     stamp(tail)?;

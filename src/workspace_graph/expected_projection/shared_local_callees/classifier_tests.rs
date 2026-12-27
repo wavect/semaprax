@@ -9,7 +9,13 @@ thread_local! {
 }
 
 pub(super) fn before() -> bool {
+    // Historical census implementations call the shared visitor too.
+    // Charge their original classifier even when our own switch is off.
     BEFORE.with(Cell::get)
+        || super::super::before_scratch_selected()
+        || super::super::closed_roots::before_selected()
+        || super::super::tests::before_names_selected()
+        || super::EAGER_NAMES.with(Cell::get)
 }
 
 fn predecessor<T>(run: impl FnOnce() -> T) -> T {

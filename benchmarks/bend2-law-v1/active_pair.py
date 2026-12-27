@@ -47,7 +47,7 @@ def sources(schedule):
             text = change(text, "acc = step(remaining, acc, rare);",
                           "let n = acc / 2 + remaining;\n"
                           "        let term = step(n, rare || remaining == 17);\n"
-                          "        acc = (acc * 31 + term) % 4294967296;")
+                          "        acc = (acc * 30 + term) % 4294967296;")
             text = change(text, "12000000, false", "32, " + ("false" if schedule == "once" else "true"))
         else:
             text = change(text, "step(+n: U32, acc: U32, rare:", "step(+n: U32, rare:")
@@ -57,7 +57,7 @@ def sources(schedule):
             text = change(text, "walk(rest, step(U32.from_nat(rest), acc, rare), rare)",
                           "+i = U32.from_nat(rest)\n"
                           "      term = step(((acc / 2 : U32) + i : U32), Bool.or(rare, U32.is_eq(i, 17)))\n"
-                          "      walk(rest, ((acc * 31 : U32) + term : U32), rare)")
+                          "      walk(rest, ((acc * 30 : U32) + term : U32), rare)")
             text = change(text, "12000000n, 1, False{}", "32n, 1, " +
                           ("False{}" if schedule == "once" else "True{}"))
         result[name] = text
@@ -69,6 +69,9 @@ def sources(schedule):
 
 
 def oracle(schedule, skip=None):
+    # Using 31 again would make the all-split update nearly 32 * acc.
+    # Losing all high bits can then hide an omitted early split. Use 30
+    # in both languages and check sensitivity at every taken step.
     # 3 floor(x/2) + ceil(x/2) = 2x - (x mod 2). The SPX unreduced
     # intermediates are bounded by 33*(2^32-1), safely below i64::MAX.
     acc, inputs = 1, []
@@ -78,7 +81,7 @@ def oracle(schedule, skip=None):
         if (schedule == "all" or i == 17) and i != skip:
             inputs.append(x)
             term = 2 * x - (x & 1)
-        acc = (acc * 31 + term) & 0xFFFF_FFFF
+        acc = (acc * 30 + term) & 0xFFFF_FFFF
     return f"{acc}\n", inputs
 
 

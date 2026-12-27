@@ -76,3 +76,71 @@ fn real_quantifiers_avoid_both_authored_helper_names() {
         super::default_prints(&printed, 8, "");
     }
 }
+
+fn result_round_trip(source: &str) -> String {
+    let path = "result.spx";
+    let printed = formatted(source, path).unwrap();
+    assert!(!printed.contains("forall_"), "{printed}");
+    assert!(!printed.contains("exists_"), "{printed}");
+    assert_eq!(formatted(&printed, path).unwrap(), printed);
+    let project = |text| graph::to_json(&check(text, path).unwrap()).unwrap();
+    assert_eq!(project(source), project(&printed));
+    printed
+}
+
+#[test]
+fn quantified_result_is_an_ordinary_argument_until_the_call_passes_result() {
+    let source = r#"module m;
+@id("m.pick") fn pick(quantified_result: i64, quantified_result_1: i64) -> i64
+    requires forall i in 0..1: quantified_result == 7
+    ensures forall i in 0..1: result == quantified_result && result == quantified_result_1
+{ quantified_result }
+@id("m.main") fn main() -> i64 { pick(7, 7) }
+"#;
+    let printed = result_round_trip(source);
+    assert!(printed.contains("requires forall i in 0..1: quantified_result == 7"), "{printed}");
+    let clause = "forall i in 0..1: result == quantified_result && result == quantified_result_1";
+    assert!(printed.contains(clause), "{printed}");
+    let program = check(&printed, "result.spx").unwrap();
+    let each = program.functions.iter().find(|f| f.name == "forall_2_at").unwrap();
+    let names = each.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, ["i", "quantified_result_2", "quantified_result", "quantified_result_1"]);
+    super::default_prints(&printed, 7, "");
+    let failed = printed.replace("pick(7, 7)", "pick(7, 8)");
+    let label = format!("ensures {clause} in m.pick");
+    super::default_fails(&failed, [&label, &label], "semaprax.contract.v1 2");
+}
+
+#[test]
+fn quantified_results_do_not_capture_indices_or_fields() {
+    for clause in [
+        "forall quantified_result in 0..1: quantified_result + 7 == result",
+        "forall i in 0..1: (exists quantified_result in 0..1: quantified_result + 7 == result)",
+        "forall i in 0..1: forall quantified_result in 0..1: quantified_result + 7 == result",
+    ] {
+        let source = format!(
+            "module m; @id(\"m.f\") fn f() -> i64 ensures {clause} {{ 7 }}\n\
+             @id(\"m.main\") fn main() -> i64 {{ f() }}\n"
+        );
+        let printed = result_round_trip(&source);
+        assert!(printed.contains("quantified_result + 7 == result"), "{printed}");
+        let program = check(&printed, "result.spx").unwrap();
+        for each in program.functions.iter().filter(|f| {
+            quantifiers::check(&f.stable_id).is_some_and(|check| check.each)
+        }) {
+            let label = quantifiers::clause(&program, each, |expr| semaprax::format::expr(expr, 0))
+                .unwrap();
+            assert!(label.contains("quantified_result + 7 == result"), "{label}");
+        }
+    }
+
+    let fields = r#"module m;
+@id("m.row") record Row { @id("m.x") result: i64, @id("m.y") quantified_result: i64, }
+@id("m.get") fn get(row: Row) -> i64
+    ensures forall i in 0..1: result == row.result && result == row.quantified_result
+{ row.result }
+@id("m.main") fn main() -> i64 { 0 }
+"#;
+    let printed = result_round_trip(fields);
+    assert!(printed.contains("result == row.result && result == row.quantified_result"), "{printed}");
+}

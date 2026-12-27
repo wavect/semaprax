@@ -123,6 +123,10 @@ impl Diagnostic {
             return None;
         }
         let related = self.related.as_ref()?;
+        let span = self.span?;
+        if !matches!(source.get(span.start..span.end)?, ")" | "]" | "}") {
+            return None;
+        }
         let tokens = lex(source, self.path.as_deref()?).ok()?;
         let pair = single(&tokens)?;
         (pair.matches(self) && related.to_vec().iter().any(|r| r.span == pair.opener))

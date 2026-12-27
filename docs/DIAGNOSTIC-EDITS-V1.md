@@ -33,10 +33,17 @@ certain fix keeps its original bytes. Human output is unchanged.
 | `SPX-T202`, `SPX-T203` misspelled value or function | Replace it with the only name one slip away. | none |
 | `SPX-U101` assignment to an immutable `let` | Insert `mut`. | none |
 | `SPX-P106` after `break` or `continue` | Insert `;`. | none |
+| `SPX-P106` at a new-line `!` after a call | Insert `;` immediately after the call’s `)`. | none |
 | `SPX-P106` at one mismatched closer | Replace that byte with the expected closer. | none |
 | `SPX-P124` agent without `@id` | Insert `@id("module.name")`. | none |
 | `SPX-S103`, `SPX-S108` automatic identity | Insert `@id("module.name")`. | `identity` |
 | Diagnostics of the [checked suggestions](CANONICAL-COMMENTS-V1.md#checked-repair-suggestions) | The same edit. | none |
+
+For a missing separator, the diagnostic stays on `!`. Its related location
+identifies the end of the preceding call. A fresh scan must find both tokens
+consecutively at those exact spans on different lines. Intervening comments
+and line endings stay in place. A macro spelling such as `name!(b)`, a
+same-line `!` and the comparison `!=` get no separator edit.
 
 A delimiter replacement stands alone. The parser and a fresh scan of the
 source must agree on one mismatched pair in an otherwise balanced stream.

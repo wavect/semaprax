@@ -1365,3 +1365,34 @@ fn editor_buffer_create_checks_input_and_resource_bounds() {
         .unwrap()
         .contains("@id(\"release.v1.twice\")"));
 }
+
+#[test]
+fn editor_buffer_suggest_call_before_negation_checks_the_whole_candidate() {
+    let source = |body: &str| {
+        format!(
+            "module demo;\r\n// 📚\r\n\
+             @id(\"demo.id\") fn id(b: bool) -> bool {{ b }}\r\n\
+             @id(\"demo.flip\") fn flip(b: bool) -> bool {{ {body} }}\r\n\
+             @id(\"app.main\") fn main() -> i64 {{ if flip(false) {{ 1 }} else {{ 0 }} }}\r\n"
+        )
+    };
+    let before = source("id(id(b)) // é )\r\n    // !\r\n    !b");
+    let at = before.find(" // é").unwrap();
+    let after = source("id(id(b)); // é )\r\n    // !\r\n    !b");
+    let report = assert_checked_suggestion(&before, &after);
+    assert_eq!(report["rounds"], 1);
+    assert_eq!(
+        report["edits"],
+        serde_json::json!([[at, at, ";", "SPX-P106"]])
+    );
+
+    for body in ["id!(b)", "id(b) !b", "b\n!b", "id(b)\n!1"] {
+        let report = projection(&["suggest", "4096"], &source(body));
+        assert_eq!(report["outcome"], "unsupported", "{body}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    }
+    let comparison = projection(&["suggest", "4096"], &source("id(b)\n!= b"));
+    assert_eq!(comparison["outcome"], "unchanged");
+    assert_eq!(comparison["edits"], serde_json::json!([]));
+}

@@ -18,7 +18,7 @@ These diagnostics can point to an earlier token or declaration.
 
 | Code | Related location |
 | --- | --- |
-| `SPX-P106` | The opener of a single mismatched delimiter pair |
+| `SPX-P106` | The opener of a single mismatched delimiter pair or the closing `)` of a call before a new-line negation |
 | `SPX-U102` | The `let mut` that fixed the type of the binding |
 | `SPX-T205` | The parameter of the called function or method, also in another file of the project |
 | `SPX-T232` | The binding with the declared type |

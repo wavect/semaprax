@@ -62,6 +62,11 @@ fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit>
     let decimal = part.bytes().all(|b| b.is_ascii_digit());
     let text = match code {
         "SPX-P001" => return comment_marker(source, start, end),
+        "SPX-P106" if part == "!" => {
+            start = row.call_separator(source)?;
+            end = start;
+            ";".to_owned()
+        }
         "SPX-P106"
             if message == "expected `{` before function body"
                 && part == "="

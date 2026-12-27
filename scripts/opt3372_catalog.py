@@ -204,8 +204,7 @@ def mapped_site(first):
     return dict(file=path, line=n, column=column, text=original[n - 1].decode())
 
 
-def source_digest():
-    root = Path("examples/catalog-scoped-record-successor")
+def source_digest(root=Path("examples/catalog-scoped-record-successor")):
     h = hashlib.sha256()
     for path in sorted([root / "semaprax.toml", *(root / "src").iterdir()]):
         for value in (str(path.relative_to(root)).encode(), path.read_bytes()):

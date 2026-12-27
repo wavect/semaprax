@@ -243,3 +243,156 @@ class ExternalFrame(unittest.TestCase):
                 shipping.observation(observer(self.first), lambda f: dict(self.expected, **changes))
         with self.assertRaises(ValueError):
             json.loads('{"line":165,"line":166}', object_pairs_hook=self.catalog.unique)
+
+
+SHIFT = dict(CATALOG, requested=136, remaining=132, floor=8, line=82)
+STATIC = (shipping.STATIC + "sequential uncached forecast: 13 earlier module(s) retain 65509592 "
+          "bytes of filtered output, and resolving `dependencies/std.data.json/0.1.0/json.spx` "
+          "adds its complete 1713940-byte forecast, which exceeds the 67108864-byte budget. "
+          "Each complete module forecast is charged only while that module resolves; reducing "
+          "the admitted source of `dependencies/std.data.json/0.1.0/json.spx` or the output "
+          "retained by earlier modules can reduce this peak.")
+
+
+def shift_row(first, **fields):
+    row = json.loads(observer(first).removeprefix(shipping.ROW))
+    row.update(modules=16, forecast=56476933, mode=6)
+    row.update(fields)
+    return shipping.SHIFT_ROW + json.dumps(row)
+
+
+def shifted(help_text, rows):
+    """Use exactly the unmodified harness order and the three-owner tap order."""
+    name = shipping.SHIFT
+    status = DENIED if help_text else "passed"
+    def section(observed):
+        lines = harness(name, rows if observed else (), help_text)
+        if observed and not rows:
+            lines[2:2] = ["successes:", "successes:"]
+        return "\n".join(lines).replace("tests/project/shift.rs:218:6", shipping.SHIFT_OWNER)
+
+    old = "\n".join(harness(name, help_text="the static admission pre-charge refused"))
+    original = log(False).replace(old, section(False)).replace("- ShiftSim15 — " + DENIED,
+                                                               "- ShiftSim15 — " + status)
+    traced = log(True).replace(observer(NORMAL), section(True) + "\n" + observer(NORMAL))
+    traced = traced.replace("- Normalizer —", f"- ShiftSim15 — {status}\n- Normalizer —")
+    return original, traced
+
+
+class ShiftSim(unittest.TestCase):
+    def setUp(self):
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            import opt3387_image as image
+        self.image = image
+        self.prior = shift_row(None, mode=1, forecast=12345678)
+        self.final = shift_row(SHIFT)
+        self.original, self.traced = shifted(live(SHIFT, 16), [self.prior, self.final])
+
+    def test_exact_owner_retains_distinct_test_layout_and_first_live_site(self):
+        image = self.image
+        data = shipping.read(self.original, self.traced, mapped, require_shift=True)
+        actual = data["ShiftSim15"]
+        self.assertEqual(actual["outcome"], "live_refused")
+        self.assertEqual(actual["first"], {**SHIFT, **mapped(SHIFT)})
+        self.assertEqual(actual["consumed"], CAP - SHIFT["remaining"])
+        self.assertEqual((actual["modules"], actual["forecast"]), (16, 56476933))
+        # The two concrete layouts can hit different first payers.
+        probe = image.forecasts
+        alternate = live(dict(NORMAL, remaining=630101), 16)
+        owner = dict(code="SPX-G171", message=probe.LIMIT, help=alternate,
+                     directory_fixed=240, directory_entry=16)
+        step = dict(module_index=None, sorted_step=None, full_cost=None, retained_cost=None,
+                    phase="later_validation", retained_before=56476933, maximum_scratch_bytes=0,
+                    directory_bytes=0, additional=0, total=56476933, would_refuse=False)
+        modules = [dict(covered_functions=0, maximum_covered_function=0, path="src/request.spx",
+                        full_cost=20429104)] + [dict(covered_functions=0, maximum_covered_function=0,
+                                                    path=f"{i}.spx", full_cost=100) for i in range(15)]
+        def compare():
+            return probe.later_window(probe.SHIFT, owner, step, modules, {"retained_sum": 56476933},
+                                      self.original, live=lambda *args: image.bind_layouts(data, *args))
+        result = compare()
+        self.assertEqual((result["test_layout_help"], result["shipping_help"]),
+                         (alternate, live(SHIFT, 16)))
+        for bad in [live(NORMAL, 12), alternate.replace("56476933", "56476934"),
+                    alternate.replace("630101", "785301"), alternate + " Reservation caller: a:1:1.",
+                    alternate.replace("synthetic AST", "other")]:
+            owner["help"] = bad
+            with self.assertRaises(ValueError):
+                compare()
+        owner["help"] = alternate
+        modules[0]["path"] = "src/response.spx"
+        with self.assertRaises(ValueError):
+            compare()
+
+    def test_shift_static_and_clear_success_are_separate_from_refused_core(self):
+        for rows in [[], [self.prior]]:
+            old, new = shifted(STATIC, rows)
+            data = shipping.read(old, new, mapped, require_shift=True)["ShiftSim15"]
+            self.assertEqual(data["outcome"], "static_refused")
+            self.assertIsNone(data["consumed"])
+            self.assertIsNone(data["first"])
+        old, new = shifted(None, [self.prior, shift_row(None)])
+        self.assertEqual(shipping.read(old, new, mapped)["ShiftSim15"]["outcome"], "passed")
+        for text, rows in [(STATIC, [self.final]), (None, [self.final]),
+                           (live(SHIFT, 16), []), (live(SHIFT, 16), [self.prior])]:
+            with self.assertRaises(ValueError):
+                shipping.read(*shifted(text, rows), mapped, require_shift=True)
+
+    def test_shift_cannot_be_substituted_truncated_or_downgraded(self):
+        for replacement in [
+            self.final + "\n" + self.final, observer(SHIFT), observer(CATALOG), observer(NORMAL),
+            shift_row(SHIFT, mode=5), shift_row(SHIFT, modules=18), shift_row(SHIFT, forecast=56476934),
+            shift_row(SHIFT, mode=6.0), shift_row(SHIFT, modules=True), shift_row(SHIFT, extra=None),
+            shift_row(dict(SHIFT, floor=7)), shift_row(dict(SHIFT, requested=137)),
+            shift_row(dict(SHIFT, remaining=131)), shift_row(dict(SHIFT, column=0)),
+            shift_row(dict(SHIFT, stage=NORMAL["stage"])), shift_row(dict(SHIFT, file="../a.rs")),
+            self.final[:-1], self.final.replace('"mode": 6', '"mode": 1, "mode": 6'),
+        ]:
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                shipping.read(self.original, self.traced.replace(self.final, replacement), mapped)
+        for word, replacement in [(shipping.SHIFT_OWNER, shipping.OWNER),
+                                  ("218:6:", "219:6:"), ("16 module(s)", "18 module(s)"),
+                                  (shipping.CASES["ShiftSim15"], shipping.CASES["Catalog23"]),
+                                  ("- ShiftSim15 —", "- Catalog23 —")]:
+            for original, traced in [(self.original.replace(word, replacement), self.traced),
+                                     (self.original, self.traced.replace(word, replacement))]:
+                with self.subTest(word=word), self.assertRaises(ValueError):
+                    shipping.read(original, traced, mapped, require_shift=True)
+        with self.assertRaises(ValueError):
+            shipping.read(self.original, log(True), mapped)
+        with self.assertRaises(ValueError):
+            shipping.read(log(False), log(True), mapped, require_shift=True)
+
+    def test_only_the_original_archive_replays_without_the_new_panel(self):
+        image = self.image
+        root = Path(__file__).resolve().parents[2] / "docs/evidence/opt-legacy-20261227/forecast-d57ffc5cb"
+        raw = (root / "shipping-image.json").read_bytes()
+        revision = json.loads(raw)["revision"]
+        trace = (root / "shipping.txt").read_bytes()
+        self.assertTrue(image.archived_pair(revision, raw, trace))
+        self.assertFalse(image.archived_pair("a" * 40, raw, trace))
+        for receipt, observed in [(raw + b" ", trace), (raw, trace + b"\n")]:
+            with self.assertRaises(ValueError):
+                image.archived_pair(revision, receipt, observed)
+        original = (root / "measure.txt").read_text()
+        source = b"\n" * 100 + b"    if reserve(Some(budget), bytes) {\n"
+        with patch.object(image.catalog, "git", return_value=source):
+            data = shipping.read(original, trace.decode(), image.original_site)
+        self.assertEqual(data, json.loads((root / "report.json").read_text())["shipping"])
+
+    def test_scope_and_source_binding(self):
+        image = self.image
+        root = Path(__file__).resolve().parents[2]
+        pin = (root / shipping.SHIFT_OWNER.split(":")[0]).read_bytes()
+        source = image.catalog.source_digest(root / "examples" / image.forecasts.SHIFT)
+        self.assertEqual(source, image.forecasts.OWNERS[image.forecasts.SHIFT][1])
+        for owner, digest, valid in [(pin, source, True), (pin + b" ", source, False),
+                                     (pin, "a" * 64, False)]:
+            with patch.object(Path, "read_bytes", return_value=owner), \
+                    patch.object(image.catalog, "source_digest", return_value=digest):
+                if valid:
+                    binding = image.shift_binding()
+                    self.assertEqual(binding["selector"], shipping.CASES["ShiftSim15"])
+                else:
+                    with self.assertRaises(ValueError):
+                        image.shift_binding()

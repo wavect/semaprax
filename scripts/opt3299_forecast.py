@@ -204,10 +204,14 @@ def later_window(name, owner, step, modules, summary, log, *, live=None):
     if failed:
         require(summaries == [f"- {label} — refused at 64 MiB (unqualified)"], name)
         help_text = owner["help"]
-        if live is not None and end <= CAP and name == NORMAL:
+        if live is not None and end <= CAP:
             # Both production-layout observations must already agree. The
             # test-layout observer separately authenticates the static peak.
             # Its first live payer can differ. Keep that discrepancy explicit.
+            if name == SHIFT:
+                largest = max(modules, key=lambda row: row["full_cost"])
+                require(f"with `{largest['path']}` the largest at {largest['full_cost']} bytes."
+                        in help_text, "ShiftSim15 dominant module")
             summary["test_layout_help"] = help_text
             help_text = live(name, help_text)
             summary["shipping_help"] = help_text

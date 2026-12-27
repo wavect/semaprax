@@ -1,6 +1,6 @@
 """Reconcile frozen #903 owners with the non-test-layout observation (#3387).
 
-Read only the two complete measure_opt903 transcripts. Source authentication
+Read the original and observed transcripts. Source authentication
 and the inverse of the disposable instrumentation belong to the caller.
 """
 from collections import deque
@@ -13,7 +13,11 @@ import opt3372_catalog as catalog
 CAP = 64 * 1024 * 1024
 CAT = "Catalog23"
 CLI = "Normalizer"
-MODULES = {CAT: 18, CLI: 12}
+SHIFT = "ShiftSim15"
+MODULES = {CAT: 18, SHIFT: 16, CLI: 12}
+SHIFT_OWNER = "tests/project/standard_library/application_json/owned/shiftsim_typed_records.rs:218:6"
+SHIFT_ROW = "OPT3401 "
+STATIC = "the static admission pre-charge refused before the graph builder ran, in its final "
 OWNER = "tests/project/standard_library/application_json/owned/catalog_scoped_records.rs:100:6"
 REFUSED = "refused at 64 MiB (unqualified)"
 ROW = "OPT3387 "
@@ -46,9 +50,17 @@ def positive(n):
     return type(n) is int and 0 < n < 2**64
 
 
-def observation(line, mapped_site):
-    row = json.loads(line[len(ROW):], object_pairs_hook=unique)
-    require(type(row) is dict and row.keys() == {"initial", "consumed", "first"}
+def observation(line, mapped_site, prefix=ROW):
+    require(line.startswith(prefix), "application tag")
+    row = json.loads(line[len(prefix):], object_pairs_hook=unique)
+    keys = {"initial", "consumed", "first"}
+    if prefix == SHIFT_ROW:
+        keys.update(("mode", "modules", "forecast"))
+        require(type(row) is dict and row.keys() == keys
+                and type(row["mode"]) is int and 0 <= row["mode"] <= 7
+                and positive(row["modules"]) and 2 <= row["modules"] <= 32
+                and positive(row["forecast"]) and row["forecast"] <= CAP, "ShiftSim15 scope")
+    require(type(row) is dict and row.keys() == keys
             and type(row["initial"]) is int and row["initial"] == CAP
             and positive(row["consumed"]) and row["consumed"] <= CAP, "scope")
     f = row["first"]
@@ -76,15 +88,19 @@ def take(lines, expected=None):
     return line
 
 
-def observations(lines, mapped_site):
+def observations(lines, mapped_site, name=CLI):
     last = None
-    while lines and lines[0].startswith(ROW):
-        last = observation(take(lines), mapped_site)
-    require(last is not None, "missing observation")
+    prefix = SHIFT_ROW if name == SHIFT else ROW
+    while lines and lines[0].startswith(prefix):
+        if name == SHIFT:
+            require(last is None or last[1] is None, "nonterminal ShiftSim15 refusal")
+        last = observation(take(lines), mapped_site, prefix)
+    # A static refusal can occur before any core settlement.
+    require(last is not None or name == SHIFT, "missing observation")
     return last
 
 
-def harness(lines, name, mapped_site):
+def harness(lines, name, mapped_site, *, strict_shift=False):
     case = CASES[name]
     take(lines, "running 1 test")
     result = take(lines)
@@ -95,7 +111,7 @@ def harness(lines, name, mapped_site):
         take(lines, "successes:")
         if passed:
             take(lines, f"---- {case} stdout ----")
-            record = observations(lines, mapped_site)
+            record = observations(lines, mapped_site, name)
         take(lines, "successes:")
         if passed:
             take(lines, f"    {case}")
@@ -103,9 +119,11 @@ def harness(lines, name, mapped_site):
         take(lines, "failures:")
         take(lines, f"---- {case} stdout ----")
         if mapped_site:
-            record = observations(lines, mapped_site)
+            record = observations(lines, mapped_site, name)
         panic = take(lines)
         location = re.escape(OWNER) if name == CAT else r"tests/[a-zA-Z0-9_./-]+\.rs:[0-9]+:[0-9]+"
+        if name == SHIFT and strict_shift:
+            location = re.escape(SHIFT_OWNER)
         require(re.fullmatch(rf"thread '{re.escape(case)}' (?:\([0-9]+\) )?panicked at {location}:", panic),
                 "owner panic")
         diagnostic = take(lines)
@@ -121,15 +139,18 @@ def harness(lines, name, mapped_site):
     return help_text, record
 
 
-def transcript(text, mapped_site=None):
+def transcript(text, mapped_site=None, *, include_shift=False):
     require(type(text) is str and text.endswith("\n"), "complete transcript")
     lines = deque(line for line in text.split("\n") if line)
     catalog = harness(lines, CAT, mapped_site)
     statuses = {CAT: REFUSED if catalog[0] else "passed"}
+    owners = {CAT: catalog}
+    if not mapped_site or include_shift:
+        owners[SHIFT] = harness(lines, SHIFT, mapped_site, strict_shift=include_shift)
+        statuses[SHIFT] = REFUSED if owners[SHIFT][0] else "passed"
     if not mapped_site:
-        for name in ("ShiftSim15", "LogLens49"):
-            help_text, _ = harness(lines, name, None)
-            statuses[name] = REFUSED if help_text else "passed"
+        help_text, _ = harness(lines, "LogLens49", None)
+        statuses["LogLens49"] = REFUSED if help_text else "passed"
     record = observations(lines, mapped_site) if mapped_site else None
     terminal = take(lines)
     if terminal == f"error[SPX-G171]: {LIMIT}":
@@ -146,21 +167,40 @@ def transcript(text, mapped_site=None):
     for name, result in statuses.items():
         take(lines, f"- {name} — {result}")
     require(not lines, "trailing output")
-    return {CAT: catalog, CLI: (help_text, record, terminal)}
+    return {**owners, CLI: (help_text, record, terminal)}
 
 
 def caller(f):
     return f" Reservation caller: {f['file']}:{f['line']}:{f['column']}."
 
 
-def read(unmodified: str, shipping: str, mapped_site) -> dict:
+def read(unmodified: str, shipping: str, mapped_site, *, require_shift=False) -> dict:
     require(callable(mapped_site), "caller mapping")
-    frozen = transcript(unmodified)
-    observed = transcript(shipping, mapped_site)
+    # The image report always requires three owners. Two-owner archives
+    # predate live ShiftSim evidence and cannot authenticate such a denial.
+    include_shift = require_shift or shipping.count("running 1 test\n") > 1
+    frozen = transcript(unmodified, include_shift=include_shift)
+    observed = transcript(shipping, mapped_site, include_shift=include_shift)
     result = {}
     for name, modules in MODULES.items():
         help_text = frozen[name][0]
-        other, (row, first), *_ = observed[name]
+        if name == SHIFT and not include_shift:
+            require(help_text and help_text.startswith("the static admission pre-charge refused"),
+                    "missing ShiftSim15 evidence")
+            continue
+        other, record, *_ = observed[name]
+        if name == SHIFT and help_text and help_text.startswith(STATIC):
+            # A prior successful graph belongs to the source before codec
+            # generation. It supplies no live ledger for a static denial.
+            require(other == help_text and (record is None or record[1] is None)
+                    and help_text.startswith((STATIC + "sequential uncached forecast: ",
+                                              STATIC + "retained-validation forecast: "))
+                    and f"exceeds the {CAP}-byte budget." in help_text, "static ShiftSim15")
+            result[name] = dict(help=help_text, first=None, consumed=None,
+                                forecast=None, modules=None, outcome="static_refused")
+            continue
+        require(record is not None, "missing owner ledger")
+        row, first = record
         data = dict(help=help_text, first=first, consumed=row["consumed"])
         if help_text is None:
             require(other is None and first is None and frozen[name][2:] == observed[name][2:],
@@ -177,5 +217,8 @@ def read(unmodified: str, shipping: str, mapped_site) -> dict:
                 and all(part not in ("", ".", "..") for part in m[3].split("/")), "live forecast")
         require((int(m[5]), int(m[6]), int(m[7]), m[8]) ==
                 tuple(first[k] for k in ("requested", "remaining", "floor", "stage")), "owner refusal")
+        if name == SHIFT:
+            require(row["mode"] == 6 and row["modules"] == modules
+                    and row["forecast"] == int(m[1]), "ShiftSim15 projection")
         result[name] = dict(data, forecast=int(m[1]), modules=modules, outcome="live_refused")
     return result

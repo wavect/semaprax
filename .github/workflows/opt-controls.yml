@@ -545,6 +545,37 @@ jobs:
             "$stream::independent_selected_capacity_covers_duplicate_branches_starts_kills_and_zero_edges"
             "$stream::entire_immediate_sources_and_independent_old_receivers_are_authenticated"
             "$stream::complete_immediate_empty_driver_receiver_and_invoice_are_preserved_verbatim"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_price_cold_closed_doc_and_imported_forecasts_through_drop"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_reset_after_overflow_shadowing_generic_and_contract_roots"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_keep_affine_exact_short_sticky_and_complete_release"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_bind_both_immediate_executable_receivers_and_physical_inverse"
+            "$projection::call_identity::tests::reused_name_stack_keeps_preorder_after_depth_and_callback_refusals"
+            "$projection::call_carriers::closed_roots::tests::all_four_complete_callers_keep_proofs_and_exact_actual_scratch_delta"
+            "$projection::call_carriers::closed_roots::tests::full_mode6_forecasts_preserve_all_storage_semantics_and_complete_drop"
+            "$projection::call_carriers::joint::deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls"
+            "$projection::shared_local_callees::modular_session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_exact_order_payment_and_release
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reject_foreign_owner_before_reading
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reconcile_complete_funded_attachment
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_keeps_full_id_domain_duplicates_and_malformed_old_behavior
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_complete_old_materializer_plan_and_first_error_are_exact
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_exact_short_zero_sticky_and_full_drop_are_physically_paid
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_match_complete_immediate_plan_work_and_real_allocation_through_drop
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_exact_short_zero_sticky_and_floor_keep_complete_drop
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_preserve_missing_end_before_malformed_liveness_and_index_panics
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_reject_foreign_owner_before_new_transport_without_foreign_debit
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_keep_entire_immediate_source_abi_helpers_and_typed_transport_map
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_malformed_unwind_releases_complete_inputs_and_partly_built_result
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_complete_funded_caller_keeps_retained_capacity_and_allocation_drop
+            cache_codec::bounded_tests::fixed_clock_appends_one_tag_and_round_trips_without_project_authority
+            "$projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates"
+            "$projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners"
+            "$projection::mode6_identity::root_tests::direct_roots_prepay_scratch_exact_short_floor_and_sticky_refusal"
+            "$projection::mode6_identity::view_tests::view_reads_keep_place_identities_cleanup_and_diagnostics"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_preserve_complete_hir_and_both_estimates"
+            "$projection::shared_local_callees::paired::tests::paired_complete_estimates_retain_independent_equations_and_real_shipping_peak"
+            "$projection::shared_local_callees::paired::tests::whole416_entry_sources_and_complete_estimator_body_remain_reconstructible"
+            "$projection::shared_local_callees::modular_pair::tests::full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms"
           )
           # Build once. Keep each receiver independent so a process abort
           # cannot suppress results or panic diagnostics for later owners.

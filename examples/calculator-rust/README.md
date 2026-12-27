@@ -29,20 +29,37 @@ daemon shut down before the second build. The two packages intentionally bind
 different Project and source revisions; the evidence compares their public
 stable-ID behavior, not whole-package bytes.
 
-On macOS, one local setup invocation is:
+## Configure macOS builds
+
+Run the following from the repository root in the shell you will use for
+the SDK builds and Rust consumers. Select your installed Rust toolchain
+first. For Homebrew or rustup, select the direct compiler under the
+active sysroot. The `preview --stdin` command below only needs the
+installed builder binary and input bytes. You can skip this setup for
+preview.
 
 ```sh
-RUSTC=/opt/homebrew/bin/rustc \
-CLANG=/usr/bin/clang \
-SEMAPRAX_ARCHIVER=/usr/bin/libtool \
+sysroot="$(rustc --print sysroot)"
+export RUSTC="${sysroot:?missing Rust sysroot}/bin/rustc"
+export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+export SDKROOT="$DEVELOPER_DIR/SDKs/MacOSX.sdk"
+export CLANG="$DEVELOPER_DIR/usr/bin/clang"
+export SEMAPRAX_ARCHIVER=/usr/bin/libtool
+test -x "$RUSTC" && test -x "$CLANG" && test -d "$SDKROOT" && test -x "$SEMAPRAX_ARCHIVER"
+```
+
+Check that the last command succeeded before continuing. These exports
+remain available to the direct `source --stdin` builds below. To build
+the Project example separately, use a fresh output directory.
+
+```sh
 cargo run --locked --offline --manifest-path examples/calculator-rust/Cargo.toml -- \
   project "$(pwd)/examples/calculator-project/semaprax.toml" \
   "$(pwd)/examples/calculator-rust/generated-project-sdk"
 ```
 
-Darwin deliberately admits `/usr/bin/libtool -static -D`; `ar` and `llvm-ar`
-are not substitutes for that frozen archive plan. The generated directory is
-local evidence and must not be committed.
+Darwin requires `/usr/bin/libtool -static -D` for the archive step. Keep
+the generated directory local and out of Git.
 
 ## Build the callback SDK directly from stdin
 
@@ -115,9 +132,10 @@ the SDK after dropping the adapter, and host state after dropping the SDK.
 If a selected ID already ends in `apply_callback`, use the original method
 in a local closure such as `|a, b| sdk.apply(a, b)`.
 
-After the locked consumer run above, set `RUSTC` to the same absolute compiler
-used by Cargo. From the repository root, reuse that build for compile-only
-controls with a fresh scratch path and an isolated dependency directory.
+After the locked consumer run above, keep `RUSTC` exported with the same
+absolute compiler used by Cargo. From the repository root, reuse that
+build for compile-only controls with a fresh scratch path and an isolated
+dependency directory.
 
 ```sh
 bash scripts/opt3413.sh "$WORK/callback-consumer/target/debug/deps" "$WORK/probes"

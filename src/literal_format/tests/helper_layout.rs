@@ -236,7 +236,10 @@ fn instance_keys() {
             .find(|f| f.id.as_str() == id)
             .unwrap();
         let owner = format!("semaprax.function-execution.v1:generic:{}:{id}", id.len());
-        let path = format!("function-execution:{}:{owner}:expression:4:body", owner.len());
+        let path = format!(
+            "function-execution:{}:{owner}:expression:4:body",
+            owner.len()
+        );
         let layout = construct(instance.function.body.id.as_str(), "same", &[]).unwrap();
         assert_eq!(layout.site.0, path);
         keys.push(layout.site);

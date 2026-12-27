@@ -198,6 +198,7 @@ jobs:
             "$authority::invocation::tests::one_invocation_preserves_old_authority_universe_and_current_caller_checks"
             "$authority::invocation::tests::foreign_same_cardinality_authority_and_map_binding_fail_stickily"
             "$authority::invocation::tests::held_frames_are_funded_once_and_repeated_roots_keep_exact_short_and_drop_controls"
+            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
             workspace_graph::loan_retention::scratch_tests::compact_endpoints::exact_ordered_endpoint_backing_and_refusal_through_drop
             "$descriptors::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing"
             "$descriptors::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"

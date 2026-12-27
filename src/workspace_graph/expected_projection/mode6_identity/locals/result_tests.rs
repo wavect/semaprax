@@ -50,9 +50,16 @@ fn scalar_results_preserve_complete_hir_and_both_estimates() {
             (discount(program, &index, imports).unwrap(), 0)
         );
         let estimate = |authored| {
-            let (full, retained) =
-                selected_estimates(program, authored, &programs, Some(maximum), 6, imports, None)
-                    .unwrap();
+            let (full, retained) = selected_estimates(
+                program,
+                authored,
+                &programs,
+                Some(maximum),
+                6,
+                imports,
+                None,
+            )
+            .unwrap();
             [full, retained]
         };
         for (old, new) in estimate(&foreign).into_iter().zip(estimate(&index)) {
@@ -73,7 +80,12 @@ fn scalar_results_preserve_complete_hir_and_both_estimates() {
     let function = &resolved.functions[0];
     let mut branches = 0;
     hir::function_value::walk(function, |expr| {
-        if let ResolvedExprKind::If { then_branch, else_branch, .. } = &expr.kind {
+        if let ResolvedExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } = &expr.kind
+        {
             branches += 1;
             for value in [expr, then_branch.as_ref(), else_branch.as_ref()] {
                 assert_eq!(value.ty, ResolvedType::I64);
@@ -110,7 +122,12 @@ fn scalar_results_require_both_branches_and_distinct_local_authority() {
         .unwrap()
     };
     let ordinary = "read(n:i64)->i64 {let prepared=1; if true {n} else {other()}}";
-    slots(&[parse(&format!("{ordinary} @id(\"o\") fn other()->i64{{1}}"))], 6);
+    slots(
+        &[parse(&format!(
+            "{ordinary} @id(\"o\") fn other()->i64{{1}}"
+        ))],
+        6,
+    );
     // Only the independently scalar branch gets credit. Its parent and
     // sibling keep all slots under uncertainty.
     for suffix in [

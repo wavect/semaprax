@@ -250,7 +250,11 @@ fn leaf(expression: &Expr, context: &Context<'_, '_, '_, '_>) -> Option<Proof> {
             });
         }
     };
-    Some(if proven { Proof::Extended } else { Proof::Unknown })
+    Some(if proven {
+        Proof::Extended
+    } else {
+        Proof::Unknown
+    })
 }
 
 /// Declaration-order traversal, not inferred global name typing. A candidate
@@ -285,7 +289,8 @@ fn visit(
                     active_count,
                     depth + 1,
                     matches!(statement, Statement::Let { .. }),
-                )? else {
+                )?
+                else {
                     return Some(None);
                 };
                 count = count.checked_add(child_count)?;
@@ -328,7 +333,9 @@ fn visit(
                 }
             }
         }
-        let Some((tail_count, tail_proof)) = visit(tail, context, active_count, depth + 1, depth != 0)? else {
+        let Some((tail_count, tail_proof)) =
+            visit(tail, context, active_count, depth + 1, depth != 0)?
+        else {
             return Some(None);
         };
         count = count.checked_add(tail_count)?;
@@ -343,14 +350,20 @@ fn visit(
         }
     } else {
         let mut descend = |child: &Expr, needed: bool| -> Option<Option<Proof>> {
-            let Some((child_count, result)) = visit(child, context, active_count, depth + 1, needed)? else {
+            let Some((child_count, result)) =
+                visit(child, context, active_count, depth + 1, needed)?
+            else {
                 return Some(None);
             };
             count = count.checked_add(child_count)?;
             Some(Some(result))
         };
         proof = match &expression.kind {
-            ExprKind::If { condition, then_branch, else_branch } => {
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
                 let Some(_) = descend(condition, false)? else {
                     return Some(None);
                 };
@@ -362,7 +375,9 @@ fn visit(
                 };
                 yes.both(no)
             }
-            ExprKind::Match { scrutinee, arms, .. } => {
+            ExprKind::Match {
+                scrutinee, arms, ..
+            } => {
                 let Some(_) = descend(scrutinee, false)? else {
                     return Some(None);
                 };
@@ -378,7 +393,11 @@ fn visit(
                     };
                     structural &= result == Proof::Structural;
                 }
-                if structural { Proof::Structural } else { Proof::Unknown }
+                if structural {
+                    Proof::Structural
+                } else {
+                    Proof::Unknown
+                }
             }
             _ => {
                 for child in expression.children() {
@@ -399,8 +418,12 @@ fn visit(
     // Never narrow the function/contract root. For a nested scalar result
     // retain its expression ID and every child, but no nominal ID or owned
     // temporary. Calls and reads keep their separate, original discounts.
-    if depth != 0 && proof == Proof::Extended
-        && matches!(expression.kind, ExprKind::Block { .. } | ExprKind::If { .. })
+    if depth != 0
+        && proof == Proof::Extended
+        && matches!(
+            expression.kind,
+            ExprKind::Block { .. } | ExprKind::If { .. }
+        )
     {
         count = count.checked_add(2)?;
     }

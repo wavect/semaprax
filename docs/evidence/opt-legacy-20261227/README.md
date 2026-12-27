@@ -266,3 +266,30 @@ and item-limit profiles finished 744 owners and reported 110,493 pairs,
 or terminal comparison. The native counts were complete and detail
 was truncated. These totals describe activity at this revision.
 They cannot isolate an earlier optimization or establish a runtime gain.
+
+## Nested scalar results in the final estimate (#3281)
+
+In the Normalizer dependency
+[`number_end`](../../../std/data-json-doc/src/doc.spx#L55-L63), the first
+conditional returns either `start + 1usize` or `start`. The syntax-only
+rule knows the first result is scalar. The
+[declaration-order walk](../../../src/workspace_graph/expected_projection/mode6_identity/locals.rs)
+can also prove the second result from the unshadowed parameter. It can
+then classify the conditional and later reads of its result.
+
+The walk distinguishes a result already proved by syntax, one needing
+local evidence, and an unknown result. A nested block inherits its tail.
+An `if` needs both branches. A `match` keeps the syntax-only rule.
+Only the second kind of proof can remove two more slots for a block
+or conditional, one nominal result and one owned temporary. The expression
+identity, operands, earlier effects and enclosing function or contract
+root keep their charges. An inferred local keeps a separate flag in the
+existing paid row. Classification ends with its declaring block.
+
+The extension requires the exact source program and function. It excludes
+generic functions, closures, ambiguous names, imported aliases and borrowed
+views. An incomplete traversal discards the extension. The
+[focused comparisons](../../../src/workspace_graph/expected_projection/mode6_identity/locals/result_tests.rs)
+cover both import choices, owned and borrowed resolution, invalid source,
+full and retained forecasts, and exact, short and reserved-floor budgets.
+A change to the forecast alone cannot demonstrate application admission.

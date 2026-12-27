@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2382718;
+const CURRENT_LENGTH: usize = 2385659;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "d790d6f452bac969a4f2b644417e2d2bd1fae17c8ad7c19183382a8c9813fa77";
+const CURRENT_SHA: &str = "12c62a64ab0ff5ad0170ac22c31c9e7c6b20b6e06339f051debf2fa58132b06f";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -65,7 +65,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/shared_local_callees/paired_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/paired_tests.rs")), 12474, "c144475803a37cf7c40cb79ddb513ea87b581a7c654193faeb321bf06cb90fba"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_before.rs")), 12593, "f472fe9bc7bea0097f6ae0323fcf5fa593790ec229c8499f75fb2a14deff050a"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs")), 12717, "e7410c398b3068dc2b1beb1f8b69a68bca44982c1a18b03a53ebd250988f9dda"),
-    ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs")), 11968, "d588429142af0102d9d3cde1f9c2ee50f76661efe22b19c2b44a7e6d1dc95f52"),
+    ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs")), 14909, "57326e0db56e3377162c455738959c2d699e413e5d5d5d4224f523dcbb950ed7"),
     ("src/workspace_graph/expected_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection.rs")), 67570, "9be1a8c4b128d93c4e2b2fee707133f85120e093a52e04ca51cb37d65705cd02"),
     ("src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs")), 30829, "68b4e8709438aed0c2602c64e950c1e8b3e1321d49c61346e162f189f3c75c8e"),
     ("src/workspace_graph/expected_projection/retained_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/retained_scratch.rs")), 1746, "26f398991a4d64fe85416c823e1080b6395170625c2822e2e67793357d200555"),
@@ -165,6 +165,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", 11968, "d588429142af0102d9d3cde1f9c2ee50f76661efe22b19c2b44a7e6d1dc95f52"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs", 12946, "342ca60956a62f93878ae04b67aab70a971012aa38839a0a307cbf37001746ba"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", 12461, "e718c935351680f7d1c78458b5c7df1b503348ffc887115cda75197fbb749917"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_pair_tests.rs", 9915, "87ae6b18cd9a89e63bfcc7d70f64228841ecec48300794e97069e401b02375ec"),

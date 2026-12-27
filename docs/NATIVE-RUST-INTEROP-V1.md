@@ -484,6 +484,27 @@ FFI module contains reviewed unsafe code. The bridge remains opaque,
 same-thread, non-reentrant, and `!Send`/`!Sync`, with the private depth, call,
 panic, capability, and success-only result-publication rules unchanged.
 
+Standalone and non-indexed scalar Project SDKs also offer short export
+methods that forward to the encoded methods. For example, stable ID
+`calculator.callback.apply` admits `sdk.apply(19, 22)`. Only the final
+dot-separated component of the stable ID supplies a name. It must be
+unique across all selected exports and imports and be an ordinary ASCII
+Rust identifier without raw escaping. Empty ID components, Rust keywords,
+`_`, `union`, `macro_rules`, `raw`, `safe`, `auto`, `default`, `new`,
+`bridge`, `drop` and the entire `spx_` prefix are excluded. There is no
+suffixing or selection-order tie-break. Display renames have no effect.
+
+If every import qualifies, `Callbacks` implements `NativeRustSdkImports`
+with one public field per import. Each field takes a function or borrowing
+`FnMut` with that import's parameter types and closed
+`NativeRustSdkImportResult<T>` result. An import-free host is `Callbacks {}`.
+The adapter adds no boxing, allocation or blanket implementation.
+If any import is ambiguous or ineligible, implement the existing trait.
+Encoded methods remain available in all cases. Short methods and callback
+fields add no descriptor rows or ABI symbols. The authenticated package
+includes the changed facade bytes. Indexed packages keep their existing
+generated hosts. See the [borrowing example](../examples/calculator-rust/README.md).
+
 `SEMAPRAX_ARCHIVER` must select one explicit absolute held image. Linux uses
 the frozen deterministic `rcsD` invocation; macOS admits only
 `/usr/bin/libtool -static -D`; x86-64 Windows admits only the exact

@@ -52,6 +52,95 @@ fn cargo_features(features: &[String]) -> String {
     )
 }
 
+// No renaming or ordering tie-break. The bounded descriptor has at most
+// 32 exports and 32 imports. Reserve the entire encoded method namespace.
+fn direct_name<'a>(facts: &DescriptorFacts, id: &'a str) -> Option<&'a str> {
+    let name = id.rsplit('.').next()?;
+    if !validate_identifier(id)
+        || id.split('.').any(str::is_empty)
+        || name.starts_with("spx_")
+        || matches!(
+            name,
+            "new"
+                | "bridge"
+                | "drop"
+                | "union"
+                | "macro_rules"
+                | "raw"
+                | "safe"
+                | "auto"
+                | "default"
+        )
+        || semaprax::native_rust_binding::rust_api_path_tokens(name).as_deref() != Some(name)
+    {
+        return None;
+    }
+    let ids = facts
+        .exports
+        .iter()
+        .map(|item| &item.id)
+        .chain(facts.imports.iter().map(|item| &item.id));
+    (ids.filter(|other| other.rsplit('.').next() == Some(name))
+        .count()
+        == 1)
+        .then_some(name)
+}
+
+// One concrete type parameter per field. Neither a boxed closure nor a
+// 'static bound is needed. A partial set cannot implement the whole trait.
+fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
+    let Some(names) = facts
+        .imports
+        .iter()
+        .map(|i| direct_name(facts, &i.id))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    if names.is_empty() {
+        output.push_str("pub struct Callbacks{}impl NativeRustSdkImports for Callbacks{}\n");
+        return;
+    }
+    let types = (0..names.len())
+        .map(|i| format!("F{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    write!(output, "pub struct Callbacks<{types}>{{").expect("writing generated Rust cannot fail");
+    for (i, name) in names.iter().enumerate() {
+        write!(output, "pub {name}:F{i},").expect("writing generated Rust cannot fail");
+    }
+    write!(
+        output,
+        "}}impl<{types}> NativeRustSdkImports for Callbacks<{types}> where "
+    )
+    .expect("writing generated Rust cannot fail");
+    for (i, import) in facts.imports.iter().enumerate() {
+        write!(output, "F{i}:FnMut(").expect("writing generated Rust cannot fail");
+        for parameter in &import.parameters {
+            write!(output, "{},", parameter.ty.rust()).expect("writing generated Rust cannot fail");
+        }
+        write!(
+            output,
+            ")->NativeRustSdkImportResult<{}>,",
+            import.result.rust()
+        )
+        .expect("writing generated Rust cannot fail");
+    }
+    output.push('{');
+    for (name, import) in names.iter().zip(&facts.imports) {
+        write!(
+            output,
+            "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{(self.{name})({})}}",
+            import.public_method,
+            parameters(&import.parameters),
+            import.result.rust(),
+            arguments(&import.parameters)
+        )
+        .expect("writing generated Rust cannot fail");
+    }
+    output.push_str("}\n");
+}
+
 fn render_lib(
     facts: &DescriptorFacts,
     capabilities: &[String],
@@ -105,8 +194,17 @@ fn render_lib(
             args,
         )
         .expect("writing generated Rust cannot fail");
+        if indexed.is_none() {
+            if let Some(name) = direct_name(facts, &export.id) {
+                writeln!(output, "pub fn {name}(&mut self,{})->Result<{},NativeRustSdkCallError>{{self.{}({args})}}",
+                    parameters(&export.parameters), export.result.rust(), export.public_method).expect("writing generated Rust cannot fail");
+            }
+        }
     }
     output.push_str("}\n");
+    if indexed.is_none() {
+        render_callbacks(&mut output, facts);
+    }
     output.push_str("pub const SEMAPRAX_NATIVE_RUST_SDK_CAPABILITIES:&[&str]=&[");
     for (index, capability) in capabilities.iter().enumerate() {
         if index != 0 {
@@ -731,3 +829,6 @@ pub(super) fn verify_sdk_manifest(
     replay.text("]}\n")?;
     replay.finish()
 }
+
+#[cfg(test)]
+mod direct_tests;

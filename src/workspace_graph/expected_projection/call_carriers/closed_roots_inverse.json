@@ -173,6 +173,20 @@
     ]
   },
   "successor_sources": {
+    "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
+      "current": {
+        "length": 78919,
+        "sha256": "bd777fefbb6a392de6dfdab0f3e8780bf26f4b8f3cb0fa5e7c63e52bfc9b059d"
+      },
+      "edits": [
+        {
+          "start": 32859,
+          "end": 33228,
+          "after": "For the same mode-six route, [record descriptor forecasts](DESCRIPTOR-FORECAST-V1.md)\ncan charge a smaller text buffer for a literal sort, uniqueness check or\nfield update on a source-authenticated flat record. This changes only the\nHIR text estimate. Unproved layouts keep their maximum charge. Construction\nand replay still validate and pay for their actual inputs.\n\n",
+          "before": ""
+        }
+      ]
+    },
     "src/workspace_graph/expected_projection/call_carriers.rs": {
       "current": {
         "length": 26674,

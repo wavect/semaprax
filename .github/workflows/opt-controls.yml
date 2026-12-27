@@ -702,9 +702,9 @@ jobs:
           set -euo pipefail
           cases=(
             literal_format::tests::helper_layout::generated::retained::lowering::direct_tail_rebuilds_an_ordinary_call_with_funded_source_origins
-            all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
-            complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
-            complete_receiving_sources_reconstruct_pinned_originals
+            workspace_graph::expected_projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
+            workspace_graph::expected_projection::import_stub::core_proofs::tests::complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
+            workspace_graph::expected_projection::prelude_forecast::tests::complete_receiving_sources_reconstruct_pinned_originals
             codegen::tests::scalar_c_output_matches_the_committed_pre_resource_template_baseline
             wasm::aggregate::call_admission::tests::bounded_data_leaves_require_the_complete_inventory_and_actual_frame_bound
             wasm::aggregate::tests::call_admission_gate::a_frame_without_room_on_the_shadow_stack_gets_the_call_depth_status

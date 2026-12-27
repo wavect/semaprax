@@ -771,6 +771,13 @@ jobs:
           if [[ "$RESUME" == true ]]; then
             callee=cleanup_plan::replay::expression_facts::arena::cursor_tests::callee
             cases=(
+              "$projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice"
+              "$projection::mode6_identity::header_tests::function_header_full_and_retained_price_authored_only_through_drop"
+              "$projection::mode6_identity::header_tests::function_header_keeps_empty_generic_foreign_and_malformed_owners_full"
+              "$projection::mode6_identity::header_tests::function_header_active_scratch_exact_short_floor_and_sticky_refusal"
+              "$projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates"
+              "$projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners"
+              "$projection::mode6_identity::root_tests::direct_roots_prepay_scratch_exact_short_floor_and_sticky_refusal"
               loan_plan::paid_live::dense::tests::masks::paid_edge_masks_match_ordered_rows_work_and_drop
               loan_plan::paid_live::dense::tests::masks::paid_edge_masks_reject_foreign_and_restored_payers
               "$callee::every_command_borrows_a_distinct_fixed_identity_without_initialization"

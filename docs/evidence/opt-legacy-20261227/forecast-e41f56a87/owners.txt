@@ -1,0 +1,54 @@
+
+running 1 test
+test standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases ... FAILED
+
+failures:
+
+---- standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases stdout ----
+
+thread 'standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases' (12770) panicked at tests/project/standard_library/application_json/owned/catalog_scoped_records.rs:100:6:
+called `Result::unwrap()` on an `Err` value: [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 57563671 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20692669 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 29 bytes with 5 remaining and 0 reserved floor. Authenticated internal stage: authored module signature validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.") }]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 883 filtered out; finished in 4.41s
+
+
+
+running 1 test
+test standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus ... FAILED
+
+failures:
+
+---- standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus stdout ----
+
+thread 'standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus' (12773) panicked at tests/project/standard_library/application_json/owned/shiftsim_typed_records.rs:218:6:
+called `Result::unwrap()` on an `Err` value: [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("the static admission pre-charge refused before the graph builder ran, in its final sequential uncached forecast: 10 earlier module(s) retain 62474659 bytes of filtered output, and resolving `dependencies/std.data.json.doc/0.1.0/doc.spx` adds its complete 4691312-byte forecast, which exceeds the 67108864-byte budget. Each complete module forecast is charged only while that module resolves; reducing the admitted source of `dependencies/std.data.json.doc/0.1.0/doc.spx` or the output retained by earlier modules can reduce this peak.") }]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    standard_library::application_json::owned::shiftsim_typed_records::typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 883 filtered out; finished in 3.86s
+
+
+
+running 1 test
+test source_command::loglens_selected_file::original_cli49_and_all_retained_assertions_run_on_native_o0_o2 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 883 filtered out; finished in 13.09s
+
+
+error[SPX-G171]: Workspace Semantic Graph `builder_bytes` exceeds 67108864
+  help: the static admission pre-charge refused before the graph builder ran, in its final sequential uncached forecast: 9 earlier module(s) retain 65806552 bytes of filtered output, and resolving `dependencies/std.data.json.doc/0.1.0/doc.spx` adds its complete 4464406-byte forecast, which exceeds the 67108864-byte budget. Each complete module forecast is charged only while that module resolves; reducing the admitted source of `dependencies/std.data.json.doc/0.1.0/doc.spx` or the output retained by earlier modules can reduce this peak.
+
+## Original 64 MiB diagnostic image
+
+- Catalog23 — refused at 64 MiB (unqualified)
+- ShiftSim15 — refused at 64 MiB (unqualified)
+- LogLens49 — passed
+- Normalizer — refused at 64 MiB (unqualified)

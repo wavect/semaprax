@@ -158,7 +158,7 @@ fn json_value_copies_only_scanned_tokens_from_borrowed_input() {
     };
     if at && over { 42 } else { 0 }
 }
-@id("probe.main") fn main() -> i64 { previous(str "[]") + read(str "[]") + limit() }
+@id("probe.main") fn main() -> i64 { previous(str"[]") + read(str"[]") + limit() }
 "#;
     let program = checked(source);
     let generated = codegen::emit_c(&program).unwrap();

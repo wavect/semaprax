@@ -560,3 +560,37 @@ compiler's order and the matching owner diagnostics before reporting a
 sum. That sum uses already computed retained estimates, including modules
 whose resolution never ran. It excludes later validation. Any change to
 the fixtures, refusal stage or admission requires a new comparison.
+
+### Recheck at e41f56a87
+
+The [serial diagnostic job](https://github.com/wavect/semaprax/actions/runs/52120551998/job/161164192566)
+restored the original 64 MiB image in a disposable checkout. LogLens49
+passed. Catalog23 fit its 57,563,671 byte admission forecast and reached
+authored module signature validation, which requested 29 bytes with five
+left. This first refused reservation does not price the remaining work.
+
+Both other owners stopped at `dependencies/std.data.json.doc/0.1.0/doc.spx`.
+The [owner output](forecast-e41f56a87/owners.txt) matches the observed step
+of the final pass. Summing the [priced rows](forecast-e41f56a87/rows.jsonl)
+also includes modules the sequential check never reached.
+
+| Owner | Rows | First step over 64 MiB | Sum of retained estimates | Retained shortfall |
+| --- | ---: | ---: | ---: | ---: |
+| ShiftSim15 | 16 | 57,107 | 73,696,711 | 6,587,847 |
+| Normalizer | 12 | 3,162,094 | 72,799,175 | 5,690,311 |
+
+The [component sums](forecast-e41f56a87/forecast.json) show 49,860,412
+and 40,827,142 fixed bytes respectively before scratch retirement. The
+combined call and shared-callee proof terms are 6,651,537 and 16,656,333.
+These totals are forecast terms. They establish no removable allowance,
+later validation cost, physical allocation, wall time or application fit.
+
+To reproduce the reconciliation, run the following at the repository root.
+The row file preserves all JSON lines of the original forecast log (SHA-256
+`23ad79fc1264a365bb829dfbe4f06a6dea00ff5c476bd9c83d8b98670ae3a284`).
+Only the three Cargo log lines are excluded.
+
+```sh
+dir=docs/evidence/opt-legacy-20261227/forecast-e41f56a87
+python3 -B scripts/opt3299_forecast.py "$dir/rows.jsonl" "$dir/owners.txt" | cmp - "$dir/forecast.json"
+```

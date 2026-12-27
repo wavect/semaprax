@@ -551,6 +551,16 @@ storage, bookkeeping, cleanup, loan and live builder charges remain.
 A smaller bound alone establishes neither application admission nor a
 physical allocation reduction.
 
+For the same direct owners with a nonempty source span and an authored
+block body (#3339), each final arm can also use the exact function header
+bound. The source header excludes its separately billed body and return
+type. Of its sixteen fixed footprints, keep at least the complete
+`HIR_FUNCTION_FIXED_BUNDLE` plus one declaration. If these leave no
+surplus, keep the old price. The additional span and kind checks and
+arithmetic cost one `HEADER_STEP` before inspecting the candidate. Keep
+the eight bookkeeping footprints, raw source, child and identity charges,
+imports, additional materializations and every live construction debit.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical

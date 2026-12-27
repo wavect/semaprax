@@ -322,7 +322,7 @@ struct FunctionPlan {
     function_arguments: HashMap<ExpressionId, u32>,
     range_descriptors: HashMap<ExpressionId, u32>,
     literal_format_scratch: HashMap<ExpressionId, [u32; 3]>,
-    literal_format_args: HashMap<ExpressionId, Vec<Option<u32>>>,
+    literal_format_args: HashMap<ExpressionId, Vec<literal_format::Field>>,
     range_scratch: Option<RangeScratch>,
     range_reentry: Option<range_activation::Parameters>,
     copy_record_scratch: Option<[u32; 15]>,

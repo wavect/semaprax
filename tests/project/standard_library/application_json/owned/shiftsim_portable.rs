@@ -17,6 +17,16 @@ fn application() -> String {
     // Valid exact integer, outside the scheduler's 1..=100000 service range.
     let invalid = sample.replacen("\"service\":1,", "\"service\":0,", 1);
     assert_ne!(sample, invalid);
+    // Keep array order but reverse the root members and escape the same key
+    // used in the duplicate probe. Check equivalence outside the tested codec.
+    let reordered = r#"{"patients":[{"id":"P1","arrival":0,"service":1,"priority":1,"deadline":10},{"id":"P0","arrival":0,"service":1,"priority":1,"deadline":10}],"\u0073ervers":["S1","S0"]}"#;
+    assert_ne!(sample, reordered);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(sample).unwrap(),
+        serde_json::from_str::<serde_json::Value>(reordered).unwrap()
+    );
+    // The second opening quote is byte 14. The decoded key has ordinal 1.
+    let duplicate = r#"{"servers":[],"\u0073ervers":[]}"#;
     let expected = std::str::from_utf8(SAMPLE_EXPECTED).unwrap();
     // receive owns the transient Bytes. Only the detached decoder outcome
     // survives that call, including on the invalid-domain path.
@@ -68,7 +78,13 @@ use function @id("shiftsim.schedule.run") from shiftsim.schedule as run;
     let good=decide(receive(str{sample:?}));
     let syntax=decide(receive(str{malformed:?}));
     let domain=decide(receive(str{invalid:?}));
-    if good==3 && syntax==1 && domain==2 {{728}} else {{0}}
+    let equivalent=decide(receive(str{reordered:?}));
+    let duplicate=receive(str{duplicate:?});
+    let repeated=match own duplicate {{
+        Decode::Error{{code,offset,field}}=>code==2 && offset==14usize && field==1,
+        Decode::Decoded{{servers,patients}}=>false,
+    }};
+    if good==3 && syntax==1 && domain==2 && equivalent==3 && repeated {{728}} else {{0}}
 }}
 "#,
         eof = malformed.len()

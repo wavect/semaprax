@@ -37,12 +37,24 @@ pub(super) fn references(
     let source = project.source_at(path)?;
     let revision = project.build(checked).ok()?;
     let places = editor::places(&revision, &source.relative, offset).ok()?;
-    let shown = places.iter().filter(|place| declaration || !place.declares);
-    let rows = shown.map(|place| {
-        let source = project.source_named(&place.path)?;
-        Some(json!({"uri": source.uri, "range": range(source, &place.range)}))
-    });
-    rows.collect::<Option<Vec<_>>>().map(Value::Array)
+    locations(project, &places, declaration)
+}
+
+fn locations(project: &Project, places: &[editor::Place], declaration: bool) -> Option<Value> {
+    let mut rows = Vec::new();
+    // Both checked inventories order sites by path and offset. A local has one path.
+    for file in places.chunk_by(|a, b| a.path == b.path) {
+        let shown = file.iter().filter(|place| declaration || !place.declares);
+        let Some(first) = shown.clone().next() else {
+            continue;
+        };
+        let source = project.source_named(&first.path)?;
+        let index = ranges(&source.text, shown.clone().map(|place| &place.range));
+        rows.extend(shown.map(|place| {
+            json!({"uri": source.uri, "range": index.range(place.range.start, place.range.end)})
+        }));
+    }
+    Some(Value::Array(rows))
 }
 
 /// The declaration of the name at a position, as the checked project has it.
@@ -99,10 +111,18 @@ pub(super) fn rename(
 
 type Edit = (Range<usize>, String);
 
+fn ranges<'a>(source: &str, places: impl Iterator<Item = &'a Range<usize>>) -> text::Ranges {
+    let index = text::Ranges::new(source, places.map(|place| (place.start, place.end)));
+    #[cfg(test)]
+    tests::record(index.scanned_bytes());
+    index
+}
+
 fn edits(source: &str, edits: &[Edit]) -> Vec<Value> {
-    let edits = edits.iter().map(|(place, new)| {
-        json!({"range": text::range(source, place.start, place.end), "newText": new})
-    });
+    let index = ranges(source, edits.iter().map(|(place, _)| place));
+    let edits = edits
+        .iter()
+        .map(|(place, new)| json!({"range": index.range(place.start, place.end), "newText": new}));
     edits.collect()
 }
 
@@ -138,8 +158,8 @@ pub(super) fn file_references(
         return Calls::of_document(uri, source)?.references(uri, offset, declaration);
     };
     let shown = places.iter().skip(usize::from(!declaration));
-    let rows = shown
-        .map(|place| json!({"uri": uri, "range": text::range(source, place.start, place.end)}));
+    let index = ranges(source, shown.clone());
+    let rows = shown.map(|place| json!({"uri": uri, "range": index.range(place.start, place.end)}));
     Some(rows.collect())
 }
 
@@ -198,3 +218,6 @@ pub(super) fn rename_file(
     let files = [(uri, edits(source, &renamed))];
     Ok(workspace_edit(files.into_iter(), version))
 }
+
+#[cfg(test)]
+mod tests;

@@ -38,6 +38,7 @@ fn fixture(count: usize) -> [Program; 2] {
 
 #[test]
 fn alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop() {
+    let _before_provider = super::provider_tests::select_previous(true);
     // The independently frozen constructor preserves the previous layout.
     assert_eq!(
         std::mem::size_of::<Session<'_, '_>>(),
@@ -243,6 +244,8 @@ fn alias_filter_exact_work_boundary_and_excluded_session() {
 // Its independent SHA-256 assertion authenticates the complete restored file.
 pub(super) fn previous_source(current: &str) -> String {
     use sha2::{Digest, Sha256};
+    let reverted = super::provider_tests::previous_source(current);
+    let current = reverted.as_str();
     assert_eq!(
         format!(
             "{:x}",

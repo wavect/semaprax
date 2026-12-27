@@ -1,8 +1,8 @@
 //! Distinct local constructor proof in an imported module; no import discount.
 //! No auxiliary-carrier count, name index or pointer alone grants identity scope.
-use super::{
-    compiler, local, Context, Costs, Failure, Function, Index, Invoice, Program, MAX_HEADERS,
-};
+#[cfg(test)]
+use super::local;
+use super::{compiler, Context, Costs, Failure, Function, Index, Invoice, Program, MAX_HEADERS};
 type Error = Failure;
 
 // These loans can only be formed after the full ordinary/local source check.
@@ -29,6 +29,9 @@ pub(in crate::workspace_graph::expected_projection) struct Session<'p, 'a> {
     slots: usize,
     exhausted: bool,
     excluded: bool,
+    // One-based position of this exact Program in the sealed slice. Zero
+    // means unproved. The full Session, Option and moves are paid as before.
+    provider: u8,
     owner: Option<&'p Function>,
     target: Option<&'p Function>,
     aliases: Aliases,
@@ -123,6 +126,79 @@ macro_rules! check_aliases {
 }
 
 impl<'p, 'a> Session<'p, 'a> {
+    // observe validates all three immutable loans before every invocation.
+    // The local invoice still covers the full function and authored lookup.
+    // Its extension pays both session receivers, position and iterator
+    // arithmetic, conversion, slice probe, work and refusal receivers.
+    fn local_function(&mut self, function: &Function) -> Result<bool, Failure> {
+        #[cfg(test)]
+        if provider_tests::previous() {
+            return local(self.context, function, &self.invoice);
+        }
+        let context = self.context;
+        let invoice = &self.invoice;
+        invoice.pay::<(
+            super::invoice::Local<'_, '_>,
+            [&mut Self; 2],
+            [&std::slice::Iter<'_, Program>; 2],
+            [&[Program]; 3],
+            [Option<&Program>; 2],
+            [&Program; 4],
+            [usize; 12],
+            [Result<u8, std::num::TryFromIntError>; 2],
+            [u8; 6],
+            [bool; 6],
+            [Result<(), Failure>; 4],
+            [Result<bool, Failure>; 2],
+        )>()?;
+        if self.provider == 0 {
+            let mut programs = context.programs.iter();
+            loop {
+                invoice.pay::<super::invoice::Provider<'_>>()?;
+                let Some(program) = programs.next() else {
+                    return Ok(false);
+                };
+                invoice.work(1)?;
+                if std::ptr::eq(program, context.program) {
+                    // next consumed this element, so the difference is
+                    // positive. Oversized private contexts keep scanning.
+                    let position = context.programs.len() - programs.len();
+                    self.provider = u8::try_from(position).unwrap_or(0);
+                    break;
+                }
+            }
+        } else {
+            // Every old visited program still consumes one work unit. A
+            // failed debit exhausts the same session, including on rollback.
+            let position = usize::from(self.provider);
+            invoice.work(position)?;
+            let Some(program) = context.programs.get(position - 1) else {
+                return Err(Failure::Foreign);
+            };
+            if !std::ptr::eq(program, context.program) {
+                return Err(Failure::Foreign);
+            }
+        }
+        invoice.work(
+            function
+                .stable_id
+                .len()
+                .saturating_add(context.authored.len())
+                .saturating_add(1),
+        )?;
+        let Some(target) = context.authored.get(function.stable_id.as_str()) else {
+            return Ok(false);
+        };
+        let Some(held) = target.function else {
+            return Ok(false);
+        };
+        Ok(target.kind == super::super::super::AuthoredKind::Function
+            && target.explicit
+            && target.module == context.program.module
+            && target.path == context.program.path
+            && std::ptr::eq(held, function))
+    }
+
     pub(in crate::workspace_graph::expected_projection) fn eligible(program: &Program) -> bool {
         // Each constructor independently excludes ALL competing import aliases,
         // including on retained-only passes; lookup's flag is not that proof.
@@ -160,6 +236,7 @@ impl<'p, 'a> Session<'p, 'a> {
                     slots: 0,
                     exhausted: false,
                     excluded: !Self::eligible(context.program),
+                    provider: 0,
                     owner: None,
                     target: None,
                     aliases: Aliases { bits: 0, base: 0 },
@@ -242,7 +319,7 @@ impl<'p, 'a> Session<'p, 'a> {
             // both immutable source owners remain borrowed until finish.
             if !matches!(&held.owner, Some(checked) if std::ptr::eq(*checked, owner)) {
                 if !record_signatures::ordinary(context, owner, &held.invoice)?
-                    || !local(context, owner, &held.invoice)?
+                    || !held.local_function(owner)?
                     || !check_aliases!(held, context, owner)
                 {
                     return Ok(());
@@ -251,7 +328,7 @@ impl<'p, 'a> Session<'p, 'a> {
             }
             if !matches!(&held.target, Some(checked) if std::ptr::eq(*checked, target)) {
                 if !record_signatures::ordinary(context, target, &held.invoice)?
-                    || !local(context, target, &held.invoice)?
+                    || !held.local_function(target)?
                     || compiler(&target.name, &held.invoice)?
                     || !check_aliases!(held, context, target)
                 {
@@ -478,6 +555,10 @@ fn unaliased<const BUILD: bool>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "provider_tests.rs"]
+mod provider_tests;
 
 #[cfg(test)]
 #[path = "alias_tests.rs"]

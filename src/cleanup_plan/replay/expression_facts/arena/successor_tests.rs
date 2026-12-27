@@ -327,3 +327,111 @@ fn successor_order_payload_and_paid_replacement_through_drop() {
         }
     }
 }
+
+// The proposed successor changes publication only. Use the actual owner's
+// duplicate and identity decisions, including the unprepared fallback. Mirror
+// successful publications, never arbitrary keys, into a two-row candidate.
+#[test]
+fn successor_duplicate_and_foreign_keys_never_publish_or_pay_for_a_link() {
+    let program = super::program();
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "cursor.main")
+        .unwrap();
+    for selected in [false, true] {
+        let input = input(function, selected);
+        let call = input
+            .arena
+            .nodes
+            .iter()
+            .find(|node| node.fact.is_some())
+            .unwrap();
+        for foreign in ["missing", "another"] {
+            let ((), refused, paid) = crate::bounded_output::with_limit_usage(usize::MAX, || {
+                let mut physical = PhysicalReservation::new(usize::MAX);
+                let mut budget = ReplayBudget::new();
+                let payer = if selected {
+                    budget.payer = AllocationPayer::SelectedReservation;
+                    capacity::Payer::Selected(&mut physical)
+                } else {
+                    capacity::Payer::ActiveBuilder
+                };
+                let mut capacity = capacity::FactCapacity::with_payer(function, payer).unwrap();
+                let mut arena = Arena::new(&mut capacity).unwrap();
+                let mut publication = PhysicalReservation::new(usize::MAX);
+                publication.reserve_array::<Narrow<'_>>(2).unwrap();
+                let backing = publication.charged();
+                let mut rows = Vec::with_capacity(2);
+                let mut reads = PhysicalReservation::new(usize::MAX);
+                let mut attempt = |prepare: Option<&ExpressionId>,
+                                   key: ExpressionId,
+                                   payload: bool| {
+                    arena.reserve_next(&mut capacity).unwrap();
+                    if let Some(owner) = prepare {
+                        // Both the active builder and paid_arena use this policy.
+                        arena
+                            .prepare_insert_work_with_capacity::<errors::Selected>(
+                                function,
+                                owner,
+                                &mut budget,
+                                &mut capacity,
+                            )
+                            .unwrap();
+                    }
+                    let prior = publication.charged();
+                    let fact = if payload { call.fact.clone() } else { None };
+                    let result = arena.insert(key, fact, &mut capacity);
+                    if result == Ok(true) {
+                        let i = rows.len();
+                        assert!(i < 2);
+                        // The first key sorts before the actual call. As in
+                        // replay(), keep production AVL topology, not a second
+                        // implementation of balancing or its work account.
+                        let before = if i == 0 { NIL } else { 0 };
+                        Narrow::append(&mut rows, &arena.nodes[i], before, NIL, &mut publication)
+                            .unwrap();
+                        if i == 1 {
+                            rows[0].right = arena.nodes[0].right;
+                            rows[0].height = arena.nodes[0].height;
+                        }
+                    } else {
+                        assert_eq!(publication.charged(), prior);
+                    }
+                    assert_eq!(publication.charged(), backing + rows.len() * PUBLISH);
+                    assert_eq!(arena.len(), rows.len());
+                    assert!(arena.balanced());
+                    assert_eq!(arena.first, 0);
+                    for (i, row) in rows.iter().enumerate() {
+                        let node = &arena.nodes[i];
+                        assert_eq!(row.key.as_str().as_ptr(), node.key.as_str().as_ptr());
+                        assert_eq!(row.check(node, &mut reads).unwrap(), node.next);
+                    }
+                    result
+                };
+                let first = ExpressionId::from_owned("!".into());
+                assert!(first < call.key);
+                assert_eq!(attempt(Some(&first), first.clone(), false), Ok(true));
+                assert_eq!(attempt(None, call.key.clone(), true), Ok(true));
+                // Try replacing a real call with no payload, then the converse.
+                assert_eq!(attempt(Some(&call.key), call.key.clone(), false), Ok(false));
+                assert_eq!(attempt(None, first.clone(), true), Ok(false));
+                let key = ExpressionId::from_owned("missing".into());
+                let other = ExpressionId::from_owned(foreign.into());
+                assert_ne!(key.as_str().as_ptr(), other.as_str().as_ptr());
+                assert_eq!(
+                    attempt(Some(&key), other, false).unwrap_err().detail,
+                    "expression-fact prepared insertion binding differs"
+                );
+                assert_eq!(
+                    attempt(None, key, false).unwrap_err().detail,
+                    "expression-fact insertion already failed"
+                );
+                assert_eq!(publication.charged(), backing + 2 * PUBLISH);
+                assert_eq!(reads.charged(), 11 * READ);
+                assert_eq!(physical.charged() > 0, selected);
+            });
+            assert!(!refused && paid > 0);
+        }
+    }
+}

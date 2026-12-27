@@ -719,10 +719,17 @@ names. Equal ID bytes on distinct fields in a detached declaration do not
 authorize a new rejection or a different lookup. The descriptor and output
 reservations still occur separately, in order, before encoding.
 
-The owned source descriptor used by unique and update operations still
-copies each selected stable ID into unfunded shared backing. Resolved
-lookup clones the exact held field. Each path authenticates its own layout
-before binding the keys. The [comparison controls](../src/vec_ops/sort_keys/source_identity_tests.rs)
+Field uniqueness and scalar updates also borrow one source field ID after
+authenticating the single ascending selector. Uniqueness still checks the
+first field with that ID against the name and excludes the legacy two-Bytes
+carrier. Update validation pays the sort and update descriptor reservations
+only. Workspace replay also pays for encoding the update. Uniqueness pays
+for encoding in both consumers. The [single-key controls](../src/vec_ops/sort_keys/source_field_tests.rs)
+retain the owned constructors as test oracles, including their unfunded ID
+allocation, and compare complete reservations and heap requests through
+release. Resolved lookup continues to clone the held ID.
+
+The [comparison controls](../src/vec_ops/sort_keys/source_identity_tests.rs)
 observe derivation, encoding and release on one through eight keys and a
 ShiftSim record, with inputs and the comparison wire outside observation.
 They compare requested backing separately from logical reservations.

@@ -19,7 +19,7 @@ pub(super) fn field_type(
         return None;
     }
     let declaration = types.declaration(name)?;
-    crate::vec_ops::field_update::source(declaration, name_field)?;
+    crate::vec_ops::field_update::validate_source(declaration, name_field)?;
     let crate::ast::TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };

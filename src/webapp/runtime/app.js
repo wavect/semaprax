@@ -137,16 +137,17 @@ function dashboard() {
 // A view has only the current readable row. Its results can fill text slots
 // and select a predefined emphasis, never supply markup, links or CSS.
 function customView(e, row, href) {
+  const fallback = row.id === undefined ? "Draft" : `#${row.id}`;
   const title = (text) => href ? link(href, text, "view-title") : h("h2", { class: "view-title" }, text);
   try {
     const v = e.view(row);
     return h("div", { class: "custom-view" + (v.highlight ? " is-highlighted" : "") },
-      h("div", { class: "view-line" }, title(v.title || `#${row.id}`),
+      h("div", { class: "view-line" }, title(v.title || fallback),
         v.badge && h("span", { class: "view-badge" }, v.badge)),
       v.subtitle && h("p", { class: "view-subtitle" }, v.subtitle));
   } catch {
     // A checked presentation trap is local to this row and grants no action.
-    return h("div", { class: "custom-view view-failed" }, title(`#${row.id}`),
+    return h("div", { class: "custom-view view-failed" }, title(fallback),
       h("p", { role: "status" }, "View unavailable"));
   }
 }
@@ -327,7 +328,7 @@ async function mutate(method, url, body, finish) {
   } finally { view.busy = false; }
 }
 
-function formView(e, row) {
+function formView(e, row, current) {
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
   // A denial against the old values of other movable workflow fields
   // is not a proof about the full proposal. Compute legal edges once.
@@ -367,9 +368,7 @@ function formView(e, row) {
       if (box) box.append(h("div", {}, er.message)); else general.append(h("div", {}, (er.field ? er.field + ": " : "") + er.message));
     }
   };
-  const submit = (ev) => {
-    ev.preventDefault();
-    if (!ev.currentTarget.isConnected || !visible.current() || visible.busy) return;
+  const draft = () => {
     const raw = Object.create(null);
     for (const f of e.fields) raw[f.name] = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
@@ -380,6 +379,29 @@ function formView(e, row) {
     if (pw && pw.value && rt.len(pw.value) < 8n) errors.push({ field: "password", message: "must be at least 8 bytes" });
     if (pw && !pw.value && !row && !SETUP) errors.push({ field: "password", message: "is required" });
     if (!errors.length && !canW(e, r)) errors.push({ field: "", message: `you are not allowed to save this ${e.name}` });
+    return { r, errors };
+  };
+  const preview = e.view && !isAcc && h("section", { "aria-label": "Draft preview", hidden: true });
+  const clearPreview = () => {
+    if (!preview) return;
+    preview.hidden = true;
+    preview.replaceChildren();
+  };
+  const refresh = () => {
+    clearPreview();
+    if (!current()) return;
+    const { r, errors } = draft();
+    // A proposed write may make the row unreadable. Keep this extra
+    // restriction local to the preview, separate from submission.
+    if (errors.length || (!free() && e.canRead && !pass(e.canRead, r, ME))) return;
+    preview.append(h("h2", {}, "Draft preview"), customView(e, r));
+    preview.hidden = false;
+  };
+  const submit = (ev) => {
+    ev.preventDefault();
+    if (!ev.currentTarget.isConnected || !visible.current() || visible.busy) return;
+    const { r, errors } = draft();
+    clearPreview();
     show(errors);
     if (errors.length) return;
     let body = rt.toJSON(e, { ...r, id: undefined });
@@ -391,9 +413,14 @@ function formView(e, row) {
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
     });
   };
-  return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name),
-    h("form", { onsubmit: submit, novalidate: true }, fields, general,
-      h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel"))));
+  const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
+    h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
+  if (preview) {
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    refresh();
+  }
+  return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name), form);
 }
 
 function del(e, row) {
@@ -498,11 +525,11 @@ async function route() {
   else if (p === "~audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
   else if (!id) view = listView(e);
-  else if (id === "new") view = canNew(e) ? formView(e) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
+  else if (id === "new") view = canNew(e) ? formView(e, undefined, current) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
   else if (!/^[1-9]\d*$/.test(id) || !I[e.path].has(BigInt(id))) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {
     const row = I[e.path].get(BigInt(id));
-    view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
+    view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);

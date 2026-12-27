@@ -1,6 +1,12 @@
-//! Remaining expression families retain their original evaluator bodies.
+//! Remaining expression families for the reference evaluator.
 //! Entry work is charged once by the small dispatcher before delegation.
 use super::*;
+
+// Collect the exact-length iterator into the final shared slice. This avoids
+// keeping an intermediate Vec alive while Arc copies its payload.
+fn repeated_bytes(value: u8, length: usize) -> Arc<[u8]> {
+    std::iter::repeat_n(value, length).collect()
+}
 
 impl Evaluator<'_> {
     pub(super) fn evaluate_remaining(
@@ -46,7 +52,7 @@ impl Evaluator<'_> {
             ResolvedExprKind::RepeatArrayU8 { value, count } => {
                 let length = usize::try_from(*count)
                     .map_err(|_| Flow::Guard("fixed byte array length does not fit host usize"))?;
-                Ok(Value::ArrayU8(Arc::from(vec![*value; length])))
+                Ok(Value::ArrayU8(repeated_bytes(*value, length)))
             }
             ResolvedExprKind::BorrowedUtf8Literal(value) => {
                 if !value.is_backed() {
@@ -903,4 +909,81 @@ impl Evaluator<'_> {
             }
         }
     }
+}
+
+#[test]
+fn repeated_array_uses_one_backing_and_keeps_interpreter_limits() {
+    use crate::test_allocation_observer::measure;
+
+    // Compare requested Rust allocation sizes through the last shared drop.
+    // Keep source, HIR, interpreter setup and reporting out of this window.
+    for value in [0u8, 255] {
+        for length in [0, 1, 4096, 65536] {
+            let observe = |prior: bool| {
+                let ((), metrics) = measure(|| {
+                    let bytes: Arc<[u8]> = if prior {
+                        Arc::from(vec![value; length])
+                    } else {
+                        repeated_bytes(value, length)
+                    };
+                    let copy = Arc::clone(&bytes);
+                    assert!(Arc::ptr_eq(&bytes, &copy));
+                    drop(bytes);
+                    assert_eq!(copy.len(), length);
+                    assert!(copy.iter().all(|&byte| byte == value));
+                    drop(std::hint::black_box(copy));
+                });
+                assert!(!metrics.invalid);
+                assert_eq!(metrics.reallocations, 0);
+                assert_eq!(metrics.live, 0);
+                assert_eq!(metrics.allocated, metrics.freed);
+                metrics
+            };
+            let old = observe(true);
+            let new = observe(false);
+            if length == 0 {
+                assert_eq!(old, new);
+            } else {
+                assert_eq!(new.allocations, 1);
+                assert_eq!(old.allocations, new.allocations + 1);
+                assert_eq!(old.allocated, new.allocated + length);
+                assert_eq!(old.highwater, new.highwater + length);
+            }
+            eprintln!("OPT3279 value={value} length={length} before={old:?} after={new:?}");
+        }
+    }
+
+    let source = r#"module test.repeat_array;
+@id("entry") fn main() -> i64 {
+    let data = [255u8; 3];
+    let view = array_as_slice(data);
+    let last = match byte_get(view, 2usize) {
+        Option::Some { value: byte } => byte,
+        Option::None {} => 0u8,
+    };
+    if byte_len(view) == 3usize { i64_from_u8(last) } else { -1 }
+}
+"#;
+    let run = |source: &str, steps| {
+        let ast = crate::check(source, "repeat.spx").unwrap();
+        let program = crate::hir::resolve(&ast).unwrap();
+        evaluate_resolved_zero_arg_i64(&program, "entry", steps).unwrap()
+    };
+    let explicit = source.replace("[255u8; 3]", "[255u8, 255u8, 255u8]");
+    let reference = run(&explicit, 1000);
+    assert_eq!(
+        reference.outcome,
+        ResolvedEvaluationOutcome::ReturnedI64(255)
+    );
+    let exact = reference.steps_used;
+    let repeated = run(source, exact);
+    assert_eq!(repeated.outcome, reference.outcome);
+    assert_eq!(repeated.steps_used, exact);
+    assert_eq!(
+        run(source, exact - 1).outcome,
+        ResolvedEvaluationOutcome::FuelExhausted
+    );
+    let oversized = source.replace("[255u8; 3]", "[255u8; 65537]");
+    let error = crate::parse(&oversized, "repeat.spx").unwrap_err();
+    assert_eq!(error.code, "SPX-T261");
 }

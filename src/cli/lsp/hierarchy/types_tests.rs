@@ -176,3 +176,34 @@ fn other() -> i64 { 0 }
     assert!(with_big(&format!(r#"{big}// "family.\u{{64}}og""#)).is_none());
     assert!(with_big(&format!("{big}// \"family.dog\"")).is_none());
 }
+
+#[test]
+fn type_escaped_declarations_and_imports_select_the_same_checked_neighbors() {
+    // The Project canonicalizer writes the decoded spelling. Exercise the
+    // parsed identity boundary directly on synthetic module slices. Keep
+    // each affected name on a following line so the UTF-16 ranges agree.
+    let app = r#"module family.app;
+use type @id("family.animal") from family.base as Animal;
+@id("family.cat") class Cat : Animal { @id("family.lives") lives: i64, }
+"#;
+    let base = BASE.replace(") class Animal", ")\nclass Animal");
+    let plain = [
+        ("file:///app.spx", app),
+        ("file:///base.spx", base.as_str()),
+    ];
+    let escaped = r"family.\u{61}nimal";
+    let imported = app.replace("family.animal", escaped);
+    let declared = base.replace("family.animal", escaped);
+    let texts = [
+        (plain[0].0, imported.as_str()),
+        (plain[1].0, declared.as_str()),
+    ];
+    for (root, want) in [
+        ("family.animal", Types::Prepare),
+        ("family.animal", Types::Sub),
+        ("family.cat", Types::Super),
+    ] {
+        let expected = previous(&plain, true, root, want).unwrap();
+        assert_eq!(types(&texts, true, root, want), Some(expected));
+    }
+}

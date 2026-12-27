@@ -69,3 +69,69 @@ if required==18446744073709551615usize && refused{728}else{0}
     qualify(&root);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+// Exercise only the shipped response codec, independent of the scheduler and
+// its narrower business rules for identifiers.
+#[test]
+fn collection_response_shiftsim_report_matches_wire_and_byte_limits_on_three_backends() {
+    const SCHEMA: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/shiftsim-typed-record-successor/src/response.spx"
+    ));
+    assert_eq!(
+        canonical(SCHEMA),
+        SCHEMA,
+        "fixture must retain the shipped bytes"
+    );
+    let expected = concat!(
+        r#"{"assignments":[{"id":"é\u0000😀\n\"\\","server":"abcdefghijkl😀","#,
+        r#""arrival":3,"start":5,"finish":11,"wait":2,"late":true},"#,
+        r#"{"id":"b","server":"c","arrival":7,"start":11,"finish":20,"wait":4,"late":false}],"#,
+        r#""metrics":{"patients":2,"total_wait":6,"max_wait":4,"late":1,"busy_time":15,"#,
+        r#""makespan":20,"peak_queue":3,"utilization_ppm":750000}}"#
+    );
+    let app = imports()
+        .replace("consumer.schema", "shiftsim.response_schema")
+        .replace("response.item", "shiftsim.assignment")
+        .replace("as Item", "as Assignment")
+        .replace("response.metrics", "shiftsim.metrics")
+        .replace("response.report", "shiftsim.report")
+        + &format!(
+            r#"
+@id("consumer.metrics") fn metrics_value()->Metrics{{
+    Metrics{{patients:2,total_wait:6,max_wait:4,late:1,busy_time:15,makespan:20,peak_queue:3,utilization_ppm:750000}}
+}}
+@id("consumer.over") fn over_bound()->bool{{
+    let row=Assignment{{id:"a",server:"abcdefghijklm😀",arrival:0,start:0,finish:1,wait:0,late:false}};
+    let rows=vec_push<Assignment>(vec_with_capacity<Assignment>(1usize),row);
+    let report=Report{{assignments:rows,metrics:metrics_value()}};
+    let size=encoded_len(report);
+    let outcome=encode(report,131072usize);
+    let refused=match own outcome{{Encoded::Refused{{required:actual}}=>actual==18446744073709551615usize,Encoded::Encoded{{text:unexpected}}=>false,}};
+    size==18446744073709551615usize && refused
+}}
+@id("consumer.main") fn main()->i64{{
+    let nul=string_from_char(char_from_i64(0));
+    let prefix=string_concat("é",nul);
+    let patient=string_concat(prefix,"😀\n\"\\");
+    let first=Assignment{{id:patient,server:"abcdefghijkl😀",arrival:3,start:5,finish:11,wait:2,late:true}};
+    let second=Assignment{{id:"b",server:"c",arrival:7,start:11,finish:20,wait:4,late:false}};
+    let rows=vec_push<Assignment>(vec_push<Assignment>(vec_with_capacity<Assignment>(2usize),first),second);
+    let report=Report{{assignments:rows,metrics:metrics_value()}};
+    let size=encoded_len(report);
+    let short=encode(report,{short}usize);
+    let exact_count=match own short{{Encoded::Refused{{required:count}}=>count=={limit}usize,Encoded::Encoded{{text:unexpected}}=>false,}};
+    let full=encode(report,{limit}usize);
+    let expected={wire};
+    let same=match own full{{Encoded::Refused{{required:missing}}=>false,Encoded::Encoded{{text:actual}}=>equal(string_as_str(actual),string_as_str(expected)),}};
+    if size=={limit}usize && exact_count && same && over_bound(){{728}}else{{0}}
+}}
+"#,
+            short = expected.len() - 1,
+            limit = expected.len(),
+            wire = spx_string(expected),
+        );
+    let root = install_report("response-shiftsim", SCHEMA, &app, 16, "shiftsim.report");
+    qualify_report(&root, "shiftsim.report", "shiftsim.assignment");
+    std::fs::remove_dir_all(root).unwrap();
+}

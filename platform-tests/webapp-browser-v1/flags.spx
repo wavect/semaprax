@@ -1,0 +1,18 @@
+module flags;
+
+record Flag {
+    active: bool,
+}
+
+record FlagSummary {
+    title: string,
+    value: i64,
+}
+
+fn flag_summary(count_active: i64) -> FlagSummary
+{
+    FlagSummary {
+        title: "<img src=x onerror=alert(1)> & active flags",
+        value: count_active,
+    }
+}

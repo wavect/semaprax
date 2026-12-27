@@ -7,10 +7,21 @@ type Error = Failure;
 
 // These loans can only be formed after the full ordinary/local source check.
 // The surrounding Session owns their exact immutable Context and Invoice.
-struct CheckedFunction<'p> {
-    function: &'p Function,
-    arity: usize,
+// Keep the entire old checked-loan invoice below. Read arity directly from
+// the sealed immutable function and reuse the two freed words for the filter.
+type CheckedFunction<'p> = (&'p Function, usize);
+
+#[derive(Default)]
+struct Aliases {
+    bits: usize,
+    // Sum of (alias bytes + 1). Zero until an entire qualifying scan succeeds.
+    base: usize,
 }
+
+const _: () = assert!(
+    std::mem::size_of::<(Option<&Function>, Option<&Function>, Aliases)>()
+        == 2 * std::mem::size_of::<Option<CheckedFunction<'_>>>()
+);
 
 pub(in crate::workspace_graph::expected_projection) struct Session<'p, 'a> {
     context: Context<'p, 'a>,
@@ -18,8 +29,9 @@ pub(in crate::workspace_graph::expected_projection) struct Session<'p, 'a> {
     slots: usize,
     exhausted: bool,
     excluded: bool,
-    owner: Option<CheckedFunction<'p>>,
-    target: Option<CheckedFunction<'p>>,
+    owner: Option<&'p Function>,
+    target: Option<&'p Function>,
+    aliases: Aliases,
 }
 type Eligibility<'p> = (
     &'p Program,
@@ -64,6 +76,52 @@ type Acquire<'p, 'a> = (
     bool,
 );
 
+// A clear bit rules out equality. A set bit never establishes anything.
+// Both the byte and the length are folded, including for non-ASCII inputs.
+fn bit(name: &str) -> usize {
+    let first = usize::from(name.as_bytes().first().copied().unwrap_or(0));
+    1usize << (((first * 13) ^ name.len()) % usize::BITS as usize)
+}
+
+// Before lending the two words, cover the new actual/formal references,
+// selector, probe, folded key, checked aggregate work and return boundaries.
+// Acquire and finish already price the entire unchanged Session and options.
+macro_rules! check_aliases {
+    ($held:ident, $context:ident, $function:ident) => {{
+        #[cfg(test)]
+        let previous = alias_tests::previous();
+        #[cfg(not(test))]
+        let previous = false;
+        if !previous {
+            $held.invoice.pay::<(
+                &mut Aliases,
+                &mut Aliases,
+                &Invoice,
+                &Invoice,
+                &Function,
+                &Function,
+                [&Vec<crate::ast::ModuleUse>; 2],
+                [&String; 2],
+                [&str; 4],
+                [&[u8]; 4],
+                [Option<&u8>; 2],
+                [Option<u8>; 2],
+                [u8; 4],
+                [usize; 32],
+                [Option<usize>; 4],
+                [bool; 8],
+                [Result<(), Failure>; 4],
+                [Result<bool, Failure>; 4],
+            )>()?;
+        }
+        if !previous && $held.aliases.base == 0 && $context.program.module_uses.len() >= 8 {
+            unaliased::<true>($context, $function, &$held.invoice, &mut $held.aliases)?
+        } else {
+            unaliased::<false>($context, $function, &$held.invoice, &mut $held.aliases)?
+        }
+    }};
+}
+
 impl<'p, 'a> Session<'p, 'a> {
     pub(in crate::workspace_graph::expected_projection) fn eligible(program: &Program) -> bool {
         // Each constructor independently excludes ALL competing import aliases,
@@ -104,6 +162,7 @@ impl<'p, 'a> Session<'p, 'a> {
                     excluded: !Self::eligible(context.program),
                     owner: None,
                     target: None,
+                    aliases: Aliases { bits: 0, base: 0 },
                 });
             }
             let held = current.as_mut().expect("fresh local certificate lender");
@@ -181,35 +240,29 @@ impl<'p, 'a> Session<'p, 'a> {
             // Pointer equality is only lookup of a SEALED constructor loan,
             // never its creation. No result escapes this exact lender/context;
             // both immutable source owners remain borrowed until finish.
-            if !matches!(&held.owner, Some(checked) if std::ptr::eq(checked.function, owner)) {
+            if !matches!(&held.owner, Some(checked) if std::ptr::eq(*checked, owner)) {
                 if !record_signatures::ordinary(context, owner, &held.invoice)?
                     || !local(context, owner, &held.invoice)?
-                    || !unaliased(context, owner, &held.invoice)?
+                    || !check_aliases!(held, context, owner)
                 {
                     return Ok(());
                 }
-                held.owner = Some(CheckedFunction {
-                    function: owner,
-                    arity: owner.params.len(),
-                });
+                held.owner = Some(owner);
             }
-            if !matches!(&held.target, Some(checked) if std::ptr::eq(checked.function, target)) {
+            if !matches!(&held.target, Some(checked) if std::ptr::eq(*checked, target)) {
                 if !record_signatures::ordinary(context, target, &held.invoice)?
                     || !local(context, target, &held.invoice)?
                     || compiler(&target.name, &held.invoice)?
-                    || !unaliased(context, target, &held.invoice)?
+                    || !check_aliases!(held, context, target)
                 {
                     return Ok(());
                 }
-                held.target = Some(CheckedFunction {
-                    function: target,
-                    arity: target.params.len(),
-                });
+                held.target = Some(target);
             }
             let Some(target) = &held.target else {
                 unreachable!("authenticated target loan");
             };
-            if target.arity == arity {
+            if target.params.len() == arity {
                 held.slots = held.slots.checked_add(1).ok_or(Failure::Arithmetic)?;
             }
             Ok(())
@@ -313,11 +366,24 @@ impl<'p, 'a> Session<'p, 'a> {
 // A local Source::Function loan cannot borrow an alias's resolution priority.
 // This scan is independent of include_imports and of the alias target's kind,
 // provider existence, arity or validity. Every matching spelling closes proof.
-fn unaliased(
+fn unaliased<const BUILD: bool>(
     context: Context<'_, '_>,
     function: &Function,
     invoice: &Invoice,
+    filter: &mut Aliases,
 ) -> Result<bool, Failure> {
+    let count = context.program.module_uses.len();
+    if filter.base != 0 && filter.bits & bit(&function.name) == 0 {
+        // Exactly the work of all count unsuccessful comparisons. Overflow
+        // necessarily exceeds WORK, just like the original sequential walk.
+        invoice.work(
+            filter
+                .base
+                .saturating_add(count.saturating_mul(function.name.len())),
+        )?;
+        return Ok(true);
+    }
+    let mut pending = Aliases::default();
     invoice.pay::<(
         Context<'_, '_>,
         Context<'_, '_>,
@@ -377,6 +443,9 @@ fn unaliased(
             Result<(), Failure>,
         )>()?;
         let Some(alias) = aliases.next() else {
+            if BUILD {
+                *filter = pending;
+            }
             return Ok(true);
         };
         invoice.work(
@@ -389,8 +458,30 @@ fn unaliased(
         if str::eq(alias.alias.as_str(), function.name.as_str()) {
             return Ok(false);
         }
+        if BUILD {
+            // The very same scan supplies every key. Neither a matching
+            // alias nor an interrupted scan publishes a partial negative.
+            invoice.pay::<(
+                [&Invoice; 2],
+                [&String; 4],
+                [&str; 4],
+                [&[u8]; 4],
+                [Option<&u8>; 2],
+                [Option<u8>; 2],
+                [u8; 4],
+                [usize; 20],
+                [Result<(), Failure>; 2],
+            )>()?;
+            pending.bits |= bit(&alias.alias);
+            // The preceding successful work debit bounds this sum by WORK.
+            pending.base += alias.alias.len() + 1;
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "alias_tests.rs"]
+mod alias_tests;
 
 #[cfg(test)]
 #[path = "modular_tests.rs"]

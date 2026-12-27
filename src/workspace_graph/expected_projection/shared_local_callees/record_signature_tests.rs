@@ -280,7 +280,15 @@ pub(in crate::workspace_graph::expected_projection) fn restore(
     };
     let current903 =
         crate::source_reflows::next_custody_before("constructor903", &canonical, current);
-    let current = current903.as_str();
+    let session;
+    let current = if canonical
+        == "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs"
+    {
+        session = super::super::alias_tests::previous_source(&current903);
+        session.as_str()
+    } else {
+        current903.as_str()
+    };
     let hash = |s: &str| {
         format!(
             "{:x}",

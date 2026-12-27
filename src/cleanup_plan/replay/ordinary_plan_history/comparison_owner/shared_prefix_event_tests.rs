@@ -539,3 +539,7 @@ fn fresh_suffix_and_complete_shared_step_generation_keep_every_work_refusal_and_
         }
     }
 }
+
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "certified_fallback_tests.rs"]
+mod certified_fallback_tests;

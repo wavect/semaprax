@@ -217,12 +217,18 @@ macro_rules! certified_right_value {
                     [head, rest @ ..] => {
                         $owner.right_items = rest;
                         $owner.right_cursor.item += 1;
+                        #[cfg(feature = "unstable-workflow-profiling")]
+                        $crate::workflow_profile::plan_comparison::event(
+                            $crate::workflow_profile::plan_comparison::Site::RightHead, 0);
                         certified_match!($budget, $function, $census);
                         left = $left_head.as_ref();
                         right = head.as_ref();
                         break 'right_observation;
                     }
                     [] => {
+                        #[cfg(feature = "unstable-workflow-profiling")]
+                        $crate::workflow_profile::plan_comparison::event(
+                            $crate::workflow_profile::plan_comparison::Site::EmptySegment, 0);
                         $owner.right_cursor.segment += 1;
                         $owner.right_cursor.item = 0;
                         $owner.right_loaded = false;
@@ -246,10 +252,19 @@ macro_rules! certified_right_value {
                 [head, rest @ ..] => {
                     $tail = rest;
                     $owner.right_cursor.item += 1;
+                    #[cfg(feature = "unstable-workflow-profiling")]
+                    $crate::workflow_profile::plan_comparison::event(
+                        $crate::workflow_profile::plan_comparison::Site::RightTailSome, 0);
                     left = $left_head.as_ref();
                     right = head.as_ref();
                 }
-                [] => { $owner.ordering = Ordering::Greater; break $paired; }
+                [] => {
+                    #[cfg(feature = "unstable-workflow-profiling")]
+                    $crate::workflow_profile::plan_comparison::event(
+                        $crate::workflow_profile::plan_comparison::Site::RightExhausted, 0);
+                    $owner.ordering = Ordering::Greater;
+                    break $paired;
+                }
             }
         }
         shared_prefix_first_comparison!($owner, left, right, $function, $budget,

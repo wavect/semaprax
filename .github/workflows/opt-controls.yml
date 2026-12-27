@@ -123,6 +123,40 @@ jobs:
             --features unstable-workflow-profiling -p semaprax --test project -- \
             --ignored --exact "$name" --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
           test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+      - name: Observe the current comparator on both external native codec owners
+        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner=string_settlement::codec_allocation::string_vectors
+          cases=(
+            "$owner::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once"
+            "$owner::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output"
+          )
+          log="$RUNNER_TEMP/native-plan.log"
+          git rev-parse HEAD
+          rustc -Vv
+          git diff | sha256sum
+          # Each detailed report includes the entire fixed-capacity array.
+          # Keep it out of the console while preserving errors and summaries.
+          RUST_MIN_STACK=16777216 cargo test --offline --locked --color never \
+            -p semaprax --features unstable-workflow-profiling --test native -- \
+            --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 |
+            tee "$log" | grep -v '^PLAN_COMPARISON_DIAGNOSTIC_DETAILS '
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+          test "$(grep -c '^PLAN_COMPARISON_DIAGNOSTIC build=InstrumentedProductionAlgorithm .* unwind=0 counts_complete=true .* overflow=false$' "$log")" = 3
+          test "$(grep -c '^PLAN_COMPARISON_DIAGNOSTIC_DETAILS ' "$log")" = 3
+          test "$(grep -c '^PLAN_GENERATED_PROJECT_SOURCE ' "$log")" = 48
+      - name: Retain the current native PLAN counts and written-source checkpoints
+        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-plan-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-plan.log
+          if-no-files-found: error
+          retention-days: 7
       - name: Check original-budget Project receivers and remaining PLAN controls
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash

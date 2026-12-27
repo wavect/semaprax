@@ -2,7 +2,7 @@
 //! interpreter, and their reduction to a short failing input.
 
 use super::*;
-use crate::interpreter::property_case::{CaseOutcome, Cases};
+use crate::interpreter::property_case::{CaseArgument, CaseOutcome, Cases};
 use crate::interpreter::ArgumentValue;
 use crate::runtime_status::normalize_arithmetic;
 use witness::Failure;
@@ -110,6 +110,11 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
         (ParamMode::Value | ParamMode::Own, Type::String) => Some(InputKind::Text),
         (ParamMode::Value, Type::Usize) => Some(InputKind::Usize),
         (ParamMode::Borrow, Type::Str) => Some(InputKind::Text),
+        (ParamMode::Borrow, Type::Named { name, arguments })
+            if name == "Vec" && arguments.as_slice() == [Type::String] =>
+        {
+            Some(InputKind::TextList)
+        }
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
         }
@@ -124,10 +129,12 @@ pub(super) fn generates(param: &crate::ast::Param) -> bool {
 }
 
 fn takes_data(function: &Function) -> bool {
-    function
-        .params
-        .iter()
-        .any(|param| matches!(input_kind(param), Some(InputKind::Text | InputKind::List)))
+    function.params.iter().any(|param| {
+        matches!(
+            input_kind(param),
+            Some(InputKind::Text | InputKind::List | InputKind::TextList)
+        )
+    })
 }
 
 fn signature_is_admitted(function: &Function) -> bool {
@@ -154,7 +161,7 @@ pub(super) fn result_type_text(ty: &Type) -> String {
         Type::String => "string",
         Type::Usize => "usize",
         ty if is_list(ty) => "Vec<i64>",
-        // The `Result` or `Option` of a function that `carrier` calls.
+        // A text list parameter or the `Result` or `Option` of a carrier call.
         Type::Named { .. } => return ty.to_string(),
         ty => scalar_type_text(ty),
     };
@@ -245,8 +252,8 @@ pub(super) fn list_value(state: &mut u64, case_index: usize) -> Value {
     )
 }
 
-fn argument(value: &Value) -> Option<ArgumentValue> {
-    Some(match value {
+fn argument(value: &Value) -> Option<CaseArgument> {
+    Some(CaseArgument::Ordinary(match value {
         Value::Int(value) => ArgumentValue::Int(*value),
         Value::Int32(value) => ArgumentValue::Int32(*value),
         Value::Uint8(value) => ArgumentValue::Uint8(*value),
@@ -257,8 +264,9 @@ fn argument(value: &Value) -> Option<ArgumentValue> {
         Value::Bool(value) => ArgumentValue::Bool(*value),
         Value::Text(value) => ArgumentValue::BorrowedStr(value.to_string()),
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
+        Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
         Value::Rendered(_) => return None,
-    })
+    }))
 }
 
 pub(super) fn render_text(value: &str) -> String {
@@ -463,6 +471,7 @@ impl Value {
         match self {
             Value::Text(text) => text.chars().count(),
             Value::List(list) => list.len(),
+            Value::TextList(list) => list.len(),
             _ => 0,
         }
     }
@@ -485,12 +494,19 @@ impl Value {
                     .map(|(_, item)| *item)
                     .collect(),
             ),
+            Value::TextList(list) => Value::TextList(
+                list.iter()
+                    .enumerate()
+                    .filter(|(index, _)| kept(*index))
+                    .map(|(_, item)| item.clone())
+                    .collect(),
+            ),
             other => other.clone(),
         }
     }
 
-    /// The same length with a plainer item at `index`: `a` in a text, zero or
-    /// a smaller magnitude in a list. `step` counts the attempts for one item.
+    /// Try `a` in a text, an empty string in a text list, or zero and smaller
+    /// magnitudes in an integer list. `step` counts the attempts for one item.
     fn plainer(&self, index: usize, step: u32) -> Option<Value> {
         match self {
             Value::Text(text) => {
@@ -515,6 +531,11 @@ impl Value {
                 let mut items = list.to_vec();
                 items[index] = item;
                 Some(Value::List(items.into()))
+            }
+            Value::TextList(list) if step == 0 && !list[index].is_empty() => {
+                let mut items = list.to_vec();
+                items[index].clear();
+                Some(Value::TextList(items.into()))
             }
             _ => None,
         }

@@ -523,6 +523,7 @@ enum Value {
     Bool(bool),
     Text(std::sync::Arc<str>),
     List(std::sync::Arc<[i64]>),
+    TextList(std::sync::Arc<[String]>),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
 }
@@ -538,7 +539,7 @@ impl Value {
     ///   and NaN results stay distinguishable without relying on any
     ///   platform's decimal formatting;
     /// - text as the JSON string that `interpret --arg` takes, and a list as
-    ///   its literal.
+    ///   its literal. A text list uses compact JSON for witness replay only.
     fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
@@ -551,6 +552,9 @@ impl Value {
             Value::Bool(value) => value.to_string(),
             Value::Text(value) => data::render_text(value),
             Value::List(value) => data::render_list(value),
+            Value::TextList(value) => {
+                serde_json::to_string(value.as_ref()).expect("strings are JSON values")
+            }
             Value::Rendered(value) => value.to_string(),
         }
     }
@@ -1255,6 +1259,7 @@ enum InputKind {
     Bool,
     Text,
     List,
+    TextList,
 }
 
 impl InputKind {
@@ -1298,6 +1303,7 @@ impl InputKind {
             InputKind::Bool => 2,
             InputKind::Text => data::text_lattice_len(),
             InputKind::List => data::list_lattice_len(),
+            InputKind::TextList => sampler::TEXT_LISTS.len(),
         }
     }
 }
@@ -1312,6 +1318,7 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
     match kind {
         InputKind::Text => return data::text_value(state, case_index),
         InputKind::List => return data::list_value(state, case_index),
+        InputKind::TextList => return Value::TextList(sampler::text_list(state, case_index)),
         InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }

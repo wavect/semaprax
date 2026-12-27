@@ -692,7 +692,11 @@ mod memory_tests {
             0,
             PreparedCancellation::Never,
         );
-        let pieces = || crate::literal_format::scan_for_rendering("a{}{}").unwrap().0;
+        let pieces = || {
+            crate::literal_format::scan_for_rendering("a{}{}")
+                .unwrap()
+                .0
+        };
         let staged = || vec![Value::String("é".into()), Value::String("tail".into())];
         let refused = evaluator.render_literal_format(pieces(), staged(), |text, extra| {
             if text.is_empty() {

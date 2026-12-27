@@ -266,7 +266,7 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
           done
-      - name: Check method ownership and the single-file depth diagnostic
+      - name: Check project overlays, method ownership and the single-file depth diagnostic
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         run: |
@@ -274,8 +274,11 @@ jobs:
           cases=(
             cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
             failure_site::refused_call_tracks_the_dynamic_callee_and_expires
+            language_server::language_server_requires_one_usable_overlay_per_project_member
+            language_server::language_server_checks_open_text_against_project_files
+            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
           )
-          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test interpreter_v1 -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test interpreter_v1 --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
           for name in "${cases[@]}"; do
             grep -Fqx "test $name ... ok" "$RUNNER_TEMP/outline.log"
           done

@@ -161,7 +161,9 @@ impl Project {
                 path
             };
             let named = below(root);
-            let overlay = open(&named).transpose().map_err(|why| refused(&named, why))?;
+            let overlay = open(&named)
+                .transpose()
+                .map_err(|why| refused(&named, why))?;
             let saved = read(&below(&real), remaining);
             let (uri, text, edited) = match overlay {
                 Some((uri, text)) => {

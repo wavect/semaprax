@@ -127,6 +127,67 @@ class MatchedObservation(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, message):
                         RUNNER["read_records"](log, image, MANIFEST)
 
+    def test_frame_layout_and_exact_trace_are_bound_in_both_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "tests.log"
+            for image in MANIFEST["images"]:
+                full = image_records(image)["full"]
+                size = full["frame_size"]
+                # Keep every altered backing and replacement invoice locally
+                # consistent so only the missing observation or replay fails.
+                faults = (
+                    ("short", {"frame_align": 4}, "layout changed"),
+                    ("hostile", {"frame_size": size + 8, "full_frame_backing": 32 * (size + 8)},
+                     "layout changed"),
+                    ("floor", {"frame_size": 0, "frame_align": 0, "full_frame_backing": 0},
+                     "before frame work"),
+                    ("zero", {"joins": 1, "replacement_bill": full["replacement_units"][0]},
+                     "before frame work"),
+                    ("exact", {"requested_capacities": [24, 8], "acquired_capacities": [24, 8]},
+                     "trace differs: requested_capacities"),
+                    ("exact", {"acquired_capacities": [8], "full_frame_backing": 8 * size},
+                     "trace differs: acquired_capacities"),
+                )
+                for case, updates, message in faults:
+                    with self.subTest(image=image["name"], case=case, updates=updates):
+                        rows = image_records(image)
+                        rows[case].update(updates)
+                        write_log(log, image, rows)
+                        with self.assertRaisesRegex(RuntimeError, message):
+                            RUNNER["read_records"](log, image, MANIFEST)
+                for role, unit in zip(RUNNER["_ROLES"], full["replacement_units"]):
+                    with self.subTest(image=image["name"], role=role):
+                        rows = image_records(image)
+                        rows["exact"][role] += 1
+                        rows["exact"]["replacement_bill"] += unit
+                        write_log(log, image, rows)
+                        with self.assertRaisesRegex(RuntimeError, f"trace differs: {role}"):
+                            RUNNER["read_records"](log, image, MANIFEST)
+
+    def test_layout_is_image_wide_and_early_refusals_do_not_choose_it(self):
+        manifest = {**MANIFEST, "fixtures": 2, "records_per_image": 12}
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "tests.log"
+            for image in manifest["images"]:
+                rows = image_records(image)
+                rows = {"zero": rows.pop("zero"), **rows}
+                # Different heap measurements on success are permitted.
+                rows["exact"].update(allocated=2048, freed=2048, highwater=2048)
+                other = image_records(image)
+                source = SOURCE + " "
+                for row in other.values():
+                    row.update(source=source, source_bytes=len(source.encode()),
+                               source_sha256=RUNNER["digest"](source.encode()))
+                rows.update({f"other-{case}": row for case, row in other.items()})
+                write_log(log, image, rows)
+                self.assertEqual(len(RUNNER["read_records"](log, image, manifest)), 2)
+                for row in other.values():
+                    if row["frame_size"]:
+                        row["frame_align"] = 4
+                write_log(log, image, rows)
+                with self.assertRaisesRegex(RuntimeError, "layout changed"):
+                    RUNNER["read_records"](log, image, manifest)
+
     def test_refusal_diagnostics_keep_all_six_fields_typed(self):
         image = MANIFEST["images"][1]
         with tempfile.TemporaryDirectory() as directory:

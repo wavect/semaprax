@@ -92,3 +92,42 @@ fn conflicting_quantifier_bound_types_still_refuse_the_argument() {
         );
     }
 }
+
+// #3239: only the operation is necessarily a length.
+#[test]
+fn length_named_quantifier_parameters_keep_their_declared_integer_type() {
+    for name in ["len", "vec_len"] {
+        let clause = format!("exists j in 0..{name}: j == 0");
+        for (index, ty) in [("i64", Type::I64), ("usize", Type::Usize)] {
+            let text = source("i64", index, &clause).replace("k: ", &format!("{name}: "));
+            round_trip(&text, ty);
+        }
+        let conflict = clause.replace("exists j", "exists j: usize");
+        let text = source("i64", "i64", &conflict).replace("k: ", &format!("{name}: "));
+        let errors = check(&text, "bounds.spx").unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|d| d.code == "SPX-T205" && d.message.contains("expects usize, received i64")),
+            "{text}: {errors:?}"
+        );
+    }
+    for bound in ["v.len()", "vec_len<i64>(v)"] {
+        let clause = format!("exists j in 0..{bound}: j == 0");
+        round_trip(&source("i64", "i64", &clause), Type::Usize);
+    }
+}
+
+#[test]
+fn length_named_quantifier_locals_count_over_a_signed_range() {
+    let text = r#"module bounds;
+@id("bounds.main") fn main() -> i64 {
+    let len: i64 = -2;
+    let vec_len: i64 = 1;
+    let found = exists j in len..vec_len: j == -1;
+    if found { 7 } else { 0 }
+}
+"#;
+    round_trip(text, Type::I64);
+    super::default_prints(text, 7, "");
+}

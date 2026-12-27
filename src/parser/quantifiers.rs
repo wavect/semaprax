@@ -681,10 +681,6 @@ fn one(
             None => local(tokens, function.body, at, name, span),
         }
     };
-    let usize_name = |name: &str| {
-        declared_type(name)
-            .is_some_and(|ty| matches!(ty.as_slice(), [one] if one.kind == kind("usize")))
-    };
     let counted = |part: &[Token]| {
         // The element supplies this bound, even when its index is a
         // generated usize from an enclosing list quantifier.
@@ -721,7 +717,17 @@ fn one(
                     let field = place
                         .checked_sub(1)
                         .is_some_and(|before| part[before].kind == K::Dot);
-                    word == "len" || word == "vec_len" || !field && usize_name(word)
+                    // A bare `len` or `vec_len` can be a declared integer.
+                    // Keep the length hint for calls and unresolved locals
+                    // such as `let len = items.len();`.
+                    let length = matches!(word.as_str(), "len" | "vec_len");
+                    let after = part.get(place + 1).map(|t| &t.kind);
+                    if field || length && matches!(after, Some(K::LParen | K::Lt)) {
+                        return length;
+                    }
+                    declared_type(word).map_or(length, |ty| {
+                        matches!(ty.as_slice(), [one] if one.kind == kind("usize"))
+                    })
                 }
                 _ => false,
             })

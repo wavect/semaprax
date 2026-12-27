@@ -149,6 +149,14 @@ fn render_host(output: &mut String, imports: &[Import], names: &[&str], style: H
     }
     if matches!(style, HostStyle::Functions) && imports.iter().any(|i| i.failure_domain.is_some()) {
         output.push_str("#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub struct ImportError{pub code:NonZeroU32,pub retryable:bool}\n");
+        output.push_str(
+            r#"impl core::fmt::Display for ImportError{
+fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+write!(f,"import failed (code={}, retryable={})",self.code,self.retryable)
+}}
+impl std::error::Error for ImportError{}
+"#,
+        );
     }
     let types = (0..names.len())
         .map(|i| format!("F{i}"))
@@ -212,6 +220,30 @@ fn render_lib(
 ) -> String {
     let mut output = String::with_capacity(65_536);
     output.push_str("#[path=\"semaprax_native_rust_interop.rs\"]mod inner;\nmod public_api{#![forbid(unsafe_code)]\nuse super::inner;\nuse core::num::NonZeroU32;\n#[repr(u8)]#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub enum NativeRustSdkStatusClass{Semantic=1,Contract=2,Import=3,Adapter=4}\n#[derive(Debug,Eq,PartialEq)]pub enum NativeRustSdkImportResult<T>{Success(T),Status{code:NonZeroU32,class:NativeRustSdkStatusClass,retryable:bool},HostFailure}\n#[derive(Debug,Eq,PartialEq)]pub enum NativeRustSdkCallError{Semantic{domain_id:&'static str,code:NonZeroU32,class:NativeRustSdkStatusClass,retryable:bool},HostFailed,HostPanicked,AdapterRejected}\n#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub struct NativeRustSdkAdmissionError;\n");
+    output.push_str(r#"impl core::fmt::Display for NativeRustSdkAdmissionError{
+fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+f.write_str("native SDK capabilities rejected")
+}}
+impl std::error::Error for NativeRustSdkAdmissionError{}
+impl core::fmt::Display for NativeRustSdkCallError{
+fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+match self{
+Self::Semantic{domain_id,code,class,retryable}=>{
+let name=match class{
+NativeRustSdkStatusClass::Semantic=>"Semantic",
+NativeRustSdkStatusClass::Contract=>"Contract",
+NativeRustSdkStatusClass::Import=>"Import",
+NativeRustSdkStatusClass::Adapter=>"Adapter",
+};
+write!(f,"native call failed (domain={domain_id}, class={name}, code={code}, retryable={retryable})")
+}
+Self::HostFailed=>f.write_str("native host failed"),
+Self::HostPanicked=>f.write_str("native host panicked"),
+Self::AdapterRejected=>f.write_str("native adapter rejected call"),
+}
+}}
+impl std::error::Error for NativeRustSdkCallError{}
+"#);
     output.push_str("pub trait NativeRustSdkImports{");
     for import in &facts.imports {
         write!(

@@ -146,6 +146,23 @@ a panic in the first function, and a successful subsequent call. The second
 function reports a checked addition overflow as code 18 and runs exactly
 five times across six calls.
 
+The generated admission and call errors and the optional `ImportError`
+implement `Display` and `std::error::Error`. A Rust caller can use `?`
+directly with the functions above.
+
+```rust
+fn answer() -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
+    let mut sdk = NativeRustSdk::new(Functions { double, adjust }, &["host.math"])?;
+    Ok(sdk.apply(20)?)
+}
+```
+
+Recover the typed status with `error.downcast_ref::<NativeRustSdkCallError>()`.
+Semantic errors preserve the domain, class, nonzero code and retry flag.
+The error text omits call arguments and panic payloads. Rust's panic hook
+still runs before the bridge catches a panic. The example silences it
+temporarily during the deliberate overflow and restores it before reuse.
+
 With the same tool setup as above, use a fresh absolute `WORK` directory.
 Reuse the independent consumer manifest and replace its entry point.
 

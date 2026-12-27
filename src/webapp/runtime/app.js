@@ -354,10 +354,19 @@ function formView(e, row, current) {
     if (f.type === "string" && /body|details|description|text|note/.test(f.name)) return h("textarea", { rows: 4, value: v ?? "" });
     return h("input", { type: "text", value: v ?? "" });
   };
-  const fields = e.fields.map((f) => {
+  // Only arrange the controls here. Decoding, checks and wire order
+  // continue to use the stored fields, never the presentation labels.
+  for (const f of e.fields) {
     ctl[f.name] = inputFor(f); errBox[f.name] = h("div", { class: "err" });
-    return h("label", {}, f.name, ctl[f.name], errBox[f.name]);
-  });
+  }
+  const fields = e.form && !isAcc
+    ? e.form.map(({ name, label }, i) => {
+      const error = "form-error-" + i;
+      errBox[name].id = error;
+      ctl[name].setAttribute("aria-describedby", error);
+      return h("div", {}, h("label", {}, label, ctl[name]), errBox[name]);
+    })
+    : e.fields.map(({ name }) => h("label", {}, name, ctl[name], errBox[name]));
   const pw = isAcc && h("input", { type: "password", autocomplete: "new-password", placeholder: row ? "leave empty to keep" : "" });
   if (pw) { errBox.password = h("div", { class: "err" }); fields.push(h("label", {}, "password", pw, errBox.password)); }
   const general = h("div", { class: "err" });

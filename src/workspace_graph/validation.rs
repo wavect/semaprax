@@ -96,11 +96,22 @@ impl WorkspaceValidationIndex {
         authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
         authority: Option<&Invocation<'_>>,
     ) -> Result<(), Vec<Diagnostic>> {
+        self.record_with::<ModulePrelude>(module, resolved, programs, authored, authority)
+    }
+
+    fn record_with<F: ExpectedRows>(
+        &mut self,
+        module: &str,
+        resolved: &hir::ResolvedProgram,
+        programs: &[Program],
+        authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+        authority: Option<&Invocation<'_>>,
+    ) -> Result<(), Vec<Diagnostic>> {
         let source = programs
             .iter()
             .find(|program| program.module == module)
             .expect("resolved workspace module belongs to authenticated source");
-        self.record_declarations(module, resolved, source, programs, authored, authority)?;
+        self.record_declarations::<F>(module, resolved, source, programs, authored, authority)?;
 
         let mut facts = ModuleSignatureFacts::default();
         for function in &resolved.functions {
@@ -171,7 +182,7 @@ impl WorkspaceValidationIndex {
         Ok(())
     }
 
-    fn record_declarations(
+    fn record_declarations<F: ExpectedRows>(
         &mut self,
         module: &str,
         resolved: &hir::ResolvedProgram,
@@ -192,11 +203,8 @@ impl WorkspaceValidationIndex {
         super::class_shapes::verify(source, programs, resolved)?;
         replay_invariant_clauses(source, resolved)?;
         replay_inherited_classes(source, programs, resolved)?;
-        let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
-            source,
-            programs,
-            resolved_record_iterator,
-        )?;
+        let expected_module_compiler =
+            prelude_binding::emit_module::<F>(source, programs, resolved_record_iterator)?;
         let synthetic_main = crate::bounded_output::budgeted_format(format_args!(
             "workspace.synthetic.main.{module}"
         ));
@@ -277,7 +285,7 @@ impl WorkspaceValidationIndex {
                 )]);
             }
         }
-        compiler_matches(&compiler, &expected_module_compiler)
+        expected_module_compiler.check_rows(&compiler)
     }
 
     #[cfg(test)]
@@ -454,7 +462,9 @@ impl WorkspaceValidationIndex {
 // reference escapes into the cross-module signature or authored fact maps.
 type CompilerRows<'a> = BTreeMap<&'a str, &'a hir::Declaration>;
 type ActualIter<'a> = std::collections::btree_map::Iter<'a, &'a str, &'a hir::Declaration>;
-type ExpectedIter<'a> = std::collections::btree_map::Iter<'a, String, WorkspaceDeclarationFact>;
+type ModuleFact = (hir::DeclarationKind, Option<&'static str>);
+type ModulePrelude = BTreeMap<&'static str, ModuleFact>;
+type ExpectedIter<'a> = std::collections::btree_map::Iter<'a, &'static str, ModuleFact>;
 type Pairs<'a> = std::iter::Zip<ActualIter<'a>, ExpectedIter<'a>>;
 
 const ROW_STEP: usize = size_of::<&mut ()>() + size_of::<Option<&hir::Declaration>>();
@@ -509,9 +519,53 @@ fn compiler_insert<'a>(
     Ok(())
 }
 
+// The shared emitter returns its map through base, profile and module.
+// Pay all three carriers, including collection extension. Each row funds
+// two map slots under the existing validation tariff, the insert receiver,
+// both arguments and the full result on a hit or miss. The pair walk above
+// retains its setup and per-step debit, including the terminal miss.
+const EXPECTED_SETUP: usize = 3 * size_of::<ModulePrelude>();
+const EXPECTED_INSERT: usize = 2 * size_of::<(&str, ModuleFact)>()
+    + size_of::<&mut ModulePrelude>()
+    + size_of::<(&str, ModuleFact)>()
+    + size_of::<Option<ModuleFact>>();
+
+impl prelude_binding::PreludeFacts for ModulePrelude {
+    fn empty() -> Result<Self, Vec<Diagnostic>> {
+        compiler_charge(EXPECTED_SETUP)?;
+        Ok(Self::new())
+    }
+
+    fn row(
+        facts: &mut Self,
+        id: &'static str,
+        kind: hir::DeclarationKind,
+        owner: Option<&'static str>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        compiler_charge(EXPECTED_INSERT)?;
+        if facts.insert(id, (kind, owner)).is_some() {
+            return Err(vec![graph_error(
+                "SPX-G173",
+                "independent compiler prelude declaration identity is duplicated",
+            )]);
+        }
+        Ok(())
+    }
+}
+
+trait ExpectedRows: prelude_binding::PreludeFacts {
+    fn check_rows(&self, actual: &CompilerRows<'_>) -> Result<(), Vec<Diagnostic>>;
+}
+
+impl ExpectedRows for ModulePrelude {
+    fn check_rows(&self, actual: &CompilerRows<'_>) -> Result<(), Vec<Diagnostic>> {
+        compiler_matches(actual, self)
+    }
+}
+
 fn compiler_matches(
     actual: &CompilerRows<'_>,
-    expected: &BTreeMap<String, WorkspaceDeclarationFact>,
+    expected: &ModulePrelude,
 ) -> Result<(), Vec<Diagnostic>> {
     compiler_charge(PAIR_SETUP)?;
     if actual.len() == expected.len() {
@@ -521,13 +575,10 @@ fn compiler_matches(
             let Some(((id, declaration), (key, fact))) = pairs.next() else {
                 return Ok(());
             };
-            if *id != key.as_str()
-                || declaration.kind != fact.kind
-                || declaration.identity_origin != fact.origin
-                || declaration.owner.as_ref().map(hir::DeclarationId::as_str)
-                    != fact.owner.as_deref()
-                || fact.path.is_some()
-                || fact.module.is_some()
+            if *id != *key
+                || declaration.kind != fact.0
+                || declaration.identity_origin != hir::IdentityOrigin::CompilerOwned
+                || declaration.owner.as_ref().map(hir::DeclarationId::as_str) != fact.1
             {
                 break;
             }
@@ -1310,3 +1361,5 @@ use super::{class_shapes, index_authored, invariant_functions};
 pub(super) mod before3345;
 #[cfg(test)]
 mod before3348;
+#[cfg(test)]
+mod before3362;

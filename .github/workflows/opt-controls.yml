@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       pure_helpers:
-        description: Check calendar consumers, depth diagnostics, outline ownership and generated catalogs
+        description: Check calendar and HTML text writers, depth diagnostics, URI aliases and generated catalogs
         type: boolean
         default: false
       original_cap:
@@ -64,6 +64,7 @@ jobs:
           set -euo pipefail
           patch=docs/evidence/opt903-loan-release-20261113/application-ownership/cap64.patch
           git apply --include=src/workspace_graph.rs --include=src/workspace_graph/diagnostics.rs "$patch"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git diff --shortstat | xargs)" = '2 files changed, 3 insertions(+), 3 deletions(-)'
           git diff
       - name: Measure original limit on four owners with one build
@@ -221,7 +222,7 @@ jobs:
           mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
           test "${#image[@]}" = 1
           echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
-      - name: Format the time package and collect the owning catalog projections
+      - name: Format both packages and collect the owning catalog projections
         id: catalog
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
@@ -230,10 +231,11 @@ jobs:
         run: |
           set -euo pipefail
           target/debug/semaprax fmt std/time
+          target/debug/semaprax fmt std/format
           "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
           grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
           git diff --stat
-          git diff --exit-code -- std/time std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
+          git diff --exit-code -- std/time std/format std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
       - name: Check calendar conformance, import-only consumers and depth diagnostics
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
@@ -245,6 +247,8 @@ jobs:
             standard_library::committed_catalogs_match_the_sources
             developer_loop::project_call_depth_failures_keep_each_denied_callee_and_leave_json_unchanged
             standard_library::utc_conformance
+            standard_library::formatting::format_writer_html_text_executes_on_all_three_backends
+            standard_library::formatting::format_writer_html_text_preflights_expansion_and_cursor
             standard_library::core_num_backend_audit::local_day_index_consumer_refuses_offsets_of_a_whole_day
             standard_library::core_num_backend_audit::utc_consumer_keeps_both_calendar_and_second_guards
           )
@@ -299,6 +303,7 @@ jobs:
           name: pure-helpers-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             std/time/src/*.spx
+            std/format/src/*.spx
             std/catalog.json
             docs/STANDARD-LIBRARY-CATALOG.md
             src/cli/help/authoring/tasks/catalog.json

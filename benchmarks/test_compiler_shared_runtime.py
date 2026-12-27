@@ -513,10 +513,14 @@ class SharedRuntimeChecks(unittest.TestCase):
         config = self.config()
         self.assertNotEqual(config['runtime_contracts_sha256']['semaprax'],
                             config['runtime_contracts_sha256']['typescript'])
-        for contracts in [{'semaprax': 'a'*64}, {'semaprax':'a'*64,'typescript':'bad'},
-                {'semaprax':'a'*64,'typescript':'d'*64,'foreign':'f'*64}]:
-            self.assertRaises(Refusal, runtime.matched_configuration,
-                dict(config, runtime_contracts_sha256=contracts))
+        valid = config['runtime_contracts_sha256']
+        self.assertEqual(runtime.matched_configuration(config), config)
+        for contracts in [None, {'semaprax': valid['semaprax']}, {'typescript': valid['typescript']},
+                          dict(valid, typescript='bad'), dict(valid, semaprax='A' * 64),
+                          dict(valid, foreign='f' * 64)]:
+            with self.subTest(contracts=contracts):
+                self.assertRaises(Refusal, runtime.matched_configuration,
+                    dict(config, runtime_contracts_sha256=contracts))
         authority = SimpleNamespace(workspace_root=Path('/candidate'), sandbox_policy={
             'type': 'workspaceWrite', 'writableRoots': ('/candidate',), 'networkAccess': False,
             'excludeSlashTmp': True, 'excludeTmpdirEnvVar': True})
@@ -525,6 +529,20 @@ class SharedRuntimeChecks(unittest.TestCase):
                 ('excludeSlashTmp', False), ('excludeTmpdirEnvVar', False)]:
             self.assertRaises(Refusal, runtime.fixed_policy, SimpleNamespace(
                 workspace_root=Path('/candidate'), sandbox_policy=dict(authority.sandbox_policy, **{key:value})))
+
+    def test_identical_trial_contracts_refuse_before_session_launch(self):
+        for arm, other in [('semaprax', 'typescript'), ('typescript', 'semaprax')]:
+            with self.subTest(arm=arm):
+                config = self.config()
+                contracts = config['runtime_contracts_sha256']
+                contracts[arm] = contracts[other]
+                with self.assertRaisesRegex(Refusal, 'distinct trial contracts required'):
+                    runtime.matched_configuration(config)
+                # Exercise the runner entry without supplying or imitating a grant.
+                with mock.patch.object(runtime, 'Session', side_effect=AssertionError('no session')) as session:
+                    with self.assertRaisesRegex(Refusal, 'distinct trial contracts required'):
+                        broker.run_shared_trial(None, config, arm, 'not sent', Path('candidate'), Path('evidence'))
+                    session.assert_not_called()
 
     def test_evidence_collision_does_not_open_or_leak_a_candidate_descriptor(self):
         with tempfile.TemporaryDirectory(prefix='869-resource-only-') as tmp:

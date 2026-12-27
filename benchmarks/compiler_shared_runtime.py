@@ -37,8 +37,10 @@ def matched_configuration(value):
     for digest in [*contracts.values(), value['runtime_sha256'], value['compiler_sha256']]:
         if type(digest) is not str or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
             raise Refusal('shared-runtime artifact/contract digest differs')
-    # Both arms bind this one full configuration, with distinct declared trial
-    # roots/contracts and the same model, effort, runtime and compiler identity.
+    # Each trial root requires its own contract. Distinct digests alone
+    # establish neither root separation nor equivalent effective authority.
+    if contracts['semaprax'] == contracts['typescript']:
+        raise Refusal('distinct trial contracts required')
     return decode(encode(value))
 
 

@@ -113,3 +113,36 @@ medians without executing the measured programs.
 ```sh
 python3 -IB benchmarks/bend2-law-v1/reachable_recount.py
 ```
+
+## Separating the scalar template from the loop change (#3389)
+
+The [9765a6422 retry](https://github.com/wavect/semaprax/actions/runs/52140883571/job/161229327066)
+matched all four timed C files. The independent non-loop check in
+[`src/codegen/tests.rs`](../../src/codegen/tests.rs) failed. It builds
+`increment(41)` and hashes the entire translation unit. Capturing the
+input to clang with the earlier d6db67f76 compiler also gave 31,067 bytes
+and SHA-256 `c7f4b545d8cc0f735a7e4012c2ca7b1df4e65c8a9df9b4cd4ff9c398d1012b2b`.
+That capture stopped before clang ran.
+
+The difference is confined to the two scalar runtime fragments.
+
+- [b42318e88](https://github.com/wavect/semaprax/commit/b42318e88)
+  adds `cold, noinline` to the arithmetic and depth failure recorders.
+- [faa990d09](https://github.com/wavect/semaprax/commit/faa990d09)
+  supplies a table of operation descriptions and looks them up after
+  the early arithmetic and depth returns.
+
+Substituting the complete `core.c` and `public_failure.c` fragments from
+5eba7b3af in the captured unit gives 27,331 bytes and SHA-256
+`f78fea3bb811be251870ea0d7ef36a7eb838b0d47196e30d32eb52b0cde285d1`,
+the original assertion. That substitution attributes the difference.
+The production check still requires the emitter itself to match.
+
+The [plain selector](../../src/codegen/native_scalar_runtime/plain.rs)
+uses validated HIR. It accepts a limited straight-line subset of ordinary
+unmetered legacy C. Calls can only target the immediately preceding
+declaration. Checked arithmetic and depth are the only reachable failures
+and both return before the operation table. Those checks, recorders,
+messages and exit codes remain in the emitted program. A conversion,
+contract, recursive call or other unrecognized expression keeps the
+general runtime. No digest or source name participates in selection.

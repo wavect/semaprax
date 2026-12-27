@@ -1,4 +1,5 @@
 //! Saved single-range conversions for complete response comparisons.
+use super::super::features::EXTENT_VISITS;
 use super::*;
 
 fn previous_item(calls: &Calls, id: &str) -> Option<Value> {
@@ -79,6 +80,7 @@ fn caller_spans_and_peer_items_use_their_own_files_and_order() {
         "calls": [forward(last),forward(first),forward(last),
             {"caller":"target","target":"lead","doc":1,"start":back,"end":back+4}]
     });
+    EXTENT_VISITS.set(0);
     let calls = Calls::collect(
         vec![
             ("file:///z".into(), a.into()),
@@ -87,6 +89,7 @@ fn caller_spans_and_peer_items_use_their_own_files_and_order() {
         &rows,
     )
     .unwrap();
+    assert_eq!(EXTENT_VISITS.get(), 0, "Project rows carry their own spans");
     for (uri, offset, id) in [
         ("file:///a", 0, "target"),
         ("file:///z", name + 4, "lead"),
@@ -225,4 +228,86 @@ fn stale_ids_missing_files_and_unusual_offsets_keep_the_original_fallbacks() {
         calls.references(uri, source.find("fn main").unwrap() + 3, true),
         None
     );
+}
+
+fn compare_extents(source: &str, rows: &Value) -> (usize, usize) {
+    let uri = "untitled:extents";
+    let files = || vec![(uri.to_owned(), source.to_owned())];
+    let program = semaprax::parse(source, "editor.spx").unwrap();
+    EXTENT_VISITS.set(0);
+    let old = Calls::collect_with(files(), rows, Some(|at| extent(&program, at))).unwrap();
+    let before = EXTENT_VISITS.replace(0);
+    let new = Calls::collect(files(), rows).unwrap();
+    let after = EXTENT_VISITS.get();
+    assert_eq!(old.names, new.names);
+    assert_eq!(old.functions.len(), new.functions.len());
+    for (id, function) in &old.functions {
+        let offset = function.name.0;
+        assert_eq!(new.functions[id].whole, function.whole);
+        let prepared = old.prepare(uri, offset);
+        if function.kind != 23 {
+            assert_eq!(prepared, Some(json!([previous_item(&old, id).unwrap()])));
+        }
+        assert_eq!(new.prepare(uri, offset), prepared);
+        for flag in [false, true] {
+            if function.kind != 23 {
+                assert_eq!(
+                    new.references(uri, offset, flag),
+                    previous_references(&old, id, flag)
+                );
+            } else {
+                assert_eq!(new.references(uri, offset, flag), None);
+            }
+            assert_eq!(new.neighbors(id, flag), previous_neighbors(&old, id, flag));
+        }
+    }
+    (before, after)
+}
+
+#[test]
+fn standalone_call_extents_visit_each_declaration_once() {
+    use std::fmt::Write;
+    for n in [1usize, 16, 128, 512] {
+        let mut source = String::from("module lab;\r\n");
+        for i in 0..n {
+            let body = if i == 0 { "1" } else { "f0()" };
+            write!(
+                source,
+                "@id(\"lab.f{i}\") fn f{i}() -> i64 {{ {body} }} // é🙂\r\n"
+            )
+            .unwrap();
+        }
+        let rows = semaprax::editor_sites::symbols(&source, None).unwrap();
+        assert_eq!(rows["functions"].as_array().unwrap().len(), n);
+        assert_eq!(rows["calls"].as_array().unwrap().len(), n - 1);
+        let (before, after) = compare_extents(&source, &rows);
+        assert_eq!((before, after), (n * (n + 1) / 2, n));
+        eprintln!("OPT3328 functions={n} extent visits={before}->{after} index keys={n} (excludes parsing, checking, tree operations and output)");
+    }
+}
+
+#[test]
+fn standalone_call_extents_preserve_method_record_and_missing_spans() {
+    let source = r#"module lab;
+// é🙂
+@id("lab.r") record R { @id("r.n") n: i64, }
+@id("lab.c") class C {
+    @id("c.value") value: i64,
+    @id("c.get") fn get(self: C) -> i64 { self.value }
+}
+@id("lab.main") fn main() -> i64 { let text = "é🙂"; let c = C { value: 3 }; c.get() }
+"#;
+    let mut rows = semaprax::editor_sites::symbols(source, None).unwrap();
+    assert_eq!(rows["calls"][0]["target"], "c.get");
+    assert_eq!(compare_extents(source, &rows), (5, 4));
+    // Standalone symbols omit records. Exercise the collector's caller-only
+    // row directly, without inventing invariant support in the checked API.
+    let at = source.find("record R").unwrap() + "record ".len();
+    rows["records"] = json!([{"id":"lab.r", "start":at, "end":at+1}]);
+    assert_eq!(compare_extents(source, &rows), (7, 4));
+    rows["records"][0]["start"] = json!(at + 1);
+    let files = || vec![("untitled:missing".into(), source.into())];
+    let program = semaprax::parse(source, "editor.spx").unwrap();
+    assert!(Calls::collect_with(files(), &rows, Some(|at| extent(&program, at))).is_none());
+    assert!(Calls::collect(files(), &rows).is_none());
 }

@@ -501,9 +501,25 @@ fn field<'e>(entry: &'e Entry, case: Option<&str>, name: &str) -> Option<&'e Mem
         .find(|member| member.name == name)
 }
 
-/// The full range of the declaration whose name starts at `name`.
+#[cfg(test)]
+thread_local! {
+    pub(super) static EXTENT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The original single-lookup path for differential tests.
+#[cfg(test)]
 pub(super) fn extent(program: &Program, name: usize) -> Option<(usize, usize)> {
     extents(program).find_map(|(start, span)| (start == name).then_some(span))
+}
+
+/// Both the outline and standalone call hierarchy use the first declaration
+/// at a name start. Store one key and two byte offsets per distinct start.
+pub(super) fn extent_index(program: &Program) -> BTreeMap<usize, (usize, usize)> {
+    let mut spans = BTreeMap::new();
+    for (start, span) in extents(program) {
+        spans.entry(start).or_insert(span);
+    }
+    spans
 }
 
 fn extents(program: &Program) -> impl Iterator<Item = (usize, (usize, usize))> + '_ {
@@ -523,6 +539,8 @@ fn extents(program: &Program) -> impl Iterator<Item = (usize, (usize, usize))> +
         .chain(interfaces)
         .chain(protocols)
         .map(|(at, whole): (Span, Span)| {
+            #[cfg(test)]
+            EXTENT_VISITS.set(EXTENT_VISITS.get() + 1);
             (at.start, (whole.start.min(at.start), whole.end.max(at.end)))
         })
 }
@@ -533,27 +551,15 @@ struct Outline<'a> {
     spans: BTreeMap<usize, (usize, usize)>,
     methods: BTreeMap<&'a str, Vec<&'a Entry>>,
     positions: text::Ranges,
-    #[cfg(test)]
-    visited_spans: usize,
 }
 
 impl<'a> Outline<'a> {
     fn new(file: &'a File<'_>) -> Self {
         let mut index = Self {
-            spans: BTreeMap::new(),
+            spans: extent_index(&file.program),
             methods: BTreeMap::new(),
             positions: text::Ranges::default(),
-            #[cfg(test)]
-            visited_spans: 0,
         };
-        for (start, span) in extents(&file.program) {
-            // The single-lookup path takes the first match in declaration order.
-            index.spans.entry(start).or_insert(span);
-            #[cfg(test)]
-            {
-                index.visited_spans += 1;
-            }
-        }
         for entry in &file.document.entries {
             if entry.kind == "method" {
                 for fact in entry.facts.iter().filter(|fact| fact.label == "Owner") {
@@ -895,16 +901,17 @@ class B {
             let after = module.symbols();
             assert_eq!(after.as_array().unwrap().len(), count);
             assert_eq!(after.to_string(), before.to_string());
+            EXTENT_VISITS.set(0);
             let index = Outline::new(file);
             assert_eq!(probes, count * (count + 1) / 2);
-            assert_eq!(index.visited_spans, count);
+            assert_eq!(EXTENT_VISITS.get(), count);
             assert_eq!(index.positions.len(), 4 * count);
             assert_eq!(index.positions.scanned_bytes(), source.trim_end().len());
             assert!(prefixes > count * index.positions.scanned_bytes());
             eprintln!(
                 "{count} functions: extent visits {probes} -> {}, endpoint prefix bytes \
                  {prefixes} -> {} (excludes line lookahead, tree operations and JSON)",
-                index.visited_spans,
+                EXTENT_VISITS.get(),
                 index.positions.scanned_bytes()
             );
         }

@@ -4,7 +4,9 @@
 //! `check --editor-project` rows for a project, with its methods and invariants,
 //! `editor-buffer symbols` rows for one file. Type relations are the `editor-buffer hierarchy` projection.
 use super::super::editor_buffer::hierarchy as neighborhood;
+#[cfg(test)]
 use super::features::extent;
+use super::features::extent_index;
 use super::project::{Checked, Project};
 use super::text;
 use semaprax::project::references;
@@ -82,6 +84,26 @@ impl Calls {
     }
 
     fn collect(files: Vec<(String, String)>, rows: &Value) -> Option<Self> {
+        // The checked symbols projection is a separate parse. Reparse only a
+        // standalone source for whole spans, dropping its AST before the join.
+        let spans = if rows["imports"].is_null() {
+            let program = semaprax::parse(&files.first()?.1, "editor.spx").ok()?;
+            Some(extent_index(&program))
+        } else {
+            None
+        };
+        Self::collect_with(
+            files,
+            rows,
+            spans.map(|map| move |start: usize| map.get(&start).copied()),
+        )
+    }
+
+    fn collect_with(
+        files: Vec<(String, String)>,
+        rows: &Value,
+        lookup: Option<impl Fn(usize) -> Option<(usize, usize)>>,
+    ) -> Option<Self> {
         let mut calls = Self {
             files,
             functions: BTreeMap::new(),
@@ -91,20 +113,15 @@ impl Calls {
         // Rows of one document have no `doc` and only the name of a function.
         let file = |row: &Value| usize::try_from(row["doc"].as_u64().unwrap_or(0)).ok();
         let id = |row: &Value, key: &str| Some(row[key].as_str()?.to_owned());
-        let single = rows["imports"].is_null();
-        let program = match single {
-            true => Some(semaprax::parse(&calls.files.first()?.1, "editor.spx").ok()?),
-            false => None,
-        };
         let records = rows["records"].as_array().into_iter().flatten();
         let records = records.map(|row| (row, 23));
         let functions = rows["functions"].as_array()?.iter();
         let functions = functions.map(|row| (row, if row["owner"].is_null() { 12 } else { 6 }));
         for (row, kind) in functions.chain(records) {
-            let (name, whole) = match &program {
-                Some(program) => {
+            let (name, whole) = match &lookup {
+                Some(extent) => {
                     let name = bytes(row, "start", "end")?;
-                    (name, extent(program, name.0)?)
+                    (name, extent(name.0)?)
                 }
                 None => (
                     bytes(row, "name_start", "name_end")?,

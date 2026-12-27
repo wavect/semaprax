@@ -25,6 +25,7 @@ pub(super) fn collect_type(
     let (parts, resolved_parts) = match (source, resolved) {
         (Type::I64, T::I64)
         | (Type::I32, T::I32)
+        | (Type::U32, T::U32)
         | (Type::Char, T::Char)
         | (Type::U8, T::U8)
         | (Type::Usize, T::Usize)

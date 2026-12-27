@@ -21,7 +21,7 @@ pub(super) fn template_is_admitted(declaration: &TypeDeclaration) -> Result<bool
     }
     let parameters = BorrowedNames::new(&declaration.type_parameters)?;
     Ok(fields.iter().all(|field| match &field.ty {
-        Type::Never => false,
+        Type::Never | Type::U32 => false,
         Type::I64
         | Type::I32
         | Type::Char

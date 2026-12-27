@@ -2663,6 +2663,7 @@ fn resolved_function_imports(function: &hir::ResolvedFunction) -> BTreeSet<hir::
             }
             hir::ResolvedExprKind::Int(_)
             | hir::ResolvedExprKind::Int32(_)
+            | hir::ResolvedExprKind::Uint32(_)
             | hir::ResolvedExprKind::Char(_)
             | hir::ResolvedExprKind::Uint8(_)
             | hir::ResolvedExprKind::Usize(_)
@@ -4735,6 +4736,7 @@ impl<'a> CheckedValueNode<'a> {
                 }
                 E::Int(_)
                 | E::Int32(_)
+                | E::Uint32(_)
                 | E::Char(_)
                 | E::Uint8(_)
                 | E::Usize(_)
@@ -5215,7 +5217,7 @@ fn signature_type_is_admitted(
     visiting: &mut BTreeSet<String>,
 ) -> bool {
     match ty {
-        Type::Never => false,
+        Type::Never | Type::U32 => false,
         Type::I64
         | Type::I32
         | Type::Char
@@ -5370,7 +5372,7 @@ fn exposed_type_reference_is_directly_imported(
     visiting: &mut BTreeSet<String>,
 ) -> bool {
     match ty {
-        Type::Never => false,
+        Type::Never | Type::U32 => false,
         Type::I64
         | Type::I32
         | Type::Char

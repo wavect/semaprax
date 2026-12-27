@@ -118,6 +118,7 @@ pub(super) fn visit_resolved_calls<'a>(
         | hir::ResolvedExprKind::Yield { request: source } => visit_resolved_calls(source, visit),
         hir::ResolvedExprKind::Int(_)
         | hir::ResolvedExprKind::Int32(_)
+        | hir::ResolvedExprKind::Uint32(_)
         | hir::ResolvedExprKind::Char(_)
         | hir::ResolvedExprKind::Uint8(_)
         | hir::ResolvedExprKind::Usize(_)

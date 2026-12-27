@@ -5,6 +5,27 @@ linked records through `9e046c278`. Each row identifies a useful next check.
 Historical measurements apply to the revisions and fixtures in their receipts.
 A focused pass alone does not close an issue.
 
+## Final OPT decisions for PR 3038
+
+The following seven proposals were retired as **not planned**. This includes
+six of the original twenty issues and the separate compiler proof proposal.
+The historical sections and logs describe the requirements at the time of each
+measurement. Retiring a proposal leaves all language guarantees, test limits
+and completion matrix entries in force.
+
+| Issue | Decision and evidence | When to revisit |
+| --- | --- | --- |
+| [#606](https://github.com/wavect/semaprax/issues/606) | End the historical billing campaign. The [ShiftSim report](../../../benchmarks/event-sim-tokens-v1/reports/codex-current-source398b051e6-base398b051e6-20261009.md) records the original cohort. A new run cannot supply missing invoices for old attempts. Estimates remain separate from provider charges. | Start a new cohort with explicit spending approval, pinned tools, full acceptance cases and per-attempt receipts, including failures. |
+| [#719](https://github.com/wavect/semaprax/issues/719) | Keep the [dedicated format operation](../../CHECKED-LITERAL-FORMAT-V1.md). In the [two private worker trials](#local-statements-and-format-workers-at-184cbbd8a) the same results took 62 and 85 steps versus 24 and 26. The replacement would change fuel exhaustion and allocation failure behavior. | Reconsider a replacement with matching fuel, failure and ownership semantics, independently reconstructed generated identities, graph and cache validation and backend evidence. |
+| [#723](https://github.com/wavect/semaprax/issues/723) | Retain checked [record traversal](../../SCOPED-RECORD-VEC-TRAVERSAL-V2.md) and [key ordering](../../EXPLICIT-RECORD-SORT-KEYS-V1.md). The [application results](#local-application-results-at-58bf1e667) combine records, codecs and other changes. Retire the retrospective attribution experiment. | Isolate the representation change on identical applications with fresh matched attempts, including an independent workload. |
+| [#724](https://github.com/wavect/semaprax/issues/724) | Keep bounded codec derivation. The [per-file inventory](#codec-source-inventory-for-723-and-724) shows why replacement files containing authored schemas cannot establish how many tokens an agent wrote. Retire the historical cost comparison. | Require trusted before-generation inputs, exact mixed outputs and matched trials that isolate codec use. |
+| [#785](https://github.com/wavect/semaprax/issues/785) | Keep shared immutable declaration identities. The [16 checks and 18 preparation observations](#declaration-identity-remains-a-separate-measurement) cover identity semantics and allocation. Retire the separate live-agent comparison. Compiler memory use alone cannot establish agent efficiency. | Measure live tasks with matched compiler versions and an explicit hypothesis about agent behavior. |
+| [#869](https://github.com/wavect/semaprax/issues/869) | Decline the proposed runner integration. A [retained receipt](../../HOST-COMPILER-RETAINED-RECEIPT-OBSERVATION-V1.md) cannot authenticate the effective sandbox or executable. [Execution admission](../../../benchmarks/compiler_execution_authority.py) remains disabled. The static plan test at `6471dc663` confirmed that a valid configuration cannot grant authority. | Require a runner that can bind the immutable executable, effective policy and environment, invocation and completion to one trusted observation. Never promote an agent-writable mailbox to authority. |
+| [#2528](https://github.com/wavect/semaprax/issues/2528) | Retire the single all-target research ticket. The [proof coverage table](../../../proofs/kernel-stack/README.md#how-far-this-is-from-a-proved-compiler) records the open obligations. The [Wasm checks](../../../proofs/kernel-stack/print/test_print.py) apply to specific programs and models. General compiler correctness remains unproved. | Define a checkable theorem with a source fragment, target, failure and memory semantics, and explicit runtime assumptions. Keep the remaining targets visible in the coverage table. |
+
+No new paid trials ran. These decisions establish no agent cost advantage,
+trusted execution path, production helper replacement or general proof.
+
 ## Application authoring and measurement
 
 | Issue | Established evidence | Missing evidence and next check |
@@ -862,7 +883,7 @@ are reported separately.
 The second peak includes a clone. Both measurements ended at zero live
 bytes. Each constructed piece has its own budget boundary. Whole-module
 site authentication, continuous reservation through planning, allocation
-failure behavior and production fuel parity remain open under #719.
+failure behavior and production fuel parity were still unverified in this trial.
 
 ## Local application results at 58bf1e667
 
@@ -1172,7 +1193,7 @@ identities, exact and one-short charges, stable keys, shared clone lifetime
 and hostile inputs. The [18 earlier preparation runs](../opt785-application-preparation-20261113/README.md)
 measure matched compiler allocation through refusal. Neither set measures a
 live agent's cost on the same task before and after the representation
-change. That comparison remains open under #785.
+change. The [final decision](#final-opt-decisions-for-pr-3038) retires that comparison.
 
 ### Seven compiler rechecks at b3a0a7299
 

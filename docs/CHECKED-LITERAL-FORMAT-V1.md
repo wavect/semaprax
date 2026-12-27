@@ -2,8 +2,9 @@
 
 Audience: coding agents, compiler contributors and reviewers.
 
-Status: partial. Focused local checks passed. OPT-719 still requires the
-ordinary-HIR helper and a passing full quality profile.
+Status: partial. Focused local checks passed. The [decision on #719](evidence/opt-legacy-20261227/README.md#final-opt-decisions-for-pr-3038)
+retains the dedicated operation. The ordinary-HIR helper remains private.
+Full qualification is outstanding.
 
 `string_format(template, values...) -> string` is a compiler-owned operation.
 `template` must be an actual source string literal. Its decoded UTF-8 is at most
@@ -144,10 +145,9 @@ The eight language tests also passed in a later local rerun on macOS arm64.
 The retained language test executable had SHA-256
 `4ffaa4cf9604ba758510f5bba1bcb5d7c91a4e23982e42b581ab5950c90dc165`.
 
-OPT-719 calls for an independently authenticated private monomorphic helper
-expressed using ordinary typed HIR. The dedicated HIR node and backend worker
-described above still need that replacement and the corresponding
-source-reconstruction and precharged-expansion checks.
+OPT-719 proposed replacing the dedicated HIR node and backend worker with
+an independently authenticated private monomorphic helper expressed using
+ordinary typed HIR. The following trials evaluate that proposal.
 
 The private `continuous_format_expansion_` library tests take one fresh
 source module through the first planning pass. They admit a single direct

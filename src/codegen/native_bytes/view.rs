@@ -1,5 +1,6 @@
 //! Borrowed invocation context; physical storage remains shared with the plan.
 use super::*;
+mod format_epoch;
 use crate::cleanup_plan::{BlockId, CleanupPlan};
 #[derive(Clone, Copy)]
 pub(in crate::codegen) struct NativeBytesView<'a> {

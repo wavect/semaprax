@@ -321,6 +321,7 @@ const SCHEMA_V24: &str = "semaprax.finite-source-overlay-page.v24";
 const SCHEMA_V25: &str = "semaprax.finite-source-overlay-page.v25";
 const SCHEMA_V26: &str = "semaprax.finite-source-overlay-page.v26";
 const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
+const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -334,6 +335,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V25
                 | SCHEMA_V26
                 | SCHEMA_V27
+                | SCHEMA_V28
         )
     )
 }
@@ -440,6 +442,7 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V25
                 | SCHEMA_V26
                 | SCHEMA_V27
+                | SCHEMA_V28
         )
     )
 }
@@ -575,6 +578,43 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     expand_digest_trailer(&framed, length)
 }
 
+// V28 moves decimal fields into one column immediately before the first
+// NUL. Each copied digit consumes one column byte, so even a partial result
+// fits in the packed frame. The binary trailer is never tokenized.
+fn expand_decimals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v28 decimal column";
+    require!(raw.len() <= length, "v28 packed length");
+    let end = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
+    let split = raw[..end].iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let skeleton = &raw[..split];
+    let mut digits = &raw[split + 1..end];
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(INVALID);
+    }
+    let mut frame = Vec::with_capacity(raw.len());
+    for (i, &byte) in skeleton.iter().enumerate() {
+        if (5..=8).contains(&byte) {
+            if i == 0
+                || !matches!(skeleton[i - 1], b'[' | b',')
+                || !matches!(skeleton.get(i + 1), Some(b',' | b']'))
+            {
+                return Err(INVALID);
+            }
+            let width = usize::from(byte - 2);
+            frame.extend_from_slice(digits.get(..width).ok_or(INVALID)?);
+            digits = &digits[width..];
+        } else {
+            frame.push(byte);
+        }
+    }
+    // A nonempty column consumed in full also proves at least one marker.
+    if !digits.is_empty() {
+        return Err(INVALID);
+    }
+    frame.extend_from_slice(&raw[end..]);
+    Ok(frame)
+}
+
 // A V27 ordinal counts physical quoted paths, including duplicate literals.
 // Neither references nor bytes in the binary digest trailer enter the table.
 fn expand_paths(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
@@ -663,7 +703,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27)
+        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28)
     ) {
         decode_base92(encoded)?
     } else {
@@ -684,8 +724,12 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V27 {
-        let frame = expand_paths(&raw[..decoder.total_out() as usize], length)?;
+    if page["schema"] == SCHEMA_V27 || page["schema"] == SCHEMA_V28 {
+        raw.truncate(decoder.total_out() as usize);
+        if page["schema"] == SCHEMA_V28 {
+            raw = expand_decimals(&raw, length)?;
+        }
+        let frame = expand_paths(&raw, length)?;
         raw = expand_references(&frame, length, true)?;
     } else if page["schema"] == SCHEMA_V25 || page["schema"] == SCHEMA_V26 {
         raw = expand_references(

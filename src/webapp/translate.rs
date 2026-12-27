@@ -174,13 +174,10 @@ impl<'a> Translator<'a> {
         }
     }
 
-    /// Only the direct constructor is special. Each initializer uses the
-    /// existing checked expression translator, in source order, exactly once.
-    pub(super) fn view(
-        &mut self,
+    fn constructor(
         function: &'a Function,
-        params: &[Bound],
-    ) -> Result<String, Vec<Diagnostic>> {
+        role: &str,
+    ) -> Result<&'a [crate::ast::FieldInitializer], Vec<Diagnostic>> {
         let mut body = &function.body;
         while let ExprKind::Block { statements, tail } = &body.kind {
             if !statements.is_empty() {
@@ -196,15 +193,64 @@ impl<'a> Translator<'a> {
         } = &body.kind
         else {
             return Err(vec![outside(
-                "a view without a direct record literal",
+                &format!("a {role} without a direct record literal"),
                 body,
             )]);
         };
         if !matches!(&function.return_type, Type::Named { name, .. } if name == type_name)
             || !type_arguments.is_empty()
         {
-            return Err(vec![outside("this view constructor", body)]);
+            return Err(vec![outside(&format!("this {role} constructor"), body)]);
         }
+        Ok(fields)
+    }
+
+    /// The caller checks the current row. Produce just the proposed fields,
+    /// never a row identifier or server metadata. Computed keys preserve an
+    /// authored `__proto__` as ordinary row data.
+    pub(super) fn action(
+        &mut self,
+        function: &'a Function,
+        params: &[Bound],
+        stored: &[super::model::Field],
+    ) -> Result<String, Vec<Diagnostic>> {
+        let fields = Self::constructor(function, "row action")?;
+        self.enter(params);
+        self.used.clear();
+        let mut out = String::from("(r) => { ");
+        for clause in &function.requires {
+            let (condition, ty) = self.expr(clause).map_err(|error| vec![error])?;
+            if ty != Ty::Bool {
+                return Err(vec![outside("a non-bool action precondition", clause)]);
+            }
+            out.push_str(&format!("rt.precondition({condition}); "));
+        }
+        let mut remaining: BTreeMap<_, _> =
+            stored.iter().map(|f| (f.name.as_str(), &f.ty)).collect();
+        let mut properties = vec![String::from("__proto__: null")];
+        for (index, field) in fields.iter().enumerate() {
+            let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
+            if remaining.remove(field.name.as_str()) != Some(&ty) {
+                return Err(vec![outside("this action field", &field.value)]);
+            }
+            out.push_str(&format!("const action_{index} = {value}; "));
+            properties.push(format!("[{}]: action_{index}", js_string(&field.name)));
+        }
+        if !remaining.is_empty() {
+            return Err(vec![outside("an incomplete action result", &function.body)]);
+        }
+        out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));
+        Ok(out)
+    }
+
+    /// Only the direct constructor is special. Each initializer uses the
+    /// existing checked expression translator, in source order, exactly once.
+    pub(super) fn view(
+        &mut self,
+        function: &'a Function,
+        params: &[Bound],
+    ) -> Result<String, Vec<Diagnostic>> {
+        let fields = Self::constructor(function, "view")?;
         self.enter(params);
         self.used.clear();
         let mut out = String::from("(r) => { ");

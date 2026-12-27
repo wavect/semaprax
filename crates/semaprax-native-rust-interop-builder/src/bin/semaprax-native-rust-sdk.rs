@@ -2,6 +2,8 @@
 
 #[path = "semaprax-native-rust-sdk/indexed_project_cli.rs"]
 mod indexed_project_cli;
+#[path = "semaprax-native-rust-sdk/source_cli.rs"]
+mod source_cli;
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -149,11 +151,18 @@ fn main() -> ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("indexed-prepare")) {
         return indexed_project_cli::run_prepare(std::env::args_os().skip(2));
     }
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("source")) {
+        return publish(source_cli::run(std::env::args_os().skip(2)));
+    }
     let command = match parse(std::env::args_os().skip(1)) {
         Ok(command) => command,
         Err(error) => return error.report(),
     };
-    let result = match run(command) {
+    publish(run(command))
+}
+
+fn publish(result: Result<String, ExitCode>) -> ExitCode {
+    let result = match result {
         Ok(result) => result,
         Err(code) => return code,
     };

@@ -414,5 +414,12 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   quoted examples of list reads and field names retain their spelling.
 - The condition has no effect: its function declares none, so a call that
   prints or reads is refused there.
-- `check --contract-verdict` reports a clause with a quantifier as sampled,
-  never as proved.
+- For `paths: borrow Vec<string>`, `requires forall p in paths: allowed(p)`
+  lends each text to a pure `allowed(p: borrow str) -> bool` at run time.
+  The formatter keeps the element spelling for reads of the corresponding
+  `vec_str_at(paths, p_index)` slot. Other uses of the index need a range.
+  [Property tests](PROPERTY-TESTS-V1.md#text-and-lists) do not generate
+  text lists. Exercise this guard with a declared test.
+- `check --contract-verdict` never reports a quantified clause as proved.
+  A successful observation gives runtime evidence. A clause with no
+  evaluation remains `not_checked`.

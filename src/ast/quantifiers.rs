@@ -529,11 +529,12 @@ fn of_elements(condition: &str, list: &str, index: &str, element: &str) -> Optio
     }
     let direct = format!("{list}[{index}]");
     let tail = format!("{list}, {index})");
+    let slot = format!("{}({tail}", crate::vec_ops::string_slot::NAME);
     let mut output = String::with_capacity(condition.len());
     let mut copied = 0;
     // Only identifier tokens start a replacement. Preserve all intervening
     // text verbatim, including quoted examples of the very same read.
-    for token in &tokens {
+    for (at, token) in tokens.iter().enumerate() {
         let TokenKind::Ident(name) = &token.kind else {
             continue;
         };
@@ -544,6 +545,14 @@ fn of_elements(condition: &str, list: &str, index: &str, element: &str) -> Optio
         let rest = &condition[start..];
         let length = if name == list && rest.starts_with(&direct) {
             direct.len()
+        } else if name == crate::vec_ops::string_slot::NAME
+            && rest.starts_with(&slot)
+            && !matches!(
+                tokens[..at].last().map(|t| &t.kind),
+                Some(TokenKind::Dot | TokenKind::ColonColon)
+            )
+        {
+            slot.len()
         } else if name == "vec_get" && rest.starts_with("vec_get<") {
             let (typed, arguments) = rest.split_once(">(")?;
             if !typed
@@ -688,6 +697,23 @@ mod tests {
             ("forall", "ensures", "auto:main.f", true)
         );
         assert_eq!(super::check("auto:main.forall_2_at"), None);
+    }
+
+    #[test]
+    fn only_the_exact_borrowed_text_slot_becomes_an_element() {
+        let render = |text| super::of_elements(text, "paths", "p_index", "p");
+        let literal = r#""vec_str_at(paths, p_index)" != vec_str_at(other, 0usize)"#;
+        let condition = format!("allowed(vec_str_at(paths, p_index)) && {literal}");
+        assert_eq!(render(&condition), Some(format!("allowed(p) && {literal}")));
+        for condition in [
+            "allowed(vec_str_at(paths, p_index)) && p_index > 0usize",
+            "allowed(vec_str_at(paths, p_index + 1usize))",
+            "allowed(vec_str_at(other, p_index))",
+            "other.vec_str_at(paths, p_index)",
+            "my_vec_str_at(paths, p_index)",
+        ] {
+            assert_eq!(render(condition), None, "{condition}");
+        }
     }
 
     #[test]

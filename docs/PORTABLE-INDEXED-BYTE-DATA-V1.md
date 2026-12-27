@@ -130,6 +130,16 @@ layout. This addition does not widen public export signatures. The cross-backend
 widths and indices, empty and derived views, and high-bit words against an
 independent scalar byte loop.
 
+Public Useful Data Export v1 admits this word option only as the immediate
+scrutinee of a by-value match on the verified compiler operation. The two
+unguarded arms must name the exact prelude `Some` (binding its value) and
+`None` cases in either order. The match produces `bool`, `i64`, `u8` or
+`usize` internally. Arguments and arm bodies still undergo ordinary profile
+checks, including nested matches in `std.bytes`. Storing the option, passing
+or returning it, constructing it separately, or substituting a wildcard
+remains outside the profile. Public parameters, results, scratch and status
+rules and command profiles are unchanged.
+
 `byte_zero_prefix(value: borrow Slice<u8>) -> usize`, with stable identity
 `core.bytes.zero-prefix`, returns the number of leading zero bytes. It returns
 zero for an empty view and the view length for an all-zero view. The scan stops

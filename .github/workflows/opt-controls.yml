@@ -147,7 +147,8 @@ jobs:
           D="$RUNNER_TEMP"
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3387_shipping.py
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
-          tap=(python3 -IB scripts/opt3387_image.py)
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3406.py
+          tap=(python3 -IB scripts/opt3406.py)
           "${tap[@]}" apply "$GITHUB_SHA" "$D"
           cargo test --offline --locked --no-run -p semaprax --test project
           harness=()
@@ -177,7 +178,8 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$selected")" = 1
           done
           python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
-      - name: Check parameter storage and borrowed caller peak
+          python3 -IB scripts/opt3406.py report "$GITHUB_SHA" "$D" | tee "$D/attribution.json"
+      - name: Check parameter storage, borrowed caller peak and revision reuse
         if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
         shell: bash
         run: |
@@ -188,11 +190,16 @@ jobs:
             "$root::byte_reads::tests::"
             "$root::header_tests::"
             "$root::root_tests::"
+            "$root::entry_headers::tests::"
+            ordinary_project_revision_
+            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
+            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
+            report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
             workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_
           )
           log="$RUNNER_TEMP/parameter-reads.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -Fq 'test result: ok. 16 passed; 0 failed; 0 ignored;' "$log"
+          grep -Fq 'test result: ok. 25 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
         if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash
@@ -360,6 +367,9 @@ jobs:
           path: |
             ${{ runner.temp }}/measure.log
             ${{ runner.temp }}/shipping*
+            ${{ runner.temp }}/forwarding-image.json
+            ${{ runner.temp }}/forwarding.log
+            ${{ runner.temp }}/attribution.json
             ${{ runner.temp }}/parameter-reads.log
             ${{ runner.temp }}/selected.log
             ${{ runner.temp }}/forecast.log

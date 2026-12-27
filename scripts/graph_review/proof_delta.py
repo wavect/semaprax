@@ -288,13 +288,15 @@ def _inventory(profile, report, graph):
     return result
 
 
-def _detail(entry):
+def _detail(profile, entry):
     index, ob, row = entry
     result = {"index": index, "status": ob["status"]}
     for name in ("reason", "args", "countermodel", "replay", "core", "target"):
         if name in ob:
             result[name] = ob[name]
-    if "replay" not in result and "replay" in row:
+    # Induction replays belong to the function. Its failing frame may even
+    # be in a different function. Keep that evidence in the full receipt.
+    if profile != "induction" and "replay" not in result and "replay" in row:
         result["replay"] = row["replay"]
     return result
 
@@ -320,7 +322,8 @@ def compare(profile, before_report, before_graph, after_report, after_graph):
             for i in range(max(len(old), len(new)))
         ]
         for left, right in pairs:
-            a, b = _detail(left) if left else None, _detail(right) if right else None
+            a = _detail(profile, left) if left else None
+            b = _detail(profile, right) if right else None
             if a is None:
                 kind = "added"
             elif b is None:

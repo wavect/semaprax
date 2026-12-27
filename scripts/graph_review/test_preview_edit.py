@@ -1,5 +1,6 @@
 """Exercise proof previews with real independently recompiled inputs."""
 
+import copy
 import importlib.util
 import json
 import os
@@ -25,6 +26,77 @@ class Decisions(unittest.TestCase):
             preview.decision("proved", dict(lost=0, removed=1), "compatible"), "review"
         )
         self.assertEqual(preview.decision("proved", same, "breaking"), "refuted")
+
+    def test_archived_countdown_replays_stay_on_the_failing_functions(self):
+        receipts = json.loads((VERA / "induction-replay.json").read_bytes())
+        reports = receipts["observations"]["semaprax"]
+
+        def snapshot(name, base):
+            # The archive retains the full reports and graph hashes, not the
+            # graph bytes. Supply only the matching inventory for these two
+            # source fixtures. LivePreview exercises actual recompilation.
+            report = reports[name]
+            source = (VERA / "recursion" / (name + ".spx")).read_bytes()
+            self.assertEqual(report["input"]["source"], preview.review.digest(source))
+            x = dict(kind="place", place=dict(root="x"))
+            zero = dict(kind="int", value="0")
+            post = dict(
+                kind="binary", op="==",
+                left=dict(kind="place", place=dict(root="result")), right=zero,
+            )
+            common = dict(
+                kind="function", persistent=True, result_id="result", ensures_graph=[post]
+            )
+            main = dict(
+                common, id="app.main", params=[], requires_graph=[],
+                body=dict(
+                    kind="call", id="declaration:8:app.main:expression:9:body.tail",
+                    callee="lib.down", args=[dict(kind="int", value="3")],
+                ),
+            )
+            step = dict(
+                kind="call", id="declaration:8:lib.down:expression:19:body.tail.else.tail",
+                callee="lib.down",
+                args=[dict(kind="binary", op="-", left=x, right=dict(kind="int", value="1"))],
+            )
+            down = dict(
+                common, id="lib.down", params=[dict(id="x")],
+                requires_graph=[dict(kind="binary", op=">=", left=x, right=zero)],
+                body={
+                    "kind": "if",
+                    "condition": dict(kind="binary", op="==", left=x, right=zero),
+                    "then": dict(kind="int", value=base),
+                    "else": step,
+                },
+            )
+            return report, {"nodes": [main, down]}, None
+
+        good = snapshot("good", "0")
+        bad = snapshot("bad_base", "1")
+        original = copy.deepcopy(bad[0])
+        failure = original["functions"][0]["replay"]["failure"]
+        self.assertEqual((failure["function"], failure["phase"]), ("lib.down", "ensures"))
+        for left, right, kind, status, side in [
+            (good, bad, "lost", "refuted", "after"),
+            (bad, good, "recovered", "review", "before"),
+        ]:
+            full = preview.compare("induction", {}, left, right)
+            self.assertEqual(full[side], original)
+            self.assertEqual(full["status"], status)
+            counts = full["delta"]["counts"]
+            self.assertEqual(
+                (counts[kind], counts["unchanged"], counts["changed"]), (6, 3, 0)
+            )
+            changes = full["delta"]["changes"]
+            self.assertEqual(len(changes), 6)
+            for change in changes:
+                self.assertEqual(change["kind"], kind)
+                self.assertNotIn(change["phase"], ("requires", "domain"))
+                self.assertNotIn("replay", change[side])
+            digest = preview.review.digest(preview.review.encode(full))
+            compact = preview.brief(full, digest)
+            self.assertEqual(len(compact["changes"]), 6)
+            self.assertEqual(compact["status"], status)
 
 
 @unittest.skipUnless(
@@ -109,3 +181,7 @@ class LivePreview(unittest.TestCase):
                 row = self.run_preview(profile, left, right, 3, "--compact")
                 self.assertGreater(row["counts"]["lost"], 0)
                 self.assertEqual(row["contracts"], "unchecked")
+                if profile == "induction":
+                    self.assertEqual(row["counts"]["lost"], 6)
+                    self.assertEqual(row["counts"]["unchanged"], 3)
+                    self.assertNotIn("changed", row["counts"])

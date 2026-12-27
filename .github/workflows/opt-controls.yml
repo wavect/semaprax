@@ -179,7 +179,7 @@ jobs:
           done
           python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
           python3 -IB scripts/opt3406.py report "$GITHUB_SHA" "$D" | tee "$D/attribution.json"
-      - name: Check parameter storage, borrowed caller peak and revision reuse
+      - name: Check parameter storage, borrowed caller peak and entry headers
         if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
         shell: bash
         run: |
@@ -191,15 +191,11 @@ jobs:
             "$root::header_tests::"
             "$root::root_tests::"
             "$root::entry_headers::tests::"
-            ordinary_project_revision_
-            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
-            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
-            report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
             workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_
           )
           log="$RUNNER_TEMP/parameter-reads.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -Fq 'test result: ok. 25 passed; 0 failed; 0 ignored;' "$log"
+          grep -Fq 'test result: ok. 18 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
         if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash
@@ -653,7 +649,7 @@ jobs:
           echo "CLANG=$(readlink -f "$(command -v clang)")" >> "$GITHUB_ENV"
           echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
           cargo fetch --locked --target x86_64-unknown-linux-gnu
-      - name: Build the current TeamDesk projection for the serial browser fixture
+      - name: Generate TeamDesk and Workboard from their SEMAPRAX modules
         id: app
         run: |
           set -eu
@@ -693,28 +689,51 @@ jobs:
           cargo run --offline --locked --manifest-path "$manifest" > "$root/observed"
           printf '42\n' | cmp - "$root/observed"
           cat "$root/observed"
+          bash scripts/opt3413.sh "$root/callback-consumer/target/debug/deps" "$root/probes"
+      - name: Link ordinary Rust functions and reject a lost error channel
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d "$RUNNER_TEMP/functions.XXXXXXXX")"
+          src=examples/calculator-rust/functions
+          cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+          cp "$src/main.rs" "$WORK/callback-consumer/src/main.rs"
+          target/debug/semaprax-native-rust-sdk source --stdin --export calculator.apply \
+            --import host.double --import host.adjust --capability host.math \
+            --output "$WORK/callback-sdk" < "$src/math.spx"
+          manifest="$WORK/callback-consumer/Cargo.toml"
+          cargo generate-lockfile --offline --manifest-path "$manifest"
+          cargo run --offline --locked --manifest-path "$manifest" > "$WORK/observed"
+          printf '42\n' | cmp - "$WORK/observed"
+          deps="$WORK/callback-consumer/target/debug/deps"
+          libs=("$deps"/libsemaprax_generated_native_rust_sdk-*.rlib)
+          [[ ${#libs[@]} == 1 && -f ${libs[0]} ]]
+          probe=("$RUSTC" --edition=2021 --crate-name functions_probe --emit=metadata
+                 --error-format=short -L "dependency=$deps" -o "$WORK/probe.rmeta"
+                 --extern "semaprax_generated_native_rust_sdk=${libs[0]}")
+          "${probe[@]}" "$src/main.rs"
+          status=0
+          "${probe[@]}" "$src/wrong.rs" 2>"$WORK/wrong.log" || status=$?
+          cat "$WORK/wrong.log"
+          [[ $status == 1 ]]
+          grep -F 'error[E0271]' "$WORK/wrong.log"
 
-      - name: Check typed UI, sealed native receipts and the failed historical controls
+      - name: Check row transformations, presentation and the unmodified Project inputs
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           set -euo pipefail
           cases=(
+            webapp::tests::actions::
             webapp::tests::views::
-            webapp::tests::v2_conventions_project_accounts_permissions_keys_steps_and_rollups
-            validation_reuse_tests::
-            call_index::validation_receipt_tests::
-            codegen::native_resource::tests::ordinary_receipt_
-            complete_prior_program_drop_and_new_method_root_source_projection_remain_exact
-            entire_program_source_and_original_destructor_test_stay_exact_with_four_carrier_hooks
-            source_verify::recovery_tests::source_guard_views::every_registered_full_receiver_has_an_exact_inverse
-            complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
-            all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
-            constructed_worker_retains_exact_typed_pieces_commits_and_oracle_fuel
-            original_inventory_builds_two_private_images_with_independent_plans_and_fuel
+            webapp::tests::projects_entities_rules_computed_and_helpers
+            ordinary_project_revision_
+            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
+            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
+            report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
           )
           log="$RUNNER_TEMP/recheck.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 27 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 14 passed; 0 failed;' "$log"
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web

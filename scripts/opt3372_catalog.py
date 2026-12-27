@@ -30,9 +30,9 @@ HELP = "src/workspace_graph/diagnostics.rs"
 VALIDATION = "src/workspace_graph/validation.rs"
 LEDGER = "src/bounded_output.rs"
 PINS = {
-    GRAPH: "5d8cbead8947747236d7b3a7545b5fb8918c3f753fab143ad127dfc8376b9f05",
+    GRAPH: "1a0abc2d871ceda607b0aaad3ff0b6064f5123cc40b4771b90740693353afba9",
     HELP: "53c49f1b3b4a39d329564062c37178b6666d81d4204a06bb8a94ddfcd507eb47",
-    VALIDATION: "a5b75dfa82ea52fe6e8b17d68f70af9f54d583acc34985fa5d957f9e5adafd15",
+    VALIDATION: "5f558b769ca9747a3ed4cc97c08aa8054c4a064e8744799b923d5888c06eb409",
     LEDGER: "b4502a53e40a6337ae9e680fd9b84027b6b76a8566ee7dbf606105a7c4e2c9d6",
     OWNER: "97bdb7397f168f96fa92eb4d5fe9dc04619fa11f62cfcaaafd0b00d8288ec36c",
     "tests/project/standard_library/application_json.rs":
@@ -41,7 +41,7 @@ PINS = {
 }
 # One attribute line per forwarding function. The primitive and the first
 # refusal writer already propagate their caller.
-TRACK = {LEDGER: (341, 555), GRAPH: (5454,), VALIDATION: (483, 613, 629)}
+TRACK = {LEDGER: (341, 555), GRAPH: (5456,), VALIDATION: (483, 613, 629)}
 ATTRIBUTE = b"#[cfg_attr(test, track_caller)]\n"
 
 

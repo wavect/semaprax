@@ -15,6 +15,10 @@ on:
         description: Check source identities, clocks, loan events, forecasts and format staging
         type: boolean
         default: false
+      resume_carriers:
+        description: With carrier_checks, skip already recorded native and clock cases
+        type: boolean
+        default: false
       pure_helpers:
         description: Check numeric helpers, generated catalogs and selected workspace forecasts
         type: boolean
@@ -128,64 +132,6 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
-      - name: Check loan cursors, direct candidate misses and insertion witnesses in the same library
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams
-            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_restores_decimal_fields_before_paths_and_authenticates_the_logical_page
-            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_bounds_packed_bytes_and_never_interprets_the_binary_trailer
-            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_rejects_malformed_markers_columns_and_delimiters
-            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_layout_old_invoice_and_selected_exact_short_sticky
-            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_noncall_neighbours_duplicates_and_foreign_owner
-            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_cold_and_reused_backing_through_drop
-            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_previous_complete_producer_is_byte_bound
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::complete_original_capacity_entry_and_producer_are_byte_bound
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::whole_path_rotation_bound_pays_actual_insertion_and_preserves_complete_payloads
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
-            loan_plan::paid_cfg::root_cursor_tests::root_cursor_prior_builder_is_the_complete_predecessor
-            loan_plan::paid_cfg::root_cursor_tests::root_cursor_mixed_return_and_residual_edges_keep_every_work_frontier
-            loan_plan::paid_cfg::root_cursor_tests::root_cursor_exact_short_sticky_and_complete_drop
-            loan_plan::paid_cfg::tests::complete_cfg_child_scratch_reuse_pays_actual_acquisition_exact_short_sticky_and_drop
-            loan_plan::paid_cfg::tests::complete_cfg_fields_order_and_semantic_work_frontiers_match_both_originals
-            loan_plan::paid_cfg::tests::complete_cfg_duplicate_and_point_edge_bound_diagnostics_keep_old_priority
-            loan_plan::paid_cfg::tests::every_small_cfg_acquisition_frontier_preserves_sticky_first_refusal_and_complete_drop
-            loan_plan::paid_cfg::tests::whole_original_cfg_legacy_plan_and_child_projection_sources_remain_exact
-            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_preserves_complete_old_cfg_and_every_work_boundary
-            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_keeps_duplicate_identity_first_error_and_work_order
-            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_removes_one_actual_box_per_expression_and_funds_drop
-            loan_plan::cfg_directory::tests::full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debits
-            loan_plan::paid_candidate::terminal_tests::candidate_terminal_restores_the_complete_prior_source
-            loan_plan::paid_candidate::terminal_tests::candidate_terminal_exact_alias_lookups_payment_and_drop
-            loan_plan::paid_candidate::terminal_tests::candidate_terminal_is_used_by_the_retained_receiver_with_unchanged_work
-            loan_plan::paid_candidate::retained::tests::complete_original_receivers_and_all_source_joins_are_byte_exact
-            loan_plan::paid_cursor::tests::complete_old_candidate_and_funded_receivers_are_exact_and_current_hooks_are_scoped
-          )
-          log="$RUNNER_TEMP/loan-summary.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --format pretty --nocapture > "$log" 2>&1 || {
-            tail -c 5000 "$log"
-            exit 1
-          }
-          cat "$log"
-          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
-      - name: Exercise resident summary frames and the exact help catalog
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cases=(
-            diagnostic_pages::edit_summary::edit_summary_counts_every_row_and_flushes_every_reconstruction
-            diagnostic_pages::edit_summary::edit_summary_preserves_multi_recovery_and_stops_before_stale_or_invalid_frames
-            diagnostic_pages::check_edits_multi_and_full_match_single_source_projections
-            diagnostic_pages::triage::check_batch_triage_exact_bytes_counts_warning_and_unicode_positions
-          )
-          cargo test --offline --locked --color never -p semaprax --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --nocapture | tee "$RUNNER_TEMP/summary.log"
-          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$RUNNER_TEMP/summary.log"
-          name=resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
-          cargo test --offline --locked --color never -p semaprax --test offline_package -- --exact "$name" --test-threads=1 --format pretty | tee "$RUNNER_TEMP/help.log"
-          grep -Fxq "test $name ... ok" "$RUNNER_TEMP/help.log"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -196,7 +142,6 @@ jobs:
             ${{ runner.temp }}/selected.log
             ${{ runner.temp }}/forecast.log
             ${{ runner.temp }}/forecast.json
-            ${{ runner.temp }}/loan-summary.log
           if-no-files-found: error
           retention-days: 7
 
@@ -465,14 +410,16 @@ jobs:
         with:
           toolchain: 1.97.1
           components: clippy
+      - name: Fetch the single locked dependency set
+        run: cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Exercise native staging and compare the emitted translation unit
         id: native
+        if: ${{ !inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           clang --version
-          cargo fetch --locked --target x86_64-unknown-linux-gnu
           cases=(
             checked_literal_format::checked_literal_format_interpreter_and_native_preserve_staged_scalar
             checked_literal_format::checked_literal_format_native_join_failure_is_sticky_after_commit
@@ -507,7 +454,7 @@ jobs:
           sha256sum "$C_OUTPUT"
           echo "b310ebb3e9cd4ae547b422d21e342bd551733d9fb2295a87e0d5bd1ac69db5e1  $C_OUTPUT" | sha256sum --check
       - name: Check fixed clocks with the real test and recording commands
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
         shell: bash
         run: |
           set -euo pipefail
@@ -538,6 +485,59 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Compare sparse UTF-16 batches with the original editor responses
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-editor.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            done
+          }
+          cases=(
+            cli_driver::cli::lsp::text::batched_positions_match_single_ranges_for_unsorted_and_clamped_endpoints
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
+            cli_driver::cli::lsp::names::tests::checked_names_preserve_quoted_selection_order_and_versions
+            cli_driver::cli::lsp::names::tests::local_names_follow_current_utf16_text_and_declaration_filter
+            cli_driver::cli::lsp::names::tests::dense_names_scan_each_prefix_once_even_on_one_long_line
+            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
+            cli_driver::cli::lsp::hierarchy::tests::dense_edges_items_and_references_scan_one_long_line_once_per_request
+            cli_driver::cli::lsp::hierarchy::tests::stale_ids_missing_files_and_unusual_offsets_keep_the_original_fallbacks
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_dense_unicode_single_pass_and_cap
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_related_share_the_target_and_follow_replacements
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::hierarchy::language_server_hierarchies_agree_with_the_editor_projections_on_a_project
+            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
+            language_server::lint::language_server_lints_a_project_like_the_command_line
+            language_server::language_server_keeps_no_related_location_between_checks
+          )
+          check_rows --test projections "${cases[@]}"
+      - name: Exercise resident summary frames and the exact help catalog
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            diagnostic_pages::edit_summary::edit_summary_counts_every_row_and_flushes_every_reconstruction
+            diagnostic_pages::edit_summary::edit_summary_preserves_multi_recovery_and_stops_before_stale_or_invalid_frames
+            diagnostic_pages::check_edits_multi_and_full_match_single_source_projections
+            diagnostic_pages::triage::check_batch_triage_exact_bytes_counts_warning_and_unicode_positions
+          )
+          cargo test --offline --locked --color never -p semaprax --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --nocapture | tee "$RUNNER_TEMP/summary.log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$RUNNER_TEMP/summary.log"
+          name=resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
+          cargo test --offline --locked --color never -p semaprax --test offline_package -- --exact "$name" --test-threads=1 --format pretty | tee "$RUNNER_TEMP/help.log"
+          grep -Fxq "test $name ... ok" "$RUNNER_TEMP/help.log"
       - name: Check only the affected carrier receivers
         if: ${{ !cancelled() }}
         shell: bash
@@ -549,6 +549,34 @@ jobs:
           sort=workspace_graph::expected_projection::sort_keys::tests
           projection=workspace_graph::expected_projection
           cases=(
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_restores_decimal_fields_before_paths_and_authenticates_the_logical_page
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_bounds_packed_bytes_and_never_interprets_the_binary_trailer
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_rejects_malformed_markers_columns_and_delimiters
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_layout_old_invoice_and_selected_exact_short_sticky
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_noncall_neighbours_duplicates_and_foreign_owner
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_cold_and_reused_backing_through_drop
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_previous_complete_producer_is_byte_bound
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::complete_original_capacity_entry_and_producer_are_byte_bound
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::whole_path_rotation_bound_pays_actual_insertion_and_preserves_complete_payloads
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_prior_builder_is_the_complete_predecessor
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_mixed_return_and_residual_edges_keep_every_work_frontier
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_exact_short_sticky_and_complete_drop
+            loan_plan::paid_cfg::tests::complete_cfg_child_scratch_reuse_pays_actual_acquisition_exact_short_sticky_and_drop
+            loan_plan::paid_cfg::tests::complete_cfg_fields_order_and_semantic_work_frontiers_match_both_originals
+            loan_plan::paid_cfg::tests::complete_cfg_duplicate_and_point_edge_bound_diagnostics_keep_old_priority
+            loan_plan::paid_cfg::tests::every_small_cfg_acquisition_frontier_preserves_sticky_first_refusal_and_complete_drop
+            loan_plan::paid_cfg::tests::whole_original_cfg_legacy_plan_and_child_projection_sources_remain_exact
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_preserves_complete_old_cfg_and_every_work_boundary
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_keeps_duplicate_identity_first_error_and_work_order
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_removes_one_actual_box_per_expression_and_funds_drop
+            loan_plan::cfg_directory::tests::full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debits
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_restores_the_complete_prior_source
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_exact_alias_lookups_payment_and_drop
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_is_used_by_the_retained_receiver_with_unchanged_work
+            loan_plan::paid_candidate::retained::tests::complete_original_receivers_and_all_source_joins_are_byte_exact
+            loan_plan::paid_cursor::tests::complete_old_candidate_and_funded_receivers_are_exact_and_current_hooks_are_scoped
             declared_inputs::witness::clock_witness_preserves_the_time_and_refuses_changed_inputs
             agent_skill_bundle::tests::committed_bundle_is_pinned_and_regenerates_byte_identical
             "source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes"
@@ -653,43 +681,6 @@ jobs:
             fi
           done
           exit "$failed"
-      - name: Compare sparse UTF-16 batches with the original editor responses
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          check_rows() {
-            local kind=$1 target=$2 name
-            shift 2
-            local log="$RUNNER_TEMP/$target-editor.log"
-            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
-            for name in "$@"; do
-              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-            done
-          }
-          cases=(
-            cli_driver::cli::lsp::text::batched_positions_match_single_ranges_for_unsorted_and_clamped_endpoints
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
-            cli_driver::cli::lsp::names::tests::checked_names_preserve_quoted_selection_order_and_versions
-            cli_driver::cli::lsp::names::tests::local_names_follow_current_utf16_text_and_declaration_filter
-            cli_driver::cli::lsp::names::tests::dense_names_scan_each_prefix_once_even_on_one_long_line
-            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
-            cli_driver::cli::lsp::hierarchy::tests::dense_edges_items_and_references_scan_one_long_line_once_per_request
-            cli_driver::cli::lsp::hierarchy::tests::stale_ids_missing_files_and_unusual_offsets_keep_the_original_fallbacks
-            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_dense_unicode_single_pass_and_cap
-            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_related_share_the_target_and_follow_replacements
-            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order
-          )
-          check_rows --bin semaprax "${cases[@]}"
-          cases=(
-            language_server::hierarchy::language_server_hierarchies_agree_with_the_editor_projections_on_a_project
-            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
-            language_server::lint::language_server_lints_a_project_like_the_command_line
-            language_server::language_server_keeps_no_related_location_between_checks
-          )
-          check_rows --test projections "${cases[@]}"
       - name: Check production library lints for the historical PLAN and forecast issues
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --offline --no-deps -p semaprax --lib -- -D warnings

@@ -17,7 +17,7 @@ impl Scratch {
         }
     }
 
-    fn reserve(&self, bytes: usize) -> Option<()> {
+    pub(super) fn reserve(&self, bytes: usize) -> Option<()> {
         if let Some(remaining) = &self.remaining {
             remaining.set(remaining.get().checked_sub(bytes)?);
         } else if !crate::bounded_output::reserve_active_required(bytes) {

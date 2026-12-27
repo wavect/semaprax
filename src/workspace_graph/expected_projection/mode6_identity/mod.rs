@@ -9,17 +9,30 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use std::collections::BTreeMap;
 
+#[path = "../descriptor_discount.rs"]
+mod descriptor_discount;
 mod locals;
 mod names;
 use names::{reserve_exact, Names, Scratch};
 
 const MAX_NAMES: usize = 4096;
 
+#[cfg(test)]
 pub(super) fn discount(
     program: &Program,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     include_imports: bool,
 ) -> Result<usize, Vec<Diagnostic>> {
+    discounts(program, authored, &[], include_imports).map(|(slots, _)| slots)
+}
+
+/// Identity slots and HIR text bytes, before their independent multipliers.
+pub(super) fn discounts(
+    program: &Program,
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    programs: &[Program],
+    include_imports: bool,
+) -> Result<(usize, usize), Vec<Diagnostic>> {
     if crate::bounded_output::active_refused() {
         return Err(vec![limit_error("builder_bytes", active_builder_limit())]);
     }
@@ -31,7 +44,9 @@ pub(super) fn discount(
         scratch: &scratch,
         backing: std::cell::OnceCell::new(),
     };
-    discount_functions(program, &declared)
+    let mut descriptors = descriptor_discount::Census::default();
+    discount_functions(program, &declared, programs, &mut descriptors)
+        .map(|slots| (slots, descriptors.bytes()))
         .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])
 }
 
@@ -99,7 +114,12 @@ fn declaration_directory<'a>(
     Some(declared)
 }
 
-fn discount_functions(program: &Program, declared: &Declared<'_, '_, '_>) -> Option<usize> {
+fn discount_functions(
+    program: &Program,
+    declared: &Declared<'_, '_, '_>,
+    programs: &[Program],
+    descriptors: &mut descriptor_discount::Census,
+) -> Option<usize> {
     program
         .functions
         .iter()
@@ -208,6 +228,18 @@ fn discount_functions(program: &Program, declared: &Declared<'_, '_, '_>) -> Opt
                         args,
                     } = &expression.kind
                     {
+                        if (crate::vec_ops::field_unique::literal_call(name)
+                            || name == crate::vec_ops::field_update::NAME)
+                            && descriptors
+                                .observe(declared, programs, name, type_arguments, args, || {
+                                    function.type_parameters.is_empty()
+                                        && !shadowed.contains(name.as_str())
+                                })
+                                .is_none()
+                        {
+                            refused = true;
+                            return false;
+                        }
                         if type_arguments.is_empty()
                             && !shadowed.contains(name.as_str())
                             && !program

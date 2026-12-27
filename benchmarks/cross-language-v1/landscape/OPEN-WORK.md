@@ -128,3 +128,36 @@ was measured.
 removed all 100 direct allocations on both inputs. Passing the same field
 to an owning parameter still made 100 copies. The native counter results
 measure work in emitted C. They give no Web performance estimate.
+
+## What the wider search changed
+
+The [second sample](open-work-extended.json) adds 351 open issues and 198
+open pull requests from a search covering the other 68 GitHub projects in
+the [inventory](projects.tsv). Fifty-two of those projects contributed an
+entry. These reports prompted five separate checks.
+
+| Question from upstream | What we can check here |
+| --- | --- |
+| Can a tool apply a repair without interpreting prose? [ilo PR 831](https://github.com/ilo-lang/ilo/pull/831) proposes structured fixes. | [#3213](https://github.com/wavect/semaprax/issues/3213) finds the missing separator before a new-line negation. The primary error points to the bang, but the edit belongs after the preceding call, before any comment. [#3218](https://github.com/wavect/semaprax/issues/3218) tracks the byte edit and candidate check. |
+| Does overflow guidance identify the rejected type? [LLMLang issue 57](https://github.com/paulprogrammer/llmlang/issues/57) discusses nonfinite input. | Our lexer rejects nonfinite literals. Its diagnostic at 9e046c278 named f64 even for `1.0e40f32`, whose magnitude fits in f64. [#3222](https://github.com/wavect/semaprax/issues/3222) pairs the narrow refusal with a wide control. |
+| How can a caller isolate allocation costs? [AICore issue 575](https://github.com/keaz/aicore/issues/575) asks for attribution. [Bend issue 1266](https://github.com/bendlang/bend/issues/1266) reports nonlinear string matching costs. | [Field reads](../almide/PROJECTED-LENGTH.md) count both clones and new string constructors. At d6db67f76 the direct path avoided both, while 100 consuming calls made 100 constructions. This isolates ownership costs. Matching against increasingly long keywords remains a separate experiment. |
+| Would a stale cache change the answer? [Fire PR 197](https://github.com/justrach/firelang/pull/197) discusses comparison coverage across commands. | [Project overlays](../../../docs/PROJECT-OVERLAY-V1.md) can compare source records, revisions, graph bytes and ordered errors with a cold rebuild. An empty cache still shares the compiler's rules. Agreement cannot rule out a bug in those rules. |
+| Can evidence follow a different binary? [Calor issue 1703](https://github.com/juanmicrosoft/calor/issues/1703) concerns deployed artifacts. | The [Wasm substitution control](../../../proofs/kernel-stack/codec/README.md) replaces the module and updates the hash. Rejection binds the checked source within this profile. A [receipt seal](../../../docs/JSON-CODEC-PUBLICATION-SEAL-V1.md) still needs runner authority to establish who produced the bytes. |
+
+### How to read the snapshot
+
+On 27 December 2026 each group of four listed repositories shared a page
+of up to 20 results per kind, ordered by latest update. The two queries
+used `is:open is:issue` and `is:open is:pr`, each scoped with the group's
+`repo:` filters. The `extra_issues` and `extra_prs` arrays retain separate
+five-result searches for repositories absent from a full page, including
+empty responses. One Canlang issue search failed on the old name. Direct
+open-item requests for the resolved Canlang and QQ repositories returned
+empty lists. Five projects have only external links in the inventory.
+
+Each number resolves under `https://github.com/<repository>/issues/<number>`
+or `/pull/<number>` for PRs. Counts are bounded samples. A busy neighbor
+can occupy a whole page. Open proposals provide questions to test, and
+this snapshot makes no assertion about shipped peer behavior. Run
+`python3 -B check_open_work.py` here to check the two inventories, counts,
+limits and duplicate identities offline.

@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       original_receivers:
-        description: Check the remaining forecast, replay, history and arity controls at 64 MiB
+        description: Measure just the Normalizer under the original 64 MiB limit
         type: boolean
         default: false
 permissions:
@@ -103,78 +103,6 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
-      - name: Check outstanding library controls and the direct view forecast
-        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          owner=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests
-          shared=$owner::shared_prefix_tests
-          unset SEMAPRAX_BUILD_COMMIT
-          projection=workspace_graph::expected_projection
-          descriptors=$projection::mode6_identity::descriptor_discount
-          bound=$descriptors::descriptor_bound
-          carriers=$projection::call_carriers
-          authority=$projection::private_layout::authority
-          cases=(
-            "$authority::view_tests::borrowed_view_matches_saved_old_roots_and_verdicts_and_charges_only_its_proof"
-            "$authority::view_tests::class_methods_keep_the_saved_owned_map_with_identical_roots"
-            "$authority::view_tests::stale_partial_wider_forged_duplicate_and_foreign_bindings_refuse"
-            "$authority::view_tests::same_cardinality_child_replacements_and_current_slice_entry_forgeries_refuse_in_the_proof"
-            "$authority::view_tests::borrowed_authority_retains_only_frames_and_roots_with_exact_one_short_and_drop"
-            "$authority::invocation::scratch::tests::sequential_leases_repeat_complete_old_roots_work_queries_and_current_callbacks"
-            "$authority::invocation::scratch::tests::roots_backing_is_paid_once_exact_short_floor_sticky_and_drop_are_observed"
-            "$authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible"
-            "$authority::invocation::scratch::tests::foreign_bindings_overlap_current_work_and_unwind_cannot_reuse_stale_authority"
-            "$authority::invocation::scratch::tests::incomplete_partial_walk_and_overflow_layout_never_publish_roots"
-            "$authority::invocation::scratch::tests::all_four_complete_consumers_match_independent_previous_receivers_and_six_diagnostic_fields"
-            "$authority::invocation::tests::one_invocation_preserves_old_authority_universe_and_current_caller_checks"
-            "$authority::invocation::tests::foreign_same_cardinality_authority_and_map_binding_fail_stickily"
-            "$authority::invocation::tests::held_frames_are_funded_once_and_repeated_roots_keep_exact_short_and_drop_controls"
-            interpreter::evaluate_remaining::repeated_array_uses_one_backing_and_keeps_interpreter_limits
-            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
-            workspace_graph::loan_retention::scratch_tests::compact_endpoints::exact_ordered_endpoint_backing_and_refusal_through_drop
-            "$descriptors::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing"
-            "$descriptors::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
-            "$descriptors::forecast_tests::descriptor_attempts_keep_active_short_refusals_sticky_and_release_scratch"
-            "$bound::tests::descriptor_bound_wire_widths_and_utf8_cutoffs"
-            "$bound::tests::descriptor_bound_rejects_uncertain_or_ineligible_layouts"
-            "$bound::tests::descriptor_bound_replay_includes_fields_absent_from_the_selector"
-            "$projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles"
-            "$carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
-            "$shared::event_suffix_tests::certified_fallback_tests::certified_right_fallback_counts_physical_visits_without_billing_certified_skips"
-            source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
-            source_verify::iterative_verifier_tests::direct_call_ties_keep_the_span_and_match_the_recursive_oracle
-            "$projection::mode6_identity::view_tests::view_reads_keep_place_identities_cleanup_and_diagnostics"
-            "$projection::mode6_identity::view_tests::view_reads_exclude_collisions_captures_other_types_and_incomplete_walks"
-            "$projection::mode6_identity::view_tests::view_reads_keep_the_original_scratch_invoice_floor_and_drop"
-            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
-            "$projection::mode6_identity::view_call_tests::view_calls_exclude_collisions_incomplete_walks_and_indirect_roots"
-            "$projection::mode6_identity::view_call_tests::view_calls_keep_scratch_exact_short_floor_sticky_and_drop"
-          )
-          # Build once. Keep each receiver independent so a process abort
-          # cannot suppress results or panic diagnostics for later owners.
-          cargo test --offline --locked --no-run -p semaprax --features unstable-workflow-profiling --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
-          image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
-          test -x "$image"
-          failed=0
-          log="$RUNNER_TEMP/receivers.log"
-          for name in "${cases[@]}"; do
-            # This opt-in profiling fixture exhausted libtest's default stack.
-            # Only its worker stack changes. Replay and compiler ceilings do not.
-            stack=()
-            if [[ "$name" == "$shared::event_suffix_tests::certified_fallback_tests::certified_right_fallback_counts_physical_visits_without_billing_certified_skips" ]]; then
-              stack=(RUST_MIN_STACK=16777216)
-            fi
-            # A receiver logs to stderr inside its allocation observation.
-            # libtest's retained capture buffer must stay outside that interval.
-            if ! env "${stack[@]}" "$image" --exact "$name" --test-threads=1 --format pretty --nocapture | tee "$log" ||
-               ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
-              failed=1
-            fi
-          done
-          exit "$failed"
-
   catalog-sidecars:
     if: inputs.catalog_sidecars && inputs.codec_pair == 'skip' && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
     runs-on: ubuntu-24.04
@@ -315,7 +243,7 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
           done
-      - name: Check complete call-carrier invoices and absent storage
+      - name: Check physical source history, corrected fixtures and workspace forecasts
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         run: |
@@ -323,6 +251,18 @@ jobs:
           unset SEMAPRAX_BUILD_COMMIT
           projection=workspace_graph::expected_projection
           cases=(
+            "$projection::mode6_identity::locals::result_tests::scalar_results_preserve_complete_hir_and_both_estimates"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_require_both_branches_and_distinct_local_authority"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_keep_scratch_exact_short_floor_sticky_and_drop"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_cover_normalizer_document_branches_without_view_credit_overlap"
+            "$projection::mode6_identity::tests::whole_mode6_identity_pays_before_growing_and_matches_every_original_slot"
+            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
+            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
+            source_verify::iterative_verifier_tests::direct_call_ties_keep_the_span_and_match_the_recursive_oracle
+            # Source identity tests need the physical tree, including the unmodified
+            # diagnostics.rs. The disposable 64 MiB overlay edits two decimal literals.
+            source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
+            "$projection::call_carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
             agent_skill_bundle::tests::regenerate_committed_bundle
             hir::ids::declaration_backing_tests::qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier
             hir::ids::declaration_backing_tests::sealed_field_identity_census_rejects_missing_duplicate_and_drifted_payers

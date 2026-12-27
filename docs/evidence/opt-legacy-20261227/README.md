@@ -293,3 +293,50 @@ views. An incomplete traversal discards the extension. The
 cover both import choices, owned and borrowed resolution, invalid source,
 full and retained forecasts, and exact, short and reserved-floor budgets.
 A change to the forecast alone cannot demonstrate application admission.
+
+## Recheck at 034b9843d
+
+The [64 MiB job](https://github.com/wavect/semaprax/actions/runs/52100363107/job/161099623079)
+passed 29 of 34 individually selected library checks. The unchanged
+Normalizer retained 66,871,957 bytes across eight modules, 135,536
+fewer than at 3642d593e. The 385,360-byte `limits.spx` forecast still
+exceeded the 67,108,864-byte ceiling by 148,453. The #3281 changes
+postdate this measurement.
+
+* All 14 private authority and scratch controls passed, including
+  stale, duplicate, foreign and unwind paths. The #765 requirement for
+  actual application admission remains open.
+* Six descriptor controls and three borrowed-parameter read controls
+  passed. The direct-view suite passed the exclusion and scratch cases.
+  Its paired comparison incorrectly requested the retained phase first.
+  The paired owner rejects this order before inspecting the source.
+* The opt-in right fallback counter passed with a 16 MiB test thread stack.
+  The complete 558-source replay passed. Two other source checks failed.
+  The 64 MiB overlay shortened `diagnostics.rs` from 23,937 to 23,935
+  bytes, so physical source validation needs the shipping checkout.
+  Separately, a repeated JSON key hid the 78,919-byte current graph
+  specification behind a 78,550-byte predecessor. Each now has a distinct
+  stage with its own length and digest.
+* The other two failed fixtures used an unsupported NUL escape and
+  compared a whole-module report including three automatic ID warnings
+  against an expression-only oracle. Both need new execution evidence.
+
+### Fresh endpoint storage (#3269)
+
+The [storage control](../../../src/workspace_graph/loan_retention/scratch_tests.rs)
+preserved point identity, ordered segments, duplicates and total payload.
+The header was 80 bytes with four boxes and 40 with one box plus four
+lengths. The following requested totals also equaled the measured peaks.
+Both sides released all bytes without reallocation.
+
+| Input | Rows | Payload bytes | Current bytes / allocations | Packed bytes / allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Resolved | 20 | 112 | 1,712 / 31 | 912 / 15 |
+| Empty | 1 | 0 | 80 / 1 | 40 / 1 |
+| Duplicate | 2 | 14 | 174 / 4 | 94 / 2 |
+| Width limit | 1 | 131,084 | 131,164 / 5 | 131,124 / 2 |
+
+Even without conversion overhead, the 188,869-byte shortfall at 9cc96ec1a
+would require 4,722 such rows. A single function permits 4,096. A retained
+group can hold multiple plans. Its actual mix and any additional costs
+need separate measurement. The test changes no runtime storage or charge.

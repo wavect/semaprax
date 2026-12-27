@@ -97,8 +97,8 @@ static __attribute__((unused)) char *spx_string_append_pieces_v1(
 }
 "#;
 
-/// Only for programs that append `string_from_char`, for which no text is made.
-const CHAR_RUNTIME_C: &str = r#"static __attribute__((unused)) uint64_t spx_scalar_size_v1(uint32_t scalar) {
+/// A joined format or an append can encode a character without owning text.
+const SCALAR_RUNTIME_C: &str = r#"static __attribute__((unused)) uint64_t spx_scalar_size_v1(uint32_t scalar) {
     return UINT64_C(1) + (uint64_t)(scalar >= UINT32_C(0x80)) +
         (uint64_t)(scalar >= UINT32_C(0x800)) + (uint64_t)(scalar >= UINT32_C(0x10000));
 }
@@ -113,7 +113,8 @@ static __attribute__((unused)) uint64_t spx_append_scalar_v1(char encoded[4], ui
     encoded[0] = (char)(uint8_t)((uint32_t)lead[size] | scalar);
     return size;
 }
-static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t scalar) {
+"#;
+const CHAR_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_append_char(char *left, uint32_t scalar) {
     char encoded[4];
     const uint64_t size = spx_append_scalar_v1(encoded, scalar);
     return spx_string_append_bytes(left, encoded, size);
@@ -468,32 +469,54 @@ fn used(program: &ResolvedProgram, strings: StringRuntimeSelection) -> Used {
     used
 }
 
-/// Whether [`emit_owner_runtime`] gives [`DIGITS_RUNTIME_C`].
-pub(super) fn emits_digits(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
-    used(program, strings).digits || has_number_key(program, strings)
+/// Only add conversions missing from the owner runtime. The UTF-8 encoder
+/// can stand alone without the in-place append allocation helpers.
+pub(super) fn emit_format_conversions(
+    output: &mut impl COutput,
+    program: &ResolvedProgram,
+    strings: StringRuntimeSelection,
+) {
+    let append = used(program, strings);
+    if append.digits && append.characters {
+        return;
+    }
+    let (number_key, format_char) = inline_conversions(program, strings);
+    if !append.digits && !number_key {
+        output.push_str(DIGITS_RUNTIME_C);
+    }
+    if !append.characters && format_char {
+        output.push_str(SCALAR_RUNTIME_C);
+    }
 }
 
-/// Whether a map operation reads the digits of a number as its key.
-fn has_number_key(program: &ResolvedProgram, strings: StringRuntimeSelection) -> bool {
+/// Share the runtime census of numeric map keys with character format fields.
+fn inline_conversions(program: &ResolvedProgram, strings: StringRuntimeSelection) -> (bool, bool) {
     use crate::string_ops::StringOp;
-    let mut found = false;
+    let mut number_key = false;
+    let mut format_char = false;
     if strings.reads_in_place() {
         for function in string_runtime_functions(program, strings.include_instances) {
-            hir::function_value::walk(function, |expr| {
-                let ResolvedExprKind::Call { callee, args, .. } = &expr.kind else {
-                    return;
-                };
-                let keyed = crate::map_ops::by_id(callee.as_str()).is_some_and(|op| op.keyed())
-                    || crate::string_ops::by_id(callee.as_str()).is_some_and(StringOp::keyed_map);
-                found |= keyed
-                    && matches!(
-                        args.get(1).and_then(text_call),
-                        Some((StringOp::FromI64 | StringOp::FromUsize, _))
-                    );
+            hir::function_value::walk(function, |expr| match &expr.kind {
+                ResolvedExprKind::Call { callee, args, .. } => {
+                    let keyed = crate::map_ops::by_id(callee.as_str()).is_some_and(|op| op.keyed())
+                        || crate::string_ops::by_id(callee.as_str())
+                            .is_some_and(StringOp::keyed_map);
+                    number_key |= keyed
+                        && matches!(
+                            args.get(1).and_then(text_call),
+                            Some((StringOp::FromI64 | StringOp::FromUsize, _))
+                        );
+                }
+                ResolvedExprKind::LiteralFormat { args, .. } if !format_char => {
+                    format_char = args
+                        .iter()
+                        .any(|arg| matches!(text_call(arg), Some((StringOp::FromChar, [_]))));
+                }
+                _ => {}
             });
         }
     }
-    found
+    (number_key, format_char)
 }
 
 /// The ordinary owned-text runtime, extended only for programs that append.
@@ -509,6 +532,7 @@ pub(super) fn emit_owner_runtime<O: COutput>(
         output.push_str(&runtime.replacen(LENGTH_READ, MASKED_LENGTH_READ, 1));
         output.push_str(&text_allocation::constructors(strings, APPEND_RUNTIME_C));
         if used.characters {
+            output.push_str(SCALAR_RUNTIME_C);
             output.push_str(CHAR_RUNTIME_C);
         }
         if used.pieces {
@@ -517,7 +541,7 @@ pub(super) fn emit_owner_runtime<O: COutput>(
     } else {
         output.push_str(&runtime);
     }
-    if used.digits || has_number_key(program, strings) {
+    if used.digits || inline_conversions(program, strings).0 {
         output.push_str(DIGITS_RUNTIME_C);
     }
 }
@@ -716,16 +740,7 @@ impl<O: COutput> CEmitter<'_, O> {
         let long = self.reads_in_place(piece) == Some(true);
         let (data, size) = match self.emit_piece_in_place(piece)? {
             Some(Piece::Bytes { data, size }) => (data, size),
-            Some(Piece::Scalar(scalar)) => {
-                let text = format!("spx_internal_{}", self.next_local);
-                let size = format!("spx_internal_{}", self.next_local + 1);
-                self.next_local += 2;
-                self.line(&format!("char {text}[4];"));
-                self.line(&format!(
-                    "const uint64_t {size} = spx_append_scalar_v1({text}, {scalar});"
-                ));
-                (text, size)
-            }
+            Some(Piece::Scalar(scalar)) => self.snapshot_scalar_bytes(&scalar),
             _ => return Err(backend_error("appended piece needs a text of its own")),
         };
         held.push(Held {
@@ -735,6 +750,17 @@ impl<O: COutput> CEmitter<'_, O> {
             long,
         });
         Ok(())
+    }
+
+    fn snapshot_scalar_bytes(&mut self, scalar: &str) -> (String, String) {
+        let text = format!("spx_internal_{}", self.next_local);
+        let size = format!("spx_internal_{}", self.next_local + 1);
+        self.next_local += 2;
+        self.line(&format!("char {text}[4];"));
+        self.line(&format!(
+            "const uint64_t {size} = spx_append_scalar_v1({text}, {scalar});"
+        ));
+        (text, size)
     }
 
     /// Whether `emit_piece_in_place` serves `piece`, and if so whether its bytes
@@ -771,7 +797,7 @@ impl<O: COutput> CEmitter<'_, O> {
         let Some((key, later)) = args.get(1..).and_then(<[ResolvedExpr]>::split_first) else {
             return Ok(None);
         };
-        let bytes = self.emit_borrowed_text(key, later)?;
+        let bytes = self.emit_borrowed_text(key, later, false)?;
         Ok(bytes.map(|(data, size)| CValue {
             code: format!("{data}, {size}"),
             ty: ResolvedType::Str,
@@ -784,6 +810,7 @@ impl<O: COutput> CEmitter<'_, O> {
         &mut self,
         piece: &ResolvedExpr,
         later: &[ResolvedExpr],
+        format_field: bool,
     ) -> Result<Option<(String, String)>, Diagnostic> {
         let stays = match self.reads_in_place(piece) {
             Some(named) => !named || later.iter().all(keeps_owners),
@@ -793,11 +820,14 @@ impl<O: COutput> CEmitter<'_, O> {
             text_call(piece),
             Some((crate::string_ops::StringOp::FromChar, _))
         );
-        if !stays || scalar {
+        if !stays || (scalar && !format_field) {
             return Ok(None);
         }
         match self.emit_piece_in_place(piece)? {
             Some(Piece::Bytes { data, size }) => Ok(Some((data, size))),
+            Some(Piece::Scalar(value)) if format_field => {
+                Ok(Some(self.snapshot_scalar_bytes(&value)))
+            }
             _ => Err(backend_error("borrowed text needs a text of its own")),
         }
     }

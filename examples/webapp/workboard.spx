@@ -127,3 +127,14 @@ fn task_form() -> TaskForm
         points: "Story points",
     }
 }
+
+record TaskDefaults {
+    points: i64,
+}
+
+fn task_defaults() -> TaskDefaults
+{
+    TaskDefaults {
+        points: 3,
+    }
+}

@@ -28,11 +28,19 @@ pub(super) fn separate<'p>(
     let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     let mut forms = BTreeMap::new();
+    let mut defaults = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
         } else if function.name.ends_with("_form") {
             (Presentation::Form, "_form", "Form", super::forms::HELP)
+        } else if function.name.ends_with("_defaults") {
+            (
+                Presentation::Defaults,
+                "_defaults",
+                "Defaults",
+                super::defaults::HELP,
+            )
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
         } else {
@@ -42,7 +50,7 @@ pub(super) fn separate<'p>(
         let Type::Named { name, arguments } = &function.return_type else {
             continue;
         };
-        // A partial action verb may also end in _view, _form or _summary.
+        // A partial action verb may also end in a presentation suffix.
         if changes.contains(name.as_str()) {
             continue;
         }
@@ -88,13 +96,15 @@ pub(super) fn separate<'p>(
                 "presentation functions cannot carry contracts or protocols",
             ));
         }
-        if (role != Presentation::Form && !record.fields.iter().any(|field| field.name == "title"))
+        if (matches!(role, Presentation::Summary | Presentation::View)
+            && !record.fields.iter().any(|field| field.name == "title"))
             || (role == Presentation::Summary
                 && !record.fields.iter().any(|field| field.name == "value"))
-            || record
-                .fields
-                .iter()
-                .any(|field| role.field_type(&field.name).as_ref() != Some(&field.ty))
+            || (role != Presentation::Defaults
+                && record
+                    .fields
+                    .iter()
+                    .any(|field| role.field_type(&field.name).as_ref() != Some(&field.ty)))
             || program
                 .types
                 .iter()
@@ -113,6 +123,12 @@ pub(super) fn separate<'p>(
         }) {
             return Err(error("a second convention shadows the presentation record"));
         }
+        if role == Presentation::Defaults {
+            defaults.insert(
+                owner.path.clone(),
+                super::defaults::project(function, owner, record)?,
+            );
+        }
         if role == Presentation::Form {
             forms.insert(
                 owner.path.clone(),
@@ -123,6 +139,9 @@ pub(super) fn separate<'p>(
         presentations.insert(function.name.as_str(), role);
     }
     entities.retain_mut(|e| {
+        if let Some(fields) = defaults.remove(&e.path) {
+            e.defaults = fields;
+        }
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;
         }

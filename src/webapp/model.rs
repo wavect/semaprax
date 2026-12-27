@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 mod actions;
 mod dashboard;
+mod defaults;
 mod forms;
 mod v3;
 mod views;
@@ -42,6 +43,7 @@ pub(super) struct Entity {
     pub(super) view: Option<String>,
     pub(super) dashboard: Option<String>,
     pub(super) form: Vec<String>,
+    pub(super) defaults: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
@@ -84,6 +86,7 @@ enum Kind {
 pub(super) enum Presentation {
     View,
     Form,
+    Defaults,
     Summary,
 }
 
@@ -92,6 +95,7 @@ impl Presentation {
         match self {
             Self::View => "view",
             Self::Form => "form",
+            Self::Defaults => "defaults",
             Self::Summary => "summary",
         }
     }
@@ -99,6 +103,7 @@ impl Presentation {
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
             (Self::Form, _) => Some(Ty::Str),
+            (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
             }
@@ -356,6 +361,15 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
     for (function, index, suffix, kind) in &classified {
+        if matches!(kind, Kind::Presentation(Presentation::Defaults))
+            && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account defaults `{}` are not supported", function.name),
+                function.name_span,
+                "set defaults only on non-account entities",
+            ));
+        }
         if matches!(kind, Kind::Presentation(Presentation::Form)) && Some(*index) == account_entity
         {
             errors.push(shape_error(
@@ -518,7 +532,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                         entity.path
                     ));
                 }),
-            Kind::Presentation(Presentation::Form) => Ok(()), // bound before hiding the form record
+            Kind::Presentation(Presentation::Form | Presentation::Defaults) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
             }

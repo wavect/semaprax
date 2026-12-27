@@ -417,14 +417,28 @@ fn discount_functions(
                 }
                 if !walk(root, &mut |expression| {
                     if let ExprKind::Var(name) = &expression.kind {
-                        if view == Some(name.as_str()) || scalar_parameters.contains(name.as_str())
-                        {
+                        // BEGIN parameter storage
+                        let scalar = view != Some(name.as_str());
+                        if !scalar || scalar_parameters.contains(name.as_str()) {
                             let Some(next) = count.checked_add(1) else {
                                 refused = true;
                                 return false;
                             };
                             count = next;
+                            if scalar {
+                                if let Some(cost) = direct.as_deref_mut() {
+                                    if parameter_reads::observe(
+                                        scratch, cost, function, root, expression, name,
+                                    )
+                                    .is_none()
+                                    {
+                                        refused = true;
+                                        return false;
+                                    }
+                                }
+                            }
                         }
+                        // END parameter storage
                     }
                     if let ExprKind::Call {
                         name,
@@ -655,3 +669,4 @@ mod byte_callee_tests;
 mod byte_reads;
 #[cfg(test)]
 mod header_tests;
+mod parameter_reads;

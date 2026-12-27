@@ -4272,12 +4272,13 @@ fn build_resolved_core_current(
         if retained_output_only {
             staged!(
                 UncachedSyntheticPeak,
-                expected_projection::uncached_peak::charge_uncached_synthetic_ast_core(
+                expected_projection::uncached_peak::borrowed::charge(
                     program,
                     authored,
                     programs,
                     &mut synthetic_ast_peak,
-                    Some(layouts),
+                    layouts,
+                    frontend.is_none(),
                     &mut core_proofs,
                 )
             )?;

@@ -733,3 +733,39 @@ for the dense case. Mixed signatures fell from 100,760 to 98,954.
 The record-only case grew from 123,200 to 125,372. A miss fell from
 38,890 to 38,650. The observer separately reports physical requests
 and peak live bytes. All five fixtures had zero live bytes after drop.
+
+### 7bbb6ecdd, 27 December 2026
+
+The [unchanged owners](forecast-7bbb6ecdd/owners.txt) and separate
+[library observer](forecast-7bbb6ecdd/rows.jsonl) did **not** reconcile.
+The [hosted job](https://github.com/wavect/semaprax/actions/runs/52138082901/job/161220317370)
+rejected both mismatches. Keep these records as negative controls.
+
+| Owner | Static forecast | Live stage | Production request / left | Library request / left |
+| --- | ---: | --- | ---: | ---: |
+| Normalizer | 65,890,998 | Synthetic AST peak | 785,301 / 630,171 | 785,301 / 629,539 |
+| Catalog23 | 56,476,933 | Fresh HIR | 736 / 586 | 88 / 36 |
+
+All floors were zero. [Catalog's library observation](forecast-7bbb6ecdd/catalog.json)
+stopped at a different request. Its reported source location cannot
+identify the production payer. Test-only members can affect size-based
+billing. For example, on this target two test-only optional limits in
+the prelude invocation occupy 32 bytes. Core provider acquisition bills
+the embedded invocation and a separate receiver. That example cannot
+explain the complete 632-byte difference. No adjustment is applied.
+
+[Paired controls](forecast-7bbb6ecdd/controls.txt) reduced Normalizer's
+full and retained modular estimate from 5,009,774 to 4,295,412 in each
+arm. The suffix filter's forced eight-alias collision cost 2,551 extra
+bytes. Avoiding impossible type paths saved 148 charged bytes in both
+the function-only and mixed cases. Physical requests fell by 380 and
+379 bytes respectively. LogLens49 passed. ShiftSim15 retained 65,651,320
+bytes before a 1,722,196-byte resolve step crossed the original limit.
+
+The #3387 diagnostic build observes the two original owners a second
+time, with the ordinary compiler layout. The single inserted read occurs
+after core settlement. The raw live diagnostics and first refusal fields
+must agree with the unmodified owners. Test-only replay still authenticates
+all module costs, pass ordering, static messages and stage receipts.
+Keep its separate live values even if they differ. The original readers
+without this second observation continue to reject the mismatches here.

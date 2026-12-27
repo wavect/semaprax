@@ -579,6 +579,19 @@ arithmetic cost one `HEADER_STEP` before inspecting the candidate. Keep
 the eight bookkeeping footprints, raw source, child and identity charges,
 imports, additional materializations and every live construction debit.
 
+In the final mode-six pair only, a read of a unique, unshadowed primitive
+value parameter in such an owner (#3386) can also omit the four owned
+storage footprints at that variable. Binding lookup produces a non-owning
+place. Neither the inventory nor the cleanup plan creates a temporary or
+owned argument slot for it. Inline parents keep their carriers. The prior
+scalar-identity census supplies the witness, with no second lookup or new
+backing. Each arm prepays one fixed proof step (160 bytes on x64) per
+candidate, including span misses. Require a nonempty name of at most 64
+bytes other than `result`, with exactly that span width inside the root.
+Keep the earlier prices for captures, methods, ambiguous bindings, views,
+defaults and additional materializations. All loan, identity, call-epoch,
+bookkeeping and actual construction charges remain independent.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical
@@ -636,6 +649,28 @@ local output without cloning an authored Program. A fixed-size index orders
 modules by descending full-minus-retained HIR overhead, with a path tie-break;
 the forecast and resolver use the same order. Completed outputs are restored
 to canonical path order before validation and publication.
+
+On the live uncached import route only, [#3388](https://github.com/wavect/semaprax/issues/3388)
+excludes the caller's borrowed expression slots from this synthetic AST peak.
+The existing raw census adds one `size_of::<Expr>()` for each expression
+visited by `ast_expr_cost_at`. Inline parents already exclude that slot.
+Capture the count immediately after the authored program, before any private
+layout, stub, wrapper or default. The checked product leaves all strings,
+other payloads, generated declarations and the input carrier charged. The
+full census still completes, including its limit checks. No static forecast,
+resolution, validation or cache charge changes.
+
+The original import verifier and immutable authored map bind every target.
+The live proof additionally rejects duplicate IDs or aliases, protocol imports,
+Vec/Box wrapper candidates, detached callers, any source with a record invariant
+and inventories above 32 imports or 64 modules. A successful ordinary census
+has indexed every one of those imports, so the subsequent typed constructor
+selects the borrowed view. Other inputs retain the prior peak calculation.
+The ledger pays the proof on misses too and charges only positive increases
+in the watermark. Check sticky refusal even when there is no increase. Small
+modules can cost more. The `uncached_peak::borrowed::tests` controls compare
+the same physical constructor and resolution through release on both sides.
+Any reduction is in the reservation for a copy already absent from this path.
 
 For the same mode-six route, [record descriptor forecasts](DESCRIPTOR-FORECAST-V1.md)
 can charge a smaller text buffer for a literal sort, uniqueness check or

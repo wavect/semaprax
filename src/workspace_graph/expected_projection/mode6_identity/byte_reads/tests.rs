@@ -18,7 +18,8 @@ pub(in crate::workspace_graph::expected_projection::mode6_identity) fn prior_sou
             crate::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
         )
     };
-    let (a, change) = include_str!("../mod.rs")
+    let original_module = super::super::parameter_reads::tests::prior_source();
+    let (a, change) = original_module
         .split_once("                            // BEGIN static byte callee\n")
         .unwrap();
     let b = change
@@ -38,7 +39,7 @@ pub(in crate::workspace_graph::expected_projection::mode6_identity) fn prior_sou
         hash(&original),
         "6422a92e3d27998a8b5403bc01e97a224d26c13a49f7919148d3b40a914c1af6"
     );
-    let header = include_str!("../header_tests.rs").replace(
+    let header = super::super::parameter_reads::tests::prior_header().replace(
         "    let prior = super::byte_reads::tests::prior_source();\n    let current = prior\n",
         "    let current = include_str!(\"mod.rs\")\n",
     );
@@ -56,6 +57,7 @@ const DOC: &str = include_str!(concat!(
 
 #[test]
 fn byte_callees_reconcile_document_slots_scratch_and_real_hir() {
+    let _storage = super::super::parameter_reads::previous();
     let programs = [crate::parse(DOC, "doc.spx").unwrap()];
     let p = &programs[0];
     let index = index_authored(&programs).unwrap();
@@ -199,6 +201,7 @@ fn compare(p: &Program, owners: &[Program], slots: usize, attempts: usize) {
 
 #[test]
 fn byte_callees_authenticate_binding_owner_shape_and_refusal_frontier() {
+    let _storage = super::super::parameter_reads::previous();
     let probe = |p: &Program, slots, attempts| compare(p, std::slice::from_ref(p), slots, attempts);
     let p = parse(READ);
     probe(&p, 1, 1);

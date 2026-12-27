@@ -3231,6 +3231,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/fields.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
         "src/workspace_graph/expected_projection/prelude_forecast.rs",
         "src/workspace_graph/expected_projection/record_traversal.rs",
         "src/workspace_graph/expected_projection/retained_scratch.rs",
@@ -3256,6 +3257,7 @@
         "src/workspace_graph/expected_projection/type_rewrite.rs",
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs",
         "src/workspace_graph/generic_type_import.rs",
         "src/workspace_graph/generic_type_import/receiving.rs",
@@ -3270,9 +3272,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "fcbf2098f202d5cf3950e8cfb14ed2bc633faffc5045bfeba7dda8d96d30b2d1",
-      "full_raw_sha256": "7cdb3a71520b513259c9cc81f642d313850974c0ac6cbc1354c97be26aea2c0a",
-      "full_authenticated_production_sha256": "9fcb0a1a99e07f2fcc138e151d3635ceffd5e7978857e4a35cb56befd27309ae"
+      "full_manifest_sha256": "b6949d6fa5336846a1cbd1da1d9ae96e1cb39a30dd5aa5b3b2b6e10aaffbd1d7",
+      "full_raw_sha256": "61e15063cec9ce2f5c9c900f25af4fad8b8b05be5532cc3854cb4d7d3f63cb9b",
+      "full_authenticated_production_sha256": "566734caaaff8c28ad598a11c60780a02c496cc5cded97da112cde0415a4c09b"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3649,6 +3651,8 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/view_read_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads/tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/root_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/view_call_tests.rs",
@@ -3742,6 +3746,8 @@
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_absence_tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed/tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak/retained_scratch_tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak_before.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs",
@@ -3818,6 +3824,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/fields.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/parameter_reads.rs",
         "src/workspace_graph/expected_projection/prelude_forecast.rs",
         "src/workspace_graph/expected_projection/private_layout.rs",
         "src/workspace_graph/expected_projection/private_layout/authority.rs",
@@ -3857,6 +3864,7 @@
         "src/workspace_graph/expected_projection/type_rewrite.rs",
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs"
       ],
       "fully_authenticated_outside_production": [
@@ -4615,9 +4623,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "ca491fc44bdeb38a641c0a81dffef74fa581c2a525590310e7595293aa401366",
-      "full_raw_sha256": "729d939299a4757c7fdbf46c328f115e253719b14a9aa68cd2266f6b2cba0628",
-      "full_authenticated_production_sha256": "47c9006e17ce76c5de54a996963b7336fa0ecd37ae1079e43211fbd88f57d286"
+      "full_manifest_sha256": "3e84dc41186d71ff3640bd1fa71eb20fac01585d4cfa0b627311758905d49551",
+      "full_raw_sha256": "27c052636abc3f92aa1394932ec9b3a0b6c873edc29e04ccfd58fb4b0fa983da",
+      "full_authenticated_production_sha256": "5ab85471fb5eab813b2ca6fef9d05a7f900de73eeacae9039c0a65df7452d5e6"
     }
   }
 }

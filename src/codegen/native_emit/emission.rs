@@ -399,11 +399,22 @@ fn emit_hir_c_with_validated_kind(
             output_profile.is_language_command(),
             output_profile.string_runtime(),
         );
-    } else {
+    } else if output_profile == NativeOutputProfile::Legacy && semantic.is_none() {
         emit_native_prelude_profile(
             &mut output,
             &resource_abi,
             program,
+            output_profile.string_runtime(),
+        );
+    } else {
+        // StdoutTranscript shares Legacy's string representation, but only
+        // ordinary validated C may select the plain scalar runtime.
+        emit_native_prelude_inner(
+            &mut output,
+            &resource_abi,
+            program,
+            ScalarRuntime::Public,
+            false,
             output_profile.string_runtime(),
         );
     }

@@ -84,6 +84,7 @@ const SOURCE: &str = r#"module headers;
 
 #[test]
 fn function_header_full_and_retained_price_authored_only_through_drop() {
+    let _storage = super::parameter_reads::previous();
     for imported in [false, true] {
         let mut programs = vec![crate::parse(SOURCE, "headers.spx").unwrap()];
         if imported {

@@ -43,6 +43,10 @@ on:
         description: Measure the three Project owners and Normalizer under the original 64 MiB limit
         type: boolean
         default: false
+      shipping_layout:
+        description: With original_cap, original_receivers and resume_carriers, distinguish both live layouts
+        type: boolean
+        default: false
       original_receivers:
         description: Measure Normalizer alone, or audit both forecast refusals when combined with original_cap
         type: boolean
@@ -130,8 +134,63 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
+      - name: Compare ordinary owners with a settled production-layout observer
+        if: ${{ inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers }}
+        id: shipping
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3387_shipping.py
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+          tap=(python3 -IB scripts/opt3387_image.py)
+          "${tap[@]}" apply "$GITHUB_SHA" "$D"
+          cargo test --offline --locked --no-run -p semaprax --test project
+          harness=()
+          for f in target/debug/deps/project-*; do
+            if [[ -f "$f" && -x "$f" ]]; then harness+=("$f"); fi
+          done
+          test "${#harness[@]}" = 1
+          "${tap[@]}" observe "$GITHUB_SHA" "$D" "${harness[0]}" target/debug/semaprax | tee "$D/shipping.log"
+          "${tap[@]}" settle "$GITHUB_SHA" "$D"
+          python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json"
+      - name: Capture the independent mode-six rows with one library build
+        if: steps.shipping.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          root=cleanup_plan::replay::physical_storage::representative_measurements::applications
+          for pair in original_cap_owner_outcomes:forecast original_cap_catalog_trace:catalog-trace; do
+            name="$root::${pair%:*}"
+            log="$D/${pair#*:}.log"
+            selected="$D/selected.log"
+            if [[ "$pair" == *:catalog-trace ]]; then selected="$D/catalog-selected.log"; fi
+            cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$log" | tee "$selected" || {
+              tail -c 2600 "$log"
+              exit 1
+            }
+            test "$(grep -Fxc "test $name ... ok" "$selected")" = 1
+          done
+          python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
+      - name: Check parameter storage and borrowed caller peak
+        if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=workspace_graph::expected_projection::mode6_identity
+          cases=(
+            "$root::parameter_reads::tests::"
+            "$root::byte_reads::tests::"
+            "$root::header_tests::"
+            "$root::root_tests::"
+            workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_
+          )
+          log="$RUNNER_TEMP/parameter-reads.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq 'test result: ok. 16 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
-        if: inputs.original_cap && inputs.original_receivers
+        if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash
         run: |
           set -euo pipefail
@@ -145,7 +204,7 @@ jobs:
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
       - name: Check primitive signature traversal, borrowed preludes and byte frames
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -213,7 +272,7 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check exact UTF-8 validation counts and text comparison behavior
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -239,7 +298,7 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
       - name: Check signature paths and typed format workers before caller attribution
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -253,14 +312,14 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Forward diagnostic caller locations after measuring the uninstrumented owner
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         id: attribution
         shell: bash
         run: |
           set -euo pipefail
           python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/catalog-patch.json"
       - name: Reconcile the original Catalog owner and map the first refusal
-        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -272,7 +331,7 @@ jobs:
           }
           python3 -IB scripts/opt3372_catalog.py report "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json" "$D/catalog-trace.log" "$D/catalog-selected.log" | tee "$D/catalog-report.json"
       - name: Measure suffix filter costs and recover earlier alias controls
-        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -296,6 +355,8 @@ jobs:
           name: forecasts-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/measure.log
+            ${{ runner.temp }}/shipping*
+            ${{ runner.temp }}/parameter-reads.log
             ${{ runner.temp }}/selected.log
             ${{ runner.temp }}/forecast.log
             ${{ runner.temp }}/forecast.json
@@ -712,39 +773,50 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
-      - name: Verify native loop exits, measured units and exact indexed wire boundary
+      - name: Check first failures, exact timed units and canonical pair projections
         if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            indexed::indexed_shared_helper_fits_minimum_and_charges_the_exact_wire_before_newline
+            casts::casts_out_of_range_fail_checked
+            status_abi::native_entry_wrapper_preserves_arithmetic_failure_compatibility
             status_abi::native_scalar_status_out_abi_preserves_poison_and_exact_failures
             status_abi::native_status_arena_exhaustion_never_returns_a_language_token
             status_abi::loop_guards_match_complete_measured_translation_units
-            printing_web::scoped_pair::reachable_pair_dispatches_only_on_taken_iterations
+            printing_web::scoped_pair::pair_binding_compacts_in_order_and_keeps_comments_and_generated_names
+            printing_web::scoped_pair::pair_binding_keeps_explicit_projections_and_other_discards_visible
+            printing_web::scoped_pair::pair_binding_revalidates_edited_projections_and_new_readers
             printing_web::scoped_pair::pair_binding_preserves_multiple_uses_and_the_canonical_graph
             printing_web::scoped_pair::pair_binding_avoids_capture_and_respects_function_shadowing
             printing_web::scoped_pair::pair_binding_keeps_shape_checks_and_first_failure
             printing_web::scoped_pair::pair_binding_right_finishes_first_without_reordering_results_or_failures
           )
           log="$RUNNER_TEMP/opt-1.log"
-          cargo test --offline --locked --color never -p semaprax --test agent_context_v2 --test language --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          cargo test --offline --locked --color never -p semaprax --test language --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
-      - name: Check frozen scalar template and stack admission plus the ordinary caller trial
+      - name: Check the frozen scalar template, prior source receipts and validation reuse
         if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            literal_format::tests::helper_layout::generated::retained::lowering::direct_tail_rebuilds_an_ordinary_call_with_funded_source_origins
+            workspace_graph::expected_projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
+            workspace_graph::expected_projection::import_stub::core_proofs::tests::complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
+            workspace_graph::expected_projection::prelude_forecast::tests::complete_receiving_sources_reconstruct_pinned_originals
             codegen::tests::scalar_c_output_matches_the_committed_pre_resource_template_baseline
-            wasm::aggregate::call_admission::tests::bounded_data_leaves_require_the_complete_inventory_and_actual_frame_bound
-            wasm::aggregate::tests::call_admission_gate::a_frame_without_room_on_the_shadow_stack_gets_the_call_depth_status
-            wasm::data_exports::tests::exact_public_abi_is_sorted_and_stable
-            wasm::data_exports::tests::hostile_public_shapes_and_closed_programs_are_rejected
+            cache_codec::carriers::tests::scoped_pair_syntax_roundtrip_keeps_binding_and_rejects_unknown_tag
+            codegen::native_scalar_runtime::tests::plain_scalar_runtime_preserves_checked_code_and_refuses_other_profiles
+            codegen::native_emit::emission::validation_reuse_tests::ordinary_route_matches_complete_previous_emission_and_removes_one_validation
+            codegen::native_emit::emission::validation_reuse_tests::hostile_hir_and_profile_diagnostics_keep_original_precedence
+            codegen::native_emit::emission::validation_reuse_tests::initial_h006_refusal_is_unchanged_and_never_reaches_abi
+            codegen::native_emit::emission::validation_reuse_tests::active_budget_removes_exactly_the_duplicate_validator_debits
+            codegen::native_emit::emission::validation_reuse_tests::ordinary_receivers_replay_loan_inventory_cleanup_status_and_identity
+            codegen::native_emit::emission::validation_reuse_tests::inherited_ordinary_provider_receipt_refuses_foreign_programs_and_selected_profiles
+            codegen::native_emit::emission::validation_reuse_tests::candidate_staged_receipt_preserves_native_bytes_and_output_refusal
+            codegen::native_emit::emission::validation_reuse_tests::candidate_staged_receipt_refuses_mutated_hir_before_emission
           )
           log="$RUNNER_TEMP/opt-2.log"
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"

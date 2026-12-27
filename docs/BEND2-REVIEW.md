@@ -269,3 +269,37 @@ With guards, the mask took the plain loop from 19.657 to 13.715 ms.
 Bend still won that case at 10.992 ms. SEMAPRAX took 13.697 ms against
 Bend's 48.706 ms with the untaken pair. That branch starts no worker
 on the SEMAPRAX path. No inference about parallel scaling follows.
+
+### Keeping both names when a serial operation becomes parallel
+
+The [four pricing inputs](../benchmarks/bend2-law-v1/fixtures/pair-binding-v1)
+calculate goods and fee separately and use each result three times.
+Binding the two results directly costs one more token than the original
+two serial statements. It saves ten compared with introducing a pair
+and writing both projections. Replacing all uses with projections
+requires changing the following conditional as well.
+
+| SEMAPRAX variant | Source bytes | Source tokens | Replacement tokens | Formatted bytes | Formatted tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Serial | 310 | 102 | 16 | 318 | 109 |
+| Pair and two bindings | 358 | 113 | 27 | 366 | 120 |
+| Pair and inline projections | 338 | 105 | 35 | 346 | 112 |
+| Named pair | 313 | 103 | 17 | 366 | 126 |
+
+Both pinned tokenizers give the same numbers. The replacement counts
+complete lines through the last changed line, including their newlines.
+The serial row counts the original bindings. The inline edit replaces
+32 tokens including the conditional. This is a cost for a specific edit
+within SEMAPRAX. There is no matched Bend authoring transcript here.
+
+The [hosted check](https://github.com/wavect/semaprax/actions/runs/52140883571/job/161229327066)
+on 9765a6422 accepted all four files and reparsed their formatted output.
+The named form returned 105. The formatter expands it with the fresh
+name `_if1`, which costs **six more tokens** in the complete file than
+the handwritten temporary `pair`. The [receipt](../benchmarks/bend2-law-v1/evidence/pair-binding-cost-v1.json)
+records both forms. Recount offline with the same vocabulary cache.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/pair_binding.py" | cmp - "$B/evidence/pair-binding-cost-v1.json"
+```

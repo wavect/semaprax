@@ -23,6 +23,21 @@ pub enum LetSyntax {
     /// The same check after a pass: in front of the condition of a `while`, or
     /// of the body where the condition is `true`.
     InvariantPass,
+    /// The parser's temporary for a two-name scoped pair.
+    ScopedPair(ScopedPairSyntax),
+}
+
+/// The two source offsets are provenance, never authority to hide a binding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedPairSyntax {
+    pub(crate) left: usize,
+    pub(crate) right: usize,
+}
+
+impl ScopedPairSyntax {
+    pub fn matches(&self, left: usize, right: usize) -> bool {
+        (self.left, self.right) == (left, right)
+    }
 }
 
 /// A recorded reason. It grants no authority and never reaches checked HIR.

@@ -132,7 +132,7 @@ def refusal(modules):
     return None
 
 
-def reconcile(name, records, log):
+def reconcile(name, records, log, *, live=None):
     owner, step, *modules = records
     count, digest = OWNERS[name]
     require([r["schema"] for r in records] == [OWNER, STEP] + [MODULE] * count
@@ -153,7 +153,7 @@ def reconcile(name, records, log):
                                       for j, key in enumerate(TERMS.split(","))})
     stop = refusal(modules)
     if stop is None:
-        return later_window(name, owner, step, modules, summary, log)
+        return later_window(name, owner, step, modules, summary, log, live=live)
     require(owner["message"] == LIMIT and owner["code"] == "SPX-G171"
             and step["would_refuse"] is True, name)
     row, phase, i, before, extra = stop
@@ -182,7 +182,7 @@ def match_denial(name, help_text, log):
         require(log.count(f"error[SPX-G171]: {LIMIT}\n  help: {help_text}\n") == 1, name)
 
 
-def later_window(name, owner, step, modules, summary, log):
+def later_window(name, owner, step, modules, summary, log, *, live=None):
     """Only after both charges of every sorted module independently fit."""
     total = summary["retained_sum"]
     scratch = 74 * max(r["maximum_covered_function"] for r in modules)
@@ -204,6 +204,13 @@ def later_window(name, owner, step, modules, summary, log):
     if failed:
         require(summaries == [f"- {label} — refused at 64 MiB (unqualified)"], name)
         help_text = owner["help"]
+        if live is not None and end <= CAP and name == NORMAL:
+            # Both production-layout observations must already agree. The
+            # test-layout observer separately authenticates the static peak.
+            # Its first live payer can differ. Keep that discrepancy explicit.
+            summary["test_layout_help"] = help_text
+            help_text = live(name, help_text)
+            summary["shipping_help"] = help_text
         match_denial(name, help_text, log)
         if end > CAP:
             require(f"final retained-validation forecast: all {len(modules)} module(s) retain "
@@ -232,13 +239,13 @@ def later_window(name, owner, step, modules, summary, log):
                 first_refusal=expected if end > CAP else None)
 
 
-def read(lines, log):
+def read(lines, log, *, live=None):
     rows = [json.loads(line, object_pairs_hook=unique) for line in lines if line.startswith("{")]
     selected = [r for r in rows if r.get("schema") in (OWNER, STEP, MODULE)]
     history = [r for r in rows if r.get("schema") in (PASS, PREFIX)]
     results = []
     for name, (count, _) in OWNERS.items():
-        results.append(reconcile(name, selected[:count + 2], log))
+        results.append(reconcile(name, selected[:count + 2], log, live=live))
         peak = check_pass(name, selected[1], selected[2:count + 2], history)
         if results[-1].get("outcome") == "live_refused":
             require(f"forecast {peak} bytes for {count} module(s) and fit within {CAP},"

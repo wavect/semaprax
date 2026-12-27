@@ -77,7 +77,7 @@ gh api -H 'Accept: application/vnd.github.v3.diff' repos/wavect/semaprax/pulls/8
 
 ## Published review ranges
 
-The [release review branch](https://github.com/wavect/semaprax/tree/review/opt873-release-partitions)
+The [release review tag](https://github.com/wavect/semaprax/tree/review/opt873-release-partitions)
 ends at `70a15205cb0853e084412115ea48b4553d45f42d`. GitHub reports the same final tree
 as the merged release. Its 105 contiguous review ranges contain at most
 300 changed paths each. GitHub Compare returned exactly the expected changed
@@ -97,6 +97,14 @@ modes and blob IDs to each base reproduced its hosted head tree. Raw diff
 delivery and replacement pull-request mergeability still need verification.
 The separate archive qualification also requires four original Git commit
 bindings that remain unavailable.
+
+On 27 December 2026 the six review branches were archived as lightweight
+tags with the same names. Git and the GitHub refs API returned the exact
+original commits for all six tags. The two publication histories
+(`review/opt873-release-partitions` and `review/opt873-compressed-archive-window`)
+end at the same tree as the merged release. The four
+`review/opt873-bounded-archive-<checkpoint>` tags preserve the commit
+sequences and trees indexed below. These are review records only.
 
 ### Ordered tree replay and pull-request inventory, 2026-12-11
 
@@ -123,7 +131,7 @@ individual Compare ranges and archive commit diffs remain available evidence.
 Per-partition PR diff and mergeability results still require actual PRs.
 
 Run the checker against a local repository containing the original release
-commits and the published review branch. It reads local trees with lazy
+commits and the published review tag. It reads local trees with lazy
 fetching disabled, hashes each reconstructed Git tree, and leaves the index
 and working tree untouched. The optional GitHub check reads all PR base/head
 pairs and compares their tree IDs. [Replay checker](check_order.py)
@@ -132,7 +140,7 @@ pairs and compares their tree IDs. [Replay checker](check_order.py)
 git init --bare review.git
 git -C review.git remote add origin https://github.com/wavect/semaprax.git
 git -C review.git fetch --no-tags --filter=blob:none --depth=720 origin \
-  refs/heads/review/opt873-release-partitions:refs/heads/review
+  refs/tags/review/opt873-release-partitions:refs/heads/review
 git -C review.git fetch --no-tags --filter=blob:none --depth=2 origin \
   ca8d5877c59015fc44ef6ff616057efebbfd2661:refs/heads/release-merge
 python3 check_order.py review.git

@@ -1,0 +1,1297 @@
+{
+  "authority": false,
+  "base_receipt": {
+    "sha256": "402438abcf3cbd3a4bfdfd70b8687b2f4ec389da687470e38920ddd6c76c8ca7",
+    "size": 6468
+  },
+  "bend_revision": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50",
+  "bendrts": "--threads 2",
+  "complete": true,
+  "driver": {
+    "sha256": "58562bd9b53ea5577fb768f71f6793835f34c8dddeec514e0b281127f9c5331a",
+    "size": 15993
+  },
+  "os": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "processes": [
+    {
+      "argv": [
+        "git",
+        "-C",
+        "<bend>",
+        "rev-parse",
+        "HEAD"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50\n"
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "<bend>",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        "bend2"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "--version"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "Apple clang version 21.0.0 (clang-2100.1.1.101)\nTarget: arm64-apple-darwin25.5.0\nThread model: posix\nInstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n"
+    },
+    {
+      "argv": [
+        "<bun>",
+        "--version"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "1.2.5\n"
+    },
+    {
+      "argv": [
+        "<semaprax>",
+        "build",
+        "<scratch>/once/plain.spx",
+        "--target",
+        "native",
+        "-o",
+        "<scratch>/once/arm0"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "built native executable <scratch>/once/arm0\n"
+    },
+    {
+      "argv": [
+        "<semaprax>",
+        "build",
+        "<scratch>/once/pair.spx",
+        "--target",
+        "native",
+        "-o",
+        "<scratch>/once/arm1"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "built native executable <scratch>/once/arm1\n"
+    },
+    {
+      "argv": [
+        "<bun>",
+        "--no-install",
+        "<bend>/bend2/main.ts",
+        "<scratch>/once/plain.bend",
+        "-o",
+        "<scratch>/once/arm2.c"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/once/arm2.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/once/arm2"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<bun>",
+        "--no-install",
+        "<bend>/bend2/main.ts",
+        "<scratch>/once/pair.bend",
+        "-o",
+        "<scratch>/once/arm3.c"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/once/arm3.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/once/arm3"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "<scratch>/once/probe1.c",
+        "-o",
+        "<scratch>/once/probe1"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<scratch>/once/probe1"
+      ],
+      "status": 0,
+      "stderr": "1 1\n0 658017775 1\n1 658017775 2\n",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/once/probe3.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/once/probe3"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<scratch>/once/probe3"
+      ],
+      "status": 0,
+      "stderr": "1 1\n0 658017775 1\n1 658017775 1\n",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<semaprax>",
+        "build",
+        "<scratch>/all/plain.spx",
+        "--target",
+        "native",
+        "-o",
+        "<scratch>/all/arm0"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "built native executable <scratch>/all/arm0\n"
+    },
+    {
+      "argv": [
+        "<semaprax>",
+        "build",
+        "<scratch>/all/pair.spx",
+        "--target",
+        "native",
+        "-o",
+        "<scratch>/all/arm1"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "built native executable <scratch>/all/arm1\n"
+    },
+    {
+      "argv": [
+        "<bun>",
+        "--no-install",
+        "<bend>/bend2/main.ts",
+        "<scratch>/all/plain.bend",
+        "-o",
+        "<scratch>/all/arm2.c"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/all/arm2.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/all/arm2"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<bun>",
+        "--no-install",
+        "<bend>/bend2/main.ts",
+        "<scratch>/all/pair.bend",
+        "-o",
+        "<scratch>/all/arm3.c"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/all/arm3.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/all/arm3"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "<scratch>/all/probe1.c",
+        "-o",
+        "<scratch>/all/probe1"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<scratch>/all/probe1"
+      ],
+      "status": 0,
+      "stderr": "32 32\n0 31 1\n0 75 1\n0 1468 1\n0 44681 1\n0 1384297 1\n0 42912437 1\n0 1330284806 1\n0 436638963 1\n0 650905267 1\n0 850709791 1\n0 602199120 1\n0 1488302941 1\n0 1040233981 1\n0 34998153 1\n0 1084942234 1\n0 1420954055 1\n0 1099902279 1\n0 1884715507 1\n0 444121828 1\n0 882874417 1\n0 1599302801 1\n0 186262621 1\n0 1479173678 1\n0 757227163 1\n0 1999205339 1\n0 1845823175 1\n0 1385943416 1\n0 14572805 1\n0 451756837 1\n0 1119559985 1\n0 346621122 1\n0 7836527 1\n1 31 2\n1 75 3\n1 1468 4\n1 44681 5\n1 1384297 6\n1 42912437 7\n1 1330284806 8\n1 436638963 9\n1 650905267 10\n1 850709791 11\n1 602199120 12\n1 1488302941 13\n1 1040233981 14\n1 34998153 15\n1 1084942234 16\n1 1420954055 17\n1 1099902279 18\n1 1884715507 19\n1 444121828 20\n1 882874417 21\n1 1599302801 22\n1 186262621 23\n1 1479173678 24\n1 757227163 25\n1 1999205339 26\n1 1845823175 27\n1 1385943416 28\n1 14572805 29\n1 451756837 30\n1 1119559985 31\n1 346621122 32\n1 7836527 33\n",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<clang>",
+        "-std=c11",
+        "-O3",
+        "<scratch>/all/probe3.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "<scratch>/all/probe3"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<scratch>/all/probe3"
+      ],
+      "status": 0,
+      "stderr": "32 32\n0 31 1\n0 75 1\n0 1468 1\n0 44681 1\n0 1384297 1\n0 42912437 1\n0 1330284806 1\n0 436638963 1\n0 650905267 1\n0 850709791 1\n0 602199120 1\n0 1488302941 1\n0 1040233981 1\n0 34998153 1\n0 1084942234 1\n0 1420954055 1\n0 1099902279 1\n0 1884715507 1\n0 444121828 1\n0 882874417 1\n0 1599302801 1\n0 186262621 1\n0 1479173678 1\n0 757227163 1\n0 1999205339 1\n0 1845823175 1\n0 1385943416 1\n0 14572805 1\n0 451756837 1\n0 1119559985 1\n0 346621122 1\n0 7836527 1\n1 31 1\n1 75 1\n1 1468 1\n1 44681 1\n1 1384297 1\n1 42912437 1\n1 1330284806 1\n1 436638963 2\n1 650905267 1\n1 850709791 1\n1 602199120 1\n1 1488302941 1\n1 1040233981 1\n1 34998153 1\n1 1084942234 1\n1 1420954055 2\n1 1099902279 1\n1 1884715507 2\n1 444121828 1\n1 882874417 1\n1 1599302801 1\n1 186262621 2\n1 1479173678 2\n1 757227163 1\n1 1999205339 2\n1 1845823175 2\n1 1385943416 2\n1 14572805 1\n1 451756837 1\n1 1119559985 2\n1 346621122 2\n1 7836527 2\n",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "<bend>",
+        "rev-parse",
+        "HEAD"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50\n"
+    },
+    {
+      "argv": [
+        "git",
+        "-C",
+        "<bend>",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        "bend2"
+      ],
+      "status": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm0"
+      ],
+      "ns": 313715708,
+      "sample": {
+        "block": -1,
+        "name": "plain.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm1"
+      ],
+      "ns": 296880375,
+      "sample": {
+        "block": -1,
+        "name": "pair.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm2"
+      ],
+      "ns": 312861875,
+      "sample": {
+        "block": -1,
+        "name": "plain.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm3"
+      ],
+      "ns": 328320750,
+      "sample": {
+        "block": -1,
+        "name": "pair.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm0"
+      ],
+      "ns": 327472000,
+      "sample": {
+        "block": -1,
+        "name": "plain.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm1"
+      ],
+      "ns": 304692250,
+      "sample": {
+        "block": -1,
+        "name": "pair.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm2"
+      ],
+      "ns": 318483458,
+      "sample": {
+        "block": -1,
+        "name": "plain.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm3"
+      ],
+      "ns": 300069000,
+      "sample": {
+        "block": -1,
+        "name": "pair.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm0"
+      ],
+      "ns": 7569750,
+      "sample": {
+        "block": 0,
+        "name": "plain.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm1"
+      ],
+      "ns": 4660792,
+      "sample": {
+        "block": 0,
+        "name": "pair.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm3"
+      ],
+      "ns": 4269834,
+      "sample": {
+        "block": 0,
+        "name": "pair.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm2"
+      ],
+      "ns": 3897750,
+      "sample": {
+        "block": 0,
+        "name": "plain.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm0"
+      ],
+      "ns": 3672583,
+      "sample": {
+        "block": 0,
+        "name": "plain.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm1"
+      ],
+      "ns": 4032667,
+      "sample": {
+        "block": 0,
+        "name": "pair.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm3"
+      ],
+      "ns": 3958166,
+      "sample": {
+        "block": 0,
+        "name": "pair.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm2"
+      ],
+      "ns": 3353208,
+      "sample": {
+        "block": 0,
+        "name": "plain.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm1"
+      ],
+      "ns": 3583458,
+      "sample": {
+        "block": 1,
+        "name": "pair.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm2"
+      ],
+      "ns": 3194666,
+      "sample": {
+        "block": 1,
+        "name": "plain.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm0"
+      ],
+      "ns": 2841584,
+      "sample": {
+        "block": 1,
+        "name": "plain.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm3"
+      ],
+      "ns": 3179084,
+      "sample": {
+        "block": 1,
+        "name": "pair.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm1"
+      ],
+      "ns": 2896084,
+      "sample": {
+        "block": 1,
+        "name": "pair.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm2"
+      ],
+      "ns": 3026625,
+      "sample": {
+        "block": 1,
+        "name": "plain.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm0"
+      ],
+      "ns": 2757292,
+      "sample": {
+        "block": 1,
+        "name": "plain.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm3"
+      ],
+      "ns": 2996250,
+      "sample": {
+        "block": 1,
+        "name": "pair.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm2"
+      ],
+      "ns": 2688167,
+      "sample": {
+        "block": 2,
+        "name": "plain.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm3"
+      ],
+      "ns": 2795084,
+      "sample": {
+        "block": 2,
+        "name": "pair.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm1"
+      ],
+      "ns": 2439375,
+      "sample": {
+        "block": 2,
+        "name": "pair.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm0"
+      ],
+      "ns": 2440583,
+      "sample": {
+        "block": 2,
+        "name": "plain.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm2"
+      ],
+      "ns": 2614584,
+      "sample": {
+        "block": 2,
+        "name": "plain.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm3"
+      ],
+      "ns": 2630084,
+      "sample": {
+        "block": 2,
+        "name": "pair.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm1"
+      ],
+      "ns": 2844041,
+      "sample": {
+        "block": 2,
+        "name": "pair.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm0"
+      ],
+      "ns": 2265791,
+      "sample": {
+        "block": 2,
+        "name": "plain.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm3"
+      ],
+      "ns": 2545791,
+      "sample": {
+        "block": 3,
+        "name": "pair.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm0"
+      ],
+      "ns": 2218500,
+      "sample": {
+        "block": 3,
+        "name": "plain.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm2"
+      ],
+      "ns": 2462167,
+      "sample": {
+        "block": 3,
+        "name": "plain.bend",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/all/arm1"
+      ],
+      "ns": 2778125,
+      "sample": {
+        "block": 3,
+        "name": "pair.spx",
+        "schedule": "all"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "485864673\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm3"
+      ],
+      "ns": 2345125,
+      "sample": {
+        "block": 3,
+        "name": "pair.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm0"
+      ],
+      "ns": 2080500,
+      "sample": {
+        "block": 3,
+        "name": "plain.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm2"
+      ],
+      "ns": 2171417,
+      "sample": {
+        "block": 3,
+        "name": "plain.bend",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    },
+    {
+      "argv": [
+        "<scratch>/once/arm1"
+      ],
+      "ns": 2111875,
+      "sample": {
+        "block": 3,
+        "name": "pair.spx",
+        "schedule": "once"
+      },
+      "status": 0,
+      "stderr": "",
+      "stdout": "3263771719\n"
+    }
+  ],
+  "python": "3.13.13",
+  "schedules": {
+    "all": {
+      "arms": {
+        "pair.bend": {
+          "binary": {
+            "sha256": "658123e3c0e43b8d04a3f7665b14a6e6a548b1079614e373745a4ef508103c47",
+            "size": 71704
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O3",
+            "<scratch>/all/arm3.c",
+            "-lpthread",
+            "-lm",
+            "-o",
+            "<scratch>/all/arm3"
+          ],
+          "dispatch": {
+            "different_thread_pairs": 11,
+            "join_continuations": 32,
+            "task_pairs": 32
+          },
+          "max_ns": 3958166,
+          "median_ns": 2904584.0,
+          "min_ns": 2545791,
+          "probe_binary": {
+            "sha256": "669098bc18d8ce1901ed008d798c07a9c6db282123ed787cc692298b7acc1250",
+            "size": 71976
+          },
+          "probe_source": {
+            "sha256": "6a9ed5b3ed97c369da8b11349f0846c677f2ab4a5ca14bc508a35e74c8c53124",
+            "size": 84645
+          },
+          "source": {
+            "sha256": "f396ea5295423b397a903aefc1a10add7faf7fc6da78077c951660aa213253ae",
+            "size": 610
+          },
+          "text": "import Base\n\ndef low(n: U32) -> U32:\n  (n / 2 : U32)\n\ndef high(+n: U32) -> U32:\n  (n - (n / 2 : U32) : U32)\n\ndef step(+n: U32, rare: Bool) -> U32:\n  match rare:\n    case True{}:\n      a b = low(n) high(n)\n      ((a * 3 : U32) + b : U32)\n    case False{}:\n      n\n\ndef walk(count: Nat, +acc: U32, +rare: Bool) -> U32:\n  match count:\n    case 0n:\n      acc\n    case 1n+(+rest):\n      +i = U32.from_nat(rest)\n      term = step(((acc / 2 : U32) + i : U32), Bool.or(rare, U32.is_eq(i, 17)))\n      walk(rest, ((acc * 30 : U32) + term : U32), rare)\n\ndef main() -> IO(Unit):\n  IO.print(U32.show(walk(32n, 1, True{})))\n",
+          "tokens": {
+            "cl100k_base": 245,
+            "o200k_base": 244
+          },
+          "translation_unit": {
+            "sha256": "21f2ba83a411f6c083fdb4e8b907577d5b64eae0b8ff0a010b53687c198ae9ce",
+            "size": 83607
+          }
+        },
+        "pair.spx": {
+          "binary": {
+            "sha256": "8370dc9ce97142a53c97cd0335bdb018b46b059254660250c14a9117995f8d15",
+            "size": 34696
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread",
+            "<scratch>/.semaprax-native-22917-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22917-0/program"
+          ],
+          "dispatch": {
+            "different_thread_pairs": 32,
+            "pthread_joins": 32,
+            "pthread_starts": 32
+          },
+          "max_ns": 4032667,
+          "median_ns": 3213749.5,
+          "min_ns": 2778125,
+          "probe_binary": {
+            "sha256": "7d9b4d8048ad08011947fd654ae1ea7b10dbb24c9db5c6edb94482e62570ff04",
+            "size": 51544
+          },
+          "probe_source": {
+            "sha256": "1ee0b134fbb3f52354f008fdc90ddcc3ac2b4b5177d5b98584784aa602d99398",
+            "size": 44197
+          },
+          "source": {
+            "sha256": "a0a970b097396b15f5ddf3413001ccf3d274bbc8f19f60e4460b768b867fb75c",
+            "size": 680
+          },
+          "text": "module dispatch;\n\n@id(\"dispatch.low\")\nfn low(n: i64) -> i64\n{\n    n / 2\n}\n\n@id(\"dispatch.high\")\nfn high(n: i64) -> i64\n{\n    n - n / 2\n}\n\n@id(\"dispatch.step\")\nfn step(n: i64, rare: bool) -> i64\n{\n    if rare { let pair = parallel(low(n), high(n)); pair.left * 3 + pair.right } else { n }\n}\n\n@id(\"dispatch.walk\")\nfn walk(count: i64, rare: bool) -> i64\n{\n    let mut acc = 1;\n    let mut remaining = count;\n    while remaining > 0 {\n        remaining = remaining - 1;\n        let n = acc / 2 + remaining;\n        let term = step(n, rare || remaining == 17);\n        acc = (acc * 30 + term) % 4294967296;\n    }\n    acc\n}\n\n@id(\"dispatch.main\")\nfn main() -> i64\n{\n    walk(32, true)\n}\n",
+          "tokens": {
+            "cl100k_base": 228,
+            "o200k_base": 228
+          },
+          "translation_unit": {
+            "sha256": "a814fe0d95683a779aa66ca2896a69cd3d0b3510c7347384dc7faba3857f2a7e",
+            "size": 43137
+          }
+        },
+        "plain.bend": {
+          "binary": {
+            "sha256": "3144e2b228217a74bdb9a985729adba75ab767a6bfc201c465d92cda43d53bc5",
+            "size": 71288
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O3",
+            "<scratch>/all/arm2.c",
+            "-lpthread",
+            "-lm",
+            "-o",
+            "<scratch>/all/arm2"
+          ],
+          "max_ns": 3353208,
+          "median_ns": 2904625.0,
+          "min_ns": 2462167,
+          "source": {
+            "sha256": "51ea788528c676082f0f789fa72353c55964939730369dc13f6fcf57c38dee94",
+            "size": 618
+          },
+          "text": "import Base\n\ndef low(n: U32) -> U32:\n  (n / 2 : U32)\n\ndef high(+n: U32) -> U32:\n  (n - (n / 2 : U32) : U32)\n\ndef step(+n: U32, rare: Bool) -> U32:\n  match rare:\n    case True{}:\n      a = low(n)\n      b = high(n)\n      ((a * 3 : U32) + b : U32)\n    case False{}:\n      n\n\ndef walk(count: Nat, +acc: U32, +rare: Bool) -> U32:\n  match count:\n    case 0n:\n      acc\n    case 1n+(+rest):\n      +i = U32.from_nat(rest)\n      term = step(((acc / 2 : U32) + i : U32), Bool.or(rare, U32.is_eq(i, 17)))\n      walk(rest, ((acc * 30 : U32) + term : U32), rare)\n\ndef main() -> IO(Unit):\n  IO.print(U32.show(walk(32n, 1, True{})))\n",
+          "tokens": {
+            "cl100k_base": 247,
+            "o200k_base": 246
+          },
+          "translation_unit": {
+            "sha256": "e9bd77ddcfb61c01cf78eadd4e7a595ae3c9cbdb1ef0bb591bbeff0d5aa577ec",
+            "size": 91501
+          }
+        },
+        "plain.spx": {
+          "binary": {
+            "sha256": "cfb2cd6c921a55a75f59cb3fd26c17a37a12389a4186b92ac82ea01f95f7a9f1",
+            "size": 34312
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "<scratch>/.semaprax-native-22912-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22912-0/program"
+          ],
+          "max_ns": 3672583,
+          "median_ns": 2553687.5,
+          "min_ns": 2218500,
+          "source": {
+            "sha256": "7adcb457244d5924200881b3a15caa8b575e0fb94a8ecb2de9d55b5c0e556b26",
+            "size": 636
+          },
+          "text": "module dispatch;\n\n@id(\"dispatch.low\")\nfn low(n: i64) -> i64\n{\n    n / 2\n}\n\n@id(\"dispatch.high\")\nfn high(n: i64) -> i64\n{\n    n - n / 2\n}\n\n@id(\"dispatch.step\")\nfn step(n: i64, rare: bool) -> i64\n{\n    if rare { low(n) * 3 + high(n) } else { n }\n}\n\n@id(\"dispatch.walk\")\nfn walk(count: i64, rare: bool) -> i64\n{\n    let mut acc = 1;\n    let mut remaining = count;\n    while remaining > 0 {\n        remaining = remaining - 1;\n        let n = acc / 2 + remaining;\n        let term = step(n, rare || remaining == 17);\n        acc = (acc * 30 + term) % 4294967296;\n    }\n    acc\n}\n\n@id(\"dispatch.main\")\nfn main() -> i64\n{\n    walk(32, true)\n}\n",
+          "tokens": {
+            "cl100k_base": 220,
+            "o200k_base": 220
+          },
+          "translation_unit": {
+            "sha256": "5688c993aa034d5f39aa10965dda3f3abbc741ce279eea01f14c0df6dabb57f5",
+            "size": 38892
+          }
+        }
+      },
+      "expected": "485864673\n",
+      "split_inputs": [
+        31,
+        75,
+        1468,
+        44681,
+        1384297,
+        42912437,
+        1330284806,
+        436638963,
+        650905267,
+        850709791,
+        602199120,
+        1488302941,
+        1040233981,
+        34998153,
+        1084942234,
+        1420954055,
+        1099902279,
+        1884715507,
+        444121828,
+        882874417,
+        1599302801,
+        186262621,
+        1479173678,
+        757227163,
+        1999205339,
+        1845823175,
+        1385943416,
+        14572805,
+        451756837,
+        1119559985,
+        346621122,
+        7836527
+      ]
+    },
+    "once": {
+      "arms": {
+        "pair.bend": {
+          "binary": {
+            "sha256": "ad737dd544197756e18232c5ec51181c1b49d305723dc8075c8daffadb86434f",
+            "size": 71704
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O3",
+            "<scratch>/once/arm3.c",
+            "-lpthread",
+            "-lm",
+            "-o",
+            "<scratch>/once/arm3"
+          ],
+          "dispatch": {
+            "different_thread_pairs": 0,
+            "join_continuations": 1,
+            "task_pairs": 1
+          },
+          "max_ns": 4269834,
+          "median_ns": 2895667.0,
+          "min_ns": 2345125,
+          "probe_binary": {
+            "sha256": "da1197d3cf19c3ad4fe0135e5fb24e3564ab8d91c476c5637a52d03ca8f67e62",
+            "size": 71976
+          },
+          "probe_source": {
+            "sha256": "fea47ffd5b0932b08807755e82357c2e710fe5a100a6c2df8c53adbb1ecc8535",
+            "size": 84645
+          },
+          "source": {
+            "sha256": "6a29ad4806947e888e7e418d01cbcf587958f027e00ac2226b2a27efa634003c",
+            "size": 611
+          },
+          "text": "import Base\n\ndef low(n: U32) -> U32:\n  (n / 2 : U32)\n\ndef high(+n: U32) -> U32:\n  (n - (n / 2 : U32) : U32)\n\ndef step(+n: U32, rare: Bool) -> U32:\n  match rare:\n    case True{}:\n      a b = low(n) high(n)\n      ((a * 3 : U32) + b : U32)\n    case False{}:\n      n\n\ndef walk(count: Nat, +acc: U32, +rare: Bool) -> U32:\n  match count:\n    case 0n:\n      acc\n    case 1n+(+rest):\n      +i = U32.from_nat(rest)\n      term = step(((acc / 2 : U32) + i : U32), Bool.or(rare, U32.is_eq(i, 17)))\n      walk(rest, ((acc * 30 : U32) + term : U32), rare)\n\ndef main() -> IO(Unit):\n  IO.print(U32.show(walk(32n, 1, False{})))\n",
+          "tokens": {
+            "cl100k_base": 245,
+            "o200k_base": 244
+          },
+          "translation_unit": {
+            "sha256": "d518572197bf76e6afaa4dc334c30990550f603f14b5fa78f5fa0191b29f8289",
+            "size": 83607
+          }
+        },
+        "pair.spx": {
+          "binary": {
+            "sha256": "ad61b4fd7d0a49e353e5a828a1dca91b4459b324ab1f6017a90ced95bc984359",
+            "size": 34696
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "-pthread",
+            "<scratch>/.semaprax-native-22879-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22879-0/program"
+          ],
+          "dispatch": {
+            "different_thread_pairs": 1,
+            "pthread_joins": 1,
+            "pthread_starts": 1
+          },
+          "max_ns": 4660792,
+          "median_ns": 2667729.5,
+          "min_ns": 2111875,
+          "probe_binary": {
+            "sha256": "93fa5265e4f083e4c3b574a2c398ae3524efc6fc5e77230d31a3a6a5c0ba6e83",
+            "size": 51544
+          },
+          "probe_source": {
+            "sha256": "cf4ddd3e40688ec5527d0d51c6aef631df2808339ba3cb246cc58999623ce640",
+            "size": 44198
+          },
+          "source": {
+            "sha256": "cdeeb187e5d8dbf7b19a06fe0e37f057d00f8f02eeeb6fb7703a590670fe0600",
+            "size": 681
+          },
+          "text": "module dispatch;\n\n@id(\"dispatch.low\")\nfn low(n: i64) -> i64\n{\n    n / 2\n}\n\n@id(\"dispatch.high\")\nfn high(n: i64) -> i64\n{\n    n - n / 2\n}\n\n@id(\"dispatch.step\")\nfn step(n: i64, rare: bool) -> i64\n{\n    if rare { let pair = parallel(low(n), high(n)); pair.left * 3 + pair.right } else { n }\n}\n\n@id(\"dispatch.walk\")\nfn walk(count: i64, rare: bool) -> i64\n{\n    let mut acc = 1;\n    let mut remaining = count;\n    while remaining > 0 {\n        remaining = remaining - 1;\n        let n = acc / 2 + remaining;\n        let term = step(n, rare || remaining == 17);\n        acc = (acc * 30 + term) % 4294967296;\n    }\n    acc\n}\n\n@id(\"dispatch.main\")\nfn main() -> i64\n{\n    walk(32, false)\n}\n",
+          "tokens": {
+            "cl100k_base": 228,
+            "o200k_base": 228
+          },
+          "translation_unit": {
+            "sha256": "5dee43f0dd7ae61e972ae1be54bc977408f1135c48848a2a95bf5710622ceae7",
+            "size": 43138
+          }
+        },
+        "plain.bend": {
+          "binary": {
+            "sha256": "a17dc3ffd5919b4a1e3928cb2931cda68fb082f5caf08f310a5333c52d3ecfdd",
+            "size": 71288
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O3",
+            "<scratch>/once/arm2.c",
+            "-lpthread",
+            "-lm",
+            "-o",
+            "<scratch>/once/arm2"
+          ],
+          "max_ns": 3897750,
+          "median_ns": 2857396.0,
+          "min_ns": 2171417,
+          "source": {
+            "sha256": "4146aff3d0345e9c30cf964dd5afa9e421d4cd23c7f4a9c92edb9f216be1fe7a",
+            "size": 619
+          },
+          "text": "import Base\n\ndef low(n: U32) -> U32:\n  (n / 2 : U32)\n\ndef high(+n: U32) -> U32:\n  (n - (n / 2 : U32) : U32)\n\ndef step(+n: U32, rare: Bool) -> U32:\n  match rare:\n    case True{}:\n      a = low(n)\n      b = high(n)\n      ((a * 3 : U32) + b : U32)\n    case False{}:\n      n\n\ndef walk(count: Nat, +acc: U32, +rare: Bool) -> U32:\n  match count:\n    case 0n:\n      acc\n    case 1n+(+rest):\n      +i = U32.from_nat(rest)\n      term = step(((acc / 2 : U32) + i : U32), Bool.or(rare, U32.is_eq(i, 17)))\n      walk(rest, ((acc * 30 : U32) + term : U32), rare)\n\ndef main() -> IO(Unit):\n  IO.print(U32.show(walk(32n, 1, False{})))\n",
+          "tokens": {
+            "cl100k_base": 247,
+            "o200k_base": 246
+          },
+          "translation_unit": {
+            "sha256": "07cffa9d3d2ee2ec278e5ca1ce97cec69e5ab90d398a79a95391c48bbadf0295",
+            "size": 91501
+          }
+        },
+        "plain.spx": {
+          "binary": {
+            "sha256": "8f0dbfcc98a39c36dfb6f02191e02618bf0a3460b4fb7b661f418f6703c6fa17",
+            "size": 34312
+          },
+          "clang_flags": [
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wno-tautological-compare",
+            "<scratch>/.semaprax-native-22874-1/source.c",
+            "-o",
+            "<scratch>/.semaprax-native-22874-0/program"
+          ],
+          "max_ns": 7569750,
+          "median_ns": 2598937.5,
+          "min_ns": 2080500,
+          "source": {
+            "sha256": "a1d20f94562b443d7da19167b5772327e93dfc940ea0644d8e4ea9cbfec06f52",
+            "size": 637
+          },
+          "text": "module dispatch;\n\n@id(\"dispatch.low\")\nfn low(n: i64) -> i64\n{\n    n / 2\n}\n\n@id(\"dispatch.high\")\nfn high(n: i64) -> i64\n{\n    n - n / 2\n}\n\n@id(\"dispatch.step\")\nfn step(n: i64, rare: bool) -> i64\n{\n    if rare { low(n) * 3 + high(n) } else { n }\n}\n\n@id(\"dispatch.walk\")\nfn walk(count: i64, rare: bool) -> i64\n{\n    let mut acc = 1;\n    let mut remaining = count;\n    while remaining > 0 {\n        remaining = remaining - 1;\n        let n = acc / 2 + remaining;\n        let term = step(n, rare || remaining == 17);\n        acc = (acc * 30 + term) % 4294967296;\n    }\n    acc\n}\n\n@id(\"dispatch.main\")\nfn main() -> i64\n{\n    walk(32, false)\n}\n",
+          "tokens": {
+            "cl100k_base": 220,
+            "o200k_base": 220
+          },
+          "translation_unit": {
+            "sha256": "43d52f50f05cacb62180aadbcdf14d091a7904512472c7fa654fe5fd6761d751",
+            "size": 38893
+          }
+        }
+      },
+      "expected": "3263771719\n",
+      "split_inputs": [
+        658017775
+      ]
+    }
+  },
+  "schema": "semaprax.active-pair.native.v1",
+  "scope": "fresh CPU process including startup, stdout and exit",
+  "supplied_semaprax_revision": "d6db67f76576bdb9d7cdd7b37b2162fb67d4766c",
+  "tools": {
+    "bun": {
+      "sha256": "abe991b29c5151ab11b5344be65dee3a675b0a4a55b8fc493e3cfbe256e61781",
+      "size": 57940512
+    },
+    "clang": {
+      "sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+      "size": 118928
+    },
+    "semaprax": {
+      "sha256": "474f4d452a69585979c98b7a4edbe1b6efd361f0bf02f5c5210d49bf89dbc44a",
+      "size": 273534992
+    }
+  },
+  "vocabularies": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  },
+  "warmup_block": -1
+}

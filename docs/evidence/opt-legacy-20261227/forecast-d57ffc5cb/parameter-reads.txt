@@ -1,0 +1,38 @@
+    Finished `test` profile [unoptimized] target(s) in 0.33s
+     Running unittests src/lib.rs (target/debug/deps/semaprax-25c832d69c8d943a)
+
+running 16 tests
+test workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_authenticate_binding_owner_shape_and_refusal_frontier ... ok
+test workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_reconcile_document_slots_scratch_and_real_hir ... OPT3353 doc slots=26 width=30 removed_per_arm=12480 pair_scratch=11648 heap=Metrics { allocations: 232, reallocations: 94, allocated: 16604, freed: 16604, live: 0, highwater: 1504, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_active_scratch_exact_short_floor_and_sticky_refusal ... ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_full_and_retained_price_authored_only_through_drop ... OPT3339 imported=false synthetic_hir_live=20250 through_drop=Metrics { allocations: 2243, reallocations: 339, allocated: 455201, freed: 455201, live: 0, highwater: 46450, invalid: false }
+OPT3339 imported=false before=168492 after=162300 pair_payment=22143->22719 heap=Metrics { allocations: 2, reallocations: 0, allocated: 128, freed: 128, live: 0, highwater: 64, invalid: false }
+OPT3339 imported=false before=169779 after=163587 pair_payment=22143->22719 heap=Metrics { allocations: 2, reallocations: 0, allocated: 128, freed: 128, live: 0, highwater: 64, invalid: false }
+OPT3339 imported=true synthetic_hir_live=25644 through_drop=Metrics { allocations: 2906, reallocations: 378, allocated: 604786, freed: 604786, live: 0, highwater: 51968, invalid: false }
+OPT3339 imported=true before=203490 after=197298 pair_payment=45262->45838 heap=Metrics { allocations: 2, reallocations: 0, allocated: 160, freed: 160, live: 0, highwater: 96, invalid: false }
+OPT3339 imported=true before=183201 after=177009 pair_payment=45262->45838 heap=Metrics { allocations: 2, reallocations: 0, allocated: 160, freed: 160, live: 0, highwater: 96, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_keeps_empty_generic_foreign_and_malformed_owners_full ... ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice ... ok
+test workspace_graph::expected_projection::mode6_identity::parameter_reads::tests::parameter_storage_and_byte_get_reconcile_paired_and_imported_prices ... ok
+test workspace_graph::expected_projection::mode6_identity::parameter_reads::tests::parameter_storage_authenticates_reads_and_preserves_refusal_frontiers ... ok
+test workspace_graph::expected_projection::mode6_identity::parameter_reads::tests::parameter_storage_cold_mixed_and_dense_prices_through_drop ... OPT3386 reads=0 fixed_saving=0 pair_payment=20671->20671 before=134684 after=134684 heap=Metrics { allocations: 2, reallocations: 0, allocated: 128, freed: 128, live: 0, highwater: 64, invalid: false } hir_live=13650 through_drop=Metrics { allocations: 1473, reallocations: 115, allocated: 311631, freed: 311631, live: 0, highwater: 39846, invalid: false }
+OPT3386 reads=0 fixed_saving=0 pair_payment=20671->20671 before=135971 after=135971 heap=Metrics { allocations: 2, reallocations: 0, allocated: 128, freed: 128, live: 0, highwater: 64, invalid: false } hir_live=13650 through_drop=Metrics { allocations: 1473, reallocations: 115, allocated: 311631, freed: 311631, live: 0, highwater: 39846, invalid: false }
+OPT3386 reads=3 fixed_saving=1032 pair_payment=22783->23743 before=166966 after=165934 heap=Metrics { allocations: 4, reallocations: 0, allocated: 192, freed: 192, live: 0, highwater: 64, invalid: false } hir_live=19602 through_drop=Metrics { allocations: 2146, reallocations: 332, allocated: 445052, freed: 445052, live: 0, highwater: 45798, invalid: false }
+OPT3386 reads=3 fixed_saving=1032 pair_payment=22783->23743 before=168253 after=167221 heap=Metrics { allocations: 4, reallocations: 0, allocated: 192, freed: 192, live: 0, highwater: 64, invalid: false } hir_live=19602 through_drop=Metrics { allocations: 2146, reallocations: 332, allocated: 445052, freed: 445052, live: 0, highwater: 45798, invalid: false }
+OPT3386 reads=65 fixed_saving=22360 pair_payment=30751->51551 before=781268 after=758908 heap=Metrics { allocations: 26, reallocations: 20, allocated: 10208, freed: 10208, live: 0, highwater: 3328, invalid: false } hir_live=48254 through_drop=Metrics { allocations: 6444, reallocations: 919, allocated: 1797770, freed: 1797770, live: 0, highwater: 82610, invalid: false }
+OPT3386 reads=65 fixed_saving=22360 pair_payment=30751->51551 before=782555 after=760195 heap=Metrics { allocations: 26, reallocations: 20, allocated: 10208, freed: 10208, live: 0, highwater: 3328, invalid: false } hir_live=48254 through_drop=Metrics { allocations: 6444, reallocations: 919, allocated: 1797770, freed: 1797770, live: 0, highwater: 82610, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::parameter_reads::tests::parameter_storage_reconstructs_each_complete_predecessor ... ok
+test workspace_graph::expected_projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners ... ok
+test workspace_graph::expected_projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates ... ok
+test workspace_graph::expected_projection::mode6_identity::root_tests::direct_roots_prepay_scratch_exact_short_floor_and_sticky_refusal ... ok
+test workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_exact_short_sticky_and_mixed_watermarks ... ok
+test workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_funds_misses_and_declines_ambiguous_or_writable_inputs ... ok
+test workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_pays_only_the_new_controls_and_keeps_real_expressions_through_drop ... OPT3388 steps=0 gross=768 proof=1856 before=(2575, 534512, Metrics { allocations: 2419, reallocations: 399, allocated: 446188, freed: 446188, live: 0, highwater: 92443, invalid: false }) after=(1807, 535600, Metrics { allocations: 2419, reallocations: 399, allocated: 446188, freed: 446188, live: 0, highwater: 92443, invalid: false })
+OPT3388 steps=32 gross=19200 proof=1856 before=(26703, 6836542, Metrics { allocations: 9403, reallocations: 1964, allocated: 2068728, freed: 2068728, live: 0, highwater: 171740, invalid: false }) after=(7503, 6819198, Metrics { allocations: 9403, reallocations: 1964, allocated: 2068728, freed: 2068728, live: 0, highwater: 171740, invalid: false })
+ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 12071 filtered out; finished in 1.38s
+

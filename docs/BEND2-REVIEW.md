@@ -303,3 +303,58 @@ records both forms. Recount offline with the same vocabulary cache.
 B=benchmarks/bend2-law-v1
 python3 -IB "$B/pair_binding.py" | cmp - "$B/evidence/pair-binding-cost-v1.json"
 ```
+
+### Entering the fork once and on every iteration
+
+The [active driver](../benchmarks/bend2-law-v1/active_pair.py) fixes the
+same native tools as the earlier reachable-pair run. It starts at one and
+runs 32 steps, with i decreasing from 31 to zero. Set x to half the previous
+word rounded down plus i. Use x directly except on split steps, when the
+term is three times the lower half plus the upper half. The next word is
+30 times the previous word plus this term, reduced modulo 2³². All
+unreduced intermediates fit checked i64. Bend reduces earlier with U32,
+which gives the same final word at each step. The calls use x, before any
+multiplication by three.
+
+The independent oracle uses twice x minus its low bit for a split.
+With multiplier 31, omitting some early splits left the final word unchanged.
+The new driver rejects a workload if omitting any one scheduled split
+preserves the answer. Splitting only at i = 17 returns 3,263,771,719.
+Splitting every time returns 485,864,673.
+
+[Raw receipt](../benchmarks/bend2-law-v1/evidence/active-pair-v1.json)
+on arm64 macOS, SEMAPRAX d6db67f76 with clang -O2 and Bend 6dda2093a
+with clang -O3 and two runtime threads. The source token counts use
+cl100k_base and o200k_base. Only the Boolean literal changes between
+schedules. Each time is the median of four fresh processes in balanced
+order after a warmup. The range is the full minimum to maximum in ms.
+
+| Language and construction | Tokens | Executable bytes | One split, ms | 32 splits, ms |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX serial | 220 / 220 | 34,312 | 2.599 (2.080–7.570) | 2.554 (2.219–3.673) |
+| Bend serial | 247 / 246 | 71,288 | 2.857 (2.171–3.898) | 2.905 (2.462–3.353) |
+| SEMAPRAX pair | 228 / 228 | 34,696 | 2.668 (2.112–4.661) | 3.214 (2.778–4.033) |
+| Bend pair | 245 / 244 | 71,704 | 2.896 (2.345–4.270) | 2.905 (2.546–3.958) |
+
+All 40 process outputs matched. SEMAPRAX used fewer source tokens and
+smaller executables in these examples. The repeated pair had a higher
+median than Bend. The ranges overlap and startup is included, so the
+timings do not isolate the cost of a worker or establish a general ranking.
+
+Separate instrumented copies verified both leaves' arguments in order.
+SEMAPRAX started and joined one worker per split. Bend returned one
+two-child task per split and entered the corresponding join continuation.
+The leaves ran on distinct threads for 0 of 1 and 11 of 32 Bend splits,
+compared with 1 of 1 and 32 of 32 SEMAPRAX splits. Different thread
+identities do not establish simultaneous execution. Instrumentation can
+change scheduling. Neither probe was timed.
+
+To repeat, use the same local tools, pinned offline vocabularies and a
+fresh empty directory. The receipt substitutes `<scratch>` in the four
+native build confirmations as well as in the recorded paths.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/active_pair.py \
+  --scratch "$SCRATCH" --semaprax "$SPX" --bun "$BUN" --bend "$BEND_CHECKOUT" \
+  --revision d6db67f76576bdb9d7cdd7b37b2162fb67d4766c > "$REPORT"
+```

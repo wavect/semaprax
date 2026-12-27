@@ -351,6 +351,123 @@ fn test_recorded() -> i64
     refusal(print_case(&dir, &[]), "does not repeat the recorded run");
 }
 
+fn record_clock(ms: i64) -> (TempDir, String, Value) {
+    let dir = TempDir::new("recorded-clock");
+    let source = format!(
+        r#"module test.policy_clock;
+permit {{ clock.read }}
+@id("line.run")
+fn run() -> bool uses {{ clock.read }} {{
+    let first = clock_read();
+    first == clock_read() && first == {ms}
+}}
+@id("main") fn main() -> i64 {{ 0 }}
+"#
+    );
+    let policy =
+        json!({"schema":"semaprax.command-policy.v1","entry":"line.run","clock":{"fixed_ms":ms}});
+    std::fs::write(dir.join("app.spx"), &source).unwrap();
+    std::fs::write(dir.join("policy.json"), policy.to_string()).unwrap();
+    let live = run_with(&dir, "clock.read", &["--record", "run.json"], b"");
+    assert_eq!(live.status.code(), Some(0), "{live:?}");
+    let recording: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(
+        recording["calls"],
+        json!([{"clock_read":{"ms":ms}},{"clock_read":{"ms":ms}}])
+    );
+    std::fs::remove_file(dir.join("policy.json")).unwrap();
+    (dir, source, recording)
+}
+
+#[test]
+fn recorded_clock_converts_equal_reads_to_one_canonical_offline_test() {
+    for ms in [0, 253_402_300_799_999_i64] {
+        let (dir, source, _) = record_clock(ms);
+        let output = print_case(&dir, &[]);
+        assert!(output.status.success(), "{output:?}");
+        let case = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            case,
+            format!(
+                r#"@id("line.test_recorded")
+@given_clock("{ms}")
+fn test_recorded() -> i64
+    uses {{ clock.read }}
+{{
+    if run() {{ 0 }} else {{ 1 }}
+}}
+"#
+            )
+        );
+        let path = dir.join("app.spx");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+        let whole = format!("{source}\n{case}");
+        let program = semaprax::check(&whole, &path).unwrap();
+        assert!(semaprax::format::canonical(&program).contains(&case));
+        std::fs::write(&path, whole).unwrap();
+        std::fs::remove_file(dir.join("run.json")).unwrap();
+        let tested = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .current_dir(&dir)
+            .args(["test", "app.spx", "--json"])
+            .output()
+            .unwrap();
+        assert!(tested.status.success(), "{tested:?}");
+        let report: Value = serde_json::from_slice(&tested.stdout).unwrap();
+        assert_eq!(report["tests"][0]["stable_id"], "line.test_recorded");
+        assert_eq!(report["tests"][0]["passed"], true, "{report}");
+    }
+}
+
+#[test]
+fn recorded_clock_refuses_invalid_witnesses_and_changed_results_without_a_case() {
+    let (dir, source, recording) = record_clock(123);
+    let reject = |edited: &Value, status: i32, reason: &str| {
+        std::fs::write(dir.join("run.json"), edited.to_string()).unwrap();
+        let output = print_case(&dir, &[]);
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains(reason), "{text}");
+    };
+    let mut missing = recording.clone();
+    missing["calls"] = json!([]);
+    reject(&missing, 1, "no recorded time");
+    for count in [1, 3] {
+        let mut wrong_count = recording.clone();
+        wrong_count["calls"] = Value::Array(vec![recording["calls"][0].clone(); count]);
+        reject(&wrong_count, 1, "clock read count");
+    }
+    let mut ungranted = recording.clone();
+    ungranted["granted"] = json!([]);
+    reject(&ungranted, 1, "recording lacks a clock.read grant");
+    let mut conflict = recording.clone();
+    conflict["calls"][1]["clock_read"]["ms"] = json!(124);
+    reject(&conflict, 1, "recorded clock reads disagree");
+    for ms in [-1, 253_402_300_800_000_i64] {
+        let mut outside = recording.clone();
+        outside["calls"] = json!([{"clock_read":{"ms":ms}},{"clock_read":{"ms":ms}}]);
+        reject(&outside, 1, "must be between 0 and");
+    }
+    for answer in [json!({}), json!({"ms":"123"}), json!([123])] {
+        let mut invalid = recording.clone();
+        invalid["calls"][1]["clock_read"] = answer;
+        reject(&invalid, 2, "invalid recording");
+    }
+    std::fs::write(
+        dir.join("app.spx"),
+        source.replace("first == 123", "first == 124"),
+    )
+    .unwrap();
+    reject(&recording, 1, "does not repeat the recorded run");
+    let no_clock = r#"module test.policy_clock;
+@id("line.run") fn run() -> bool { true }
+@id("main") fn main() -> i64 { 0 }
+"#;
+    std::fs::write(dir.join("app.spx"), no_clock).unwrap();
+    reject(&recording, 1, "entry does not use");
+}
+
 #[test]
 fn a_recording_beyond_the_attributes_gives_no_test() {
     for (contents, argument, message) in [

@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from scope import HERE, parse_controls
+from scope import HERE, check_invocations, parse_controls
 
 
 class TranscriptTests(unittest.TestCase):
@@ -29,6 +29,32 @@ class TranscriptTests(unittest.TestCase):
                     for replacement in ("", row + row):
                         with self.assertRaises(ValueError):
                             self.parse(suffix, text.replace(row, replacement, 1))
+
+    def test_first_refusals_fit_the_exact_invoice(self):
+        for layout in ("baseline", "candidate"):
+            for suffix in ("", "-alternating", "-status"):
+                text = (HERE / f"scope-{layout}{suffix}.txt").read_text(encoding="utf-8")
+                exact = check_invocations(text)
+                refusals = list(re.finditer(
+                    r"^invocation limit=\d+ floor=\d+ ok=false failed=true used=\d+ "
+                    r"first=Some\(\((\d+),", text, re.MULTILINE))
+                self.assertEqual(len(refusals), 3)
+                # Even matching short and reserved amounts can both be wrong.
+                together = text
+                for match in reversed(refusals[:2]):
+                    together = (together[:match.start(1)] + str(int(match[1]) + 1)
+                                + together[match.end(1):])
+                with self.assertRaises(ValueError):
+                    check_invocations(together)
+                for case, match in zip(("short", "reserved", "zero"), refusals):
+                    # An oversized request can still exceed available funds
+                    # and leave all other fields internally consistent.
+                    changes = (0, exact + 1) if case == "zero" else (int(match[1]) + 1,)
+                    for amount in changes:
+                        with self.subTest(layout=layout, suffix=suffix, case=case, amount=amount):
+                            changed = text[:match.start(1)] + str(amount) + text[match.end(1):]
+                            with self.assertRaises(ValueError):
+                                check_invocations(changed)
 
     def test_bad_accounting_and_forged_scopes(self):
         for pattern, replacement in (

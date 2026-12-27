@@ -313,6 +313,11 @@ This mode compares transcripts only. It does not reproduce the measurements.
 It checks each allocation record for balanced allocation and release, zero
 live bytes, a possible peak and a valid observer. Each producer needs its
 own allocation record. The two status measurements must both be present.
+For each ordinary invocation the one-short and reserved-floor refusals
+must each request the exact invoice less the amount already paid. The
+zero-limit request must be positive and no larger than the exact invoice.
+These checks constrain the reported payments without reconstructing the
+full sequence of reservations.
 Session success must agree on local and enclosing charges under ample,
 exact and reserved-floor limits. The checker also requires the scope and
 duplicate-ID outcomes. It allows allocation sizes to differ across builds.

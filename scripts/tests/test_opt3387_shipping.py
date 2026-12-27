@@ -191,3 +191,55 @@ class Layouts(unittest.TestCase):
             forecasts.read(stream, owners)
         with self.assertRaises(ValueError):
             shipping.read(owners, owners, mapped)
+
+
+class ExternalFrame(unittest.TestCase):
+    path = "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs"
+    first = dict(file=path, line=166, column=5, requested=24672, remaining=5014,
+                 floor=0, stage="HIR final validation")
+    expected = dict(file=path, line=166, column=5, external=True, inner_payer=None,
+                    symbol="core::ops::FnMut::call_mut",
+                    text='    extern "rust-call" fn call_mut(&mut self, args: Args) -> Self::Output;',
+                    source_sha256="de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3")
+
+    def setUp(self):
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            import opt3387_image as image
+        self.image = image
+        self.catalog = image.catalog
+
+    def test_pinned_external_source_without_opening_it_or_merging_balances(self):
+        # Use the two different ledger remainders from d57ffc5cb. Only the
+        # external declaration and the static forecast agree by construction.
+        other = dict(self.first, remaining=4204)
+        with patch.object(Path, "read_bytes", side_effect=AssertionError), \
+                patch.object(self.catalog, "git", side_effect=AssertionError):
+            data = shipping.read(log(False, self.first, None), log(True, self.first, None),
+                                 self.image.original_site)
+            self.assertEqual(data["Catalog23"]["first"], {**self.first, **self.expected})
+            self.assertEqual(self.catalog.mapped_site(other), self.expected)
+            self.assertEqual(self.image.bind_layouts(data, "Catalog23", live(other, 18)),
+                             live(self.first, 18))
+            self.assertNotEqual(data["Catalog23"]["consumed"], CAP - other["remaining"])
+
+    def test_nearby_frames_and_invented_attribution_are_not_source_evidence(self):
+        for changes in [
+            dict(file=self.path.replace("8bab", "8bac")), dict(file=self.path + "\n"),
+            dict(file=self.path.replace("/core/", "/core/../core/")), dict(file="/tmp/function.rs"),
+            dict(file=None), dict(column=4), dict(line=167), dict(column=5.0), dict(line=166.0),
+            dict(line=True), dict(remaining=False), dict(floor=-1), dict(requested=1),
+            dict(stage="inner callback"), dict(external=False), dict(inner_payer="src/hir.rs"),
+            dict(text="reserve_active()"), dict(source_sha256=self.expected["source_sha256"]),
+        ]:
+            bad = dict(self.first, **changes)
+            for reader in (self.catalog.mapped_site, self.image.original_site,
+                           lambda row: shipping.observation(observer(row), self.image.original_site)):
+                with self.subTest(changes=changes, reader=reader), self.assertRaises(ValueError):
+                    reader(bad)
+        for changes in [dict(external=False), dict(external=1), dict(line=166.0),
+                        dict(inner_payer="HIR"), dict(text="reserve_active()"),
+                        dict(source_sha256="0" * 64), dict(symbol="caller")]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                shipping.observation(observer(self.first), lambda f: dict(self.expected, **changes))
+        with self.assertRaises(ValueError):
+            json.loads('{"line":165,"line":166}', object_pairs_hook=self.catalog.unique)

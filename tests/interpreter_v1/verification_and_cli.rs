@@ -1,6 +1,101 @@
 use super::*;
 
 #[test]
+fn envelope_replay_rejects_duplicate_members_before_and_inside_the_digest() {
+    let path = Path::new(MEANING_PATH);
+    let good = interpret_case(path, "math.add", &["19", "23"]).unwrap();
+    let refused = |wire: &str| {
+        assert_ne!(wire, good);
+        let error = interpreter::verify_envelope_against_source(wire, path).unwrap_err();
+        assert_eq!(error.code, "SPX-F106");
+        assert!(error.message.contains("duplicate"), "{error:?}");
+    };
+    for prefix in [
+        r#"{"schema":"forged","#,
+        r#"{"sch\u0065ma":"forged","#,
+        r#"{"schema":"semaprax.interpret.v1","#,
+    ] {
+        refused(&good.replacen('{', prefix, 1));
+    }
+    for duplicate in [
+        r#""value":"0","value":"19""#,
+        r#""\u0076alue":"0","value":"19""#,
+        r#""value":"19","value":"19""#,
+    ] {
+        refused(&remint_digest(&good.replace(r#""value":"19""#, duplicate)));
+    }
+    let failed = interpret_case(path, "math.add", &["-19", "23"]).unwrap();
+    refused(&remint_digest(
+        &failed.replace(r#""code":1"#, r#""code":2,"c\u006fde":1"#),
+    ));
+
+    // Whitespace and unique escaped keys remain valid in the legacy profile.
+    // Punctuation inside strings does not add members or increase nesting.
+    let spaced = good
+        .replacen(r#""schema":"#, r#""sch\u0065ma" : "#, 1)
+        .replace(r#""name":"add""#, r#""name" : "a:\"[[[[[\\:b""#);
+    assert!(spaced.contains("[[[[["));
+    interpreter::verify_envelope(&remint_digest(&spaced)).unwrap();
+
+    let nested = good.replace(r#""value":"19""#, r#""value":[19]"#);
+    let error = interpreter::verify_envelope(&remint_digest(&nested)).unwrap_err();
+    assert_eq!(error.code, "SPX-F106");
+    assert!(error.message.contains("nesting"), "{error:?}");
+}
+
+#[test]
+fn envelope_replay_keeps_internal_strings_strict() {
+    use interpreter::internal_strings;
+    let good = internal_strings::interpret(
+        Path::new(MEANING_PATH),
+        "math.add",
+        &["19".to_owned(), "23".to_owned()],
+        &InterpreterOptions::default(),
+    )
+    .unwrap()
+    .envelope;
+    internal_strings::verify_envelope(&good).unwrap();
+    for changed in [
+        good.replacen('{', "{ ", 1),
+        good.replacen('{', r#"{"schema":"forged","#, 1),
+    ] {
+        let error = internal_strings::verify_envelope(&changed).unwrap_err();
+        assert_eq!(error.code, "SPX-F106");
+    }
+}
+
+#[test]
+fn envelope_replay_distinguishes_integer_input_from_emitted_zero() {
+    let path = write_temp(
+        r#"module test.zeros;
+@id("zero.wide") fn wide(x: i64) -> i64 { x }
+@id("zero.narrow") fn narrow(x: i32) -> i32 { x }
+@id("zero.float") fn floating(x: f64) -> f64 { x }
+@id("zero.main") fn main() -> i64 { 0 }
+"#,
+    );
+    for (id, zero) in [("zero.wide", "0"), ("zero.narrow", "0i32")] {
+        let input = format!("-{zero}");
+        let good = interpret_case(&path, id, &[&input]).unwrap();
+        assert_eq!(good, interpret_case(&path, id, &[zero]).unwrap());
+        interpreter::verify_envelope(&good).unwrap();
+        let member = format!(r#""value":"{zero}""#);
+        let forged = format!(r#""value":"{input}""#);
+        // Change the argument and the result separately.
+        assert_eq!(good.matches(&member).count(), 2);
+        for (index, _) in good.match_indices(&member) {
+            let mut wire = good.clone();
+            wire.replace_range(index..index + member.len(), &forged);
+            let error = interpreter::verify_envelope(&remint_digest(&wire)).unwrap_err();
+            assert_eq!(error.code, "SPX-F106");
+        }
+    }
+    let float = interpret_case(&path, "zero.float", &["-0.0"]).unwrap();
+    assert_eq!(float.matches(r#""value":"8000000000000000""#).count(), 2);
+    interpreter::verify_envelope(&float).unwrap();
+}
+
+#[test]
 fn source_drift_after_generation_is_detected_via_the_source_binding() {
     let path = write_temp(PARITY_FIXTURE);
     let envelope = interpret_case(&path, "case.mutate.chain", &[]).expect("envelope");

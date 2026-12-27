@@ -33,6 +33,24 @@ class Pair(unittest.TestCase):
             log.write_text(body)
             return pair.read_case(log, index, status)
 
+    def test_only_888_reports_the_pinned_compatibility_correction(self):
+        for number in ("886", "888"):
+            overlay = {pair.fixture.VECTORS: b"probe", pair.fixture.COPIES: b"hook"}
+            if number == "888":
+                overlay[pair.fixture.DECODER] = b"decoder"
+            result = {}
+            with patch.object(pair.fixture, "audit", return_value=({}, {}, overlay)) as audit:
+                self.assertEqual(pair.audited_inputs(number, result), ({}, overlay))
+                audit.assert_called_once_with(number)
+            self.assertEqual(result["overlay"], {
+                path: pair.fixture.sha256(value).hexdigest() for path, value in overlay.items()})
+            if number == "888":
+                note = result["historical_compatibility"]
+                self.assertIn("E0026", note["reason"])
+                self.assertFalse(note["pristine_source"])
+            else:
+                self.assertNotIn("historical_compatibility", result)
+
     def test_complete_requires_both_exact_cases_and_matching_48_sources(self):
         before = [self.read(i, transcript(i)) for i in range(2)]
         after = [self.read(i, transcript(i)) for i in range(2)]

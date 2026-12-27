@@ -294,3 +294,47 @@ fn single_file_run_detail_covers_the_output_profiles_and_is_bounded() {
     assert!(error.contains("bytes omitted]"), "{error}");
     assert!(error.len() < 9000, "{}", error.len());
 }
+
+#[test]
+fn refused_call_tracks_the_dynamic_callee_and_expires() {
+    use semaprax::interpreter::{
+        call_depth_refusal, interpret, InterpreterOptions, CALL_DEPTH_HELP,
+    };
+
+    let source = r#"module trace;
+@id("trace.first")
+fn left(n: i64) -> i64 { if n == 0 { 0 } else { 1 + left(n - 1) } }
+@id("trace.second")
+fn right(n: i64) -> i64 { if n == 0 { 0 } else { 1 + right(n - 1) } }
+@id("trace.choose")
+fn choose(first: bool) -> i64 { if first { left(300) } else { right(300) } }
+@id("app.main")
+fn main() -> i64 { choose(true) }
+"#;
+    let path = write_temp(source);
+    let options = InterpreterOptions::default();
+    let run = |first: bool| {
+        let report = interpret(&path, "trace.choose", &[first.to_string()], &options).unwrap();
+        assert!(!report.returned);
+        assert!(report
+            .envelope
+            .contains(r#""outcome":{"kind":"call_depth_exceeded"}"#));
+        assert!(!report.envelope.contains("refused call"));
+    };
+    let limit = format!("run exceeded the 256-frame call-depth limit\n{CALL_DEPTH_HELP}");
+    run(true);
+    run(false);
+    assert_eq!(
+        call_depth_refusal("run"),
+        format!("{limit}\n  refused call to fn right @id(\"trace.second\") at 5:1")
+    );
+    assert_eq!(call_depth_refusal("run"), limit);
+    let (rc, _, err) = cli(&["run", path.to_str().unwrap()]);
+    assert_eq!(rc, 1, "{err}");
+    assert!(err.contains(CALL_DEPTH_HELP), "{err}");
+    assert!(
+        err.contains("refused call to fn left @id(\"trace.first\") at 3:1"),
+        "{err}"
+    );
+    assert!(!err.contains("trace.second"), "{err}");
+}

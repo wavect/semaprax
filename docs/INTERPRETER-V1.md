@@ -480,7 +480,12 @@ Outcomes:
   counts as several. A call that could outgrow the evaluation stack has the same
   outcome kind. For a person, the first case reads `exceeded the 256-frame
   call-depth limit`, and the second `ran out of evaluation stack space at call
-  depth N, before the 256-frame limit`.
+  depth N, before the 256-frame limit`. When a function is denied entry,
+  the human diagnostic also names that function and its stable ID, followed
+  by the declaration's line and column when available. These identify the
+  callee, even through a wrapper. The diagnostic escapes control characters
+  and truncates fields after 512 characters. It consumes the recorded site
+  once, without replay. The v1 outcome carries no site.
 
 Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
 ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an

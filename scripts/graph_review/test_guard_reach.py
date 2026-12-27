@@ -45,6 +45,74 @@ def scalar(*post, pre=()):
 
 
 class GuardReach(unittest.TestCase):
+    def test_masked_equality_inside_a_rejecting_clause(self):
+        equal = binary("==", place("r"), place("p"))
+        left = binary("||", binary("||", boolean(False), equal), boolean(True))
+        model = scalar(binary("&&", left, binary(">=", place("r"), integer(0))))
+        original = guard_reach.analyze(model)
+        report = guard_reach.analyze(model, influence=True)
+        self.assertEqual(report["work_upper"], 4 * original["work_upper"])
+        for old, new in zip(original["guards"], report["guards"], strict=True):
+            self.assertEqual(
+                old, {k: v for k, v in new.items() if not k.startswith("influence")}
+            )
+        check, fallback, equality = report["guards"]
+        self.assertEqual(equality["status"], "live")
+        self.assertEqual(equality["influence"], "masked")
+        self.assertNotIn("influence_witness", equality)
+        self.assertEqual(
+            check["influence_witness"],
+            dict(args=[order.LO], result=order.LO, before=False, after=True),
+        )
+        witness = fallback["influence_witness"]
+        self.assertGreaterEqual(witness["result"], 0)
+        self.assertNotEqual(witness["result"], witness["args"][0])
+        self.assertEqual((witness["before"], witness["after"]), (True, False))
+
+    def test_flip_cannot_promote_skipped_sites_or_bypass_later_failure(self):
+        first = binary("&&", boolean(True), boolean(False))
+        hidden = binary("||", boolean(False), boolean(False))
+        parent = binary("&&", first, hidden)
+        report = guard_reach.analyze(scalar(parent, hidden), influence=True)
+        outer, inner, nested, later = report["guards"]
+        self.assertEqual(outer["status"], "guard_dead")
+        self.assertEqual(inner["influence"], "masked")
+        self.assertEqual(nested["status"], "blocked_by_parent")
+        self.assertEqual(later["status"], "blocked_by_earlier_ensures")
+        for row in (outer, nested, later):
+            self.assertEqual(row["influence"], "skipped")
+            self.assertNotIn("witness", row)
+        # Here a flip makes the first clause true, but the second still fails.
+        a, b = guard_reach.analyze(scalar(first, hidden), influence=True)["guards"]
+        self.assertEqual(a["influence"], "masked")
+        self.assertEqual(b["influence"], "skipped")
+
+    def test_negated_boolean_equality_replays_earlier_clauses(self):
+        result = place("r", "bool")
+        rhs = binary("||", boolean(False), result)
+        same = binary("==", rhs, boolean(False))
+        negated = dict(
+            kind="unary", op="!", value=same, type_id="bool", ownership_mode="value"
+        )
+        model = dict(bool_node(), ensures_graph=[result, negated])
+        (row,) = guard_reach.analyze(model, influence=True)["guards"]
+        self.assertEqual(row["influence"], "influential")
+        self.assertEqual(
+            row["influence_witness"],
+            dict(args=[], result=True, before=True, after=False),
+        )
+
+    def test_influence_precharges_every_rhs(self):
+        tree = boolean(True)
+        for _ in range(4):
+            tree = binary("&&", boolean(True), tree)
+        model = scalar(tree)
+        model["params"] = [
+            dict(model["params"][0], id=name, name=name) for name in "abc"
+        ]
+        with self.assertRaisesRegex(ValueError, "influence exceeds valuation budget"):
+            guard_reach.analyze(model, influence=True)
+
     def test_nested_lazy_paths_and_prior_clause_failure(self):
         inner = binary("||", boolean(False), boolean(True))
         outer = binary("&&", boolean(False), inner)
@@ -151,13 +219,13 @@ class Live(unittest.TestCase):
         self.path = Path(root.name) / "probe.spx"
         self.compiler = Path(os.environ["SPX"])
 
-    def run_review(self, guard, body):
+    def run_review(self, clause, body, *, influence=False):
         self.path.write_bytes(
             f"""module demo;
 @id("demo.copy")
 fn copy(x: i64) -> i64
 requires x >= 0
-ensures {guard} || result == x
+ensures {clause}
 {{ {body} }}
 @id("demo.main") fn main() -> i64 {{ 0 }}
 """.encode()
@@ -173,10 +241,28 @@ ensures {guard} || result == x
                 self.path,
                 "--function",
                 "demo.copy",
+                *(["--influence"] if influence else []),
             ],
             capture_output=True,
             timeout=90,
         )
+
+    def test_influence_of_nested_equality_and_nonnegative_result(self):
+        clause = "((false || result == x) || true) && result >= 0"
+        result = self.run_review(clause, "0", influence=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["schema"], "semaprax.guard-reach.v2")
+        check, fallback, equality = report["guards"]
+        self.assertEqual(equality["path"], ["left", "left", "right"])
+        self.assertEqual(equality["status"], "live")
+        self.assertEqual(equality["influence"], "masked")
+        for row in (check, fallback):
+            self.assertEqual(row["influence"], "influential")
+            witness = row["influence_witness"]
+            self.assertGreaterEqual(witness["args"][0], 0)
+            self.assertEqual(witness["before"], witness["result"] >= 0)
+            self.assertNotEqual(witness["before"], witness["after"])
 
     def test_guard_and_body_are_independent(self):
         wrong = dict(kind="returned", type="i64", value="0")
@@ -187,11 +273,13 @@ ensures {guard} || result == x
             ("x < 0", "x", "live", correct),
         ]:
             with self.subTest(guard=guard, body=body):
-                result = self.run_review(guard, body)
+                result = self.run_review(f"{guard} || result == x", body)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 report = json.loads(result.stdout)
+                self.assertEqual(report["schema"], "semaprax.guard-reach.v1")
                 self.assertEqual(report["function"], "demo.copy")
                 (row,) = report["guards"]
+                self.assertNotIn("influence", row)
                 self.assertEqual(row["path"], ["right"])
                 self.assertEqual(row["status"], status)
                 self.assertEqual("witness" in row, status == "live")
@@ -206,9 +294,10 @@ ensures {guard} || result == x
                 self.assertEqual(observed["outcome"], expected)
 
     def test_unsupported_guard_has_no_report(self):
-        result = self.run_review("x + 1 > 0", "x")
-        self.assertEqual((result.returncode, result.stdout), (1, b""))
-        self.assertIn(b"outside comparison fragment", result.stderr)
+        for mode in (False, True):
+            result = self.run_review("x + 1 > 0 || result == x", "x", influence=mode)
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"outside comparison fragment", result.stderr)
 
 
 if __name__ == "__main__":

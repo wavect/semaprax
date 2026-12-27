@@ -1,0 +1,28 @@
+diff --git a/src/workspace_graph.rs b/src/workspace_graph.rs
+index f61ac95a4..f8602761c 100644
+--- a/src/workspace_graph.rs
++++ b/src/workspace_graph.rs
+@@ -102,7 +102,7 @@ const MAX_CALLS: usize = 65_536;
+ const MAX_USES: usize = 4096;
+ const MAX_CROSS_FILE_EDGES: usize = 65_536;
+ const MAX_DEPENDENCY_DEPTH: usize = 16;
+-pub(crate) const MAX_BUILDER_BYTES: usize = 128 * 1024 * 1024;
++pub(crate) const MAX_BUILDER_BYTES: usize = 64 * 1024 * 1024;
+ const MAX_CHANGE_BUILDER_BYTES: usize = 32 * 1024 * 1024;
+ const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+ const MAX_ENTRY_MODULE_BYTES: usize = 16 * 1024 * 1024;
+diff --git a/src/workspace_graph/diagnostics.rs b/src/workspace_graph/diagnostics.rs
+index cbb7bb9ab..fa2d19d16 100644
+--- a/src/workspace_graph/diagnostics.rs
++++ b/src/workspace_graph/diagnostics.rs
+@@ -248,8 +248,8 @@ pub(super) fn limit_error(field: &'static str, maximum: usize) -> Diagnostic {
+     // Preserve the formatter's original debit and first refusal. The fixed
+     // default-limit message needs no backing when that formatter is exhausted.
+     if field == "builder_bytes" && maximum == MAX_BUILDER_BYTES && error.message.is_empty() {
+-        const DEFAULT_MESSAGE: &str = "Workspace Semantic Graph `builder_bytes` exceeds 134217728";
+-        const { assert!(MAX_BUILDER_BYTES == 134_217_728) };
++        const DEFAULT_MESSAGE: &str = "Workspace Semantic Graph `builder_bytes` exceeds 67108864";
++        const { assert!(MAX_BUILDER_BYTES == 67_108_864) };
+         error.message = std::borrow::Cow::Borrowed(DEFAULT_MESSAGE);
+     }
+     if field != "builder_bytes" {

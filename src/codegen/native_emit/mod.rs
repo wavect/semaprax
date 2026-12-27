@@ -11,8 +11,8 @@ pub(crate) mod public_generic_bridge;
 use super::{
     backend_error, c_i32, c_i64, native_box, native_byte_data, native_bytes, native_command,
     native_command_io, native_host_output, native_iter, native_resource, native_runtime,
-    native_source_command, native_source_resource_command, native_vec, resource_lowering_gate,
-    COutput,
+    native_scalar_runtime::ScalarRuntime, native_source_command, native_source_resource_command,
+    native_vec, resource_lowering_gate, COutput,
 };
 #[cfg(test)]
 use super::{
@@ -158,10 +158,9 @@ pub(super) fn emit_hir_c_semantically_metered(
         None,
     )
 }
-/// Emit one length-indexed, alignment-one C type for each reachable nonempty
-/// fixed byte array. `[u8; 0]` is erased from physical C storage altogether;
-/// its expressions use a compiler-only scalar sentinel that is never stored,
-/// addressed, copied, or exposed through an ABI.
+/// Emit a length-indexed, alignment-one type per reachable nonempty fixed
+/// byte array. `[u8; 0]` has no C storage. Its compiler-only scalar sentinel
+/// is never stored, addressed, copied, or exposed through an ABI.
 fn emit_fixed_byte_array_declarations(
     output: &mut impl COutput,
     program: &ResolvedProgram,
@@ -250,7 +249,7 @@ pub(super) fn emit_native_prelude(
         output,
         resource_abi,
         program,
-        false,
+        ScalarRuntime::Public,
         false,
         StringRuntimeSelection::FROZEN,
     );
@@ -261,7 +260,8 @@ fn emit_native_prelude_profile(
     program: &ResolvedProgram,
     strings: StringRuntimeSelection,
 ) {
-    emit_native_prelude_inner(output, resource_abi, program, false, false, strings);
+    let runtime = ScalarRuntime::profile(strings == NativeOutputProfile::Legacy.string_runtime());
+    emit_native_prelude_inner(output, resource_abi, program, runtime, false, strings);
 }
 fn emit_native_prelude_without_public_failure(
     output: &mut impl COutput,
@@ -274,7 +274,7 @@ fn emit_native_prelude_without_public_failure(
         output,
         resource_abi,
         program,
-        true,
+        ScalarRuntime::Core,
         command_carriers,
         strings,
     );
@@ -283,7 +283,7 @@ fn emit_native_prelude_inner(
     output: &mut impl COutput,
     resource_abi: &native_resource::NativeResourceAbi,
     program: &ResolvedProgram,
-    omit_public_failure: bool,
+    runtime: ScalarRuntime,
     command_carriers: bool,
     strings: StringRuntimeSelection,
 ) {
@@ -311,7 +311,7 @@ fn emit_native_prelude_inner(
     output.push_str(&resource_abi.declarations);
     output.push_str("#include <stdio.h>\n\n");
     let (u8_math, usize_math, loops) = arithmetic_profile(program);
-    super::native_scalar_runtime::emit(output, omit_public_failure, loops);
+    super::native_scalar_runtime::emit(output, program, runtime, loops);
     native_list::emit_runtime(output, program);
     native_nodes::emit_runtime(output, program);
     if u8_math {

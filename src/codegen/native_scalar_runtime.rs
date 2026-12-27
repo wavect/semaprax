@@ -14,15 +14,75 @@ pub(super) const NATIVE_SCALAR_RUNTIME_C: &str = concat!(
     "\n",
 );
 
+mod plain;
+
+pub(super) enum ScalarRuntime {
+    Core,
+    Public,
+    Ordinary,
+}
+
+impl ScalarRuntime {
+    pub(super) fn profile(ordinary: bool) -> Self {
+        if ordinary {
+            Self::Ordinary
+        } else {
+            Self::Public
+        }
+    }
+}
+
+// These programs can only report arithmetic or depth failures. Both
+// branches return before spx_failure_meaning. Preserve the checked bodies,
+// status recorder and diagnostics verbatim, omitting only the unreachable
+// table and lookup and the two later cold/noinline optimization hints.
+fn emit_plain(output: &mut impl super::COutput) {
+    const COLD: &str = "static __attribute__((unused, cold, noinline)) spx_status_token ";
+    const ORIGINAL: &str = "static __attribute__((unused)) spx_status_token ";
+    const PUBLIC: &str = "static __attribute__((unused)) int spx_public_failure(";
+    let (prefix, arithmetic) = NATIVE_SCALAR_CORE_C
+        .split_once(COLD)
+        .expect("arithmetic recorder");
+    let (arithmetic, depth) = arithmetic.split_once(COLD).expect("depth recorder");
+    assert!(arithmetic.starts_with("spx_rt_arithmetic_failure("));
+    assert!(depth.starts_with("spx_rt_call_depth_failure("));
+    let (_, public) = NATIVE_SCALAR_RUNTIME_C
+        .strip_prefix(NATIVE_SCALAR_CORE_C)
+        .expect("shared scalar core")
+        .split_once(PUBLIC)
+        .expect("public failure");
+    let (checked, rest) = public
+        .split_once(
+            r#"    const char *meaning = spx_failure_meaning(status->domain_id, status->code);
+    if (meaning != NULL) {
+        fprintf(stderr, "error: %s\n", meaning);
+    }
+"#,
+        )
+        .expect("operation meaning");
+    output.push_fragments(&[
+        prefix, ORIGINAL, arithmetic, ORIGINAL, depth, PUBLIC, checked, rest,
+    ]);
+}
+
 // Ordinary loops can execute the same checked operation many times. Expose
 // the nonzero failure invariant to the inliner without changing the recorder,
 // the shared callable runtime or any code on the successful arithmetic path.
-pub(super) fn emit(output: &mut impl super::COutput, omit_public_failure: bool, loops: bool) {
-    if omit_public_failure {
+pub(super) fn emit(
+    output: &mut impl super::COutput,
+    program: &crate::hir::ResolvedProgram,
+    runtime: ScalarRuntime,
+    loops: bool,
+) {
+    if matches!(runtime, ScalarRuntime::Core) {
         output.push_str(NATIVE_SCALAR_CORE_C);
         return;
     }
     if !loops {
+        if matches!(runtime, ScalarRuntime::Ordinary) && plain::eligible(program) {
+            emit_plain(output);
+            return;
+        }
         output.push_str(NATIVE_SCALAR_RUNTIME_C);
         return;
     }
@@ -69,4 +129,57 @@ pub(super) fn emit(output: &mut impl super::COutput, omit_public_failure: bool, 
     }
     parts[12] = rest;
     output.push_fragments(&parts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{codegen, hir, parse};
+
+    #[test]
+    fn plain_scalar_runtime_preserves_checked_code_and_refuses_other_profiles() {
+        let source = |body: &str| parse(&format!("module scalar; {body}"), "scalar.spx").unwrap();
+        let pure = source(
+            r#"
+            @id("ratio") fn ratio(n:i64)->i64 { 7 / n }
+            @id("entry") fn main()->i64 { ratio(0) }
+        "#,
+        );
+        let unit = codegen::emit_c(&pure).unwrap();
+        let mut plain = String::new();
+        emit_plain(&mut plain);
+        assert!(unit.contains(&plain));
+        assert!(!unit.contains("spx_failure_meaning"));
+        assert!(!unit.contains("unused, cold, noinline"));
+        assert!(unit.contains("SEMAPRAX checked arithmetic failure"));
+        assert!(unit.contains("SEMAPRAX runtime failure: call depth exceeded"));
+        let mut program = hir::resolve(&pure).unwrap();
+        assert_eq!(unit, codegen::emit_hir_c(&program).unwrap());
+        for (profile, expected) in [
+            (ScalarRuntime::Public, NATIVE_SCALAR_RUNTIME_C),
+            (ScalarRuntime::Core, NATIVE_SCALAR_CORE_C),
+        ] {
+            let mut out = String::new();
+            emit(&mut out, &program, profile, false);
+            assert_eq!(out, expected);
+        }
+        // The selector is downstream of validation, even for an otherwise
+        // eligible scalar program whose entry declaration has been forged.
+        program.entrypoint = program.types[0].id.clone();
+        assert_eq!(codegen::emit_hir_c(&program).unwrap_err().code, "SPX-H006");
+
+        for body in [
+            r#"@id("convert") fn narrow(n:i64)->i64 { n as u8 as i64 }
+               @id("entry") fn main()->i64 { narrow(256) }"#,
+            r#"@id("again") fn again(n:i64)->i64 { again(n) + 1 }
+               @id("entry") fn main()->i64 { again(1) }"#,
+            r#"@id("entry") fn main()->i64 requires false { 42 }"#,
+            r#"@id("first") fn first()->i64 { 42 }
+               @id("second") fn second()->bool { false }
+               @id("entry") fn main()->i64 { first() }"#,
+        ] {
+            let c = codegen::emit_c(&source(body)).unwrap();
+            assert!(c.contains(NATIVE_SCALAR_RUNTIME_C), "{body}");
+        }
+    }
 }

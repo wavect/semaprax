@@ -129,3 +129,5 @@ a.view-title:hover { text-decoration-color:var(--acc); }
 .ticket .is-highlighted { padding-left:12px; }
 .is-highlighted .view-badge { background:var(--acc); color:var(--card); }
 .view-failed p { color:var(--err); margin:4px 0 0; }
+.row-actions { margin:12px 0; }
+.row-actions button:not(:disabled) { color:var(--acc); border-color:currentColor; font-weight:600; }

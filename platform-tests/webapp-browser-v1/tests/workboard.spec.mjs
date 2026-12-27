@@ -1,3 +1,4 @@
+import { actionButtons } from "./action-buttons.mjs";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -45,6 +46,7 @@ test("render typed views, write both workflow fields, and keep presentation out 
     await page.getByRole("link", { name: "Back to list" }).click();
     await expect(page.locator(".view-grid .view-badge")).toHaveText("Complete");
     await expect(page.locator(".view-failed a")).toHaveAttribute("href", "#/task/2");
+    await actionButtons(page, baseURL);
     expect(errors).toEqual([]);
   } finally { await stop(fixture); }
 });

@@ -56,3 +56,25 @@ fn task_view(title: string, points: i64, stage: Stage) -> TaskView
         highlight: points * 2 >= 16,
     }
 }
+
+fn task_action_complete(title: string, points: i64, stage: Stage) -> Task
+    requires stage == Stage::Open {}
+{
+    Task {
+        title: title,
+        points: points,
+        stage: Stage::Done {},
+        review: Stage::Done {},
+    }
+}
+
+fn task_action_add_point(title: string, points: i64, stage: Stage, review: Stage) -> Task
+    requires stage == Stage::Open {}
+{
+    Task {
+        title: title,
+        points: points + 1,
+        stage: stage,
+        review: review,
+    }
+}

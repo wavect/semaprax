@@ -235,6 +235,35 @@ function historyBox(url, withRow) {
   return box;
 }
 
+// A preview only determines button availability. Send the operation name,
+// never the previewed row. The server applies it to its own current data.
+function rowActions(e, row) {
+  if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  const buttons = e.actions.map((action) => {
+    const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
+    let allowed = false;
+    try {
+      const proposed = action.apply(row);
+      proposed.id = row.id;
+      allowed = canW(e, proposed) && !rt.stepErrors(e, enums, proposed, row).length &&
+        !rt.evalRules(e, proposed).length;
+    } catch { /* A checked precondition or arithmetic failure disables this operation. */ }
+    const button = h("button", { type: "button", disabled: !allowed }, label);
+    button.addEventListener("click", async () => {
+      if (!button.isConnected || !allowed || visible.busy || !visible.current()) return;
+      button.disabled = true;
+      const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
+      await mutate("POST", endpoint, "{}", (res) => {
+        if (res.status === 200) return route();
+        flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
+      });
+      if (button.isConnected && visible.current()) button.disabled = false;
+    });
+    return button;
+  });
+  return h("div", { class: "bar row-actions", role: "group", "aria-label": e.name + " actions" }, buttons);
+}
+
 function detailView(e, row) {
   const back = [];
   for (const o of entities) for (const f of o.fields) if (f.type === "ref" && f.ref === e.path) {
@@ -245,6 +274,7 @@ function detailView(e, row) {
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
     h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
     e.view && customView(e, row),
+    rowActions(e, row),
     h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)))])), back,
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }
@@ -261,7 +291,7 @@ async function mutate(method, url, body, finish) {
     const res = await api(method, url, body, view.current);
     if (!res || !view.current()) return;
     if (res.status === 401) return void route();
-    finish(res);
+    await finish(res);
   } catch {
     if (view.current()) flash("Request failed. Check the current data before trying again.");
   } finally { view.busy = false; }

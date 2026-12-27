@@ -505,6 +505,20 @@ fields add no descriptor rows or ABI symbols. The authenticated package
 includes the changed facade bytes. Indexed packages keep their existing
 generated hosts. See the [borrowing example](../examples/calculator-rust/README.md).
 
+The same all-or-none naming rule admits a second host, `Functions`.
+For `failure infallible`, its field accepts `FnMut(Args) -> T`. For
+`failure status "domain"`, the field accepts
+`FnMut(Args) -> Result<T, ImportError>`. Here `Args` denotes the declared
+positional parameters. A status-bearing host also exposes `ImportError`
+with just `code: NonZeroU32` and `retryable: bool`. The generated adapter
+selects the Import class and the existing descriptor-bound bridge supplies
+the domain. It forwards each call once. A caught panic still produces
+`HostPanicked`, including for an infallible function. Neither host infers
+capabilities. Use `Callbacks` or the full trait to report `HostFailure`
+separately. The [mixed source example](../examples/calculator-rust/functions/math.spx)
+and [Rust implementation](../examples/calculator-rust/functions/main.rs)
+exercise both signatures.
+
 Each eligible direct export also offers a synchronous `<name>_callback()`
 method unless the resulting name matches any selected ID tail or starts
 with `spx_`. The direct method takes precedence. For example,

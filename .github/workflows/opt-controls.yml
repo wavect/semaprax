@@ -132,6 +132,31 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
+      - name: Check parsed type identities and per-request range work
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-editor.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            done
+          }
+          cases=(
+            cli_driver::cli::lsp::hierarchy::types_tests::type_dense_fanout_collects_once_and_scans_each_output_file_once
+            cli_driver::cli::lsp::hierarchy::types_tests::type_protocol_and_record_items_match_admitted_single_root_queries
+            cli_driver::cli::lsp::hierarchy::types_tests::type_refusals_are_scoped_to_the_root_and_the_requested_peers
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::hierarchy::language_server_type_hierarchy_uses_checked_identities_and_current_project_text
+            language_server::hierarchy::language_server_type_hierarchy_joins_a_protocol_and_its_records
+          )
+          check_rows --test projections "${cases[@]}"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

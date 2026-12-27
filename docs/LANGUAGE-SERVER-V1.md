@@ -65,6 +65,19 @@ of [`editor-buffer symbols`](EDITOR-CALL-SITES-V1.md) for a single file. Types
 are the [`editor-buffer hierarchy`](EDITOR-HIERARCHY-V1.md) projection of each
 module; in a project a parent or child may be in another module.
 
+Type requests use decoded declaration and import identities. Quoted prose in
+a parsed module cannot add a type or block a lookup. A participating module
+outside the projection still prevents an answer. If a project source cannot
+be parsed within the projection limit, a possible quoted match or escaped
+spelling conservatively prevents an answer.
+
+After project admission and initial cursor resolution, the hierarchy projection
+parses each bounded source at most once and builds at most one protocol fact
+table per source. It may inspect modules without a matching identity. It drops
+each syntax tree and table before moving on, keeping declaration spans, refused
+identities and the selected type's direct neighbors for this request. Range
+conversion scans each returned file at most once. No index survives an edit.
+
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
 function and gives `null` for a program with function values or for a single file
 with generic functions. In a project of several files it also shows class

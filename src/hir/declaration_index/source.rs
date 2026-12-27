@@ -14,6 +14,14 @@ impl DeclarationIndex {
             .filter(|id| id.as_str() == text)
     }
 
+    /// Both identities from the declared parent relation, by exact child text.
+    pub(crate) fn class_parent_entry(
+        &self,
+        class: &str,
+    ) -> Option<(&DeclarationId, &DeclarationId)> {
+        self.class_parents.get_key_value(class)
+    }
+
     /// Reuse an exact spelling even if the source name changed. Missing IDs
     /// retain the caller's infallible, unfunded fallback. Neither path proves
     /// membership or kind. The caller still checks the resulting identity.

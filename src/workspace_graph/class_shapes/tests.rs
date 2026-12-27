@@ -802,3 +802,88 @@ fn both_sides_of_an_imported_outcome_state_one_signature() {
         assert_eq!(result.is_ok(), accepted, "linker: {case}");
     }
 }
+
+#[test]
+fn retained_parents_share_exact_index_backing_and_preserve_legacy_order_through_drop() {
+    use crate::test_allocation_observer::measure;
+
+    fn legacy<'a>(
+        program: &'a Program,
+        declarations: &'a hir::DeclarationIndex,
+    ) -> impl Iterator<Item = LinkFact> + 'a {
+        let children = program.types.iter().filter(|item| item.extends.is_some());
+        children.filter_map(|declaration| {
+            let class = DeclarationId::new(&declaration.stable_id);
+            let parent = declarations.class_parent(&class)?.clone();
+            Some(LinkFact::Parent { class, parent })
+        })
+    }
+
+    let mut source = APP.replace("\"till.vip\"", "\"till.é\"");
+    source.push_str(
+        r#"
+@id("till.second") class Second : Other {
+    @id("till.second.extra") extra: i64,
+}
+"#,
+    );
+    let mut programs = parsed(&source);
+    let modules = resolved(&programs);
+    let index = &modules[0].1.declarations;
+    let app = &mut programs[0];
+    let child = app.types.iter().find(|ty| ty.name == "Vip").unwrap().clone();
+    let other = app
+        .types
+        .iter()
+        .find(|ty| ty.name == "Second")
+        .unwrap()
+        .clone();
+    // Query a held index with detached source rows. Duplicate and malformed
+    // IDs here exercise lookup only, without admitting them as declarations.
+    for text in ["till.é", "till.e\u{301}", "till.é\0", "", "till.missing"] {
+        let mut query = child.clone();
+        query.stable_id = text.to_owned();
+        app.types = vec![query, other.clone(), child.clone()];
+        let expected = legacy(app, index).collect::<Vec<_>>();
+        let hit = text == "till.é";
+        assert_eq!(expected.len(), if hit { 3 } else { 2 });
+        for (fact, old) in super::retained_parents(app, index).zip(&expected) {
+            assert_eq!(&fact, old);
+            let LinkFact::Parent { class, parent } = fact else {
+                panic!("unexpected invariant");
+            };
+            let (key, value) = index.class_parent_entry(class.as_str()).unwrap();
+            assert!(key.shared_allocation_key().is_some());
+            assert!(value.shared_allocation_key().is_some());
+            assert_eq!(class.shared_allocation_key(), key.shared_allocation_key());
+            assert_eq!(parent.shared_allocation_key(), value.shared_allocation_key());
+        }
+
+        // Hold both inputs and the expected sequence outside measurement.
+        // Consume and drop each pair before advancing, with no output Vec.
+        let ((before, after), refused, paid) = crate::bounded_output::with_limit_usage(0, || {
+            let (_, before) = measure(|| assert!(legacy(app, index).eq(expected.iter().cloned())));
+            let (_, after) = measure(|| {
+                assert!(super::retained_parents(app, index).eq(expected.iter().cloned()));
+            });
+            (before, after)
+        });
+        assert!(!refused);
+        assert_eq!(paid, 0);
+        let requests = [text, "till.second", "till.é"]
+            .map(|id| id.len() + DeclarationId::shared_backing_bytes(id.len()).unwrap());
+        for metrics in [before, after] {
+            assert!(!metrics.invalid);
+            assert_eq!(metrics.reallocations, 0);
+            assert_eq!(metrics.live, 0);
+            assert_eq!(metrics.allocated, metrics.freed);
+        }
+        assert_eq!(before.allocations, 6 - usize::from(text.is_empty()));
+        assert_eq!(before.allocated, requests.iter().sum::<usize>());
+        assert_eq!(before.highwater, requests.into_iter().max().unwrap());
+        assert_eq!(
+            (after.allocations, after.allocated, after.highwater),
+            (0, 0, 0)
+        );
+    }
+}

@@ -605,9 +605,11 @@ pub(super) fn retained_parents<'a>(
 ) -> impl Iterator<Item = LinkFact> + 'a {
     let children = program.types.iter().filter(|item| item.extends.is_some());
     children.filter_map(|declaration| {
-        let class = hir::DeclarationId::new(&declaration.stable_id);
-        let parent = declarations.class_parent(&class)?.clone();
-        Some(LinkFact::Parent { class, parent })
+        let (class, parent) = declarations.class_parent_entry(&declaration.stable_id)?;
+        Some(LinkFact::Parent {
+            class: class.clone(),
+            parent: parent.clone(),
+        })
     })
 }
 

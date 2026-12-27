@@ -1041,3 +1041,106 @@ fn a_main_that_returns_speaks_for_a_record_invariant() {
     assert_eq!(clause["status"], "run_time", "{value}");
     assert_eq!(clause["evidence"], "held when main ran", "{value}");
 }
+
+// Compare both projections byte for byte. Only the exit policy may change.
+fn proof_policy(fixture: &Fixture, options: &[&str], expected: &str, default_code: i32) -> Value {
+    let compare = |json: bool| {
+        let mut args = vec!["check", ".", "--contract-verdict"];
+        args.extend_from_slice(options);
+        if json {
+            args.push("--json");
+        }
+        let ordinary = cli(&fixture.root, &args);
+        assert_eq!(ordinary.status.code(), Some(default_code), "{ordinary:?}");
+        assert!(ordinary.stderr.is_empty(), "{ordinary:?}");
+        args.push("--require-proof");
+        let strict = cli(&fixture.root, &args);
+        let code = if expected == "proved" { 0 } else { 1 };
+        assert_eq!(strict.status.code(), Some(code), "{strict:?}");
+        assert_eq!(strict.stderr, ordinary.stderr);
+        assert_eq!(strict.stdout, ordinary.stdout);
+        ordinary
+    };
+    let human = compare(false);
+    assert!(stdout(&human).starts_with(&format!("contract verdict: {expected}\n")));
+    let report: Value = serde_json::from_slice(&compare(true).stdout).unwrap();
+    assert_eq!(report["schema"], "semaprax.project-contract-verdict.v1");
+    assert_eq!(report["verdict"], expected, "{report}");
+    report
+}
+
+#[test]
+fn require_proof_needs_a_verified_lock_even_when_every_clause_is_proved() {
+    let core = CORE.replace(
+        "    requires left >= 0\n    ensures result == left + right\n",
+        "    requires left == left\n",
+    );
+    let fixture = project("strict-lock", &core, TESTS);
+    let path = fixture.root.join("semaprax.lock");
+    let missing = proof_policy(&fixture, &[], "incomplete", 1);
+    assert_eq!(missing["counts"]["proved_statically"], 1);
+    assert_eq!(missing["lock"], "skipped");
+    assert!(!path.exists());
+
+    lock(&fixture);
+    let bytes = fs::read(&path).unwrap();
+    let proved = proof_policy(&fixture, &[], "proved", 0);
+    assert_eq!(proved["lock"], "verified");
+    assert_eq!(proved["clauses"], missing["clauses"]);
+    proof_policy(&fixture, &["--include-dependencies"], "proved", 0);
+
+    fs::write(
+        fixture.root.join("src/tests.spx"),
+        TESTS.replace("add(19, 23) - 42", "add(1, 2) - 3"),
+    )
+    .unwrap();
+    let failed = proof_policy(&fixture, &[], "failed", 1);
+    assert_eq!(failed["lock"], "mismatch");
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn require_proof_rejects_empty_sampled_and_unobserved_project_contracts() {
+    let empty = CORE.replace(
+        "    requires left >= 0\n    ensures result == left + right\n",
+        "",
+    );
+    let idle = extended("idle", "requires value == 123456789");
+    for (core, expected, code) in [
+        (empty.as_str(), "no_contracts", 0),
+        (CORE, "not_proved", 0),
+        (idle.as_str(), "incomplete", 1),
+    ] {
+        let fixture = project("strict-clauses", core, TESTS);
+        lock(&fixture);
+        let report = proof_policy(&fixture, &[], expected, code);
+        assert_eq!(report["lock"], "verified");
+    }
+}
+
+#[test]
+fn require_proof_keeps_dependency_proofs_and_project_counterexamples() {
+    let tests = TESTS.replace("add(19, 23) - 42", "add(0 - 1, 1)");
+    let fixture = project("strict-dependency", CORE, &tests);
+    fs::write(
+        fixture.root.join("semaprax.toml"),
+        format!("{MANIFEST}\n[dependencies]\nstd.core = \"=0.1.0\"\n"),
+    )
+    .unwrap();
+    let app = APP
+        .replace(
+            "module aff.app;",
+            "module aff.app;\nuse function @id(\"std.core.ordering.equal\") from std.core as ordering_equal;",
+        )
+        .replace("add(19, 23)", "add(19, 23) + ordering_equal()");
+    fs::write(fixture.root.join("src/app.spx"), app).unwrap();
+    lock(&fixture);
+    let report = proof_policy(&fixture, &["--include-dependencies"], "counterexample", 1);
+    let rows = statuses(&report);
+    assert!(rows.iter().any(|(id, _, status)| {
+        id == "std.core.ordering.equal" && status == "proved_statically"
+    }));
+    assert!(rows
+        .iter()
+        .any(|(id, _, status)| id == "aff.add" && status == "counterexample"));
+}

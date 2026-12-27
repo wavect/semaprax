@@ -1144,3 +1144,116 @@ fn require_proof_keeps_dependency_proofs_and_project_counterexamples() {
         .iter()
         .any(|(id, _, status)| id == "aff.add" && status == "counterexample"));
 }
+
+#[test]
+fn sampled_vector_suggestions_check_and_replay_the_same_postcondition() {
+    // The sample0 function name must survive introduction of the first owner.
+    let source = r#"module witness.file;
+
+@id("witness.empty")
+fn sample0(values: own Vec<i64>) -> i64
+    ensures result == 0
+{
+    if values.len() == 0usize { 1 } else { 0 }
+}
+
+@id("witness.nul")
+fn nul(paths: borrow Vec<string>) -> i64
+    ensures result == 0
+{
+    let bad = exists p in paths: str_contains(p, str"a\u{0}b");
+    if bad { 1 } else { 0 }
+}
+
+@id("witness.unicode")
+fn unicode(paths: borrow Vec<string>) -> i64
+    ensures result == 0
+{
+    let bad = exists p in paths: str_contains(p, str"日本");
+    if bad { 1 } else { 0 }
+}
+
+@id("witness.scalar")
+fn same(x: i64) -> i64
+    ensures result > x
+{
+    x
+}
+
+@id("witness.view")
+fn width(text: borrow str) -> i64
+    ensures result < 2
+{
+    str_len_bytes(text)
+}
+
+@id("witness.main")
+fn main() -> i64
+"#;
+    let fixture = Fixture::new("verdict-replay");
+    let file = fixture.root.join("witness.spx");
+    fs::write(&file, format!("{source}{{ 0 }}\n")).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["check", "witness.spx", "--contract-verdict", "--json"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["verdict"], "counterexample", "{report}");
+    let evidence = |id: &str| {
+        let row = report["clauses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["function"] == id && row["phase"] == "ensures")
+            .unwrap();
+        assert_eq!(row["status"], "counterexample", "{row}");
+        row["evidence"].as_str().unwrap()
+    };
+
+    // The unsupported borrowed view still carries evidence, without a call.
+    assert_eq!(evidence("witness.view"), r#"property sample with text = "é""#);
+    for (id, arguments, owner) in [
+        ("witness.empty", "values = []", ": Vec<i64> = []"),
+        (
+            "witness.nul",
+            r#"paths = ["a\u0000b"]"#,
+            r#": Vec<string> = ["a\u{0}b"]"#,
+        ),
+        (
+            "witness.unicode",
+            r#"paths = ["日本"]"#,
+            r#": Vec<string> = ["日本"]"#,
+        ),
+        ("witness.scalar", "x = 0", ""),
+    ] {
+        let text = evidence(id);
+        let prefix = format!("property sample with {arguments}; to reproduce, call `");
+        let call = text
+            .strip_prefix(&prefix)
+            .and_then(|call| call.strip_suffix('`'))
+            .unwrap_or_else(|| panic!("{id}: {text}"));
+        let body = if owner.is_empty() {
+            assert_eq!(call, "same(0)");
+            format!("{{ {call} }}")
+        } else {
+            assert!(call.contains(owner), "{text}");
+            call.to_owned()
+        };
+        // Use the actual suggested block as main's body, without fixing up
+        // declarations, arguments or escapes before the compiler sees it.
+        fs::write(&file, format!("{source}{body}\n")).unwrap();
+        let checked = cli(&fixture.root, &["check", "witness.spx"]);
+        assert!(checked.status.success(), "{text}: {checked:?}");
+        let ran = cli(&fixture.root, &["run", "witness.spx"]);
+        assert!(!ran.status.success(), "{text}: {ran:?}");
+        let actual = stderr(&ran);
+        let owner = format!(" in {id}");
+        assert!(
+            actual
+                .lines()
+                .any(|line| line.starts_with("  contract: ensures ") && line.ends_with(&owner)),
+            "{text}: {actual}"
+        );
+    }
+}

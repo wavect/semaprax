@@ -1870,6 +1870,7 @@
         "src/hir/canonical_loan_storage/caller/stream/reader_before_repair.rs",
         "src/hir/canonical_loan_storage/caller/stream/tests.rs",
         "src/hir/canonical_loan_storage/caller/stream/tests/ordinals.rs",
+        "src/hir/canonical_loan_storage/caller/stream/tests/rows_before.rs",
         "src/hir/canonical_loan_storage/caller_before.rs",
         "src/hir/canonical_loan_storage/deferred.rs",
         "src/hir/canonical_loan_storage/deferred/tests.rs",
@@ -3233,10 +3234,12 @@
         "src/workspace_graph/expected_projection/shared_local_callees.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/coupled_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/invoice.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/joint_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_pair.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/modular_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs",
@@ -3262,9 +3265,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "4c2f390124e037c24a06260b3ea7c6aac4bd3fbf0ec2bb3f067c521fdd525d52",
-      "full_raw_sha256": "71eeef2c55d8c1785a47979c14081d8fca80d419d31ca8c32de42d0ef44daf77",
-      "full_authenticated_production_sha256": "5caed9d99f34862db2be09baf57fd22796ec964a1becd154f1739934957a21ed"
+      "full_manifest_sha256": "0d994ee28b22a17034c04df92c1567ca5d80d79d22f6178f0d90e9ec2e3705eb",
+      "full_raw_sha256": "801e58f7fbbc2c41caaba3b8107736dcee33784c6d15ec67601200b987da9abb",
+      "full_authenticated_production_sha256": "8ab41c7bc805363f30303ba220ec48b5e0b9e177e07386135a258513ad1974d2"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3697,11 +3700,13 @@
         "src/workspace_graph/expected_projection/shared_local_callees/controls_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/coupled_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/invoice.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/joint_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_pair.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_pair_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/modular_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired_projection.rs",
@@ -3714,6 +3719,7 @@
         "src/workspace_graph/expected_projection/shared_local_callees/reused_controls.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/walk.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/walker_tests.rs",
         "src/workspace_graph/expected_projection/sort_keys.rs",
         "src/workspace_graph/expected_projection/statement_segment.rs",
         "src/workspace_graph/expected_projection/string_slots.rs",
@@ -3817,10 +3823,12 @@
         "src/workspace_graph/expected_projection/shared_local_callees.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/coupled_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/invoice.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/joint_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_pair.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/modular_stack_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs",
@@ -4590,9 +4598,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "1c044c55fc7b8e129b8e9e758e0e8bf64c70c6ebd8f3864feb4754a7d5ca3a30",
-      "full_raw_sha256": "8f02f18cf2837d135c833c6a8703fb499ede2b5089b927dde1f87e5f44925976",
-      "full_authenticated_production_sha256": "f27cb97f72f2c186bd3625bc146521275fe51c2d61933152eb8f977239be6591"
+      "full_manifest_sha256": "b81eec212c0e24f76413ead3886d357e2a222e708caf2ec658b1b4ee9b1f6f49",
+      "full_raw_sha256": "30a9447f6652bd90803d09983f53c910b1b9e5fbffeb81a586690395c7a05bc3",
+      "full_authenticated_production_sha256": "b884277104b35e28c0a2fde317c270802019906a47c379a888ef271a5a5599c7"
     }
   }
 }

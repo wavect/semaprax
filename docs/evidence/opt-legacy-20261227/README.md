@@ -1065,3 +1065,111 @@ reserved 26,226 and 32,734 bytes against 15,444 and 23,760 requested.
 The whole invocations released every observed allocation. The shipping
 operation still has different fuel and failure behavior. See the
 [remaining publication requirements](../../CHECKED-LITERAL-FORMAT-V1.md).
+
+## Supported builder limit and historical comparison
+
+For #764, #765, #898, #899, #902 and #903 the maintainer accepted
+application qualification at the supported default on December 27.
+The [shipping limit](../../../src/workspace_graph.rs) was already
+134,217,728 bytes before these checks. It caps cumulative compiler
+reservations. It does not specify a process memory limit. The older
+67,108,864-byte default survives in a diagnostic image and in individual
+tests that explicitly require it. All explicit component limits, including
+the whole 32-row caller, remain in force. No source, corpus, compiler
+allowance or test assertion changed to admit the applications.
+
+### Supported workloads
+
+The [Catalog23 and ShiftSim15 tests](#local-application-results-at-58bf1e667)
+passed at the supported default, including their native O0 and O2 checks.
+The [paired codec measurements](#completed-codec-and-normalizer-observations-at-7c103c865)
+retain the observed attempts, including the Normalizer retry. The
+[shared-segment controls](../../ORDINARY-LEXICAL-PLAN-CURSOR-V1.md#focused-execution)
+cover both representations, 80 matched invoices and the whole caller.
+The whole caller alone reaches no paired comparisons. The codec and
+Normalizer measurements at `7c103c865` observed respectively 14,344,
+14,713 and 56,310 right-hand admissions with matching identity hits, and
+24,695, 33,248 and 94,081 replayed observations. Normalizer totals span
+both attempts. The [earlier matched comparison](../../ORDINARY-LEXICAL-PLAN-CURSOR-V1.md#matched-application-comparison-with-the-cursor-backing-fix)
+measures the combined comparator changes. The
+[original CLI49 test](../../../scripts/measure_opt903.py) also passed the
+stricter diagnostic image below.
+
+The unchanged [Normalizer test](../../../tests/useful_data/catalog_normalizer_application.rs)
+[passed at b3a0a7299](normalizer-b3a0a7299.txt) with the default builder
+on arm64 macOS and Rust 1.98.0. The interpreter matched 36 published
+cases and both maximal responses under the 160,000,000-step envelope,
+including 69,710 enriched bytes. The 14 source cases ran on the
+interpreter, C11 at O0 and O2 and Core Wasm. The test also rejected its
+deliberately altered implementations. The linker warned about compact
+unwind table size for the CLI. The test executable had SHA-256
+`47f2c46df97e5384cdfcff3008647371058925bc2e91b74ce537d7c07b5bbf76`.
+
+```sh
+cargo test --locked --offline --no-default-features -p semaprax --test useful_data -- --exact \
+  catalog_normalizer_application::batch_boundaries_and_string_normalization_agree_across_backends \
+  --test-threads=1
+```
+
+### Independent component checks
+
+These are selected results at their own revisions. Some containing jobs
+failed other checks. None establishes a green workflow on the PR head.
+
+* **#764.** [9cc96ec1a](https://github.com/wavect/semaprax/actions/runs/52093101918)
+  exercised complete allocation release, malformed census and short limits.
+  [49828fe2a](https://github.com/wavect/semaprax/actions/runs/52104327575)
+  checked old fitting receipts, both cache copies, owned children and the
+  absence of root storage in independent inventories and plans.
+  [407456c48](https://github.com/wavect/semaprax/actions/runs/52117638943)
+  passed the exact module sum, one-short and cold versus warm source replay.
+* **#765.** The [14 authority and scratch controls](#recheck-at-034b9843d)
+  cover stale, duplicate, foreign and unwind paths. The five
+  [view tests](../../PRIVATE-NOMINAL-LAYOUT-CLOSURE-V1.md) compare roots,
+  verdicts and actual allocations to the saved per-caller index. The
+  remaining nine cover invocation and scratch reuse through destruction.
+* **#898.** At 49828fe2a the admitted HIR and six-field comparisons,
+  hostile binding, imported targets and owned results passed.
+  [526cb6362](https://github.com/wavect/semaprax/actions/runs/52114882361)
+  passed the full closed-root mode-six estimate, allocation release,
+  source binding, cold costs and short-limit controls. The joint inverse
+  and whole pre-898 comparison failed there. Both passed at 407456c48,
+  along with scoped production library Clippy with warnings denied.
+* **#899 and #902.** The [comparator qualification](../../ORDINARY-LEXICAL-PLAN-CURSOR-V1.md#current-application-and-predecessor-controls-at-64-mib)
+  records 294 passing controls and scoped production Clippy. The
+  [event log](plan-7c103c865.txt) separates paid first heads, replay,
+  foreign views, empty probes and fallback work in reached applications.
+* **#903.** The [four-module and dense controls](../opt903-loan-release-20261113/README.md#december-11-recheck-of-the-four-module-and-dense-call-controls)
+  preserve the original predecessor, the maximum later scratch charge,
+  concurrent directory storage, cold and warm peaks and complete teardown.
+
+### Historical run at 184cbbd8a
+
+The [diagnostic driver](../../../scripts/measure_opt903.py) ran with
+the same two-file cap patch as the earlier local run. The temporary
+checkout was restored afterwards. All three forecasts fit. Live work
+still refused with `SPX-G171` at a zero floor.
+
+| Workload | Forecast | First refused stage | Requested | Remaining |
+| --- | ---: | --- | ---: | ---: |
+| Catalog23 | 54,935,509 | Fresh HIR resolution | 608 | 538 |
+| ShiftSim15 | 66,115,949 | HIR expression and type lowering | 40 | 9 |
+| Normalizer | 63,750,086 | HIR final validation | 24 | 21 |
+
+LogLens49 passed at native O0 and O2. The Project test executable had
+SHA-256 `36b00a6b2cd4bf3ad25adf1c481fc2c3241358e1b85d501d2d4a48c2c5a0b3c4`.
+The CLI had SHA-256
+`f02720611b15e0536ea0dc81442637223330460ef269243d0850ab91776e48cf`.
+The three refusals preclude any claim of application recovery at 64 MiB.
+These comparisons provide no timing, live-agent token or cost result.
+
+### Declaration identity remains a separate measurement
+
+The 16 declaration-backing checks passed at
+[407456c48](https://github.com/wavect/semaprax/actions/runs/52117638943).
+They include the owned-string oracle, wire compatibility, duplicate
+identities, exact and one-short charges, stable keys, shared clone lifetime
+and hostile inputs. The [18 earlier preparation runs](../opt785-application-preparation-20261113/README.md)
+measure matched compiler allocation through refusal. Neither set measures a
+live agent's cost on the same task before and after the representation
+change. That comparison remains open under #785.

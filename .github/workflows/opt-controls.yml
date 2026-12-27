@@ -137,26 +137,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          failed=0
           check_rows() {
             local kind=$1 target=$2 name
             shift 2
             local log="$RUNNER_TEMP/$target-editor.log"
-            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
             for name in "$@"; do
-              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
             done
           }
           cases=(
+            cli_driver::cli::lsp::features::dense_imports_parse_each_candidate_once_and_document_only_providers
+            cli_driver::cli::lsp::features::inherited_method_indexes_once_and_visits_each_ancestor_once
+            cli_driver::cli::lsp::features::inherited_method_uses_declaring_aliases_and_refuses_stale_ambiguous_or_cyclic_links
+            cli_driver::cli::lsp::features::header::tests::unrelated_bodies_are_skipped_once_independent_of_import_count
+            cli_driver::cli::lsp::features::header::tests::uncertain_headers_and_tiny_files_keep_full_parsing
             cli_driver::cli::lsp::hierarchy::types_tests::type_dense_fanout_collects_once_and_scans_each_output_file_once
             cli_driver::cli::lsp::hierarchy::types_tests::type_protocol_and_record_items_match_admitted_single_root_queries
             cli_driver::cli::lsp::hierarchy::types_tests::type_refusals_are_scoped_to_the_root_and_the_requested_peers
           )
           check_rows --bin semaprax "${cases[@]}"
           cases=(
+            language_server::hierarchy::language_server_imports_resolve_split_module_headers_in_current_project_text
+            language_server::hierarchy::language_server_follows_imported_parents_to_the_nearest_method
+            language_server::hierarchy::language_server_resolves_a_method_by_the_declared_type_of_its_receiver
             language_server::hierarchy::language_server_type_hierarchy_uses_checked_identities_and_current_project_text
             language_server::hierarchy::language_server_type_hierarchy_joins_a_protocol_and_its_records
           )
           check_rows --test projections "${cases[@]}"
+          exit "$failed"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

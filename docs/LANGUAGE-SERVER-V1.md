@@ -42,8 +42,20 @@ ranges belong to a different file from the target.
 
 Names resolve from the syntax tree, so hover and definition also work while
 the program has type errors. They answer `null` while it has a syntax error.
+The server collects distinct target module names once per lookup. For sources
+over 256 bytes it can rule out an unrelated provider by lexing an explicit,
+semicolon-terminated module header within the first 256 bytes. Uncertain
+prefixes and possible matches still go through the ordinary parser. Only the
+current file and matching providers get documentation tables. Whitespace or
+comments around a dot in a module name have no effect on a successful match.
+
 A method resolves by the declared class of its receiver, then by the parents of
-that class. The receiver declares its class when it is a parameter, a `let` with
+that class. The server indexes the current document and its direct providers
+for this lookup. At each step it resolves the parent in the declaring module,
+including a type alias imported by stable ID. A nearer override wins. Missing,
+ambiguous and cyclic links stop the search. As in a [checked
+Project](CLASS-INHERITANCE-V1.md#in-a-project), an ancestor in another module
+needs a direct import. The receiver declares its class when it is a parameter, a `let` with
 a type, a `let` or an expression that constructs the class, a call of a function
 in the module, or `super`. Any other receiver type is not inferred: that method,
 and a field after `.`, resolves only when one declaration in the module and its

@@ -2,7 +2,7 @@
 //! project modules it imports. Declarations come from the documentation model.
 use super::project::Source;
 use super::text;
-use semaprax::ast::{ModuleUse, Program, Span, Type, TypeDeclarationKind};
+use semaprax::ast::{ModuleUse, ModuleUseKind, Program, Span, Type, TypeDeclarationKind};
 use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
 use semaprax::lexer::{self, Token, TokenKind};
@@ -29,6 +29,7 @@ struct File<'a> {
 
 #[cfg(test)]
 thread_local! {
+    static METHOD_WORK: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     static FILE_WORK: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -239,23 +240,73 @@ impl<'a> Module<'a> {
     /// The method that a value of a class has: its own, or the one of the
     /// nearest parent.
     fn method(&self, class: &str, name: &str) -> Option<Target> {
-        let (file, mut class) = self.owner(class)?;
-        for _ in 0..=file.program.types.len() {
-            let owned = |fact: &doc::Fact| fact.label == "Owner" && fact.values.contains(&class.id);
-            if let Some(method) = file.document.entries.iter().find(|entry| {
-                entry.kind == "method" && entry.name == name && entry.facts.iter().any(owned)
-            }) {
-                return Some(self.entry(file, method));
+        // A type error need not hide an unrelated method, but a duplicate
+        // provider, alias, identity or method on the chosen path is ambiguous.
+        fn bind<K: Ord, V>(table: &mut BTreeMap<K, Option<V>>, key: K, value: Option<V>) {
+            table
+                .entry(key)
+                .and_modify(|slot| *slot = None)
+                .or_insert(value);
+        }
+
+        // Only the current file and its direct providers are in scope. A
+        // Project importing a derived class must import the ancestors too.
+        let mut providers = BTreeMap::new();
+        for (file, source) in self.files.iter().enumerate() {
+            bind(&mut providers, source.program.module.as_str(), Some(file));
+        }
+        let mut names = BTreeMap::new();
+        let mut types = BTreeMap::new();
+        let mut methods = BTreeMap::new();
+        for (file, source) in self.files.iter().enumerate() {
+            for ty in &source.program.types {
+                let key = (file, ty.stable_id.as_str());
+                bind(&mut names, (file, ty.name.as_str()), Some(key));
+                bind(&mut types, key, Some(ty));
             }
-            let mut types = file.program.types.iter();
-            let declared = types.find(|ty| ty.name == class.name)?;
-            let Some(Type::Named { name: parent, .. }) = &declared.extends else {
+            for import in &source.program.module_uses {
+                if import.kind == ModuleUseKind::Type {
+                    let provider = providers
+                        .get(import.target_module.as_str())
+                        .copied()
+                        .flatten();
+                    let key = provider.map(|p| (p, import.persistent_id.as_str()));
+                    bind(&mut names, (file, import.alias.as_str()), key);
+                }
+            }
+            for entry in &source.document.entries {
+                #[cfg(test)]
+                METHOD_WORK.set((METHOD_WORK.get().0 + 1, METHOD_WORK.get().1));
+                if entry.kind == "method" && entry.name == name {
+                    for fact in entry.facts.iter().filter(|fact| fact.label == "Owner") {
+                        for owner in &fact.values {
+                            bind(&mut methods, (file, owner.as_str()), Some(entry));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut seen = BTreeSet::new();
+        let mut key = names.get(&(0, class)).copied().flatten()?;
+        loop {
+            if !seen.insert(key) {
+                return None;
+            }
+            #[cfg(test)]
+            METHOD_WORK.set((METHOD_WORK.get().0, METHOD_WORK.get().1 + 1));
+            let ty = types.get(&key).copied().flatten()?;
+            if !matches!(ty.kind, TypeDeclarationKind::Class { .. }) {
+                return None;
+            }
+            if let Some(method) = methods.get(&key) {
+                return Some(self.entry(&self.files[key.0], (*method)?));
+            }
+            let Some(Type::Named { name: parent, .. }) = &ty.extends else {
                 return None;
             };
-            let mut entries = file.document.entries.iter();
-            class = entries.find(|entry| entry.kind == "class" && entry.name == *parent)?;
+            key = names.get(&(key.0, parent.as_str())).copied().flatten()?;
         }
-        None
     }
 
     /// The identity of the type or protocol under the cursor.
@@ -634,6 +685,84 @@ fn dense_imports_parse_each_candidate_once_and_document_only_providers() {
     )
     .unwrap();
     assert_eq!(FILE_WORK.get(), (1, 1));
+}
+
+#[test]
+fn inherited_method_indexes_once_and_visits_each_ancestor_once() {
+    use std::fmt::Write as _;
+    let mut source = String::from(
+        "module chain;\n@id(\"chain.c0\") class C0 {\n@id(\"chain.root\") fn read(self: C0) -> i64 { 7 }\n}\n",
+    );
+    for n in 1..64 {
+        writeln!(source, "@id(\"chain.c{n}\") class C{n} : C{} {{}}", n - 1).unwrap();
+    }
+    source.push_str("@id(\"chain.main\") fn main() -> i64 { 0 }\n");
+    FILE_WORK.set((0, 0));
+    let module = Module::parse("file:///chain.spx", &source, &[]).unwrap();
+    let entries = module.files[0].document.entries.len();
+    let start = source.find("read(").unwrap();
+    METHOD_WORK.set((0, 0));
+    let target = module.method("C63", "read").unwrap();
+    assert_eq!(target.location, Some(module.files[0].at(start, start + 4)));
+    assert!(target.hover.contains("chain.root"));
+    assert_eq!(METHOD_WORK.get(), (entries, 64));
+    assert_eq!(FILE_WORK.get(), (1, 1));
+}
+
+#[test]
+fn inherited_method_uses_declaring_aliases_and_refuses_stale_ambiguous_or_cyclic_links() {
+    let app = r#"module app;
+use type @id("mid.child") from mid as Child;
+use type @id("base.root") from base as Direct;
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let mid = r#"module mid;
+use type @id("base.root") from base as Parent;
+@id("mid.child") class Leaf : Parent {
+    @id("mid.child.speak") fn speak(self: Leaf) -> i64 { 2 }
+}
+@id("mid.helper") fn helper() -> i64 { 0 }
+"#;
+    let base = r#"module base;
+@id("base.root") class Root {
+    @id("base.read") fn read(self: Root) -> i64 { 1 }
+    @id("base.speak") fn speak(self: Root) -> i64 { 1 }
+}
+@id("base.helper") fn helper() -> i64 { 0 }
+"#;
+    let providers = [("file:///mid.spx", mid), ("file:///base.spx", base)];
+    fn lookup<'a>(
+        source: &'a str,
+        providers: &[(&'a str, &'a str)],
+        method: &str,
+    ) -> Option<Target> {
+        Module::parse_sources("file:///app.spx", source, providers.iter().copied())
+            .unwrap()
+            .method("Child", method)
+    }
+    assert!(lookup(app, &providers, "read")
+        .unwrap()
+        .hover
+        .contains("base.read"));
+    assert!(lookup(app, &providers, "speak")
+        .unwrap()
+        .hover
+        .contains("mid.child.speak"));
+    let stale = mid.replace("base.root", "base.old");
+    assert!(lookup(app, &[("file:///mid.spx", &stale), providers[1]], "read").is_none());
+    let duplicate = [providers[0], providers[1], ("file:///second.spx", base)];
+    assert!(lookup(app, &duplicate, "read").is_none());
+    let indirect = app.replace("use type @id(\"base.root\") from base as Direct;", "");
+    assert!(lookup(&indirect, &providers, "read").is_none());
+
+    let cycle = r#"module base;
+use type @id("mid.child") from mid as Back;
+@id("base.root") class Root : Back {}
+@id("cycle.helper") fn helper() -> i64 { 0 }
+"#;
+    METHOD_WORK.set((0, 0));
+    assert!(lookup(app, &[providers[0], ("file:///base.spx", cycle)], "read").is_none());
+    assert_eq!(METHOD_WORK.get().1, 2);
 }
 
 #[cfg(test)]

@@ -83,6 +83,7 @@ fn measured(texts: &[Text<'_>], project: bool, root: &str, want: Types, scanned:
 const BASE: &str = r#"module family.base;
 @id("family.animal") class Animal { @id("family.legs") legs: i64, }
 @id("family.dog") class Dog : Animal { @id("family.age") age: i64, }
+@id("family.base.run") fn run() -> i64 { 0 }
 "#;
 
 #[test]

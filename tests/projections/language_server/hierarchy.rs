@@ -711,6 +711,7 @@ class Dog : Creature {
     @id("family.dog.age") age: i64,
     @id("family.dog.run") fn run(self: Dog) -> i64 { self.age + 1 }
 }
+@id("family.dog.helper") fn helper() -> i64 { 0 }
 "#;
     // The checked Project requires explicit imports for both ancestors.
     let app = r#"module family.app;

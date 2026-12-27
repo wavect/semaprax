@@ -82,6 +82,28 @@ that the result is a direct record literal and each field expression is
 supported. A record name ending in `View` alone does not opt in. A scalar
 `task_view` retains the ordinary computed-field convention.
 
+## Live draft preview
+
+On **+ New Task**, enter a title and change **points** from 7 to 8. The
+draft card highlights immediately. Clear the number to remove the card.
+Enter `9007199254740993` to see the exact integer, or `9223372036854775807`
+to trigger **View unavailable**. Editing the number restores the card.
+The preview uses the same text-only renderer as the detail page. For an
+unsaved task, **Draft** takes the place of a row number.
+
+Create and edit forms preview typed views only on non-account entities.
+Each input or selection change reads the form again and runs the same
+local checks as submission, using the loaded collections and permissions.
+An incomplete, invalid or locally denied proposal clears the preview.
+For example, when editing an open task, set **stage** to `Done` and the
+preview disappears until **review** agrees. The preview also requires
+read permission for the proposed values.
+
+Previewing sends no request, adds no history entry and offers no actions.
+A view arithmetic failure affects only the preview. Saving still runs the
+usual checks independently. The server decides whether to accept the
+change against current data, including constraints the form cannot check.
+
 ## Data, permissions and failure
 
 The browser evaluates views on readable rows. The presentation record has

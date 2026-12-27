@@ -5,7 +5,8 @@ import { expect } from "@playwright/test";
 export async function workflowPair(page, baseURL) {
   const title = '<img src=x onerror="throw 1"> & "literal"';
   const points = "9007199254740993";
-  const detail = page.locator("#main .custom-view.is-highlighted");
+  const detail = page.locator("#main > div > .custom-view.is-highlighted");
+  const preview = page.locator('form section[aria-label="Draft preview"]');
   const checkView = async (card, badge) => {
     await expect(card.locator(".view-title")).toHaveText(title);
     await expect(card.locator(".view-subtitle")).toHaveText("Points " + points);
@@ -23,8 +24,32 @@ export async function workflowPair(page, baseURL) {
   };
   const back = () => page.getByRole("link", { name: "Back to list" }).click();
   await page.getByRole("link", { name: "+ New Task" }).click();
-  await page.getByLabel("title").fill(title);
-  await page.getByLabel("points").fill(points);
+  const input = page.getByLabel("points");
+  await expect(input).toBeVisible();
+  const requests = [];
+  const capture = (request) => requests.push(request.url());
+  page.on("request", capture);
+  try {
+    await page.getByLabel("title").fill(title);
+    await expect(preview).toBeHidden();
+    await input.fill("7");
+    await expect(preview.locator(".view-subtitle")).toHaveText("Points 7");
+    await expect(preview.locator(".is-highlighted")).toHaveCount(0);
+    for (const invalid of ["", "-1", "9223372036854775808"]) {
+      await input.fill(invalid);
+      await expect(preview).toBeHidden();
+      await expect(preview.locator(".custom-view")).toHaveCount(0);
+      await input.fill(points);
+      await checkView(preview.locator(".is-highlighted"), "Ready");
+    }
+    await input.fill("9223372036854775807");
+    await expect(preview.locator(".view-failed")).toContainText("View unavailable");
+    await expect(preview.locator(".view-subtitle")).toHaveCount(0);
+    await input.fill(points);
+    await checkView(preview.locator(".is-highlighted"), "Ready");
+    await expect(preview.locator("a, button")).toHaveCount(0);
+    expect(requests).toEqual([]);
+  } finally { page.off("request", capture); }
   await button("Create").click();
   await expect(page).toHaveURL(new URL("#/task/1", baseURL).href);
   await checkView(detail, "Ready");
@@ -41,11 +66,14 @@ export async function workflowPair(page, baseURL) {
   await expect(stage.locator("option")).toHaveText(["Open", "Done"]);
   await expect(review.locator("option")).toHaveText(["Open", "Done"]);
   await expect(page.getByLabel("points")).toHaveValue(points);
+  await checkView(preview, "Ready");
   const puts = [];
   const track = (request) => { if (request.method() === "PUT") puts.push(request.postData()); };
   page.on("request", track);
   try {
     await stage.selectOption("Done");
+    await expect(preview).toBeHidden();
+    await expect(preview.locator(".custom-view")).toHaveCount(0);
     await button("Save").click();
     await expect(page.getByText("you are not allowed to save this Task")).toBeVisible();
     expect(puts).toHaveLength(0);
@@ -58,6 +86,8 @@ export async function workflowPair(page, baseURL) {
     expect(denied.status()).toBe(403);
     expect(await denied.json()).toEqual({ error: "not allowed to update this Task" });
     await review.selectOption("Done");
+    await checkView(preview, "Complete");
+    expect(puts).toHaveLength(0);
     await button("Save").click();
     await checkView(detail, "Complete");
     expect(puts).toHaveLength(1);

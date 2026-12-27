@@ -14,8 +14,10 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str =
-    "check requires <file|project> --contract-verdict [--include-dependencies] [--json]";
+const USAGE: &str = concat!(
+    "check requires <file|project> --contract-verdict ",
+    "[--include-dependencies] [--require-proof] [--json]"
+);
 
 pub(crate) fn selected(args: &[String]) -> bool {
     args.get(2).is_some_and(|s| {
@@ -27,10 +29,11 @@ struct Request {
     path: PathBuf,
     json: bool,
     dependencies: bool,
+    require_proof: bool,
 }
 
 fn request(args: &[String]) -> Option<Request> {
-    let [_, input, _, options @ ..] = args else {
+    let [_, input, mode, options @ ..] = args else {
         return None;
     };
     if input.is_empty() || input.starts_with('-') {
@@ -40,11 +43,13 @@ fn request(args: &[String]) -> Option<Request> {
         path: cli::project::resolve_positional(PathBuf::from(input)),
         json: false,
         dependencies: false,
+        require_proof: false,
     };
     for option in options {
         let flag = match option.as_str() {
             "--json" => &mut request.json,
             "--include-dependencies" => &mut request.dependencies,
+            "--require-proof" if mode == "--contract-verdict" => &mut request.require_proof,
             _ => return None,
         };
         if std::mem::replace(flag, true) {
@@ -80,11 +85,25 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     }
     .and_then(|()| out.flush())
     .map_err(|_| 1u8)?;
-    if verdict.passed {
+    if verdict.passed && (!request.require_proof || proved(&verdict.json)) {
         Ok(())
     } else {
         Err(1)
     }
+}
+
+// Read only the top-level decision of this same run. Evidence and clause text
+// may contain arbitrary verdict words. Reject an unexpected report shape.
+fn proved(json: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Decision<'a> {
+        schema: &'a str,
+        verdict: &'a str,
+    }
+    serde_json::from_str::<Decision<'_>>(json).is_ok_and(|decision| {
+        decision.schema == semaprax::project::PROJECT_CONTRACT_VERDICT_SCHEMA
+            && decision.verdict == "proved"
+    })
 }
 
 /// The certificates of every clause of the input that the rule shows, on

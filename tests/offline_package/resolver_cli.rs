@@ -244,7 +244,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax add <dir>|semaprax.toml <package> <range> [--external]\n",
             "semaprax add <dir>|semaprax.toml <package> <range>\n",
         ),
-        ("semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]\n", ""),
+        (
+            "semaprax check <file|project> --contract-verdict [--include-dependencies] [--require-proof] [--json]\n",
+            "",
+        ),
         (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] --case|--affected-by <stable-id>... --decisions [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
             "",

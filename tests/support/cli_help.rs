@@ -15,7 +15,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
     "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
     "semaprax check <project> --targets [--target <name>]\n",
-    "semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]\n",
+    "semaprax check <file|project> --contract-verdict [--include-dependencies] [--require-proof] [--json]\n",
     "semaprax check --batch-json\n",
     "semaprax check <semaprax.toml> --preview-import [--if-inputs <sha256>] --json\n",
     "semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n",

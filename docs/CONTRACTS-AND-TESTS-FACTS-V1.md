@@ -161,7 +161,7 @@ test results, or any authority.
 ## Contract verdict
 
 ```sh
-semaprax check <file|project> --contract-verdict [--include-dependencies] [--json]
+semaprax check <file|project> --contract-verdict [--include-dependencies] [--require-proof] [--json]
 ```
 
 This command composes existing routes over one held Project revision and
@@ -193,7 +193,7 @@ pass `check` either; a module of it that stands alone can be judged as a file.
 | `not_checked` | This command never evaluated it. |
 | `counterexample` | A test or a property sample violated it, or its function was run on arguments that do. |
 
-| Verdict | Meaning | Exit |
+| Verdict | Meaning | Default exit |
 | --- | --- | --- |
 | `counterexample` | A clause was violated. | 1 |
 | `failed` | The tests failed or `semaprax.lock` disagrees. | 1 |
@@ -201,6 +201,17 @@ pass `check` either; a module of it that stands alone can be judged as a file.
 | `proved` | Every part ran and every clause is `proved_statically`. | 0 |
 | `not_proved` | Every part ran; at least one clause rests on its run-time guard. | 0 |
 | `no_contracts` | Every part ran and there is no clause. | 0 |
+
+With `--require-proof`, only `proved` exits 0. Every other computed verdict
+exits 1, including `no_contracts` and `not_proved`. This requires at least one
+clause in the selected scope and static proof of every such clause under the
+same rules and premises. It changes neither the human report nor the JSON
+bytes. It adds no solver or certificate check.
+
+Supply the flag once after `--contract-verdict`, in any order with the other
+options. It applies to both files and Projects. Only Projects accept
+`--include-dependencies`. Duplicate or misplaced flags and combinations with
+`--emit-certificate` or `--replay-only` are usage errors (exit 2).
 
 The member `reasoning` of a proved row names what decided it, and is `null`
 otherwise. `counts.proved_statically` counts these rows apart from `run_time`.

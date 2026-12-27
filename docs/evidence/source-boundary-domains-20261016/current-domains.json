@@ -3257,6 +3257,7 @@
         "src/workspace_graph/expected_projection/type_rewrite.rs",
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs",
         "src/workspace_graph/generic_type_import.rs",
         "src/workspace_graph/generic_type_import/receiving.rs",
@@ -3271,9 +3272,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "f35aae4204cdf73a046d894a84b555eee1e8f1b2ebcffe7acbe3b615af2fe95c",
-      "full_raw_sha256": "6b77733f904543ebdc3ea48af638a4923120ff8978b3b749b62d0ac647e6421f",
-      "full_authenticated_production_sha256": "61df037cb052ea27d71ad62f7da89d52aa08514dd6885822556d63275349adbd"
+      "full_manifest_sha256": "7affb8387e07b9122ea48d9cd9a2fffaeb8459086744fb1dd5506d2f85e16fbd",
+      "full_raw_sha256": "61e15063cec9ce2f5c9c900f25af4fad8b8b05be5532cc3854cb4d7d3f63cb9b",
+      "full_authenticated_production_sha256": "4b988cf3341098de301016a6c2b7461aed450c8196b979584a6f3676ad36735f"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3745,6 +3746,8 @@
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_absence_tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed/tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak/retained_scratch_tests.rs",
         "src/workspace_graph/expected_projection/uncached_peak_before.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs",
@@ -3861,6 +3864,7 @@
         "src/workspace_graph/expected_projection/type_rewrite.rs",
         "src/workspace_graph/expected_projection/type_rewrite/receiving.rs",
         "src/workspace_graph/expected_projection/uncached_peak.rs",
+        "src/workspace_graph/expected_projection/uncached_peak/borrowed.rs",
         "src/workspace_graph/expected_projection/vec_constructor.rs"
       ],
       "fully_authenticated_outside_production": [
@@ -4619,9 +4623,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "f7209bf8b925574fba5e9d750621afd163479cdc425ab1835d1a40eafa434a51",
-      "full_raw_sha256": "f3e8f86c406e79334dcc01e57503e19f1a99c1c521c0d089c8d302bd3f589f79",
-      "full_authenticated_production_sha256": "28450558131210b9ecaf3d6da27d1a9c3513bab9af72453811fd1f31917777fe"
+      "full_manifest_sha256": "e1298d31b78127a5b60e81361f8d08a7bbdd3f2cbbac367cd14718d976f1c2b5",
+      "full_raw_sha256": "27c052636abc3f92aa1394932ec9b3a0b6c873edc29e04ccfd58fb4b0fa983da",
+      "full_authenticated_production_sha256": "2c665421dba53e29b5d524dc97e326454c93714bdb83d4047ae3cc52f2cc7b47"
     }
   }
 }

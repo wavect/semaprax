@@ -375,22 +375,8 @@ impl<W: Write> Server<W> {
             (Some(Err(_)), _) => Vec::new(),
             _ => lint::file_fixes(LABEL, source, range),
         };
-        let actions = fixes.iter().map(|fix| {
-            let (code, start, end) = fix.finding();
-            let given = params["context"]["diagnostics"].as_array();
-            let solved = given.into_iter().flatten().filter(|row| {
-                row["code"] == code && row["range"] == text::range(source, start, end)
-            });
-            let edits = fix.edits().map(|(start, end, new)| {
-                json!({"range": text::range(source, start, end), "newText": new})
-            });
-            json!({
-                "title": fix.title(), "kind": "quickfix",
-                "diagnostics": solved.collect::<Vec<_>>(),
-                "edit": {"changes": {uri: edits.collect::<Vec<_>>()}},
-            })
-        });
-        Ok(actions.collect())
+        let actions = Actions::new(source, &fixes);
+        Ok(actions.render(uri, &params["context"]["diagnostics"]))
     }
 
     fn notification(&mut self, method: &str, params: &Value) -> io::Result<()> {
@@ -573,12 +559,10 @@ impl<W: Write> Server<W> {
         let rows = match (self.project(uri), held) {
             (Some(Ok(project)), _) => return self.check_project(uri, &project),
             (_, None) => Vec::new(),
-            (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
+            (Some(Err(errors)), Some(text)) => rows(&errors, uri, &text, None),
             (None, Some(text)) => {
                 let label = features::label(uri);
                 let shown = label.display().to_string();
-                let locate =
-                    |path: Option<&str>| (path == Some(&shown)).then_some((uri, text.as_str()));
                 match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
@@ -590,7 +574,7 @@ impl<W: Write> Server<W> {
                             warnings
                                 .extend(lint::file(&program, &resolved, &text, MAX_DIAGNOSTICS).0);
                         }
-                        rows(&warnings, &text, locate)
+                        rows(&warnings, uri, &text, Some(&shown))
                     }
                     Err(mut errors) => {
                         if self.type_detail {
@@ -598,7 +582,7 @@ impl<W: Write> Server<W> {
                                 semaprax::typed_holes::explain_types(&program, &mut errors);
                             }
                         }
-                        rows(&errors, &text, locate)
+                        rows(&errors, uri, &text, Some(&shown))
                     }
                 }
             }
@@ -611,22 +595,34 @@ impl<W: Write> Server<W> {
         if self.type_detail {
             project.explain(&mut errors);
         }
-        let mut reports = Vec::new();
         let mut placed = 0;
-        for source in &project.sources {
-            let own = errors
+        let locate = |path: Option<&str>| {
+            project
+                .sources
                 .iter()
-                .filter(|error| error.path.as_deref() == Some(source.relative.as_str()))
-                .cloned()
-                .collect::<Vec<_>>();
-            placed += own.len();
-            let locate = |path: Option<&str>| {
-                let mut sources = project.sources.iter();
-                let source = sources.find(|source| path == Some(source.relative.as_str()))?;
-                Some((source.uri.as_str(), source.text.as_str()))
-            };
-            reports.push((source.uri.clone(), rows(&own, &source.text, locate)));
-        }
+                .position(|s| path == Some(s.relative.as_str()))
+        };
+        let files = project
+            .sources
+            .iter()
+            .map(|source| {
+                let own = errors
+                    .iter()
+                    .filter(|error| error.path.as_deref() == Some(source.relative.as_str()));
+                let mut file = Report::new(&source.uri, &source.text);
+                for item in own {
+                    placed += 1;
+                    file.push(item, locate);
+                }
+                file
+            })
+            .collect::<Vec<_>>();
+        let indices = ranges(&files);
+        let mut reports = files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| (file.uri.to_owned(), render(&files, &indices, i)))
+            .collect::<Vec<_>>();
         if placed < errors.len() {
             // Errors of the manifest or a package have no open source.
             let known = |error: &&Diagnostic| {
@@ -638,7 +634,7 @@ impl<W: Write> Server<W> {
             };
             let other = errors.iter().filter(known).map(|error| {
                 let at = error.path.as_deref().unwrap_or("project");
-                let mut row = row(error, "", |_| None);
+                let mut row = row(error, text::range("", 0, 0), Vec::new());
                 let text = row["message"].as_str().unwrap_or_default();
                 row["message"] = json!(format!("{at}: {text}"));
                 row
@@ -663,24 +659,155 @@ fn folders(params: &Value) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `locate` gives the URI and text of the document a related location is in.
-fn rows<'a>(
-    diagnostics: &[Diagnostic],
-    text: &str,
-    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
-) -> Vec<Value> {
-    let diagnostics = diagnostics.iter().take(MAX_DIAGNOSTICS);
-    diagnostics.map(|item| row(item, text, &locate)).collect()
+// Fixes are already checked by the lint receiver. Read each finding once
+// and index only its span and the edits that will actually be offered.
+struct Action<'a> {
+    fix: &'a lint::Fix,
+    code: &'static str,
+    start: usize,
+    end: usize,
 }
 
-fn row<'a>(
-    diagnostic: &Diagnostic,
-    text: &str,
-    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
-) -> Value {
-    let (start, end) = diagnostic
-        .span
-        .map_or((0, 0), |span| (span.start, span.end));
+struct Actions<'a> {
+    fixes: Vec<Action<'a>>,
+    ranges: text::Ranges,
+}
+
+impl<'a> Actions<'a> {
+    fn new(source: &str, fixes: &'a [lint::Fix]) -> Self {
+        let fixes = fixes
+            .iter()
+            .map(|fix| {
+                let (code, start, end) = fix.finding();
+                Action {
+                    fix,
+                    code,
+                    start,
+                    end,
+                }
+            })
+            .collect::<Vec<_>>();
+        let spans = fixes.iter().flat_map(|f| {
+            std::iter::once((f.start, f.end))
+                .chain(f.fix.edits().map(|(start, end, _)| (start, end)))
+        });
+        let ranges = text::Ranges::new(source, spans);
+        Self { fixes, ranges }
+    }
+
+    fn render(&self, uri: &str, diagnostics: &Value) -> Value {
+        self.fixes
+            .iter()
+            .map(|f| {
+                let range = self.ranges.range(f.start, f.end);
+                let solved = diagnostics
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|row| row["code"] == f.code && row["range"] == range);
+                let edits = f.fix.edits().map(|(start, end, new)| {
+                    json!({"range": self.ranges.range(start, end), "newText": new})
+                });
+                json!({
+                    "title": f.fix.title(), "kind": "quickfix",
+                    "diagnostics": solved.collect::<Vec<_>>(),
+                    "edit": {"changes": {uri: edits.collect::<Vec<_>>()}},
+                })
+            })
+            .collect()
+    }
+}
+
+// Resolve locations once while the exact document texts are borrowed.
+// Related spans contribute to the index of the target file even when
+// reported by many other files. No URI or text equality joins revisions.
+struct Finding<'a> {
+    diagnostic: &'a Diagnostic,
+    span: (usize, usize),
+    related: Vec<(usize, semaprax::ast::Span, String)>,
+}
+
+struct Report<'a> {
+    uri: &'a str,
+    source: &'a str,
+    findings: Vec<Finding<'a>>,
+}
+
+impl<'a> Report<'a> {
+    fn new(uri: &'a str, source: &'a str) -> Self {
+        Self {
+            uri,
+            source,
+            findings: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, diagnostic: &'a Diagnostic, locate: impl Fn(Option<&str>) -> Option<usize>) {
+        if self.findings.len() == MAX_DIAGNOSTICS {
+            return;
+        }
+        let span = diagnostic
+            .span
+            .map_or((0, 0), |span| (span.start, span.end));
+        let related = diagnostic
+            .shown_related()
+            .filter_map(|item| Some((locate(item.path.as_deref())?, item.span, item.label)))
+            .collect();
+        self.findings.push(Finding {
+            diagnostic,
+            span,
+            related,
+        });
+    }
+}
+
+fn ranges(files: &[Report<'_>]) -> Vec<text::Ranges> {
+    let mut spans = vec![Vec::new(); files.len()];
+    for (index, file) in files.iter().enumerate() {
+        for f in &file.findings {
+            spans[index].push(f.span);
+            for (target, span, _) in &f.related {
+                spans[*target].push((span.start, span.end));
+            }
+        }
+    }
+    files
+        .iter()
+        .zip(spans)
+        .map(|(file, spans)| text::Ranges::new(file.source, spans))
+        .collect()
+}
+
+fn render(files: &[Report<'_>], indices: &[text::Ranges], index: usize) -> Vec<Value> {
+    files[index]
+        .findings
+        .iter()
+        .map(|f| {
+            let range = indices[index].range(f.span.0, f.span.1);
+            let related = f
+                .related
+                .iter()
+                .map(|(target, span, label)| {
+                    let uri = files[*target].uri;
+                    let range = indices[*target].range(span.start, span.end);
+                    json!({"location": {"uri": uri, "range": range}, "message": label})
+                })
+                .collect();
+            row(f.diagnostic, range, related)
+        })
+        .collect()
+}
+
+fn rows(diagnostics: &[Diagnostic], uri: &str, source: &str, path: Option<&str>) -> Vec<Value> {
+    let mut file = Report::new(uri, source);
+    for item in diagnostics.iter().take(MAX_DIAGNOSTICS) {
+        file.push(item, |at| (path.is_some() && at == path).then_some(0));
+    }
+    let files = [file];
+    render(&files, &ranges(&files), 0)
+}
+
+fn row(diagnostic: &Diagnostic, range: Value, related: Vec<Value>) -> Value {
     let mut message = diagnostic.message.to_string();
     if let Some(help) = &diagnostic.help {
         message.push_str("\nhelp: ");
@@ -691,17 +818,9 @@ fn row<'a>(
         Severity::Warning => 2,
     };
     let mut row = json!({
-        "range": text::range(text, start, end), "severity": severity,
+        "range": range, "severity": severity,
         "code": diagnostic.code, "source": "semaprax", "message": message,
     });
-    let related: Vec<Value> = diagnostic
-        .shown_related()
-        .filter_map(|item| {
-            let (uri, text) = locate(item.path.as_deref())?;
-            let range = text::range(text, item.span.start, item.span.end);
-            Some(json!({"location": {"uri": uri, "range": range}, "message": item.label}))
-        })
-        .collect();
     if !related.is_empty() {
         row["relatedInformation"] = Value::Array(related);
     }
@@ -714,3 +833,6 @@ fn notice(message: &str) -> Value {
         "source": "semaprax", "message": message,
     })
 }
+
+#[cfg(test)]
+mod diagnostic_ranges;

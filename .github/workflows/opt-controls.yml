@@ -183,7 +183,7 @@ jobs:
           )
           log="$RUNNER_TEMP/parameter-reads.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -Fq 'test result: ok. 12 passed; 0 failed; 0 ignored;' "$log"
+          grep -Fq 'test result: ok. 13 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
         if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash

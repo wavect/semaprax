@@ -3897,6 +3897,26 @@ fn append_usize_right(value: usize, width: usize, fill: u8, output: own Writer) 
     requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && pad_len(usize_len(value), width) <= byte_len(bytes_as_slice(data)) - position, }
 ```
 
+### `std.format.html-text-len`
+
+Each input byte expands to at most six bytes. The bound is usize::MAX / 6.
+
+```semaprax
+fn html_text_len(value: borrow str) -> usize
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+```
+
+### `std.format.append-html-text`
+
+HTML element text only. Each entity ends at its first semicolon.
+The fixed table holds &amp; &lt; &gt; &quot; &#39; with no spaces.
+
+```semaprax
+fn append_html_text(value: borrow str, output: own Writer) -> Writer
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+    requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && html_text_len(value) <= byte_len(bytes_as_slice(data)) - position, }
+```
+
 ## `std.fs`
 
 Package `std/fs`, tier `hosted`, status partial. Required project profile: `filesystem-io.v3`. Dependency: `std.fs = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

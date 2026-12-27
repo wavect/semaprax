@@ -6818,6 +6818,38 @@
           "kind": "function",
           "name": "append_usize_right",
           "requires": 1
+        },
+        {
+          "description": [
+            "Each input byte expands to at most six bytes. The bound is usize::MAX / 6."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn html_text_len(value: borrow str) -> usize",
+            "    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize"
+          ],
+          "id": "std.format.html-text-len",
+          "kind": "function",
+          "name": "html_text_len",
+          "requires": 1
+        },
+        {
+          "description": [
+            "HTML element text only. Each entity ends at its first semicolon.",
+            "The fixed table holds &amp; &lt; &gt; &quot; &#39; with no spaces."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn append_html_text(value: borrow str, output: own Writer) -> Writer",
+            "    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize",
+            "    requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && html_text_len(value) <= byte_len(bytes_as_slice(data)) - position, }"
+          ],
+          "id": "std.format.append-html-text",
+          "kind": "function",
+          "name": "append_html_text",
+          "requires": 2
         }
       ],
       "dependency": "std.format = \"^0.1.0\"",

@@ -311,3 +311,110 @@ fn format_worker_index_rejects_malformed_inventory_without_overwriting_any_entry
     wrong.declarations.get_mut(&other).unwrap().owner = Some(other.clone());
     observe(&wrong, None);
 }
+
+// #3419. Only lend the unplanned inventory to the private census. Neither
+// a previous HIR nor an independently supplied source index can enter here.
+impl crate::hir::ResolvedProgram {
+    pub(crate) fn inspect_format_source(
+        text: &str,
+        inspect: impl FnOnce(&crate::ast::Program, &Self) -> Option<()>,
+    ) -> Option<()> {
+        use crate::bounded_output::{active_refused, active_usable_remaining};
+        use crate::hir::{byte_slice_provenance, FunctionResolutionWork, Resolver};
+        use crate::literal_format::{accepts_ast_type, MAX_FIELDS};
+        active_usable_remaining()?;
+        // Reserve even the source-size check and header scan. The function
+        // and parameter rows are bounded before any of their fields are read.
+        if !reserve_active_required(size_of::<&str>()) || text.len() > 256 * 1024 {
+            return None;
+        }
+        let ast = crate::parse(text, "census.spx").ok()?;
+        let header =
+            size_of::<&crate::ast::Function>() + MAX_FIELDS * size_of::<&crate::ast::Param>();
+        if !reserve_active_required(header * ast.functions.len().min(64)) {
+            return None;
+        }
+        // Bound headers before resolving a single operand. This trial has
+        // no record desugaring, protocol lowering, imports or specializations.
+        let name = |s: &str| (1..=256).contains(&s.len());
+        if !(1..=64).contains(&ast.functions.len())
+            || !ast.module_uses.is_empty()
+            || !ast.permits.is_empty()
+            || !ast.types.is_empty()
+            || !ast.interfaces.is_empty()
+            || !ast.protocols.is_empty()
+            || !ast.implementations.is_empty()
+            || !ast.session_protocols.is_empty()
+            || !ast.agents.is_empty()
+            || ast.functions.iter().any(|f| {
+                f.params.len() > MAX_FIELDS
+                    || !name(&f.stable_id)
+                    || !name(&f.name)
+                    || !f.type_parameters.is_empty()
+                    || !f.effects.is_empty()
+                    || f.yields.is_some()
+                    || f.follows.is_some()
+                    || !f.requires.is_empty()
+                    || !f.ensures.is_empty()
+                    || !accepts_ast_type(&f.return_type)
+                    || f.params
+                        .iter()
+                        .any(|p| !name(&p.name) || !accepts_ast_type(&p.ty))
+            })
+            || crate::source_verify::verify(&ast)
+                .iter()
+                .any(|d| d.severity.is_error())
+        {
+            return None;
+        }
+        // Use the paid ordinary declaration builder and fresh function roots.
+        // Ordinary verification, resolution and private storage are upstream
+        // of the additional census debit. No plan is built or cleared here.
+        let mut payer =
+            crate::bounded_output::identity_reservation::IdentityReservation::acquire().ok()?;
+        let declarations = DeclarationIndex::from_verified_with_identity_reservation(
+            &ast,
+            crate::prelude::declarations_for_program(&ast),
+            |bytes| payer.reserve(bytes),
+        )
+        .ok()?;
+        let resolver = Resolver {
+            function_cells: crate::source_verify::function_cells(&ast).into(),
+            program: &ast,
+            byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&ast),
+            declarations,
+            reuse: None,
+            function_work: FunctionResolutionWork::default(),
+            fused_producer: None,
+            partition_profile: false,
+        };
+        let functions = ast
+            .functions
+            .iter()
+            .map(|f| resolver.resolve_function(f))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        if resolver.byte_helpers.failure().is_some() {
+            return None;
+        }
+        let mut declarations = resolver.declarations;
+        declarations.byte_slice_roots =
+            byte_slice_provenance::derive_byte_slice_provenance(&functions, &declarations).ok()?;
+        let image = Self {
+            module: ast.module.clone(),
+            entrypoint: declarations.function_id("main")?.clone(),
+            declarations,
+            functions,
+            permits: vec![],
+            agents: vec![],
+            types: vec![],
+            interfaces: vec![],
+            function_templates: vec![],
+            function_instances: vec![],
+        };
+        if active_refused() {
+            return None;
+        }
+        inspect(&ast, &image)
+    }
+}

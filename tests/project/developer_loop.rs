@@ -533,3 +533,101 @@ fn failed_cases_show_the_deciding_condition_and_both_sides() {
         serde_json::json!({"kind": "returned", "type": "i64", "value": "2"})
     );
 }
+
+#[test]
+fn project_call_depth_failures_keep_each_denied_callee_and_leave_json_unchanged() {
+    let fixture = fixture("case-depth");
+    let core = fixture.root.join("src/core.spx");
+    let mut source = std::fs::read_to_string(&core).unwrap();
+    source.push_str(
+        r#"
+@id("trace.first")
+fn left() -> i64 { 1 + left() }
+
+@id("trace.second")
+fn right() -> i64 { 1 + right() }
+"#,
+    );
+    std::fs::write(&core, source).unwrap();
+    std::fs::write(
+        fixture.root.join("src/tests.spx"),
+        r#"module calculator.tests;
+use function @id("trace.first") from calculator.core as left;
+use function @id("trace.second") from calculator.core as right;
+
+@id("calculator.tests.main")
+fn main() -> i64 { 0 }
+@id("wrap.first")
+fn via_left() -> i64 { left() }
+@id("wrap.second")
+fn via_right() -> i64 { right() }
+@id("test.first")
+fn test_first() -> i64 { via_left() }
+@id("test.second")
+fn test_second() -> i64 { via_right() }
+@id("test.third")
+fn test_third() -> i64 { 0 }
+"#,
+    )
+    .unwrap();
+    let formatted = cli(&fixture.root, &["fmt", "."]);
+    assert!(formatted.status.success(), "{}", stderr(&formatted));
+    let before = inventory(&fixture.root);
+    let canonical = std::fs::read_to_string(&core).unwrap();
+    let line = |prefix: &str| {
+        canonical
+            .lines()
+            .position(|line| line.starts_with(prefix))
+            .unwrap()
+            + 1
+    };
+
+    let test = cli(&fixture.root, &["test"]);
+    assert_eq!(test.status.code(), Some(1));
+    assert!(test.stdout.is_empty());
+    assert_eq!(
+        stderr(&test),
+        format!(
+            "failed test.first: call-depth bound exceeded\n\
+             \x20 refused call to fn left @id(\"trace.first\") at src/core.spx:{}:1\n\
+             failed test.second: call-depth bound exceeded\n\
+             \x20 refused call to fn right @id(\"trace.second\") at src/core.spx:{}:1\n\
+             project tests failed: 2 of 3 named cases in calculator.tests\n\
+             \x20 help: a test passes by returning 0; a nonzero return is the failing check's code or count\n",
+            line("fn left("),
+            line("fn right("),
+        )
+    );
+    let summary = cli(&fixture.root, &["test", "--summary"]);
+    assert_eq!(summary.status.code(), Some(1));
+    assert!(summary.stderr.is_empty());
+    assert_eq!(stdout(&summary), "suite 2 passed 2 failed 0 skipped\n");
+
+    let json = cli(&fixture.root, &["test", "--json", "--max-steps", "2048"]);
+    assert_eq!(json.status.code(), Some(1));
+    assert!(json.stderr.is_empty());
+    let envelope = stdout(&json);
+    semaprax::project::verify_execution_envelope(envelope.trim_end()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(envelope).unwrap();
+    assert_eq!(
+        value["payload_digest"],
+        replay_payload_digest(envelope.trim_end())
+    );
+    // Two wrapper blocks and calls, then block, addition, literal and call
+    // per admitted recursive frame. The host stack guard can stop early.
+    let used = value["cases"][0]["fuel"]["steps_used"].as_u64().unwrap();
+    assert!((8..=1020).contains(&used) && used % 4 == 0);
+    let expected = format!(
+        concat!(
+            r#""cases":[{{"stable_id":"test.first","name":"test_first","#,
+            r#""fuel":{{"steps_used":{0},"max_steps":2048}},"outcome":{{"kind":"call_depth_exceeded"}}}},"#,
+            r#"{{"stable_id":"test.second","name":"test_second","#,
+            r#""fuel":{{"steps_used":{0},"max_steps":2048}},"outcome":{{"kind":"call_depth_exceeded"}}}},"#,
+            r#"{{"stable_id":"test.third","name":"test_third","fuel":{{"steps_used":2,"max_steps":2048}},"#,
+            r#""outcome":{{"kind":"returned","type":"i64","value":"0"}}}}]"#,
+        ),
+        used,
+    );
+    assert!(envelope.contains(&expected), "{envelope}");
+    assert_eq!(inventory(&fixture.root), before);
+}

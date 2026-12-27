@@ -4876,10 +4876,45 @@ pub fn verify_envelope(envelope: &str) -> Result<(), Diagnostic> {
     verify_envelope_with_profile(envelope, SourceProfile::Legacy)
 }
 
+/// In valid JSON each unquoted colon contributes exactly one object member.
+/// A duplicate decoded key removes at least one member from the parsed tree,
+/// even if its spelling differs by escapes or its old value was a subtree.
+/// Count without a second key table or imposing canonical whitespace.
+fn unique_envelope_members(text: &str, value: &serde_json::Value) -> bool {
+    fn members(value: &serde_json::Value) -> usize {
+        match value {
+            serde_json::Value::Object(map) => map.len() + map.values().map(members).sum::<usize>(),
+            serde_json::Value::Array(items) => items.iter().map(members).sum(),
+            _ => 0,
+        }
+    }
+
+    let mut bytes = text.bytes();
+    let mut quoted = false;
+    let mut count = 0;
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'\\' if quoted => {
+                let _ = bytes.next();
+            }
+            b'"' => quoted = !quoted,
+            b':' if !quoted => count += 1,
+            _ => {}
+        }
+    }
+    count == members(value)
+}
+
 fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Result<(), Diagnostic> {
     let schema = profile.schema();
+    // Both profiles end at envelope.payload.arguments[] or .outcome.status.
+    crate::json_depth::check_wire_nesting(envelope, 4)
+        .map_err(|_| consistency_error("invalid envelope nesting".to_owned()))?;
     let value: serde_json::Value = serde_json::from_str(envelope)
         .map_err(|error| consistency_error(format!("envelope is not valid JSON: {error}")))?;
+    if !unique_envelope_members(envelope, &value) {
+        return Err(consistency_error("duplicate envelope member".to_owned()));
+    }
     let Some(object) = value.as_object() else {
         return Err(consistency_error(
             "envelope must be a JSON object".to_owned(),
@@ -5220,10 +5255,10 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
 /// bit patterns (`f32` eight, `f64` sixteen lowercase hexadecimal digits).
 fn canonical_scalar_value_matches(type_text: &str, value_text: &str) -> bool {
     match type_text {
-        "i64" => matches!(parse_argument(value_text), Ok(ArgumentValue::Int(_))),
-        "i32" => matches!(parse_argument(value_text), Ok(ArgumentValue::Int32(_))),
-        "u8" => matches!(parse_argument(value_text), Ok(ArgumentValue::Uint8(_))),
-        "usize" => matches!(parse_argument(value_text), Ok(ArgumentValue::Usize(_))),
+        // Signed integer inputs can spell zero with a minus. Neither an
+        // argument echo nor a returned integer ever has that spelling.
+        "i64" | "i32" | "u8" | "usize" => parse_argument(value_text)
+            .is_ok_and(|value| value.type_text() == type_text && value.render() == value_text),
         "bool" => matches!(parse_argument(value_text), Ok(ArgumentValue::Bool(_))),
         "str" => matches!(
             parse_argument(value_text),

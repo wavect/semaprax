@@ -52,6 +52,8 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   `\'`, `\\`, `\u{...}`). A literal binds only to the parameter type it
   canonically denotes — bare decimals are `i64`; non-canonical, out-of-range,
   or mismatched literals fail closed (`SPX-F103`).
+  Signed integer input accepts `-0` and `-0i32`. The interpreter echoes
+  these as `0` and `0i32`. Floating-point `-0.0` retains its sign bit.
 - `--max-bytes` (default 64 KiB, bounds follow the Agent Context byte limits)
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
@@ -506,11 +508,21 @@ fuel-budget bounds and the invariants `steps_used <= budget` and
 "`exhausted` implies `steps_used == budget`", `fuel.budget ==
 limits.max_steps`, the closed outcome-kind vocabulary, and exact
 reconstruction of failed statuses from the closed compiler-owned v1 tables.
-Echo-only fields (paths, display names, step counts) are authenticated by
-the digest but deliberately not independently re-derivable.
+Every object must have unique decoded member names. For example, an
+argument with both `value` and `\u0076alue` fails with `SPX-F106` even
+when the two values agree and the payload digest matches. The deepest
+containers are argument objects and failure statuses, four levels including
+the envelope. Both argument echoes and returned integers must use the
+emitted spelling, so integer negative zero fails replay. These checks
+preserve the legacy reader's existing whitespace allowances.
+
+The digest covers the exact payload bytes. Echo-only fields (paths,
+display names, step counts) are not independently re-derived.
 `verify_envelope_against_source` additionally binds the current source bytes
-to the embedded source digest, failing closed (`SPX-F106`) on drift. Any
-mutation anywhere in the envelope invalidates verification.
+to the embedded source digest, failing closed (`SPX-F106`) on drift.
+Neither check authenticates the producer or runs the function again.
+Someone who can replace the payload and digest can still supply different
+well-formed echoes.
 
 All diagnostics use the previously unused `SPX-F1xx` family:
 `SPX-F101` options, `SPX-F102` selection/admission, `SPX-F103` arguments,

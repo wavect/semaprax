@@ -31,12 +31,16 @@ def publication_seal(raw, nonce, receipt):
     if (type(receipt) is not bytes or not receipt.endswith(b'\n')
             or receipt.count(b'\n') != 1 or b'\r' in receipt):
         raise Refusal('compiler receipt must be one byte record with a terminal LF')
-    seal = closed(decode(raw), ['schema', 'nonce', 'receipt_bytes', 'receipt_sha256'])
+    fields = ('schema', 'nonce', 'receipt_bytes', 'receipt_sha256')
+    seal = closed(decode(raw), fields)
     if (seal['schema'] != 'semaprax.json-codec-publication-seal.v1'
             or seal['nonce'] != nonce or type(seal['receipt_bytes']) is not int
             or seal['receipt_bytes'] != len(receipt)
             or seal['receipt_sha256'] != 'sha256:' + hashlib.sha256(receipt).hexdigest()):
         raise Refusal('compiler stdout seal and retained artifact differ')
+    # Match the Rust PublicationSeal field order even if the input permutes it.
+    if raw != encode({key: seal[key] for key in fields}):
+        raise Refusal('compiler stdout seal differs from canonical publication bytes')
     return seal
 
 

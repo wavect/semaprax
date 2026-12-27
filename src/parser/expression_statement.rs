@@ -394,7 +394,10 @@ impl Parser {
                 // Keep the macro hint for a bang following the name itself.
                 let previous = &self.tokens[self.cursor.saturating_sub(1)];
                 if self.at(&TokenKind::Bang)
-                    && matches!(tail.kind, ExprKind::Call { .. } | ExprKind::MethodCall { .. })
+                    && matches!(
+                        tail.kind,
+                        ExprKind::Call { .. } | ExprKind::MethodCall { .. }
+                    )
                     && previous.kind == TokenKind::RParen
                     && previous.span.start < previous.span.end
                     && previous.span.line < self.current().span.line

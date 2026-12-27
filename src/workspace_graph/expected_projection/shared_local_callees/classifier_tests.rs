@@ -83,15 +83,16 @@ fn failed_classifier_suffix_preserves_both_censuses_and_prices_live_bodies() {
                 programs: &programs,
             };
             let run = || {
-                let (result, refused, charged, first) = with_limit_usage_refusal(usize::MAX, || {
-                    measure(|| {
-                        if modular {
-                            modular_census::count(context, true).unwrap()
-                        } else {
-                            count(context, true).unwrap()
-                        }
-                    })
-                });
+                let (result, refused, charged, first) =
+                    with_limit_usage_refusal(usize::MAX, || {
+                        measure(|| {
+                            if modular {
+                                modular_census::count(context, true).unwrap()
+                            } else {
+                                count(context, true).unwrap()
+                            }
+                        })
+                    });
                 assert!(!refused && first.is_none());
                 let ((_, local), metrics) = &result;
                 assert_eq!(charged, local.bytes);
@@ -109,7 +110,10 @@ fn failed_classifier_suffix_preserves_both_censuses_and_prices_live_bodies() {
             assert_eq!(new.retained.functions, retained);
             assert_eq!(new.current_retained, old.current_retained);
             assert_eq!(new.retention_closed, old.retention_closed);
-            assert_eq!((local.slots, local.bytes), (old_local.slots, old_local.bytes));
+            assert_eq!(
+                (local.slots, local.bytes),
+                (old_local.slots, old_local.bytes)
+            );
             assert_eq!(local.slots, slots);
             assert!(local.bytes > 0);
             // Each skipped leaf/binary classifier charged two expression

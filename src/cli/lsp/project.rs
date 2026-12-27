@@ -61,9 +61,12 @@ pub(super) struct Project {
     pub(super) sources: Vec<Source>,
 }
 
-/// The nearest directory with a manifest, up to the opened folder.
-pub(super) fn locate(document: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
-    let within = |directory: &Path| {
+/// Regular manifests from nearest to farthest, within the opened folders.
+pub(super) fn roots<'a>(
+    document: &'a Path,
+    folders: &'a [PathBuf],
+) -> impl Iterator<Item = &'a Path> + 'a {
+    let within = move |directory: &Path| {
         let real = std::fs::canonicalize(directory);
         folders.iter().any(|folder| {
             directory.starts_with(folder)
@@ -73,9 +76,8 @@ pub(super) fn locate(document: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
     document
         .ancestors()
         .skip(1)
-        .take_while(|directory| within(directory))
-        .find(|directory| regular(&directory.join(MANIFEST_FILE)))
-        .map(Path::to_path_buf)
+        .take_while(move |directory| within(directory))
+        .filter(|directory| regular(&directory.join(MANIFEST_FILE)))
 }
 
 fn regular(path: &Path) -> bool {

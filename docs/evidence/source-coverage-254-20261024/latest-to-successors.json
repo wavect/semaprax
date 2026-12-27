@@ -3,12 +3,24 @@
   "rows": [
     {
       "source": "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs",
-      "length": 253162,
-      "sha256": "89713758959a3b5b826f3e22e74e932c9160d5e7e09d99cbc67442d9bc77c2c1",
+      "length": 253486,
+      "sha256": "e5797fb579120ec54ffab59717bd735d8ace6011cbcddc05328e0224093027a4",
       "checkpoint_length": 209317,
       "checkpoint_sha256": "3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "archive": "e/3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "inverse": [
+        [
+          "            audit_source_join!(include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/producer.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/before_cursor.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/producer_before_cursor.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/cursor_tests.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/endpoint_tests.rs\"), native_capacity_cursor_source!()),\n",
+          "            audit_source_join!(include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/producer.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/before_cursor.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/producer_before_cursor.rs\"), include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/arena/cursor_tests.rs\"), native_capacity_cursor_source!()),\n"
+        ],
+        [
+          "            include_str!(\"../../../../../src/loan_plan/paid_cfg/rootmap_tests.rs\"), include_str!(\"../../../../../src/loan_plan/paid_cfg/vector_before.rs\"), include_str!(\"../../../../../src/loan_plan/paid_cfg/root_cursor_tests.rs\"),\n",
+          "            include_str!(\"../../../../../src/loan_plan/paid_cfg/rootmap_tests.rs\"),\n"
+        ],
+        [
+          "        include_str!(\"../../../../../src/loan_plan/paid_candidate/retained.rs\"), include_str!(\"../../../../../src/loan_plan/paid_candidate/terminal_tests.rs\"),\n",
+          "        include_str!(\"../../../../../src/loan_plan/paid_candidate/retained.rs\"),\n"
+        ],
         [
           "            include_str!(\"../../../../../src/source_verify/plain_match.rs\"), include_str!(\"../../../../../src/source_verify/hints/foreign_functions.rs\"), include_str!(\"../../../../../src/source_verify/hints/method_table.rs\"), include_str!(\"../../../../../src/source_verify/hints/authoring_repair_tests.rs\"), include_str!(\"../../../../../src/source_verify/hints/members.rs\"), include_str!(\"../../../../../src/source_verify/hints/nested_vec.rs\"), include_str!(\"../../../../../src/source_verify/hints/record_elements.rs\"), include_str!(\"../../../../../src/source_verify/hints/text_methods.rs\"),\n",
           "            include_str!(\"../../../../../src/source_verify/hints/members.rs\"), include_str!(\"../../../../../src/source_verify/hints/nested_vec.rs\"), include_str!(\"../../../../../src/source_verify/hints/record_elements.rs\"), include_str!(\"../../../../../src/source_verify/hints/text_methods.rs\"),\n"
@@ -1135,12 +1147,44 @@
     },
     {
       "source": "src/cleanup_plan/replay/expression_facts/arena.rs",
-      "length": 32716,
-      "sha256": "7e630a44b48fa76280525253d6289a90ee45806b14e2bc69054555adcfb33071",
+      "length": 33048,
+      "sha256": "eebee8340e725392af484094db95bd7a24549ff55677d40040906429ccdaa242",
       "checkpoint_length": 13588,
       "checkpoint_sha256": "c075f4e758cd36ab40328df263bbd8b4836c8012abdcc6c4fd23fd95efb13a59",
       "archive": "e/c075f4e758cd36ab40328df263bbd8b4836c8012abdcc6c4fd23fd95efb13a59",
       "inverse": [
+        [
+          "\n#[cfg(test)]\nmod endpoint_tests;\n",
+          ""
+        ],
+        [
+          "        } else if on_left {\n",
+          "        } else if side == Ordering::Less {\n"
+        ],
+        [
+          "        // The last descent set after on Less and before on Greater.\n        // Equal here means an empty tree, with both endpoints NIL. Pay\n        // one selection plus the original three append/link visits. The\n        // bool replaces the old local Ordering in the prepaid frame.\n        capacity.arena_work(4)?;\n        let before = prepared.before;\n        let after = prepared.after;\n        let on_left = prepared.side == Ordering::Less;\n        let parent = if on_left { after } else { before };\n",
+          "        let (parent, before, after, side) = (\n            prepared.parent,\n            prepared.before,\n            prepared.after,\n            prepared.side,\n        );\n        capacity.arena_work(3)?;\n"
+        ],
+        [
+          "        }\n        let work = ancestors\n            .checked_mul(19)\n            .and_then(|n| n.checked_add(54)) // includes one endpoint selection\n            .ok_or_else(|| {\n                budget.budget_refusal(function, \"expression-fact insertion work overflow\", \"\")\n            })?;\n        budget.charge(function, work, \"expression-fact prepared append and repair\")?;\n        self.pending.replace(Some(PreparedInsertion {\n            key: key.clone(),\n            len: self.nodes.len(),\n            before,\n            after,\n            side,\n            found,\n            prefix,\n            work: search_work,\n        }));\n        self.insertion_failed.set(false);\n        Ok(())\n    }\n    fn insertion_prefix(&self, key: &ExpressionId) -> usize {\n",
+          "        }\n        let work = ancestors\n            .checked_mul(19)\n            .and_then(|n| n.checked_add(54)) // includes one endpoint selection\n            .ok_or_else(|| {\n                budget.budget_refusal(function, \"expression-fact insertion work overflow\", \"\")\n            })?;\n        budget.charge(function, work, \"expression-fact prepared append and repair\")?;\n        self.pending.replace(Some(PreparedInsertion {\n            key: key.clone(),\n            len: self.nodes.len(),\n            parent,\n            before,\n            after,\n            side,\n            found,\n            prefix,\n            work: search_work,\n        }));\n        self.insertion_failed.set(false);\n        Ok(())\n    }\n    fn insertion_prefix(&self, key: &ExpressionId) -> usize {\n"
+        ],
+        [
+          "                    } else {\n                        Ordering::Greater\n                    };\n                }\n            }\n        }\n        let work = ancestors\n            .checked_mul(19)\n            .and_then(|n| n.checked_add(54)) // includes one endpoint selection\n            .ok_or_else(|| {\n                budget.budget_refusal(function, \"expression-fact insertion work overflow\", \"\")\n            })?;\n        budget.charge(function, work, \"expression-fact prepared append and repair\")?;\n        self.pending.replace(Some(PreparedInsertion {\n            key: key.clone(),\n            len: self.nodes.len(),\n            parent,\n",
+          "                    } else {\n                        Ordering::Greater\n                    };\n                }\n            }\n        }\n        let work = ancestors\n            .checked_mul(19)\n            .and_then(|n| n.checked_add(53))\n            .ok_or_else(|| {\n                budget.budget_refusal(function, \"expression-fact insertion work overflow\", \"\")\n            })?;\n        budget.charge(function, work, \"expression-fact prepared append and repair\")?;\n        self.pending.replace(Some(PreparedInsertion {\n            key: key.clone(),\n            len: self.nodes.len(),\n            parent,\n"
+        ],
+        [
+          "            len: self.nodes.len(),\n            before,\n",
+          "            len: self.nodes.len(),\n            parent,\n            before,\n"
+        ],
+        [
+          "            .and_then(|n| n.checked_add(54)) // includes one endpoint selection\n",
+          "            .and_then(|n| n.checked_add(53))\n"
+        ],
+        [
+          "    len: usize,\n    before: usize,\n",
+          "    len: usize,\n    parent: usize,\n    before: usize,\n"
+        ],
         [
           "pub(super) mod retained;\n",
           ""

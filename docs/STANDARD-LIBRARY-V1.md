@@ -349,30 +349,38 @@ These compiler bounds decide how large one package can be:
   imports. An empty export list selects checked entry/test execution without a
   public descriptor. Nonempty public selections retain their original rules;
   public generic and nominal ABI admission remains unchanged.
-- The Workspace Semantic Graph pre-bound charges an upper estimate of resolver
-  memory against a 16 MiB budget before linking. The split pre-bound
-  described in [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget)
-  admits the current packages and a consumer that links both `std.core` and
-  `std.num`; before it, a 4.9 KiB module of twenty scalar functions was rejected with
-  `SPX-G171`. An imported function is now charged as the stub the projection
-  actually retains, so a conformance module no longer costs a second complete
-  copy of the library it exercises. The budget is charged against the whole
-  package - library, examples, and conformance modules together with any
-  vendored `[dependencies]` source - not against the library module alone.
-  Measured on the eight JSON sibling packages by padding each library with
-  trivial `i64` helpers until `SPX-G171` fires, the admitted total package
-  source is between 19.7 KB and 22.1 KB, varying with declaration and
-  expression structure rather than with byte count alone. The same measurement
-  before the identity term was re-derived gave 12.3 KB to 14.2 KB, which is
-  why `std.data.json.doc` shipped at 12,216 bytes with no headroom; the
-  re-derivation is recorded in
-  [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget).
-  A slice larger than that is
-  authored as sibling packages that a consumer links, which
+- The [Workspace Semantic Graph](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget)
+  has a default `builder_bytes` budget of **128 MiB (134,217,728 bytes)**.
+  The core builder reserves an upper estimate of resolver storage before linking.
+  Live construction then charges additional reservations against the same
+  budget. The graph reports `used_builder_bytes` as the larger of the
+  canonical and core phase debits. This measures cumulative reservations
+  within a phase, not peak heap use or process RSS. The separate
+  `output_bytes` limit for graph JSON is **16 MiB (16,777,216 bytes)**.
+  Account for the whole reachable package, including library, example and
+  conformance modules and vendored dependencies. Splitting a file does not
+  give each module a fresh budget.
+
+  Earlier measurements used a **16 MiB builder**. Before the split
+  estimate, a 4.9 KiB module of twenty scalar functions exhausted it.
+  [Issue #78](https://github.com/wavect/semaprax/issues/78#issuecomment-5556025908)
+  corrected the repeated charge for imported function bodies. The projection
+  retains a stub and accounts separately for temporary cloning. Imported
+  types still carry their full charge.
+  [Issue #83](https://github.com/wavect/semaprax/issues/83) recorded
+  `std.data.json.doc` at 12,216 bytes admitted and 12,292 bytes refused.
+  In a [separate padding experiment](https://github.com/wavect/semaprax/issues/83#issuecomment-5556881619),
+  adding trivial `i64` helpers to six JSON packages gave admitted total
+  package sizes of 12,288–14,244 bytes before the identity copy factor
+  changed from 64 to 16 and 19,704–22,113 bytes afterward. These historical
+  ranges depend on declaration and expression structure. They do not set a
+  current source-size limit.
+
+  A consumer can link sibling packages, as
   `standard_library::package_manifest_links_json_scanner_and_token_siblings`
-  and `..._json_writer_siblings` exercise; taking a dependency on a sibling
-  spends that package's whole source against the budget, so a package that can
-  restate a three-line helper locally stays cheaper standing alone.
+  and `..._json_writer_siblings` demonstrate. Check the combined graph
+  because adding a sibling dependency can increase the consumer's debit
+  even when its own module shrinks.
 - The owned bounded byte buffer of
   [Owned Bounded Byte Buffer v1](OWNED-BOUNDED-BYTE-BUFFER-V1.md) and the
   nongeneric Reader/Writer records compose internally under `owned-data-api.v1`
@@ -411,11 +419,21 @@ These compiler bounds decide how large one package can be:
   exact non-escaping `borrow str` parameters across files. Other borrowed,
   shared, owning, stored, or returned text shapes remain outside the profile.
 
-Both size bounds are per function and per module, so the practical shape of a
-large package is many small functions rather than a few long ones. `SPX-G171`
-names the budget that overflowed in its message: `builder_bytes` is the
-pre-bound estimate above, and it limits neither source size nor declaration,
-call, or use counts directly, which have their own budgets and their own names.
+For `SPX-G171`, read the field and limit in the message first. Source bytes,
+declarations, calls and uses have their own limits. An `output_bytes` refusal
+means graph JSON exceeded its bound and no partial JSON is returned.
+For `builder_bytes`, look for help identifying the static admission
+pre-charge or live construction. A static refusal can identify the largest
+module forecast. A live refusal may give the first refused request, remaining
+bytes, reserved floor and enclosing stage. If help is absent, the field
+alone cannot tell you which stage failed.
+
+For example, the [historical Catalog23 run](evidence/opt-legacy-20261227/README.md#recheck-at-9cc96ec1a)
+at `9cc96ec1a` used a **64 MiB (67,108,864-byte)** diagnostic ceiling.
+The 18-module forecast of 58,508,007 bytes fit. Live retention then requested
+501,590 bytes for loan sidecars with 312,721 remaining and no reserved floor.
+That request fell short by 188,869 bytes. The 23 cases never ran, so the
+shortfall tells us only what that one reservation needed.
 
 These bounds are compiler facts, not library design. Lifting them is tracked
 in the [roadmap](ROADMAP.md#standard-library-outcomes).

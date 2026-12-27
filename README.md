@@ -380,7 +380,8 @@ node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/da
 ```
 
 Open the printed address. Create an active member with a password and leave
-**viewer** off to finish setup. Keep the server private, as setup grants full access until that point.
+**viewer** off to finish setup. Keep the server private, as setup grants
+full access until that point.
 Sign in and create a task. **Complete** runs the checked operation on the
 server. Edit [workboard.spx](examples/webapp/workboard.spx) to change the
 generated application. The [view guide](docs/WEBAPP-VIEWS-V1.md) explains
@@ -388,15 +389,25 @@ the available components and the limits of this local profile.
 
 ### Call Rust from SEMAPRAX and SEMAPRAX from Rust
 
-The [native SDK preview](examples/calculator-rust/README.md#use-ordinary-functions-for-mixed-imports)
-generates a local Cargo package for explicitly selected functions. For
-example, [the SEMAPRAX source](examples/calculator-rust/functions/math.spx)
-calls `adjust(twice(value))`. The two Rust implementations are typed
-functions. The host supplies the exact capability set at construction.
+[The SEMAPRAX export](examples/calculator-rust/functions/math.spx) calls
+`adjust(twice(value))`. The two Rust implementations use ordinary functions.
+To see the Rust signatures and required host capabilities before building
+the native package, run
+
+```sh
+semaprax-native-rust-sdk preview --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx
+```
+
+[Build the local Cargo package](examples/calculator-rust/README.md#use-ordinary-functions-for-mixed-imports)
+with the same selection. The host supplies the exact capability set at
+construction. A Rust function returning a standard boxed error can use `?`
+on both construction and execution.
 
 ```rust
 let mut sdk = NativeRustSdk::new(Functions { double, adjust }, &["host.math"])?;
-assert_eq!(sdk.apply(20), Ok(42));
+assert_eq!(sdk.apply(20)?, 42);
 ```
 
 The [complete consumer](examples/calculator-rust/functions/main.rs) shows

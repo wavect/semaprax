@@ -84,8 +84,8 @@ supported. A record name ending in `View` alone does not opt in. A scalar
 
 ## Live draft preview
 
-On **+ New Task**, enter a title and change **points** from 7 to 8. The
-draft card highlights immediately. Clear the number to remove the card.
+On **+ New Task**, enter a title and change **Story points** from 7 to 8.
+The draft card highlights immediately. Clear the number to remove the card.
 Enter `9007199254740993` to see the exact integer, or `9223372036854775807`
 to trigger **View unavailable**. Editing the number restores the card.
 The preview uses the same text-only renderer as the detail page. For an
@@ -95,8 +95,8 @@ Create and edit forms preview typed views only on non-account entities.
 Each input or selection change reads the form again and runs the same
 local checks as submission, using the loaded collections and permissions.
 An incomplete, invalid or locally denied proposal clears the preview.
-For example, when editing an open task, set **stage** to `Done` and the
-preview disappears until **review** agrees. The preview also requires
+For example, when editing an open task, set **Delivery stage** to `Done` and the
+preview disappears until **Review status** agrees. The preview also requires
 read permission for the proposed values.
 
 Previewing sends no request, adds no history entry and offers no actions.

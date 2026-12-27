@@ -93,11 +93,15 @@ bind the result of a longer expression with `let v: Json = …;` first, and a fi
 record that is a `Json` with `let v: Json = row.body;`.
 
 The parser reads the borrowed byte length before copying input. Up to 131,072
-bytes it copies each complete token from its byte range. This path validates
-the token as UTF-8 and uses an empty string in place of the old input copy.
-Above the [byte slice limit](OWNED-STRING-BORROWED-VIEW-V1.md#native-owned-extent-and-foreign-ingress-repair)
-it keeps the previous owned copy for slicing. The same 4,194,304-byte input
-limit applies to both. The parser still scans the original bytes to compute
+bytes it takes the first two tokens directly from the named view, enough for a
+single scalar or a one-member scalar object. When a third token is needed it
+takes one stable copy for the remaining slices. This bounds repeated whole-view
+validation. Larger inputs use that copy from the start. The limit of 4,194,304
+bytes applies to both. The parser still scans the original bytes to compute
 line and column on an error.
+
+A file that only parses a value does not acquire the `json_cut` helper or a
+byte range descriptor. A projection that needs the helper retains its normal
+name conflict checks.
 
 The gate is `language::printing_web::json_values`.

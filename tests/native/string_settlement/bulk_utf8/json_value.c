@@ -30,6 +30,9 @@ int main(void) {
     check_json("  []", 1, 0, 0);
     check_json("[ 1, 23 ]", 1, 2, 3);
     check_json("[1,]", 0, 1, 1);
+    /* Two single-byte tokens, then one complete stable owner. The fourth
+     * token must not reconstruct it again. */
+    check_json("[1,2,3,4]", 1, 3, 11);
     check_json("{\"\xc3\xa9\": true}", 1, 2, 8);
     char padded[8193];
     memset(padded, ' ', sizeof padded);

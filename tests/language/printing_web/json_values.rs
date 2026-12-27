@@ -291,3 +291,30 @@ fn borrowed_json_tokens_keep_alternate_spellings_and_slice_boundaries() {
     expected.push_str(&"expected the end of the text at byte 1 (line 1, column 2)\n".repeat(2));
     prints(&source, 0, &expected);
 }
+
+#[test]
+fn parsing_alone_does_not_reserve_the_projection_helper() {
+    let source = r#"module app.json;
+@id("app.own_cut") fn json_cut() -> i64 { 7 }
+@id("app.main") fn main() -> i64 {
+    match json_parse("0") { Ok(value) => json_cut(), Err(error) => 0, }
+}
+"#;
+    let path = Path::new("own.spx");
+    let program = parse(source, path).unwrap();
+    let short = formatted(source, path).unwrap();
+    assert!(short.contains("fn json_cut("));
+    assert!(!short.contains("fn json_parse("));
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    let full = format::canonical(&program);
+    assert_eq!(full.matches("fn json_cut(").count(), 1);
+    assert!(!full.contains("byte_range("));
+    let graph = graph::to_json(&program).unwrap();
+    assert!(graph.contains("app.own_cut"));
+    assert_eq!(graph, graph::to_json(&parse(&short, path).unwrap()).unwrap());
+    prints(&short, 7, "");
+    let uses_helper = source.replace("=> json_cut()", "=> value.as_i64().unwrap_or(0)");
+    let error = parse(&uses_helper, path).unwrap_err();
+    assert_eq!(error.code, "SPX-S113");
+    assert!(error.message.contains("json_cut"));
+}

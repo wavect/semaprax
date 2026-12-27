@@ -8,6 +8,8 @@ use fields::Scope;
 
 const MAX_NAMES: usize = 4096;
 
+// The second result certifies a complete, method-free owner traversal.
+// A method receiver may be re-entered, so no direct-root proof on a miss.
 pub(super) fn discount(
     function: &Function,
     program: &Program,
@@ -15,7 +17,7 @@ pub(super) fn discount(
     declared: &Declared<'_, '_, '_>,
     shadowed: &Names<'_, ()>,
     calls: Option<super::ViewCalls<'_>>,
-) -> Option<usize> {
+) -> Option<(usize, bool)> {
     let scratch = declared.scratch;
     let mut counts = Names::<Binding>::default();
     let mut blocked = Names::<()>::default();
@@ -86,7 +88,7 @@ pub(super) fn discount(
             }
             counts.len() <= MAX_NAMES && blocked.len() <= MAX_NAMES
         }) {
-            return if refused { None } else { Some(0) };
+            return if refused { None } else { Some((0, false)) };
         }
     }
     let fields = if projects
@@ -112,11 +114,11 @@ pub(super) fn discount(
     let mut total = 0usize;
     for root in roots(function) {
         let Some((count, _)) = visit(root, &mut context, 0, 0, false)? else {
-            return Some(0);
+            return Some((0, false));
         };
         total = total.checked_add(count)?;
     }
-    Some(total)
+    Some((total, !method))
 }
 
 #[derive(Default)]

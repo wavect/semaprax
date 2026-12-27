@@ -72,7 +72,11 @@ fn scalar_results_preserve_complete_hir_and_both_estimates() {
         let (full, retained) = pair(true).unwrap();
         [full, retained]
     };
-    for (old, new) in estimate(&foreign).into_iter().zip(estimate(&index)) {
+    // Isolate the original identity equation from owner-dependent root credit.
+    let pair = crate::workspace_graph::expected_projection::mode6_identity::prior_roots(|| {
+        (estimate(&foreign), estimate(&index))
+    });
+    for (old, new) in pair.0.into_iter().zip(pair.1) {
         assert_eq!(old.synthetic_ast, new.synthetic_ast);
         assert_eq!(old.runtime, new.runtime);
         assert_eq!(

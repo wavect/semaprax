@@ -26,13 +26,28 @@ pub(super) fn discount(
     discounts(program, authored, &[], include_imports).map(|(slots, _)| slots)
 }
 
-/// Identity slots and HIR text bytes, before their independent multipliers.
+/// Historical identity-only receiver, with no root proof or scratch.
+#[cfg(test)]
 pub(super) fn discounts(
     program: &Program,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     programs: &[Program],
     include_imports: bool,
 ) -> Result<(usize, usize), Vec<Diagnostic>> {
+    with_roots(program, authored, programs, include_imports, None)
+}
+
+/// The two final uncached producers lend their own raw accumulator. Earlier
+/// profiles, defaults, stubs and materializations never enter this census.
+pub(super) fn with_roots(
+    program: &Program,
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    programs: &[Program],
+    include_imports: bool,
+    raw: Option<&mut super::StructuralCost>,
+) -> Result<(usize, usize), Vec<Diagnostic>> {
+    #[cfg(test)]
+    let raw = if PRIOR_ROOTS.get() { None } else { raw };
     if crate::bounded_output::active_refused() {
         return Err(vec![limit_error("builder_bytes", active_builder_limit())]);
     }
@@ -45,7 +60,7 @@ pub(super) fn discounts(
         backing: std::cell::OnceCell::new(),
     };
     let mut descriptors = descriptor_discount::Census::default();
-    discount_functions(program, &declared, programs, &mut descriptors)
+    discount_functions(program, &declared, programs, &mut descriptors, raw)
         .map(|slots| (slots, descriptors.bytes()))
         .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])
 }
@@ -192,7 +207,27 @@ fn discount_functions(
     declared: &Declared<'_, '_, '_>,
     programs: &[Program],
     descriptors: &mut descriptor_discount::Census,
+    mut raw: Option<&mut super::StructuralCost>,
 ) -> Option<usize> {
+    if raw.is_some() {
+        declared.scratch.reserve(ROOT_STEP)?;
+        // Record-invariant lowering can resolve a transformed module a
+        // second time. Imports of invariant records are rejected at source
+        // validation, including private layouts. Check local types once.
+        if !super::shared_local_callees::modular_session::Session::eligible(program)
+            || program.types.len() > MAX_NAMES
+        {
+            raw = None;
+        } else {
+            for ty in &program.types {
+                declared.scratch.reserve(ROOT_STEP)?;
+                if !ty.invariants().is_empty() {
+                    raw = None;
+                    break;
+                }
+            }
+        }
+    }
     let available = available_views(program, programs);
     program
         .functions
@@ -300,6 +335,25 @@ fn discount_functions(
                     parameter,
                 })
             });
+            // The completed first walk excludes closure captures and the
+            // calls witness above authenticates this exact monomorphic
+            // function in the unique current module. Reject annexes and
+            // generated helpers with synthetic or coincident token spans.
+            let mut direct = if let Some(cost) = raw.as_deref_mut() {
+                scratch.reserve(ROOT_STEP)?;
+                (calls.is_some()
+                    && function.explicit_id
+                    && !function.stable_id.is_empty()
+                    && function.follows.is_none()
+                    && function.yields.is_none()
+                    && function.span.start < function.name_span.start
+                    && function.name_span.start < function.name_span.end
+                    && function.name_span.end < function.body.span.start
+                    && function.body.span.end == function.span.end)
+                    .then_some(cost)
+            } else {
+                None
+            };
             let mut scalar_parameters = Names::<()>::default();
             for parameter in function.params.iter().filter(|parameter| {
                 parameter.mode == crate::ast::ParamMode::Value
@@ -317,7 +371,7 @@ fn discount_functions(
             for parameter in &function.params {
                 shadowed.entry(&parameter.name, scratch)?;
             }
-            let mut count = locals::discount(
+            let (mut count, method_free) = locals::discount(
                 function,
                 program,
                 &scalar_parameters,
@@ -325,7 +379,25 @@ fn discount_functions(
                 &shadowed,
                 calls,
             )?;
+            if !method_free {
+                direct = None;
+            }
             for root in roots(function) {
+                // ast_function_contract_cost_into charged these exact roots
+                // as Delegated. The resolver places them directly in the
+                // function or contract Vec. No parent creates a binding,
+                // statement, field or arm. Reuse the closed kind filter and
+                // counters, never pass this position on to a descendant.
+                if let Some(cost) = direct.as_deref_mut() {
+                    scratch.reserve(ROOT_STEP)?;
+                    if function.name_span.end < root.span.start
+                        && root.span.start < root.span.end
+                        && root.span.end <= function.span.end
+                    {
+                        cost.account_carrier_free_root(&root.kind, true, true)
+                            .ok()?;
+                    }
+                }
                 if !walk(root, &mut |expression| {
                     if let ExprKind::Var(name) = &expression.kind {
                         if view == Some(name.as_str()) || scalar_parameters.contains(name.as_str())
@@ -478,6 +550,31 @@ fn record_pattern<'a>(
     Some(names.len() <= MAX_NAMES)
 }
 
+// Same local/active scratch payer as descriptor proofs. Per arm, local type,
+// completed owner selector (even a miss), and each attempted direct root,
+// 64 eight-byte words cover the borrowed raw receiver, predicates, span
+// scalars, counter update and checked result slots. No new AST walk or heap.
+const ROOT_STEP: usize = 512;
+
+#[cfg(test)]
+thread_local! {
+    static PRIOR_ROOTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(super) fn prior_roots<T>(body: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PRIOR_ROOTS.set(self.0);
+        }
+    }
+    let _restore = Restore(PRIOR_ROOTS.replace(true));
+    body()
+}
+
+#[cfg(test)]
+mod root_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

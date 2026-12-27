@@ -243,9 +243,9 @@ impl Emitter<'_> {
             &ResolvedType::String,
             "literal format result",
         )?;
-        let (pieces, fields) = crate::literal_format::scan_for_rendering(template)
+        let rendering = crate::literal_format::Rendering::new(template)
             .map_err(|failure| error(failure.message()))?;
-        if fields != args.len() {
+        if rendering.fields() != args.len() {
             return Err(error("literal format field count changed after validation"));
         }
         let (staged, scratch) = self.plan.format_fields(&expression.id, args)?;
@@ -290,7 +290,7 @@ impl Emitter<'_> {
         self.format_literal_into("", accumulator)?;
         self.format_guard(accumulator, staged, scratch)?;
         let mut fields = staged.iter();
-        for piece in pieces {
+        let emit_piece = |piece: crate::literal_format::Piece<'_>| {
             match piece {
                 crate::literal_format::Piece::Literal(value) => {
                     self.format_literal_into(&value, part)?;
@@ -388,7 +388,9 @@ impl Emitter<'_> {
             self.output.push(0x21);
             write_u32(self.output, accumulator);
             owned_strings::emit_clear(self.output, next);
-        }
+            Ok(())
+        };
+        rendering.emit(|failure| error(failure.message()), emit_piece)?;
         self.output.push(0x20);
         write_u32(self.output, accumulator);
         self.output.push(0x21);

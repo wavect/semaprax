@@ -82,6 +82,21 @@ fn scan_with<'a>(
     template: &'a str,
     mut emit: impl FnMut(Fragment<'a>),
 ) -> Result<ScanCounts, ScanError> {
+    try_scan_with(
+        template,
+        |error| error,
+        |fragment| {
+            emit(fragment);
+            Ok(())
+        },
+    )
+}
+
+fn try_scan_with<'a, E>(
+    template: &'a str,
+    invalid: impl Fn(ScanError) -> E,
+    mut emit: impl FnMut(Fragment<'a>) -> Result<(), E>,
+) -> Result<ScanCounts, E> {
     let mut cursor = 0;
     let mut literal_start = 0;
     let mut escapes = 0;
@@ -101,23 +116,23 @@ fn scan_with<'a>(
                     }
                     (b'{', Some(b'}')) => {
                         if fields == MAX_FIELDS {
-                            return Err(ScanError::TooManyFields);
+                            return Err(invalid(ScanError::TooManyFields));
                         }
                         if literal_start < cursor {
                             emit(Fragment::Literal {
                                 raw: &template[literal_start..cursor],
                                 escapes,
                                 first_escape,
-                            });
+                            })?;
                             pieces += 1;
                         }
-                        emit(Fragment::Field);
+                        emit(Fragment::Field)?;
                         fields += 1;
                         pieces += 1;
                         literal_start = cursor + 2;
                         escapes = 0;
                     }
-                    _ => return Err(ScanError::InvalidBrace),
+                    _ => return Err(invalid(ScanError::InvalidBrace)),
                 }
                 cursor += 2;
             }
@@ -129,7 +144,7 @@ fn scan_with<'a>(
             raw: &template[literal_start..],
             escapes,
             first_escape,
-        });
+        })?;
         pieces += 1;
     }
     Ok(ScanCounts { fields, pieces })
@@ -149,14 +164,39 @@ pub(crate) struct ScanCounts {
     pub(crate) pieces: usize,
 }
 
-/// Borrow plain literals and decode doubled braces into one owned string.
-/// A second walk over the same immutable bytes avoids geometric growth and
-/// its replacement overlap without reserving 65 slots for a single literal.
-pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
-    let counts = scan_counts(template)?;
-    let mut pieces = Vec::with_capacity(counts.pieces);
-    scan_with(template, |fragment| {
-        pieces.push(match fragment {
+/// The original scanner reservation covers both passes. Bind the emission
+/// pass to exactly the bytes whose grammar and arity were checked up front.
+pub(crate) struct Rendering<'a> {
+    template: &'a str,
+    counts: ScanCounts,
+}
+
+impl<'a> Rendering<'a> {
+    pub(crate) fn new(template: &'a str) -> Result<Self, ScanError> {
+        Ok(Self {
+            template,
+            counts: scan_counts(template)?,
+        })
+    }
+
+    pub(crate) fn fields(&self) -> usize {
+        self.counts.fields
+    }
+
+    pub(crate) fn emit<E>(
+        self,
+        invalid: impl Fn(ScanError) -> E,
+        mut emit: impl FnMut(Piece<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        try_scan_with(self.template, invalid, |fragment| emit(fragment.decode()))?;
+        Ok(())
+    }
+}
+
+impl<'a> Fragment<'a> {
+    /// Borrow plain literals and decode doubled braces into one owned string.
+    fn decode(self) -> Piece<'a> {
+        match self {
             Fragment::Literal {
                 raw, escapes: 0, ..
             } => Piece::Literal(Cow::Borrowed(raw)),
@@ -177,8 +217,16 @@ pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usiz
                 Piece::Literal(Cow::Owned(decoded))
             }
             Fragment::Field => Piece::Field,
-        });
-    })?;
+        }
+    }
+}
+
+/// A second walk over the same immutable bytes avoids geometric growth and
+/// its replacement overlap without reserving 65 slots for a single literal.
+pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
+    let counts = scan_counts(template)?;
+    let mut pieces = Vec::with_capacity(counts.pieces);
+    scan_with(template, |fragment| pieces.push(fragment.decode()))?;
     Ok((pieces, counts.fields))
 }
 
@@ -467,6 +515,114 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn literal_format_streaming_retains_only_the_current_fragment_and_stops_on_error() {
+        use crate::test_allocation_observer::{measure, Metrics};
+        let dense = "{{}}".repeat(MAX_TEMPLATE_BYTES / 4);
+        let full = "é{{}}\0{}".repeat(MAX_FIELDS) + "}}";
+        for template in [
+            "",
+            "é\0",
+            "{}{}{}{}{}",
+            "é{{}}\0{}x{}{{{}y{}z{}",
+            &full,
+            &dense,
+        ] {
+            let expected = reference_scan(template).unwrap();
+            let slot = std::mem::size_of::<Piece>();
+            let invoice = 2 * template.len() + (2 * MAX_FIELDS + 1) * slot;
+            for limit in [invoice - 1, invoice] {
+                let ((vector, old), refused, used, receipt) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| {
+                            scan_for_rendering(template).map(|(pieces, fields)| {
+                                assert_eq!(pieces, expected);
+                                fields
+                            })
+                        })
+                    });
+                let mut seen = 0;
+                let ((stream, new), failed, charged, refusal) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| {
+                            let rendering = Rendering::new(template)?;
+                            let fields = rendering.fields();
+                            rendering.emit(
+                                |e| e,
+                                |piece| {
+                                    assert_eq!(piece, expected[seen]);
+                                    seen += 1;
+                                    Ok(())
+                                },
+                            )?;
+                            Ok::<_, ScanError>(fields)
+                        })
+                    });
+                assert_eq!(
+                    (stream, failed, charged, refusal),
+                    (vector, refused, used, receipt)
+                );
+                if limit < invoice {
+                    assert_eq!(stream, Err(ScanError::Capacity));
+                    assert_eq!(seen, 0);
+                    assert_eq!(new, Metrics::default());
+                    continue;
+                }
+                assert_eq!(charged, invoice);
+                assert_eq!(stream, Ok(field_count(&expected)));
+                assert_eq!(seen, expected.len());
+                for metrics in [old, new] {
+                    assert!(!metrics.invalid);
+                    assert_eq!(metrics.reallocations, 0);
+                    assert_eq!(metrics.live, 0);
+                    assert_eq!(metrics.allocated, metrics.freed);
+                }
+                assert_eq!(old.allocated, new.allocated + slot * seen);
+                assert_eq!(old.allocations, new.allocations + 1);
+                let peak = scan(template)
+                    .unwrap()
+                    .iter()
+                    .map(|piece| match piece {
+                        Piece::Literal(Cow::Owned(text)) => text.len(),
+                        _ => 0,
+                    })
+                    .max()
+                    .unwrap();
+                assert_eq!(new.highwater, peak);
+                eprintln!(
+                    "OPT3321 fields={stream:?} pieces={seen} vector={old:?} streamed={new:?}"
+                );
+            }
+        }
+
+        // Two decoded fragments around a field. Refuse each piece in turn,
+        // including the final trailing literal, with a distinct worker error.
+        for fail in 0..3 {
+            let mut seen = 0;
+            let (result, stats) = measure(|| {
+                Rendering::new("{{{}}}").unwrap().emit(
+                    |_| usize::MAX,
+                    |piece| {
+                        std::hint::black_box(piece);
+                        let i = seen;
+                        seen += 1;
+                        if i == fail {
+                            Err(i)
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )
+            });
+            assert_eq!(result, Err(fail));
+            assert_eq!(seen, fail + 1);
+            assert!(!stats.invalid);
+            assert_eq!(stats.allocations, if fail == 2 { 2 } else { 1 });
+            assert_eq!(stats.live, 0);
+            assert_eq!(stats.allocated, stats.freed);
         }
     }
 

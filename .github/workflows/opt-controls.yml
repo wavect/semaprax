@@ -567,6 +567,7 @@ jobs:
             loan_plan::paid_materialize::owned_inputs_tests::owned_rows_keep_entire_immediate_source_abi_helpers_and_typed_transport_map
             loan_plan::paid_materialize::owned_inputs_tests::owned_rows_malformed_unwind_releases_complete_inputs_and_partly_built_result
             loan_plan::paid_materialize::owned_inputs_tests::owned_rows_complete_funded_caller_keeps_retained_capacity_and_allocation_drop
+            literal_format::tests::helper_layout::ordinary::ordinary_worker_distinguishes_grouped_moves_from_cloned_reads
             cache_codec::bounded_tests::fixed_clock_appends_one_tag_and_round_trips_without_project_authority
             "$projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates"
             "$projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners"

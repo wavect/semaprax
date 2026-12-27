@@ -726,10 +726,15 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
                 if compact is not None:
                     return compact
         if 'try_encode_v27' in overlay:
-            compact = overlay['try_encode_v27'](
-                page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
-            if compact is not None:
-                return compact
+            # As for V26, preserve the first complete encoding that fits.
+            # Repeated module paths can add enough data to need a denser
+            # representation even after factoring out the filenames.
+            for iterations in (20, 80, 160):
+                compact = overlay['try_encode_v27'](
+                    page, lambda data, count=iterations: compress(
+                        data, numiterations=count, blocksplittingmax=0))
+                if compact is not None:
+                    return compact
         # Retain the original bytes whenever the default split budget fits.
         # A growing inventory can benefit from more DEFLATE block boundaries
         # before the binary trailer. The wire and decoded caps stay fixed.

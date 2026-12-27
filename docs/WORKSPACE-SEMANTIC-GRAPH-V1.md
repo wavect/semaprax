@@ -619,8 +619,13 @@ path and module against the immutable expected row while the HIR is live
 retains a comparison bit with the key. Duplicates still fail immediately.
 After extraction the first differing actual key precedes the first missing
 key in diagnostic order. Only the complete expected map is returned.
-A semantic
-frontend stages both synthetic AST and HIR in its checked-module cache, so it
+Compiler-owned prelude declarations are compared separately against the
+independently selected module prelude (#3348). Their actual IDs and rows are
+borrowed only while the module is live. Traversal, map slots and ordered
+comparison including termination are charged. Visiting every declaration
+can cost more on wide modules with few compiler rows.
+
+A semantic frontend stages both synthetic AST and HIR in its checked-module cache, so it
 stops at the earlier summed receipts and never selects this final fallback.
 
 The final output-carrier profile charges each compact signature heap clone and

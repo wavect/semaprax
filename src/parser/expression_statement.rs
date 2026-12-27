@@ -1,7 +1,7 @@
 //! Intermediate scalar expression statements use the ordinary immutable Let.
 use super::statement_if::{IfItem, OpenChain};
 use super::{for_loop, statement_if, Parser};
-use crate::ast::{AuditedCall, Expr, LetSyntax, Span, Statement};
+use crate::ast::{AuditedCall, Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 impl Parser {
@@ -387,7 +387,26 @@ impl Parser {
         if self.at_implied_zero() {
             return Err(self.forgotten_result());
         }
-        let end = self.expect(&TokenKind::RBrace, "`}` after block")?.span;
+        let end = self
+            .expect(&TokenKind::RBrace, "`}` after block")
+            .map_err(|diagnostic| {
+                // A new line can start a negation after a call statement.
+                // Keep the macro hint for a bang following the name itself.
+                let previous = &self.tokens[self.cursor.saturating_sub(1)];
+                if self.at(&TokenKind::Bang)
+                    && matches!(tail.kind, ExprKind::Call { .. } | ExprKind::MethodCall { .. })
+                    && previous.kind == TokenKind::RParen
+                    && previous.span.start < previous.span.end
+                    && previous.span.line < self.current().span.line
+                {
+                    diagnostic.with_help(
+                        "insert `;` after the preceding call to start a new expression with `!`",
+                    )
+                } else {
+                    diagnostic
+                }
+            })?
+            .span;
         Ok((statements, Some(tail), end))
     }
 }

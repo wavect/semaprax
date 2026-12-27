@@ -2,6 +2,11 @@ name: OPT source controls
 on:
   workflow_dispatch:
     inputs:
+      codec_pair:
+        description: Compare only one historical pair of external native codec fixtures
+        type: choice
+        options: [skip, '886', '888']
+        default: skip
       registered_old:
         description: Recover registered HIR frame requests in the pinned earlier image
         type: boolean
@@ -26,7 +31,7 @@ permissions:
   contents: read
 jobs:
   controls:
-    if: ${{ !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
+    if: ${{ inputs.codec_pair == 'skip' && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -40,7 +45,7 @@ jobs:
       - run: python3 -B scripts/test_review_source_controls.py -v
 
   original-cap:
-    if: ${{ !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
+    if: ${{ inputs.codec_pair == 'skip' && !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -171,7 +176,7 @@ jobs:
           exit "$failed"
 
   catalog-sidecars:
-    if: inputs.catalog_sidecars && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
+    if: inputs.catalog_sidecars && inputs.codec_pair == 'skip' && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -222,7 +227,7 @@ jobs:
           python3 -IB ../driver/scripts/opt3270_catalog.py report "$log"
 
   registered-old:
-    if: inputs.registered_old
+    if: inputs.codec_pair == 'skip' && inputs.registered_old
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -251,7 +256,7 @@ jobs:
           retention-days: 7
 
   pure-helpers:
-    if: ${{ !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
+    if: ${{ inputs.codec_pair == 'skip' && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -364,5 +369,35 @@ jobs:
             docs/STANDARD-LIBRARY-CATALOG.md
             src/cli/help/authoring/tasks/catalog.json
             docs/AGENT-SKILL-BUNDLE-V1.json
+          if-no-files-found: error
+          retention-days: 7
+
+  codec-pair:
+    if: inputs.codec_pair == '886' || inputs.codec_pair == '888'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Compare one corrected native codec pair at 64 MiB
+        shell: bash
+        env:
+          PAIR: ${{ inputs.codec_pair }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$PAIR" in 886|888) ;; *) exit 2 ;; esac
+          python3 -B scripts/opt886_pair.py --pair "$PAIR" --scratch-root "$RUNNER_TEMP" \
+            --output "$RUNNER_TEMP/results" --fetch-missing --fetch-dependencies
+      - name: Retain both native logs and source checkpoints
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opt${{ inputs.codec_pair }}-codec-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
           if-no-files-found: error
           retention-days: 7

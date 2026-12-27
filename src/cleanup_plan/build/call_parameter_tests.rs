@@ -1,4 +1,4 @@
-//! Borrowed authored call signatures against the independent recursive call oracle.
+//! Borrowed call signatures against the independent recursive call oracle.
 use std::borrow::Cow;
 
 use super::call_parameters::{self, CallParams};
@@ -299,4 +299,153 @@ fn ledger_usage_is_not_worse_than_oracle_and_exact_one_short_refuses() {
     assert_eq!(failure.unwrap_err().code, "SPX-H006");
     assert!(overflowed);
     assert_eq!(before, bytes(&attached));
+}
+
+fn literal_program(fields: usize) -> ResolvedProgram {
+    let template = "{}".repeat(fields);
+    let operands: String = [", \"é\"", ", 4", ", 5u8", ", 6usize", ", true"]
+        .into_iter()
+        .cycle()
+        .take(fields)
+        .collect();
+    let source = format!(
+        "module cleanup.format_params;\n@id(\"main\") fn main() -> i64 {{\n    \
+         string_len(string_format(\"x{template}\"{operands}))\n}}\n"
+    );
+    crate::hir::resolve(&crate::check(&source, "format-parameters.spx").unwrap()).unwrap()
+}
+
+#[test]
+fn literal_format_frame_borrows_mixed_fields_without_allocation() {
+    use super::call_parameters::FrameParams;
+    use crate::bounded_output::{set_active_floor, with_limit_usage_refusal};
+    use crate::test_allocation_observer::{measure, Metrics};
+    use std::mem::{align_of, size_of};
+
+    assert_eq!(size_of::<FrameParams<'_>>(), size_of::<CallParams<'_>>());
+    assert_eq!(align_of::<FrameParams<'_>>(), align_of::<CallParams<'_>>());
+    for fields in [0, 1, 32] {
+        let program = literal_program(fields);
+        let mut operands = None;
+        crate::hir::function_value::walk(function(&program, "main"), |expression| {
+            if let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind {
+                assert!(operands.replace(args.as_slice()).is_none());
+            }
+        });
+        let args = operands.expect("checked literal format");
+        assert_eq!(args.len(), fields);
+        let expected = crate::literal_format::resolved_params(args);
+        let frame = FrameParams::literal(args);
+        assert_eq!(frame.owned_capacity(), 0);
+        for (index, param) in expected.iter().enumerate() {
+            assert_eq!(frame.ownership(index), param.ownership);
+            assert_eq!(frame.ty(index), &param.ty);
+            assert!(std::ptr::eq(frame.ty(index), &args[index].ty));
+        }
+
+        // Construction, observation of the completed carrier and its Drop.
+        // Prepare the inputs and ledger before the allocator window opens.
+        let construct = |old: bool| {
+            if old {
+                let params: CallParams<'_> =
+                    Cow::Owned(crate::literal_format::resolved_params(args));
+                drop(std::hint::black_box(params));
+            } else {
+                drop(std::hint::black_box(FrameParams::literal(args)));
+            }
+        };
+        let exact: usize = expected.iter().map(|param| param.id.as_str().len()).sum();
+        let observe = |old| {
+            let (((), metrics), overflow, used, first) =
+                with_limit_usage_refusal(exact, || measure(|| construct(old)));
+            assert_eq!((overflow, used, first), (false, exact, None));
+            metrics
+        };
+        let old = observe(true);
+        let new = observe(false);
+        assert!(!old.invalid && old.live == 0 && old.allocated == old.freed);
+        assert_eq!(old.allocated > 0, fields != 0);
+        assert_eq!(new, Metrics::default());
+        eprintln!(
+            "OPT3242 fields={fields} carrier={} id_debit={exact} old={old:?} borrowed={new:?}",
+            size_of::<FrameParams<'_>>()
+        );
+
+        // HIR's budgeted ID formatting charges each write, even though no ID
+        // backing survives in the borrowed carrier. Compare the first refusal
+        // as well as cumulative work on either side of the decimal boundary.
+        let receipt = |old, limit, floor| {
+            with_limit_usage_refusal(limit, || {
+                assert!(set_active_floor(floor));
+                construct(old);
+            })
+        };
+        let mut prefix = 0;
+        for (index, param) in expected.iter().enumerate() {
+            prefix += param.id.as_str().len();
+            if matches!(index, 0 | 9 | 10 | 31) {
+                for (limit, floor) in [
+                    (0, 0),
+                    (prefix - 1, 0),
+                    (prefix, 0),
+                    (prefix, 1),
+                    (prefix + 1, 1),
+                ] {
+                    let before = receipt(true, limit, floor);
+                    assert_eq!(
+                        before,
+                        receipt(false, limit, floor),
+                        "{fields}/{limit}/{floor}"
+                    );
+                    if limit == exact - 1 && floor == 0 {
+                        assert!(before.1 && before.3.is_some());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn literal_format_plan_matches_recursive_bytes_and_refuses_one_short() {
+    let mut program = literal_program(6);
+    let entry = function(&program, "main");
+    let iterative = lower(&program, entry, &entry.body, false);
+    let recursive = lower(&program, entry, &entry.body, true);
+    PlanBuilder::assert_lowering_oracle(
+        &iterative.builder,
+        &recursive.builder,
+        &iterative.result,
+        &recursive.result,
+        &entry.body,
+    );
+    assert!(iterative
+        .builder
+        .blocks
+        .iter()
+        .flat_map(|block| &block.transitions)
+        .any(|transition| matches!(
+            transition,
+            CleanupTransition::CallCommit { arguments, .. }
+                if arguments.iter().map(|arg| arg.parameter_index).eq([0, 5])
+        )));
+    assert_eq!(encoded(iterative), encoded(recursive));
+    let original = crate::cache_codec::encode(&entry.cleanup_plan).unwrap();
+    let rebuild =
+        |limit| crate::bounded_output::with_limit_usage(limit, || build_program_plans(&program));
+    let (plans, overflow, exact) = rebuild(usize::MAX);
+    assert!(!overflow && exact > 0);
+    assert_eq!(plans.unwrap(), vec![entry.cleanup_plan.clone()]);
+    let (plans, overflow, used) = rebuild(exact);
+    assert!(!overflow && used == exact);
+    assert_eq!(plans.unwrap(), vec![entry.cleanup_plan.clone()]);
+    let (failure, overflow, _) = crate::bounded_output::with_limit_usage(exact - 1, || {
+        attach_program_plans(&mut program)
+    });
+    assert!(overflow);
+    assert_eq!(failure.unwrap_err().code, "SPX-H006");
+    assert_eq!(
+        crate::cache_codec::encode(&function(&program, "main").cleanup_plan).unwrap(),
+        original
+    );
 }

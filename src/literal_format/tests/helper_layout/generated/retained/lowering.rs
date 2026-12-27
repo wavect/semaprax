@@ -17,6 +17,8 @@ use crate::interpreter::{
 use std::fmt::{self, Write};
 use std::mem::size_of;
 
+mod worker;
+
 struct Origin {
     source: ExpressionId,
     span: Span,
@@ -309,6 +311,10 @@ fn executable(
         panic!()
     };
     *tail = trial.tail;
+    replan(image)
+}
+
+fn replan(mut image: ResolvedProgram) -> ResolvedProgram {
     for f in &mut image.functions {
         f.loan_plan = crate::loan_plan::LoanPlan::unresolved();
         f.cleanup = crate::cleanup::CleanupInventory::unresolved();

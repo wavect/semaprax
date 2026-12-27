@@ -491,6 +491,8 @@ fn byte_class_prefix_matches_all_byte_values_bounds_and_stops_on_every_engine() 
     let limits = [0, 1, 7, 8, 32, 256, u64::MAX];
     let classes = [
         (0, 255, 10, 13),
+        (0, 255, 0, 0),
+        (0, 255, 255, 255),
         (0, 127, 255, 255),
         (32, 255, 34, 92),
         (0, 0, 255, 255),
@@ -523,7 +525,15 @@ fn byte_class_prefix_matches_all_byte_values_bounds_and_stops_on_every_engine() 
             }
         }
     }
-    assert_eq!(cases, 504);
+    assert_eq!(cases, 672);
+    // In this permutation every possible single stop first occurs at its value.
+    for stop in 0..=u8::MAX {
+        packed.extend_from_slice(&0u64.to_le_bytes());
+        packed.extend_from_slice(&u64::MAX.to_le_bytes());
+        packed.extend_from_slice(&[0, 255, stop, stop]);
+        packed.extend_from_slice(&u64::from(stop).to_le_bytes());
+    }
+    assert_eq!(packed.len(), 928 * 28);
     let array = |values: &[u8]| {
         format!(
             "[{}]",
@@ -569,9 +579,92 @@ let table = array_as_slice(cases);
 let derived = byte_range(view, 0usize, 256usize);
 let owned = bytes_copy(view);
 let owned_view = bytes_as_slice(owned);
-run(view, table, 504usize) + run(derived, table, 504usize) + run(owned_view, table, 504usize)
+run(view, table, 928usize) + run(derived, table, 928usize) + run(owned_view, table, 928usize)
 }
 "#,
     );
     check_byte_kernel(&source, "prefix-class", "catalog-256");
+}
+
+/// Count the operations selected by emitted C, without attributing timing
+/// or any particular internal implementation to the platform's memchr.
+#[test]
+fn byte_class_prefix_selects_one_bounded_native_search_per_eligible_window() {
+    let source = r#"module app.prefix_search;
+@id("search.scan")
+fn scan(view: borrow Slice<u8>, start: usize, limit: usize, low: u8, high: u8, first: u8, second: u8) -> usize {
+    byte_prefix_class(view, start, limit, low, high, first, second)
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let data = [0u8, 128u8, 255u8, 128u8, 9u8];
+    let view = array_as_slice(data);
+    let window = byte_range(view, 0usize, 4usize);
+    let empty = byte_range(view, 0usize, 0usize);
+    let maximum = 18446744073709551615usize;
+    let hit = scan(window, 1usize, maximum, 0u8, 255u8, 255u8, 255u8);
+    let miss = scan(window, 0usize, 2usize, 0u8, 255u8, 255u8, 255u8);
+    let absent = scan(empty, 0usize, maximum, 0u8, 255u8, 0u8, 0u8);
+    let beyond = scan(window, maximum, maximum, 0u8, 255u8, 0u8, 0u8);
+    let zero = scan(window, 0usize, 0usize, 0u8, 255u8, 0u8, 0u8);
+    let narrow = scan(window, 0usize, maximum, 0u8, 127u8, 255u8, 255u8);
+    let distinct = scan(window, 0usize, maximum, 0u8, 255u8, 255u8, 128u8);
+    if hit == 1usize && miss == 2usize && absent == 0usize && beyond == 0usize && zero == 0usize && narrow == 1usize && distinct == 1usize { 0 } else { 1 }
+}
+"#;
+    check_byte_kernel(source, "prefix-search", "view");
+    let ast = parse(source, Path::new("prefix-search")).unwrap();
+    let mut generated = codegen::emit_c(&ast).unwrap();
+    let search = "memchr(spx_prefix_begin,";
+    let scalar = "uint8_t spx_prefix_byte =";
+    let guard = "#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ && defined(PTRDIFF_MAX)";
+    for marker in [search, scalar, guard] {
+        assert_eq!(generated.matches(marker).count(), 1, "{marker}");
+    }
+    // Trace the operation's validation too, including on the three no-read calls.
+    let before = generated.split_once(guard).unwrap().0;
+    let site = before
+        .rfind("spx_slice_u8_require_owned_view_valid(")
+        .unwrap();
+    assert!(!before[site..].split_once(';').unwrap().0.contains('{'));
+    generated.insert_str(site, "fputc('V', stderr); ");
+    let instrumented = generated
+        .replace(search, "observed_search(spx_prefix_begin,")
+        .replace(scalar, "fputc('S', stderr); uint8_t spx_prefix_byte =");
+    let probe = r#"#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static void *(*volatile actual_search)(const void *, int, size_t) = memchr;
+static void *observed_search(const void *p, int stop, size_t n) {
+    if (!p || !n) abort();
+    fprintf(stderr, "M%u,%d,%zu;", (unsigned)*(const unsigned char *)p, stop, n);
+    return actual_search(p, stop, n);
+}
+"#;
+    let root = crate::temp_dir::TempDir::new("prefix-selection");
+    for (name, c, expected) in [
+        (
+            "hosted",
+            format!("{probe}{instrumented}"),
+            "VM128,255,3;VM0,255,2;VVVVSSVSS",
+        ),
+        (
+            "fallback",
+            format!(
+                "#include <stdio.h>\n{}",
+                instrumented.replace(guard, "#if 0")
+            ),
+            "VSSVSSVVVVSSVSS",
+        ),
+    ] {
+        let path = root.join(format!("{name}.c"));
+        std::fs::write(&path, c).unwrap();
+        for level in ["-O0", "-O2"] {
+            let output = Command::new(compile_native(&path, level)).output().unwrap();
+            assert!(output.status.success(), "{name} {level}: {output:?}");
+            assert_eq!(output.stdout, b"0\n");
+            assert_eq!(output.stderr, expected.as_bytes(), "{name} {level}");
+        }
+    }
 }

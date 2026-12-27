@@ -2,6 +2,10 @@ name: OPT source controls
 on:
   workflow_dispatch:
     inputs:
+      checked_word:
+        description: Run only checked u32 source, cache, backend and fixed admission probes
+        type: boolean
+        default: false
       codec_pair:
         description: Compare only one historical pair of external native codec fixtures
         type: choice
@@ -43,7 +47,7 @@ permissions:
   contents: read
 jobs:
   controls:
-    if: ${{ inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -57,7 +61,7 @@ jobs:
       - run: python3 -B scripts/test_review_source_controls.py -v
 
   original-cap:
-    if: ${{ inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -283,7 +287,7 @@ jobs:
           retention-days: 7
 
   catalog-sidecars:
-    if: inputs.catalog_sidecars && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
+    if: inputs.catalog_sidecars && !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -334,7 +338,7 @@ jobs:
           python3 -IB ../driver/scripts/opt3270_catalog.py report "$log"
 
   registered-old:
-    if: inputs.codec_pair == 'skip' && !inputs.carrier_checks && inputs.registered_old
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && !inputs.carrier_checks && inputs.registered_old
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -363,7 +367,7 @@ jobs:
           retention-days: 7
 
   pure-helpers:
-    if: ${{ inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -528,8 +532,103 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  checked-word:
+    if: inputs.checked_word
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch the single locked dependency set
+        id: deps
+        run: |
+          set -eu
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check interpreter, both native levels and both Web emitters
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            integer_profiles::checked_u32_preserves_unsigned_order_carry_and_first_status
+            integer_profiles::integer_profiles_agree_on_scalar_and_aggregate_backends
+            integer_profiles::integer_profile_types_and_forged_results_fail_closed
+          )
+          log="$RUNNER_TEMP/word-backends.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Require positive checks and exact success, boundary and overflow outcomes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x target/debug/semaprax
+          scratch="$RUNNER_TEMP/u32"
+          python3 -IB benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
+            --semaprax-root "$PWD" --semaprax-commit "$GITHUB_SHA" --semaprax target/debug/semaprax \
+            --raw-artifact-dir "$scratch/raw" --output "$scratch/report.json"
+          python3 -IB - "$scratch/report.json" <<'PYTHON'
+          import json, pathlib, sys
+          report = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          rows = report["checks"]
+          assert report["status"] == "admitted"
+          assert set(rows) == {m + "-" + p for m in ("check", "run") for p in ("success", "boundary", "overflow")}
+          assert all(r["exit_code"] == int(k == "run-overflow") and r["matched"] and not r["timed_out"] for k, r in rows.items())
+          print(report["semaprax"], report["status"], sorted(rows))
+          PYTHON
+      - name: Check word validation, hostile cache and historical source inverses
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            source_verify::checked_u32::
+            checked_u32_suffix_preserves_magnitude_and_rejects_bad_boundaries
+            internal_u32_words_validate_in_both_emitters_and_stay_off_the_public_abi
+            interpreter::source_entry::checked_u32::
+            unsigned_word
+            generic_instances_bind_cache_digest_and_field_substitution_even_when_layouts_match
+            staged_u32_
+            every_registered_full_receiver_has_an_exact_inverse
+            complete_pre_component_entry_and_call_sources_remain_exact
+            complete_prior_program_drop_and_new_method_root_source_projection_remain_exact
+            entire_program_source_and_original_destructor_test_stay_exact_with_four_carrier_hooks
+            complete_static_error_source_and_independent_old_dispatch_preserve_all_original_bytes
+            complete_original_receiver_and_all_joined_source_inverses_remain_byte_exact
+            complete_current_value_owner_sources_restore_every_original_byte
+            complete_executable_predecessor_and_plain_module_receipts_remain_exact
+            complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved
+          )
+          log="$RUNNER_TEMP/word-validation.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            grep -F "$name" "$log" | grep -Eq '^test .* \.\.\. ok$'
+          done
+      - name: Preserve individual check and run receipts
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checked-word-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/u32/
+            ${{ runner.temp }}/word-*.log
+          if-no-files-found: error
+          retention-days: 7
+
   indexed-context:
-    if: inputs.codec_pair == 'skip' && inputs.carrier_checks && inputs.indexed_context
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && inputs.carrier_checks && inputs.indexed_context
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -667,27 +766,6 @@ jobs:
           log="$RUNNER_TEMP/opt-2.log"
           cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
-      - name: Require actual checked-u32 denial before any run
-        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -x target/debug/semaprax
-          scratch="$RUNNER_TEMP/u32"
-          status=0
-          python3 -IB benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
-            --semaprax-root "$PWD" --semaprax-commit "$GITHUB_SHA" --semaprax target/debug/semaprax \
-            --raw-artifact-dir "$scratch/raw" --output "$scratch/report.json" || status=$?
-          test "$status" = 1
-          python3 -IB - "$scratch/report.json" <<'PYTHON'
-          import json, pathlib, sys
-          report = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
-          rows = report["checks"]
-          assert report["status"] == "not_admitted"
-          assert sorted(rows) == ["check-boundary", "check-overflow", "check-success"]
-          assert all(item["exit_code"] == 1 and not item["matched"] and not item["timed_out"] for item in rows.values())
-          print(report["semaprax"], report["status"], sorted(rows))
-          PYTHON
       - name: Capture the directory and manifest context pairs
         if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
@@ -707,7 +785,7 @@ jobs:
           retention-days: 7
 
   carrier-checks:
-    if: inputs.codec_pair == 'skip' && inputs.carrier_checks && !inputs.indexed_context
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && inputs.carrier_checks && !inputs.indexed_context
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -1061,7 +1139,7 @@ jobs:
         run: cargo clippy --locked --offline --no-deps -p semaprax --lib -- -D warnings
 
   codec-pair:
-    if: inputs.codec_pair == '886' || inputs.codec_pair == '888'
+    if: inputs.checked_word == false && (inputs.codec_pair == '886' || inputs.codec_pair == '888')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

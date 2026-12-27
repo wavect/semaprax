@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import stat
 import subprocess
 import tempfile
@@ -155,22 +156,38 @@ def verify_image(path, image):
         authenticated_file(path, source)
 
 
-def read_records(log, image, manifest):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "ambiguous diagnostic JSON fields")
+    return fields
+
+
+def collect_records(log, limit, *, diagnostic=False):
     records = []
     summary = None
     with log.open(encoding="utf-8") as stream:
         for line in stream:
             if MARKER in line:
                 require(line.count(MARKER) == 1, "ambiguous record prefix")
-                require(len(records) < manifest["records_per_image"], "too many matched records")
-                records.append(json.loads(line.partition(MARKER)[2]))
+                require(len(records) < limit, "too many matched records")
+                records.append(json.loads(line.partition(MARKER)[2],
+                                          object_pairs_hook=unique_fields if diagnostic else None))
             found = libtest_summary.parse_summary(line)
             if found is not None:
                 require(summary is None, "ambiguous test harness summary")
                 summary = found
+    return records, summary
+
+
+def read_records(log, image, manifest):
+    records, summary = collect_records(log, manifest["records_per_image"])
     require(summary is not None and libtest_summary.passed_selection(summary, image["tests"]),
             "selected test count/status mismatch")
     require(len(records) == manifest["records_per_image"], "need exactly 66 complete matched records")
+    return validate_groups(records, image, manifest)
+
+
+def validate_groups(records, image, manifest):
     groups = {}
     image_units = None
     image_layout = None
@@ -344,12 +361,129 @@ def compare(old, current):
             require(old_cases[case]["diagnostics"] == new_cases[case]["diagnostics"], "six-field old/current diagnostics differ")
 
 
+# These are the only two observers eligible for the calls-last diagnostic.
+# Keep the original patch in the index. Only the private worktree copy changes.
+OBSERVER = "src/hir/validation/lexical_exit/matched_observation.rs"
+_ORIGINAL_HASHES = {
+    "old": "e21fcaf58c5a9c484b6670fd931f77677cf70b3902bd7ff083f9a52090157821",
+    "current": "98e274ca1d2026bf1fb7cfbeec1ec1d9b22096936b44af16272125bc32f936b0",
+}
+DIAGNOSTIC_HASHES = {
+    "old": "d37231960deb114da39e4aa6428af2da917341cb50b33ee2f57c0c1b583e20d4",
+    "current": "9a0dffe955b125f99824c3e5c3456545adc71e20dd8a9834ec1f498adfb9aed5",
+}
+
+
+def diagnostic_observer(original, image):
+    name = image["name"]
+    require(name in _ORIGINAL_HASHES and digest(original) == _ORIGINAL_HASHES[name]
+            == image["record_bindings"]["observation_source_sha256"], "unexpected frozen observer")
+    lines = original.splitlines(keepends=True)
+    # Both original sources have calls, variant_witness, generic_guard on
+    # lines 284–286. Move the complete calls line after the two literal rows.
+    lines.insert(285, lines.pop(283))
+    changed = b"".join(lines)
+    require(digest(changed) == DIAGNOSTIC_HASHES[name], "unexpected diagnostic observer")
+    return changed
+
+
+def verify_diagnostic(path, image):
+    require(git(path, "write-tree").decode().strip() == image["patched_tree"], "diagnostic index drift")
+    require(git(path, "diff", "--name-only", "-z") == OBSERVER.encode() + b"\0"
+            and not git(path, "diff", "--summary"), "unexpected diagnostic worktree edits")
+    expected = diagnostic_observer(git(path, "show", ":" + OBSERVER), image)
+    for source in image["sources"]:
+        if source["path"] == OBSERVER:
+            source = {**source, "sha256": digest(expected)}
+        authenticated_file(path, source)
+    require((path / OBSERVER).read_bytes() == expected, "diagnostic copy changed")
+
+
+def diagnostic_sources():
+    # Read the literal Rust strings from the pinned patch. These literals use
+    # only JSON-compatible escapes. Expand its three deterministic format!s.
+    patch = (PACKAGE / "current.patch").read_bytes()
+    body = patch.split(b"+++ b/" + OBSERVER.encode() + b"\n", 1)[1].split(b"\ndiff --git ", 1)[0]
+    original = b"".join(line[1:] + b"\n" for line in body.splitlines()[1:])
+    require(digest(original) == _ORIGINAL_HASHES["current"], "diagnostic fixture source drift")
+    lines = original.decode().split("fn sources() -> Vec<String> {", 1)[1].split(
+        "    vec![\n", 1)[1].split("    ]\n", 1)[0].splitlines()
+    values = {"binary": "(" * 64 + "1" + "+1)" * 64, "calls": "+".join(["f(0)"] * 64),
+              "nested": "match 0 {0=>" * 16 + "0" + ", _=>0,}" * 16}
+    sources = []
+    for line in lines:
+        literal = line.strip()
+        if literal.startswith("format!("):
+            sources.append(json.loads(literal[8:-2]).format(**values))
+        else:
+            sources.append(json.loads(literal.removesuffix(".to_owned(),")))
+    require(len(sources) == 11, "wrong frozen fixture population")
+    return sources[:8] + sources[9:] + [sources[8]]
+
+
+_CALLS_FAILURE = re.compile(
+    r"assertion `left == right` failed: source=(.+); diagnostics=(\[.*\]); refused=true; "
+    r"paid=([0-9]+); first=Some\(ReservationRefusal \{ requested: ([0-9]+), remaining: ([0-9]+), "
+    r"floor: 0, stage: Some\(HirValidation\) \}\)"
+)
+_CALLS_EXPECTED = {
+    "old": (67108842, 48, 22, "cleanup replay physical reservation exhausted during ordinary plan shared suffix pattern probe"),
+    "current": (67108693, 2536, 171, "ordinary builder already failed"),
+}
+
+
+def read_diagnostic(log, image, manifest):
+    name = image["name"]
+    require(manifest["fixtures"] == 11 and manifest["records_per_image"] == 66
+            and image["tests"] == {"old": 3, "current": 2}[name]
+            and image["record_bindings"]["observation_source_sha256"] == _ORIGINAL_HASHES[name],
+            "diagnostic requires the frozen image contract")
+    records, summary = collect_records(log, 60, diagnostic=True)
+    require(summary is not None and summary["result"] == "FAILED"
+            and summary["passed"] == image["tests"] - 1 and summary["failed"] == 1
+            and summary["ignored"] == summary["measured"] == 0, "unexpected diagnostic test result")
+    require(len(records) == 60, "need exactly 60 diagnostic records")
+    bindings = {**image["record_bindings"], "observation_source_sha256": DIAGNOSTIC_HASHES[name]}
+    groups = validate_groups(records, {**image, "record_bindings": bindings}, {**manifest, "fixtures": 10})
+    sources = diagnostic_sources()
+    require([row["source"] for row in records] == [s for s in sources[:-1] for _ in range(6)],
+            "diagnostic source order or identity changed")
+
+    failed_test = manifest["selector"] + "actual_image_cold_public_caller_invoices_diagnostics_refusals_and_drop"
+    failures = []
+    receipts = []
+    with log.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip().startswith(manifest["selector"]):
+                failures.append(line.strip())
+            if "; diagnostics=" in line:
+                receipts.append(_CALLS_FAILURE.fullmatch(line.strip()))
+    require(failures == [failed_test] and len(receipts) == 1 and receipts[0] is not None,
+            "missing or ambiguous calls64 failure")
+    source, raw, paid, requested, remaining = receipts[0].groups()
+    paid, requested, remaining = map(int, (paid, requested, remaining))
+    expected_paid, expected_request, expected_remaining, reason = _CALLS_EXPECTED[name]
+    require(source == sources[-1] and paid + remaining == 64 << 20 and requested > remaining
+            and (paid, requested, remaining) == (expected_paid, expected_request, expected_remaining),
+            "calls64 source or first payment drift")
+    errors = json.loads(raw, object_pairs_hook=unique_fields)
+    require(errors == [{"code": "SPX-H006", "severity": "error", "span": None, "path": None, "help": None,
+                        "message": f"cleanup plan for function `main` failed independent replay: {reason}"}],
+            "calls64 diagnostic drift")
+    return groups, {"source": source, "source_sha256": digest(source.encode()), "diagnostics": errors,
+                    "paid": paid, "limit": 64 << 20, "floor": 0, "refused": True,
+                    "first_refusal": {"requested": requested, "remaining": remaining, "floor": 0,
+                                      "stage": "HirValidation"}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--scratch-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fetch-missing", action="store_true")
+    parser.add_argument("--diagnostic-calls-last", action="store_true",
+                        help="observe ten fixtures before calls64 refusal, never qualify either image")
     parser.add_argument("--fetch-dependencies", action="store_true",
                         help="explicitly provision locked Cargo dependencies before each offline test invocation")
     args = parser.parse_args()
@@ -374,6 +508,10 @@ def main():
               "available_physical_pages_bytes_before_jobs": available_memory(),
               "dependency_fetch_opted_in": args.fetch_dependencies,
               "application_admission_proven": False, "opt904_only_total_invoice_savings_proven": False}
+    diagnostic = args.diagnostic_calls_last
+    if diagnostic:
+        result.update(diagnostic_calls_last=True, diagnostic_observation_complete=False,
+                      paired_observation_complete=False)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         rustc = command(["rustup", "run", manifest["rust"], "rustc", "--version", "--verbose"], stdout=subprocess.PIPE).stdout.decode()
@@ -395,6 +533,13 @@ def main():
             try:
                 created.append(worktree)
                 prepare(repo, worktree, image, manifest, args.fetch_missing)
+                if diagnostic:
+                    observer = worktree / OBSERVER
+                    original = observer.read_bytes()
+                    observer.write_bytes(diagnostic_observer(original, image))
+                    verify_diagnostic(worktree, image)
+                    image_result.update(original_observer_sha256=digest(original),
+                                        diagnostic_observer_sha256=file_digest(observer))
                 env = os.environ.copy()
                 for key in ("RUSTC", "RUSTDOC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_ENCODED_RUSTFLAGS"):
                     env.pop(key, None)
@@ -419,6 +564,8 @@ def main():
                         f"{image['name']} library test build failed; complete build log retained")
                 target = Path(env["CARGO_TARGET_DIR"])
                 binary, snapshot = emitted_library_test(build_log, worktree, target, host)
+                if diagnostic:
+                    verify_diagnostic(worktree, image)
                 image_result["executed_test_image"] = snapshot
                 log = args.output / f"{image['name']}-test.log"
                 require(binary_snapshot(binary, worktree, target, host) == snapshot, "test executable drift before execution")
@@ -427,10 +574,16 @@ def main():
                     worktree, env, log, lock,
                 ))
                 require(binary_snapshot(binary, worktree, target, host) == snapshot, "test executable drift after execution")
-                require(image_result["status"] == 0, f"{image['name']} selected tests failed; complete log retained")
-                verify_image(worktree, image)
-                groups[image["name"]] = read_records(log, image, manifest)
-                image_result["qualified"] = True
+                if diagnostic:
+                    verify_diagnostic(worktree, image)
+                    require(image_result["status"] == 101, "expected libtest failure on calls64")
+                    groups[image["name"]], image_result["calls64_refusal"] = read_diagnostic(log, image, manifest)
+                    image_result["diagnostic_records"] = 60
+                else:
+                    require(image_result["status"] == 0, f"{image['name']} selected tests failed; complete log retained")
+                    verify_image(worktree, image)
+                    groups[image["name"]] = read_records(log, image, manifest)
+                    image_result["qualified"] = True
             except Exception as error:
                 # A failed arm earns no qualification. Still attempt the other
                 # independent image to collect all failures in this same batch.
@@ -448,8 +601,11 @@ def main():
                 "one or more independent image qualifications failed; all attempted logs retained")
         require(set(groups) == {"old", "current"}, "both complete qualified record groups required")
         compare(groups["old"], groups["current"])
-        result["paired_observation_complete"] = True
-        result["records_per_image"] = manifest["records_per_image"]
+        if diagnostic:
+            result.update(diagnostic_observation_complete=True, records_per_image=60)
+        else:
+            result["paired_observation_complete"] = True
+            result["records_per_image"] = manifest["records_per_image"]
         result["fixture_sources"] = sorted(groups["old"])
         result["accepted_graph_sha256_by_source"] = {
             source: cases["full"]["accepted_graph_sha256"] for source, cases in groups["old"].items()

@@ -148,19 +148,25 @@
     ]
   },
   "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
-    "length": 79764,
-    "sha256": "ee0569bb611154cdea1a60b7c05728d16e351803d3e7d99c6b420314dbcc8f51",
+    "length": 80813,
+    "sha256": "9e5a4efa3ac687845a503afc8f81428b857aae7c3de6cf9529081af88357373d",
     "before": "bd777fefbb6a392de6dfdab0f3e8780bf26f4b8f3cb0fa5e7c63e52bfc9b059d",
     "edits": [
       [
-        78067,
-        78333,
+        29696,
+        30745,
+        "In the final uncached mode 6 pair only, the resolver places ordinary\npreconditions and postconditions directly in expression vectors and the body\ndirectly in the function. Each authenticated local literal, unary, binary,\nconditional, variable or block root in those positions can omit the same six\nauxiliary carriers once in each estimate (#3302). Children keep their own\npositions. Calls earn no new credit. The exact module and function witnesses\nmust belong to the current source, with an explicit identity and distinct\nsource spans. Incomplete walks, generics, methods, closures, invariant\nre-resolution, annexes and synthetic bodies keep their allowances.\nThe existing identity scratch account prepays 512 bytes per participating\narm, inspected local type, completed owner selector and attempted direct\nroot, including misses. All earlier receipts, expression and function\nstorage, bookkeeping, cleanup, loan and live builder charges remain.\nA smaller bound alone establishes neither application admission nor a\nphysical allocation reduction.\n\n",
+        ""
+      ],
+      [
+        79116,
+        79382,
         "They retain each original ordered expression invoice and skip that walk and\ncallback. All other roots use the complete old bounded walk. The later call,\nretention and local-callee visitors are unchanged. No constructor allowance, comparison, bound or semantic check\n",
         "They retain each original ordered expression invoice while physically omitting\nthat pass's fixed129-slot walker and callback. All other roots use the complete\nold bounded walk; the complete later call, retention and local-callee visitors\nare unchanged. No constructor allowance, comparison, bound or semantic check\n"
       ],
       [
-        78870,
-        79764,
+        79919,
+        80813,
         "\nIn mode six each joint or modular call census now constructs and prepays one\n129-frame stack for its binding walk (#3300, #3301). A new walk writes slot\nzero and each child frame before reading it, including after depth or name\noverflow. Only immutable source references survive in the inactive tail.\nEach function still resets its own names. Every root keeps the selector fee,\nand a closed root still skips the walk. Independent censuses pay separately.\n\nThe previous joint owner built one stack per open root. The modular owner\nbuilt one per function with an open root. For either prior count `N`, the\nforecast change is `(1 - N) * size_of::<[Option<(&Expr, usize)>; 129]>()`.\nEmpty and all-closed censuses now pay an extra stack, 2,064 bytes on 64-bit\nhosts. This changes a forecast component only. It grants no additional\nallocation budget and establishes no application admission result.\n",
         ""
       ]

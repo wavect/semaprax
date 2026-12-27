@@ -3,10 +3,17 @@ use function @id("std.time.deadline_reached") from std.time as deadline_reached;
 use function @id("std.time.elapsed_milliseconds") from std.time as elapsed_milliseconds;
 use function @id("std.time.milliseconds") from std.time as milliseconds;
 use function @id("std.time.remaining_milliseconds") from std.time as remaining_milliseconds;
+use function @id("std.time.unix_seconds") from std.time as unix_seconds;
+use function @id("std.time.utc_date") from std.time as utc_date;
+use function @id("std.time.utc_second_of_day") from std.time as utc_second_of_day;
+use function @id("std.time.utc_valid_date") from std.time as utc_valid_date;
+use function @id("std.time.utc_weekday") from std.time as utc_weekday;
 
 @id("std.time.examples.main")
 fn main() -> i64
 {
     let deadline = milliseconds(5);
-    if !deadline_reached(1250, deadline) && remaining_milliseconds(1250, deadline) == 3750 && elapsed_milliseconds(1250, deadline) == 3750 { 0 } else { 1 }
+    let instant = unix_seconds(1969, 12, 31, 86399);
+    let utc = utc_valid_date(1969, 12, 31) && instant == -1 && utc_date(instant) == 19691231 && utc_weekday(instant) == 3 && utc_second_of_day(instant) == 86399;
+    if utc && !deadline_reached(1250, deadline) && remaining_milliseconds(1250, deadline) == 3750 && elapsed_milliseconds(1250, deadline) == 3750 { 0 } else { 1 }
 }

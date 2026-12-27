@@ -7,6 +7,11 @@ use function @id("std.time.saturating_add_milliseconds") from std.time as satura
 use function @id("std.time.seconds_floor") from std.time as seconds_floor;
 use function @id("std.time.seconds_ceil") from std.time as seconds_ceil;
 use function @id("std.time.subsecond_milliseconds") from std.time as subsecond_milliseconds;
+use function @id("std.time.unix_seconds") from std.time as unix_seconds;
+use function @id("std.time.utc_date") from std.time as utc_date;
+use function @id("std.time.utc_second_of_day") from std.time as utc_second_of_day;
+use function @id("std.time.utc_valid_date") from std.time as utc_valid_date;
+use function @id("std.time.utc_weekday") from std.time as utc_weekday;
 
 @id("std.time.tests.conversion")
 fn conversion() -> bool
@@ -26,6 +31,33 @@ fn saturation() -> bool
     saturating_add_milliseconds(0, 0) == 0 && saturating_add_milliseconds(2, 3) == 5 && saturating_add_milliseconds(9223372036854775807, 0) == 9223372036854775807 && saturating_add_milliseconds(9223372036854775807, 1) == 9223372036854775807 && saturating_add_milliseconds(9223372036854775800, 7) == 9223372036854775807 && saturating_add_milliseconds(9223372036854775800, 8) == 9223372036854775807
 }
 
+@id("std.time.tests.utc_boundaries")
+fn utc_boundaries() -> bool
+{
+    let before = utc_date(-86401) == 19691230 && utc_second_of_day(-86401) == 86399 && utc_date(-86400) == 19691231 && utc_second_of_day(-86400) == 0;
+    let epoch = utc_date(-1) == 19691231 && utc_second_of_day(-1) == 86399 && utc_date(0) == 19700101 && utc_second_of_day(0) == 0 && utc_weekday(0) == 4;
+    before && epoch && utc_date(86399) == 19700101 && utc_date(86400) == 19700102 && utc_weekday(-345600) == 7 && utc_weekday(-259200) == 1
+}
+
+@id("std.time.tests.utc_calendar")
+fn utc_calendar() -> bool
+{
+    let common = !utc_valid_date(1900, 2, 29) && utc_date(-2203891201) == 19000228 && utc_date(-2203891200) == 19000301;
+    let leap = utc_valid_date(2000, 2, 29) && utc_date(951782400) == 20000229 && utc_date(951868799) == 20000229 && utc_date(951868800) == 20000301;
+    common && leap && !utc_valid_date(2000, 2, 30) && utc_valid_date(2024, 2, 29) && !utc_valid_date(2023, 2, 29) && utc_valid_date(2023, 4, 30) && !utc_valid_date(2023, 4, 31) && !utc_valid_date(0, 1, 1) && !utc_valid_date(10000, 1, 1) && !utc_valid_date(2024, 0, 1) && !utc_valid_date(2024, 13, 1) && !utc_valid_date(2024, 1, 0)
+}
+
+@id("std.time.tests.utc_inverse")
+fn utc_inverse() -> bool
+{
+    let first = unix_seconds(1, 1, 1, 0);
+    let last = unix_seconds(9999, 12, 31, 86399);
+    let stamp = unix_seconds(2000, 2, 29, 12345);
+    let date = utc_date(stamp);
+    let round_trip = unix_seconds(date / 10000, date / 100 % 100, date % 100, utc_second_of_day(stamp));
+    first == -62135596800 && utc_date(first) == 10101 && utc_weekday(first) == 1 && last == 253402300799 && utc_date(last) == 99991231 && utc_second_of_day(last) == 86399 && unix_seconds(1969, 12, 31, 86399) == -1 && unix_seconds(1970, 1, 1, 0) == 0 && stamp == 951794745 && round_trip == stamp
+}
+
 @id("std.time.tests.main")
 fn main() -> i64
 {
@@ -33,5 +65,8 @@ fn main() -> i64
     failed = failed + if conversion() { 0 } else { 1 };
     failed = failed + if deadlines() { 0 } else { 2 };
     failed = failed + if saturation() { 0 } else { 4 };
+    failed = failed + if utc_boundaries() { 0 } else { 8 };
+    failed = failed + if utc_calendar() { 0 } else { 16 };
+    failed = failed + if utc_inverse() { 0 } else { 32 };
     failed
 }

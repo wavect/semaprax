@@ -122,6 +122,7 @@ fn only_reads(operand: &Expr) -> bool {
             ExprKind::Var(_)
             | ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)
@@ -409,6 +410,7 @@ impl Parser {
             }
             ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

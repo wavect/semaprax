@@ -31,6 +31,8 @@ pub enum TokenKind {
     IntMinMagnitude,
     /// One integer literal with an explicit `i32` suffix and its exact value.
     Int32(i32),
+    /// A checked unsigned 32-bit literal with an explicit suffix.
+    Uint32(u32),
     /// The `i32` counterpart of [`TokenKind::IntMinMagnitude`]: a suffixed
     /// decimal literal whose magnitude is exactly `i32::MAX + 1`.
     Int32MinMagnitude,
@@ -347,6 +349,10 @@ impl Lexer<'_> {
                 }
                 if self.starts_with("i32") {
                     return self.int32_token(start, line, column);
+                }
+                if self.starts_with("u32") {
+                    let magnitude = self.source[start..self.offset].parse::<u128>().ok();
+                    return self.finish_integer(magnitude, start, line, column);
                 }
                 if self.starts_with("u8") {
                     return self.uint8_token(start, line, column);

@@ -253,6 +253,7 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
             }
             ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

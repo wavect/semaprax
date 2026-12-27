@@ -60,6 +60,14 @@ pub(super) fn check_type_identities<'p>(
                 declaration.name_span,
             ));
         }
+        if declaration.name == "u32" {
+            diagnostics.push(error(
+                program,
+                "SPX-S113",
+                "type name `u32` is reserved for the unsigned 32-bit scalar",
+                declaration.name_span,
+            ));
+        }
         if declaration.name == "Map" {
             diagnostics.push(error(
                 program,
@@ -99,7 +107,8 @@ pub(super) fn check_type_identities<'p>(
         }
         let mut parameter_names = HashSet::new();
         for parameter in &declaration.type_parameters {
-            if !source_identifier(&parameter.name)
+            if parameter.name == "u32"
+                || !source_identifier(&parameter.name)
                 || !parameter_names.insert(parameter.name.as_str())
             {
                 diagnostics.push(error(

@@ -373,7 +373,7 @@ impl Parser {
         self.keyword("from")?;
         let (target_module, _) = self.qualified_ident("workspace module use target")?;
         self.keyword("as")?;
-        let (alias, _) = self.ident("workspace module use alias")?;
+        let (alias, _) = self.module_use_alias(kind)?;
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after workspace module use")?
             .span;
@@ -408,7 +408,7 @@ impl Parser {
         stable_id: Option<String>,
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("resource")?.span;
-        let (name, name_span) = self.ident("resource name")?;
+        let (name, name_span) = self.type_binding("resource name")?;
         let type_parameters = self.type_parameters()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:resource:{module}.{name}"));
@@ -621,7 +621,7 @@ impl Parser {
         stable_id: Option<String>,
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("record")?.span;
-        let (name, name_span) = self.ident("record name")?;
+        let (name, name_span) = self.type_binding("record name")?;
         let type_parameters = self.type_parameters()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:record:{module}.{name}"));
@@ -681,7 +681,7 @@ impl Parser {
         stable_id: Option<String>,
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("variant")?.span;
-        let (name, name_span) = self.ident("variant name")?;
+        let (name, name_span) = self.type_binding("variant name")?;
         let type_parameters = self.type_parameters()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:variant:{module}.{name}"));
@@ -751,7 +751,7 @@ impl Parser {
         stable_id: Option<String>,
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("class")?.span;
-        let (name, name_span) = self.ident("class name")?;
+        let (name, name_span) = self.type_binding("class name")?;
         let type_parameters = self.type_parameters()?;
         // Class Inheritance v1: one optional named parent `class C : P { .. }`.
         let extends = if self.take(&TokenKind::Colon) {

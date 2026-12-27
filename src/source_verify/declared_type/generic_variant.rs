@@ -320,7 +320,9 @@ fn refused(expression: &Expr, admits: Admits) -> Option<&Expr> {
             | ExprKind::String(_)
             | ExprKind::BorrowedUtf8Literal(_)
             | ExprKind::Var(_) => {}
-            ExprKind::ArrayU8(_) | ExprKind::RepeatArrayU8 { .. } => return Some(expression),
+            ExprKind::Uint32(_) | ExprKind::ArrayU8(_) | ExprKind::RepeatArrayU8 { .. } => {
+                return Some(expression)
+            }
             ExprKind::Call { args, .. } => {
                 pending.extend(args.iter().rev().map(|arg| (arg, scope)))
             }

@@ -125,6 +125,7 @@ impl<'a> Source<'a> {
                 TokenKind::Ident(word) => !REPEATED.contains(&word.as_str()),
                 TokenKind::Int(_)
                 | TokenKind::Int32(_)
+                | TokenKind::Uint32(_)
                 | TokenKind::Float(_)
                 | TokenKind::Char(_)
                 | TokenKind::Uint8(_)

@@ -84,6 +84,7 @@ pub(super) fn contains_record_construction(value: &Expr) -> bool {
             | ExprKind::ConstructVariant { .. }
             | ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

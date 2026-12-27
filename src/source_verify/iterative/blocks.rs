@@ -211,6 +211,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 Type::Named { name, .. } => self.types.declaration(name).is_some(),
                                 Type::I64
                                 | Type::I32
+                                | Type::U32
                                 | Type::Char
                                 | Type::U8
                                 | Type::Usize

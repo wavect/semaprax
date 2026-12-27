@@ -266,6 +266,7 @@ pub(super) fn source_capacity_expr_type(
         } => Some(super::closure::source_signature(params, return_type)),
         ExprKind::Int(_) => Some(Type::I64),
         ExprKind::Int32(_) => Some(Type::I32),
+        ExprKind::Uint32(_) => Some(Type::U32),
         ExprKind::Char(_) => Some(Type::Char),
         ExprKind::Uint8(_) => Some(Type::U8),
         ExprKind::Usize(_) => Some(Type::Usize),
@@ -1295,6 +1296,7 @@ fn source_capacity_expr(
                     }),
                     ExprKind::Int(_)
                     | ExprKind::Int32(_)
+                    | ExprKind::Uint32(_)
                     | ExprKind::Char(_)
                     | ExprKind::Uint8(_)
                     | ExprKind::Usize(_)

@@ -39,6 +39,7 @@ impl fmt::Display for Type {
                 Frame::Type(Type::Never) => f.write_str("<lexical-exit>")?,
                 Frame::Type(Type::I64) => f.write_str("i64")?,
                 Frame::Type(Type::I32) => f.write_str("i32")?,
+                Frame::Type(Type::U32) => f.write_str("u32")?,
                 Frame::Type(Type::Char) => f.write_str("char")?,
                 Frame::Type(Type::U8) => f.write_str("u8")?,
                 Frame::Type(Type::Usize) => f.write_str("usize")?,

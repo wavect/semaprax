@@ -185,6 +185,15 @@ pub(super) fn check_declared_type(
             }
             continue;
         };
+        if arguments.contains(&Type::U32) {
+            diagnostics.push(error(
+                program,
+                "SPX-T223",
+                "u32 is not admitted as a type argument",
+                span,
+            ));
+            continue;
+        }
         if parameters.contains(name.as_str()) {
             if !arguments.is_empty() {
                 diagnostics.push(error(
@@ -412,6 +421,7 @@ pub(super) fn generic_function_signature_slot(ty: &Type, parameters: &HashSet<&s
         Type::Never => false,
         Type::I64 | Type::Bool | Type::String => true,
         Type::I32
+        | Type::U32
         | Type::Char
         | Type::U8
         | Type::Usize
@@ -618,6 +628,7 @@ pub(crate) fn substitute_function_type(
                 Type::Never => return None,
                 Type::I64 => resolved.push(Type::I64),
                 Type::I32 => resolved.push(Type::I32),
+                Type::U32 => resolved.push(Type::U32),
                 Type::Char => resolved.push(Type::Char),
                 Type::U8 => resolved.push(Type::U8),
                 Type::Usize => resolved.push(Type::Usize),
@@ -924,6 +935,7 @@ fn substitute_forwarded_call_arguments(
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)

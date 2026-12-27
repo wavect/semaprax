@@ -37,6 +37,7 @@ fn literal(value: &Expr) -> bool {
             kind,
             ExprKind::Int(_)
                 | ExprKind::Int32(_)
+                | ExprKind::Uint32(_)
                 | ExprKind::Uint8(_)
                 | ExprKind::Usize(_)
                 | ExprKind::Float32(_)

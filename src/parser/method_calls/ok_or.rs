@@ -43,6 +43,7 @@ fn settled(value: &Expr) -> bool {
         ExprKind::Var(_)
         | ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
         | ExprKind::Float64(_)

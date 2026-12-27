@@ -467,6 +467,15 @@ pub(super) fn check_declared_fields<'p>(
             let vector_template =
                 super::super::declared_type::collection_record::vector_template(declaration);
             for field in fields {
+                if field.ty == Type::U32 {
+                    diagnostics.push(error(
+                        program,
+                        "SPX-T223",
+                        "u32 is not admitted in record or class fields",
+                        field.span,
+                    ));
+                    continue;
+                }
                 if matches!(
                     field.ty,
                     Type::OnceFunction

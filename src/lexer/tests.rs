@@ -711,3 +711,29 @@ fn token_only_lexing_materializes_no_comment_rows_or_text() {
     assert_eq!(comments.items[0].text, format!(" {large_comment}"));
     assert!(comments.items[0].own_line);
 }
+
+#[test]
+fn checked_u32_suffix_preserves_magnitude_and_rejects_bad_boundaries() {
+    for (spelling, value) in [
+        ("0u32", 0),
+        ("2147483648u32", 1 << 31),
+        ("4_294_967_295u32", u32::MAX),
+        ("0xffff_ffffu32", u32::MAX),
+        ("0o37777777777u32", u32::MAX),
+        ("0b101u32", 5),
+    ] {
+        let token = only(spelling);
+        assert_eq!(token.kind, TokenKind::Uint32(value));
+        assert_eq!((token.span.start, token.span.end), (0, spelling.len()));
+    }
+    for spelling in ["4294967296u32", "0x1_0000_0000u32", "9_999_999_999u32"] {
+        let diagnostic = rejection(spelling);
+        assert_eq!(diagnostic.code, "SPX-P003");
+        let span = diagnostic.span.unwrap();
+        assert_eq!((span.start, span.end), (0, spelling.len()));
+        assert!(diagnostic.message.contains("u32 range"));
+    }
+    for spelling in ["1u32x", "1u32_0", "1_u32", "0x1u32u8", "1u320"] {
+        assert_eq!(code(spelling), "SPX-P003", "{spelling}");
+    }
+}

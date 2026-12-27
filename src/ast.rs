@@ -71,6 +71,7 @@ pub enum Type {
     Never,
     I64,
     I32,
+    U32,
     Char,
     U8,
     /// A target-independent checked unsigned 64-bit semantic integer.
@@ -362,6 +363,7 @@ impl Drop for Program {
                 }
                 ExprKind::Int(_)
                 | ExprKind::Int32(_)
+                | ExprKind::Uint32(_)
                 | ExprKind::Char(_)
                 | ExprKind::Uint8(_)
                 | ExprKind::Usize(_)
@@ -420,6 +422,7 @@ impl Drop for Program {
                 | Type::MutFunctionI64
                 | Type::I64
                 | Type::I32
+                | Type::U32
                 | Type::Char
                 | Type::U8
                 | Type::Usize
@@ -946,6 +949,8 @@ pub enum ExprKind {
     Int(i64),
     /// An `i32` literal stored as its exact value.
     Int32(i32),
+    /// A checked unsigned 32-bit literal with an explicit suffix.
+    Uint32(u32),
     /// A `char` literal stored as its exact Unicode scalar value.
     Char(u32),
     /// A `u8` literal stored as its exact value.
@@ -1435,6 +1440,7 @@ impl Expr {
                 .or_else(|| fields.get(index - 1).map(|field| &field.value)),
             ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

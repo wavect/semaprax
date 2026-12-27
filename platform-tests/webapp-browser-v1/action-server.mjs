@@ -1,0 +1,124 @@
+// node action-server.mjs /path/to/generated/workboard (Node.js 22+)
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const script = resolve(process.argv[2], "server.mjs");
+const dir = mkdtempSync(join(tmpdir(), "workboard-actions-"));
+let server, base, sid = "";
+async function start() {
+  const child = server = spawn(process.execPath, [script, "--host", "127.0.0.1", "--port", "0", "--data", dir, "--setup"],
+    { stdio: ["ignore", "pipe", "inherit", "ipc"] });
+  await new Promise((ok, fail) => {
+    let output = "";
+    const timer = setTimeout(() => fail(new Error("server startup timed out")), 10000);
+    child.once("error", fail);
+    child.once("exit", (code) => { clearTimeout(timer); fail(new Error("server exit " + code)); });
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      const match = /listening on (http:\/\/127\.0\.0\.1:\d+)\//.exec(output);
+      if (match) { clearTimeout(timer); base = match[1]; ok(); }
+    });
+  });
+}
+async function stop() {
+  if (!server?.connected) return;
+  const exited = once(server, "exit");
+  server.send("semaprax.webapp.stop.v1");
+  const timer = setTimeout(() => server.kill("SIGKILL"), 5000);
+  try { assert.deepEqual(await exited, [0, null]); } finally { clearTimeout(timer); }
+}
+async function credentials() {
+  const csrf = await fetch(base + "/api/session/csrf", { headers: { cookie: sid }, redirect: "error" });
+  assert.equal(csrf.status, 200);
+  const seed = csrf.headers.get("set-cookie").split(";")[0];
+  return { cookie: [sid, seed].filter(Boolean).join("; "), "x-csrf-token": (await csrf.json()).token, "content-type": "application/json" };
+}
+async function call(status, path, body, method = body === undefined ? "GET" : "POST", csrf = true) {
+  const headers = method !== "GET" && csrf ? await credentials() : { cookie: sid };
+  const res = await fetch(base + path, { method, headers, body, redirect: "error", signal: AbortSignal.timeout(10000) });
+  const text = await res.text();
+  assert.equal(res.status, status, `${method} ${path}: ${res.status} ${text}`);
+  if (path === "/api/session" && method === "POST") sid = res.headers.get("set-cookie").split(";")[0];
+  return text;
+}
+
+// The server receives the headers, then another request finishes first.
+async function hold(path) {
+  const req = request(base + path, { method: "POST", headers: {
+    ...await credentials(), expect: "100-continue", "content-length": 2,
+  } });
+  req.setTimeout(10000, () => req.destroy(new Error("pending action timed out")));
+  const ready = once(req, "continue");
+  const response = once(req, "response");
+  req.flushHeaders();
+  await Promise.race([ready, response.then(([res]) => assert.fail("early response " + res.statusCode))]);
+  return async (status) => {
+    req.end("{}");
+    const [res] = await response;
+    let text = "";
+    for await (const chunk of res) text += chunk;
+    assert.equal(res.statusCode, status, text);
+    return text;
+  };
+}
+const snapshot = () => readFileSync(join(dir, "state.json"), "utf8");
+const task = "/api/task/1", complete = task + "/actions/complete", add = task + "/actions/add_point";
+const login = () => call(200, "/api/session", '{"login":"worker@example.test","password":"workboard-local"}');
+const row = (points, title = "Work") => `{"title":"${title}","points":${points},"stage":"Open","review":"Open"}`;
+try {
+  await start();
+  await call(201, "/api/member", '{"email":"worker@example.test","active":true,"password":"workboard-local"}');
+  await call(401, complete, "{}");
+  await login();
+  await call(201, "/api/task", row(1));
+  await call(201, "/api/task", row("9223372036854775807"));
+  const before = snapshot();
+  await call(403, complete, "{}", "POST", false);
+  await call(404, "/api/member/1/actions/complete", "{}");
+  for (const path of [task + "/actions/constructor", complete + "/extra", complete + "?points=2", "/api/task/01/actions/complete"])
+    await call(404, path, "{}");
+  for (const method of ["GET", "PUT", "DELETE"]) await call(405, complete, undefined, method);
+  for (const body of ["", "[]", "null", '{"points":0}', '{"__proto__":{}}', "{}{}", "{\u00a0}"])
+    assert.deepEqual(JSON.parse(await call(400, complete, body)), { error: "action requires an empty object" });
+  const trap = await call(400, "/api/task/2/actions/add_point", "{}");
+  assert.deepEqual(JSON.parse(trap), { error: "action unavailable" });
+  assert.equal(snapshot(), before);
+
+  const revoked = await hold(complete);
+  await call(204, "/api/session", undefined, "DELETE");
+  const signedOut = snapshot();
+  await revoked(401);
+  assert.equal(snapshot(), signedOut);
+  await login();
+
+  const increment = await hold(add);
+  await call(200, task, row("9007199254740992", "Revised"), "PUT");
+  const updated = await increment(200);
+  assert.equal(JSON.parse(updated).title, "Revised");
+  assert.match(updated, /"points":9007199254740993[,}]/);
+  const done = await call(200, complete, " \n{\r\t } ");
+  assert.match(done, /"points":9007199254740993[,}]/);
+  assert.equal(JSON.parse(done).stage, "Done");
+  assert.equal(JSON.parse(done).review, "Done");
+  const committed = snapshot();
+  for (const path of [complete, add]) assert.equal(await call(400, path, "{}"), trap);
+  assert.equal(snapshot(), committed);
+
+  await stop();
+  await start();
+  assert.equal(await call(200, task), done);
+  const history = await call(200, task + "/history");
+  const entries = JSON.parse(history);
+  assert.deepEqual(entries.map((e) => [e.action, e.by]), [["create", 1], ["update", 1], ["update", 1], ["update", 1]]);
+  assert.match(history, /"points":\[9007199254740992,9007199254740993\]/);
+  assert.deepEqual(entries[3].changes, { stage: ["Open", "Done"], review: ["Open", "Done"] });
+  assert.equal(snapshot(), committed);
+  console.log("Workboard actions: current row, held session, exact points, restart and audit OK");
+} finally {
+  try { await stop(); } finally { rmSync(dir, { recursive: true, force: true }); }
+}

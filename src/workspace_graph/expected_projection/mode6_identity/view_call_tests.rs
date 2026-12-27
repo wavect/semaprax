@@ -51,28 +51,35 @@ fn view_calls_retain_three_identities_operands_and_cleanup() {
         );
     }
     let maximum = dependency_identity_max(program, &index, &programs).unwrap();
-    for imports in [false, true] {
-        let estimate = |authored| {
-            let (full, retained) = selected_estimates(
+    // first_imports selects the starting phase. One full-first request
+    // returns both estimates, while starting with retained is refused.
+    let estimate = |authored| {
+        let pair = |first_imports| {
+            selected_estimates(
                 program,
                 authored,
                 &programs,
                 Some(maximum),
                 6,
-                imports,
+                first_imports,
                 None,
             )
-            .unwrap();
-            [full, retained]
         };
-        for (old, new) in estimate(&foreign).into_iter().zip(estimate(&index)) {
-            assert_eq!(old.synthetic_ast, new.synthetic_ast);
-            assert_eq!(old.runtime, new.runtime);
-            assert_eq!(
-                old.retained_hir - new.retained_hir,
-                4 * maximum * HIR_IDENTITY_COPY_FACTOR
-            );
-        }
+        let Err(errors) = pair(false) else {
+            panic!("accepted retained-first pair")
+        };
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "SPX-G171");
+        let (full, retained) = pair(true).unwrap();
+        [full, retained]
+    };
+    for (old, new) in estimate(&foreign).into_iter().zip(estimate(&index)) {
+        assert_eq!(old.synthetic_ast, new.synthetic_ast);
+        assert_eq!(old.runtime, new.runtime);
+        assert_eq!(
+            old.retained_hir - new.retained_hir,
+            4 * maximum * HIR_IDENTITY_COPY_FACTOR
+        );
     }
 
     let owned = synthetic_program(program, &index, &programs).unwrap();

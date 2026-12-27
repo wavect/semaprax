@@ -107,7 +107,7 @@ fn declared_inputs_given_clock_requires_one_unambiguous_bounded_time() {
     let (code, _, shown) = run(&fixture, &CLOCKS.replace(epoch, ""), &[]);
     assert_eq!(code, Some(1), "{shown}");
     assert!(
-        shown.contains("SPX-P131") && shown.contains("clock.read"),
+        shown.contains("SPX-P131") && shown.contains("clock.read") && shown.contains("@given_clock"),
         "{shown}"
     );
 

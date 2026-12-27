@@ -122,7 +122,7 @@ fn current_details_preserve_the_frozen_sections_except_for_exact_profile_correct
     for (prior, current, old, new) in [
         (include_str!("language_details/records.md"), include_str!("language_details/records-current.md"), "resource/view/class and invariant-bearing String records are `SPX-T309`;", "resource/view/class and most invariant-bearing String records are `SPX-T309`;"),
         (include_str!("language_details/commands.md"), include_str!("language_details/commands-current.md"), "Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target\nnative`.", "V26 also builds Web, Wasm and npm packages with\n`matrix = [\"native64\", \"wasm32\"]`. Test with `semaprax test . --target native`.\nFor cases with declared inputs see `help language detail:test-inputs`."),
-        (include_str!("language_details/test-inputs.md"), include_str!("language_details/test-inputs-current.md"), "texts are more answers, one run each.", "answers run in combinations, up to 64 per test."),
+        (include_str!("language_details/test-inputs.md"), include_str!("language_details/test-inputs-current.md"), "texts are more answers, one run each. Interpreter only:", "answers run in combinations, up to 64 per test.\nFor a single-file test using `clock.read`, add `@given_clock(\"123\")` for one\nfixed Unix time in milliseconds. Use the interpreter or native target.\nInterpreter only:"),
     ] {
         assert_eq!(prior.matches(old).count(), 1);
         assert_eq!(current.matches(new).count(), 1);

@@ -418,8 +418,8 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   lends each text to a pure `allowed(p: borrow str) -> bool` at run time.
   The formatter keeps the element spelling for reads of the corresponding
   `vec_str_at(paths, p_index)` slot. Other uses of the index need a range.
-  [Property tests](PROPERTY-TESTS-V1.md#text-and-lists) do not generate
-  text lists. Exercise this guard with a declared test.
+  [Property tests](PROPERTY-TESTS-V1.md#text-and-lists) sample bounded
+  borrowed text lists. Use a declared test for a specific policy input.
 - `check --contract-verdict` never reports a quantified clause as proved.
   A successful observation gives runtime evidence. A clause with no
   evaluation remains `not_checked`.

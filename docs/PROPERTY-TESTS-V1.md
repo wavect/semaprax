@@ -41,8 +41,8 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 A function is admitted only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
 (`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
-`borrow str` or `Vec<i64>` parameters, and returns one of these types except
-`str` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
+`borrow str`, `Vec<i64>` or `borrow Vec<string>` parameters, and returns one
+of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -214,7 +214,8 @@ distinguishable without relying on any platform's decimal formatting.
 ## Text and lists
 
 `borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
-borrowed) are generated. A record or other list parameter stays deferred.
+borrowed) are generated. For `Vec<string>` only a borrowed parameter is
+generated. A record or other list parameter stays deferred.
 
 - The first cases use fixed texts and lists. The texts include the empty text,
   characters of two, three and four bytes, NUL, quotes, a combining character
@@ -225,6 +226,13 @@ borrowed) are generated. A record or other list parameter stays deferred.
 - Later cases draw up to 16 characters from a small alphabet, or up to 16
   integers. In such a function every other sampled `i64` lies in `-2..=18`,
   where an index or a count usually is.
+- A borrowed text list starts with twelve fixed cases in order. These cover
+  the empty list, one empty string, ASCII, multibyte Unicode, an embedded
+  NUL, duplicates, a relative path followed by a parent path, an absolute
+  path, an absolute path after a safe entry, both separators, a 64-byte
+  element and 16 identical elements. These are plain strings with no file
+  access. Later draws use at most 16 elements of at most 16 Unicode scalars
+  each. The bounds are 16 elements and 64 UTF-8 bytes per element.
 - A `usize` is `0`, `1`, `2`, `3` or one of the three largest values first. Every
   other sampled one is at most 18, the rest cover the full range.
 - These functions run in the reference interpreter, so a case computes what
@@ -233,16 +241,21 @@ borrowed) are generated. A record or other list parameter stays deferred.
 - A callee's postconditions are checked here. A false one is the runtime reason
   `callee_ensures_violated`.
 - One case may use 20,000 steps and build 1 MiB of text. More is the runtime
-  reason `case_limit`, and the search continues. A checked failure outside
+  reason `case_limit`, and the search continues. A generated text list costs
+  one step plus one per element, including empty strings. Its bytes count
+  toward both the text budget and the 65,536-byte invocation root limit. A checked failure outside
   arithmetic is reported as its status, `domain/code`.
 - A counterexample is reduced before it is reported, with at most 256 probes,
   under the [reduction rules](PROPERTY-WITNESS-V1.md#search-and-reduction).
 
 The report spells a text as a JSON string, which `semaprax interpret --arg`
-takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and a list
+takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and an integer list
 as its literal, such as `[1, -2]`. A list has the
 capacity of that literal, its length. The same call fails the same clause in the
-interpreter and in native code. The schema is unchanged.
+interpreter and in native code. A text list is a compact JSON array of
+strings inside the existing argument value field. Decode the array and
+escape each string for source replay. This adds no CLI argument spelling
+or checkpoint type. Sampling gives evidence only for the inputs evaluated.
 
 Until 2026-12-23 the samples of a scalar parameter repeated after eight draws.
 A report whose cases go beyond the fixed values can therefore differ from an

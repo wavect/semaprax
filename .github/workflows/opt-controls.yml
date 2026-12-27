@@ -81,6 +81,13 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            printing_web::loop_invariants::borrowed_text_quantifiers_keep_the_element_and_the_first_rejected_index
+            printing_web::loop_invariants::a_quantifier_that_cannot_be_checked_is_refused
+            property_data::text_list_properties_filter_guards_and_defer_ownership
+            property_data::text_list_witness_preserves_the_clause_and_replays_on_both_engines
+            property_data::sampler::tests::text_lists_keep_the_fixed_prefix_and_bounded_seeded_tail
+            property_data::scalar_reports_keep_their_bytes
+            property_data::a_witness_reduces_text_and_lists_and_binds_the_seed
             printing_web::loop_invariants::nested_quantifier_binders_keep_free_reads_and_the_outer_list_element
             printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
             printing_web::quantifier_names::quantified_result_is_an_ordinary_argument_until_the_call_passes_result
@@ -117,6 +124,7 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
+            ast::quantifiers::tests::only_the_exact_borrowed_text_slot_becomes_an_element
             workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
             workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure
             cleanup_plan::replay::expression_facts::receiving::retained::case_certified::lookup_tests::receiving::whole_immediate_ordinary_result_exact_short_zero_and_real_nm_are_observed

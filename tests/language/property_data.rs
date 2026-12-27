@@ -368,3 +368,104 @@ fn scalar_reports_keep_their_bytes() {
         "{stable}"
     );
 }
+
+const PATHS: &str = r#"
+@id("t.guard")
+fn guard(paths: borrow Vec<string>) -> i64
+    requires forall p in paths: str_len_bytes(p) > 0
+    ensures result >= 0
+    ensures result == 0
+{
+    let bad = exists p in paths: str_contains(p, str"..");
+    if bad { 1 } else { 0 }
+}
+
+@id("t.count")
+fn count(paths: borrow Vec<string>) -> usize
+    requires paths.len() > 0usize
+    ensures result == paths.len()
+{
+    paths.len()
+}
+
+@id("t.owned")
+fn owned(paths: own Vec<string>) -> i64
+    ensures result == 0
+{
+    0
+}
+"#;
+
+#[test]
+fn text_list_properties_filter_guards_and_defer_ownership() {
+    let source = module(PATHS);
+    let options = PropertyTestOptions {
+        max_cases: 12,
+        ..Default::default()
+    };
+    let report: Value = serde_json::from_str(&report(&source, &options)).unwrap();
+    let find = |name: &str| {
+        report["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()
+    };
+    let count = find("count");
+    assert_eq!(
+        count["signature"]["params"][0]["type"], "borrow Vec<string>",
+        "{count}"
+    );
+    assert_eq!(count["filtered_cases"], 1, "{count}");
+    assert_eq!(count["discharged_cases"], 11, "{count}");
+    let guard = find("guard");
+    assert_eq!(guard["filtered_cases"], 1, "{guard}");
+    assert_eq!(guard["discharged_cases"], 5, "{guard}");
+    assert_eq!(arguments(&guard["counterexample"]), [r#"["../outside"]"#]);
+    let owned = find("owned");
+    assert_eq!(owned["outcome"], "deferred", "{owned}");
+    assert_eq!(owned["reason"], "unsupported_parameter_mode", "{owned}");
+}
+
+#[test]
+fn text_list_witness_preserves_the_clause_and_replays_on_both_engines() {
+    let (_dir, path) = crate::probes::write_corpus(&module(PATHS));
+    let run = |probes| reduce_counterexample(&path, "t.guard", 7, 12, probes).unwrap();
+    let receipt = run(256);
+    assert_eq!(receipt, run(256));
+    let receipt: Value = serde_json::from_str(&receipt).unwrap();
+    let found = &receipt["observation"];
+    assert_eq!(found["outcome"], "counterexample", "{receipt}");
+    assert_eq!(found["case_index"], 6);
+    assert_eq!(found["ensures_index"], 1);
+    assert_eq!(found["stop"], "pass_complete");
+    assert_eq!(
+        arguments(&found["original"]),
+        [r#"["./local","../outside"]"#]
+    );
+    let reduced = arguments(&found["reduced"]);
+    assert_eq!(reduced, [r#"["../outside"]"#]);
+    let kept: Value = serde_json::from_str(&run(0)).unwrap();
+    let kept = &kept["observation"];
+    assert_eq!(kept["stop"], "probe_budget");
+    assert_eq!(kept["original"], found["original"]);
+    assert_eq!(kept["reduced"], kept["original"]);
+
+    // This ASCII witness has the same spelling as a source list literal.
+    let source = module(PATHS);
+    let (prefix, _) = source.rsplit_once("    0\n}\n").unwrap();
+    let source = format!(
+        "{prefix}    let paths: Vec<string> = {};\n    guard(paths)\n}}\n",
+        reduced[0]
+    );
+    for native in [false, true] {
+        if native && !crate::backend_tools::command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(&source, "t.guard", native);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(stderr.contains("ensures"), "{native}: {stderr}");
+    }
+}

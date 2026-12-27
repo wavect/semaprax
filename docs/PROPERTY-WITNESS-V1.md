@@ -40,9 +40,11 @@ inputs unchanged. Each probe must satisfy every guard, complete the body, and
 first fail the same clause. Only then replace the tuple and result. This greedy
 pass can miss smaller witnesses, especially for interacting inputs.
 
-For a text or a `Vec<i64>`, first try the empty value, then remove ever shorter
-runs of characters or elements. Then try `a` for each character left, and zero
-or a smaller magnitude for each element left. With such a parameter the whole
+For a text, `Vec<i64>` or borrowed `Vec<string>`, first try the empty value,
+then remove ever shorter runs of characters or elements. Try `a` for each
+remaining character of a text, zero or a smaller magnitude for each integer,
+or the empty string for each nonempty element of a text list. List elements
+remain in their original order. With such a parameter the whole
 pass repeats until nothing changes. No single character or element of a result
 with `pass_complete` can then be removed.
 

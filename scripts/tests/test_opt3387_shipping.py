@@ -331,8 +331,11 @@ class ShiftSim(unittest.TestCase):
             self.assertEqual(data["outcome"], "static_refused")
             self.assertIsNone(data["consumed"])
             self.assertIsNone(data["first"])
-        old, new = shifted(None, [self.prior, shift_row(None)])
-        self.assertEqual(shipping.read(old, new, mapped)["ShiftSim15"]["outcome"], "passed")
+        for rows in [[self.prior], [self.prior, shift_row(None)]]:
+            old, new = shifted(None, rows)
+            data = shipping.read(old, new, mapped)["ShiftSim15"]
+            self.assertEqual(data["outcome"], "passed")
+            self.assertIsNone(data["consumed"])
         for text, rows in [(STATIC, [self.final]), (None, [self.final]),
                            (live(SHIFT, 16), []), (live(SHIFT, 16), [self.prior])]:
             with self.assertRaises(ValueError):

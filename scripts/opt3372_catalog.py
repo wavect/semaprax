@@ -61,13 +61,21 @@ def sha(data):
 def image(revision, patched):
     require(re.fullmatch("[0-9a-f]{40}", revision)
             and git("rev-parse", "HEAD").decode().strip() == revision, "HEAD")
-    changes = {GRAPH, HELP} | (set(TRACK) if patched else set())
+    # The archived reader runs outside a pristine d57ffc5cb checkout. Only
+    # that exact HEAD used the earlier validation and graph bytes.
+    pins, track = PINS, TRACK
+    if revision == "d57ffc5cbebd3d4e02c88e7d207b33f32bda0b55":
+        pins = {**PINS,
+                GRAPH: "24f8142044dedd6032a35575b21465b82ea526e369bb54a28d99882eb2017a79",
+                VALIDATION: "a5b75dfa82ea52fe6e8b17d68f70af9f54d583acc34985fa5d957f9e5adafd15"}
+        track = {**TRACK, GRAPH: (5455,)}
+    changes = {GRAPH, HELP} | (set(track) if patched else set())
     require(set(git("diff", "--name-only", "HEAD").decode().splitlines()) == changes,
             "only the expected disposable edits")
     require(not git("ls-files", "--others", "--exclude-standard", "src", "tests", "examples"),
             "unexpected inputs")
     updated, hashes = {}, {}
-    for path, digest in PINS.items():
+    for path, digest in pins.items():
         current = Path(path)
         original = git("show", f"HEAD:{path}")
         require(sha(original) == digest and not current.is_symlink(), path)
@@ -79,14 +87,14 @@ def image(revision, patched):
                                 b"builder_bytes` exceeds 67108864\";")
             data = data.replace(b"MAX_BUILDER_BYTES == 134_217_728", b"MAX_BUILDER_BYTES == 67_108_864")
         lines = data.splitlines(keepends=True)
-        for n in reversed(TRACK.get(path, ())):
+        for n in reversed(track.get(path, ())):
             require(b"fn " in lines[n - 1], (path, n))
             lines.insert(n - 1, ATTRIBUTE)
         after = b"".join(lines)
         require(current.read_bytes() == (after if patched else data), path)
-        if path in TRACK:
+        if path in track:
             updated[path] = after
-            hashes[path] = {"cap64": sha(data), "tracked": sha(after), "insert_before": TRACK[path]}
+            hashes[path] = {"cap64": sha(data), "tracked": sha(after), "insert_before": track[path]}
     return updated, hashes
 
 
@@ -187,14 +195,15 @@ def external_frame(first):
                 symbol="core::ops::FnMut::call_mut", source_sha256=RUST_SHA256, inner_payer=None)
 
 
-def mapped_site(first):
+def mapped_site(first, hashes=None):
     if (frame := external_frame(first)) is not None:
         return frame
     path, line, column = first["file"], first["line"], first["column"]
     physical = Path(path).read_bytes().splitlines()
     require(1 <= line <= len(physical), "caller bounds")
     n = line
-    for insertion in TRACK.get(path, ()):
+    offsets = TRACK.get(path, ()) if hashes is None else hashes.get(path, {}).get("insert_before", ())
+    for insertion in offsets:
         require(n != insertion, "caller inside instrumentation")
         if n > insertion:
             n -= 1
@@ -253,7 +262,7 @@ def compare(help_text, hashes, trace, selected, *, live=None):
                      r"the pre-charge forecast (\d+) bytes for (\d+) module\(s\) and fit within 67108864,", help_text)
     require(match and 0 < int(match[1]) <= CAP and int(match[2]) > 0, "live pre-charge")
     f = row["first"]
-    caller = mapped_site(f)
+    caller = mapped_site(f, hashes)
     if live is not None:
         require(row["prebound"] == int(match[1]) and row["mode"] == 6
                 and row["consumed"] == CAP - f["remaining"], "settled test attempt")

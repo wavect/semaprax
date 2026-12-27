@@ -205,6 +205,10 @@ def read(unmodified: str, shipping: str, mapped_site, *, require_shift=False) ->
         if help_text is None:
             require(other is None and first is None and frozen[name][2:] == observed[name][2:],
                     "matching success")
+            # ShiftSim reopens its sources. A successful intermediate graph
+            # alone cannot identify the terminal ledger of a successful run.
+            if name == SHIFT:
+                data["consumed"] = None
             result[name] = dict(data, forecast=None, modules=None, outcome="passed")
             continue
         require(first is not None, "missing refusal")

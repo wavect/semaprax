@@ -523,7 +523,7 @@ fn parse<'a>(
         // Every module ends with a line break, so there are never more line
         // breaks than bytes, and the first module has neither before it.
         let mut placed = " ".repeat(bytes - lines);
-        placed.extend(std::iter::repeat('\n').take(lines));
+        placed.extend(std::iter::repeat_n('\n', lines));
         placed.push_str(&source.source);
         let program = crate::parse(&placed, &source.path).map_err(|_| Refusal::new())?;
         let words = lex(&source.source, &source.path)

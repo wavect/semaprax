@@ -1257,8 +1257,7 @@ pub(super) fn emit_stdout_transcript(program: &ResolvedProgram) -> Result<Vec<u8
         false,
         true,
         false,
-        &[],
-        &[],
+        (&[], &[]),
         Some(static_utf8),
         None,
     )
@@ -2228,20 +2227,23 @@ fn emit_profile(
         test_exports,
         host_output,
         false,
-        &[],
-        &[],
+        (&[], &[]),
         None,
         None,
     )
 }
+
+type ExportPlans<'a> = (
+    &'a [super::scalar_exports::ScalarExportPlan],
+    &'a [super::owned::OwnedPlan],
+);
 
 fn emit_profile_with_scalar_exports(
     program: &ResolvedProgram,
     test_exports: bool,
     host_output: bool,
     web_package: bool,
-    scalar_exports: &[super::scalar_exports::ScalarExportPlan],
-    adapters: &[super::owned::OwnedPlan],
+    (scalar_exports, adapters): ExportPlans<'_>,
     checked_static_utf8: Option<bool>,
     command: Option<&DeclarationId>,
 ) -> Result<Vec<u8>, Diagnostic> {

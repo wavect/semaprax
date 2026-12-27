@@ -291,7 +291,7 @@ fn evaluate_admitted<'a>(
 
     let streams = output.is_some();
     let command_input = CommandInputState {
-        network: provider.map(|provider| network::NetworkState::new(provider)),
+        network: provider.map(network::NetworkState::new),
         // A closure, not the bare constructor path: the provider's trait-object
         // lifetime shortens to the evaluator's only at this call.
         filesystem: files.map(|provider| {

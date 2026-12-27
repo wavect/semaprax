@@ -87,8 +87,8 @@ fn sought(tokens: &[Token], at: usize) -> bool {
         return false;
     }
     let mut depth = 0usize;
-    for index in at..tokens.len() {
-        match tokens[index].kind {
+    for (index, token) in tokens.iter().enumerate().skip(at) {
+        match token.kind {
             TokenKind::LBracket | TokenKind::LParen | TokenKind::LBrace => depth += 1,
             TokenKind::RBracket | TokenKind::RParen | TokenKind::RBrace => {
                 depth -= 1;

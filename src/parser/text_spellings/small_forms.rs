@@ -561,7 +561,7 @@ fn assigns(text: &str) -> Vec<Edit> {
         }
         let value = &text[from..from + length];
         let words = top_words(value);
-        if words.len() < 3 || words.len() % 2 == 0 || words[0] != target {
+        if words.len() < 3 || words.len().is_multiple_of(2) || words[0] != target {
             continue;
         }
         let operator = words[1];
@@ -763,7 +763,7 @@ fn side_by_side(text: &str, edits: &[Edit], check: &Check<'_>) -> Option<Vec<boo
         let to = (from..edits.len())
             .find(|at| homes[*at] != homes[from])
             .unwrap_or(edits.len());
-        open.push(vec![from..to]);
+        open.push(std::iter::once(from..to).collect::<Vec<_>>());
         from = to;
     }
     let mut kept = vec![false; edits.len()];

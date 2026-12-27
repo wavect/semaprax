@@ -12,8 +12,7 @@ pub(in crate::wasm) fn emit_with_static_text(
         false,
         false,
         web_package,
-        &[],
-        &[],
+        (&[], &[]),
         Some(selected),
         None,
     )
@@ -29,8 +28,7 @@ pub(in crate::wasm) fn emit_scalar_exports_with_static_text(
         false,
         false,
         false,
-        plans,
-        &[],
+        (plans, &[]),
         Some(selected),
         None,
     )
@@ -53,8 +51,7 @@ pub(in crate::wasm) fn emit_partition(
         false,
         false,
         false,
-        &[],
-        &[],
+        (&[], &[]),
         Some(false),
         None,
     )

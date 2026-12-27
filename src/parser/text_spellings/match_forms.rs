@@ -179,7 +179,7 @@ pub(super) fn bare_arms(text: &str) -> Vec<Edit> {
     for (at, _) in text.match_indices(OPEN) {
         let from = at + OPEN.len();
         let rest = &text[from..];
-        let Some(length) = rest.find(|byte: char| matches!(byte, '{' | '}' | ';' | '\n')) else {
+        let Some(length) = rest.find(['{', '}', ';', '\n']) else {
             continue;
         };
         let write = &rest[..length];

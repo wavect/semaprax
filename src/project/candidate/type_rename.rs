@@ -204,7 +204,7 @@ pub(super) fn method_stands_alone<'a>(
         false
     };
     for (id, (_, methods)) in &classes {
-        if (extends(*id, owner) || extends(owner, *id))
+        if (extends(id, owner) || extends(owner, id))
             && methods
                 .iter()
                 .any(|method| method.name == old || method.name == name)

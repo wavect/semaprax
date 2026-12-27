@@ -366,7 +366,7 @@ fn build_report<'a>(
         }
     }
 
-    summary.functions_total = program.functions.iter().filter(|f| authored(*f)).count();
+    summary.functions_total = program.functions.iter().filter(|f| authored(f)).count();
     let omitted_functions = summary.functions_total - entries.len();
     let mut reasons: Vec<&'static str> = Vec::new();
     if omitted_functions > 0 {

@@ -100,8 +100,7 @@ pub(in crate::wasm) fn emit_web_beside(
         false,
         false,
         true,
-        &[],
-        plans,
+        (&[], plans),
         Some(static_utf8),
         None,
     )
@@ -120,8 +119,7 @@ pub(in crate::wasm) fn emit_web_command(
         false,
         false,
         true,
-        &[],
-        &[],
+        (&[], &[]),
         Some(selected),
         Some(command),
     )

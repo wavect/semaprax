@@ -78,7 +78,7 @@ impl Parser {
                 span,
             ));
         }
-        let mut cases: Vec<(String, Vec<(String, Option<Type>)>)> = Vec::new();
+        let mut cases = Vec::new();
         for case in self.variant_cases(&name) {
             let fields = self.case_fields(&name, &case, None);
             cases.push((case, fields));

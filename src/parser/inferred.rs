@@ -849,7 +849,7 @@ impl Pass<'_> {
             return;
         }
         let takes = super::method_calls::taken::takes;
-        let Some(last) = args.iter().rposition(|argument| takes(argument)) else {
+        let Some(last) = args.iter().rposition(takes) else {
             return;
         };
         for argument in &mut args[1..=last] {

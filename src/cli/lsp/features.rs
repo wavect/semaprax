@@ -7,7 +7,7 @@ use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
 use semaprax::lexer::{self, Token, TokenKind};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 const LABEL: &str = "editor.spx";
@@ -25,9 +25,25 @@ struct File<'a> {
     document: Document,
 }
 
+#[cfg(test)]
+thread_local! {
+    static FILE_WORK: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 impl<'a> File<'a> {
     fn parse(uri: &'a str, text: &'a str) -> Option<Self> {
+        Self::parse_if(uri, text, |_| true)
+    }
+
+    fn parse_if(uri: &'a str, text: &'a str, wanted: impl FnOnce(&str) -> bool) -> Option<Self> {
+        #[cfg(test)]
+        FILE_WORK.set((FILE_WORK.get().0 + 1, FILE_WORK.get().1));
         let (program, comments) = semaprax::parse_with_comments(text, label(uri)).ok()?;
+        if !wanted(&program.module) {
+            return None;
+        }
+        #[cfg(test)]
+        FILE_WORK.set((FILE_WORK.get().0, FILE_WORK.get().1 + 1));
         let document = doc::document(&program, &comments);
         Some(Self {
             uri,
@@ -57,25 +73,36 @@ pub(super) struct Module<'a> {
 impl<'a> Module<'a> {
     /// `None` while the document has a syntax error.
     pub(super) fn parse(uri: &'a str, text: &'a str, project: &'a [Source]) -> Option<Self> {
+        Self::parse_sources(
+            uri,
+            text,
+            project.iter().map(|s| (s.uri.as_str(), s.text.as_str())),
+        )
+    }
+
+    fn parse_sources(
+        uri: &'a str,
+        text: &'a str,
+        project: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Option<Self> {
         let mut files = vec![File::parse(uri, text)?];
         let tokens = lexer::lex(text, LABEL).ok()?;
-        let wanted: Vec<_> = files[0].program.module_uses.clone();
-        for source in project.iter().filter(|source| source.uri != uri) {
-            // Parse only sources that can declare an imported module.
-            let named = wanted
-                .iter()
-                .any(|w| source.text.contains(&w.target_module));
-            let Some(file) = named
-                .then(|| File::parse(&source.uri, &source.text))
-                .flatten()
-            else {
-                continue;
-            };
-            if wanted
-                .iter()
-                .any(|w| w.target_module == file.program.module)
-            {
-                files.push(file);
+        let wanted: BTreeSet<_> = files[0]
+            .program
+            .module_uses
+            .iter()
+            .map(|w| w.target_module.clone())
+            .collect();
+        if !wanted.is_empty() {
+            for (other, source) in project {
+                // A qualified name may be split by whitespace or comments.
+                // Discard unrelated programs before constructing their docs.
+                if other == uri {
+                    continue;
+                }
+                if let Some(file) = File::parse_if(other, source, |name| wanted.contains(name)) {
+                    files.push(file);
+                }
             }
         }
         Some(Self { files, tokens })
@@ -539,6 +566,63 @@ pub(super) fn format(uri: &str, source: &str) -> Option<Value> {
     }
     let (start, end, replacement) = super::super::fmt::editor_edit(source, &canonical);
     Some(json!([{"range": text::range(source, start, end), "newText": replacement}]))
+}
+
+#[test]
+fn dense_imports_parse_each_candidate_once_and_document_only_providers() {
+    use std::fmt::Write as _;
+    let uri = "file:///app.spx";
+    let provider = "file:///base.spx";
+    for count in [1, 64] {
+        let mut app = String::from("module family.app;\n");
+        let mut base = String::from("module family // 🙂\r\n . base;\n");
+        for i in 0..count {
+            writeln!(
+                app,
+                "use function @id(\"math.f{i}\") from family.base as alias{i};"
+            )
+            .unwrap();
+            writeln!(base, "@id(\"math.f{i}\") fn f{i}() -> i64 {{ {i} }}").unwrap();
+        }
+        app.push_str("@id(\"app.main\") fn main() -> i64 { alias0() }\n");
+        FILE_WORK.set((0, 0));
+        let module = Module::parse_sources(
+            uri,
+            &app,
+            [
+                (uri, app.as_str()),
+                (
+                    "file:///decoy.spx",
+                    "module other; // family.base\n@id(\"other.f\") fn f() -> i64 { 0 }",
+                ),
+                ("file:///broken.spx", "module family.base; @"),
+                (provider, base.as_str()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(FILE_WORK.get(), (4, 2));
+        assert_eq!(module.files.len(), 2);
+        let offset = app.rfind("alias0").unwrap();
+        let start = base.find("f0()").unwrap();
+        assert_eq!(
+            module.definition(offset),
+            Some(json!({
+                "uri": provider, "range": text::range(&base, start, start + 2)
+            }))
+        );
+        assert!(module.hover(offset).unwrap()["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("fn f0"));
+    }
+    FILE_WORK.set((0, 0));
+    Module::parse_sources(
+        uri,
+        "module app; fn main() -> i64 { 0 }",
+        [(provider, "module other;")],
+    )
+    .unwrap();
+    assert_eq!(FILE_WORK.get(), (1, 1));
 }
 
 #[cfg(test)]

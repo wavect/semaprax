@@ -635,10 +635,7 @@ fn language_server_imports_resolve_split_module_headers_in_current_project_text(
     let app = APP
         .replace("family.twice", "math.twice")
         .replace("as twice;", "as scale;")
-        .replace(
-            "twice(cat.legs) + twice(cat.lives)",
-            r#"if "🐈" == "π" { 0 } else { scale(cat.legs) + scale(cat.lives) }"#,
-        );
+        .replace("twice(cat.", "scale(cat.");
     let base = BASE.replace(
         r#"@id("family.twice")"#,
         r#"@id("family.pet")
@@ -716,11 +713,18 @@ fn main() -> i64
     assert_eq!(session.change(&provider, 4, &base), json!([]));
     check(&mut session, &app, &base, "twice");
 
-    // With canonical inputs, a different call has a real type error.
+    // The exported entry cannot use strings. A syntax lookup must still
+    // count the astral character on the call line in the unsaved buffer.
+    let unicode = app.replace(
+        "scale(cat.legs) + scale(cat.lives)",
+        r#"if "🐈" == "π" { 0 } else { scale(cat.legs) + scale(cat.lives) }"#,
+    );
+    assert_eq!(session.change(&caller, 2, &unicode)[0]["code"], "SPX-W115");
+    check(&mut session, &unicode, &base, "twice");
     let broken = app.replace("scale(cat.lives)", "scale(true)");
-    assert_eq!(session.change(&caller, 2, &broken)[0]["code"], "SPX-T205");
+    assert_eq!(session.change(&caller, 3, &broken)[0]["code"], "SPX-T205");
     check(&mut session, &broken, &base, "twice");
-    assert_eq!(session.change(&caller, 3, &app), json!([]));
+    assert_eq!(session.change(&caller, 4, &app), json!([]));
     check(&mut session, &app, &base, "twice");
     session.stop();
 }

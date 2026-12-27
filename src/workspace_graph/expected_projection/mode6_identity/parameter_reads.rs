@@ -54,7 +54,7 @@ pub(super) fn observe(
 
 #[cfg(test)]
 thread_local! {
-    static PRIOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static PRIOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]

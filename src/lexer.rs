@@ -584,30 +584,22 @@ impl Lexer<'_> {
         // literal rounds once from decimal digits. An explicit suffix is never
         // part of the number, in either precision.
         let digits = &text[..text.len() - suffix_len];
-        let value = if wide {
-            digits.parse::<f64>().map_err(|_| {
-                self.error(
-                    "SPX-P003",
-                    "floating-point literal is outside the f64 range",
-                    self.span_from(start, line, column),
-                )
-            })?
+        let parsed = if wide {
+            digits.parse::<f64>()
         } else {
-            digits.parse::<f32>().map(f64::from).map_err(|_| {
-                self.error(
-                    "SPX-P003",
-                    "floating-point literal is outside the f32 range",
-                    self.span_from(start, line, column),
-                )
-            })?
+            digits.parse::<f32>().map(f64::from)
         };
-        if !value.is_finite() {
-            return Err(self.error(
-                "SPX-P003",
-                "floating-point literal is outside the f64 range",
-                self.span_from(start, line, column),
-            ));
-        }
+        let value = match parsed {
+            Ok(value) if value.is_finite() => value,
+            _ => {
+                let message = if wide {
+                    "floating-point literal is outside the f64 range"
+                } else {
+                    "floating-point literal is outside the f32 range"
+                };
+                return Err(self.error("SPX-P003", message, self.span_from(start, line, column)));
+            }
+        };
         Ok(Token {
             kind: TokenKind::Float(FloatLiteral { value, wide }),
             span: self.span_from(start, line, column),

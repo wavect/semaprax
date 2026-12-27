@@ -338,6 +338,47 @@ fn main() -> i64 {{ if {literal} > 0.0 {{ 7 }} else {{ 8 }} }}
 }
 
 #[test]
+fn float_literal_overflow_names_the_precision_and_spans_the_whole_literal() {
+    let source = |literal: &str| {
+        format!(
+            "module test.float_lex;\n// μ\n@id(\"f.big\") fn big() -> f64 {{\n    {literal}\n}}\n\
+             @id(\"app.main\") fn main() -> i64 {{ if big() > 0.0 {{ 7 }} else {{ 8 }} }}\n"
+        )
+    };
+    let path = Path::new("lex.spx");
+    for (literal, precision) in [
+        ("1.0e40f32", "f32"),
+        ("1e40f32", "f32"),
+        ("1.0e400f64", "f64"),
+        ("1.0e400", "f64"),
+    ] {
+        let text = source(literal);
+        let start = text.find(literal).unwrap();
+        let error = parse(&text, path).unwrap_err();
+        assert_eq!(error.code, "SPX-P003", "{literal}");
+        assert_eq!(
+            error.message,
+            format!("floating-point literal is outside the {precision} range")
+        );
+        let span = error.span.unwrap();
+        assert_eq!((span.line, span.column), (4, 5));
+        assert_eq!((span.start, span.end), (start, start + literal.len()));
+    }
+
+    let program = parse(&source("1.0e40f64"), path).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let big = resolved
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "f.big")
+        .unwrap();
+    let hir::ResolvedExprKind::Float64(bits) = &body_tail(big).kind else {
+        panic!("expected a finite f64 literal");
+    };
+    assert_eq!(*bits, 1.0e40f64.to_bits());
+}
+
+#[test]
 fn hostile_non_finite_float_literals_reject_before_backends() {
     let program = hir::resolve(&parse(SCALARS, Path::new("floats.spx")).unwrap()).unwrap();
 

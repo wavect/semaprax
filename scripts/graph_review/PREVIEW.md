@@ -61,6 +61,13 @@ multiplicity. Ambiguous changes in their indices refuse. Domain and body
 safety are structural obligations for each owner. Recursive edges match by
 call shape. A missing template inventory cannot establish a clean edit.
 
+For induction the comparison first reconstructs each function's call sites
+from its body in graph order. Each site must have a unique ID across the
+module. The report must cover every function and every obligation in order.
+The callee and the edge index must agree with the graph. A call within a
+recursive component needs a decrease check and a call outside it needs a
+dependency check. An inconsistent inventory stops the comparison.
+
 A proved obligation becoming anything else is `lost`. The reverse is
 `recovered`. These take precedence over index changes. Inspect the
 underlying status and reason. A blocked downstream check or unsupported

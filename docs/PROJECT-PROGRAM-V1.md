@@ -60,6 +60,10 @@ A module may import from the packages under `[dependencies]`: `std.*` from the
 compiler, another package from the subjects that `[dependency-sources]` lists.
 These are the sources that the scalar contract authenticates; joining fetches
 nothing and reads no other file.
+The linker parses all offered modules before following the Project's imports.
+An unused malformed source still fails. Only the first provider of a module
+name contributes imports to this traversal. All selected sources, including
+duplicates, reach the subsequent checks in their original order.
 
 - Only the functions that the Project can reach are joined, with the types of
   their modules. The laws and the `test_` functions of a dependency do not run

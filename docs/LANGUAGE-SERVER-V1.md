@@ -93,7 +93,11 @@ conversion scans each returned file at most once. No index survives an edit.
 
 The bounds of those projections apply. A call hierarchy needs an `@id` on every
 function and gives `null` for a program with function values or for a single file
-with generic functions. In a project of several files it also shows class
+with generic functions. For a standalone document the server reparses the
+source after checking its symbols. It indexes whole declaration spans by
+name start once for the request, using the first match as in the outline.
+A missing span refuses the result. Project rows supply their own spans.
+In a project of several files the hierarchy also shows class
 methods, and a record as the caller of the functions in its invariant clauses.
 A law is no caller, but the
 cursor on the ID in `law contract "..."` selects the function. An item

@@ -95,3 +95,35 @@ Retain cold losses. Composed savings cannot be added to predecessor savings.
 | [#898](https://github.com/wavect/semaprax/issues/898) Absent call carriers | [Pricing](../../../src/workspace_graph/expected_projection/cost.rs) deducts six carriers for proven ordinary roots. Some dense cases still cost more. | Run `complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row`. Match independent root census to all old charges, current live windows and original-cap application outcomes. |
 | [#899](https://github.com/wavect/semaprax/issues/899) Shared prefixes | [Profiling capture](../../WORKFLOW-PROFILING-V1.md) reports seven hits, 105 certified observations, 525 work calls and zero captures. | Count actual shared segments in reached application calls, retaining foreign-owner, fallback and unwind controls. Synthetic prefix counts cannot establish application savings. |
 | [#902](https://github.com/wavect/semaprax/issues/902) Certified first heads | [Composed comparison](../../ORDINARY-LEXICAL-PLAN-CURSOR-V1.md) found 17 cheaper and 63 dearer rows. Whole32 reached zero paired calls. | Measure acquired and completed certificates on reached production calls. Preserve mixed work/byte precedence, fallback and cold banks. Keep #900 and #902 attribution separate. |
+
+## Two more historical HIR fixtures (#3234)
+
+The [December 27 job](https://github.com/wavect/semaprax/actions/runs/52086352211/job/161054603370)
+at `34f9c3f2c` built each pinned image in turn. Its
+[diagnostic runner](../../../scripts/opt904-matched-observation.py) moved
+only the `calls64` fixture to the end of each observer in the disposable
+worktrees. The [receipt](calls-last.json) records both executable and log
+hashes, successful full-call observations, and each case's charges,
+diagnostics and first refusal. The rows follow the runner's
+`diagnostic_sources()` order. The original patches remain unchanged.
+
+Both images emitted 60 records across ten sources. The complete accepted
+graphs and the full, exact and hostile six-field diagnostics matched across
+images. Each image also reproduced its own one-short, zero and reserved-floor
+refusals. These two previously unreachable full calls cost more in the later
+image, even though its observed frame was 144 bytes versus 224, both aligned
+to eight bytes.
+
+| Fixture | Earlier debit | Later debit | Earlier requested and freed | Later requested and freed |
+| --- | ---: | ---: | ---: | ---: |
+| `variant_witness` | 401,895 | 826,523 | 163,962 | 297,762 |
+| `generic_guard` | 1,606,696 | 3,617,998 | 528,251 | 559,267 |
+
+Both test executables exited 101. At the original 64 MiB ceiling the
+earlier `calls64` run requested 48 bytes with 22 remaining. The later
+one requested 2,536 with 171 remaining. Both returned `SPX-H006`. Neither
+image qualifies the original 66-record comparison. The observations span
+different revisions and cannot isolate a saving from #904. The
+[later scoped replay](../opt903-loan-release-20261113/opt904-scoped/README.md)
+uses a different executable and keeps the reference comparisons on a
+separate account.

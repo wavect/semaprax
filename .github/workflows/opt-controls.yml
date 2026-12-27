@@ -122,7 +122,7 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
-      - name: Reconcile ShiftSim and Normalizer forecasts against the exact refusing owners
+      - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
         if: inputs.original_cap && inputs.original_receivers
         shell: bash
         run: |
@@ -136,7 +136,7 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
-      - name: Check modular alias filters and exact declaration comparison
+      - name: Check primitive signature traversal, borrowed preludes and byte frames
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
@@ -145,6 +145,26 @@ jobs:
           session=$local::modular_session
           prior=workspace_graph::validation::before3345
           cases=(
+            "$session::record_signatures::deferred_tests::deferred_signatures_recover_complete_predecessor_and_historical_controls"
+            "$session::record_signatures::deferred_tests::deferred_signatures_keep_work_boundaries_for_plain_mixed_and_invalid_inputs"
+            "$session::record_signatures::deferred_tests::deferred_signatures_price_both_arms_exact_short_sticky_and_through_drop"
+            "$session::record_signatures::tests::nested_local_record_project_calls_share_only_the_callee_identity_slot"
+            "$session::record_signatures::tests::recursive_generic_unknown_nonrecord_and_import_alias_signatures_remain_unproved"
+            "$session::record_signatures::tests::optional_cycle_walk_exhaustion_cannot_publish_a_partial_record_certificate"
+            "$session::record_signatures::tests::record_constructor_exact_short_zero_foreign_sticky_and_full_drop"
+            "$session::record_signatures::tests::full_old_forecasters_remain_independent_and_all_nonidentity_terms_match"
+            workspace_graph::validation::before3362::previous_receiver_emitter_and_measurements_remain_bound
+            workspace_graph::validation::before3362::complete_owned_and_borrowed_expected_receivers_through_drop
+            workspace_graph::validation::before3362::every_profile_and_malformed_compiler_rows_match_owned
+            workspace_graph::validation::before3362::borrowed_expected_rows_prepay_hits_misses_and_sticky_refusals
+            workspace_graph::validation::before3362::borrowed_expected_comparison_funds_the_terminal_miss
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_preserve_signatures_and_every_parameter_write_through_drop
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_real_plans_match_owned_recursive_and_independent_replay
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_refuse_malformed_calls_before_publication
+            cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
+            cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
+            cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes
+            cleanup_plan::build::capacity_observation::actual_attribution::tests::whole_original_sources_and_named_observer_projection_preserve_every_old_control
             "$session::provider_tests::provider_position_cold_dense_and_complete_estimates"
             "$session::provider_tests::provider_position_missing_copy_foreign_and_exhaustion_remain_closed"
             "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
@@ -177,42 +197,27 @@ jobs:
           log="$RUNNER_TEMP/declarations.log"
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
-      - name: Check the shipped Report schema and borrowed JSON boundaries
+      - name: Check exact UTF-8 validation counts and text comparison behavior
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            "standard_library::application_json::collection_response::multi_string::collection_response_shiftsim_report_matches_wire_and_byte_limits_on_three_backends"
-            "standard_library::application_json::collection_response::multi_string::collection_response_two_strings_round_trips_utf8_nul_and_exact_output_on_three_backends"
-            "string_settlement::bulk_utf8::json_value_copies_only_scanned_tokens_from_borrowed_input"
-            "printing_web::json_values::fmt_leaves_out_the_type_and_the_functions"
-            "printing_web::json_values::borrowed_json_tokens_keep_alternate_spellings_and_slice_boundaries"
-            "printing_web::json_values::parsing_alone_does_not_reserve_the_projection_helper"
-            "printing_web::json_values::compact_json_edits_on_both_sides_of_the_slice_limit"
-            "printing_web::json_values::unwrap::unwrap_passes_the_final_diagnostic_byte_to_the_contract"
-            "printing_web::json_values::unwrap::unwrap_builds_one_view_of_the_long_diagnostic"
+            borrowed_text_byte_at::native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views
+            borrowed_text_byte_at::native_parameter_reads_validate_each_view_once
+            borrowed_str_equality::borrowed_str_equality_source_graph_and_hostile_modes
+            borrowed_str_equality::borrowed_str_equality_interpreter_native_bytes_and_late_failure
+            borrowed_str_equality::borrowed_str_equality_aggregate_wasm_authenticates_tagged_owners
+            borrowed_str_equality::borrowed_str_equality_public_text_validates_both_roots_before_entry
+            string_ordering::utf8_ordering_handles_prefix_nul_and_supplementary_scalars
+            string_ordering::string_ordering_requires_matching_operand_types_and_keeps_arithmetic_closed
+            string_ordering::texts_and_views_order_in_place_on_every_engine
+            string_ordering::a_text_with_a_live_view_may_be_ordered
+            string_ordering::a_mix_that_nothing_lends_says_what_to_write
+            printing_web::text_copies::branches_of_texts_need_no_declared_type
           )
-          log="$RUNNER_TEMP/json.log"
-          cargo test --offline --locked --color never -p semaprax --test project --test native --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
-      - name: Compare exact compact Project context and CLI byte limits
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          projection=cli_driver::cli::context::projection_tests
-          cases=(
-            "$projection::compact_matches_complete_projection_at_exact_and_one_short_utf8_sizes"
-            "$projection::repeated_edges_count_to_the_end_without_retaining_oversized_output"
-            "$projection::malformed_tail_still_wins_after_output_overflow"
-            "$projection::authenticated_calculator_directory_and_manifest_match_previous_projection"
-            cli_context_accepts_an_authenticated_project_without_graph_transfer
-          )
-          log="$RUNNER_TEMP/context.log"
-          cargo test --offline --locked --color never -p semaprax --bin semaprax --test agent_context_v2 --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          log="$RUNNER_TEMP/text.log"
+          cargo test --offline --locked --color never -p semaprax --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done

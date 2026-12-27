@@ -747,6 +747,49 @@ class LiveCampaignTests(unittest.TestCase):
                 self.assertEqual(observed["provider_reported_session_turns"], expected)
                 self.assertEqual(observed["turns_with_usage"], 0)
 
+    def test_cost_policy_refuses_before_planning_or_setting_up_attempts(self):
+        base = {"model": live_campaign.MODEL, "effort": live_campaign.EFFORT}
+        self.assertNotIn("--max-budget-usd", shared.claude_command(base, "prompt"))
+        for cap in (0, -1, True, False, float("nan"), float("-inf"), json.loads("1e999"), 10 ** 400):
+            with self.subTest(cap=cap), patch.object(live_campaign, "resolve_commit") as resolve:
+                with self.assertRaisesRegex(ValueError, "max-budget-usd"):
+                    live_campaign.plan(Namespace(max_budget_usd=cap))
+                resolve.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "max-budget-usd"):
+                    shared.claude_command(dict(base, max_budget_usd=cap), "prompt")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "never-created"
+            invalid = dict(shared.PRICE_USD_PER_MTOK, input=True)
+            for settings in ({"max_budget_usd": float("nan")},
+                             {"price_book": {"per_million_tokens": invalid}}):
+                with self.assertRaises(ValueError):
+                    live_campaign.launch_calibration(root, output, "seed", settings, root)
+                with self.assertRaises(ValueError):
+                    live_campaign.launch_trial(root, output, "seed", {}, settings, root)
+                self.assertFalse(output.exists())
+
+    def test_recount_rejects_nonfinite_saved_budget_before_transcripts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "results.json").write_text('{"campaign":{"max_budget_usd":1e999}}')
+            (root / "calibration.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "max-budget-usd"):
+                live_campaign.recount_results(root)
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["calibration.json", "results.json"])
+
+    def test_cost_estimates_and_totals_refuse_overflow(self):
+        usage = dict(input_tokens=2, cache_creation_input_tokens=0, cache_read_input_tokens=0, output_tokens=0)
+        free = dict.fromkeys(shared.PRICE_USD_PER_MTOK, 0)
+        self.assertEqual(shared.rate_card_estimate_details(usage, free)["usd"], 0)
+        top = sys.float_info.max
+        for rate in (True, -1, float("inf"), float("nan"), 10 ** 400, top):
+            with self.subTest(rate=rate), self.assertRaises(ValueError):
+                shared.rate_card_estimate_details(usage, dict(free, input=rate))
+        self.assertEqual(shared.cost_sum([0, top]), top)
+        with self.assertRaises(ValueError):
+            shared.cost_sum([top, top])
+
     def test_claude_command_ends_options_before_prompt(self):
         settings = {
             "model": live_campaign.MODEL,
@@ -2045,7 +2088,8 @@ class TypeScriptBootstrapTests(unittest.TestCase):
             settings = {
                 "timeout_seconds": 5, "model": live_campaign.MODEL,
                 "observed_model_id": live_campaign.MODEL, "seed_files_sha256": seed_hashes,
-                "authored_source_tokenizer": None, "price_book": {"per_million_tokens": {}},
+                "authored_source_tokenizer": None,
+                "price_book": {"per_million_tokens": shared.PRICE_USD_PER_MTOK},
                 "typescript_bootstrap": tooling,
             }
 

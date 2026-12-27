@@ -10,11 +10,11 @@ from __future__ import annotations
 from contextlib import ExitStack
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -682,7 +682,7 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
         totals = {name: None if name in final_total_discrepancies else
                   final[name] if final[name] is not None else totals[name] for name in ALL_USAGE_FIELDS}
     cost = result_event.get("total_cost_usd") if isinstance(result_event, dict) else None
-    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+    if not valid_cost(cost):
         cost = None
     provider_turns = result_event.get("num_turns") if isinstance(result_event, dict) else None
     if isinstance(provider_turns, bool) or not isinstance(provider_turns, int) or provider_turns < 0:
@@ -754,17 +754,50 @@ def cache_write_pricing(usage: dict[str, int | None]) -> dict[str, Any]:
     return {"basis": "assumed_all_cache_writes_5m", "five_minute_tokens": total, "one_hour_tokens": 0}
 
 
+def valid_cost(value: Any) -> bool:
+    # Reject booleans and integers too large for the floating-point ledger.
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
+
+
+def validate_budget(cap: Any) -> None:
+    if cap is not None and (not valid_cost(cap) or cap == 0):
+        raise ValueError("max-budget-usd must be positive and finite when supplied")
+
+
+def validate_prices(prices: Any) -> None:
+    if (not isinstance(prices, dict) or set(prices) != set(PRICE_USD_PER_MTOK)
+            or not all(valid_cost(rate) for rate in prices.values())):
+        raise ValueError("rate card must provide finite nonnegative prices for every usage bucket")
+
+
+def validate_campaign_costs(settings: dict[str, Any]) -> None:
+    validate_budget(settings.get("max_budget_usd"))
+    if "price_book" in settings:
+        book = settings["price_book"]
+        validate_prices(book.get("per_million_tokens") if isinstance(book, dict) else None)
+    else:
+        validate_prices(PRICE_USD_PER_MTOK)
+
+
+def cost_sum(values: list[float]) -> float:
+    if not all(valid_cost(value) for value in values):
+        raise ValueError("costs must be finite and nonnegative")
+    try:
+        total = sum(values)
+    except OverflowError as error:
+        raise ValueError("cost total must be finite") from error
+    if not valid_cost(total):
+        raise ValueError("cost total must be finite")
+    return total
+
+
 def rate_card_estimate_details(
     usage: dict[str, int | None],
     per_million_prices: dict[str, float] | None = None,
     *, model_usage_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     prices = PRICE_USD_PER_MTOK if per_million_prices is None else per_million_prices
-    if set(prices) != set(PRICE_USD_PER_MTOK) or any(
-        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate < 0
-        for rate in prices.values()
-    ):
-        raise ValueError("rate card must provide finite nonnegative prices for every usage bucket")
+    validate_prices(prices)
     cache = cache_write_pricing(usage)
     if model_usage_keys is not None and len(model_usage_keys) > 1:
         # Totals still describe every model in the receipt, but one model's
@@ -774,13 +807,18 @@ def rate_card_estimate_details(
     known = cache["basis"] not in {"unavailable", "inconsistent_provider_ttl_breakdown"}
     if not all(usage.get(key) is not None for key in required) or not known:
         return {"usd": None, "cache_write_pricing": cache}
-    amount = (
-        usage["input_tokens"] * prices["input"]
-        + cache["five_minute_tokens"] * prices["cache_write_5m"]
-        + cache["one_hour_tokens"] * prices["cache_write_1h"]
-        + usage["cache_read_input_tokens"] * prices["cache_read"]
-        + usage["output_tokens"] * prices["output"]
-    ) / 1_000_000
+    try:
+        amount = (
+            usage["input_tokens"] * prices["input"]
+            + cache["five_minute_tokens"] * prices["cache_write_5m"]
+            + cache["one_hour_tokens"] * prices["cache_write_1h"]
+            + usage["cache_read_input_tokens"] * prices["cache_read"]
+            + usage["output_tokens"] * prices["output"]
+        ) / 1_000_000
+    except OverflowError as error:
+        raise ValueError("estimated cost must be finite") from error
+    if not valid_cost(amount):
+        raise ValueError("estimated cost must be finite and nonnegative")
     return {"usd": round(amount, 6), "cache_write_pricing": cache}
 
 
@@ -789,6 +827,7 @@ def observed_model_matches(observed: Any, expected_observed_id: Any) -> bool:
 
 
 def claude_command(settings: dict[str, Any], prompt: str) -> list[str]:
+    validate_campaign_costs(settings)
     command = [
         "claude", "--print", "--output-format", "stream-json", "--verbose", "--model", settings["model"],
         "--effort", settings["effort"], "--no-session-persistence", "--permission-mode", "acceptEdits",

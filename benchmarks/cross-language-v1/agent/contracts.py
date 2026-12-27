@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pathlib
+import sys
 from dataclasses import dataclass, field
 
 
@@ -133,6 +134,13 @@ class SamplingParams:
         }
 
 
+def require_cost(value: float, field_name: str) -> float:
+    # Bound integers too, without an overflowing conversion to float.
+    if type(value) not in (int, float) or not 0 <= value <= sys.float_info.max:
+        raise ValueError(f"{field_name} must be finite and nonnegative")
+    return value
+
+
 @dataclass(frozen=True)
 class PricingRates:
     """Explicit per-1K-token prices the caller supplies, so a cost figure is
@@ -144,10 +152,18 @@ class PricingRates:
     input_usd_per_1k: float = 0.0
     output_usd_per_1k: float = 0.0
 
+    def __post_init__(self):
+        require_cost(self.input_usd_per_1k, "input_usd_per_1k")
+        require_cost(self.output_usd_per_1k, "output_usd_per_1k")
+
     def cost_for(self, prompt_tokens: int, completion_tokens: int) -> float:
-        return (prompt_tokens / 1000.0) * self.input_usd_per_1k + (
-            completion_tokens / 1000.0
-        ) * self.output_usd_per_1k
+        try:
+            cost = (prompt_tokens / 1000.0) * self.input_usd_per_1k + (
+                completion_tokens / 1000.0
+            ) * self.output_usd_per_1k
+        except OverflowError as error:
+            raise ValueError("estimated cost must be finite") from error
+        return require_cost(cost, "estimated cost")
 
     def to_dict(self) -> dict:
         return {"input_usd_per_1k": self.input_usd_per_1k, "output_usd_per_1k": self.output_usd_per_1k}
@@ -165,6 +181,9 @@ class Budget:
     max_total_tokens: int
     max_retries: int
     max_cost_usd: float
+
+    def __post_init__(self):
+        require_cost(self.max_cost_usd, "max_cost_usd")
 
     def to_dict(self) -> dict:
         return {

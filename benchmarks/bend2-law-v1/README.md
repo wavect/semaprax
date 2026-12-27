@@ -392,31 +392,46 @@ it does not establish a general transfer theorem or complete LAW16.
 
 ## Checked-`u32` route admission
 
-The bounded balance witness does not make the five checked-`u32` LAW-16 cells
-available. The current reviewed SEMAPRAX scalar contract admits `i64`, `i32`,
-`u8`, and `usize`, but no `u32`; its existing Z3 route likewise has no `u32`
-encoding. Before any future SEMAPRAX command file declares `u32 checked`, run
-the narrow admission gate using the fixed success and overflow probes. It
-requires the success program to be accepted and a distinct execution of the
-fixed maximum-plus-one program to be rejected, retaining both streams and the
-pinned executable/source identities:
+The five original LAW-16 cells remain unsupported. SEMAPRAX admits `i64`,
+`i32`, `u8` and `usize`. Its current parser rejects `u32` literal suffixes,
+and its Z3 route has no `u32` encoding. The historical two-probe denial
+capsule keeps its original inputs. The v2 admission gate adds a third source
+and requires all three checks to succeed before executing any program.
+
+Run from this checkout with a trusted CLI at `$CLI` and a private existing
+`$SCRATCH` directory. Choose fresh paths for both outputs.
 
 ```sh
-python3 benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
-  --semaprax-root /secure/local/semaprax \
-  --semaprax-commit "$(git -C /secure/local/semaprax rev-parse HEAD)" \
-  --semaprax /secure/local/semaprax/target/release/semaprax \
-  --success-command '["/secure/local/semaprax/target/release/semaprax", "check", "{source}", "--json"]' \
-  --overflow-command '["/secure/local/semaprax/target/release/semaprax", "run", "{source}"]' \
-  --raw-artifact-dir /secure/local/law16-u32-admission-artifacts \
-  --output /secure/local/law16-u32-admission.json
+python3 -IB benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
+  --semaprax-root "$PWD" --semaprax-commit "$(git rev-parse HEAD)" \
+  --semaprax "$CLI" --raw-artifact-dir "$SCRATCH/raw" \
+  --output "$SCRATCH/report.json"
 ```
 
-`admitted` in that receipt is only an input-capability result. It does not
-establish the list, refactor, agent-edit, balance, or incremental tasks; it
-does not establish SMT or Lean proof support; and it cannot replace each
-cell's equal-spec attacks. A current receipt is absent, so the checked-`u32`
-routes remain unavailable.
+The current expected result is exit 1, `not_admitted`, with three failed
+checks and no runs. The driver invokes only the recorded executable with
+`check <source> --json` and then `run <source> --json`. Optional
+`--success-command` and `--overflow-command` assertions must match these
+respective JSON argument arrays exactly, starting with the resolved absolute
+compiler path and using the single literal `{source}` in the path slot.
+The driver pins probe bytes and compares executable and source hashes and
+checkout HEAD before and after the observation. It trusts local files during
+the run and does not establish that the compiler was built from that commit.
+
+Each check must emit just the verified row for its path. Every interpreter
+envelope must agree with the checked revision, source digest, entry, fuel
+and payload framing. The original success main must return 0. The boundary
+main calls the typed successor with 0 and 4294967294, returning 4294967295
+only when both results match. Maximum plus one must exit 1 with precisely
+`semaprax.arithmetic.v1/1` (addition overflow). Signals, timeouts, stderr,
+extra rows and other failures cannot admit a route. The receipt references
+both raw streams per invocation.
+
+The focused synthetic protocol controls run with
+`python3 -IB benchmarks/bend2-law-v1/test_law16_checked_u32_admission.py`.
+Even an `admitted` result applies only to these probes. Each original task
+still needs its own equal-spec controls, including attacks. No task proof,
+SMT or Lean support, or timing comparison follows from this gate.
 
 The following local-only provisioning sequence fetches the pinned Bend source
 without building it or placing it in this repository:

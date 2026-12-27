@@ -145,6 +145,13 @@ jobs:
           session=$local::modular_session
           prior=workspace_graph::validation::before3345
           cases=(
+            literal_format::tests::helper_layout::generated::generated_worker_prepays_source_and_replays_against_authored_fields
+            literal_format::tests::helper_layout::ordinary::ordinary_worker_distinguishes_grouped_moves_from_cloned_reads
+            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
+            workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_reconcile_document_slots_scratch_and_real_hir
+            workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_authenticate_binding_owner_shape_and_refusal_frontier
+            workspace_graph::expected_projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::static_byte_calls_keep_both_mode_six_invoices_and_no_callee_backing
             "$session::record_signatures::deferred_tests::deferred_signatures_recover_complete_predecessor_and_historical_controls"
             "$session::record_signatures::deferred_tests::deferred_signatures_keep_work_boundaries_for_plain_mixed_and_invalid_inputs"
             "$session::record_signatures::deferred_tests::deferred_signatures_price_both_arms_exact_short_sticky_and_through_drop"

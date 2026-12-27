@@ -174,7 +174,7 @@ impl<'a> Translator<'a> {
         }
     }
 
-    fn constructor(
+    pub(super) fn constructor(
         function: &'a Function,
         role: &str,
     ) -> Result<&'a [crate::ast::FieldInitializer], Vec<Diagnostic>> {

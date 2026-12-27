@@ -106,3 +106,20 @@ fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> Task
         highlight: count_stage_open > 0,
     }
 }
+
+record TaskForm {
+    title: string,
+    stage: string,
+    review: string,
+    points: string,
+}
+
+fn task_form() -> TaskForm
+{
+    TaskForm {
+        title: "Task title",
+        stage: "Delivery stage",
+        review: "Review status",
+        points: "Story points",
+    }
+}

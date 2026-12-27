@@ -237,6 +237,7 @@ fn the_language_card_web_example_projects() {
         "view and summary records are display-only",
         "plain text, never HTML",
         "fn task_view(title: string) -> TaskView",
+        "fn task_form() -> TaskForm",
         "Non-account forms preview valid, permitted drafts locally",
         "fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary",
         "Count readable rows",
@@ -861,5 +862,6 @@ fn v3_runtime_security_migration_and_cross_row_contracts() {
 mod actions;
 mod creation_policy;
 mod dashboard;
+mod forms;
 mod sg_regressions;
 mod views;

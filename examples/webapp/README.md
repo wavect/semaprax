@@ -17,8 +17,8 @@ email and a password of at least eight UTF-8 bytes. Leave **viewer** off
 for this first member, then sign in. Keep
 setup private. Access is unrestricted until the first password is set.
 
-Create a task with eight points. On either workflow board, edit **stage**
-and **review** to `Done` together. The highlighted card changes from
+Create a task with eight points. On either workflow board, edit **Delivery stage**
+and **Review status** to `Done` together. The highlighted card changes from
 **Ready** to **Complete**.
 
 [Typed webapp views v1](../../docs/WEBAPP-VIEWS-V1.md) explains the view

@@ -27,15 +27,15 @@ Open the loopback URL printed by the server.
    eight UTF-8 bytes. Choose **Create**. During setup anyone who can reach the
    server has unrestricted access until the first password is set.
 2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
-   Enter `Review release notes` for **title** and `8` for **points**.
-   Both **stage** and **review** start at `Open`. Choose **Create**.
+   Enter `Review release notes` for **Task title** and `8` for **Story points**.
+   Both **Delivery stage** and **Review status** start at `Open`. Choose **Create**.
 3. Look for the title, **Points 8** and **Ready** on the detail page. The
    example estimates two hours per point and highlights tasks at 16 hours
    or more. Choose **Back to list**. Switch between **Cards**, **List**,
    **Board by stage** and **Board by review** on the same filtered page.
-4. Choose **Edit** on the card in either board. Set **stage** to `Done`
-   and choose **Save**. The mixed proposal is refused. Leave **stage** at
-   `Done`, set **review** to `Done` and save both together. The badge
+4. Choose **Edit** on the card in either board. Set **Delivery stage** to `Done`
+   and choose **Save**. The mixed proposal is refused. Leave **Delivery stage** at
+   `Done`, set **Review status** to `Done` and save both together. The badge
    becomes **Complete**. Neither workflow permits a return to `Open`.
 
 To revisit the same data, stop the server with Ctrl+C and run the following
@@ -204,3 +204,41 @@ server-authorized collection before local filtering and pagination.
 An empty sum is zero. An overflowing intermediate sum or a failed
 expression shows **Summary unavailable** on that tile. Other tiles and
 navigation remain usable.
+
+## Order and label the form
+
+Workboard puts both workflow selectors next to each other above the
+estimate. Declare the order on `TaskForm`. In `task_form()`, supply a
+label for each stored field.
+
+```spx
+record TaskForm {
+    title: string,
+    stage: string,
+    review: string,
+    points: string,
+}
+
+fn task_form() -> TaskForm
+{
+    TaskForm {
+        title: "Task title",
+        stage: "Delivery stage",
+        review: "Review status",
+        points: "Story points",
+    }
+}
+```
+
+All fields in the presentation record have type `string`, including
+labels for numbers, booleans and references. Use literal text. Each label
+must be nonblank and unique after collapsing whitespace. Each stored
+field must appear exactly once. The declaration determines the order
+even if the constructor lists labels in a different order.
+
+The generated create and edit forms keep the original input types and
+associate field errors with each control. Labels never become HTML,
+field names, validation rules or request keys. For example, the last input
+above is still stored as `points: i64` in the second position. Passwords
+and account forms stay under the built-in sign-in convention. A scalar
+`task_form` still defines a computed field.

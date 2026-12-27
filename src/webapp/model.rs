@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 mod actions;
 mod dashboard;
+mod forms;
 mod v3;
 mod views;
 
@@ -40,6 +41,7 @@ pub(super) struct Entity {
     pub(super) computed: Vec<String>,
     pub(super) view: Option<String>,
     pub(super) dashboard: Option<String>,
+    pub(super) form: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
@@ -81,6 +83,7 @@ enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Presentation {
     View,
+    Form,
     Summary,
 }
 
@@ -88,12 +91,14 @@ impl Presentation {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::View => "view",
+            Self::Form => "form",
             Self::Summary => "summary",
         }
     }
 
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
+            (Self::Form, _) => Some(Ty::Str),
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
             }
@@ -350,6 +355,14 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
     for (function, index, suffix, kind) in &classified {
+        if matches!(kind, Kind::Presentation(Presentation::Form)) && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account form `{}` is not supported", function.name),
+                function.name_span,
+                "customize forms only on non-account entities",
+            ));
+        }
         if matches!(kind, Kind::Presentation(Presentation::Summary))
             && Some(*index) == account_entity
         {
@@ -504,6 +517,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                         entity.path
                     ));
                 }),
+            Kind::Presentation(Presentation::Form) => Ok(()), // bound before hiding the form record
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
             }

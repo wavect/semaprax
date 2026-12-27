@@ -1303,8 +1303,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 
 `semaprax webapp app.spx -o out [--title "Shop"]` generates a REST API,
 storage, browser and server validation, dashboard, forms, details and
-searchable, sortable, filterable paged lists. One module needs no `main`
-or `@id`. Checked example:
+searchable, sortable, filterable paged lists. Omit `main` and `@id`.
 
 ```spx webapp
 module shop;
@@ -1349,16 +1348,15 @@ fn order_status(paid: bool) -> string
   enum `==`, arithmetic, comparisons, `&&`, `||`, `!`, `string_len` (bytes),
   `string_len_chars`, `string_is_empty`, `string_contains`, `string_starts_with`,
   `string_concat`, `string_from_i64`, `string_from_char`, `str_*` over
-  `string_as_str` and helpers. Use a recursive helper instead of an `i64` to
-  `f64` cast. See `SPX-WA102` type, `SPX-WA103` expression, `SPX-WA105` uncalled function.
+  `string_as_str` and helpers. No `i64` to `f64` cast. Use a recursive helper. See `SPX-WA102` type, `SPX-WA103` expression, `SPX-WA105` uncalled function.
 
-For typed views, summaries and actions, use pure snake_case functions
-returning direct record literals. Paired view and summary records are
-display-only. Use plain text, never HTML.
+Use pure snake_case functions and direct literals. Paired view and summary records are display-only. Use plain text, never HTML.
 
 - `fn task_view(title: string) -> TaskView` needs `title: string`.
   Optional `subtitle` and `badge` are strings and `highlight` is bool.
   Non-account forms preview valid, permitted drafts locally.
+- `fn task_form() -> TaskForm` pairs each stored field with a unique string
+  literal label in record order. No account forms.
 - `fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary`
   needs `title: string` and `value: i64`, optionally `detail: string` and
   `highlight: bool`. Count readable rows, enum cases or true flags
@@ -1367,8 +1365,6 @@ display-only. Use plain text, never HTML.
   may use `requires`. For non-account rows, POST `{}` to
   `/api/task/1/actions/complete` with session and CSRF. The server rechecks
   permissions and validates the updated row.
-
-**Other conventions**
 
 - Unique `fn customer_key(email: string) -> string { email }` accepts any
   scalar key. Join fields with `string_concat`.

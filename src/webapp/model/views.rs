@@ -1,4 +1,4 @@
-//! Resolve view and summary ownership before removing presentation records. Otherwise
+//! Resolve presentation ownership before removing presentation records. Otherwise
 //! e.g. task_view_can_read could silently become a computed field on Task.
 use super::{
     default_policy_kind, kind, owning_entity, shape_error, Entity, Kind, Presentation, Program,
@@ -26,9 +26,12 @@ pub(super) fn separate<'p>(
 ) -> Result<BTreeMap<&'p str, Presentation>, Vec<Diagnostic>> {
     let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
+    let mut forms = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
+        } else if function.name.ends_with("_form") {
+            (Presentation::Form, "_form", "Form", super::forms::HELP)
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
         } else {
@@ -80,7 +83,7 @@ pub(super) fn separate<'p>(
                 "presentation functions cannot carry contracts or protocols",
             ));
         }
-        if !record.fields.iter().any(|field| field.name == "title")
+        if (role != Presentation::Form && !record.fields.iter().any(|field| field.name == "title"))
             || (role == Presentation::Summary
                 && !record.fields.iter().any(|field| field.name == "value"))
             || record
@@ -152,9 +155,20 @@ pub(super) fn separate<'p>(
                 }
             }
         }
+        if role == Presentation::Form {
+            forms.insert(
+                owner.path.clone(),
+                super::forms::project(function, owner, record)?,
+            );
+        }
         hidden.insert(name.as_str());
         presentations.insert(function.name.as_str(), role);
     }
-    entities.retain(|e| !hidden.contains(e.name.as_str()));
+    entities.retain_mut(|e| {
+        if let Some(fields) = forms.remove(&e.path) {
+            e.form = fields;
+        }
+        !hidden.contains(e.name.as_str())
+    });
     Ok(presentations)
 }

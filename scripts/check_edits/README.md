@@ -51,6 +51,35 @@ changed base on reread returns 2 with empty stdout. The API raises
 The digest binds the snapshot but grants no authority. The receiver
 never edits the base, compiles or runs the candidate. Check it separately.
 
+### Send a corrected buffer
+
+When you already have the exact candidate, submit it on stdin. Keep
+`BASE` pointed at the same original snapshot for every independent retry.
+
+```sh
+python3 -IB scripts/check_edits/sender.py --base "$BASE" < candidate.spx > request.json
+python3 -IB scripts/check_edits/attempt.py --base "$BASE" < request.json > restored.spx
+```
+
+`sender.request(base: bytes, candidate: bytes) -> bytes` trims the longest
+common prefix and then the longest nonoverlapping suffix in Unicode
+scalars. It converts the replacement range to original UTF-8 byte offsets.
+If the LF counts match and at most 128 lines differ, it also trims one
+range per changed line. CR, combining marks and final newlines are
+preserved exactly. Both scans take linear time. The shorter complete
+canonical JSON request wins, including escape and offset costs. Ties use
+one span. Other possible edit sequences may be smaller.
+
+The sender verifies the chosen request with `attempt.restore` and compares
+the result byte for byte before returning. The CLI uses the receiver's
+absolute regular-file reader, refuses a final symlink and rereads the base
+before writing stdout. Unchanged buffers, invalid UTF-8, source or frame
+overflow, replay failure and detected drift return 2 with empty stdout.
+The same stability assumptions and size limits apply as for the receiver.
+Neither tool writes a source file. A short correction can cost more bytes
+than sending the whole candidate. Wire size measures neither editing effort
+nor tokens or monetary cost.
+
 ## Resident edits
 
 `resident.py` checks one local UTF-8 snapshot and successive rounds of byte

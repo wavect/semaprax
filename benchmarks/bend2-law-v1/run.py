@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pathlib
 import statistics
@@ -181,6 +182,8 @@ def main(argv=None):
     parser.add_argument("--pilot", action="store_true")
     parser.add_argument("--timeout-seconds", type=float, default=120)
     args = parser.parse_args(argv)
+    if not math.isfinite(args.timeout_seconds) or args.timeout_seconds <= 0:
+        parser.error("timeout must be finite and positive")
     if args.samples < 1 or (args.samples < 30 and not args.pilot):
         parser.error("--samples must be at least 30 unless --pilot labels the smaller run")
     try:

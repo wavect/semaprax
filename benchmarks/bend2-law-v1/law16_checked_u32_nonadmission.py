@@ -9,6 +9,7 @@ reviewed SEMAPRAX parser cannot enter that gate at all.
 import argparse
 import hashlib
 import json
+import math
 import pathlib
 import subprocess
 import time
@@ -53,6 +54,8 @@ def main(argv=None):
     parser.add_argument("--output",required=True,type=pathlib.Path)
     parser.add_argument("--timeout-seconds",type=float,default=15)
     args=parser.parse_args(argv)
+    if not math.isfinite(args.timeout_seconds) or args.timeout_seconds <= 0:
+        parser.error("timeout must be finite and positive")
     if args.output.exists() or args.raw_artifact_dir.exists(): parser.error("--output and --raw-artifact-dir must be new")
     if not args.semaprax.is_file(): parser.error("--semaprax must be a regular file")
     executable=reference(args.semaprax)

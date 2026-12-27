@@ -769,3 +769,68 @@ must agree with the unmodified owners. Test-only replay still authenticates
 all module costs, pass ordering, static messages and stage receipts.
 Keep its separate live values even if they differ. The original readers
 without this second observation continue to reject the mismatches here.
+
+## Two live layouts at d57ffc5cb
+
+The [unchanged application run](https://github.com/wavect/semaprax/actions/runs/52143719655/job/161238384794)
+passed [16 controls](forecast-d57ffc5cb/parameter-reads.txt) and captured
+the [ordinary owners](forecast-d57ffc5cb/measure.txt) and
+[shipping observer](forecast-d57ffc5cb/shipping.txt) under the original
+67,108,864-byte ceiling. The job [failed comparison](forecast-d57ffc5cb/initial-reader.txt)
+on a Rust callback location. The [offline report](forecast-d57ffc5cb/report.json)
+uses reader b62842920 and the original bytes. Eight shipping and seven
+forecast reader tests passed. No compiler was rebuilt for this replay.
+
+The ordinary observer matched each uninstrumented live diagnostic.
+The [library forecast](forecast-d57ffc5cb/forecast.txt) and
+[Catalog trace](forecast-d57ffc5cb/catalog-trace.txt) agree on static
+costs. Their live balances still differ. The reserved floors were zero.
+
+| Owner | Static forecast | Live stage | Production request / left | Library request / left |
+| --- | ---: | --- | ---: | ---: |
+| Normalizer | 65,634,374 | Fresh HIR resolution | 104 / 41 | 1,088 / 609 |
+| Catalog23 | 56,353,093 | Final HIR validation | 24,672 / 5,014 | 24,672 / 4,204 |
+
+Normalizer first reported `src/bounded_output/identity_reservation.rs:101:8`.
+Catalog reported [FnMut::call_mut](https://github.com/rust-lang/rust/blob/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs#L166),
+column 5, in rustc 1.97.1. The source file SHA-256 is
+`de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3`.
+Both readers recognize just that external tuple and leave the internal
+payer unknown. Neither reads a path supplied by a trace. No live balance
+adjustment was applied.
+
+LogLens49 passed. ShiftSim15 retained 65,509,592 before sorted step 13.
+Resolving `dependencies/std.data.json/0.1.0/json.spx` required 1,713,940,
+putting the first refusal 114,668 over the cap. Across all 16 modules the
+retained sum of 67,562,975 fell 149,984 since 7bbb6ecdd and remained
+454,111 over. Normalizer retained 65,622,768, down 256,624. Validation
+scratch added 10,582 and the directory added 1,024. Clearing that
+forecast still left a live refusal.
+
+For 65 direct parameter reads, #3386 removed 22,360 from each full and
+retained estimate. The paired selector debit grew from 30,751 to 51,551.
+The two arms together saved 23,920. Three reads saved 1,032 per arm and
+cost 960 extra across the pair. The cold payment and through-release
+physical observations stayed unchanged. For #3388 a zero-step caller
+excluded 768 at a proof cost of 1,856. At 32 steps it excluded 19,200
+at the same cost. Both 32-step observations allocated and freed
+2,068,728 bytes with a peak of 171,740.
+
+### Replaying the captured comparison
+
+Use an external scratch directory for the files in
+[forecast-d57ffc5cb](forecast-d57ffc5cb/). Restore the seven captured
+text logs to their original `.log` extensions, omitting `initial-reader.txt`.
+Keep the patch and image JSON files unchanged. Set `D` to this directory
+and `READER` to the absolute scripts directory of b62842920. Start
+in a separate clean checkout of the measured revision.
+
+```sh
+revision=d57ffc5cbebd3d4e02c88e7d207b33f32bda0b55
+test "$(git rev-parse HEAD)" = "$revision" || exit 1
+git apply --include=src/workspace_graph.rs --include=src/workspace_graph/diagnostics.rs docs/evidence/opt903-loan-release-20261113/application-ownership/cap64.patch
+python3 -IB scripts/opt3372_catalog.py apply "$revision" "$D/measure.log" "$D/recreated.json"
+cmp "$D/recreated.json" "$D/catalog-patch.json"
+python3 -IB "$READER/opt3387_image.py" report "$revision" "$D" > "$D/replayed.json"
+cmp "$D/replayed.json" "$D/report.json"
+```

@@ -8,6 +8,7 @@ import json
 import re
 
 from measure_opt903 import CASES, LIMIT
+import opt3372_catalog as catalog
 
 CAP = 64 * 1024 * 1024
 CAT = "Catalog23"
@@ -27,48 +28,7 @@ LIVE = re.compile(
     r"with (0|[1-9][0-9]*) remaining and (0|[1-9][0-9]*) reserved floor\. "
     r"Authenticated internal stage: ([a-zA-Z0-9 -]+)\. These are cumulative reservation bytes, "
     r"not a retained-memory forecast or process RSS; the exact inner operation is unknown\.")
-# ReservationStage::label, excluding the placeholder for a missing stage.
-STAGES = frozenset("""\
-resolved core construction
-compact validation inventory construction
-uncached synthetic AST peak reservation
-authored module signature validation
-frontend checked module lookup
-frontend selective function resolution
-frontend resolved module retention
-imported Vec instance inventory
-resolved-core prebound
-expected workspace edges
-resolved call edges
-workspace stub signatures
-workspace declaration facts
-retained workspace facts
-resolved module directories
-workspace edge proof
-synthetic module construction
-cached HIR validation
-fresh HIR resolution
-HIR expression and type lowering
-HIR function loan plans
-HIR instance loan plans
-HIR function cleanup inventories
-HIR instance cleanup inventories
-HIR canonical cleanup plans
-HIR yield profile validation
-HIR final validation
-canonical shared-loan storage preparation
-loan candidate inventory
-loan CFG expression discovery
-loan CFG point directory construction
-loan CFG edge construction
-canonical loan directory append
-loan ordered directory node allocation
-loan vector backing allocation
-resolved module retention
-loan identity inventory
-retained loan scratch allocation
-retained loan sidecar capacity
-""".splitlines())
+STAGES = catalog.STAGES
 
 
 def require(ok, label):
@@ -94,16 +54,13 @@ def observation(line, mapped_site):
     f = row["first"]
     if f is None:
         return row, None
-    require(type(f) is dict and f.keys() == {
-        "file", "line", "column", "requested", "remaining", "floor", "stage"
-    }, "first refusal fields")
-    require(type(f["file"]) is str and re.fullmatch(r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rs", f["file"])
-            and positive(f["line"]) and positive(f["column"])
-            and type(f["stage"]) is str and f["stage"] in STAGES, "refusal site")
-    require(positive(f["requested"]) and type(f["remaining"]) is int and type(f["floor"]) is int
-            and 0 <= f["floor"] <= f["remaining"] == CAP - row["consumed"]
-            and f["requested"] > f["remaining"] - f["floor"], "first refusal arithmetic")
+    external = catalog.external_frame(f)
+    require(f["remaining"] == CAP - row["consumed"], "first refusal arithmetic")
     site = mapped_site(dict(f))
+    if external is not None:
+        require(type(site) is dict and site == external
+                and all(type(site[k]) is type(v) for k, v in external.items()), "external mapping")
+        return row, {**f, **external}
     require(type(site) is dict and site.keys() == {"file", "line", "column", "text"}
             and site["file"] == f["file"] and positive(site["line"]) and site["line"] <= f["line"]
             and positive(site["column"]) and site["column"] == f["column"]

@@ -87,8 +87,9 @@ def observe(harness, compiler):
 def original_site(row):
     # The observer inserts no lines in any reservation wrapper. Remap an
     # originating site inside the instrumented build function if needed.
+    if (frame := catalog.external_frame(row)) is not None:
+        return frame
     name, line, column = (row[k] for k in ("file", "line", "column"))
-    require(re.fullmatch(r"src/[a-zA-Z0-9_./-]+\.rs", name) and ".." not in name, "site")
     source = catalog.git("show", f"HEAD:{name}")
     if name == BUILD:
         before = source[:source.index(ANCHOR)].count(b"\n") + 1
@@ -127,7 +128,8 @@ def bind_layouts(observed, name, test_help):
     body = test_help
     if label == shipping.CLI:
         body, _, suffix = body.partition(" Reservation caller: ")
-        require(re.fullmatch(r"src/[a-zA-Z0-9_./-]+\.rs:[1-9][0-9]*:[1-9][0-9]*\.", suffix),
+        require(suffix == f"{catalog.RUST_FN}:166:5."
+                or re.fullmatch(catalog.SOURCE + r":[1-9][0-9]*:[1-9][0-9]*\.", suffix),
                 "test-layout site")
     m = shipping.LIVE.fullmatch(body)
     require(m and m[8] in shipping.STAGES and 0 <= int(m[7]) <= int(m[6]) <= shipping.CAP

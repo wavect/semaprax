@@ -115,10 +115,82 @@ def owner(log):
     return errors[0][len(prefix):-len('") }]')]
 
 
-def mapped_site(first):
+# rust-lang/rust at the recorded rustc commit, library/core/src/ops/function.rs.
+# Pin the official file digest and declaration, not a local sysroot. Never
+# resolve, open or pass a caller-supplied external path to Git.
+RUST_FN = "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs"
+RUST_SHA256 = "de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3"
+RUST_DECL = '    extern "rust-call" fn call_mut(&mut self, args: Args) -> Self::Output;'
+SOURCE = r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rs"
+
+
+# ReservationStage::label, excluding the placeholder for a missing stage.
+STAGES = frozenset("""\
+resolved core construction
+compact validation inventory construction
+uncached synthetic AST peak reservation
+authored module signature validation
+frontend checked module lookup
+frontend selective function resolution
+frontend resolved module retention
+imported Vec instance inventory
+resolved-core prebound
+expected workspace edges
+resolved call edges
+workspace stub signatures
+workspace declaration facts
+retained workspace facts
+resolved module directories
+workspace edge proof
+synthetic module construction
+cached HIR validation
+fresh HIR resolution
+HIR expression and type lowering
+HIR function loan plans
+HIR instance loan plans
+HIR function cleanup inventories
+HIR instance cleanup inventories
+HIR canonical cleanup plans
+HIR yield profile validation
+HIR final validation
+canonical shared-loan storage preparation
+loan candidate inventory
+loan CFG expression discovery
+loan CFG point directory construction
+loan CFG edge construction
+canonical loan directory append
+loan ordered directory node allocation
+loan vector backing allocation
+resolved module retention
+loan identity inventory
+retained loan scratch allocation
+retained loan sidecar capacity
+""".splitlines())
+
+
+def external_frame(first):
+    """Validate the raw event before mapping. Local sites still need source comparison."""
+    require(type(first) is dict and first.keys() == {
+        "file", "line", "column", "requested", "remaining", "floor", "stage"
+    }, "raw refusal fields")
     path, line, column = first["file"], first["line"], first["column"]
-    require(re.fullmatch(r"src/[a-zA-Z0-9_./-]+\.rs", path) and ".." not in path, "compiler file")
-    require(type(line) is int and type(column) is int and column > 0, "site")
+    require(type(path) is str and type(line) is int and type(column) is int
+            and 0 < line < 2**64 and 0 < column < 2**64, "site")
+    require(all(type(first[k]) is int for k in ("requested", "remaining", "floor"))
+            and 0 <= first["floor"] <= first["remaining"] <= CAP and 0 < first["requested"] < 2**64
+            and first["requested"] > first["remaining"] - first["floor"]
+            and type(first["stage"]) is str and first["stage"] in STAGES, "first refusal fields")
+    if re.fullmatch(SOURCE, path):
+        return None
+    require((path, line, column) == (RUST_FN, 166, 5), "unrecognized external frame")
+    return dict(file=path, line=line, column=column, text=RUST_DECL, external=True,
+                symbol="core::ops::FnMut::call_mut", source_sha256=RUST_SHA256, inner_payer=None)
+
+
+def mapped_site(first):
+    if (frame := external_frame(first)) is not None:
+        return frame
+    path, line, column = first["file"], first["line"], first["column"]
     physical = Path(path).read_bytes().splitlines()
     require(1 <= line <= len(physical), "caller bounds")
     n = line
@@ -142,6 +214,12 @@ def source_digest():
     return h.hexdigest()
 
 
+def unique(pairs):
+    result = dict(pairs)
+    require(len(pairs) == len(result), "duplicate JSON key")
+    return result
+
+
 def compare(help_text, hashes, trace, selected, *, live=None):
     output = selected.read_text()
     require(output.count("running 1 test\n") == 1
@@ -150,7 +228,14 @@ def compare(help_text, hashes, trace, selected, *, live=None):
     rows = [line.removeprefix("OPT3372 ") for line in trace.read_text().splitlines()
             if line.startswith("OPT3372 ")]
     require(len(rows) == 1, "one trace")
-    row = json.loads(rows[0])
+    row = json.loads(rows[0], object_pairs_hook=unique)
+    require(type(row) is dict and row.keys() == {
+        "source", "canonical", "mode", "compiled", "initial", "prebound", "layouts",
+        "maximum_consumed", "consumed", "help", "first"
+    }, "raw observation fields")
+    require(all(type(row[k]) is int and 0 <= row[k] <= CAP for k in (
+        "initial", "consumed", "maximum_consumed", "prebound", "layouts", "mode"
+    )), "raw observation counts")
     require(row["compiled"] == {p: m["tracked"] for p, m in hashes.items()}, "compiled source")
     require(row["source"] == source_digest() and re.fullmatch("[0-9a-f]{64}", row["canonical"]),
             "original and canonical sources")
@@ -169,6 +254,7 @@ def compare(help_text, hashes, trace, selected, *, live=None):
                      r"the pre-charge forecast (\d+) bytes for (\d+) module\(s\) and fit within 67108864,", help_text)
     require(match and 0 < int(match[1]) <= CAP and int(match[2]) > 0, "live pre-charge")
     f = row["first"]
+    caller = mapped_site(f)
     if live is not None:
         require(row["prebound"] == int(match[1]) and row["mode"] == 6
                 and row["consumed"] == CAP - f["remaining"], "settled test attempt")
@@ -178,7 +264,7 @@ def compare(help_text, hashes, trace, selected, *, live=None):
     require(help_text.count(expected) == 1 and f["requested"] + f["floor"] > f["remaining"],
             "first refusal")
     return dict(owner="refused", forecast=int(match[1]), modules=int(match[2]), generation=row,
-                original_caller=mapped_site(f))
+                original_caller=caller)
 
 
 def main():

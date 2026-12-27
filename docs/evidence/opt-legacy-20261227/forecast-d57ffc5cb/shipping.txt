@@ -1,0 +1,34 @@
+
+running 1 test
+test standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases ... FAILED
+
+successes:
+
+successes:
+
+failures:
+
+---- standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases stdout ----
+OPT3387 {"consumed":48590685,"first":null,"initial":67108864}
+OPT3387 {"consumed":67103850,"first":{"column":5,"file":"/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs","floor":0,"line":166,"remaining":5014,"requested":24672,"stage":"HIR final validation"},"initial":67108864}
+
+thread 'standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases' (14189) panicked at tests/project/standard_library/application_json/owned/catalog_scoped_records.rs:100:6:
+called `Result::unwrap()` on an `Err` value: [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 56353093 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20424288 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 24672 bytes with 5014 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.") }]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 888 filtered out; finished in 4.75s
+
+
+OPT3387 {"consumed":67108823,"first":{"column":8,"file":"src/bounded_output/identity_reservation.rs","floor":0,"line":101,"remaining":41,"requested":104,"stage":"fresh HIR resolution"},"initial":67108864}
+error[SPX-G171]: Workspace Semantic Graph `builder_bytes` exceeds 67108864
+  help: live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 65634374 bytes for 12 module(s) and fit within 67108864, with `src/app.spx` the largest at 22752994 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 104 bytes with 41 remaining and 0 reserved floor. Authenticated internal stage: fresh HIR resolution. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown. Reservation caller: src/bounded_output/identity_reservation.rs:101:8.
+
+## Original 64 MiB diagnostic image
+
+- Catalog23 — refused at 64 MiB (unqualified)
+- Normalizer — refused at 64 MiB (unqualified)
+

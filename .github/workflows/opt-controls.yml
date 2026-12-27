@@ -15,6 +15,10 @@ on:
         description: Check source identities, clocks, loan events, forecasts and format staging
         type: boolean
         default: false
+      loop_guards:
+        description: With carrier_checks, indexed_context and resume_carriers, retry only guards and indexed bytes
+        type: boolean
+        default: false
       indexed_context:
         description: With carrier_checks, check indexed Project context, byte scans and declarations
         type: boolean
@@ -576,6 +580,7 @@ jobs:
           cases=(
             standard_library::byte_spans::byte_spans_execute_on_all_three_backends
             owned_bytes_npm::legacy_project_v3_wasm_projection_remains_byte_pinned
+            owned_bytes_npm::legacy_project_v3_leaf_guards_cover_reentry_and_exclude_mixed_modules
             byte_outcome_helpers::public_word_matches_run_real_library_exports_with_fixed_scratch_and_status
             byte_outcome_helpers::public_word_matches_refuse_storage_escape_guards_and_other_sources
             byte_outcome_helpers::a_byte_export_calls_helpers_with_an_authored_option
@@ -608,8 +613,45 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
+      - name: Verify native loop exits, measured units and exact indexed wire boundary
+        if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            indexed::indexed_shared_helper_fits_minimum_and_charges_the_exact_wire_before_newline
+            status_abi::native_scalar_status_out_abi_preserves_poison_and_exact_failures
+            status_abi::native_status_arena_exhaustion_never_returns_a_language_token
+            status_abi::loop_guards_match_complete_measured_translation_units
+            printing_web::scoped_pair::reachable_pair_dispatches_only_on_taken_iterations
+            printing_web::scoped_pair::pair_binding_preserves_multiple_uses_and_the_canonical_graph
+            printing_web::scoped_pair::pair_binding_avoids_capture_and_respects_function_shadowing
+            printing_web::scoped_pair::pair_binding_keeps_shape_checks_and_first_failure
+            printing_web::scoped_pair::pair_binding_right_finishes_first_without_reordering_results_or_failures
+          )
+          log="$RUNNER_TEMP/opt-1.log"
+          cargo test --offline --locked --color never -p semaprax --test agent_context_v2 --test language --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check frozen scalar template and stack admission plus the ordinary caller trial
+        if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            literal_format::tests::helper_layout::generated::retained::lowering::direct_tail_rebuilds_an_ordinary_call_with_funded_source_origins
+            codegen::tests::scalar_c_output_matches_the_committed_pre_resource_template_baseline
+            wasm::aggregate::call_admission::tests::bounded_data_leaves_require_the_complete_inventory_and_actual_frame_bound
+            wasm::aggregate::tests::call_admission_gate::a_frame_without_room_on_the_shadow_stack_gets_the_call_depth_status
+            wasm::data_exports::tests::exact_public_abi_is_sorted_and_stable
+            wasm::data_exports::tests::hostile_public_shapes_and_closed_programs_are_rejected
+          )
+          log="$RUNNER_TEMP/opt-2.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check reversible context, help and checked comma edits
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.loop_guards && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -634,7 +676,7 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
       - name: Check literal formatter identity and public byte boundaries
-        if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail

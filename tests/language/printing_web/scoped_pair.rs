@@ -380,13 +380,20 @@ const BOUND: &str =
 #[test]
 fn pair_binding_preserves_multiple_uses_and_the_canonical_graph() {
     let path = Path::new("pricing.spx");
-    for source in [
+    for (name, source) in ["serial", "projected", "inline", "bound"].into_iter().zip([
         include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/serial.spx"),
         include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/projected.spx"),
         include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/inline.spx"),
         BOUND,
-    ] {
-        semaprax::check(source, path).unwrap();
+    ]) {
+        let checked = semaprax::check(source, path).unwrap();
+        let canonical = format::canonical(&checked);
+        let again = semaprax::check(&canonical, path).unwrap();
+        assert_eq!(format::canonical(&again), canonical);
+        eprintln!(
+            "OPT3385 {}",
+            serde_json::json!({"input": name, "canonical": canonical})
+        );
     }
     default_prints(BOUND, 105, "");
     let program = parse(BOUND, path).unwrap();

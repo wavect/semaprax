@@ -1,7 +1,10 @@
-"""Re-time four authenticated local executables alongside two new mask builds.
+"""Cross loop guards and low-word masks with four authenticated native controls.
 
 Run offline with a trusted prior run directory and an empty scratch directory.
-Only SEMAPRAX is invoked for compilation. See REACHABLE-MASK.md.
+For each of four SEMAPRAX inputs, change only the two audited runtime
+helpers in the corresponding C unit. The Rust emitter test
+compares full translation-unit hashes independently of this local driver.
+The mask arm uses SEMAPRAX. The guard arm uses clang directly. See REACHABLE-MASK.md.
 """
 from __future__ import annotations
 
@@ -23,10 +26,37 @@ from reachable_pair import ARMS, FIXTURES, WRAPPER, identity, oracle, require
 
 RECEIPT = HERE / "evidence" / "reachable-pair-v1.json"
 PIN = "402438abcf3cbd3a4bfdfd70b8687b2f4ec389da687470e38920ddd6c76c8ca7"
-NAMES = (*ARMS, "plain-mask.spx", "pair-mask.spx")
-# Adjacent increments 1,4,3,2,5 modulo six. Rotating labels visits every
-# directed adjacency exactly once within blocks and every position per arm.
-ORDER = tuple(tuple((i + k) % 6 for i in (0, 1, 5, 2, 4, 3)) for k in range(6))
+SOURCES = (*ARMS, "plain-mask.spx", "pair-mask.spx")
+NAMES = (*SOURCES, *(key.replace(".spx", "-guard.spx") for key in SOURCES if key.endswith(".spx")))
+# Adjacent increments visit each nonzero residue modulo ten exactly once.
+# Rotating labels covers every position and every ordered adjacency in blocks.
+ORDER = tuple(tuple((i + k) % 10 for i in (0, 1, 9, 2, 8, 3, 7, 4, 6, 5)) for k in range(10))
+
+
+def guarded_unit(unit):
+    # The entire incoming translation unit was authenticated against #3374.
+    # This independent edit must give the same *complete* bytes as emit_c.
+    for name, params, args in (
+        ("arithmetic", ", uint32_t code, const char *operation", ", code, operation"),
+        ("call_depth", "", ""),
+    ):
+        fn = f"spx_rt_{name}_failure"
+        head = f"static __attribute__((unused, cold, noinline)) spx_status_token {fn}("
+        require(unit.count(head) == 1, f"missing {fn}")
+        before, body = unit.split(head)
+        body, after = body.split("\n}\n\n", 1)
+        unit = before + head[:-1] + "_record(" + body + "\n}\n\n" + f"""static inline __attribute__((unused)) spx_status_token {fn}(
+    struct spx_context *spx_ctx{params}
+) {{
+    spx_status_token token = {fn}_record(spx_ctx{args});
+    if (token == SPX_STATUS_SUCCESS) {{
+        spx_runtime_invariant_failure("success from {name} failure");
+    }}
+    return token;
+}}
+
+""" + after
+    return unit
 
 
 def capture(args):
@@ -47,7 +77,7 @@ def capture(args):
             for kind, path in paths[name].items():
                 require(not path.is_symlink() and path.is_file() and identity(path) == row[kind],
                         f"{name}: {kind} drift")
-            require(identity(FIXTURES / name) == row["source"], f"{name}: fixture drift")
+            require(identity(FIXTURES / name.replace("-guard.spx", ".spx")) == row["source"], f"{name}: fixture drift")
 
     for i, name in enumerate(ARMS):
         row = dict(old["arms"][name])
@@ -78,7 +108,22 @@ def capture(args):
     require(command([clang, "--version"]).stdout.decode().splitlines()[:2] == old["clang"],
             "clang target drift")
     for i, name in enumerate(NAMES[4:], 4):
-        base = ARMS[i - 4]
+        if name.endswith("-guard.spx"):
+            base = name.replace("-guard.spx", ".spx")
+            verify()
+            target = root / f"arm{i}"
+            unit = target.with_suffix(".c")
+            unit.write_text(guarded_unit(paths[base]["translation_unit"].read_text()))
+            flags = arms[base]["clang_argv"]
+            require(flags[-3:] == ["<unit.c>", "-o", "<output>"], "unexpected flag layout")
+            argv = [*flags[:-3], unit.name, "-o", target.name]
+            built = command([clang, *argv])
+            paths[name] = dict(source=paths[base]["source"], translation_unit=unit, binary=target)
+            arms[name] = dict(reused=False, argv=["clang", *argv], clang_argv=flags,
+                              build_stderr_bytes=len(built.stderr),
+                              **{k: identity(p) for k, p in paths[name].items()})
+            continue
+        base = name.replace("-mask.spx", ".spx")
         before = (FIXTURES / base).read_bytes()
         after = (FIXTURES / name).read_bytes()
         require(before.count(b"% 4294967296") == 1 and
@@ -114,7 +159,7 @@ def capture(args):
                             stdout_sha256=hashlib.sha256(process.stdout).hexdigest(),
                             stderr_bytes=len(process.stderr), status=process.returncode))
 
-    for i in range(6):
+    for i in range(len(NAMES)):
         sample(i, "warmup")
     for block, order in enumerate(ORDER):
         for i in order:
@@ -125,7 +170,7 @@ def capture(args):
                                              if s["arm"] == name and s["block"] != "warmup")
     inherited = ("bend_revision", "supplied_semaprax_revision", "target", "os", "release",
                  "bendrts", "clang", "expected")
-    return dict(schema="semaprax.reachable-mask.native.v1", authority=False, prior_sha256=PIN,
+    return dict(schema="semaprax.reachable-cross.native.v1", authority=False, prior_sha256=PIN,
                 tools={key: old["tools"][key] for key in tools}, arms=arms, samples=samples,
                 **{key: old[key] for key in inherited})
 

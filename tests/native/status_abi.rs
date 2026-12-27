@@ -543,3 +543,49 @@ fn main() -> i64 { 0 }
         "resource `Handle` cannot be in a native build"
     );
 }
+
+#[test]
+fn loop_guards_match_complete_measured_translation_units() {
+    use sha2::{Digest, Sha256};
+
+    fn assert_identity(bytes: &[u8], row: &serde_json::Value) {
+        let digest = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(row["sha256"], digest);
+        assert_eq!(row["size"], bytes.len());
+    }
+
+    let receipt: serde_json::Value = serde_json::from_str(include_str!(
+        "../../benchmarks/bend2-law-v1/evidence/reachable-cross-v1.json"
+    ))
+    .unwrap();
+    for (stem, source) in [
+        (
+            "plain",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain.spx"),
+        ),
+        (
+            "pair",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair.spx"),
+        ),
+        (
+            "plain-mask",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain-mask.spx"),
+        ),
+        (
+            "pair-mask",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-mask.spx"),
+        ),
+    ] {
+        let name = format!("{stem}.spx");
+        let arms = &receipt["arms"];
+        let guarded = &arms[format!("{stem}-guard.spx")];
+        assert_identity(source.as_bytes(), &arms[&name]["source"]);
+        assert_identity(source.as_bytes(), &guarded["source"]);
+        let ast = parse(source, Path::new(&name.replace("-mask.spx", ".spx"))).unwrap();
+        let unit = codegen::emit_c(&ast).unwrap();
+        assert_identity(unit.as_bytes(), &guarded["translation_unit"]);
+    }
+}

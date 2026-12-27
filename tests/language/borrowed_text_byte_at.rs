@@ -409,3 +409,119 @@ fn native_parameter_reads_validate_each_view_once() {
         }
     }
 }
+
+#[test]
+fn native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views() {
+    let source = r#"module checked.keyword;
+@id("keyword.kind")
+fn kind(name: borrow str) -> i64 {
+    match name {
+        "checkout01" => 1, "checkout02" => 2, "checkout03" => 3, "checkout04" => 4,
+        "checkout05" => 5, "checkout06" => 6, "checkout07" => 7, "checkout08" => 8,
+        _ => str_len_bytes(name),
+    }
+}
+@id("keyword.pair")
+fn pair(a: borrow str, b: borrow str) -> bool {
+    let same = a == b;
+    let different = b != a;
+    same && !different
+}
+@id("app.main")
+fn main() -> i64 {
+    let owner = "é\u{0}x";
+    let view = string_as_str(owner);
+    let alias = view;
+    if view == alias && alias == view { 42 } else { 0 }
+}
+"#;
+    let interpreted = crate::probes::interpret_main(source, "keyword-comparisons");
+    assert_eq!(interpreted["payload"]["outcome"]["value"], "42");
+    if !super::byte_widening::available("clang") {
+        return;
+    }
+    let ast = parse(source, Path::new("keyword.spx")).unwrap();
+    let c = semaprax::codegen::emit_c(&ast).unwrap();
+    // Count complete checks by backing identity, including distinct equal-length
+    // inputs. The validator and the call-depth-zero entry guards stay intact.
+    let signature = "static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {";
+    assert_eq!(c.matches(signature).count(), 1);
+    let counted = c.replacen(signature, &format!(
+        "static const uint8_t *watched;\nstatic unsigned input_checks, other_checks;\n{signature}\n    if (value.data == watched) ++input_checks; else ++other_checks;"
+    ), 1);
+    let probe = r#"
+#include <stdio.h>
+#define CHECK(test) do { if (!(test)) return __LINE__ % 200 + 1; } while (0)
+static void report(const char *label) {
+    printf("%s %u %u\n", label, input_checks, other_checks);
+    input_checks = other_checks = 0;
+}
+int main(int argc, char **argv) {
+    struct spx_status_entry entries[32];
+    struct spx_context ctx = {0};
+    CHECK(spx_context_init(&ctx, 19, entries, 32, NULL, NULL, NULL));
+    int64_t value = -1;
+    bool same = false;
+    const uint8_t first[] = "checkout01", last[] = "checkout08";
+    const uint8_t missing[4096] = {0};
+    const uint8_t a[] = {0xc3, 0xa9, 0, 'x'}, b[] = {0xc3, 0xa9, 0, 'x'};
+    const spx_str_v1 left = {a, sizeof a}, right = {b, sizeof b};
+    if (argc > 1) {
+        const uint8_t malformed[4096] = {[4095] = 0xff};
+        const spx_str_v1 bad = {malformed, sizeof malformed};
+        if (argv[1][0] == 'k') return (int)KIND(&ctx, bad, &value);
+        if (argv[1][0] == 'l') return (int)PAIR(&ctx, bad, right, &same);
+        return (int)PAIR(&ctx, left, bad, &same);
+    }
+    watched = first;
+    CHECK(KIND(&ctx, ((spx_str_v1){first, 10}), &value) == 0 && value == 1);
+    report("first");
+    watched = last;
+    CHECK(KIND(&ctx, ((spx_str_v1){last, 10}), &value) == 0 && value == 8);
+    report("last");
+    watched = missing;
+    CHECK(KIND(&ctx, ((spx_str_v1){missing, sizeof missing}), &value) == 0 && value == 4096);
+    report("default");
+    watched = a;
+    CHECK(PAIR(&ctx, left, right, &same) == 0 && same);
+    report("pair");
+    watched = NULL;
+    CHECK(ENTRY(&ctx, &value) == 0 && value == 42);
+    report("alias");
+    return 0;
+}
+"#
+    .replace("KIND", &crate::native_names::declaration("keyword.kind"))
+    .replace("PAIR", &crate::native_names::declaration("keyword.pair"))
+    .replace("ENTRY", &crate::native_names::declaration("app.main"));
+    crate::native_probe::with_native_probe(&counted, &probe, "keywords", |executable, level| {
+        let run = std::process::Command::new(executable).output().unwrap();
+        assert!(run.status.success(), "{level}: {run:?}");
+        let report = String::from_utf8(run.stdout).unwrap();
+        println!("OPT3360 {level} input_checks other_checks\n{report}");
+        // Every attempted literal still has a check. The local constructor has
+        // two checks and the alias needs another at each comparison.
+        assert_eq!(
+            report.lines().collect::<Vec<_>>(),
+            [
+                "first 1 1",
+                "last 1 8",
+                "default 1 8",
+                "pair 1 1",
+                "alias 0 4"
+            ]
+        );
+        for operand in ["keyword", "left", "right"] {
+            let run = std::process::Command::new(executable)
+                .arg(operand)
+                .output()
+                .unwrap();
+            assert!(!run.status.success(), "{level} {operand}");
+            assert!(
+                String::from_utf8_lossy(&run.stderr)
+                    .contains("borrowed str is not canonical UTF-8"),
+                "{level} {operand}: {run:?}"
+            );
+        }
+    });
+}

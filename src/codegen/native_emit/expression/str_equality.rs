@@ -5,17 +5,27 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     pub(super) fn emit_str_equality(
         &mut self,
         op: BinaryOp,
-        left: CValue,
+        left: &ResolvedExpr,
         right: &ResolvedExpr,
         result_type: &ResolvedType,
     ) -> Result<CValue, Diagnostic> {
+        // Use the same immutable direct-place proof as str_byte_at. Inspect
+        // each operand in its own scope, before emitting any later effects.
+        // HIR loan validation keeps the backing live through the comparison.
+        let left_checked = self.str_operand_is_checked(left);
+        let left = self.emit_expr(left)?;
+        let right_checked = self.str_operand_is_checked(right);
         let right = self.emit_expr(right)?;
         self.require_type(&left.ty, &ResolvedType::Str, "Str equality left")?;
         self.require_type(&right.ty, &ResolvedType::Str, "Str equality right")?;
         self.require_type(result_type, &ResolvedType::Bool, "Str equality result")?;
         let result = self.temporary(&ResolvedType::Bool)?;
-        self.line(&format!("spx_str_require_valid({});", left.code));
-        self.line(&format!("spx_str_require_valid({});", right.code));
+        if !left_checked {
+            self.line(&format!("spx_str_require_valid({});", left.code));
+        }
+        if !right_checked {
+            self.line(&format!("spx_str_require_valid({});", right.code));
+        }
         self.line(&format!(
             "{result} = {}({}.len == {}.len && ({}.len == 0 || memcmp({}.data, {}.data, (size_t){}.len) == 0));",
             if op == BinaryOp::Ne { "!" } else { "" },

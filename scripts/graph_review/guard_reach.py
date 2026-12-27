@@ -1,4 +1,4 @@
-"""Exact reachability of lazy ensures operands over candidate returns.
+"""Exact lazy operand reachability over candidate returns or input admission.
 
 A witness can violate the clause it reaches. This says nothing about which
 values the function body actually returns.
@@ -30,12 +30,12 @@ class _Model(strength.Model):
         return predicate
 
 
-def _trace(model, tree, clause, path, guards):
+def _trace(model, tree, clause, path, guards, hits):
     # Only boolean connectives can contain another lazy expression in this
     # profile. The ordinary model eagerly evaluates both children even of
     # && and ||, so instrument their ancestors as well.
     if tree["kind"] == "unary" and tree["op"] == "!":
-        inner = _trace(model, tree["value"], clause, path + ["value"], guards)
+        inner = _trace(model, tree["value"], clause, path + ["value"], guards, hits)
         return lambda env, flip=None: not inner(env, flip)
     if tree["kind"] != "binary" or tree["left"]["type_id"] != "bool":
         predicate = model.predicates[id(tree)]
@@ -44,10 +44,10 @@ def _trace(model, tree, clause, path, guards):
     op = tree["op"]
     lazy = op in ("&&", "||")
     if lazy:
-        row = dict(ensures=clause, path=path + ["right"], op=op)
+        row = {**clause, "path": path + ["right"], "op": op}
         guards.append(row)
-    left = _trace(model, tree["left"], clause, path + ["left"], guards)
-    right = _trace(model, tree["right"], clause, path + ["right"], guards)
+    left = _trace(model, tree["left"], clause, path + ["left"], guards, hits)
+    right = _trace(model, tree["right"], clause, path + ["right"], guards, hits)
     if not lazy:
         order.require(op in ("==", "!="), "unsupported boolean connective")
         return lambda env, flip=None: order.OPS[op](left(env, flip), right(env, flip))
@@ -59,9 +59,12 @@ def _trace(model, tree, clause, path, guards):
             row.setdefault("status", "guard_dead")
         value = left(env, flip)
         if value == (op == "&&"):
-            if flip is None and "witness" not in row:
-                row["witness"] = dict(args=list(env[:-1]), result=env[-1])
-                row["status"] = "live"
+            if flip is None:
+                if hits is not None:
+                    hits.append(row)
+                if "witness" not in row:
+                    row["witness"] = _witness(row, env)
+                    row["status"] = "live"
             answer = right(env, flip)
             return not answer if flip is row else answer
         return value
@@ -69,20 +72,35 @@ def _trace(model, tree, clause, path, guards):
     return evaluate
 
 
-def _influence(guards, post, env, before):
+def _witness(row, env):
+    if "requires" in row:
+        return dict(args=list(env))
+    return dict(args=list(env[:-1]), result=env[-1])
+
+
+def _influence(guards, tests, env, before):
     for row in guards:
         if "witness" not in row or "influence_witness" in row:
             continue
         # A previously reached site may be skipped on this valuation.
         # In that case the flip never fires and the verdict cannot change.
-        after = all(test(env, row) for test in post)
+        after = all(test(env, row) for test in tests)
         if before != after:
             row["influence_witness"] = dict(
-                args=list(env[:-1]), result=env[-1], before=before, after=after
+                **_witness(row, env), before=before, after=after
             )
 
 
-def analyze(node, *, influence=False):
+def _ordinary(tests, env, reached):
+    for i, test in enumerate(tests):
+        reached.add(i)
+        if not test(env):
+            return False
+    return True
+
+
+def analyze(node, *, influence=False, requires=False):
+    order.require(not (influence and requires), "choose one guard review mode")
     model = _Model(node)  # Validate even unreachable clauses before tracing.
     # Same precharge and order cells as strength.analyze. Each execution
     # path depends only on comparisons, so it is constant within a cell.
@@ -97,16 +115,30 @@ def analyze(node, *, influence=False):
     order.require(work <= strength.MAX_WORK, "strength exceeds valuation budget")
 
     guards = []
-    post = [
-        _trace(model, tree, i, [], guards)
-        for i, tree in enumerate(node["ensures_graph"])
+    scope = "requires" if requires else "ensures"
+    hits = [] if requires else None
+    tests = [
+        _trace(model, tree, {scope: i}, [], guards, hits)
+        for i, tree in enumerate(node[scope + "_graph"])
     ]
-    if influence:
+    if requires or influence:
         work *= 1 + len(guards)
         order.require(work <= strength.MAX_WORK, "influence exceeds valuation budget")
     domain = False
     reached = set()
     for args in product(*domains):
+        if requires:
+            # Trace the unfiltered input. Classify ordinary hits only after
+            # we know the verdict of the entire ordered precondition list.
+            hits.clear()
+            admitted = _ordinary(tests, args, reached)
+            domain |= admitted
+            outcome = "admitted_only" if admitted else "rejected_only"
+            for row in hits:
+                if row.setdefault("reach_domain", outcome) != outcome:
+                    row["reach_domain"] = "both"
+            _influence(hits, tests, args, admitted)
+            continue
         if not model.pre(args):
             continue
         domain = True
@@ -117,22 +149,17 @@ def analyze(node, *, influence=False):
         )
         for result in results:
             env = (*args, result)
-            accepted = True
-            for i, test in enumerate(post):
-                reached.add(i)
-                if not test(env):
-                    accepted = False
-                    break
+            accepted = _ordinary(tests, env, reached)
             if influence:
-                _influence(guards, post, env, accepted)
+                _influence(guards, tests, env, accepted)
     for row in guards:
-        if not domain:
+        if not requires and not domain:
             row["status"] = "empty_domain"
-        elif row["ensures"] not in reached:
-            row["status"] = "blocked_by_earlier_ensures"
+        elif row[scope] not in reached:
+            row["status"] = "blocked_by_earlier_" + scope
         elif "status" not in row:
             row["status"] = "blocked_by_parent"
-        if influence:
+        if requires or influence:
             row["influence"] = (
                 "influential"
                 if "influence_witness" in row
@@ -143,17 +170,18 @@ def analyze(node, *, influence=False):
     return dict(domain="nonempty" if domain else "empty", guards=guards, work_upper=work)
 
 
-def generate(compiler, path, function, *, influence=False):
+def generate(compiler, path, function, *, influence=False, requires=False):
     source = review.read(path, review.MAX_SOURCE)
     graph, binary = review.compile_snapshot(compiler, source)
     snapshot, nodes, _ = impact.checked(graph, source, binary)
     order.require(set(nodes) == set(snapshot["functions"]), "partial inventory")
     order.require(function in nodes, "unknown function ID")
-    report = analyze(nodes[function], influence=influence)
+    report = analyze(nodes[function], influence=influence, requires=requires)
     order.require(review.read(path, review.MAX_SOURCE) == source, "source drift")
     order.require(review._file_digest(compiler) == binary, "compiler drift")
+    version = 3 if requires else 2 if influence else 1
     return dict(
-        schema="semaprax.guard-reach.v2" if influence else "semaprax.guard-reach.v1",
+        schema=f"semaprax.guard-reach.v{version}",
         authority="none",
         profile=order.PROFILE,
         compiler=binary,
@@ -170,13 +198,25 @@ def main():
     parser.add_argument("--compiler", required=True, type=Path)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--function", required=True)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--influence", action="store_true", help="test single RHS flips (v2 report)"
+    )
+    mode.add_argument(
+        "--requires",
+        action="store_true",
+        help="trace input admission and single RHS flips (v3 report)",
     )
     args = parser.parse_args()
     try:
         wire = review.encode(
-            generate(args.compiler, args.source, args.function, influence=args.influence)
+            generate(
+                args.compiler,
+                args.source,
+                args.function,
+                influence=args.influence,
+                requires=args.requires,
+            )
         )
         order.require(len(wire) <= review.MAX_REPORT, "report limit")
         sys.stdout.buffer.write(wire)

@@ -219,12 +219,18 @@ fn json_cut(text: borrow str, from: i64, to: i64) -> string
 }
 "#;
 
+// Only the final marker belongs to json_fault. Its fixed punctuation and
+// three decimal offsets bound this reverse search independently of the key.
 pub(super) const JSON_MUST_SOURCE: &str = r#"
 @id("MODULE.json_must")
 fn json_must(text: borrow str) -> Json
 {
     let value = match json_parse(text) { Ok(value) => value, Err(error) => {
-        let from = string_find(error, " at byte ", 0) + 9;
+        let mut marker = string_len(error) - 9;
+        while marker > 0 && !json_has_word(string_as_str(error), marker, str" at byte ") {
+            marker = marker - 1;
+        }
+        let from = marker + 9;
         let valid = json_is_valid_json(string_to_i64(string_slice(error, from, string_find(error, " (line", from))).unwrap_or(0), false);
         return json_null();
     } };

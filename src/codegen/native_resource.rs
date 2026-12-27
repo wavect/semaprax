@@ -182,29 +182,35 @@ pub(super) fn build_resource_abi(
 /// Receipt for complete ordinary HIR validation of this exact immutable borrow.
 /// Fields stay private to this module; selected/proof owners cannot mint it.
 /// No program clone, allocation, hash, cache, or publication authority is held.
+#[repr(transparent)]
 pub(super) struct OrdinaryValidatedProgram<'a> {
-    validation: crate::call_index::OrdinaryValidatedProgram<'a>,
+    validation: crate::call_index::ValidatedBorrow<'a>,
 }
 
 impl<'a> OrdinaryValidatedProgram<'a> {
     pub(super) fn program(&self) -> &'a ResolvedProgram {
         self.validation.program()
     }
-    pub(super) fn proof(&self) -> &crate::call_index::OrdinaryValidatedProgram<'a> {
-        &self.validation
+    pub(super) fn proof(&self) -> crate::call_index::OrdinaryValidatedProgram<'a> {
+        self.validation.receipt()
+    }
+
+    pub(super) fn from_validated(proof: crate::call_index::OrdinaryValidatedProgram<'a>) -> Self {
+        Self {
+            validation: proof.into_borrow(),
+        }
     }
 
     pub(super) fn validate_staged(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
-        Ok(Self {
-            validation: crate::call_index::OrdinaryValidatedProgram::validate_staged(program)?,
-        })
+        crate::call_index::OrdinaryValidatedProgram::validate_staged(program)
+            .map(Self::from_validated)
     }
 
     pub(super) fn validate(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
         #[cfg(test)]
         record_ordinary_validation();
         Ok(Self {
-            validation: crate::call_index::OrdinaryValidatedProgram::validate(program)?,
+            validation: crate::call_index::ValidatedBorrow::validate(program)?,
         })
     }
 }

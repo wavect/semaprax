@@ -680,10 +680,11 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/sdk.log"
-          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ source_cli:: closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
-          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 2
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
+          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 1
+          grep -F 'test result: ok. 4 passed; 0 failed;' "$log"
           grep -F 'direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures ... ok' "$log"
-          grep -F 'test result: ok. 5 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 7 passed; 0 failed;' "$log"
           grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
       - name: Run a locked standalone Rust consumer through the generated native callback
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -733,6 +734,10 @@ jobs:
           cases=(
             webapp::tests::dashboard::
             webapp::tests::actions::
+            webapp::tests::changes::
+            webapp::tests::forms::
+            webapp::tests::the_language_card_web_example_projects
+            preplan_census_
             webapp::tests::views::
             webapp::tests::projects_entities_rules_computed_and_helpers
             ordinary_project_revision_
@@ -742,7 +747,7 @@ jobs:
           )
           log="$RUNNER_TEMP/recheck.log"
           cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 18 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 30 passed; 0 failed;' "$log"
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web

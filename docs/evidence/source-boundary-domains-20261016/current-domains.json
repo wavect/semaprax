@@ -3265,9 +3265,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "0d994ee28b22a17034c04df92c1567ca5d80d79d22f6178f0d90e9ec2e3705eb",
-      "full_raw_sha256": "801e58f7fbbc2c41caaba3b8107736dcee33784c6d15ec67601200b987da9abb",
-      "full_authenticated_production_sha256": "8ab41c7bc805363f30303ba220ec48b5e0b9e177e07386135a258513ad1974d2"
+      "full_manifest_sha256": "b2737da1990ba2545f893b918cf5603aaf20a5b4829abb0ecb305840ae57a28d",
+      "full_raw_sha256": "bf5731b9937abbc7f54757de0e92c6dae7cb324e5fe343b6639f7abbb155527c",
+      "full_authenticated_production_sha256": "2fa56852c35da3e1c3f8063fde2ffa005f3a392667878ebcf5759784988576f6"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3639,6 +3639,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/locals/view_read_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/root_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/view_call_tests.rs",
         "src/workspace_graph/expected_projection/mode6_identity/view_tests.rs",
@@ -4598,9 +4599,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "b81eec212c0e24f76413ead3886d357e2a222e708caf2ec658b1b4ee9b1f6f49",
-      "full_raw_sha256": "30a9447f6652bd90803d09983f53c910b1b9e5fbffeb81a586690395c7a05bc3",
-      "full_authenticated_production_sha256": "b884277104b35e28c0a2fde317c270802019906a47c379a888ef271a5a5599c7"
+      "full_manifest_sha256": "b0b5cdc6e8edecae7034d631442a34d0979754e6d48bc7993e05fb8474103e7d",
+      "full_raw_sha256": "5b320f282ca574089d94f3a74771387c4e79c58d0d793ecb713e71f6fd794736",
+      "full_authenticated_production_sha256": "afcd031388f7e5d2fa341c8a01ea28202e7bab5bdfec1654c7546a0a411776b7"
     }
   }
 }

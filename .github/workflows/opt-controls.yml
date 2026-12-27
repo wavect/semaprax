@@ -132,6 +132,65 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
+      - name: Compare ordered loan endpoints and authenticated dependency closure
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_exact_order_payment_and_release
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reject_foreign_owner_before_reading
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reconcile_complete_funded_attachment
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_single_slice_preserves_union_and_payer_frontiers
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_single_slice_reconciles_paid_plans
+            loan_plan::cfg_directory::tree::height_tests::compact_height_compiles_the_complete_previous_tree_and_map
+            loan_plan::cfg_directory::tree::height_tests::compact_height_real_layouts_exact_short_sticky_and_drop
+            loan_plan::cfg_directory::tree::height_tests::compact_height_removal_rebalances_and_drains_in_order
+            loan_plan::cfg_directory::tests::full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debits
+            loan_plan::cfg_directory::live_receivers_tests::paid_seed_clone_cursor_and_remove_literal_heap_debit_exact_short_full_drop
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_exact_short_sticky_and_complete_drop
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_exact_alias_lookups_payment_and_drop
+            hir::canonical_loan_storage::caller::stream::tests::entire_immediate_sources_and_independent_old_receivers_are_authenticated
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::successor::successor_duplicate_and_foreign_keys_never_publish_or_pay_for_a_link
+            project::program_link::tests::a_dependency_is_joined_as_far_as_the_project_calls_it
+            project::program_link::tests::a_dependency_has_only_the_authority_of_the_entry_module
+            project::program_link::tests::a_dependency_does_not_import_the_project
+            project::program_link::tests::import_closure_preserves_membership_order_and_parse_refusals
+            project::program_link::tests::import_closure_indexes_dense_repeated_cycles_once
+          )
+          log="$RUNNER_TEMP/loan-and-dependencies.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --nocapture --test-threads=1 --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Exercise dependency linking on both backends and standalone call spans
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-check.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
+            done
+          }
+          check_rows --test project program_main::a_program_calls_bundled_packages_on_both_engines
+          cases=(
+            cli_driver::cli::lsp::hierarchy::tests::standalone_call_extents_visit_each_declaration_once
+            cli_driver::cli::lsp::hierarchy::tests::standalone_call_extents_preserve_method_record_and_missing_spans
+            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::names::language_server_nested_manifest_skips_only_unlisted_projects_within_the_open_folder
+            language_server::names::language_server_nested_manifest_keeps_the_nearest_owner_and_its_refusals
+          )
+          check_rows --test projections "${cases[@]}"
+          exit "$failed"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

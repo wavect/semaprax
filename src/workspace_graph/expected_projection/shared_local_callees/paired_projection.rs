@@ -177,8 +177,13 @@ pub(in crate::workspace_graph::expected_projection) fn estimate_with_census<'p, 
         runtime.add_split(synthetic_main.total, synthetic_main.string_bytes)?;
         runtime.add_identity_carriers(synthetic_main.identity_carriers)?;
     }
-    let (scalar_slots, descriptor_text) =
-        super::super::mode6_identity::discounts(program, authored, programs, include_imports)?;
+    let (scalar_slots, descriptor_text) = super::super::mode6_identity::with_roots(
+        program,
+        authored,
+        programs,
+        include_imports,
+        Some(&mut raw),
+    )?;
     identity_slots = identity_slots
         .checked_sub(scalar_slots)
         .expect("scalar calls retain their expression and callee identity slots");

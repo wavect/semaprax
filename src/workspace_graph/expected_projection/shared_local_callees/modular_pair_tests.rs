@@ -90,7 +90,10 @@ fn full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms()
         } else {
             assert!(current.is_err());
         }
-        let pair = estimates(ctx.program, &i, &p, Some(maximum), 6, true, None).unwrap();
+        let pair = super::super::super::mode6_identity::prior_roots(|| {
+            estimates(ctx.program, &i, &p, Some(maximum), 6, true, None)
+        })
+        .unwrap();
         let current = if imports { pair.0 } else { pair.1 };
         assert_eq!(local.slots, 2);
         assert_eq!(

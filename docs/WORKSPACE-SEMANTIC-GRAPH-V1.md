@@ -535,6 +535,22 @@ can therefore cost more. Whole immediate-linear and pre-proof forecasts remain
 independent controls; application fit and net savings require current execution.
 Source and regression definitions await executable qualification (#898).
 
+In the final uncached mode 6 pair only, the resolver places ordinary
+preconditions and postconditions directly in expression vectors and the body
+directly in the function. Each authenticated local literal, unary, binary,
+conditional, variable or block root in those positions can omit the same six
+auxiliary carriers once in each estimate (#3302). Children keep their own
+positions. Calls earn no new credit. The exact module and function witnesses
+must belong to the current source, with an explicit identity and distinct
+source spans. Incomplete walks, generics, methods, closures, invariant
+re-resolution, annexes and synthetic bodies keep their allowances.
+The existing identity scratch account prepays 512 bytes per participating
+arm, inspected local type, completed owner selector and attempted direct
+root, including misses. All earlier receipts, expression and function
+storage, bookkeeping, cleanup, loan and live builder charges remain.
+A smaller bound alone establishes neither application admission nor a
+physical allocation reduction.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical

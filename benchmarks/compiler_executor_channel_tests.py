@@ -161,6 +161,25 @@ class CompletionChannelChecks(unittest.TestCase):
                 self.assertEqual(len(sent), int(stage in ('queued', 'timely')))
                 self.assertIsNone(session._deadline)
 
+    def test_deadline_completion_keeps_the_shorter_command_window(self):
+        with mock.patch.object(runtime, 'require_authority'), \
+                mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:
+            for adoption in (5.99, 6):
+                clock.return_value = 0
+                session, _ = self.session()
+                owned = channel.CompletionChannel(session)
+                with session._within(100):
+                    token = session.execute_owned(owned, self.argv(), '/candidate', timeout=1)
+                    self.assertEqual(session._deadline, 100)
+                    clock.return_value = adoption
+                    if adoption == 6:
+                        with self.assertRaisesRegex(Refusal, 'timeout'):
+                            owned.consume(session, token, self.argv(), '/candidate')
+                    else:
+                        reply = owned.consume(session, token, self.argv(), '/candidate')
+                        self.assertEqual(reply['exit_code'], 0)
+                    self.assertIsNone(owned._active)
+
     def test_deadline_revokes_late_command_and_burns_late_adoption(self):
         with mock.patch.object(runtime, 'require_authority'), \\
                 mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:

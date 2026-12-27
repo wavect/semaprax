@@ -535,7 +535,15 @@ fn complete_original_receiver_and_all_joined_source_inverses_remain_byte_exact()
         }
         assert_eq!(restored, before, "complete source {index}");
     }
-    assert_eq!(include_str!("original.rs"), inputs[0].1);
+    // Remove only the new out-of-domain refusal from the executable
+    // predecessor before comparing its complete archived source.
+    let saved = include_str!("original.rs");
+    let refusal = "            Type::Never | Type::U32 => false,";
+    assert_eq!(saved.matches(refusal).count(), 1);
+    assert_eq!(
+        saved.replacen(refusal, "            Type::Never => false,", 1),
+        inputs[0].1
+    );
     let root = inputs[0].0;
     for path in [
         "generic_type_import/original.rs",

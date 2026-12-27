@@ -72,7 +72,10 @@ fn complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserv
         snapshot("src/workspace_graph/shape_identity.rs")
     );
     let old_validation = snapshot("src/workspace_graph/validation.rs");
-    let rebuilt_validation = include_str!("before_validation785.rs").replace("    graph_error, prelude_binding, reserve_builder_structure, AuthoredDeclaration,\n    ResolvedModuleInput, WorkspaceDeclarationFact,\n","    graph_error, prelude_binding, reserve_builder_structure,\n    AuthoredDeclaration, ResolvedModuleInput, WorkspaceDeclarationFact,\n")
+    let saved = include_str!("before_validation785.rs");
+    let leaf = "            | hir::ResolvedType::U32\n";
+    assert_eq!(saved.matches(leaf).count(), 1);
+    let rebuilt_validation = saved.replacen(leaf, "", 1).replace("    graph_error, prelude_binding, reserve_builder_structure, AuthoredDeclaration,\n    ResolvedModuleInput, WorkspaceDeclarationFact,\n","    graph_error, prelude_binding, reserve_builder_structure,\n    AuthoredDeclaration, ResolvedModuleInput, WorkspaceDeclarationFact,\n")
         .replace("#[path = \"../validation/before_roots.rs\"]\n", "")
         .replace("\nuse super::before785::top_level_declaration;\n", "")
         .replace(

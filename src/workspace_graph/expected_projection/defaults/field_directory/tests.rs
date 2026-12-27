@@ -150,7 +150,7 @@ fn complete_current_value_owner_sources_restore_every_original_byte() {
     use sha2::{Digest, Sha256};
     // Named lexical adapters for the deeper compiled old receiver. Restore its
     // complete original function, never only a signature or selected fields.
-    let saved = include_str!("../original.rs");
+    let saved = super::super::error_custody_tests::before_u32(include_str!("../original.rs"));
     let saved_imports = r#####"use super::{
     checked_builder_sum, collection_constructor, graph_error, reserve_builder_structure,
     Diagnostic, Expr, ExprKind, FieldInitializer, Span, StructuralCost, Type, TypeDeclaration,

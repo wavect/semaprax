@@ -168,12 +168,20 @@ fn complete_executable_predecessor_and_plain_module_receipts_remain_exact() {
     let packet: serde_json::Value =
         serde_json::from_str(include_str!("interface_source_inverse.json")).unwrap();
     assert_eq!(packet["owners"].as_array().unwrap().len(), 4);
+    // Both executable censuses above include the new leaves. Recover the
+    // exact historical input for the independent source digest and inverse.
+    let mut names = include_str!("../names.rs").to_owned();
+    for leaf in [
+        "                | Type::U32\n",
+        "                    | ExprKind::Uint32(_)\n",
+    ] {
+        assert_eq!(names.matches(leaf).count(), 1);
+        names = names.replacen(leaf, "", 1);
+    }
     for row in packet["owners"].as_array().unwrap() {
         let path = row["source"].as_str().unwrap();
         let current = match path {
-            "src/workspace_graph/expected_projection/private_layout/names.rs" => {
-                include_str!("../names.rs")
-            }
+            "src/workspace_graph/expected_projection/private_layout/names.rs" => names.as_str(),
             "src/workspace_graph/expected_projection/private_layout.rs" => {
                 include_str!("../../private_layout.rs")
             }

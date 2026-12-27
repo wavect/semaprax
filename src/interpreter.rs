@@ -4464,11 +4464,13 @@ impl Evaluator<'_> {
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
+        if depth == 0 {
+            evaluation_stack::clear();
+        }
         // A function with a very large native frame counts as several frames.
         let extra = self.frame_facts(function).0 as usize - 1;
-        if depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH
-            || evaluation_stack::is_low(depth)
-        {
+        let full = depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH;
+        if full || evaluation_stack::is_low(depth) {
             if function.cleanup_plan.lexical_control.is_some() {
                 let mut frame = Environment::from(values);
                 frame.control = lexical_control::frame_control(function)?;
@@ -4479,6 +4481,12 @@ impl Evaluator<'_> {
                     &function.body.id,
                 )?;
             }
+            evaluation_stack::record(
+                (!full).then_some(depth),
+                &function.name,
+                function.id.as_str(),
+                function.span,
+            );
             return Err(Flow::DepthExceeded);
         }
         let selected = self

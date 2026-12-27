@@ -97,6 +97,43 @@ backing, receivers and teardown keep their complete new invoice even when
 zero calls qualify. Cold losses and whole-caller deltas require actual owning
 measurements, not subtraction of a source-derived expression alone.
 
+### Byte callees and temporary signatures (#3353)
+
+The mode-six estimate still charges the entire extra callee slot for
+`byte_len` and `byte_get`. The test-only observation starts with resolved,
+validated calls. A spelling alone cannot distinguish lexical bindings,
+imports, methods, generated calls or malformed inputs. No source selector or
+admission credit follows from these examples.
+
+| Consumer | Byte operations |
+| --- | --- |
+| HIR expression | `FinishByteOp` stores a compiler-static declaration ID. Cloning that ID requires zero text backing. |
+| Declaration index | The operation adds no authored declaration. |
+| Type index | The callee adds no type key. The `Option<u8>` result of `byte_get` and its prelude identities retain separate charges. |
+| Call index | The site and forward set clone the static ID. The owned expression key stays charged. |
+| Validation sets | Byte parameter validation and replay can consult the operation tag. They still check arguments and result types. |
+| Cleanup inventory | Argument traversal retains its own storage and expression identities. |
+| Cleanup plan | Neither operation propagates a failing call status. The builder still creates an owned temporary signature with the operation text in each parameter ID. |
+| Retained call edges | A compiler operation has no authored function import edge. Clones in call sets preserve the static ID. |
+
+In particular, `cleanup_plan/build.rs` calls `byte_ops::resolved_params`.
+Each temporary `ValueId::intrinsic_parameter` formats the 14-byte operation
+name, `.param.` and one digit. The active ledger charges 22 bytes for length
+and 44 for get. The temporary vector, names, string buffers and shared ID
+backings also occupy memory. The write debit alone does not establish a
+separate bound on that storage. Removing the whole sixteen-copy allowance
+would require proving a distinct payer or eliminating those temporaries
+while preserving each write and refusal.
+
+The `mode6_identity::byte_callee_tests` controls use the checked-in
+`at_in` and `skip_space` bodies and contract, with and without a separate
+provider. Increasing only the maximum ID width by one and subtracting the
+independent prelude increment isolates the occurrence charge in both the
+full and retained estimates, including the previous header calculation.
+The printed four-slot envelope is a gross comparison with zero credit.
+The controls also exercise exact and short payments and observe requested
+allocation through drop. They make no application fit or RSS claim.
+
 ## Ordinary empty-renewal branch clone
 
 The ordinary ActiveBuilder path-state branch receiver has a separate empty-map

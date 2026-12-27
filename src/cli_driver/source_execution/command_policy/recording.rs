@@ -352,8 +352,13 @@ impl Recording {
         if self.granted.len() > EFFECTS.len() {
             return false;
         }
-        let grants = EFFECTS.map(|effect| self.granted.iter().any(|name| name == effect));
-        grants[5] && self.granted == granted_names(grants)
+        // Each grant must consume a distinct slot in the recorder's order.
+        let mut allowed = EFFECTS.into_iter();
+        self.granted.iter().any(|name| name == super::CLOCK_READ)
+            && self
+                .granted
+                .iter()
+                .all(|name| allowed.any(|effect| name == effect))
     }
 
     pub(super) fn take_stdin(&mut self) -> Vec<u8> {

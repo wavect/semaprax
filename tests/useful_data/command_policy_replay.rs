@@ -439,8 +439,15 @@ fn recorded_clock_refuses_invalid_witnesses_and_changed_results_without_a_case()
         reject(&wrong_count, 1, "clock read count");
     }
     let mut ungranted = recording.clone();
-    ungranted["granted"] = json!([]);
-    reject(&ungranted, 1, "recording lacks a clock.read grant");
+    for grants in [
+        json!([]),
+        json!(["clock.read", "clock.read"]),
+        json!(["clock.read", "fs.read"]),
+        json!(["unknown", "clock.read"]),
+    ] {
+        ungranted["granted"] = grants;
+        reject(&ungranted, 1, "recording lacks a clock.read grant");
+    }
     let mut conflict = recording.clone();
     conflict["calls"][1]["clock_read"]["ms"] = json!(124);
     reject(&conflict, 1, "recorded clock reads disagree");
@@ -449,7 +456,12 @@ fn recorded_clock_refuses_invalid_witnesses_and_changed_results_without_a_case()
         outside["calls"] = json!([{"clock_read":{"ms":ms}},{"clock_read":{"ms":ms}}]);
         reject(&outside, 1, "must be between 0 and");
     }
-    for answer in [json!({}), json!({"ms":"123"}), json!([123])] {
+    for answer in [
+        json!({}),
+        json!({"ms":"123"}),
+        json!({"ms":123, "extra":0}),
+        json!([123]),
+    ] {
         let mut invalid = recording.clone();
         invalid["calls"][1]["clock_read"] = answer;
         reject(&invalid, 2, "invalid recording");

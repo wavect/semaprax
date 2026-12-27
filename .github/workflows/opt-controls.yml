@@ -6,11 +6,15 @@ on:
         description: Measure the three Project owners and Normalizer under the original 64 MiB limit
         type: boolean
         default: false
+      original_receivers:
+        description: Check only the selected replay, codec and quantifier controls on the historical-limit image
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   controls:
-    if: ${{ !inputs.original_cap }}
+    if: ${{ !inputs.original_cap && !inputs.original_receivers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -24,7 +28,7 @@ jobs:
       - run: python3 -B scripts/test_review_source_controls.py -v
 
   original-cap:
-    if: inputs.original_cap
+    if: inputs.original_cap || inputs.original_receivers
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -53,6 +57,7 @@ jobs:
           test "$(git diff --shortstat | xargs)" = '2 files changed, 3 insertions(+), 3 deletions(-)'
           git diff
       - name: Measure original limit on four owners with one build
+        if: inputs.original_cap
         shell: bash
         run: |
           set -euo pipefail
@@ -64,3 +69,51 @@ jobs:
           done
           test "${#executable[@]}" = 1
           python3 -IB scripts/measure_opt903.py "${executable[0]}" target/debug/semaprax
+      - name: Check nested quantifiers and both unchanged production codec fixtures
+        if: inputs.original_receivers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            printing_web::loop_invariants::nested_quantifier_binders_keep_free_reads_and_the_outer_list_element
+            printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
+            printing_web::loop_invariants::quantified_result_spelling_preserves_literals_and_longer_identifiers
+            printing_web::loop_invariants::quantifier_loop_names_keep_the_values_of_captured_parameters
+            printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
+            printing_web::quantifier_bounds::the_element_type_decides_direct_and_canonical_quantifier_bounds
+            printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
+            printing_web::quantifier_bounds::conflicting_quantifier_bound_types_still_refuse_the_argument
+            string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once
+            string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output
+          )
+          log="$RUNNER_TEMP/owners.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax \
+            --test language --test native -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check original-budget Project receivers, frame growth and immediate PLAN predecessors
+        if: inputs.original_receivers
+        shell: bash
+        run: |
+          set -euo pipefail
+          frame=cleanup_plan::replay::factored::canonical_shared::inline_singleton::tests
+          pair=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests::pair_scope_tests
+          cases=(
+            workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
+            workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure
+            cleanup_plan::replay::expression_facts::receiving::retained::case_certified::lookup_tests::receiving::whole_immediate_ordinary_result_exact_short_zero_and_real_nm_are_observed
+            "$frame::genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_old"
+            "$frame::acyclic_singleton_preserves_both_distinct_targets_under_one_label"
+            "$frame::singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short"
+            "$frame::every_signature_state_and_cumulative_frame_capacity_matches_the_whole_old_owner"
+            "$pair::fused_pair_matches_immediate_886_empty_short_many_tails_every_work_cut_and_exact_invoice"
+            "$pair::fused_whole_immediate_886_oracle_and_original_cursor_have_exact_finite_glue"
+          )
+          log="$RUNNER_TEMP/receivers.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done

@@ -69,6 +69,20 @@ commands or output. The authored-source token proxy and conditional API price
 remain whole-attempt measurements. Current-compiler replay needs the original
 pre-repair source and input bytes, and fresh matched observations remain pending.
 
+For paired evidence, add `--verify-rollouts` to that invocation. In the same
+directory, supply `semaprax-02.jsonl`, `semaprax-02.rollout.jsonl` and the
+corresponding two files for `03`. Use the campaign's archived rollout copies.
+The runner redacted and reserialized them before hashing.
+
+Paired mode reads regular files of at most 64 MiB each, with at most 4 MiB
+per JSONL event including its terminator. It checks matching thread identity
+and both file hashes against the pinned recount for each trial. The report
+adds `trace_pair` with expected and observed hashes only after both pairs
+pass. A refusal produces no partial report. Thread IDs, commands, prompts and
+payloads stay private. Without this option `rollout_sha256` remains the
+expected hash alone. Trace identity cannot establish the failing file or input
+bytes, avoided cost or current compiler behavior.
+
 ## Fresh current-compiler repeat after chronological round 7 (2026-10-09; adapter profile round 6)
 
 A distinct, completed campaign used compiler source `398b051e6e7a06ac49ecf77d9292831401430de0` and the pinned binary recorded below. SEMAPRAX accepted 3/5 attempts and TypeScript 4/5; all three rejected attempts failed the same `literal-plus-timezone` text and JSON checks. All ten attempts were resource-clean. This is a descriptive matched campaign, not evidence of a winner, a causal language comparison, or an efficiency advantage. It retains the adapter's `round: 6` metadata; the new plan and artifact namespace are chronologically after the previously published round-seven campaign and do not overwrite or renumber it.

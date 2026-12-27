@@ -104,6 +104,23 @@ function dashboard() {
         enums[f.enum].map((c) => h("p", {}, `${c}: ${D[e.path].filter((r) => r[f.name] === c).length}`))))))));
 }
 
+// A view has only the current readable row. Its results can fill text slots
+// and select a predefined emphasis, never supply markup, links or CSS.
+function customView(e, row, href) {
+  const title = (text) => href ? link(href, text, "view-title") : h("h2", { class: "view-title" }, text);
+  try {
+    const v = e.view(row);
+    return h("div", { class: "custom-view" + (v.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, title(v.title || `#${row.id}`),
+        v.badge && h("span", { class: "view-badge" }, v.badge)),
+      v.subtitle && h("p", { class: "view-subtitle" }, v.subtitle));
+  } catch {
+    // A checked presentation trap is local to this row and grants no action.
+    return h("div", { class: "custom-view view-failed" }, title(`#${row.id}`),
+      h("p", { role: "status" }, "View unavailable"));
+  }
+}
+
 // The board is a second projection of the same visible page. Never synthesize
 // a transition here. The edit form intersects workflow edges and row policy.
 function workflowBoard(e, field, rows) {
@@ -116,8 +133,8 @@ function workflowBoard(e, field, rows) {
     return h("li", { class: "ticket" },
       h("div", { class: "ticket-top" }, h("span", {}, `#${r.id}`),
         canW(e, r) && link(href + "/edit", "Edit")),
-      link(href, labelOf(e.path, r.id) || `#${r.id}`, "ticket-title"),
-      tags.map((f) => h("div", { class: "ticket-meta" },
+      e.view ? customView(e, r, href) : link(href, labelOf(e.path, r.id) || `#${r.id}`, "ticket-title"),
+      !e.view && tags.map((f) => h("div", { class: "ticket-meta" },
         h("span", {}, f.name), h("span", {}, cell(f, r[f.name])))));
   };
   return h("div", { class: "board", role: "region", "aria-label": "Workflow by " + field.name, tabindex: "0" },
@@ -128,7 +145,7 @@ function workflowBoard(e, field, rows) {
 
 const LS = Object.create(null); // per-entity list state
 function listView(e) {
-  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: "" });
+  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: e.view ? ":cards" : "" });
   const cols = colsOf(e), strs = e.fields.filter((f) => f.type === "string");
   const workflows = e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
@@ -167,8 +184,11 @@ function listView(e) {
     const page = rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
     for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
     box.replaceChildren(
-      field ? workflowBoard(e, field, page) : h("div", { class: "table-scroll" }, table(page)),
-      rows.length ? null : h("p", { class: "mut" }, "No rows."),
+      field ? workflowBoard(e, field, page) :
+        S.board === ":cards" ? h("ul", { class: "view-grid" }, page.map((r) =>
+          h("li", {}, customView(e, r, `#/${e.path}/${r.id}`)))) :
+        h("div", { class: "table-scroll" }, table(page)),
+      ...(rows.length ? [] : [h("p", { class: "mut" }, "No rows.")]),
       h("div", { class: "bar pager" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
         h("span", { role: "status" }, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
         h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›")));
@@ -179,8 +199,8 @@ function listView(e) {
     buttons.push([name, button]);
     return button;
   };
-  const switcher = workflows.length > 0 && h("div", { role: "group", "aria-label": "View", class: "views" },
-    view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
+  const switcher = (e.view || workflows.length > 0) && h("div", { role: "group", "aria-label": "View", class: "views" },
+    e.view && view(":cards", "Cards"), view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
   const bar = h("div", { class: "bar filters" }, switcher,
     strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
     e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { S.filters[f.name] = ev.target.value; reset(); } },
@@ -224,6 +244,7 @@ function detailView(e, row) {
   }
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
     h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
+    e.view && customView(e, row),
     h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)))])), back,
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }

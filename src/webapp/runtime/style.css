@@ -115,3 +115,17 @@ ul.hist ul { margin:2px 0 6px; padding-left:18px; color:var(--mut); }
   .pager { font-size:.86rem; }
   .pager button { padding:6px; }
 }
+.view-grid { list-style:none; padding:0; margin:4px 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr)); gap:14px; }
+.custom-view { padding:18px 20px; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
+.view-grid .custom-view { height:100%; }
+.view-line { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; justify-content:space-between; }
+.view-title { color:var(--fg); font-size:1.12rem; line-height:1.35; font-weight:650; letter-spacing:-.02em; margin:0; }
+a.view-title { text-underline-offset:.18em; text-decoration-color:var(--line); }
+a.view-title:hover { text-decoration-color:var(--acc); }
+.view-subtitle { margin:6px 0 0; font-variant-numeric:tabular-nums; color:var(--quiet); }
+.view-badge { border-radius:5px; background:var(--bg); padding:3px 8px; font-size:.8rem; font-weight:600; }
+.ticket .custom-view { margin-top:10px; padding:4px 0; border:none; border-radius:0; }
+.custom-view.is-highlighted { box-shadow:inset 4px 0 var(--acc); }
+.ticket .is-highlighted { padding-left:12px; }
+.is-highlighted .view-badge { background:var(--acc); color:var(--card); }
+.view-failed p { color:var(--err); margin:4px 0 0; }

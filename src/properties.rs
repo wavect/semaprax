@@ -798,7 +798,9 @@ impl<'a> Analyzer<'a> {
             ExprKind::Int(value) => Outcome::Value(Value::Int(*value)),
             ExprKind::Int32(value) => Outcome::Value(Value::Int32(*value)),
             ExprKind::Uint8(value) => Outcome::Value(Value::Uint8(*value)),
-            ExprKind::Usize(_) => Outcome::Unsupported(REASON_UNSUPPORTED_PARAMETER_TYPE),
+            ExprKind::Uint32(_) | ExprKind::Usize(_) => {
+                Outcome::Unsupported(REASON_UNSUPPORTED_PARAMETER_TYPE)
+            }
             ExprKind::Char(value) => Outcome::Value(Value::Char(*value)),
             ExprKind::Float32(value) => Outcome::Value(Value::Float32(f32::from_bits(*value))),
             ExprKind::Float64(value) => Outcome::Value(Value::Float64(f64::from_bits(*value))),
@@ -1274,7 +1276,7 @@ impl InputKind {
             Type::F32 => InputKind::Float32,
             Type::F64 => InputKind::Float64,
             Type::Bool => InputKind::Bool,
-            Type::Usize
+            Type::U32 | Type::Usize
             | Type::String
             | Type::Str
             | Type::SliceU8 | Type::StringMap

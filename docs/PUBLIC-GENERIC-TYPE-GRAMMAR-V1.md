@@ -50,7 +50,7 @@ with no type parameters is admitted and renders an empty argument list
 (`@13:grammar.plain<>`), so a concrete record and a zero-argument instance have
 one spelling rather than two.
 
-Every other checked type rejects with exactly one closed reason:
+Every other checked type in the v1 input profile rejects with exactly one closed reason:
 
 | Reason | Rejected type |
 | --- | --- |
@@ -129,6 +129,12 @@ limits, and a recursive call never resets one. Reaching a bound is a refusal
 | `SPX-PG102` | a grammar bound was reached |
 | `SPX-PG103` | submitted bytes are not a canonical term |
 | `SPX-PG104` | submitted bytes parse but do not equal the independently recomputed term |
+| `SPX-PG105` | the checked type is outside the v1 input profile |
+
+Staged `u32` has no v1 term. Encountering it during classification or
+field substitution reports `SPX-PG105`, including inside a type argument.
+The twelve `SPX-PG101` reasons stay unchanged. Submitted text `u32` still
+fails parsing with `SPX-PG103` before replay examines the checked type.
 
 Replay compares bytes. `verify_term` parses the submitted bytes, requires them
 to be their own canonical rendering, independently recomputes the term from the

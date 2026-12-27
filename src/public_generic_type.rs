@@ -29,7 +29,7 @@
 //! `Slice<u8>`, inline byte arrays, `unit`, function types, compiler-owned
 //! nominals, classes, variants, and resources — rejects with one closed
 //! reason. Widening the vocabulary is a new grammar version, never a silent
-//! admission.
+//! admission. Staged HIR outside the v1 input domain is refused separately.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,6 +67,8 @@ pub const GRAMMAR_CAPACITY: &str = "SPX-PG102";
 pub const MALFORMED_TERM: &str = "SPX-PG103";
 /// Submitted bytes parse but do not equal the independently recomputed term.
 pub const TERM_REPLAY_MISMATCH: &str = "SPX-PG104";
+/// A staged compiler type has no representation in the v1 input domain.
+pub const OUTSIDE_INPUT_PROFILE: &str = "SPX-PG105";
 
 /// Why a checked type is outside the grammar. Closed: a new reason is a new
 /// grammar version, and no reason means "partly admitted".
@@ -333,6 +335,13 @@ impl Budget {
     }
 }
 
+fn staged_u32() -> Diagnostic {
+    Diagnostic::io_static(
+        OUTSIDE_INPUT_PROFILE,
+        "staged `u32` is outside the Public Generic Type Grammar v1 input profile",
+    )
+}
+
 fn capacity(subject: &str) -> Diagnostic {
     Diagnostic::io(
         GRAMMAR_CAPACITY,
@@ -426,7 +435,8 @@ fn record_fields(
     }
 }
 
-/// Classify one checked type into the grammar, or return its closed rejection.
+/// Classify one checked type. Staged HIR outside the input profile has
+/// no v1 rejection reason and cannot produce a grammar term.
 pub fn classify(
     inventory: &TypeInventory<'_>,
     ty: &ResolvedType,
@@ -446,6 +456,7 @@ fn classify_with(
     match ty {
         ResolvedType::I64 => Ok(GrammarTerm::Scalar(GrammarScalar::I64)),
         ResolvedType::I32 => Ok(GrammarTerm::Scalar(GrammarScalar::I32)),
+        ResolvedType::U32 => Err(staged_u32()),
         ResolvedType::U8 => Ok(GrammarTerm::Scalar(GrammarScalar::U8)),
         ResolvedType::Usize => Ok(GrammarTerm::Scalar(GrammarScalar::Usize)),
         ResolvedType::Char => Ok(GrammarTerm::Scalar(GrammarScalar::Char)),
@@ -536,6 +547,7 @@ fn substitute(
 ) -> Result<ResolvedType, Diagnostic> {
     budget.visit(depth)?;
     Ok(match ty {
+        ResolvedType::U32 => return Err(staged_u32()),
         ResolvedType::TypeParameter {
             owner: parameter_owner,
             index,

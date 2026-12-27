@@ -59,7 +59,7 @@ fn run_wasm_status(body: &str, status: u32, value: i64, refusal: &str, domain: O
     run_host(&bytes, status, value, refusal, domain);
 }
 
-fn run_host(bytes: &[u8], status: u32, value: i64, refusal: &str, domain: Option<&str>) {
+pub(super) fn run_host(bytes: &[u8], status: u32, value: i64, refusal: &str, domain: Option<&str>) {
     let fixture = crate::temp_dir::TempDir::new("owned-leaf-vec");
     let path = fixture.join("case.wasm");
     std::fs::write(&path, bytes).unwrap();

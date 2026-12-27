@@ -150,11 +150,15 @@ fn diagnostic_ranges_related_share_the_target_and_follow_replacements() {
 
 #[test]
 fn diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order() {
-    let source = "module demo;\r\n@id(\"demo.main\") fn main() -> i64 {\r\n    let sign = \"🙂é\"; let _kept = 2; let spare = 3;\r\n    string_len(sign) + _kept\r\n}\r\n";
+    let source = "module demo;\r\n@id(\"demo.main\") fn main() -> i64 {\r\n    let sign = \"🙂é\"; let _kept = 2; let spare = 3;\r\n    string_len(sign) + _kept\r\n}\r\n@id(\"demo.idle\") fn idle() -> i64 { let unused = 4; 0 }\r\n";
     let uri = "untitled:fixes";
+    // A string literal rules out the scalar-only unused-binding proof
+    // for main. Keep the Unicode rename and exercise an independent unused
+    // binding in idle, where the proof does apply.
     // Only one candidate-validation pass. Both projections use those edits.
     let fixes = lint::file_fixes(LABEL, source, 0..source.len());
     assert_eq!(fixes.len(), 2);
+    assert_ne!(fixes[0].finding().0, fixes[1].finding().0);
     let actions = Actions::new(source, &fixes);
     let mut given = vec![Value::Null];
     for fix in &fixes {

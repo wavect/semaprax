@@ -498,11 +498,32 @@ fn complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row() {
                 } else {
                     Greater
                 };
+                // Before the empty-name selector the balanced tree lost
+                // in mode 5. Retain that strict historical direction, and
+                // independently require the exact savings and crossover.
+                let current_direction = if shape == 3 && mode == 5 {
+                    let previous = super::super::joint::empty_tests::previous(forecast).unwrap();
+                    assert_eq!(
+                        previous
+                            .retained_clone_and_hir
+                            .cmp(&old.retained_clone_and_hir),
+                        expected,
+                    );
+                    let packed = size_of::<([usize; 24], [&str; 2], [bool; 4])>();
+                    let selector = size_of::<[usize; 2]>() + size_of::<[bool; 2]>();
+                    assert_eq!(
+                        current.retained_clone_and_hir + 17 * groups * (packed - selector),
+                        previous.retained_clone_and_hir,
+                    );
+                    Less
+                } else {
+                    expected
+                };
                 assert_eq!(
                     current
                         .retained_clone_and_hir
                         .cmp(&old.retained_clone_and_hir),
-                    expected,
+                    current_direction,
                     "complete pre898 comparison at shape {shape}, mode {mode}: old={} current={}",
                     old.retained_clone_and_hir,
                     current.retained_clone_and_hir,

@@ -514,3 +514,5 @@ fn original_inventory_refuses_unpaired_source_computation_and_shadowing() {
         assert_eq!(crate::cache_codec::encode(&other).unwrap(), before);
     }
 }
+
+mod census;

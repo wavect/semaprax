@@ -3259,9 +3259,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "8f14b3318683bc9ef9a7c0367a1ca2e24010fe0e2dfd008b17013eeb0c00558b",
-      "full_raw_sha256": "e7f1ed19f06ab0877ad414609cf3b7a8fe9e799173676735a38d000484ef7a5e",
-      "full_authenticated_production_sha256": "ed9b9b0ba4dae8b4139ff50664cba7ac8825c9e3712c40b73a158ce237843f1e"
+      "full_manifest_sha256": "9a6be7e7b84517498294faf8790f08c30da8ad7be74e8d592f518d67978432b5",
+      "full_raw_sha256": "1458dd6de83f550c814e8f7ae59769c9238a589736f8849ae3b3737a386b6d8b",
+      "full_authenticated_production_sha256": "334b2faf1a53c1bd29adada0709d8af6a560cdeae4e50f1778d0799d115546ac"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3630,6 +3630,7 @@
         "src/workspace_graph/expected_projection/mode6_identity/mod.rs",
         "src/workspace_graph/expected_projection/mode6_identity/names.rs",
         "src/workspace_graph/expected_projection/mode6_identity/tests.rs",
+        "src/workspace_graph/expected_projection/mode6_identity/view_tests.rs",
         "src/workspace_graph/expected_projection/prelude_forecast.rs",
         "src/workspace_graph/expected_projection/prelude_forecast_original.rs",
         "src/workspace_graph/expected_projection/prelude_forecast_tests.rs",
@@ -4580,9 +4581,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "4ca318f7e460ce5dfeb3bcc251c9822e7d04b3c412bf11ab6045b71f3b784ba2",
-      "full_raw_sha256": "e9eb024d75d0073a9ced0761fff997968a8b5b68363490201ebc06fad9b42286",
-      "full_authenticated_production_sha256": "bdfd8d90f76b0180e4a2d527d6817a13102f3da97aada2fff586de019e94c6ca"
+      "full_manifest_sha256": "8ed68818034b4c04902154478c4ad45aec9e4f860f68f9863959e768efa6496c",
+      "full_raw_sha256": "a5e18c57cb6563616ffea1f18a7df66f260cf9434cd7df04a32d580a6bf05aed",
+      "full_authenticated_production_sha256": "634be485b63359205ea3e681c4c43fc13c5c04124e76a074bff0f66bbd7a6b26"
     }
   }
 }

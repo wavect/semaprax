@@ -94,7 +94,7 @@ jobs:
           )
           log="$RUNNER_TEMP/arity.log"
           cargo test --offline --locked --color never --no-fail-fast -p semaprax \
-            --test language --test projections -- --exact "${cases[@]}" \
+            --features unstable-workflow-profiling --test language --test projections -- --exact "${cases[@]}" \
             --test-threads=1 --format pretty 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
@@ -112,6 +112,17 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
+      - name: Count PLAN sites on three authenticated Project checks at the original limit
+        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=plan_census::authenticated_checks_at_64_mib
+          log="$RUNNER_TEMP/plan-counts.log"
+          RUST_MIN_STACK=16777216 cargo test --offline --locked --color never \
+            --features unstable-workflow-profiling -p semaprax --test project -- \
+            --ignored --exact "$name" --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
+          test "$(grep -Fxc "test $name ... ok" "$log")" = 1
       - name: Check original-budget Project receivers and remaining PLAN controls
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
@@ -124,6 +135,7 @@ jobs:
           bound=$descriptors::descriptor_bound
           carriers=$projection::call_carriers
           cases=(
+            workspace_graph::loan_retention::scratch_tests::compact_endpoints::exact_ordered_endpoint_backing_and_refusal_through_drop
             "$descriptors::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing"
             "$descriptors::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
             "$descriptors::forecast_tests::descriptor_attempts_keep_active_short_refusals_sticky_and_release_scratch"

@@ -682,7 +682,11 @@ mod compact_endpoints {
         let same = |held: &LoanEndpoint, source: &LoanEndpoint| assert_eq!(held, source);
         let old = observe(rows, current_bytes, current, same);
         let new = observe(rows, packed_bytes, pack, check);
-        let boxes = rows.iter().flat_map(parts).filter(|s| !s.is_empty()).count();
+        let boxes = rows
+            .iter()
+            .flat_map(parts)
+            .filter(|s| !s.is_empty())
+            .count();
         let nonempty = rows
             .iter()
             .filter(|row| parts(row).iter().any(|s| !s.is_empty()))
@@ -766,9 +770,8 @@ mod compact_endpoints {
         wide.kills = vec![LoanId(3); usize::from(u16::MAX)].into_boxed_slice();
         compare("width", std::slice::from_ref(&wide));
         wide.kills = vec![LoanId(3); usize::from(u16::MAX) + 1].into_boxed_slice();
-        let (((), metrics), refused, paid, first) = with_limit_usage_refusal(0, || {
-            measure(|| assert!(pack(&wide).is_none()))
-        });
+        let (((), metrics), refused, paid, first) =
+            with_limit_usage_refusal(0, || measure(|| assert!(pack(&wide).is_none())));
         assert!(!refused && first.is_none());
         assert_eq!(paid, 0);
         assert_eq!(metrics, Metrics::default());

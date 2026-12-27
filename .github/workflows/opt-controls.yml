@@ -594,6 +594,43 @@ jobs:
             fi
           done
           exit "$failed"
+      - name: Compare sparse UTF-16 batches with the original editor responses
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-editor.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            done
+          }
+          cases=(
+            cli_driver::cli::lsp::text::batched_positions_match_single_ranges_for_unsorted_and_clamped_endpoints
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
+            cli_driver::cli::lsp::names::tests::checked_names_preserve_quoted_selection_order_and_versions
+            cli_driver::cli::lsp::names::tests::local_names_follow_current_utf16_text_and_declaration_filter
+            cli_driver::cli::lsp::names::tests::dense_names_scan_each_prefix_once_even_on_one_long_line
+            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
+            cli_driver::cli::lsp::hierarchy::tests::dense_edges_items_and_references_scan_one_long_line_once_per_request
+            cli_driver::cli::lsp::hierarchy::tests::stale_ids_missing_files_and_unusual_offsets_keep_the_original_fallbacks
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_dense_unicode_single_pass_and_cap
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_related_share_the_target_and_follow_replacements
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::hierarchy::language_server_hierarchies_agree_with_the_editor_projections_on_a_project
+            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
+            language_server::lint::language_server_lints_a_project_like_the_command_line
+            language_server::language_server_keeps_no_related_location_between_checks
+          )
+          check_rows --test projections "${cases[@]}"
       - name: Check production library lints for the historical PLAN and forecast issues
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --offline --no-deps -p semaprax --lib -- -D warnings

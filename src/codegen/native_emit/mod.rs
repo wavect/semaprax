@@ -12,7 +12,7 @@ use super::{
     backend_error, c_i32, c_i64, native_box, native_byte_data, native_bytes, native_command,
     native_command_io, native_host_output, native_iter, native_resource, native_runtime,
     native_source_command, native_source_resource_command, native_vec, resource_lowering_gate,
-    COutput, NATIVE_SCALAR_RUNTIME_C,
+    COutput,
 };
 #[cfg(test)]
 use super::{
@@ -310,18 +310,15 @@ fn emit_native_prelude_inner(
     .emit(output);
     output.push_str(&resource_abi.declarations);
     output.push_str("#include <stdio.h>\n\n");
-    output.push_str(if omit_public_failure {
-        super::native_scalar_runtime::NATIVE_SCALAR_CORE_C
-    } else {
-        NATIVE_SCALAR_RUNTIME_C
-    });
+    let (u8_math, usize_math, loops) = arithmetic_profile(program);
+    super::native_scalar_runtime::emit(output, omit_public_failure, loops);
     native_list::emit_runtime(output, program);
     native_nodes::emit_runtime(output, program);
-    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::U8) {
+    if u8_math {
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
     }
-    if closure::enabled(program) || program_uses_arithmetic(program, &ResolvedType::Usize) {
+    if usize_math {
         // Gate portable u64 usize helpers so programs without usize retain exact bytes.
         output.push_str(NATIVE_USIZE_RUNTIME_C);
     }
@@ -700,36 +697,39 @@ fn program_uses_borrowed_str(program: &ResolvedProgram, include_instances: bool)
     false
 }
 
-/// Include checked arithmetic helpers for operations in bodies and contracts,
-/// including those of concrete generic instances.
-fn program_uses_arithmetic(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+/// Select byte and usize arithmetic plus loop guards in one walk, including instances.
+fn arithmetic_profile(program: &ResolvedProgram) -> (bool, bool, bool) {
+    use hir::ResolvedStatement::{LexicalWhile, While};
+    use BinaryOp::{Add, Div, Mul, Rem, Sub};
+    if closure::enabled(program) {
+        return (true, true, false);
+    }
+    let (mut byte, mut size, mut loops) = (false, false, false);
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
-    for function in program.functions.iter().chain(
-        program
-            .function_instances
-            .iter()
-            .map(|instance| &instance.function),
-    ) {
+    for function in string_runtime_functions(program, true) {
         pending.push(&function.body);
         pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
-            if &left.ty == ty
-                && matches!(
-                    op,
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
-                )
-            {
-                return true;
+            if matches!(op, Add | Sub | Mul | Div | Rem) {
+                byte |= left.ty == ResolvedType::U8;
+                size |= left.ty == ResolvedType::Usize;
             }
             pending.push(left);
             pending.push(right);
             continue;
         }
+        if let ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. } = &expression.kind
+        {
+            loops |= statements
+                .iter()
+                .any(|s| matches!(s, While { .. } | LexicalWhile { .. }));
+        }
         pending.extend(resolved_expr_children(expression));
     }
-    false
+    (byte, size, loops)
 }
 
 /// Every direct resolved child of an expression.

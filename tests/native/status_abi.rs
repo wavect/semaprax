@@ -52,6 +52,22 @@ fn sum(left: i64, right: i64) -> i64 { left + right }
 @id("case.nested")
 fn nested() -> i64 { sum(first(), second()) }
 
+@id("case.step")
+fn step(value: i64, deeper: bool) -> i64 {
+    if deeper { sum(value, 1) } else { value * 2 }
+}
+
+@id("case.outer")
+fn outer(value: i64, deeper: bool) -> i64 {
+    let mut acc = value;
+    let mut count = 0;
+    while count < 2 {
+        acc = step(acc, deeper);
+        count = count + 1;
+    }
+    acc + 2
+}
+
 @id("app.main")
 fn main() -> i64 { success() }
 "#;
@@ -277,6 +293,10 @@ fn native_scalar_status_out_abi_preserves_poison_and_exact_failures() {
 
     let program = parse(STATUS_MATRIX, Path::new("native-status-abi.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
+    for name in ["arithmetic", "call_depth"] {
+        let guard = format!("spx_runtime_invariant_failure(\"success from {name} failure\");");
+        assert_eq!(generated.matches(&guard).count(), 1);
+    }
     let probe = format!(
         r#"
 typedef spx_status_token (*spx_test_case)(struct spx_context *, int64_t *);
@@ -339,8 +359,49 @@ static int spx_test_failure(
     return 0;
 }}
 
+/* Keep one live arena across four calls. Outer and step fit exactly.
+   Entering sum must fail before its overflowing addition can execute. */
+static int spx_test_reused_context(void) {{
+    struct spx_status_entry records[3];
+    struct spx_context context = {{0}};
+    if (!spx_context_init(
+        &context, UINT64_C(102), records, UINT32_C(3), NULL, NULL, NULL
+    )) return 30;
+    spx_status_token first = SPX_STATUS_SUCCESS;
+    if (!spx_status_record_requires_false(&context, &first) || first != 1) return 31;
+    const uint32_t depth = UINT32_C(254);
+    context.call_depth = depth;
+    const int64_t poison = -INT64_C(777777777777777777);
+    int64_t result = poison;
+    if ({outer}(&context, 10, false, &result) != SPX_STATUS_SUCCESS ||
+        result != 42 || context.call_depth != depth || context.status_arena.length != 1) return 32;
+
+    result = poison;
+    spx_status_token overflow = {outer}(&context, INT64_MAX, false, &result);
+    if (overflow != 2 || result != poison || context.call_depth != depth ||
+        context.status_arena.length != 2) return 33;
+    spx_status_token denied = {outer}(&context, INT64_MAX, true, &result);
+    if (denied != 3 || result != poison || context.call_depth != depth ||
+        context.status_arena.length != 3) return 34;
+    if ({outer}(&context, 11, false, &result) != SPX_STATUS_SUCCESS ||
+        result != 46 || context.call_depth != depth || context.status_arena.length != 3) return 35;
+
+    const struct spx_normalized_status *status = spx_status_resolve(&context, first);
+    if (!status || status->code != SPX_STATUS_CONTRACT_REQUIRES_FALSE ||
+        strcmp(status->domain_id, "semaprax.contract.v1")) return 36;
+    status = spx_status_resolve(&context, overflow);
+    if (!status || status->code != SPX_STATUS_ARITHMETIC_MUL_OVERFLOW ||
+        strcmp(status->domain_id, "semaprax.arithmetic.v1")) return 37;
+    status = spx_status_resolve(&context, denied);
+    if (!status || status->code != UINT32_C(1) || status->status_class != SPX_STATUS_CLASS_ADAPTER ||
+        strcmp(status->domain_id, "semaprax.runtime.v1")) return 38;
+    return 0;
+}}
+
 int main(void) {{
-    int result = spx_test_success({success});
+    int result = spx_test_reused_context();
+    if (result != 0) return result;
+    result = spx_test_success({success});
     if (result != 0) return result;
 
 #define SPX_TEST_FAILURE(label, function, domain, code, status_class) \
@@ -411,6 +472,7 @@ int main(void) {{
         rem_overflow = c_symbol("case.rem.overflow"),
         neg = c_symbol("case.neg"),
         nested = c_symbol("case.nested"),
+        outer = c_symbol("case.outer"),
     );
 
     let root = TempDir::new("native-status");

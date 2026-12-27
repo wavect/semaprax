@@ -463,36 +463,54 @@ fn imported<'a>(
     if dependencies.is_empty() {
         return Ok(dependencies);
     }
-    // The name of a module, and those that it imports.
     let read = |source: &SemanticWorkspaceSource| {
-        let program = crate::parse(&source.source, &source.path).map_err(|_| Refusal::new())?;
+        #[cfg(test)]
+        tests::import_read(source);
+        let mut program = crate::parse(&source.source, &source.path).map_err(|_| Refusal::new())?;
         let imports: Vec<String> = program
             .module_uses
-            .iter()
-            .map(|import| import.target_module.clone())
+            .drain(..)
+            .map(|import| import.target_module)
             .collect();
-        Ok::<_, Refusal>((program.module.clone(), imports))
+        Ok::<_, Refusal>((std::mem::take(&mut program.module), imports))
     };
-    let offered = dependencies
+    // Parse every offering before any project source, even unused duplicates.
+    let (offered, targets): (Vec<_>, Vec<_>) = dependencies
         .iter()
         .map(|source| read(source))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<_, _>>()?;
     let mut pending = Vec::new();
     for source in own {
         pending.extend(read(source)?.1);
     }
-    let mut wanted = BTreeSet::new();
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Only the first provider expands a name. Taking its list both marks
+    // the name reached (even for an empty list) and moves the imports once.
+    let mut index = BTreeMap::new();
+    for (module, imports) in offered.iter().zip(targets) {
+        #[cfg(test)]
+        tests::import_probe(0);
+        index.entry(module.as_str()).or_insert(Some(imports));
+    }
     while let Some(name) = pending.pop() {
-        for (_, imports) in offered.iter().filter(|(module, _)| *module == name) {
-            if wanted.insert(name.clone()) {
-                pending.extend(imports.iter().cloned());
-            }
+        #[cfg(test)]
+        tests::import_probe(1);
+        if let Some(imports) = index.get_mut(name.as_str()).and_then(Option::take) {
+            pending.extend(imports);
         }
     }
+    // Keep every matching source in its original slot order. Later link
+    // checks still see duplicates and retain their original refusal.
     Ok(dependencies
         .into_iter()
         .zip(&offered)
-        .filter(|(_, (module, _))| wanted.contains(module))
+        .filter(|(_, module)| {
+            #[cfg(test)]
+            tests::import_probe(2);
+            matches!(index.get(module.as_str()), Some(None))
+        })
         .map(|(source, _)| source)
         .collect())
 }

@@ -834,3 +834,32 @@ cmp "$D/recreated.json" "$D/catalog-patch.json"
 python3 -IB "$READER/opt3387_image.py" report "$revision" "$D" > "$D/replayed.json"
 cmp "$D/replayed.json" "$D/report.json"
 ```
+
+### Private formatting workers at 3a321fbf6
+
+The [focused library job](https://github.com/wavect/semaprax/actions/runs/52152628155/job/161266886847)
+passed all 27 selected cases. Its separate Rust SDK build failed. These
+formatting measurements cover test-only, direct monomorphic tails. The
+production lowering and public representation remain unchanged.
+
+For #3392 the worker's typed body came from the original template and
+operands, with the signature and inventory still borrowed from an
+independent program. The ledger charged 27,808 bytes. Live storage peaked
+at 24,070 bytes and fell to zero. Execution returned zero in 142 steps,
+matching the ordinary oracle. The dedicated literal took 33.
+
+For #3394 the private image built the signature, index entry, caller and
+body from the original program. The separately resolved oracle supplied
+only the comparison. Both examples returned zero. Byte charges for the
+constructed pieces and allocator peaks for two separate image operations
+are reported separately.
+
+| Module | Signature | Index | Caller | Body | Clone peak | Clone with planning and validation peak | Literal / ordinary / oracle steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| store.receipt | 1,681 | 9,827 | 1,894 | 8,760 | 67,218 | 126,713 | 24 / 62 / 62 |
+| report.stock | 2,587 | 9,941 | 2,683 | 21,274 | 112,094 | 242,478 | 28 / 109 / 109 |
+
+The second peak includes a clone. Both measurements ended at zero live
+bytes. Each constructed piece has its own budget boundary. Whole-module
+site authentication, continuous reservation through planning, allocation
+failure behavior and production fuel parity remain open under #719.

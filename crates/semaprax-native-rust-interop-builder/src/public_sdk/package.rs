@@ -89,39 +89,77 @@ fn selected_tails(facts: &DescriptorFacts) -> impl Iterator<Item = &str> {
 
 // Appending the suffix is injective, but a direct tail takes precedence.
 // In particular, "spx" alone would cross into the encoded namespace.
-fn render_export_callback(
-    output: &mut String,
-    facts: &DescriptorFacts,
-    name: &str,
-    export: &Export,
-    args: &str,
-) {
+fn callback_signature(facts: &DescriptorFacts, name: &str, export: &Export) -> Option<String> {
     let adapter = format!("{name}_callback");
     if adapter.starts_with("spx_") || selected_tails(facts).any(|tail| tail == adapter) {
-        return;
+        return None;
     }
-    write!(output, "pub fn {adapter}(&mut self)->impl FnMut(")
-        .expect("writing generated Rust cannot fail");
-    for parameter in &export.parameters {
-        write!(output, "{},", parameter.ty.rust()).expect("writing generated Rust cannot fail");
+    Some(format!(
+        "pub fn {adapter}(&mut self)->impl FnMut({})->Result<{},NativeRustSdkCallError> + '_",
+        closure_parameters(&export.parameters),
+        export.result.rust()
+    ))
+}
+
+fn closure_parameters(params: &[Parameter]) -> String {
+    let mut output = String::new();
+    for parameter in params {
+        output.push_str(parameter.ty.rust());
+        output.push(',');
     }
-    writeln!(
-        output,
-        ")->Result<{},NativeRustSdkCallError> + '_{{move |{args}|self.{name}({args})}}",
+    output
+}
+
+fn export_signature(export: &Export, direct: Option<&str>) -> String {
+    let comma = if direct.is_some() || !export.parameters.is_empty() {
+        ","
+    } else {
+        ""
+    };
+    format!(
+        "pub fn {}(&mut self{comma}{})->Result<{},NativeRustSdkCallError>",
+        direct.unwrap_or(&export.public_method),
+        parameters(&export.parameters),
         export.result.rust()
     )
-    .expect("writing generated Rust cannot fail");
+}
+
+fn import_signature(import: &Import) -> String {
+    format!(
+        "fn {}(&mut self{}{})->NativeRustSdkImportResult<{}>;",
+        import.public_method,
+        if import.parameters.is_empty() {
+            ""
+        } else {
+            ","
+        },
+        parameters(&import.parameters),
+        import.result.rust()
+    )
+}
+
+fn host_names(facts: &DescriptorFacts) -> Option<Vec<&str>> {
+    facts
+        .imports
+        .iter()
+        .map(|i| direct_name(facts, &i.id))
+        .collect()
+}
+
+fn host_bound(import: &Import, style: HostStyle) -> String {
+    let result = import.result.rust();
+    let args = closure_parameters(&import.parameters);
+    match (style, &import.failure_domain) {
+        (HostStyle::Callbacks, _) => format!("FnMut({args})->NativeRustSdkImportResult<{result}>"),
+        (HostStyle::Functions, None) => format!("FnMut({args})->{result}"),
+        (HostStyle::Functions, Some(_)) => format!("FnMut({args})->Result<{result},ImportError>"),
+    }
 }
 
 // One concrete type parameter per field. Neither a boxed closure nor a
 // 'static bound is needed. A partial set cannot implement the whole trait.
 fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
-    let Some(names) = facts
-        .imports
-        .iter()
-        .map(|i| direct_name(facts, &i.id))
-        .collect::<Option<Vec<_>>>()
-    else {
+    let Some(names) = host_names(facts) else {
         return;
     };
     render_host(output, &facts.imports, &names, HostStyle::Callbacks);
@@ -172,17 +210,8 @@ impl std::error::Error for ImportError{}
     )
     .expect("writing generated Rust cannot fail");
     for (i, import) in imports.iter().enumerate() {
-        write!(output, "F{i}:FnMut(").expect("writing generated Rust cannot fail");
-        for parameter in &import.parameters {
-            write!(output, "{},", parameter.ty.rust()).expect("writing generated Rust cannot fail");
-        }
-        let result = import.result.rust();
-        match (style, &import.failure_domain) {
-            (HostStyle::Callbacks, _) => write!(output, ")->NativeRustSdkImportResult<{result}>,"),
-            (HostStyle::Functions, None) => write!(output, ")->{result},"),
-            (HostStyle::Functions, Some(_)) => write!(output, ")->Result<{result},ImportError>,"),
-        }
-        .expect("writing generated Rust cannot fail");
+        write!(output, "F{i}:{},", host_bound(import, style))
+            .expect("writing generated Rust cannot fail");
     }
     output.push('{');
     for (name, import) in names.iter().zip(imports) {
@@ -246,19 +275,7 @@ impl std::error::Error for NativeRustSdkCallError{}
 "#);
     output.push_str("pub trait NativeRustSdkImports{");
     for import in &facts.imports {
-        write!(
-            output,
-            "fn {}(&mut self{}{})->NativeRustSdkImportResult<{}>;",
-            import.public_method,
-            if import.parameters.is_empty() {
-                ""
-            } else {
-                ","
-            },
-            parameters(&import.parameters),
-            import.result.rust(),
-        )
-        .expect("writing generated Rust cannot fail");
+        output.push_str(&import_signature(import));
     }
     output.push_str("}\nstruct HostAdapter<H>(H);\nimpl<H:NativeRustSdkImports>inner::NativeRustImports for HostAdapter<H>{");
     for import in &facts.imports {
@@ -280,20 +297,25 @@ impl std::error::Error for NativeRustSdkCallError{}
         let args = arguments(&export.parameters);
         write!(
             output,
-            "pub fn {}(&mut self{}{})->Result<{},NativeRustSdkCallError>{{self.bridge.{}({}).map_err(|error|match error{{inner::NativeRustCallError::Semantic{{domain_id,code,class,retryable}}=>NativeRustSdkCallError::Semantic{{domain_id,code,class:match class{{inner::NativeRustStatusClass::Semantic=>NativeRustSdkStatusClass::Semantic,inner::NativeRustStatusClass::Contract=>NativeRustSdkStatusClass::Contract,inner::NativeRustStatusClass::Import=>NativeRustSdkStatusClass::Import,inner::NativeRustStatusClass::Adapter=>NativeRustSdkStatusClass::Adapter}},retryable}},inner::NativeRustCallError::HostFailed=>NativeRustSdkCallError::HostFailed,inner::NativeRustCallError::HostPanicked=>NativeRustSdkCallError::HostPanicked,inner::NativeRustCallError::AdapterRejected=>NativeRustSdkCallError::AdapterRejected}})}}",
-            export.public_method,
-            if export.parameters.is_empty() { "" } else { "," },
-            parameters(&export.parameters),
-            export.result.rust(),
+            "{}{{self.bridge.{}({}).map_err(|error|match error{{inner::NativeRustCallError::Semantic{{domain_id,code,class,retryable}}=>NativeRustSdkCallError::Semantic{{domain_id,code,class:match class{{inner::NativeRustStatusClass::Semantic=>NativeRustSdkStatusClass::Semantic,inner::NativeRustStatusClass::Contract=>NativeRustSdkStatusClass::Contract,inner::NativeRustStatusClass::Import=>NativeRustSdkStatusClass::Import,inner::NativeRustStatusClass::Adapter=>NativeRustSdkStatusClass::Adapter}},retryable}},inner::NativeRustCallError::HostFailed=>NativeRustSdkCallError::HostFailed,inner::NativeRustCallError::HostPanicked=>NativeRustSdkCallError::HostPanicked,inner::NativeRustCallError::AdapterRejected=>NativeRustSdkCallError::AdapterRejected}})}}",
+            export_signature(export, None),
             export.inner_method,
             args,
         )
         .expect("writing generated Rust cannot fail");
         if indexed.is_none() {
             if let Some(name) = direct_name(facts, &export.id) {
-                writeln!(output, "pub fn {name}(&mut self,{})->Result<{},NativeRustSdkCallError>{{self.{}({args})}}",
-                    parameters(&export.parameters), export.result.rust(), export.public_method).expect("writing generated Rust cannot fail");
-                render_export_callback(&mut output, facts, name, export, &args);
+                writeln!(
+                    output,
+                    "{}{{self.{}({args})}}",
+                    export_signature(export, Some(name)),
+                    export.public_method
+                )
+                .expect("writing generated Rust cannot fail");
+                if let Some(signature) = callback_signature(facts, name, export) {
+                    writeln!(output, "{signature}{{move |{args}|self.{name}({args})}}")
+                        .expect("writing generated Rust cannot fail");
+                }
             }
         }
     }
@@ -928,3 +950,5 @@ pub(super) fn verify_sdk_manifest(
 
 #[cfg(test)]
 mod direct_tests;
+
+pub(super) mod preview;

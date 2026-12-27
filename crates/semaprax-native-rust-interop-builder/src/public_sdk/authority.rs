@@ -7,7 +7,7 @@ use super::authentication::{
     authenticate_inventory, read_inner, verify_inner_payload_bindings,
     verify_project_inner_payload_bindings, verify_published_package,
 };
-use super::descriptor::{canonical_spec, parse_descriptor, parse_project_descriptor};
+use super::descriptor::{parse_descriptor, parse_project_descriptor};
 use super::package::{
     render_package_sources, render_sdk_manifest, verify_sdk_manifest, SdkManifestInputs,
     SdkManifestSubject,
@@ -678,33 +678,24 @@ pub(super) fn build_indexed_project_sdk_inner(
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static BUILD_ENTRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn build_sdk_inner(
     input: SdkInput<'_>,
     options: NativeRustSdkOptions,
     output: &Path,
 ) -> Result<NativeRustSdkBundle, PublicBuildError> {
-    let options = NativeRustSdkOptions {
-        exports: canonical_values(options.exports, MAX_EXPORTS)?,
-        imports: canonical_values(options.imports, MAX_IMPORTS)?,
-        capabilities: canonical_values(options.capabilities, MAX_EFFECTS)?,
-    };
-    if options.exports.is_empty()
-        || options
-            .exports
-            .iter()
-            .any(|id| options.imports.binary_search(id).is_ok())
-    {
-        return Err(sdk_error("Native Rust SDK export and import selections are invalid").into());
-    }
-    let target = target_triple()
-        .ok_or_else(|| sdk_error("Native Rust SDK current target is unsupported"))?;
+    #[cfg(test)]
+    BUILD_ENTRIES.with(|count| count.set(count.get() + 1));
+    let (options, target) = build::selection(options)?;
     let (module, source_revision, spec) = match &input {
         SdkInput::Source(program)
         | SdkInput::IndexedSource { program, .. }
         | SdkInput::IndexedSources { program, .. } => {
-            let canonical_source = semaprax::format::canonical(program);
-            let revision = domain_digest(SOURCE_DOMAIN, canonical_source.as_bytes());
-            let spec = canonical_spec(&program.module, &revision, target, &options)?;
+            let (revision, spec) = build::source_spec(program, target, &options)?;
             (program.module.as_str(), revision, spec)
         }
         SdkInput::Project {

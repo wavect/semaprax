@@ -130,6 +130,47 @@ channel, E0277 for thread transfer and E0597 for escaping the SDK lifetime.
 It uses Rust metadata emission and leaves the sources and diagnostics in
 the scratch directory.
 
+## Preview the selected API from Rust
+
+In a Rust setup program depending on the local builder crate, pass the
+contents of [math.spx](functions/math.spx) as `source`. The path is a
+diagnostic label. This preview runs entirely in memory.
+
+```rust
+use semaprax_native_rust_interop::{preview_native_rust_sdk, NativeRustSdkOptions};
+use std::path::Path;
+
+fn inspect(source: &str) {
+    let api = preview_native_rust_sdk(
+        source,
+        Path::new("math.spx"),
+        NativeRustSdkOptions {
+            exports: vec!["calculator.apply".into()],
+            imports: vec!["host.double".into(), "host.adjust".into()],
+            capabilities: vec!["host.math".into()],
+        },
+    ).unwrap();
+    assert_eq!(api.capabilities, ["host.math"]);
+    for export in api.exports {
+        println!("{} {}", export.id, export.direct.as_ref().unwrap_or(&export.encoded));
+        if let Some(callback) = export.callback {
+            println!("{callback}");
+        }
+    }
+    for import in api.imports {
+        println!("{} {}", import.id, import.encoded);
+        if let Some(field) = import.host {
+            println!("{} {}", field.name, field.functions);
+        }
+    }
+}
+```
+
+The `adjust` field has bound `FnMut(i64,)->Result<i64,ImportError>`.
+The `double` field has bound `FnMut(i64,)->i64`. Use the original source
+and selections to build a package when ready. The preview grants no
+execution or publication authority.
+
 ## Use ordinary functions for mixed imports
 
 In [math.spx](functions/math.spx), SEMAPRAX calls `adjust(twice(value))`.

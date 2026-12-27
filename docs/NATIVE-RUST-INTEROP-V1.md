@@ -442,6 +442,33 @@ The six manifest file rows are `descriptor.json`, `module.c`,
 directory additionally contains `semaprax.native-rust-interop.json`. The
 manifest never hashes itself.
 
+## Preview a single-source Rust SDK
+
+The unpublished builder crate exposes
+`preview_native_rust_sdk(source, source_path, NativeRustSdkOptions)`.
+This Rust API labels diagnostics with the logical path and accepts the same
+source, explicit selections and current-host profile as the ordinary
+single-source builder. It checks the source, canonicalizes selections,
+prepares Phase A and replays its descriptor in memory. It needs no output
+path, filesystem access, external tools or host execution.
+
+On success `NativeRustSdkPreview` contains the module, canonical source
+revision, descriptor digest, target triple, validated capabilities and
+stable-ID-ordered exports and imports. Each export includes the encoded
+method signature and optional direct and borrowing callback signatures.
+Each import includes the encoded trait declaration, optional failure domain
+and optional field with both `Functions` and `Callbacks` bounds. The same
+renderers and omission rules apply during package generation. For example,
+an ambiguous import tail suppresses ordinary host fields for every import.
+The [calculator example](../examples/calculator-rust/README.md#preview-the-selected-api-from-rust)
+shows the mixed case.
+
+The preview returns no bodies or executable handles. It does not check
+tool availability, linking, publication paths or consumer code. Its owned
+data grants no permission to build or call a host. Publication takes the
+original inputs again and performs its own checks. Projects, indexed
+bindings and owned-data packages are outside this preview.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API

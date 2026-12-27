@@ -61,7 +61,13 @@ No generic policy translator or ambient host `process/spawn` is needed or allowe
    command environment, HOME/config/managed layers, dependencies and loader closure.
    The current two-contract slots and fixed_policy helper do not perform that
    comparison and are not a matched effective-policy proof. Do not silently replace the existing CLI benchmark configuration.
-3. Establish the actual child environment and loader resolution. Command env is
+3. Both static provisioning versions require the same single absolute
+   directory in the server and command `PATH`. The user-home plan rechecks
+   this rule before startup qualification. It rejects matching lists because
+   a trailing or repeated colon admits the working directory and a second
+   entry can introduce a writable search root. This checks only the declaration.
+
+   Establish the actual child environment and loader resolution. Command env is
    an override merged with server-computed values, not an empty environment.
    Prove that no hidden PATH/current-directory/loader injection or inherited socket,
    descriptor, credential or mutable library grants additional authority. Handle

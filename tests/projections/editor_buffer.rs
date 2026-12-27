@@ -1396,3 +1396,50 @@ fn editor_buffer_suggest_call_before_negation_checks_the_whole_candidate() {
     assert_eq!(comparison["outcome"], "unchanged");
     assert_eq!(comparison["edits"], serde_json::json!([]));
 }
+
+#[test]
+fn editor_buffer_suggest_call_typos_disambiguates_only_safe_local_ties() {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+    let template = concat!(
+        "module demo;\n",
+        "@id(\"demo.height\") fn height() -> i64 { 7 }\n",
+        "@id(\"demo.weight\") fn weight(k: i64) -> i64 { k }\n",
+        "@id(\"app.main\") fn main() -> i64 { deight(2) }\n",
+    );
+    let temp = TempDir::new("local spelling tie");
+    let path = temp.join("demo.spx");
+    for (call, name, value) in [("deight()", "height", "7"), ("deight(2)", "weight", "2")] {
+        let source = template.replace("deight(2)", call);
+        let candidate = source.replace("deight", name);
+        let report = assert_checked_suggestion(&source, &candidate);
+        let start = source.find("deight").unwrap();
+        assert_eq!(
+            report["edits"],
+            serde_json::json!([[start, start + 6, name, "SPX-T203"]])
+        );
+        std::fs::write(&path, candidate).unwrap();
+        let run = interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
+        let result: Value = serde_json::from_str(&run.envelope).unwrap();
+        assert_eq!(result["payload"]["outcome"]["value"], value);
+    }
+    for source in [
+        template.replace("height()", "height(x: i64)"),
+        template.replace("deight(2)", "deight(2, 3)"),
+        template.replace("weight(k: i64) -> i64", "weight<T>(k: T) -> T"),
+        template.replace("deight(2)", "let weight = height; deight()"),
+        template.replace("deight(2)", "let height = weight; deight(2)"),
+        template
+            .replace("deight(2)", "let weight = twice; deight(2)")
+            .replace(
+                "module demo;",
+                "module demo; fn twice(n: i64) -> i64 { n + n }",
+            ),
+        template.replace("deight(2)", "deight(true)"),
+        template.replace("deight(2)", "deight<i64>(2)"),
+    ] {
+        let report = projection(&["suggest", "4096"], &source);
+        assert_eq!(report["outcome"], "unsupported", "{source}: {report}");
+        assert_eq!(report["edits"], serde_json::json!([]));
+        assert!(report.get("candidate_sha256").is_none());
+    }
+}

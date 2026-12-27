@@ -48,7 +48,9 @@ struct ModuleSignatureFacts {
 pub(super) struct WorkspaceValidationIndex {
     expected: BTreeMap<String, WorkspaceDeclarationFact>,
     expected_compiler: BTreeMap<String, WorkspaceDeclarationFact>,
-    actual: BTreeMap<String, WorkspaceDeclarationFact>,
+    // Expected stays immutable until finish. Keep the actual key domain
+    // and the result of the complete comparison for each local declaration.
+    actual: BTreeMap<String, bool>,
     modules: BTreeMap<String, ModuleSignatureFacts>,
     resolved_record_iterator: bool,
 }
@@ -272,30 +274,19 @@ impl WorkspaceValidationIndex {
                     "resolved workspace declaration leaks a non-imported foreign authority",
                 )]);
             }
-            let fact = WorkspaceDeclarationFact {
-                kind: declaration.kind,
-                origin: declaration.identity_origin,
-                owner: declaration
-                    .owner
-                    .map(|owner| crate::bounded_output::budgeted_clone(owner.as_str())),
-                path: top_fact
-                    .path
-                    .as_deref()
-                    .map(crate::bounded_output::budgeted_clone),
-                module: top_fact
-                    .module
-                    .as_deref()
-                    .map(crate::bounded_output::budgeted_clone),
-            };
-            reserve_validation_entry::<WorkspaceDeclarationFact>()?;
-            if self
-                .actual
-                .insert(
-                    crate::bounded_output::budgeted_clone(declaration.id.as_str()),
-                    fact,
-                )
-                .is_some()
-            {
+            // Charge the borrowed lookup before use as well as both map
+            // slots and the owned key. Compare the same five fields as the
+            // former owned fact, but keep disagreement deferred to finish.
+            let id = local_key(declaration.id.as_str())?;
+            let matches = self.expected.get(id.as_str()).is_some_and(|fact| {
+                fact.kind == declaration.kind
+                    && fact.origin == declaration.identity_origin
+                    && fact.owner.as_deref()
+                        == declaration.owner.as_ref().map(hir::DeclarationId::as_str)
+                    && fact.path == top_fact.path
+                    && fact.module == top_fact.module
+            });
+            if self.actual.insert(id, matches).is_some() {
                 return Err(vec![graph_error(
                     "SPX-G173",
                     "workspace declaration identity is retained more than once",
@@ -433,13 +424,22 @@ impl WorkspaceValidationIndex {
         self,
         programs: &[Program],
     ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
-        if self.actual != self.expected {
-            let differing = self
-                .actual
-                .keys()
-                .chain(self.expected.keys())
-                .find(|id| self.actual.get(id.as_str()) != self.expected.get(id.as_str()))
-                .expect("unequal declaration maps have a differing identity");
+        // A true row proves key membership. With duplicates rejected, equal
+        // cardinality then proves coverage. Preserve actual-first byte order
+        // even when an earlier key is absent from the resolved declarations.
+        let differing = self
+            .actual
+            .iter()
+            .find_map(|(id, matches)| (!*matches).then_some(id))
+            .or_else(|| {
+                if self.actual.len() == self.expected.len() {
+                    return None;
+                }
+                self.expected
+                    .keys()
+                    .find(|id| !self.actual.contains_key(*id))
+            });
+        if let Some(differing) = differing {
             return Err(vec![graph_error(
                 "SPX-G173",
                 format!(
@@ -469,6 +469,26 @@ impl WorkspaceValidationIndex {
         }
         Ok(facts)
     }
+}
+
+// Map receiver, borrowed key, lookup result and comparison result.
+const LOCAL_LOOKUP: usize = std::mem::size_of::<&BTreeMap<String, WorkspaceDeclarationFact>>()
+    + std::mem::size_of::<&str>()
+    + std::mem::size_of::<Option<&WorkspaceDeclarationFact>>()
+    + std::mem::size_of::<bool>();
+
+fn local_key(id: &str) -> Result<String, Vec<Diagnostic>> {
+    use crate::bounded_output::reserve_active_required;
+    if !reserve_active_required(2 * std::mem::size_of::<(String, bool)>())
+        || !reserve_active_required(LOCAL_LOOKUP)
+        || !reserve_active_required(id.len())
+    {
+        return Err(vec![super::limit_error(
+            "builder_bytes",
+            super::active_builder_limit(),
+        )]);
+    }
+    Ok(id.to_owned())
 }
 
 fn reserve_validation_entry<T>() -> Result<(), Vec<Diagnostic>> {
@@ -1215,3 +1235,8 @@ pub(super) fn insert_expected_compiler_declaration(
 
 #[cfg(test)]
 pub(in crate::workspace_graph) mod before_roots;
+
+#[cfg(test)]
+use super::{class_shapes, index_authored, invariant_functions};
+#[cfg(test)]
+pub(super) mod before3345;

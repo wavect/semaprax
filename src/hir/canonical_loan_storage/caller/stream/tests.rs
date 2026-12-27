@@ -703,8 +703,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         ("src/loan_plan.rs", &crate::source_reflows::original_fixture_source("src/loan_plan.rs", "2f78945fa77adb0c3842796654c9736c82773a6f26a7984781c5dd41bd0e8c7e", include_str!("../../../../loan_plan.rs"))),
         ("src/loan_plan/adjacency.rs", include_str!("../../../../loan_plan/adjacency.rs")),
         ("src/loan_plan/funded_flat.rs", include_str!("../../../../loan_plan/funded_flat.rs")),
-        ("src/loan_plan/paid_materialize.rs", include_str!("../../../../loan_plan/paid_materialize.rs")),
-        ("src/loan_plan/paid_materialize/ordered_union.rs", include_str!("../../../../loan_plan/paid_materialize/ordered_union.rs")),
+        ("src/loan_plan/paid_materialize.rs", rows_before::original("src/loan_plan/paid_materialize.rs")),
+        ("src/loan_plan/paid_materialize/ordered_union.rs", rows_before::original("src/loan_plan/paid_materialize/ordered_union.rs")),
         ("src/loan_plan/paid_plan.rs", &crate::source_reflows::original_fixture_source("src/loan_plan/paid_plan.rs", "5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2", include_str!("../../../../loan_plan/paid_plan.rs"))),
         ("src/loan_plan/paid_plan/retained.rs", include_str!("../../../../loan_plan/paid_plan/retained.rs")),
         ("src/loan_plan/canonical_sink.rs", before_ordinals("src/loan_plan/canonical_sink.rs", include_str!("../../../../loan_plan/canonical_sink.rs"))),
@@ -900,7 +900,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
             "src/loan_plan/paid_plan.rs" => {
                 "e/5bae007e7a72e73632a52d429c30a6f8c5dccfd2c66d385f3a2e0484ea64ffa2"
             }
-            _ => path,
+            _ => rows_before::physical(path),
         });
         check_physical(&physical, compiled, pin);
         if let Some(before) = row["before"].as_str() {
@@ -929,6 +929,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         }
         // Physical acquisition is repeated after the entire inverse replay.
         check_physical(&physical, compiled, pin);
+        rows_before::recheck(path);
     }
 
     check_physical(&architecture_path, architecture_live, &architecture_digest);
@@ -1495,3 +1496,4 @@ fn both_new_first_positive_receiver_requests_refuse_before_any_terminal_or_appen
 }
 
 mod ordinals;
+mod rows_before;

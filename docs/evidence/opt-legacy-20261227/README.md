@@ -356,6 +356,28 @@ leaving a 7,509-byte deficit. Pooling endpoint and edge IDs could save
 These estimates do not change the live charge or qualify any of the 23
 cases in #903.
 
+### Initial loan endpoint charges (#3298)
+
+The [funded materializer](../../../src/loan_plan/paid_materialize.rs)
+specializes the union of **incoming or outgoing contributions**. Two equal
+IDs on different edges still take the full union path. On a 64-bit target
+an empty direction removes a 24-byte vector charge. One contributed ID
+removes 40 bytes, including 16 bytes of actual slice-heap backing. The
+fallible final buffer is still paid and converted at exact capacity.
+The new selector costs 12 bytes for **every** direction, plus one
+`EndpointCold` charge per plan reaching this stage. Small and dense plans
+can lose. Narrow layouts keep the previous path when the selector costs
+as much as an empty vector.
+
+Run `cargo test --locked -p semaprax --lib direct_endpoint_rows_ -- --nocapture --test-threads=1`
+to compare complete attachments and isolated directions against the
+previous receiver. Positive net means fewer bytes debited. The allocation
+counts cover requested backing through drop. The historical 9,068
+directions and 5,621 output IDs imply at least 3,447 empty directions,
+or 82,728 gross bytes on that layout. Those counts cannot determine the
+number of singleton contributions. They give no current net result or
+change to the original Catalog23 refusal.
+
 ### Format staging baseline (#3282)
 
 The [standalone](format/fields.spx.txt) and [aggregate](format/aggregate.spx.txt)

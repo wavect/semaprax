@@ -131,18 +131,59 @@ pub(super) fn materialize<S>(
             cause: draft.cause.clone(),
         });
     }
+    // Retain the old layout on narrow targets. Pay both new reservation
+    // turns, the point count and both selectors per point before any probe.
+    // The test switch preserves the exact prior owned caller without a bank.
+    const DIRECT: bool =
+        std::mem::size_of::<ordered_union::Selector>() < std::mem::size_of::<Vec<LoanId>>();
+    #[cfg(test)]
+    let direct = DIRECT && !direct_tests::previous_selected();
+    #[cfg(not(test))]
+    let direct = DIRECT;
+    if direct {
+        payer
+            .reserve(std::mem::size_of::<EndpointCold>())
+            .map_err(|_| storage::marker())?;
+        payer
+            .array::<[ordered_union::Selector; 2]>(cfg.points.len())
+            .map_err(|_| storage::marker())?;
+    }
     let mut endpoints = cfg_directory::vector(cfg.points.len(), payer)?;
     for (node, point) in cfg.points.iter().enumerate() {
         // Both producers append LoanId in increasing loan-index order. Merge
         // borrowed edge rows; never sort or repair canonical plan vectors.
-        let live_before = ordered_union::merge(
+        if !direct {
+            let live_before = ordered_union::merge(
+                cfg.predecessors(node)
+                    .iter()
+                    .filter_map(|from| cfg.edges.binary_search(&(*from, node as u16)).ok())
+                    .map(|edge| edge_live[edge].as_slice()),
+                payer,
+            )?;
+            let live_after = ordered_union::merge(
+                cfg.successor_edges(node)
+                    .map(|edge| cfg.edges[edge as usize].1)
+                    .filter_map(|to| cfg.edges.binary_search(&(node as u16, to)).ok())
+                    .map(|edge| edge_live[edge].as_slice()),
+                payer,
+            )?;
+            endpoints.push(LoanEndpoint {
+                point: point.clone(),
+                live_before: compact_ids::from_vec_paid(live_before, payer)?,
+                starts: Box::new([]),
+                kills: Box::new([]),
+                live_after: compact_ids::from_vec_paid(live_after, payer)?,
+            });
+            continue;
+        }
+        let live_before = ordered_union::endpoint(
             cfg.predecessors(node)
                 .iter()
                 .filter_map(|from| cfg.edges.binary_search(&(*from, node as u16)).ok())
                 .map(|edge| edge_live[edge].as_slice()),
             payer,
         )?;
-        let live_after = ordered_union::merge(
+        let live_after = ordered_union::endpoint(
             cfg.successor_edges(node)
                 .map(|edge| cfg.edges[edge as usize].1)
                 .filter_map(|to| cfg.edges.binary_search(&(node as u16, to)).ok())
@@ -151,10 +192,10 @@ pub(super) fn materialize<S>(
         )?;
         endpoints.push(LoanEndpoint {
             point: point.clone(),
-            live_before: compact_ids::from_vec_paid(live_before, payer)?,
+            live_before,
             starts: Box::new([]),
             kills: Box::new([]),
-            live_after: compact_ids::from_vec_paid(live_after, payer)?,
+            live_after,
         });
     }
     // Publish the same dense endpoints first, then append IDs in the original
@@ -242,6 +283,14 @@ type PaidTurn = (
     Result<(), crate::bounded_output::cfg_reservation::Refused>,
     Result<(), Diagnostic>,
     Result<(), Diagnostic>,
+);
+// Both payment boundaries, point-directory loan and count, and branch roles.
+type EndpointCold = (
+    PaidTurn,
+    PaidTurn,
+    &'static Vec<LoanProgramPoint>,
+    usize,
+    [bool; 2],
 );
 type DraftCold<S> = (
     Vec<CfgDraft<S>>,
@@ -334,5 +383,8 @@ mod tests;
 // Finite test stages reuse the existing panic-safe materializer director.
 #[cfg(test)]
 pub(crate) fn with_materializer_stage<T>(before_8086: bool, operation: impl FnOnce() -> T) -> T {
-    owned_inputs_tests::with_materializer_stage(before_8086, operation)
+    direct_tests::previous(|| owned_inputs_tests::with_materializer_stage(before_8086, operation))
 }
+
+#[cfg(test)]
+mod direct_tests;

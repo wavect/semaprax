@@ -134,11 +134,104 @@ type NameStep<'p, T> = (
     ResultBool,
 );
 
+// BEGIN deferred record ancestry (#3361)
+#[cfg(test)]
+#[path = "deferred_signature_tests.rs"]
+pub(super) mod deferred_tests;
+
+// The signature prefix borrows only the immutable function, context and
+// parameter iterator. Ordinary covers the scalar header and plain() call.
+// Additional receivers cover the contexts, slice, iterator, type and result
+// handoffs. Charge the terminal advance even on an empty parameter list.
+pub(super) fn ordinary(
+    context: Context<'_, '_>,
+    function: &Function,
+    invoice: &Invoice,
+) -> ResultBool {
+    #[cfg(test)]
+    if deferred_tests::previous_selected() {
+        return previous_ordinary(context, function, invoice);
+    }
+    invoice.pay::<(
+        super::super::invoice::Ordinary<'_>,
+        [Context<'_, '_>; 2],
+        [&[Param]; 2],
+        std::slice::Iter<'_, Param>,
+        [&Type; 2],
+        [bool; 4],
+        [ResultBool; 2],
+    )>()?;
+    if !function.explicit_id
+        || !function.type_parameters.is_empty()
+        || function.yields.is_some()
+        || function.follows.is_some()
+    {
+        return Ok(false);
+    }
+    let mut parameters = function.params.iter();
+    // For the first nonplain type, pass the already advanced iterator and
+    // the still unvisited type. Pay the complete old ancestry and every
+    // additional transfer before crossing the out-of-line boundary.
+    macro_rules! enter_records {
+        ($ty:expr) => {{
+            invoice.pay::<(
+                Signature<'_, '_>,
+                [std::slice::Iter<'_, Param>; 3],
+                [&Type; 2],
+                [ResultBool; 2],
+            )>()?;
+            return remaining(context, $ty, parameters, invoice);
+        }};
+    }
+    if !super::super::plain(&function.return_type) {
+        enter_records!(&function.return_type);
+    }
+    invoice.work(1)?;
+    loop {
+        invoice.pay::<(Parameter<'_>, [&Type; 2], [bool; 2])>()?;
+        let Some(parameter) = parameters.next() else {
+            return Ok(true);
+        };
+        invoice.work(1)?;
+        if !super::super::plain(&parameter.ty) {
+            enter_records!(&parameter.ty);
+        }
+        // Keep advancement and the old primitive visit separate, including
+        // the work-exhaustion boundary between them.
+        invoice.work(1)?;
+    }
+}
+
+#[inline(never)]
+fn remaining(
+    context: Context<'_, '_>,
+    first: &Type,
+    mut parameters: std::slice::Iter<'_, Param>,
+    invoice: &Invoice,
+) -> ResultBool {
+    let mut ancestry = [None; MAX_FRAMES];
+    if !visit(context, first, invoice, &mut ancestry, 0)? {
+        return Ok(false);
+    }
+    loop {
+        invoice.pay::<Parameter<'_>>()?;
+        let Some(parameter) = parameters.next() else {
+            return Ok(true);
+        };
+        invoice.work(1)?;
+        if !visit(context, &parameter.ty, invoice, &mut ancestry, 0)? {
+            return Ok(false);
+        }
+    }
+}
+
+#[cfg(test)]
+// END deferred record ancestry
 #[allow(
     clippy::redundant_pattern_matching,
     reason = "direct discriminants preserve separately prepaid receiver boundaries"
 )]
-pub(super) fn ordinary(
+pub(super) fn previous_ordinary(
     context: Context<'_, '_>,
     function: &Function,
     invoice: &Invoice,

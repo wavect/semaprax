@@ -30,6 +30,7 @@ fn carriers() -> usize {
 
 #[test]
 fn direct_roots_keep_complete_hir_and_both_module_estimates() {
+    let _prior = super::header_tests::previous();
     let checked = crate::check(SOURCE, "roots.spx").unwrap();
     let programs = std::slice::from_ref(&checked);
     let index = index_authored(programs).unwrap();

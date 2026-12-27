@@ -382,6 +382,23 @@ fn discount_functions(
             if !method_free {
                 direct = None;
             }
+            // BEGIN exact function header
+            if let Some(cost) = direct.as_deref_mut() {
+                #[cfg(test)]
+                let current = !header_tests::previous_selected();
+                #[cfg(not(test))]
+                let current = true;
+                if current && HEADER_SLACK != 0 {
+                    scratch.reserve(HEADER_STEP)?;
+                    if function.body.span.start < function.body.span.end
+                        && matches!(function.body.kind, ExprKind::Block { .. })
+                    {
+                        cost.exact_fixed_discount =
+                            cost.exact_fixed_discount.checked_add(HEADER_SLACK)?;
+                    }
+                }
+            }
+            // END exact function header
             for root in roots(function) {
                 // ast_function_contract_cost_into charged these exact roots
                 // as Delegated. The resolver places them directly in the
@@ -581,3 +598,29 @@ mod tests;
 mod view_call_tests;
 #[cfg(test)]
 mod view_tests;
+
+// ast_program_cost calls function_signature once per program.functions entry.
+// Its inline-values charge already excludes the body Expr and return Type.
+// The direct owner proof above rules out re-entry, generic templates and
+// generated roots. resolve_program_methods pushes one monomorphic result.
+// Keep the full fixed function bundle (including template, instance, cleanup
+// and queue carriers) plus its declaration. All eight bookkeeping footprints,
+// heap children, every synthetic/import/default/instance cost and each live
+// validation debit remain independent. A narrow layout may have no surplus.
+const HEADER_SLACK: usize = {
+    use crate::workspace_graph::{HIR_FIXED_EXPANSION_FACTOR, HIR_FUNCTION_FIXED_BUNDLE};
+    use std::mem::size_of;
+    let header = size_of::<crate::ast::Function>()
+        - size_of::<crate::ast::Expr>()
+        - size_of::<crate::ast::Type>();
+    (header * HIR_FIXED_EXPANSION_FACTOR)
+        .saturating_sub(HIR_FUNCTION_FIXED_BUNDLE + size_of::<crate::hir::Declaration>())
+};
+
+// Additional scratch for one completed direct owner. Include the reborrow,
+// span and kind checks, arithmetic, active payer and result receivers.
+const HEADER_STEP: usize =
+    std::mem::size_of::<([usize; 8], [Option<usize>; 4], [bool; 8], [Option<()>; 4])>();
+
+#[cfg(test)]
+mod header_tests;

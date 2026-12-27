@@ -312,4 +312,5 @@ fn private_layout_reconstructs_and_prepays_each_site() {
     }
 }
 
+mod generated;
 mod ordinary;

@@ -23,3 +23,9 @@ and **review** to `Done` together. The highlighted card changes from
 [Typed webapp views v1](../../docs/WEBAPP-VIEWS-V1.md) explains the view
 fields, failure behavior, local-only access model and how to restart with
 the same data. Compiler and browser verification is pending.
+
+For a one-click update, open an unfinished task and choose **Add point**
+or **Complete**. These buttons come from `task_action_add_point` and
+`task_action_complete` in the same source. The browser sends the operation
+name and the server computes the new row. Both operations require an open
+task. Completing it changes both workflow fields together.

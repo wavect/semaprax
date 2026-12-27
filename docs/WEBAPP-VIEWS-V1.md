@@ -102,3 +102,49 @@ record invariant. Doubling it in `highlight` overflows. That task's view
 falls back to its row number and **View unavailable**. The other cards
 remain visible. Use **List** or the row number to inspect the stored data
 and edit the points down to a representable estimate.
+
+## Named row actions
+
+**Add point** and **Complete** on a task's detail page come from SEMAPRAX
+functions. For example, Workboard completes both workflow fields in a
+single operation.
+
+```spx
+fn task_action_complete(title: string, points: i64, stage: Stage) -> Task
+    requires stage == Stage::Open {}
+{
+    Task {
+        title: title,
+        points: points,
+        stage: Stage::Done {},
+        review: Stage::Done {},
+    }
+}
+```
+
+Define a pure `<entity>_action_<verb>` function on a stored entity other
+than the account. Use snake case for the entity path and verb. Bind
+parameters to stored fields by name and type. Return the entity itself
+with a direct record literal. Preconditions and field expressions use the
+same checked expression subset as other webapp functions. The compiler
+emits the available routes in `webapp --api`. An existing scalar
+`task_action_cost` still defines a computed field.
+
+The button previews the operation on the readable row. A failed
+precondition, overflow, invalid step or denied proposal disables it.
+When activated, the button posts just `{}` to the named route, for
+example `POST /api/task/1/actions/complete`. The client uses the same
+session and CSRF exchange as the edit form. It cannot supply replacement
+fields or choose the actor. A lost response requires checking current
+state before another attempt. The client never automatically retries.
+
+The server checks access again after reading the body and applies the
+operation to the latest stored row. A concurrent change can therefore
+affect the result. For example, **Add point** adds one to the latest
+value. It does not send an old title or reset an intervening edit.
+The normal update checks still apply, including row invariants, references,
+keys, workflow edges, cross-row constraints and write permission for the
+result. A checked failure returns HTTP 400 without committing a row.
+A successful update publishes one row and its normal update history
+entry. These operations cover one existing row per request. There is
+no cross-table transaction, background job or arbitrary code endpoint.

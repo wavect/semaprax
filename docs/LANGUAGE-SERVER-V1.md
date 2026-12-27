@@ -34,7 +34,11 @@ vim.lsp.enable('semaprax')
 | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `subtypes` | The class, record or protocol under the cursor. Above a class are its parent and the protocols it implements; below are its children. Below a protocol are the types that implement it. |
 
 Positions count UTF-16 units. A position past the end of a line means the end
-of that line.
+of that line. When the server projects an outline, references, rename edits,
+call edges or diagnostics, it can collect the requested endpoints for each
+source and translate them in one forward pass. The index lives only for that
+request. The response retains its original order, including calls whose
+ranges belong to a different file from the target.
 
 Names resolve from the syntax tree, so hover and definition also work while
 the program has type errors. They answer `null` while it has a syntax error.

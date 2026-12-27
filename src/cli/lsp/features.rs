@@ -350,7 +350,7 @@ impl<'a> Module<'a> {
     pub(super) fn symbols(&self) -> Value {
         let file = &self.files[0];
         let index = Outline::new(file);
-        let range = |start, end| index.range(start, end);
+        let range = |start, end| index.positions.range(start, end);
         let mut rows = Vec::new();
         for entry in &file.document.entries {
             if entry.kind == "method" {
@@ -443,9 +443,7 @@ fn extents(program: &Program) -> impl Iterator<Item = (usize, (usize, usize))> +
 struct Outline<'a> {
     spans: BTreeMap<usize, (usize, usize)>,
     methods: BTreeMap<&'a str, Vec<&'a Entry>>,
-    positions: BTreeMap<usize, (usize, usize)>,
-    #[cfg(test)]
-    scanned_bytes: usize,
+    positions: text::Ranges,
     #[cfg(test)]
     visited_spans: usize,
 }
@@ -455,9 +453,7 @@ impl<'a> Outline<'a> {
         let mut index = Self {
             spans: BTreeMap::new(),
             methods: BTreeMap::new(),
-            positions: BTreeMap::new(),
-            #[cfg(test)]
-            scanned_bytes: 0,
+            positions: text::Ranges::default(),
             #[cfg(test)]
             visited_spans: 0,
         };
@@ -470,12 +466,6 @@ impl<'a> Outline<'a> {
             }
         }
         for entry in &file.document.entries {
-            let name = (entry.location.start, entry.location.end);
-            index.include(name);
-            index.include(index.span(name));
-            for member in &entry.members {
-                index.include((member.location.start, member.location.end));
-            }
             if entry.kind == "method" {
                 for fact in entry.facts.iter().filter(|fact| fact.label == "Owner") {
                     for owner in &fact.values {
@@ -488,52 +478,20 @@ impl<'a> Outline<'a> {
                 }
             }
         }
-        index.locate(file.text);
+        let spans = file.document.entries.iter().flat_map(|entry| {
+            let name = (entry.location.start, entry.location.end);
+            let members = entry
+                .members
+                .iter()
+                .map(|m| (m.location.start, m.location.end));
+            [name, index.span(name)].into_iter().chain(members)
+        });
+        index.positions = text::Ranges::new(file.text, spans);
         index
     }
 
     fn span(&self, name: (usize, usize)) -> (usize, usize) {
         self.spans.get(&name.0).copied().unwrap_or(name)
-    }
-
-    fn include(&mut self, (start, end): (usize, usize)) {
-        self.positions.insert(start, (0, 0));
-        self.positions.insert(end, (0, 0));
-    }
-
-    fn locate(&mut self, text: &str) {
-        let (mut cursor, mut line, mut column) = (0, 0, 0);
-        for (&byte, position) in &mut self.positions {
-            // Match text::position even inside a scalar or between CR and LF.
-            let mut end = byte.min(text.len());
-            while !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            for (offset, ch) in text[cursor..end].char_indices() {
-                let lone_cr =
-                    ch == '\r' && text.as_bytes().get(cursor + offset + 1) != Some(&b'\n');
-                if ch == '\n' || lone_cr {
-                    line += 1;
-                    column = 0;
-                } else {
-                    column += ch.len_utf16();
-                }
-            }
-            #[cfg(test)]
-            {
-                self.scanned_bytes += end - cursor;
-            }
-            cursor = end;
-            *position = (line, column);
-        }
-    }
-
-    fn range(&self, start: usize, end: usize) -> Value {
-        let position = |byte: usize| {
-            let (line, character) = self.positions[&byte];
-            json!({"line": line, "character": character})
-        };
-        json!({"start": position(start), "end": position(end.max(start))})
     }
 }
 
@@ -663,12 +621,10 @@ mod outline_tests {
             index.spans[&first.start],
             extent(&file.program, first.start).unwrap()
         );
+        index.positions =
+            text::Ranges::new(source, (0..=source.len() + 1).map(|byte| (byte, byte)));
         for byte in 0..=source.len() + 1 {
-            index.include((byte, byte));
-        }
-        index.locate(source);
-        for byte in 0..=source.len() + 1 {
-            assert_eq!(index.range(byte, 0), text::range(source, byte, 0));
+            assert_eq!(index.positions.range(byte, 0), text::range(source, byte, 0));
         }
     }
 
@@ -719,12 +675,13 @@ class B {
             assert_eq!(probes, count * (count + 1) / 2);
             assert_eq!(index.visited_spans, count);
             assert_eq!(index.positions.len(), 4 * count);
-            assert_eq!(index.scanned_bytes, source.trim_end().len());
-            assert!(prefixes > count * index.scanned_bytes);
+            assert_eq!(index.positions.scanned_bytes(), source.trim_end().len());
+            assert!(prefixes > count * index.positions.scanned_bytes());
             eprintln!(
                 "{count} functions: extent visits {probes} -> {}, endpoint prefix bytes \
                  {prefixes} -> {} (excludes line lookahead, tree operations and JSON)",
-                index.visited_spans, index.scanned_bytes
+                index.visited_spans,
+                index.positions.scanned_bytes()
             );
         }
     }

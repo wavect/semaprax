@@ -142,6 +142,7 @@ fn main() -> i64
     graph::verify_json(&program, &json).expect("derived span graph independently replays");
     let document: serde_json::Value = serde_json::from_str(&json).unwrap();
     for id in [
+        "std.bytes.index_of",
         "std.bytes.trim_start",
         "std.bytes.trim_end",
         "std.bytes.is_blank",
@@ -168,6 +169,11 @@ fn main() -> i64
             .iter()
             .find(|node| node["id"] == id)
             .unwrap_or_else(|| panic!("missing node {id}"));
+        if matches!(id, "std.bytes.index_of" | "std.bytes.field_end") {
+            let serialized = node.to_string();
+            assert!(serialized.contains("core.bytes.prefix-class"), "{id}");
+            assert!(!serialized.contains("core.bytes.copy"), "{id}");
+        }
         assert_eq!(node["params"][0]["ownership_mode"], "borrow", "{id}");
         assert_eq!(node["result"]["ownership_mode"], "value", "{id}");
         assert_eq!(
@@ -238,4 +244,65 @@ fn byte_and_position_conversion_work_is_constant_and_preserves_results() {
         "old={old_compare_steps}, new={new_compare_steps}"
     );
     println!("byte 255: {old_steps} -> {max_steps} steps; position 65536: {large_steps} steps; 64-byte comparison: {old_compare_steps} -> {new_compare_steps}");
+}
+
+#[test]
+fn single_delimiter_steps_match_the_previous_scans_on_the_same_inputs() {
+    // Restore both previous bodies from f1da761a0, retaining the actual
+    // declaration signatures, stable IDs and contracts in both arms.
+    let before = LIBRARY
+        .replace(r#"    let length = byte_len(view);
+    let index = byte_prefix_class(view, 0usize, length, 0u8, 255u8, needle, needle);
+    if index < length { i64_from_usize(index) } else { -1 }"#, r#"    let length = byte_len(view);
+    let mut index = 0usize;
+    let mut found = -1;
+    while index < length && found < 0 {
+        found = match byte_get(view, index) { Option::Some { value: byte } => if byte == needle { 0 } else { -1 }, Option::None {} => -1, };
+        index = index + 1usize;
+        index < length && found < 0
+    }
+    if found == 0 { position_of(index) } else { -1 }"#)
+        .replace(r#"    start + byte_prefix_class(view, start, byte_len(view) - start, 0u8, 255u8, delimiter, delimiter)"#, r#"    let length = byte_len(view);
+    let mut index = start;
+    let mut scanning = index < length;
+    while scanning {
+        let found = match byte_get(view, index) { Option::Some { value: matched_value } => matched_value == delimiter, Option::None {} => true, };
+        index = if found { index } else { index + 1usize };
+        scanning = !found && index < length;
+        scanning
+    }
+    index"#);
+    assert_eq!(LIBRARY.matches("byte_prefix_class(").count(), 2);
+    assert!(!before.contains("byte_prefix_class("));
+    assert!(LIBRARY.len() < before.len());
+    println!("OPT3355 library_bytes={}->{}", before.len(), LIBRARY.len());
+    for (length, needle, expected) in [(0, 0, -1), (1, 255, 0), (4096, 0, 4095)] {
+        let main = format!(
+            r#"
+@id("app.main")
+fn main() -> i64 {{
+    let data = [255u8; {length}];
+    let view = array_as_slice(data);
+    index_of(view, {needle}u8) + i64_from_usize(field_end(view, 0usize, {needle}u8))
+}}
+"#
+        );
+        let steps = |library: &str| {
+            let program = format!(
+                "{}\n{main}",
+                library.replacen("module std.bytes;", "module app;", 1)
+            );
+            let result = super::interpret_main(&program, "delimiter-work");
+            assert!(result.returned, "{}", result.envelope);
+            let doc: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+            assert_eq!(doc["payload"]["outcome"]["value"], expected.to_string());
+            doc["payload"]["fuel"]["steps_used"].as_u64().unwrap()
+        };
+        let old = steps(&before);
+        let new = steps(LIBRARY);
+        println!("OPT3355 length={length} needle={needle} steps={old}->{new}");
+        if length == 4096 {
+            assert!(new < old);
+        }
+    }
 }

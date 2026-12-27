@@ -24,3 +24,17 @@ out-of-range unsigned intermediate.
 See [the row examples](src/examples.spx) for tags, temperatures and IDs.
 For owned vectors of packed or nonoverlapping fields, see the
 [integer column example](../../examples/integer-columns/README.md).
+
+## Find a single byte
+
+`index_of(view, needle)` returns the first matching offset or `-1`.
+`field_end(view, start, delimiter)` returns the first delimiter at or after
+`start`, or the length of the view. Starting at the end is valid. Starting
+past the end fails the precondition. All offsets are relative to the given
+view, including when it is a subrange.
+
+Both searches borrow the input and scan only the remaining bytes. They
+use `byte_prefix_class` with the full byte range and two equal stops. On
+hosted native targets the compiler can use one bounded `memchr` for a
+nonempty window when offsets and differences fit. Other targets retain the
+scalar result. No search needs an owned copy or a trailing NUL.

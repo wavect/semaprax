@@ -48,7 +48,12 @@ fn search() -> bool
     let view = array_as_slice(text);
     let empty = [0u8; 0];
     let none = array_as_slice(empty);
-    count(view, 108u8) == 2usize && count(view, 7u8) == 0usize && count(none, 7u8) == 0usize && index_of(view, 104u8) == 0 && index_of(view, 108u8) == 2 && index_of(view, 255u8) == 5 && index_of(view, 7u8) == -1 && index_of(none, 7u8) == -1
+    let framed = [255u8, 0u8, 128u8, 0u8, 254u8, 255u8];
+    let frame_view = array_as_slice(framed);
+    let window = byte_range(frame_view, 1usize, 5usize);
+    let positions = index_of(window, 0u8) == 0 && index_of(window, 128u8) == 1 && index_of(window, 254u8) == 3 && index_of(window, 255u8) == -1;
+    let stops = field_end(window, 1usize, 0u8) == 2usize && field_end(window, 2usize, 0u8) == 2usize && field_end(window, 1usize, 255u8) == 4usize && field_end(window, 4usize, 254u8) == 4usize && field_end(none, 0usize, 0u8) == 0usize;
+    positions && stops && count(view, 108u8) == 2usize && count(view, 7u8) == 0usize && count(none, 7u8) == 0usize && index_of(view, 104u8) == 0 && index_of(view, 108u8) == 2 && index_of(view, 255u8) == 5 && index_of(view, 7u8) == -1 && index_of(none, 7u8) == -1
 }
 
 @id("std.bytes.tests.classification")

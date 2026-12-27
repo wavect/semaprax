@@ -989,3 +989,79 @@ cargo test --locked --offline --no-default-features --features unstable-workflow
   plan_census::completed::completed_application_debits_and_plan_events \
   --test-threads=1 --nocapture
 ```
+
+## Codec source inventory for #723 and #724
+
+On December 27 the [two checked-in examples](../../../examples) produced the
+same authored and candidate revision IDs as the [plan run](plan-7c103c865.txt).
+The local profiling executable at `7c103c865` had SHA-256
+`ee2f7c74acee67d873e289816548a82618e6773f073b321a3c4d0014b637d883`.
+The [per-file inventory](../../../benchmarks/event-sim-tokens-v1/reports/codec-inventory-7c103c865.json)
+includes file digests and tokenizer fingerprints. Each cell below sums
+independently encoded files in one group.
+
+| Example | Group | Files | Bytes | cl100k_base | o200k_base |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Catalog | Manifest modules | 8 | 11,361 | 2,887 | 2,892 |
+| Catalog | Manifest, plan and real command | 3 | 4,183 | 1,051 | 1,056 |
+| Catalog | Complete replacement files | 2 | 56,278 | 16,783 | 16,824 |
+| Catalog | Bundled dependencies | 10 | 57,204 | 17,110 | 17,129 |
+| ShiftSim | Manifest modules | 7 | 21,503 | 5,507 | 5,620 |
+| ShiftSim | Manifest, plan and real command | 3 | 4,155 | 1,045 | 1,074 |
+| ShiftSim | Complete replacement files | 2 | 72,214 | 21,077 | 21,229 |
+| ShiftSim | Bundled dependencies | 9 | 56,579 | 16,937 | 16,956 |
+
+Manifest modules include the bootstrap entry point and tests. Both
+replacement files contain authored schema alongside generated code. Their
+counts overlap the original input. Subtracting token totals would also
+lose boundary effects. These snapshots cannot establish how much an agent
+wrote across attempts, which process produced a file or how much a provider
+charged. Both trials still need matched accepted-task measurements.
+
+To reproduce from the repository root, set `SPX` to the measured compiler
+and `out` to an empty directory. Use Python 3.13 with tiktoken 0.12.0
+and the two cached vocabularies.
+
+```sh
+for name in shiftsim-typed-record-successor catalog-scoped-record-successor; do
+  root="examples/$name"
+  "$SPX" json-codec "$root/semaprax.toml" --plan "$root/codec-plan.json" --output "$out/$name.json"
+done
+python3 -IB benchmarks/event-sim-tokens-v1/codec_inventory.py "$out"
+```
+
+A wrong bundle schema, an incorrect candidate hash on a plan entry and a
+duplicate candidate source were each rejected independently on both examples.
+This reader checks local consistency. It copies project revision labels from
+the compiler output. They were compared separately with the earlier capture.
+
+## Local statements and format workers at 184cbbd8a
+
+[17 selected tests](focused-184cbbd8a.txt) passed on arm64 macOS with Rust
+1.98.0. This was a reduced test executable, SHA-256
+`949389b1ac38664bddcb0ee18a38ae2fd8b9c9ba8adeb37eff6b0598c0a5c5c4`.
+An isolated source copy excluded unrelated test functions before compilation
+to fit local memory. It retained the complete mode-six identity and format
+census sources. The unfiltered library build and other targets are unverified.
+The selected filters were the format image census, entry, function and
+statement header tests and the parameter-storage predecessor reconstruction.
+
+For #3428 the three-statement fixture reduced each full and retained HIR
+estimate by 6,480 bytes. Computing both estimates together cost 13,288
+bytes against 9,672 previously. HIR construction reached 13,597 live bytes
+at the observation point and released all 238,141 requested bytes through
+validation and destruction. The tests compared both estimates against the
+previous calculation and checked exact, one-byte-short, floor and sticky
+refusals. The zero-statement trial exposed a test error in the original run.
+The first refusal depends on available room after the floor is reserved.
+
+For #719 the first mixed trial exhausted one 64 MiB allowance by validating
+multiple interpreter executions in a single invocation. Each fuel trial now
+starts with fresh source and keeps the private program on its own ledger
+until destruction. Both programs matched separately authored helper calls at
+exact fuel and exhausted fuel one step below. The private calls used 62 and
+85 steps versus 24 and 26 for the shipping literal operation. Expansion alone
+reserved 26,226 and 32,734 bytes against 15,444 and 23,760 requested.
+The whole invocations released every observed allocation. The shipping
+operation still has different fuel and failure behavior. See the
+[remaining publication requirements](../../CHECKED-LITERAL-FORMAT-V1.md).

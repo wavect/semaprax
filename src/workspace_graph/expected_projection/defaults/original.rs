@@ -85,6 +85,12 @@ pub(in crate::workspace_graph::expected_projection) fn default_expr(
                 }],
             }
         }
+        Type::U32 => {
+            return Err(vec![graph_error(
+                "SPX-G173",
+                "u32 has no synthesizable workspace default",
+            )]);
+        }
         Type::ArrayU8(_)
         | Type::Bytes
         | Type::OnceFunction

@@ -557,6 +557,7 @@ mod clone_cost {
             | hir::ResolvedType::Unit
             | hir::ResolvedType::I64
             | hir::ResolvedType::I32
+            | hir::ResolvedType::U32
             | hir::ResolvedType::Char
             | hir::ResolvedType::U8
             | hir::ResolvedType::Usize

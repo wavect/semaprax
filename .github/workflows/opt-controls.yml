@@ -15,6 +15,10 @@ on:
         description: Check source identities, clocks, loan events, forecasts and format staging
         type: boolean
         default: false
+      indexed_context:
+        description: With carrier_checks, check indexed Project context, byte scans and declarations
+        type: boolean
+        default: false
       resume_carriers:
         description: With carrier_checks, select JSON, ShiftSim, format, LSP and storage controls
         type: boolean
@@ -166,7 +170,7 @@ jobs:
             "$prior::differential::whole_receiver_invoice_exact_short_and_actual_backing_through_drop"
             "workspace_graph::tests::static_protocol::compact_validation_index_preserves_cross_module_signature_and_identity_proof"
             "workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::all_four_complete_consumers_match_independent_previous_receivers_and_six_diagnostic_fields"
-            "workspace_graph::shape_identity::source_controls::complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved"
+            # Whole-source identity runs in indexed-context on unmodified sources.
             "workspace_graph::shape_identity::tests::both_complete_callers_keep_original_results_all_six_diagnostic_fields_and_budget_order"
           )
           # Capturing an observation inside libtest can extend its lifetime.
@@ -471,8 +475,145 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  indexed-context:
+    if: inputs.codec_pair == 'skip' && inputs.carrier_checks && inputs.indexed_context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch the single locked dependency set
+        id: deps
+        run: |
+          set -eu
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check portable ShiftSim and bounded byte scans
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            standard_library::application_json::owned::shiftsim_typed_records::portable::pure_shiftsim_decodes_schedules_and_encodes_on_three_backends
+            standard_library::byte_spans::single_delimiter_steps_match_the_previous_scans_on_the_same_inputs
+            standard_library::byte_spans::byte_spans_execute_on_all_three_backends
+            standard_library::byte_spans::byte_span_cursors_reject_a_start_beyond_the_view
+            standard_library::byte_spans::byte_span_graph_keeps_borrowed_views_out_of_every_owned_inventory
+            standard_library::committed_catalogs_match_the_sources
+            byte_slice_for_runtime::byte_class_prefix_matches_all_byte_values_bounds_and_stops_on_every_engine
+            byte_slice_for_runtime::byte_class_prefix_selects_one_bounded_native_search_per_eligible_window
+            standard_library::byte_spans::byte_and_position_conversion_work_is_constant_and_preserves_results
+            standard_library::byte_spans::byte_comparison_steps_and_selected_native_reads
+            printing_web::scoped_pair::scoped_worker_exhaustion_preserves_serial_order_without_replaying_children
+          )
+          log="$RUNNER_TEMP/opt-0.log"
+          cargo test --offline --locked --color never -p semaprax --test project --test useful_data --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check reversible context, help and checked comma edits
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            cli_driver::cli::context::projection_tests::indexed_edges_keep_first_exact_pair_pathless_nodes_and_missing_endpoints
+            cli_driver::cli::context::projection_tests::indexed_projection_charges_exact_utf8_bytes_and_counts_after_overflow
+            cli_driver::cli::context::projection_tests::indexed_projection_refuses_malformed_nodes_and_late_edges
+            cli_driver::cli::context::projection_tests::authenticated_calculator_directory_and_manifest_match_previous_projection
+            cli_driver::cli::context::tests::rust_index_option_is_unique_and_leaves_graph_options_for_the_existing_parser
+            cli_driver::cli::context::tests::context_cli_projects_selected_import_setup_without_tools
+            indexed::indexed_calculator_directory_and_manifest_reconstruct_v1
+            indexed::indexed_shared_helper_fits_minimum_and_charges_the_exact_wire_before_newline
+            indexed::indexed_rejects_duplicate_file_rust_modes_filters_and_unknown_options
+            resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
+            diagnostic_edits::diagnostic_edits_literal_comma_rechecks_only_the_original_bytes
+            diagnostic_edits::diagnostic_edits_literal_comma_refuses_fragments_shadowing_and_second_fixes
+            diagnostic_edits::mismatched_closer_locates_the_real_opener_and_checks_the_exact_edit
+          )
+          log="$RUNNER_TEMP/opt-1.log"
+          cargo test --offline --locked --color never -p semaprax --bin semaprax --test agent_context_v2 --test offline_package --test cli_check_routing_v1 --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check byte callee invoices and declaration controls
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::static_byte_calls_keep_both_mode_six_invoices_and_no_callee_backing
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::temporary_byte_signatures_retain_owned_operation_text_and_sticky_charges
+            workspace_graph::shape_identity::source_controls::complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::descriptor_attempts_keep_active_short_refusals_sticky_and_release_scratch
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::compact_descriptor_recovers_both_original_sources
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::compact_descriptor_pair_preserves_all_other_terms_and_pays_each_attempt
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_wire_widths_and_utf8_cutoffs
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_rejects_uncertain_or_ineligible_layouts
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_replay_includes_fields_absent_from_the_selector
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::compact_tests::compact_descriptor_covers_only_bounded_names_fields_ids_and_selectors
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::shiftsim_descriptor_construction_decode_and_replay_through_drop
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::maximum_descriptor_inputs_round_trip_through_drop
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::compact_descriptor_maximum_and_stale_all_field_replay_through_drop
+          )
+          log="$RUNNER_TEMP/opt-2.log"
+          cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Require actual checked-u32 denial before any run
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x target/debug/semaprax
+          scratch="$RUNNER_TEMP/u32"
+          status=0
+          python3 -IB benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
+            --semaprax-root "$PWD" --semaprax-commit "$GITHUB_SHA" --semaprax target/debug/semaprax \
+            --raw-artifact-dir "$scratch/raw" --output "$scratch/report.json" || status=$?
+          test "$status" = 1
+          python3 -IB - "$scratch/report.json" <<'PYTHON'
+          import json, pathlib, sys
+          report = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          rows = report["checks"]
+          assert report["status"] == "not_admitted"
+          assert sorted(rows) == ["check-boundary", "check-overflow", "check-success"]
+          assert all(item["exit_code"] == 1 and not item["matched"] and not item["timed_out"] for item in rows.values())
+          print(report["semaprax"], report["status"], sorted(rows))
+          PYTHON
+      - name: Capture the directory and manifest context pairs
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          driver=benchmarks/cross-language-v1/rattle/indexed_context.py
+          python3 -IB "$driver" --compiler "$GITHUB_WORKSPACE/target/debug/semaprax" --scratch "$RUNNER_TEMP" --revision "$GITHUB_SHA" --capture-only > "$RUNNER_TEMP/context.json"
+        id: capture
+      - name: Preserve exact compact outputs for offline token counts
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: context-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/context.json
+          if-no-files-found: error
+          retention-days: 7
+
   carrier-checks:
-    if: inputs.codec_pair == 'skip' && inputs.carrier_checks
+    if: inputs.codec_pair == 'skip' && inputs.carrier_checks && !inputs.indexed_context
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

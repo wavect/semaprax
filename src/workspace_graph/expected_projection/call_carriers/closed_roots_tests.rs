@@ -253,7 +253,22 @@ fn restore_source(
     let Some(row) = data["successor_sources"].get(source) else {
         return read(expected);
     };
-    let mut restored = read(&row["current"]);
+    // The descriptor forecast and this reader both follow the original
+    // successor stage. Authenticate the intermediate bytes before using its
+    // offsets. A second entry for the same key in one JSON map loses a stage.
+    let current = if let Some(later) = data["descriptor_sources"].get(source) {
+        undo_stage(read(&later["current"]), later, &row["current"])
+    } else {
+        read(&row["current"])
+    };
+    undo_stage(current, row, expected)
+}
+
+fn undo_stage(
+    mut restored: String,
+    row: &serde_json::Value,
+    expected: &serde_json::Value,
+) -> String {
     for edit in row["edits"].as_array().unwrap().iter().rev() {
         let start = edit["start"].as_u64().unwrap().try_into().unwrap();
         let end = edit["end"].as_u64().unwrap().try_into().unwrap();

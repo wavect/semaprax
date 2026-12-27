@@ -172,7 +172,7 @@
       }
     ]
   },
-  "successor_sources": {
+  "descriptor_sources": {
     "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
       "current": {
         "length": 78919,
@@ -187,6 +187,22 @@
         }
       ]
     },
+    "src/workspace_graph/expected_projection/call_carriers/closed_roots_tests.rs": {
+      "current": {
+        "length": 16255,
+        "sha256": "4602b49c385851b4e7ecb40a9a51f96bf30c36cec616b2daa399aa9b091f5653"
+      },
+      "edits": [
+        {
+          "start": 10468,
+          "end": 11054,
+          "after": "    // The descriptor forecast and this reader both follow the original\n    // successor stage. Authenticate the intermediate bytes before using its\n    // offsets. A second entry for the same key in one JSON map loses a stage.\n    let current = if let Some(later) = data[\"descriptor_sources\"].get(source) {\n        undo_stage(read(&later[\"current\"]), later, &row[\"current\"])\n    } else {\n        read(&row[\"current\"])\n    };\n    undo_stage(current, row, expected)\n}\n\nfn undo_stage(\n    mut restored: String,\n    row: &serde_json::Value,\n    expected: &serde_json::Value,\n) -> String {\n",
+          "before": "    let mut restored = read(&row[\"current\"]);\n"
+        }
+      ]
+    }
+  },
+  "successor_sources": {
     "src/workspace_graph/expected_projection/call_carriers.rs": {
       "current": {
         "length": 26674,

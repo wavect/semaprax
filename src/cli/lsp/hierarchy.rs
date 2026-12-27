@@ -9,7 +9,7 @@ use super::project::{Checked, Project};
 use super::text;
 use semaprax::project::references;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// A function, a method, or a record whose invariant calls one, with the byte
 /// ranges of its name and of the whole text.
@@ -287,66 +287,51 @@ pub(super) type Text<'a> = (&'a str, &'a str);
 /// `texts` holds one document, or every module of a project without errors.
 /// The relations are the union over the modules that name the declaration.
 pub(super) fn types(texts: &[Text<'_>], project: bool, id: &str, want: Types) -> Option<Value> {
-    let near = |id: &str| -> Option<Vec<(Text<'_>, Value)>> {
-        let quoted = Value::from(id).to_string();
-        let named = texts.iter().filter(|(_, source)| source.contains(&quoted));
-        let rows = named.map(|text| {
-            let row = match project {
-                true => neighborhood::checked(text.1, id),
-                false => neighborhood::project(text.1, id),
-            };
-            Some((*text, row?))
-        });
-        rows.collect()
+    let index = neighborhood::type_index(texts, project, id)?;
+    index.get(id)?;
+    let ids: Vec<_> = match want {
+        Types::Prepare => vec![id],
+        Types::Super => index.above.iter().map(String::as_str).collect(),
+        Types::Sub => index.below.iter().map(String::as_str).collect(),
     };
-    let item = |id: &str| -> Option<Value> {
-        let near = near(id)?;
-        let ((uri, source), row) = near.iter().find(|(_, row)| !row["nodes"][id].is_null())?;
-        let node = &row["nodes"][id];
-        let kind = match node["kind"].as_str()? {
+    let mut spans = BTreeMap::<usize, Vec<_>>::new();
+    let mut rows = Vec::with_capacity(ids.len());
+    for id in ids {
+        let node = index.get(id)?;
+        let name = (node.name.start, node.name.end);
+        // Same bounds as features::extent for a type or protocol.
+        let whole = (node.whole.start.min(name.0), node.whole.end.max(name.1));
+        spans.entry(node.file).or_default().extend([name, whole]);
+        rows.push((id, node, name, whole));
+    }
+    let mut positions = BTreeMap::new();
+    for (file, spans) in spans {
+        positions.insert(file, ranges(texts.get(file)?.1, spans));
+    }
+    let mut result = Vec::with_capacity(rows.len());
+    for (id, node, name, whole) in rows {
+        let &(uri, source) = texts.get(node.file)?;
+        let kind = match node.kind {
             "class" => 5,
             "record" => 23,
             "protocol" => 11,
             _ => return None,
         };
-        let name = bytes(node, "start", "end")?;
-        let program = semaprax::parse(source, "editor.spx").ok()?;
-        let whole = extent(&program, name.0)?;
-        let text = node["name"].as_str()?;
-        Some(self::item(
+        let index = positions.get(&node.file)?;
+        result.push(item(
             uri,
-            |a, b| text::range(source, a, b),
+            |start, end| index.range(start, end),
             id,
-            text,
+            source.get(name.0..name.1)?,
             kind,
             whole,
             name,
-        ))
-    };
-    let root = item(id)?;
-    let mut ids = BTreeSet::new();
-    for (_, row) in &near(id)? {
-        let (own, other) = match want {
-            Types::Prepare => return Some(json!([root])),
-            Types::Super => {
-                ids.extend(row["parent"].as_str().map(str::to_owned));
-                ("receiver", "protocol")
-            }
-            Types::Sub => {
-                let children = row["children"].as_array()?.iter();
-                ids.extend(children.filter_map(Value::as_str).map(str::to_owned));
-                ("protocol", "receiver")
-            }
-        };
-        for binding in row["implementations"].as_array()? {
-            if binding[own] == id {
-                ids.insert(binding[other].as_str()?.to_owned());
-            }
-        }
+        ));
     }
-    let rows = ids.iter().map(|id| item(id));
-    rows.collect::<Option<Vec<_>>>().map(Value::Array)
+    Some(Value::Array(result))
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod types_tests;

@@ -173,6 +173,7 @@ def read_records(log, image, manifest):
     require(len(records) == manifest["records_per_image"], "need exactly 66 complete matched records")
     groups = {}
     image_units = None
+    image_layout = None
     for row in records:
         validate_record(row)
         require(row["image_base"] == image["record_base"], "record image substitution")
@@ -187,6 +188,13 @@ def read_records(log, image, manifest):
         if image_units is None:
             image_units = row["replacement_units"]
         require(row["replacement_units"] == image_units, "replacement units changed within the image")
+        # Each image observes one concrete Frame enum before dispatch. A
+        # refusal can precede that observation, including before any full row.
+        if row["frame_size"]:
+            layout = row["frame_size"], row["frame_align"]
+            if image_layout is None:
+                image_layout = layout
+            require(layout == image_layout, "frame layout changed within the image")
         cases = groups.setdefault(row["source_sha256"], {})
         require(row["case"] not in cases, "duplicate source/case record")
         cases[row["case"]] = row
@@ -220,6 +228,11 @@ def read_records(log, image, manifest):
                         "reservation refusal diagnostics differ from SPX-H006")
         require(cases["exact"]["limit"] == full["paid"] and cases["exact"]["paid"] == full["paid"]
                 and cases["exact"]["floor"] == 0, "exact invoice drift")
+        # Both successful runs resolve and revalidate the same checked
+        # program with no attack or floor. Compare ordered frame requests
+        # and actual witness work, leaving allocator metrics independent.
+        for key in (*_CAPACITY_FIELDS, *_ROLES, "replacement_bill"):
+            require(cases["exact"][key] == full[key], f"exact frame trace differs: {key}")
         require(cases["short"]["limit"] == full["paid"] - 1 and cases["short"]["floor"] == 0, "short boundary drift")
         require(cases["zero"]["limit"] == 0 and cases["zero"]["floor"] == 0, "zero boundary drift")
         require(cases["floor"]["limit"] == full["paid"] and cases["floor"]["floor"] == 1, "floor boundary drift")
@@ -283,6 +296,9 @@ def validate_record(row):
         values = row[key]
         require(isinstance(values, list) and len(values) <= 1024 and all(map(recorded_usize, values)),
                 f"record {key} must be a bounded unsigned capacity list")
+    if size == 0:
+        require(row["refused"] and not any(row[key] for key in (*_CAPACITY_FIELDS, *_ROLES)),
+                "unobserved frame layout requires a refusal before frame work")
     requested = iter(row["requested_capacities"])
     acquired = row["acquired_capacities"]
     require(all(capacity in requested for capacity in acquired), "acquired capacities do not follow requests")

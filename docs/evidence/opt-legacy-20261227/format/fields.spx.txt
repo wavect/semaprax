@@ -1,0 +1,13 @@
+module fixture.typed_format;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut n = 7;
+    let first = "left";
+    let last = "right";
+    let empty = string_len(string_format("é\u{0}{{x}}"));
+    let mixed = string_len(string_format("{}:{}:{}:{}:{}", n, { n = 9; true }, 255u8, 6usize, first));
+    let wide = string_len(string_format("{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}", n, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, false, last));
+    empty + mixed + wide
+}

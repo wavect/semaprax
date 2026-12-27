@@ -340,3 +340,30 @@ Even without conversion overhead, the 188,869-byte shortfall at 9cc96ec1a
 would require 4,722 such rows. A single function permits 4,096. A retained
 group can hold multiple plans. Its actual mix and any additional costs
 need separate measurement. The test changes no runtime storage or charge.
+
+### Catalog retention at 9cc96ec1a (#3270)
+
+The [64 MiB job](https://github.com/wavect/semaprax/actions/runs/52102514000/job/161106557400)
+recorded [one authored group](catalog-sidecars.json) at the first refusal.
+Of 15 selected functions in `catalog.request_schema`, six held nonempty
+plans with 22 loans, 4,534 endpoints and 4,812 edges. The group requested
+501,590 bytes with 312,721 available. Earlier groups, fallback and separate
+identity storage contributed zero.
+
+At this count the endpoint header change alone would save 181,360 bytes,
+leaving a 7,509-byte deficit. Pooling endpoint and edge IDs could save
+275,280 before conversion costs, leaving 86,411 bytes for other work.
+These estimates do not change the live charge or qualify any of the 23
+cases in #903.
+
+### Format staging baseline (#3282)
+
+The [standalone](format/fields.spx.txt) and [aggregate](format/aggregate.spx.txt)
+sources exercise zero, five and 32 fields, a mutable scalar read before
+mutation, owned strings, UTF-8 and an embedded NUL. The local d6db67f76
+debug compiler (SHA-256 `474f4d452a69585979c98b7a4edbe1b6efd361f0bf02f5c5210d49bf89dbc44a`)
+emitted 16,738 and 20,852 bytes respectively. The
+[focused workflow](../../../.github/workflows/opt-controls.yml) pins both
+input and output digests and the exact invocations. Equality covers the
+two Wasm files only. The allocation probe isolates constructing and
+releasing the field buffers, outside runtime execution.

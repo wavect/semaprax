@@ -1,0 +1,60 @@
+{
+  "revision": "9cc96ec1a5d8adf0335c752cae7309af4f3d0df7",
+  "owner": "standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases",
+  "groups": [
+    {
+      "module": "catalog.request_schema",
+      "group": "authored",
+      "selected": 15,
+      "success": false,
+      "requested": 501590,
+      "left": 312721,
+      "usable": 312721,
+      "plans": 6,
+      "fallback": 0,
+      "loans": 22,
+      "endpoints": 4534,
+      "edges": 4812,
+      "headers": 528,
+      "loan_capacity": 2992,
+      "endpoint_capacity": 362720,
+      "edge_capacity": 115488,
+      "before": 5620,
+      "starts": 44,
+      "kills": 46,
+      "after": 5622,
+      "edge_live": 6018,
+      "origins": 2098,
+      "ends": 368,
+      "end_edges": 46,
+      "independent": 0,
+      "fallback_backing": 0,
+      "compact": 181360,
+      "pooled": 275280
+    }
+  ],
+  "gap": 188869,
+  "layouts": {
+    "endpoint": 80,
+    "edge": 24,
+    "compact": 40,
+    "pooled_endpoint": 32,
+    "pooled_edge": 12,
+    "pool_box": 16
+  },
+  "optimistic_bytes": {
+    "compact": {
+      "earlier_successes": 0,
+      "refused_group": 181360,
+      "refused_group_minus_gap": -7509,
+      "all_reached_minus_gap": -7509
+    },
+    "pooled": {
+      "earlier_successes": 0,
+      "refused_group": 275280,
+      "refused_group_minus_gap": 86411,
+      "all_reached_minus_gap": 86411
+    }
+  },
+  "scope": "Header estimates only. No replacement costs or later work included. Earlier groups need not share one ledger. Fallback backing is part of independent. Catalog23 refused before qualification."
+}

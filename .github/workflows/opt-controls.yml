@@ -214,6 +214,40 @@ jobs:
           mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
           test "${#image[@]}" = 1
           echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
+      - name: Compare both format packages with the recorded d6db67f76 bytes
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$PWD/target/debug/semaprax"
+          work="$RUNNER_TEMP/format"
+          mkdir "$work"
+          for name in fields aggregate; do
+            cp "docs/evidence/opt-legacy-20261227/format/$name.spx.txt" "$work/$name.spx"
+          done
+          cd "$work"
+          echo "e27ab280ab502f3c08191809b0586dbbfeee7c1ab9a92d4738c1484415e8f32e  fields.spx" | sha256sum --check
+          echo "5ab8fc2ff8b499153794027d3cd0d46b36df8a24c1bb7bec73f931f6e3af3dc8  aggregate.spx" | sha256sum --check
+          "$cli" build fields.spx --target web --profile internal-strings-v1 --export app.main -o old-internal
+          "$cli" build aggregate.spx --target web -o old-web
+          wc -c old-internal/app.wasm old-web/app.wasm
+          echo "97ac1f182c58712f3b238b56ffd4fa3690f1a085b4f4fdc18e3c26b2e7d81f7d  old-internal/app.wasm" | sha256sum --check
+          echo "e196844692f890f8f9c7e2c780e0dc7b8359e6cea2d20d1625783da6706dbc8a  old-web/app.wasm" | sha256sum --check
+      - name: Check both format workers through failure and reentry
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            checked_literal_format::checked_literal_format_wasm_repeats_success_and_after_commit_failure
+            checked_literal_format::checked_literal_format_aggregate_wasm_host_failure_reenters
+            checked_literal_format::checked_literal_format_standalone_counts_private_owners_and_admits_integer_widths
+          )
+          log="$RUNNER_TEMP/format-tests.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Format the numeric package and collect the owning catalog projections
         id: catalog
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
@@ -263,6 +297,9 @@ jobs:
             # diagnostics.rs. The disposable 64 MiB overlay edits two decimal literals.
             source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
             "$projection::call_carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
+            wasm::aggregate::literal_format::tests::literal_format_worker_cleanup_census_counts_all_failure_guards
+            wasm::aggregate::literal_format::tests::literal_format_staging_rejects_missing_or_mismatched_fields_and_epochs
+            wasm::aggregate::literal_format::tests::literal_format_staging_removes_the_second_buffer_through_drop
             agent_skill_bundle::tests::regenerate_committed_bundle
             hir::ids::declaration_backing_tests::qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier
             hir::ids::declaration_backing_tests::sealed_field_identity_census_rejects_missing_duplicate_and_drifted_payers

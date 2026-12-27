@@ -1,6 +1,9 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/ast/drop_method_original.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ast/drop_method_original.rs")),
+        "src/ast/drop_original.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ast/drop_original.rs")),
+        "src/workspace_graph/expected_projection/uncached_peak.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/uncached_peak.rs")),
         "src/semantic_workspace/reporting.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/semantic_workspace/reporting.rs")),
         "src/diagnostic.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/diagnostic.rs")),
         "src/cli_driver.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli_driver.rs")),
@@ -783,6 +786,11 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/ast/drop_method_original.rs", "4169f42e7f22467506818ec85058d28a438655d00c72f60489b6c8b1fa6cf641") => Some((45, 218)),
+        ("src/ast/drop_original.rs", "0896b563656ca8c0df202b3606792e65ace27787cfdac2e8fe812b4a701ccdfd") => Some((45, 217)),
+        ("src/source_verify/declaration/functions/public_signature_before.rs", "1a55c2794cbbf0e6983345aa9688c8db9ec644ebee11a9e13b5e702d1fb623cf") => Some((45, 216)),
+        ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", "e718c935351680f7d1c78458b5c7df1b503348ffc887115cda75197fbb749917") => Some((45, 215)),
+        ("src/workspace_graph/expected_projection/uncached_peak.rs", "a5ef714bd7a978b692edb449811b42ff7048710d34daa0be3431cddd4ccc05af") => Some((45, 214)),
         ("src/semantic_workspace/reporting.rs", "857b705abaae5108bee7de9024de498cc3e04ba5a29cc5d8b3de546fd066896a") => Some((45, 213)),
         ("src/source_verify/iterative/enter.rs", "271df9b6184e4c97f2628a850a9c974b0a14fe1190a6bb5b26fc433c3889b134") => Some((30, 8)),
         ("src/hir.rs", "17ab28e9af6d1510d3252f7eefbdfaf3a364b217181b786636743054397a6074") => Some((30, 3)),

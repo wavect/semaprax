@@ -355,6 +355,18 @@ pub(crate) fn preflight_owned_project(
     report_controls: usize,
     builder_limit: usize,
 ) -> Result<SemanticWorkspacePreflight, WorkspaceReportFailure> {
+    #[cfg(test)]
+    if revision_control::observe(report_controls) {
+        return preflight_typed_with_report_controls::<false>(
+            paths,
+            sources,
+            None,
+            false,
+            Some(builder_limit),
+            None,
+            report_controls,
+        );
+    }
     preflight_typed_with_report_controls::<true>(
         paths,
         sources,
@@ -365,3 +377,6 @@ pub(crate) fn preflight_owned_project(
         report_controls,
     )
 }
+
+#[cfg(test)]
+pub(crate) mod revision_control;

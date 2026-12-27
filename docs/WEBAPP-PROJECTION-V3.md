@@ -68,6 +68,17 @@ definitive row denials hide the control or return 403 early, while unknown row
 values preserve the form and leave permission to the concrete server check.
 The partial predicate never grants write authority.
 
+## Coordinated workflow changes
+
+When a write policy reads several workflow fields with available next
+states, an edit can propose those steps together. Each select offers only
+the current state and its legal outgoing steps. A partial selection may
+fail the policy until another field changes. The browser checks the full
+proposal on Save. The server independently checks the old row, every
+transition and the proposed row. A single movable workflow field still
+uses the policy to filter its choices. This mechanism does not search for
+combinations involving non-workflow controls.
+
 ## Pairwise cross-row rules
 
 `<entity>_constraint` and `<entity>_constraint_<name>` are pure bool functions.

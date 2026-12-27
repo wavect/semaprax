@@ -248,12 +248,23 @@ async function mutate(method, url, body, finish) {
 
 function formView(e, row) {
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
+  // A denial against the old values of other movable workflow fields
+  // is not a proof about the full proposal. Compute legal edges once.
+  const choices = new Map(), movable = new Set();
+  for (const step of e.steps || []) {
+    const f = e.fields.find((field) => field.name === step.field);
+    const cases = enums[f.enum];
+    const allowed = row ? cases.filter((c) => c === row[f.name] || rt.stepOk(step, row[f.name], c)) : cases.slice(0, 1);
+    choices.set(f.name, allowed);
+    if (allowed.length > 1 && e.canWrite?.fields?.includes(f.name)) movable.add(f.name);
+  }
   const inputFor = (f) => {
-    const v = row ? row[f.name] : undefined, st = (e.steps || []).find((s) => s.field === f.name);
+    const v = row ? row[f.name] : undefined;
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
-      const cases = !st ? enums[f.enum] : row ? enums[f.enum].filter((c) => c === v || rt.stepOk(st, v, c)) : enums[f.enum].slice(0, 1);
-      const permitted = !st || !row ? cases : cases.filter((c) => canW(e, { ...row, [f.name]: c }));
+      const cases = choices.get(f.name) || enums[f.enum];
+      const joint = movable.size > 1 && movable.has(f.name);
+      const permitted = joint || !choices.has(f.name) || !row ? cases : cases.filter((c) => canW(e, { ...row, [f.name]: c }));
       return h("select", {}, permitted.map((c) => h("option", { value: c, selected: v === c }, c)));
     }
     if (f.type === "ref") return h("select", {}, h("option", { value: "" }, "— select —"), D[f.ref].map((r) => h("option", { value: String(r.id), selected: v === r.id }, labelOf(f.ref, r.id))));

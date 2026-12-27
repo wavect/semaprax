@@ -142,7 +142,7 @@ def source_digest():
     return h.hexdigest()
 
 
-def compare(help_text, hashes, trace, selected):
+def compare(help_text, hashes, trace, selected, *, live=None):
     output = selected.read_text()
     require(output.count("running 1 test\n") == 1
             and output.count(f"test {SELECTOR} ... ok\n") == 1
@@ -155,7 +155,13 @@ def compare(help_text, hashes, trace, selected):
     require(row["source"] == source_digest() and re.fullmatch("[0-9a-f]{64}", row["canonical"]),
             "original and canonical sources")
     require(0 <= row["consumed"] <= row["maximum_consumed"] <= CAP, "settled debit")
-    require(row["help"] == help_text and row["initial"] == CAP, "independent diagnostic")
+    require(row["initial"] == CAP, "test ceiling")
+    if live is None or help_text is None:
+        require(row["help"] == help_text, "independent diagnostic")
+    else:
+        require(live("Catalog23", row["help"]) == help_text, "shipping diagnostic")
+        # Only the test image's own refusal can explain its stage/debit rows.
+        help_text = row["help"]
     if help_text is None:
         require(row["first"] is None, "generation succeeded")
         return dict(owner="passed", generation=row)
@@ -163,6 +169,9 @@ def compare(help_text, hashes, trace, selected):
                      r"the pre-charge forecast (\d+) bytes for (\d+) module\(s\) and fit within 67108864,", help_text)
     require(match and 0 < int(match[1]) <= CAP and int(match[2]) > 0, "live pre-charge")
     f = row["first"]
+    if live is not None:
+        require(row["prebound"] == int(match[1]) and row["mode"] == 6
+                and row["consumed"] == CAP - f["remaining"], "settled test attempt")
     expected = (f"resolved-core phase first sticky ledger refusal: requested {f['requested']} bytes "
                 f"with {f['remaining']} remaining and {f['floor']} reserved floor. "
                 f"Authenticated internal stage: {f['stage']}.")

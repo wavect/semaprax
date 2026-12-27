@@ -39,6 +39,10 @@ on:
         description: Measure the three Project owners and Normalizer under the original 64 MiB limit
         type: boolean
         default: false
+      shipping_layout:
+        description: With original_cap, original_receivers and resume_carriers, distinguish both live layouts
+        type: boolean
+        default: false
       original_receivers:
         description: Measure Normalizer alone, or audit both forecast refusals when combined with original_cap
         type: boolean
@@ -126,8 +130,62 @@ jobs:
           if result not in ("check passed", "refused at 64 MiB (unqualified)"):
               raise SystemExit(result)
           PYTHON
+      - name: Compare ordinary owners with a settled production-layout observer
+        if: ${{ inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers }}
+        id: shipping
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3387_shipping.py
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+          tap=(python3 -IB scripts/opt3387_image.py)
+          "${tap[@]}" apply "$GITHUB_SHA" "$D"
+          cargo test --offline --locked --no-run -p semaprax --test project
+          harness=()
+          for f in target/debug/deps/project-*; do
+            if [[ -f "$f" && -x "$f" ]]; then harness+=("$f"); fi
+          done
+          test "${#harness[@]}" = 1
+          "${tap[@]}" observe "$GITHUB_SHA" "$D" "${harness[0]}" target/debug/semaprax | tee "$D/shipping.log"
+          "${tap[@]}" settle "$GITHUB_SHA" "$D"
+          python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json"
+      - name: Capture the independent mode-six rows with one library build
+        if: steps.shipping.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          root=cleanup_plan::replay::physical_storage::representative_measurements::applications
+          for pair in original_cap_owner_outcomes:forecast original_cap_catalog_trace:catalog-trace; do
+            name="$root::${pair%:*}"
+            log="$D/${pair#*:}.log"
+            selected="$D/selected.log"
+            if [[ "$pair" == *:catalog-trace ]]; then selected="$D/catalog-selected.log"; fi
+            cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$log" | tee "$selected" || {
+              tail -c 2600 "$log"
+              exit 1
+            }
+            test "$(grep -Fxc "test $name ... ok" "$selected")" = 1
+          done
+          python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
+      - name: Compare scalar parameter storage and previous root and header receipts
+        if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=workspace_graph::expected_projection::mode6_identity
+          cases=(
+            "$root::parameter_reads::tests::"
+            "$root::byte_reads::tests::"
+            "$root::header_tests::"
+            "$root::root_tests::"
+          )
+          log="$RUNNER_TEMP/parameter-reads.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq 'test result: ok. 12 passed; 0 failed; 0 ignored;' "$log"
       - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
-        if: inputs.original_cap && inputs.original_receivers
+        if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
         shell: bash
         run: |
           set -euo pipefail
@@ -141,7 +199,7 @@ jobs:
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
       - name: Check primitive signature traversal, borrowed preludes and byte frames
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -209,7 +267,7 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check exact UTF-8 validation counts and text comparison behavior
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -235,7 +293,7 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
       - name: Check signature paths and typed format workers before caller attribution
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -249,14 +307,14 @@ jobs:
           cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
           grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Forward diagnostic caller locations after measuring the uninstrumented owner
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         id: attribution
         shell: bash
         run: |
           set -euo pipefail
           python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/catalog-patch.json"
       - name: Reconcile the original Catalog owner and map the first refusal
-        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -268,7 +326,7 @@ jobs:
           }
           python3 -IB scripts/opt3372_catalog.py report "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json" "$D/catalog-trace.log" "$D/catalog-selected.log" | tee "$D/catalog-report.json"
       - name: Measure suffix filter costs and recover earlier alias controls
-        if: ${{ !cancelled() && steps.attribution.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -292,6 +350,8 @@ jobs:
           name: forecasts-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/measure.log
+            ${{ runner.temp }}/shipping*
+            ${{ runner.temp }}/parameter-reads.log
             ${{ runner.temp }}/selected.log
             ${{ runner.temp }}/forecast.log
             ${{ runner.temp }}/forecast.json

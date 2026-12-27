@@ -161,3 +161,33 @@ class Shipping(unittest.TestCase):
                 shipping.read(bad, traced, mapped)
         with self.assertRaises(ValueError):
             shipping.read(original, traced, lambda f: dict(mapped(f), column=1))
+
+
+class Layouts(unittest.TestCase):
+    def test_static_prefix_and_live_grammar_stay_bound(self):
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            import opt3387_image as image
+        data = shipping.read(log(False), log(True), mapped)
+        shipping_help = data["Normalizer"]["help"]
+        changed = shipping_help.replace("630171 remaining", "629539 remaining")
+        self.assertNotEqual(changed, shipping_help)
+        self.assertEqual(image.bind_layouts(data, image.forecasts.NORMAL, changed), shipping_help)
+        for bad in [None, changed.replace("56476933", "56476934"), changed.replace("785301", "1"),
+                    changed.replace("synthetic AST", "other AST"), changed[:-1]]:
+            with self.assertRaises(ValueError):
+                image.bind_layouts(data, image.forecasts.NORMAL, bad)
+
+    def test_disagreeing_real_layouts_still_require_independent_shipping_evidence(self):
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            import opt3299_forecast as forecasts
+            import opt3372_catalog as catalog
+        root = Path(__file__).resolve().parents[2] / "docs/evidence/opt-legacy-20261227/forecast-7bbb6ecdd"
+        owners = (root / "owners.txt").read_text()
+        frozen = shipping.transcript(owners)
+        raw = json.loads((root / "catalog.json").read_bytes())
+        self.assertEqual(frozen["Catalog23"][0], catalog.owner(owners.encode()))
+        self.assertNotEqual(raw["help"], frozen["Catalog23"][0])
+        with (root / "rows.jsonl").open() as stream, self.assertRaises(ValueError):
+            forecasts.read(stream, owners)
+        with self.assertRaises(ValueError):
+            shipping.read(owners, owners, mapped)

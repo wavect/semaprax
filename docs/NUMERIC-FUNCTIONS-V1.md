@@ -170,6 +170,23 @@ differ from an exactly rounded power in the last digits. `f64_pow` is closer.
 The methods `a.gcd(b)` and `a.lcm(b)` are the same calls. `i64_gcd` of the smallest
 `i64` and itself or zero is `2^63`, so it fails with the overflow status.
 
+### Nonnegative least common multiple
+
+The [std.num example](../std/num/src/examples.spx) imports `std.num.lcm_fits`
+and `std.num.lcm`. Both require nonnegative `i64` operands, just like
+`std.num.gcd`. When either operand is zero, including two zeros,
+`lcm_fits` returns `true` and `lcm` returns zero.
+
+For positive operands, divide one operand by the greatest common divisor.
+The result fits exactly when this quotient is at most `i64_max()` divided
+by the other operand. The fit check never forms a product. `lcm` requires
+that check to pass before multiplying the reduced factor by the other
+operand. For example, `lcm(i64_max(), 7)` returns `i64_max()` because 7
+divides that number. The coprime pair 27 and 341606371735362067 has least
+common multiple 9223372036854775809, so `lcm_fits` returns `false` and
+`lcm` fails its precondition. The signed `i64_lcm` and `.lcm` operations
+retain their arithmetic overflow behavior.
+
 ### Constants, roots and rounding
 
 | Function | Method | Result |

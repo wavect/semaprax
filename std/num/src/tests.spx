@@ -3,6 +3,8 @@ use function @id("std.num.abs") from std.num as abs;
 use function @id("std.num.digit_count") from std.num as digit_count;
 use function @id("std.num.div_euclid") from std.num as div_euclid;
 use function @id("std.num.gcd") from std.num as gcd;
+use function @id("std.num.lcm") from std.num as lcm;
+use function @id("std.num.lcm_fits") from std.num as lcm_fits;
 use function @id("std.num.i64_max") from std.num as i64_max;
 use function @id("std.num.i64_min") from std.num as i64_min;
 use function @id("std.num.is_even") from std.num as is_even;
@@ -47,6 +49,15 @@ fn euclid_remainder() -> bool
 fn greatest_common_divisor() -> bool
 {
     gcd(12, 18) == 6 && gcd(0, 5) == 5 && gcd(7, 0) == 7 && gcd(0, 0) == 0 && gcd(i64_max(), i64_max() - 1) == 1
+}
+
+@id("std.num.tests.least_common_multiple")
+fn least_common_multiple() -> bool
+{
+    let max = i64_max();
+    let zeros = lcm_fits(0, 0) && lcm(0, 0) == 0 && lcm(0, max) == 0 && lcm(max, 0) == 0;
+    let fits = lcm(8, 15) == 120 && lcm(12, 18) == 36 && lcm(max, 7) == max && lcm_fits(max, max) && lcm(max, max) == max;
+    zeros && fits && !lcm_fits(27, 341606371735362067) && !lcm_fits(max, 2)
 }
 
 @id("std.num.tests.powers")
@@ -100,5 +111,6 @@ fn main() -> i64
     failed = failed + if binary_structure() { 0 } else { 256 };
     failed = failed + if decimal_structure() { 0 } else { 512 };
     failed = failed + if ratio_rounding() { 0 } else { 1024 };
+    failed = failed + if least_common_multiple() { 0 } else { 2048 };
     failed
 }

@@ -62,8 +62,16 @@ fn ordinary(expr: &Expr, remaining: &mut usize, depth: usize) -> Option<()> {
 }
 
 fn unique<'a>(ast: &'a Program, image: &'a ResolvedProgram) -> Option<(&'a Function, Source<'a>)> {
+    unique_in(ast, &image.functions, &image.declarations)
+}
+
+fn unique_in<'a>(
+    ast: &'a Program,
+    functions: &'a [Function],
+    declarations: &hir::DeclarationIndex,
+) -> Option<(&'a Function, Source<'a>)> {
     active_usable_remaining()?;
-    let count = image.functions.len();
+    let count = functions.len();
     if !(1..=64).contains(&count)
         || count != ast.functions.len()
         || !reserve_active_required(count * size_of::<(&crate::ast::Function, &Function)>())
@@ -72,7 +80,7 @@ fn unique<'a>(ast: &'a Program, image: &'a ResolvedProgram) -> Option<(&'a Funct
     }
     let mut remaining = VISITS;
     let mut found = None;
-    for (f, resolved) in ast.functions.iter().zip(&image.functions) {
+    for (f, resolved) in ast.functions.iter().zip(functions) {
         if resolved.params.len() > lf::MAX_FIELDS
             || resolved.params.len() != f.params.len()
             || resolved.id.as_str().len() > 256
@@ -83,7 +91,7 @@ fn unique<'a>(ast: &'a Program, image: &'a ResolvedProgram) -> Option<(&'a Funct
             || !resolved.ensures.is_empty()
             || !resolved.effects.is_empty()
             || resolved.yields.is_some()
-            || image.declarations.function_id(&f.name) != Some(&resolved.id)
+            || declarations.function_id(&f.name) != Some(&resolved.id)
         {
             return None;
         }
@@ -289,3 +297,5 @@ fn preplan_census_limits_the_inventory_and_parameters_before_traversal() {
             .replace("n31)", "n31,n31)"),
     );
 }
+
+mod expansion;

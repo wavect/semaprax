@@ -149,6 +149,28 @@ expressed using ordinary typed HIR. The dedicated HIR node and backend worker
 described above still need that replacement and the corresponding
 source-reconstruction and precharged-expansion checks.
 
+The private `continuous_format_expansion_` library tests take one fresh
+source module through the first planning pass. They admit a single direct
+format tail in the bounded pure profile with direct parameter reads and at
+least one owning String. The original source image moves into the ordinary
+helper program before any loan or cleanup attachments exist. A single
+enclosing budget covers the census, index insertion, signature, generated
+body, caller, origin map, replacement function directory and the ordinary
+planning and validation debits. Independent cleanup replay settles back to
+that budget. The selected inventory builder also pays its physical requests
+and one unit per reported work step. Only the expansion interval is compared
+against its own cumulative heap requests. The whole invocation also records
+allocations through destruction, without claiming physical coverage of every
+frontend or validation allocation.
+
+The tests compare each private image with a separately resolved source
+expansion and require the grouped transfer before execution. The worker
+still uses an explicit identity in a disposable index. Publication requires
+a distinct generated identity and authentication for arbitrary admitted
+sites, including nested and effectful arguments. Ordinary concat allocation
+failures still have a different status domain from the dedicated operation.
+No public graph, cache or backend selects this trial.
+
 ### Application comparison
 
 Each pair used the same local macOS arm64 `semaprax-full` compiler. Its

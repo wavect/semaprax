@@ -1,4 +1,4 @@
-//! #3394. Only for a private clone of the checked monomorphic source index.
+//! Only for a fresh or privately cloned checked monomorphic source index.
 //! No caller-supplied identity, signature, declaration or oracle map enters
 //! selection. The enclosing trial still validates both complete programs.
 use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
@@ -319,6 +319,15 @@ impl crate::hir::ResolvedProgram {
         text: &str,
         inspect: impl FnOnce(&crate::ast::Program, &Self) -> Option<()>,
     ) -> Option<()> {
+        Self::with_format_source(text, |ast, image| inspect(ast, image))
+    }
+
+    // The expansion runs on this same invocation's unplanned program.
+    // Keep ownership here so no half-built private image can be published.
+    pub(crate) fn with_format_source(
+        text: &str,
+        inspect: impl FnOnce(&crate::ast::Program, &mut Self) -> Option<()>,
+    ) -> Option<()> {
         use crate::bounded_output::{active_refused, active_usable_remaining};
         use crate::hir::{
             byte_slice_provenance, FunctionResolutionWork, ResolvedTypeDeclaration,
@@ -431,7 +440,7 @@ impl crate::hir::ResolvedProgram {
         let mut declarations = resolver.declarations;
         declarations.byte_slice_roots =
             byte_slice_provenance::derive_byte_slice_provenance(&functions, &declarations).ok()?;
-        let image = Self {
+        let mut image = Self {
             module: ast.module.clone(),
             entrypoint: declarations.function_id("main")?.clone(),
             declarations,
@@ -446,6 +455,12 @@ impl crate::hir::ResolvedProgram {
         if active_refused() {
             return None;
         }
-        inspect(&ast, &image)
+        inspect(&ast, &mut image)?;
+        (!active_refused()).then_some(())
+    }
+
+    pub(crate) fn attach_format_loans(&mut self) -> Option<()> {
+        crate::bounded_output::active_usable_remaining()?;
+        crate::hir::resolve_program::initial_loan_plans::attach(self).ok()
     }
 }

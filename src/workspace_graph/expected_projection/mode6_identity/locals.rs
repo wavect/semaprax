@@ -103,6 +103,7 @@ pub(super) fn discount(
         counts,
         blocked,
         fields,
+        view_reads: !method && view_reads(),
         parameters,
         declared,
         shadowed,
@@ -136,6 +137,7 @@ struct Context<'a, 'b, 'program, 'index> {
     counts: Names<'a, Binding>,
     blocked: Names<'a, ()>,
     fields: Option<Scope>,
+    view_reads: bool,
     parameters: &'b Names<'b, ()>,
     declared: &'b Declared<'program, 'index, 'b>,
     shadowed: &'b Names<'b, ()>,
@@ -470,7 +472,7 @@ fn visit(
                         return Some(None);
                     }
                 }
-                if need_leaf && direct && view_reads() {
+                if need_leaf && direct && context.view_reads {
                     Proof::DirectView
                 } else if need_leaf {
                     leaf(expression, context)?

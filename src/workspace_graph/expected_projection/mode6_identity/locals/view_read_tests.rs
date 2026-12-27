@@ -123,6 +123,7 @@ fn view_local_reads_require_direct_unambiguous_scoped_initializers() {
     );
     for function in [
         "f(s:borrow string)->i64 {let mut t=string_as_str(s); str_len_bytes(t)}",
+        "f(s:borrow string)->i64 {let t=string_as_str(s); str_len_bytes(t)+other.method()}",
         "f(s:borrow string)->i64 {let t={string_as_str(s)}; str_len_bytes(t)}",
         "f(s:borrow string)->i64 {let t=if true {string_as_str(s)} else {string_as_str(s)}; str_len_bytes(t)}",
         "f(s:borrow string)->i64 {let t=string_as_str(s); let t=string_as_str(s); str_len_bytes(t)}",

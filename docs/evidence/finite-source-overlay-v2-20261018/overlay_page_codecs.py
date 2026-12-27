@@ -1496,7 +1496,8 @@ V24_SCHEMA = 'semaprax.finite-source-overlay-page.v24'
 V25_SCHEMA = 'semaprax.finite-source-overlay-page.v25'
 V26_SCHEMA = 'semaprax.finite-source-overlay-page.v26'
 V27_SCHEMA = 'semaprax.finite-source-overlay-page.v27'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA)
+V28_SCHEMA = 'semaprax.finite-source-overlay-page.v28'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1620,6 +1621,48 @@ def _expand_v27_paths(packed, length):
  output.extend(packed[start:])
  return bytes(output)
 
+# V28 moves three- to six-digit fields into a single decimal column
+# after VT, leaving width+2 in the V27 skeleton. The first NUL still
+# separates the entire textual frame from the opaque binary trailer.
+_V28_FIELD = re.compile(rb'(?<=[\[,])[0-9]{3,6}(?=[\],])')
+
+def try_encode_v28(page, compress=None):
+ return _encode_references(page, compress, V28_SCHEMA)
+
+def _pack_v28_digits(skeleton, room):
+ column = bytearray()
+ def move(match):
+  column.extend(match[0])
+  return bytes([len(match[0]) + 2])
+ marked = _V28_FIELD.sub(move, skeleton)
+ if not column or len(marked) + 1 + len(column) > room:
+  return None
+ return marked + b'\v' + column
+
+def _expand_v28_digits(packed, length):
+ assert len(packed) <= length, 'v28 packed bound'
+ frame, nul, trailer = packed.partition(b'\0')
+ skeleton, vt, digits = frame.partition(b'\v')
+ assert nul and vt and digits.isdigit(), 'v28 decimal column'
+ output = bytearray()
+ start = used = 0
+ for match in re.finditer(rb'[\x05-\x08]', skeleton):
+  at = match.start()
+  assert (0 < at < len(skeleton) - 1 and skeleton[at-1] in b'[,'
+          and skeleton[at+1] in b',]'), 'v28 marker boundary'
+  end = used + skeleton[at] - 2
+  assert end <= len(digits), 'v28 truncated column'
+  output.extend(skeleton[start:at])
+  output.extend(digits[used:end])
+  start, used = at + 1, end
+ # Each marker consumes disjoint digits already in the bounded frame.
+ # Removing VT and the markers strictly shrinks the V27 input.
+ assert used == len(digits), 'v28 unused digits'
+ output.extend(skeleton[start:])
+ output.extend(nul)
+ output.extend(trailer)
+ return bytes(output)
+
 def _encode_references(page, compress, schema):
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
@@ -1639,7 +1682,7 @@ def _encode_references(page, compress, schema):
    return match[0]
   return b'\2' + f'{index:04x}'.encode('ascii')
  skeleton = re.sub(rb'[0-9a-f]{64}', reference, skeleton)
- if schema in (V26_SCHEMA,V27_SCHEMA):
+ if schema in (V26_SCHEMA,V27_SCHEMA,V28_SCHEMA):
   def filename(match):
    digest = base64.urlsafe_b64decode(match[0] + b'=')
    index = indices.get(digest.hex().encode('ascii'))
@@ -1649,10 +1692,14 @@ def _encode_references(page, compress, schema):
   skeleton = re.sub(rb'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?=\.txt)', filename, skeleton)
   if b'\3' not in skeleton:
    return None
-  if schema == V27_SCHEMA:
+  if schema in (V27_SCHEMA,V28_SCHEMA):
    skeleton = _pack_v27_paths(skeleton)
    if b'\4' not in skeleton:
     return None
+   if schema == V28_SCHEMA:
+    skeleton = _pack_v28_digits(skeleton, len(raw) - 1 - len(trailer))
+    if skeleton is None:
+     return None
  elif b'\2' not in skeleton:
   return None
  if compress is None:
@@ -1685,11 +1732,13 @@ def expand_compressed_page(page):
  else:
   compressed=decode_base92(encoded.encode('utf-8'))
  stream=zlib.decompressobj()
- raw=stream.decompress(compressed,length+1)
+ raw=stream.decompress(compressed,length if page['schema']==V28_SCHEMA else length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
- if page['schema']==V27_SCHEMA:
+ if page['schema']==V28_SCHEMA:
+  raw=_expand_v28_digits(raw,length)
+ if page['schema'] in (V27_SCHEMA,V28_SCHEMA):
   raw=_expand_v27_paths(raw,length)
- if page['schema'] in (V25_SCHEMA,V26_SCHEMA,V27_SCHEMA):
+ if page['schema'] in (V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA):
   raw=_expand_v25_references(raw,length,page['schema']!=V25_SCHEMA)
  elif page['schema']==V24_SCHEMA:
   raw=_expand_v24_digest_trailer(raw,length)
@@ -1722,6 +1771,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V28_SCHEMA:
+  result=try_encode_v28(page)
+  assert result is not None, 'v28 missing references, digits or exceeds the page bounds'
+  return result
  if schema==V27_SCHEMA:
   result=try_encode_v27(page)
   assert result is not None, 'v27 missing references or exceeds the one-page cap'

@@ -76,3 +76,77 @@ diagnostic feedback and all repairs to the same model budget. Keep cold
 checks, cached checks, verdicts, compilation and execution separate. The
 published samples do not settle current compiler speed, GPU throughput or
 model cost on a larger project.
+
+## Open work reviewed on 27 December 2026
+
+The [Bend 2 repository](https://github.com/HigherOrderCO/Bend2/blob/main/README.md)
+points to [bendlang/bend](https://github.com/bendlang/bend). The source head
+was still `6dda2093a`. We paged through the repository's open GitHub items
+and recorded [162 issues and 139 pull requests](../benchmarks/cross-language-v1/landscape/bend-open-work.json).
+All 37 Bend entries in the earlier [multi-repository sample](../benchmarks/cross-language-v1/landscape/open-work-extended.json)
+occur here. This adds 264 distinct items. The snapshot records returned
+numbers and kinds. A paginated read has no atomic snapshot guarantee.
+Proposals and reported workloads guide the following checks. They do
+not establish which compiler wins an execution benchmark.
+
+### What gets read when looking for a separator?
+
+[Bend #2353](https://github.com/bendlang/bend/issues/2353) and
+[PR #2407](https://github.com/bendlang/bend/pull/2407) discuss byte search
+and equality of ranges of unsigned words. The matching workload for
+`std.bytes.index_of` is a scan for one byte. `field_end` starts at a
+caller-supplied offset. Both must ignore adjacent bytes outside a borrowed
+window. The native [lowering](../src/codegen/native_emit/expression.rs)
+can use one bounded search for an eligible nonempty window. A class with
+excluded byte values or two distinct stops still needs the general scan.
+Interpreter steps measure fuel, while the native witness intercepts actual
+search calls. Neither tells us which instructions a C library uses.
+
+For equality, [the library](../std/bytes/README.md) compares up to eight
+bytes per iteration. A mismatch in the first byte can cause seven more
+in-range reads on each side. The [comparison harness](../tests/project/standard_library/byte_spans.rs)
+counts word operations and the underlying byte reads separately. This
+exercise covers bytes. It does not expose a general U32 array operation.
+Secret comparisons must use the dedicated authentication routine.
+
+### What gets repeated across branches or workers?
+
+* [Bend #1266](https://github.com/bendlang/bend/issues/1266) and
+  [PR #2433](https://github.com/bendlang/bend/pull/2433) concern the cost
+  of rebuilding text during matching. SEMAPRAX [lowers text patterns](../src/parser/text_match.rs)
+  into comparisons. The distinct risk is scanning an already checked
+  borrowed input on each attempted arm. [#3360](https://github.com/wavect/semaprax/issues/3360)
+  counts UTF-8 validations on hits and misses while retaining entry checks.
+* [Bend #2141](https://github.com/bendlang/bend/issues/2141) describes a
+  worker wakeup cost for small parallel expressions. A SEMAPRAX
+  [scoped pair](SCOPED-PAIR-V1.md) can create one joinable worker per pair.
+  Worker creation itself can dominate a tiny calculation. The regression
+  distinguishes failure to start from a started sibling that must settle.
+  The interpreter and Web execute in source order. The
+  [Bend proposal for shared array readers](https://github.com/bendlang/bend/pull/2412)
+  goes beyond this scalar interface. It would require an explicit loan
+  covering the join, including when a sibling fails.
+* [Bend #2229](https://github.com/bendlang/bend/issues/2229) and
+  [PR #2411](https://github.com/bendlang/bend/pull/2411) concern copies
+  of wide records. SEMAPRAX [scoped traversal](SCOPED-RECORD-VEC-TRAVERSAL-V2.md)
+  admits specific row layouts. Success on the ShiftSim rows cannot be
+  extrapolated to the reported 80-field workload or concurrent traversal.
+
+### Which evidence would change the comparison?
+
+[Bend #2347](https://github.com/bendlang/bend/issues/2347) raises a boundary
+question about U32 input from JavaScript. Source acceptance, arithmetic
+overflow, and checks at an external ABI are separate questions. The
+[SEMAPRAX source probe](../benchmarks/bend2-law-v1/law16_checked_u32_admission.py)
+requires successful checks of all three fixed inputs before it executes
+anything. The maximum accepted result and the exact addition failure
+must both match. A syntax error, crash or different executable cannot
+substitute for checked overflow. The probe makes no JavaScript ABI claim.
+
+[Bend #2431](https://github.com/bendlang/bend/issues/2431) reports different
+instruction counts with the same loop text. For a speed comparison retain
+the whole translation unit, compiler version, target and options, input
+distribution, warmup and repeated elapsed samples. For an agent comparison
+retain the entire repair transcript and verify the resulting law on the
+same domain. Tokenizing the accepted source alone misses diagnostic and
+repair costs. Neither comparison is supplied by a count of upstream issues.

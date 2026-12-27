@@ -629,3 +629,47 @@ For #3339 the two-function fixture saved 6,192 bytes on each forecast arm
 with or without an import. Pair payment rose by 576 bytes in both cases.
 Full HIR construction requested 455,201 and 604,786 bytes respectively
 through release. These observations cannot establish application admission.
+
+### Original application limits at f1da761a0
+
+The [Linux job](https://github.com/wavect/semaprax/actions/runs/52125834114/job/161181044786)
+restored the 64 MiB ceiling and matching fallback. [LogLens passed](forecast-f1da761a0/owners.txt).
+Catalog23 passed the 56,741,147-byte pre-charge and refused 471 bytes with
+424 left in authored module signature validation. The specific operation
+remains unknown. The two other applications failed during pre-charge.
+
+| Owner | First refusal | Excess at that step | All retained estimates | Excess if all retained |
+| --- | --- | ---: | ---: | ---: |
+| ShiftSim15 | token.spx | 571,112 | 72,765,428 | 5,656,564 |
+| Normalizer | utf8.spx | 656,892 | 67,917,789 | 808,925 |
+
+The refusing step changed since `e41f56a87`. The amount by which a
+single step missed the ceiling can grow as later steps become reachable.
+The [full component sums](forecast-f1da761a0/forecast.json) show the
+Normalizer shared-callee proof term falling from 10,303,510 to 6,109,436
+bytes across the combined changes. That difference does not isolate a
+single optimization. To reproduce the reconciliation from the JSON rows
+and original application output (one empty trailing line omitted), run the
+following at the repository root.
+
+```sh
+dir=docs/evidence/opt-legacy-20261227/forecast-f1da761a0
+python3 -B scripts/opt3299_forecast.py "$dir/rows.jsonl" "$dir/owners.txt" | cmp - "$dir/forecast.json"
+```
+
+The [paired observations](forecast-f1da761a0/controls.txt) include cold
+regressions. On both complete arms the alias filter cost an extra 34,566
+bytes per pair at one or seven aliases. With 64 aliases the pair fell
+from 2,807,362 to 623,408. Caching the first provider for one call cost
+370 extra bytes per pair. For twenty calls at position 14 the pair fell
+from 835,168 to 509,704.
+
+For four local declarations (#3345) the measured receiver requested
+17,276 then 16,314 bytes through release. For the 24-compiler-row case
+(#3348) the corresponding totals were 33,004 then 26,859. In the 58-row
+case, requested bytes fell from 59,640 to 54,171 while the charge rose
+from 39,931 to 40,400 and peak live bytes stayed at 36,973. These separate
+fixtures do not identify the Catalog23 refusal. Of 27 library controls,
+26 passed. The source reconstruction correctly detected that the temporary
+ceiling patch changed `src/workspace_graph.rs` from 229,877 bytes to
+229,876. It requires the unmodified shipping checkout.

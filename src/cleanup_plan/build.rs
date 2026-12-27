@@ -2491,7 +2491,7 @@ impl<'a> PlanBuilder<'a> {
                         args,
                         type_arguments,
                     } => {
-                        let mut authored = None;
+                        let mut selected = None;
                         let synthetic = if let Some(op) = crate::map_ops::by_id(callee.as_str()) {
                             if instance.is_some() {
                                 return Err(plan_error(
@@ -2548,7 +2548,8 @@ impl<'a> PlanBuilder<'a> {
                                     expression.id
                                 )));
                             }
-                            crate::byte_ops::resolved_params(op)
+                            selected = Some(FrameParams::byte(op));
+                            Vec::new()
                         } else if callee.as_str() == crate::stdin_stream_ops::EOF_ID {
                             bounded_box::stream_eof_params(
                                 instance.is_some(),
@@ -2600,26 +2601,24 @@ impl<'a> PlanBuilder<'a> {
                                 &expression.id,
                             )?
                         } else {
-                            authored = Some(call_parameters::authored(
+                            selected = Some(FrameParams::Standard(call_parameters::authored(
                                 self.program,
                                 callee,
                                 instance.as_ref(),
                                 args.len(),
                                 &expression.id,
-                            )?);
+                            )?));
                             // Authored signatures stay borrowed; this carrier never allocates.
                             Vec::new()
                         };
-                        let params = authored.unwrap_or_else(|| Cow::Owned(synthetic));
-                        let owners = params
-                            .iter()
-                            .filter(|param| param.ownership == OwnershipMode::Own)
-                            .count();
+                        let params = selected
+                            .unwrap_or_else(|| FrameParams::Standard(Cow::Owned(synthetic)));
+                        let owners = params.owner_count();
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
                             args,
-                            params: FrameParams::Standard(params),
+                            params,
                             index: 0,
                             flow: EvalResult {
                                 block,

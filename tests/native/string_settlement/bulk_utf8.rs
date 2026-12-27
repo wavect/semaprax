@@ -132,6 +132,35 @@ fn derived_decoder() -> String {
     emitted
 }
 
+// Count bytes copied directly out of the authenticated input. Token
+// normalization, Vec growth and copies of intermediate owners are separate.
+#[test]
+fn json_value_copies_only_scanned_tokens_from_borrowed_input() {
+    let source = r#"module probe.json;
+@id("probe.previous") fn previous(text: borrow str) -> i64 {
+    let whole = string_from_str(text);
+    string_len(whole)
+}
+@id("probe.read") fn read(text: borrow str) -> i64 {
+    match json_parse(text) { Ok(value) => 1, Err(error) => 0, }
+}
+@id("probe.main") fn main() -> i64 { previous(str "[]") + read(str "[]") }
+"#;
+    let program = semaprax::check(source, "json-copy.spx").unwrap();
+    let generated = codegen::emit_c(&program).unwrap();
+    // Only the explicit copy observer is active. The parser also allocates
+    // resizable vectors, which the string-only allocator does not track.
+    let probe = format!(
+        "{STDIO}\n{OBSERVER}\n{COPY_OBSERVER}\n#undef malloc\n#undef free\n\
+         #define main fixture_generated_main\n{generated}\n#undef main\n#undef memcpy\n\
+         #define FIXTURE_PREVIOUS {}\n#define FIXTURE_READ {}\n{}",
+        symbol("probe.previous"),
+        symbol("probe.read"),
+        include_str!("bulk_utf8/json_value.c")
+    );
+    compile_and_run("json-value-borrow", &probe, false);
+}
+
 #[test]
 fn generated_unescaped_json_decode_uses_one_copy_per_materialized_string() {
     let generated = derived_decoder();

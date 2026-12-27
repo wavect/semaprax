@@ -92,4 +92,12 @@ own: pass the text between files. A name in a file shows its type by its declara
 bind the result of a longer expression with `let v: Json = …;` first, and a field of a
 record that is a `Json` with `let v: Json = row.body;`.
 
+The parser reads the borrowed byte length before copying input. Up to 131,072
+bytes it copies each complete token from its byte range. This path validates
+the token as UTF-8 and uses an empty string in place of the old input copy.
+Above the [byte slice limit](OWNED-STRING-BORROWED-VIEW-V1.md#native-owned-extent-and-foreign-ingress-repair)
+it keeps the previous owned copy for slicing. The same 4,194,304-byte input
+limit applies to both. The parser still scans the original bytes to compute
+line and column on an error.
+
 The gate is `language::printing_web::json_values`.

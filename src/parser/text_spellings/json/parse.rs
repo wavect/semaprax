@@ -5,14 +5,20 @@
 //! node of every value and key. The keys of the open objects wait in `names`, and
 //! an object looks for two equal ones when it closes. A scan that finds no end
 //! answers `-1` less the byte that is wrong.
+//!
+//! Only make a byte slice inside the Slice<u8> envelope. A larger admitted str
+//! still uses a single owned copy for token slicing. The size check precedes
+//! both paths. A complete scanned token always starts and ends on a UTF-8
+//! boundary, even when an escape represents a surrogate pair.
 
 pub(super) const JSON_PARSE_SOURCE: &str = r#"
 @id("MODULE.json_parse")
 fn json_parse(text: borrow str) -> Result<Json, string>
 {
-    let whole = string_from_str(text);
-    let size = string_len(whole);
+    let size = str_len_bytes(text);
     if size > 4194304 { return Err(json_fault(text, 4194304, "the text is longer than 4194304 bytes")); }
+    let wide = size > 131072;
+    let whole = if wide { string_from_str(text) } else { "" };
     let mut out = "";
     let mut tail = "";
     let mut length = 0;
@@ -77,7 +83,7 @@ fn json_parse(text: borrow str) -> Result<Json, string>
                 if end < 0 {
                     return Err(json_fault(text, -1 - end, json_reason(text, at, -1 - end)));
                 }
-                let piece = string_slice(whole, at, end);
+                let piece = if wide { string_slice(whole, at, end) } else { json_cut(text, at, end) };
                 let done = if code == 34 { json_plain_string(piece) } else { json_plain_number(piece) };
                 if string_is_empty(done) { return Err(json_fault(text, at, "a number outside f64")); }
                 length += string_len(done);

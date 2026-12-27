@@ -370,6 +370,10 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   leaves out again and `properties` does not list. The parser skips numbers
   that would reuse an authored name or capture a reference to either helper.
   A function named `forall_1` in the source keeps its own identity.
+  Captured inputs keep their names and argument order. If an input already
+  uses `quantified_low`, `quantified_high`, `quantified_at` or `quantified_held`,
+  the generated loop uses the first free numbered alternative for that
+  parameter or local, starting with `_1`.
 - A `forall` that is a whole clause or one side of its `&&` names the clause,
   the function and the index where it is false: `contract: requires forall i
   in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first

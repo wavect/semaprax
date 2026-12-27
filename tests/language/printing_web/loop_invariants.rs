@@ -685,3 +685,78 @@ fn main() -> i64 { f(7) }
     let reparsed = semaprax::check(&printed, path).unwrap();
     assert_eq!(graph::to_json(&original).unwrap(), graph::to_json(&reparsed).unwrap());
 }
+
+/// #3228: captures and the private loop share a scope, even when the
+/// author's argument has exactly the spelling of a generated local.
+#[test]
+fn quantifier_loop_names_keep_the_values_of_captured_parameters() {
+    use semaprax::ast::{ExprKind, Statement};
+
+    let collision = r#"fn pick(quantified_at: i64, quantified_at_1: i64, quantified_held: bool, quantified_low: i64, quantified_high: i64) -> i64
+    requires forall i in 0..1: quantified_at == 0
+    requires exists j in 0..1: quantified_held && quantified_low == 2 && quantified_high == 3 && quantified_at_1 == 4 && quantified_at == 0
+{
+    7
+}
+
+fn main() -> i64 { pick(0, 4, true, 2, 3) }
+"#;
+    let ordinary = collision.replace("quantified_", "given_");
+    for (source, prefix, names) in [
+        (
+            collision,
+            "quantified",
+            [
+                "quantified_low_1",
+                "quantified_high_1",
+                "quantified_at_2",
+                "quantified_held_1",
+            ],
+        ),
+        (
+            ordinary.as_str(),
+            "given",
+            [
+                "quantified_low",
+                "quantified_high",
+                "quantified_at",
+                "quantified_held",
+            ],
+        ),
+    ] {
+        let path = "main.spx";
+        let printed = semaprax::formatted(source, path).unwrap();
+        assert!(printed.contains(&format!("forall i in 0..1: {prefix}_at == 0")));
+        assert!(printed.contains(&format!("exists j in 0..1: {prefix}_held")));
+        assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+        let mut original = semaprax::check(source, path).unwrap();
+        semaprax::write_main_identity(&mut original);
+        let reparsed = semaprax::check(&printed, path).unwrap();
+        assert_eq!(
+            graph::to_json(&original).unwrap(),
+            graph::to_json(&reparsed).unwrap()
+        );
+        let helper = original
+            .functions
+            .iter()
+            .find(|f| f.name == "exists_2")
+            .unwrap();
+        let params: Vec<_> = helper.params.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(&params[..2], &names[..2]);
+        let captures = ["held", "low", "high", "at_1", "at"].map(|s| format!("{prefix}_{s}"));
+        assert_eq!(&params[2..], captures.as_slice());
+        let ExprKind::Block { statements, .. } = &helper.body.kind else {
+            panic!("expected the quantifier loop");
+        };
+        for (statement, expected) in statements[..2].iter().zip(&names[2..]) {
+            let Statement::Let { name, .. } = statement else {
+                panic!("expected loop state");
+            };
+            assert_eq!(name.as_str(), *expected);
+        }
+        default_prints(&printed, 7, "");
+        let failed = source.replace("pick(0,", "pick(1,");
+        let text = format!(" in auto:main.pick\n  arguments: i = 0, {prefix}_at = 1");
+        default_fails(&failed, [text.as_str(); 2], "semaprax.contract.v1 1");
+    }
+}

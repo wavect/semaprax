@@ -688,24 +688,48 @@ fn one(
     } else {
         code(&format!("{head} {{ $1 }}"), &[&declared, &condition], span)
     };
+    // Only the captures share the loop's scope. Keep ordinary lowered
+    // names unless a captured input already occupies one. The four bases
+    // have disjoint numbered alternatives.
+    let mut occupied = None;
+    let [lower, upper, index, held] = [LOW, HIGH, INDEX, HELD].map(|base| {
+        if !captured.iter().any(|(name, _)| name == base) {
+            return std::borrow::Cow::Borrowed(base);
+        }
+        let occupied = occupied.get_or_insert_with(|| {
+            captured
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<BTreeSet<_>>()
+        });
+        let mut suffix = 1usize;
+        loop {
+            let alternative = format!("{base}_{suffix}");
+            if !occupied.contains(alternative.as_str()) {
+                return std::borrow::Cow::Owned(alternative);
+            }
+            suffix += 1;
+        }
+    });
     let start = format!(
-        "fn {name} ( {LOW} : {index_type} , {HIGH} : {index_type} $0 ) -> bool {{ \
-         let mut {INDEX} : {index_type} = {LOW} ;"
+        "fn {name} ( {lower} : {index_type} , {upper} : {index_type} $0 ) -> bool {{ \
+         let mut {index} : {index_type} = {lower} ;"
     );
-    let step = format!("{INDEX} + = 1 ;");
+    let step = format!("{index} + = 1 ;");
     let body = if hard {
         format!(
-            "{start} while {INDEX} < {HIGH} {{ let {HELD} = {each} ( {INDEX} $1 ) ; {step} }} true }}"
+            "{start} while {index} < {upper} {{ let {held} = {each} ( {index} $1 ) ; \
+             {step} }} true }}"
         )
     } else if quantifier == "forall" {
         format!(
-            "{start} let mut {HELD} = true ; while {INDEX} < {HIGH} && {HELD} {{ \
-             if ! {each} ( {INDEX} $1 ) {{ {HELD} = false ; }} {step} }} {HELD} }}"
+            "{start} let mut {held} = true ; while {index} < {upper} && {held} {{ \
+             if ! {each} ( {index} $1 ) {{ {held} = false ; }} {step} }} {held} }}"
         )
     } else {
         format!(
-            "{start} let mut {HELD} = false ; while {INDEX} < {HIGH} && ! {HELD} {{ \
-             if {each} ( {INDEX} $1 ) {{ {HELD} = true ; }} {step} }} {HELD} }}"
+            "{start} let mut {held} = false ; while {index} < {upper} && ! {held} {{ \
+             if {each} ( {index} $1 ) {{ {held} = true ; }} {step} }} {held} }}"
         )
     };
     functions.extend(code(&body, &[&declared, &passed], span));

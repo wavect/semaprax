@@ -186,6 +186,7 @@ macro_rules! primitive_drop {($permit:ident,$ty:expr)=>{{use crate::hir::Resolve
         ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize

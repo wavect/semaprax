@@ -66,6 +66,10 @@ pub(super) fn identity<P: Payer>(ty: &ResolvedType, storage: &mut Storage<P>) ->
                     let key = storage.literal("i64")?;
                     storage.push(&mut keys, key)?;
                 }
+                ResolvedType::U32 => {
+                    let key = storage.literal("u32")?;
+                    storage.push(&mut keys, key)?;
+                }
                 ResolvedType::I32 => {
                     let key = storage.literal("i32")?;
                     storage.push(&mut keys, key)?;

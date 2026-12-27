@@ -93,6 +93,11 @@ impl Resolver<'_, '_> {
                 ResolvedType::I64,
                 OwnershipMode::Value,
             ),
+            ExprKind::Uint32(value) => (
+                ResolvedExprKind::Uint32(*value),
+                ResolvedType::U32,
+                OwnershipMode::Value,
+            ),
             ExprKind::Int32(value) => (
                 ResolvedExprKind::Int32(*value),
                 ResolvedType::I32,
@@ -898,6 +903,7 @@ impl Resolver<'_, '_> {
                     nearest,
                 )?;
                 let ty = match op {
+                    BinaryOp::Add if left.ty == ResolvedType::U32 => ResolvedType::U32,
                     BinaryOp::Add
                     | BinaryOp::Sub
                     | BinaryOp::Mul

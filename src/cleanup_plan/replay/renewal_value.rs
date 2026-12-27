@@ -35,6 +35,7 @@ fn walk(
     let (declaration, arguments) = match ty {
         ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::U8
         | ResolvedType::Usize
         | ResolvedType::Char

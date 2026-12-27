@@ -214,6 +214,7 @@ pub(crate) fn child(expr: &ResolvedExpr, index: usize) -> Option<&ResolvedExpr> 
         K::FunctionReference { .. }
         | K::Int(_)
         | K::Int32(_)
+        | K::Uint32(_)
         | K::Char(_)
         | K::Uint8(_)
         | K::Usize(_)

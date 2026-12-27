@@ -233,6 +233,10 @@ macro_rules! owned_dispatch_1 {
                         unreachable!()
                     };
                     let output = match op {
+                        BinaryOp::Add if left.ty == ResolvedType::U32 => {
+                            $this.require_type(&left.ty, &right.ty, "binary operand")?;
+                            ResolvedType::U32
+                        }
                         BinaryOp::Add
                         | BinaryOp::Sub
                         | BinaryOp::Mul
@@ -271,6 +275,7 @@ macro_rules! owned_dispatch_1 {
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
+                                    | ResolvedType::U32
                                     | ResolvedType::I32
                                     | ResolvedType::Char
                                     | ResolvedType::U8

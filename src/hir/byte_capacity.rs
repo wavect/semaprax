@@ -95,6 +95,7 @@ pub(super) fn inline_array_payload_bytes(
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -375,6 +376,7 @@ pub(crate) fn push_resolved_expression_children_in_authored_order<'a>(
         }
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
@@ -1031,6 +1033,7 @@ fn byte_capacity_expression_in(
                     }
                     ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)

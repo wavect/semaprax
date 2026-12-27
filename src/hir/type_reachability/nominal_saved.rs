@@ -24,7 +24,8 @@ fn classify_nested_owned_byte_record(
         | ResolvedType::F32
         | ResolvedType::F64
         | ResolvedType::Bool => return NestedOwnedRecordAdmission::NoOwnedBytes,
-        ResolvedType::Never
+        ResolvedType::U32
+        | ResolvedType::Never
         | ResolvedType::Unit
         | ResolvedType::ArrayU8(_)
         | ResolvedType::String
@@ -118,6 +119,7 @@ fn classify_nested_owned_byte_record(
             }
             Frame::Type(
                 ResolvedType::Never
+                | ResolvedType::U32
                 | ResolvedType::Unit
                 | ResolvedType::ArrayU8(_)
                 | ResolvedType::String

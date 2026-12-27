@@ -394,6 +394,7 @@ fn collect_expression(expression: &ResolvedExpr, declarations: &mut BTreeSet<Dec
         ResolvedExprKind::Project { base, .. } => collect_expression(base, declarations),
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
@@ -735,7 +736,8 @@ fn classify_nested_owned_byte_record(
         | ResolvedType::F32
         | ResolvedType::F64
         | ResolvedType::Bool => NestedOwnedRecordAdmission::NoOwnedBytes,
-        ResolvedType::Never
+        ResolvedType::U32
+        | ResolvedType::Never
         | ResolvedType::Unit
         | ResolvedType::ArrayU8(_)
         | ResolvedType::String
@@ -856,6 +858,7 @@ fn classify_nested_owned_byte_record_head<'a>(
             }
             Frame::Type(
                 ResolvedType::Never
+                | ResolvedType::U32
                 | ResolvedType::Unit
                 | ResolvedType::ArrayU8(_)
                 | ResolvedType::String

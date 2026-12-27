@@ -150,6 +150,7 @@ fn type_ordinal(ty: &ResolvedType) -> u8 {
         ResolvedType::Unit => 6,
         ResolvedType::I64 => 7,
         ResolvedType::I32 => 8,
+        ResolvedType::U32 => 23,
         ResolvedType::Char => 9,
         ResolvedType::U8 => 10,
         ResolvedType::Usize => 11,
@@ -322,6 +323,7 @@ pub(super) fn resolved_type(
                     | (ResolvedType::Unit, ResolvedType::Unit)
                     | (ResolvedType::I64, ResolvedType::I64)
                     | (ResolvedType::I32, ResolvedType::I32)
+                    | (ResolvedType::U32, ResolvedType::U32)
                     | (ResolvedType::Char, ResolvedType::Char)
                     | (ResolvedType::U8, ResolvedType::U8)
                     | (ResolvedType::Usize, ResolvedType::Usize)

@@ -140,6 +140,7 @@ pub(crate) fn contains_string(root: &ResolvedType, declarations: &DeclarationInd
                         | ResolvedType::Unit
                         | ResolvedType::I64
                         | ResolvedType::I32
+                        | ResolvedType::U32
                         | ResolvedType::Char
                         | ResolvedType::U8
                         | ResolvedType::Usize

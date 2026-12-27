@@ -142,6 +142,7 @@ pub enum ResolvedExprKind {
     Int(i64),
     /// An `i32` literal held as its exact value.
     Int32(i32),
+    Uint32(u32),
     /// A `char` literal held as its exact Unicode scalar value.
     Char(u32),
     /// A `u8` literal held as its exact value.

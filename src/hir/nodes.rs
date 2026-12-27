@@ -193,6 +193,8 @@ pub enum ResolvedType {
         declaration: DeclarationId,
         arguments: Vec<ResolvedType>,
     },
+    /// A checked unsigned 32-bit integer for internal scalar calls.
+    U32,
 }
 
 impl ResolvedType {
@@ -254,6 +256,7 @@ impl ResolvedType {
             | Self::Unit
             | Self::I64
             | Self::I32
+            | Self::U32
             | Self::Char
             | Self::U8
             | Self::Usize
@@ -313,6 +316,7 @@ impl ResolvedType {
                     Self::Unit => keys.push("unit".to_owned()),
                     Self::I64 => keys.push("i64".to_owned()),
                     Self::I32 => keys.push("i32".to_owned()),
+                    Self::U32 => keys.push("u32".to_owned()),
                     Self::Char => keys.push("char".to_owned()),
                     Self::U8 => keys.push("u8".to_owned()),
                     Self::Usize => keys.push("usize".to_owned()),

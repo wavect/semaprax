@@ -191,6 +191,7 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn needs_drop<P: TypeFactsP
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

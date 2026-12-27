@@ -33,6 +33,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 }
                 Frame::Enter(Type::I64) => result = Some(ResolvedType::I64),
                 Frame::Enter(Type::I32) => result = Some(ResolvedType::I32),
+                Frame::Enter(Type::U32) => result = Some(ResolvedType::U32),
                 Frame::Enter(Type::Char) => result = Some(ResolvedType::Char),
                 Frame::Enter(Type::U8) => result = Some(ResolvedType::U8),
                 Frame::Enter(Type::Usize) => result = Some(ResolvedType::Usize),

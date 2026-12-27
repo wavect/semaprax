@@ -125,6 +125,7 @@ fn root_first_full_cached_hostile_leaf_parity_exact_short_zero_sticky_and_drop()
                 ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

@@ -237,6 +237,7 @@ pub(crate) fn resolved_type_contains_owned_bytes(
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

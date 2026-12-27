@@ -288,6 +288,7 @@ impl Resolver<'_, '_> {
             | ResolvedType::MutFunctionI64
             | ResolvedType::Function { .. }
             | ResolvedType::Never
+            | ResolvedType::U32
             | ResolvedType::Unit => None,
             ResolvedType::I64 => Some(Type::I64),
             ResolvedType::I32 => Some(Type::I32),

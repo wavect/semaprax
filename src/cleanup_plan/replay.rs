@@ -692,6 +692,7 @@ fn expression_path_counts_with_while(
             | ResolvedExprKind::FunctionReference { .. }
             | ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)
@@ -828,6 +829,7 @@ fn expression_path_counts_with_while(
                     | ResolvedExprKind::FunctionReference { .. }
                     | ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)
@@ -1166,6 +1168,7 @@ fn expression_skeleton_work_upper(
                 | ResolvedExprKind::FunctionReference { .. }
                 | ResolvedExprKind::Int(_)
                 | ResolvedExprKind::Int32(_)
+                | ResolvedExprKind::Uint32(_)
                 | ResolvedExprKind::Char(_)
                 | ResolvedExprKind::Uint8(_)
                 | ResolvedExprKind::Usize(_)
@@ -3546,6 +3549,7 @@ fn expression_skeleton_run<'hir>(
                     ResolvedExprKind::FunctionReference { .. }
                     | ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)
@@ -5580,6 +5584,7 @@ fn validate_match_skeleton_shape(
         ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize

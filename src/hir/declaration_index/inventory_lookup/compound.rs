@@ -73,6 +73,7 @@ fn literal(ty: &ResolvedType) -> Option<&'static [u8]> {
         ResolvedType::Unit => b"unit",
         ResolvedType::I64 => b"i64",
         ResolvedType::I32 => b"i32",
+        ResolvedType::U32 => b"u32",
         ResolvedType::Char => b"char",
         ResolvedType::U8 => b"u8",
         ResolvedType::Usize => b"usize",

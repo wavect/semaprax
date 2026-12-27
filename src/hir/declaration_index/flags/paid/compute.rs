@@ -105,6 +105,7 @@ impl DeclarationIndex {
                         }
                         ResolvedType::I64 => Some((true, false, false, "scalar:i64")),
                         ResolvedType::I32 => Some((true, false, false, "scalar:i32")),
+                        ResolvedType::U32 => Some((true, false, false, "scalar:u32")),
                         ResolvedType::Char => Some((true, false, false, "scalar:char")),
                         ResolvedType::U8 => Some((true, false, false, "scalar:u8")),
                         ResolvedType::Usize => Some((true, false, false, "scalar:usize")),

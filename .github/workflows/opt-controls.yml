@@ -230,13 +230,14 @@ jobs:
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
-      - name: Compare original and lazy signature paths before any attribution edits
+      - name: Check signature paths and typed format workers before caller attribution
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           group=workspace_graph::expected_projection::call_absence_tests
           cases=(
+            literal_format::tests::helper_layout::generated::generated_worker_prepays_source_and_replays_against_authored_fields
             "$group::type_only_import_edges_match_the_original_call_walk_with_nested_local_calls"
             "$group::signature_paths_preserve_imported_edges_and_only_charge_possible_references"
           )

@@ -3268,9 +3268,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "dc0b94a37695864c18d10c0a76e9f8dc1db797644585a5da96364dd615db87b7",
-      "full_raw_sha256": "d56526390113312623b3cfe71f5b6296e1c81f3934933c843430200f086b7aa2",
-      "full_authenticated_production_sha256": "32d2bcc97dd048654338255c0da4d802efcdd597f9c06063fc926142290bd889"
+      "full_manifest_sha256": "b7e0225f32013e61de10fc132ea044041485bde2b54cf3ad3d6faadc589dece9",
+      "full_raw_sha256": "2cf67d19778418772448db75fdc60424585f2dcebc94f13db2d54bb43a8622c0",
+      "full_authenticated_production_sha256": "45eb7f14b11e8ad5e38f6be32559f49d15922b7656ceb893a636bd5b5b0a646d"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3688,6 +3688,7 @@
         "src/workspace_graph/expected_projection/retained_scratch.rs",
         "src/workspace_graph/expected_projection/retention.rs",
         "src/workspace_graph/expected_projection/shared_local_callees.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/alias_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/before903.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/before903/before_local_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/before903/before_local_uncached.rs",
@@ -3716,6 +3717,7 @@
         "src/workspace_graph/expected_projection/shared_local_callees/paired.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired_projection.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/paired_tests.rs",
+        "src/workspace_graph/expected_projection/shared_local_callees/provider_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/record_before.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs",
         "src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs",
@@ -4603,9 +4605,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "93825c1fdc2816a45840da4986845f5c7b5bb29a1fe4aed94cd5e38cbfa67b92",
-      "full_raw_sha256": "2fd1fbe5349f8d8949928176261b6c70f9927246589bd56a6d0295bd743fb0ab",
-      "full_authenticated_production_sha256": "d7f98e96aa2fc428ce24a2389d7bf8b5f427ea99213e9f7941786f119ad69a19"
+      "full_manifest_sha256": "b43eedd238aa688bdf0456ede5333a89c02702b9c40271fafafd20f26db1ef07",
+      "full_raw_sha256": "adc8900a4644a20901ea1bc7fa3b2a4f8ac231072b1eb71fa2cd69d2df4f22ae",
+      "full_authenticated_production_sha256": "ada8e3ac0faf9226d91e428242fe350cc0a5d69e834f2857e79d60574ef25764"
     }
   }
 }

@@ -62,9 +62,47 @@ pub(super) fn original(path: &str) -> &'static str {
         _ => panic!("unexpected materializer source"),
     };
     let full = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-    let actual = super::source_reader::read(&full, length, pin, 2 * 1024 * 1024).unwrap();
+    // Authenticate the full #3325 reader before inverting only the changed
+    // branch. Keep the #3298 length, digest and every earlier edit intact.
+    let slice = path == "src/loan_plan/paid_materialize/ordered_union.rs";
+    let (observed_len, observed_pin) = if slice {
+        (
+            7548,
+            "edba5d8cfd172c2b5c57a8c0f4f3bd83a83888b414c6f6fa308a23946739c04d",
+        )
+    } else {
+        (length, pin)
+    };
+    let actual =
+        super::source_reader::read(&full, observed_len, observed_pin, 2 * 1024 * 1024).unwrap();
     assert_eq!(actual, live);
     let mut restored = actual;
+    if slice {
+        use sha2::{Digest, Sha256};
+        restored.replace_range(
+            4100..6207,
+            r#"    if count == 1 && single {
+        // Reserve the one exact, fallible final buffer. Conversion
+        // transfers its backing. An infallible heap Box could abort.
+        // Retain the old heap array's owner check and both pass checks.
+        payer.reserve(0).map_err(|_| storage::marker())?;
+        payer.reserve(0).map_err(|_| storage::marker())?;
+        let mut output = cfg_directory::vector(1, payer)?;
+        payer.reserve(0).map_err(|_| storage::marker())?;
+        output.push(candidate);
+        return compact_ids::from_vec_paid(output, payer);
+    }
+"#,
+        );
+        assert_eq!(restored.len(), length);
+        assert_eq!(
+            format!(
+                "{:x}",
+                crate::digest_hex::LowerHex(Sha256::digest(restored.as_bytes()))
+            ),
+            pin
+        );
+    }
     for &(a, b, c, d) in edits.iter().rev() {
         restored.replace_range(a..b, &saved[c..d]);
     }

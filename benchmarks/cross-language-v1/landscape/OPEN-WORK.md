@@ -123,3 +123,8 @@ was measured.
   rooted view copied zero and returned the same sum. Unrolling 200 view
   expressions first hit a shared-loan limit. That failure has no timing
   or allocation result.
+
+[Follow-up at d6db67f76](../almide/PROJECTED-LENGTH.md#direct-field-read-at-d6db67f76)
+removed all 100 direct allocations on both inputs. Passing the same field
+to an owning parameter still made 100 copies. The native counter results
+measure work in emitted C. They give no Web performance estimate.

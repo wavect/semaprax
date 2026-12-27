@@ -9,12 +9,14 @@ same live, immutable, invariant-free record with two owned strings.
 | --- | --- |
 | `string_len(pair.left)` | No String clone or constructor request |
 | `str_len_bytes(string_as_str(pair.left))` | No String clone or constructor request |
-| `consume(pair.left)` | One String clone per read as the positive control |
+| `consume(pair.left)` | One fresh String construction per read as the positive control |
 
 The consuming control passes the field by value to
 `fn consume(text: string) -> i64 { string_len(text) }`. Each call takes
 ownership of a fresh copy. The original field must remain live for later
-reads. Expect 100 clones and 100 requests, with 900 bytes of overhead
+reads. The compiler copies from a view through `string_from_str`. This
+requires zero calls to `spx_string_clone` and 100 constructor requests,
+with 900 bytes of overhead
 beyond the payload copied for each **batch** of 100.
 
 The second expression forms a [rooted borrowed view](../../../docs/PROJECTED-STRING-VIEWS-V1.md)
@@ -54,7 +56,7 @@ driver checks the relevant emitted C shapes and reconciles each counter
 against the sizes and clone count. No other allocation sites are counted.
 These are logical requests in instrumented emitted C. They do not measure
 physical memory traffic, peak live storage, UTF-8 validation work or time.
-No checked allocation plan or admission rule changes.
+The instrumentation changes no admission rules or cleanup plans.
 
 JSON on stdout includes source, driver, compiler and C hashes for successful
 cases. Source or target refusals get separate rows without counters and an
@@ -81,3 +83,21 @@ retained both original fields.
 For repeated inspections of one unchanged field, keep a single borrowed
 view while its owner stays live. The table measures the inline view form.
 This probe says nothing about another language's timing.
+
+## Direct field read at d6db67f76
+
+The [six runs](projected-length-in-place.json) used the same compiler build
+as the [cross-engine regression](../../../tests/language/printing_web/text_copies.rs).
+Both original source pairs matched their earlier SHA-256 digests.
+
+| UTF-8 bytes | Sum on all paths | Direct requests before → after | Direct payload bytes before → after | View requests | Consuming requests / payload bytes |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 3,200 | 100 → 0 | 3,200 → 0 | 0 | 100 / 3,200 |
+| 16,384 | 1,638,400 | 100 → 0 | 1,638,400 → 0 | 0 | 100 / 1,638,400 |
+
+The first consuming probe expected a call to the clone helper. Its zero
+calls accompanied 100 successful allocations and 3,200 copied bytes on
+the smaller input. The [corrected probe](projected_length.py) checks all
+four counters independently. A clone count alone would have missed the
+owned conversions. Direct byte length now needs neither extra syntax nor
+a new loan. This does not change copying into an owning parameter.

@@ -1,0 +1,94 @@
+{
+  "compiler_sha256": "474f4d452a69585979c98b7a4edbe1b6efd361f0bf02f5c5210d49bf89dbc44a",
+  "driver_sha256": "c32e10b876a530de17b566da6af13688e6e103470a36a46778e368a79b230db5",
+  "reads": 100,
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "flags": [
+    "-std=c11",
+    "-O0",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-tautological-compare"
+  ],
+  "cases": [
+    {
+      "mode": "direct",
+      "utf8_bytes": 32,
+      "source_sha256": "40f64d32fbb7e2ea403a5f143742d684ba4b130e877d1a79eb871121af4872f9",
+      "emitted_sha256": "14b04e4d2d8456df65fd104be3666cc2bede90c784d833b1a121261ea48ccefc",
+      "measured_sha256": "fbaf4a90585e870f4007ea4c499d02004b28f1b42ba89fe8c6bd06b72392fa7d",
+      "status": "ok",
+      "total": 3200,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 32,
+      "source_sha256": "bbfb04824659b7a44ed76496b0e818cb06e0b071d7261a031d50eb0927b8dc30",
+      "emitted_sha256": "02cfa4fd864cfbddfb35d2a2a5237d4acf9dc49cec390a9cb6f5c53412b16030",
+      "measured_sha256": "d5cb480c0b4ad15cf4ac2a5c60753f411de115ff5e0657ddca066ebe63d36966",
+      "status": "ok",
+      "total": 3200,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    },
+    {
+      "mode": "copy",
+      "utf8_bytes": 32,
+      "source_sha256": "91259e147719f81324959c2597175a1918d90a532b8d3aa035381a6dd40157f4",
+      "emitted_sha256": "1873ce5bb6f5b8cfe392a6b42df381f63c33e0edbecc389da516114b51af85a6",
+      "measured_sha256": "7cb2432366900410aff3cd430d38e8fe703bd6e7331cd2c1238a67bae77fb305",
+      "status": "ok",
+      "total": 3200,
+      "clone_calls": 0,
+      "string_requests": 100,
+      "requested_bytes": 4100,
+      "copied_payload_bytes": 3200
+    },
+    {
+      "mode": "direct",
+      "utf8_bytes": 16384,
+      "source_sha256": "5129c4959727ead79e7af720c3b691022cf9cb2c6733532f16b76128320993d3",
+      "emitted_sha256": "1c9d2e6bde7142b10fd9c4020404d7aa3252915f706dbd4a7bf9829845255382",
+      "measured_sha256": "ff7ca4b349801dd17d94a01b53d6021ca3f6a2b6460c3d0e9ce2028b42830463",
+      "status": "ok",
+      "total": 1638400,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 16384,
+      "source_sha256": "cb263fa44393ca73c85f9023f7b0f5c19ad60401136adf576af4f6f653b0c239",
+      "emitted_sha256": "a85c58200a670f410354324beebb5a3fa5ef73ac2de3210eb761a8c8d304b790",
+      "measured_sha256": "375b81f66a1469cc0c17b33164ccc2b6976454fef1604df04c918671ea5a877a",
+      "status": "ok",
+      "total": 1638400,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    },
+    {
+      "mode": "copy",
+      "utf8_bytes": 16384,
+      "source_sha256": "b6ba768bf9a368439ac3209c483adb4aca5ea9936a273dfd8063fa6bd7a2460c",
+      "emitted_sha256": "f72f05150bbbaf18bfbbf8bc643c82637baed2207fe3d516331286b28214aed0",
+      "measured_sha256": "fd862a65cb552d949525a9b0e5e969ee4800f5b0c0eab5a485a9166fda68b109",
+      "status": "ok",
+      "total": 1638400,
+      "clone_calls": 0,
+      "string_requests": 100,
+      "requested_bytes": 1639300,
+      "copied_payload_bytes": 1638400
+    }
+  ]
+}

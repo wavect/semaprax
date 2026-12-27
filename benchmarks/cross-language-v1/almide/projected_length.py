@@ -132,9 +132,12 @@ def measure(work, compiler, clang, mode, size):
     require(match, (row, result.stdout))
     clones, requests, requested, copied, total = map(int, match.groups())
     require(total == READS * size, (row, total))
-    require(clones == requests and copied == clones * size and requested == copied + 9 * requests,
+    # The consuming call copies through string_from_str, not spx_string_clone.
+    # Check every allocation and byte even if the clone helper was never called.
+    expected = READS if mode == "copy" else 0
+    require(clones == 0 and requests == expected and copied == expected * size
+            and requested == copied + 9 * requests,
             (row, clones, requests, requested, copied))
-    require(clones == (READS if mode == "copy" else 0), (row, "unexpected clones", clones))
     return dict(row, status="ok", total=total, clone_calls=clones, string_requests=requests,
                 requested_bytes=requested, copied_payload_bytes=copied)
 

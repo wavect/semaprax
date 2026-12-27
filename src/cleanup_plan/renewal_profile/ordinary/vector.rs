@@ -6,6 +6,7 @@ use crate::hir::{
     ResolvedFunction as F, ResolvedProgram as P, ResolvedStatement as S, ResolvedType as T,
 };
 use crate::vec_ops::VecOp;
+use std::mem::size_of;
 pub(super) fn mode(
     program: &P,
     op: VecOp,
@@ -125,10 +126,19 @@ pub(super) fn same_cell(
     }
     Ok(true)
 }
+// A statement edge in branch::later_owner always refuses a branch site
+// beneath either kind of while (condition *or* body). This remains true
+// through arbitrary conditional children. Preserve Scope itself so mutable,
+// same_cell and all their hostile-operand checks still run in the same order.
+// The extra bit travels in the already paid frame, without a second stack.
+type Pending<'a> = (&'a E, Scope, bool);
+const _: () = assert!(size_of::<Pending<'_>>() == size_of::<(&E, Scope)>());
+
 fn children<'a>(
     expression: &'a E,
-    pending: &mut Scratch<(&'a E, Scope)>,
+    pending: &mut Scratch<Pending<'a>>,
     scope: Scope,
+    blocked: bool,
     admission: &mut Admission<'_>,
 ) -> Result<(), Refusal> {
     let start = pending.as_slice().len();
@@ -136,7 +146,7 @@ fn children<'a>(
         for capture in captures {
             admission.units(1)?;
             let child = &capture.value;
-            pending.push((child, scope.enter(expression, child)), admission)?;
+            pending.push((child, scope.enter(expression, child), blocked), admission)?;
         }
     } else {
         let mut cursor = crate::hir::lexical_exit::ChildCursor::new(expression);
@@ -145,7 +155,7 @@ fn children<'a>(
             let Some(child) = cursor.next() else {
                 break;
             };
-            pending.push((child, scope.enter(expression, child)), admission)?;
+            pending.push((child, scope.enter(expression, child), blocked), admission)?;
         }
     }
     pending.reverse_suffix(start, admission)
@@ -158,10 +168,10 @@ pub(super) fn collect<'a>(
 ) -> Result<(), Refusal> {
     let mut mutable = Scratch::new(admission)?;
     let mut pending = Scratch::new(admission)?;
-    pending.push((&function.body, Scope::Straight), admission)?;
+    pending.push((&function.body, Scope::Straight, false), admission)?;
     // The original declaration census includes closures; the candidate pass
     // below prunes them. Do not unify these distinct traversal universes.
-    while let Some((expression, _)) = pending.pop(admission)? {
+    while let Some((expression, _, _)) = pending.pop(admission)? {
         if let K::Block { statements, .. } | K::VecConstructor { statements, .. } = &expression.kind
         {
             for statement in statements {
@@ -176,19 +186,19 @@ pub(super) fn collect<'a>(
                 }
             }
         }
-        children(expression, &mut pending, Scope::Straight, admission)?;
+        children(expression, &mut pending, Scope::Straight, false, admission)?;
     }
     let mut mutable = mutable.into_vec();
     super::sort::heap(&mut mutable, admission, |left, right, admission| {
         leaf::compare(left, right, admission)
     })?;
-    pending.push((&function.body, Scope::Straight), admission)?;
-    while let Some((expression, scope)) = pending.pop(admission)? {
+    pending.push((&function.body, Scope::Straight, false), admission)?;
+    while let Some((expression, scope, blocked)) = pending.pop(admission)? {
         if matches!(expression.kind, K::Closure { .. }) {
             continue;
         }
         if let K::Block { statements, tail } = &expression.kind {
-            pending.push((tail, scope), admission)?;
+            pending.push((tail, scope, blocked), admission)?;
             for statement in statements {
                 admission.units(1)?;
                 match statement {
@@ -200,16 +210,20 @@ pub(super) fn collect<'a>(
                     } if scope != Scope::Straight => {
                         if leaf::mutable(&mutable, &binding.id, admission)?
                             && same_cell(program, binding, value, admission)?
-                            && (scope == Scope::Loop || {
-                                admission.reserve(branch::SCRATCH_BYTES)?;
-                                branch::renews(function, binding, value, &mut |units| {
-                                    admission.units(units)
-                                })?
-                            })
+                            && match (scope, blocked) {
+                                (Scope::Loop, _) => true,
+                                (_, true) => false,
+                                (_, false) => {
+                                    admission.reserve(branch::SCRATCH_BYTES)?;
+                                    branch::renews(function, binding, value, &mut |units| {
+                                        admission.units(units)
+                                    })?
+                                }
+                            }
                         {
                             Directory::emit(output, Family::Vec, &value.id, binding, admission)?;
                         }
-                        pending.push((value, scope), admission)?;
+                        pending.push((value, scope, blocked), admission)?;
                     }
                     S::While {
                         condition, body, ..
@@ -219,20 +233,29 @@ pub(super) fn collect<'a>(
                     } => {
                         let ordinary =
                             iterator_shape::recognize(condition, body, admission)?.is_none();
-                        pending.push((body, Scope::body(ordinary)), admission)?;
-                        pending.push((condition, Scope::Straight), admission)?;
+                        // A nested ordinary body re-enters Loop even beneath
+                        // a consuming traversal. Its condition never does.
+                        pending.push((body, Scope::body(ordinary), true), admission)?;
+                        pending.push((condition, Scope::Straight, true), admission)?;
                     }
                     // A discarded `match` with a leaving arm holds the code
                     // that followed a `let` with that arm.
                     S::Let { value, .. }
                     | S::Assign { value, .. }
-                    | S::CopyDiscard { value, .. } => pending.push((value, scope), admission)?,
+                    | S::CopyDiscard { value, .. } => {
+                        pending.push((value, scope, blocked), admission)?
+                    }
                     _ => {}
                 }
             }
         } else {
-            children(expression, &mut pending, scope, admission)?;
+            children(expression, &mut pending, scope, blocked, admission)?;
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod before;
+#[cfg(test)]
+mod tests;

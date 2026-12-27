@@ -622,7 +622,7 @@ fn visit<'p, 'a, L: Lookup<'p>>(
     if depth == 128 {
         return Ok(false);
     }
-    if body || proof.retention_closed {
+    if classifier_needed!(proof, body, body_complete) {
         let supported = super::supported::<true>(expression, proof);
         if body && !supported {
             *body_complete = false;

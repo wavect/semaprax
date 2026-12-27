@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       pure_helpers:
-        description: Check calendar and HTML text writers, depth diagnostics, URI aliases and generated catalogs
+        description: Check numeric helpers, generated catalogs and selected workspace forecasts
         type: boolean
         default: false
       catalog_sidecars:
@@ -184,6 +184,7 @@ jobs:
           set -euo pipefail
           owner=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests
           shared=$owner::shared_prefix_tests
+          unset SEMAPRAX_BUILD_COMMIT
           projection=workspace_graph::expected_projection
           descriptors=$projection::mode6_identity::descriptor_discount
           bound=$descriptors::descriptor_bound
@@ -355,7 +356,7 @@ jobs:
           mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
           test "${#image[@]}" = 1
           echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
-      - name: Format both packages and collect the owning catalog projections
+      - name: Format the numeric package and collect the owning catalog projections
         id: catalog
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
@@ -363,13 +364,12 @@ jobs:
           RUNNER: ${{ steps.project.outputs.runner }}
         run: |
           set -euo pipefail
-          target/debug/semaprax fmt std/time
-          target/debug/semaprax fmt std/format
+          target/debug/semaprax fmt std/num
           "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
           grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
           git diff --stat
-          git diff --exit-code -- std/time std/format std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
-      - name: Check calendar conformance, import-only consumers and depth diagnostics
+          git diff --exit-code -- std/num std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
+      - name: Check the numeric package and its consumer guards
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         env:
@@ -378,65 +378,63 @@ jobs:
           set -euo pipefail
           cases=(
             standard_library::committed_catalogs_match_the_sources
-            developer_loop::project_call_depth_failures_keep_each_denied_callee_and_leave_json_unchanged
-            standard_library::utc_conformance
-            standard_library::formatting::format_writer_html_text_executes_on_all_three_backends
-            standard_library::formatting::format_writer_html_text_preflights_expansion_and_cursor
-            standard_library::core_num_backend_audit::local_day_index_consumer_refuses_offsets_of_a_whole_day
-            standard_library::core_num_backend_audit::utc_consumer_keeps_both_calendar_and_second_guards
+            standard_library::core_num_backend_audit::std_num_lcm_examples_and_conformance_on_all_three_backends
+            standard_library::core_num_backend_audit::std_num_lcm_consumer_keeps_domain_and_fit_guards
           )
           "$RUNNER" --include-ignored --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/helpers.log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
           done
-      - name: Check project overlays, method ownership and the single-file depth diagnostic
+      - name: Check complete call-carrier invoices, absent storage and direct view lifetimes
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          cases=(
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
-            failure_site::refused_call_tracks_the_dynamic_callee_and_expires
-            language_server::language_server_requires_one_usable_overlay_per_project_member
-            language_server::language_server_checks_open_text_against_project_files
-            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
-          )
-          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test interpreter_v1 --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
-          for name in "${cases[@]}"; do
-            grep -Fqx "test $name ... ok" "$RUNNER_TEMP/outline.log"
-          done
-      - name: Check refusal lifetimes and retained class links, and regenerate the bundle
-        if: ${{ !cancelled() && steps.catalog.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
           unset SEMAPRAX_BUILD_COMMIT
+          projection=workspace_graph::expected_projection
           cases=(
             agent_skill_bundle::tests::regenerate_committed_bundle
-            workspace_graph::class_shapes::tests::retained_parents_share_exact_index_backing_and_preserve_legacy_order_through_drop
-            workspace_graph::class_shapes::tests::every_class_validator_accepts_the_declared_shape
-            workspace_graph::class_shapes::tests::every_class_validator_refuses_altered_members
-            workspace_graph::class_shapes::tests::every_class_validator_refuses_another_parent
-            workspace_graph::class_shapes::tests::every_class_validator_refuses_another_method
-            workspace_graph::class_shapes::tests::the_linker_refuses_a_class_that_disagrees_with_its_parent
-            interpreter::string_operations::memory_tests::literal_format_reserve_failure_discards_the_prefix_and_keeps_its_own_status
-            interpreter::string_operations::memory_tests::a_text_without_memory_is_the_status_of_native_code
-            interpreter::evaluation_stack::tests::new_entries_clear_unconsumed_sites_and_bound_hostile_fields
-            interpreter::evaluation_stack::tests::the_report_names_the_limit_that_ended_the_call
+            "$projection::call_carriers::directory::tests::complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row"
+            "$projection::call_carriers::tests::complete_old_current_algorithm_delta_keeps_storage_children_and_cold_proof_fees"
+            "$projection::call_carriers::tests::hostile_target_binding_and_delegated_routes_fail_closed"
+            "$projection::call_carriers::tests::imported_target_requires_actual_unique_authenticated_monomorphic_header"
+            "$projection::call_carriers::tests::exact_one_short_zero_and_whole_allocation_drop_controls"
+            "$projection::call_carriers::tests::owned_result_keeps_every_cleanup_storage_and_scratch_failure_keeps_carriers"
+            "$projection::call_carriers::tests::identical_admitted_hir_and_six_field_diagnostics_at_matched_successful_budgets"
+            "$projection::call_carriers::tests::native_import_priority_and_malformed_or_runtime_censuses_keep_old_charges"
+            "$projection::cached_exact::tests::semantic_cache_charges_two_exact_hir_bundles_without_duplicating_arc_carriers"
+            "$projection::cached_exact::tests::cached_exact_preserves_old_fitting_receipts_and_never_selects_peak_or_filter"
+            "$projection::cached_exact::tests::absent_root_storage_is_exactly_four_footprints_and_bundle_keeps_every_other_term"
+            "$projection::cached_exact::tests::census_counts_only_literal_unary_and_binary_roots_and_keeps_owned_children"
+            "$projection::cached_exact::tests::resolved_inventory_and_plan_hold_no_storage_for_any_censused_root"
+            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
+            "$projection::mode6_identity::view_call_tests::view_calls_exclude_collisions_incomplete_walks_and_indirect_roots"
+            "$projection::mode6_identity::view_call_tests::view_calls_keep_scratch_exact_short_floor_sticky_and_drop"
           )
-          cargo test --locked --offline --color never -p semaprax --lib -- --include-ignored --exact "${cases[@]}" \
-            --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/refusal.log"
+          # Build once. Keep each receiver independent so a process abort
+          # cannot suppress results or panic diagnostics for later owners.
+          cargo test --offline --locked --no-run -p semaprax --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
+          image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
+          test -x "$image"
+          failed=0
+          log="$RUNNER_TEMP/receivers.log"
           for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/refusal.log")" = 1
+            # A receiver logs to stderr inside its allocation observation.
+            # libtest's retained capture buffer must stay outside that interval.
+            if ! "$image" --include-ignored --exact "$name" --test-threads=1 --format pretty --nocapture | tee "$log" ||
+               ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
+              failed=1
+            fi
           done
+          exit "$failed"
+
       - name: Retain the canonical sources and all four generated artifacts for review
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pure-helpers-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            std/time/src/*.spx
-            std/format/src/*.spx
+            std/num/src/*.spx
             std/catalog.json
             docs/STANDARD-LIBRARY-CATALOG.md
             src/cli/help/authoring/tasks/catalog.json

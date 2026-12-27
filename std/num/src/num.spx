@@ -92,7 +92,7 @@ fn lcm_fits(left: i64, right: i64) -> bool
 fn lcm(left: i64, right: i64) -> i64
     requires left >= 0 && right >= 0
     requires lcm_fits(left, right)
-    ensures (result == 0) == (left == 0 || right == 0)
+    ensures result == 0 == (left == 0 || right == 0)
     ensures left == 0 || right == 0 || result == left / gcd(left, right) * right
 {
     if left == 0 || right == 0 { 0 } else { left / gcd(left, right) * right }

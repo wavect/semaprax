@@ -1888,7 +1888,7 @@ fn emit_byte_exports_profile(
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
     globals.extend([I32, 0x01, 0x41]);
-    write_i64(&mut globals, 131_072);
+    write_i64(&mut globals, i64::from(call_admission::DATA_STACK_TOP));
     globals.push(0x0b);
     globals.extend([I32, 0x01, 0x41, 0x00, 0x0b]);
     globals.extend([I32, 0x00, 0x41]);
@@ -2108,6 +2108,22 @@ fn emit_byte_exports_profile(
         write_u32(&mut code, contains.len() as u32);
         code.extend(contains);
     }
+    let bounded_leaves = if !plans.is_empty()
+        && !host_output
+        && !publish_only_truthy
+        && command_io.is_none()
+        && owned_plans.is_empty()
+        && !has_owned_utf8
+        && !uses_str_ops
+        && function_value_plan.bodies.is_empty()
+        && function_value_plan.signatures.is_empty()
+        && function_value_plan.targets.is_empty()
+        && semantic_work::global_count() == 0
+    {
+        call_admission::BoundedLeaves::prove(program)
+    } else {
+        None
+    };
     for (function, _) in &executable_functions {
         let body = emit_function_profile(
             program,
@@ -2124,6 +2140,7 @@ fn emit_byte_exports_profile(
             false,
             None,
             command_limits,
+            bounded_leaves,
         )
         .map_err(|refusal| {
             crate::build_refusal::emitted(refusal, "a Web build", program, function)
@@ -3110,6 +3127,7 @@ fn emit_function(
         false,
         None,
         None,
+        None,
     )
 }
 
@@ -3129,6 +3147,7 @@ fn emit_function_profile(
     standalone_strings: bool,
     byte_get_import: Option<u32>,
     command_limits: Option<&command_budget::Budget>,
+    bounded_leaves: Option<call_admission::BoundedLeaves>,
 ) -> Result<Vec<u8>, Diagnostic> {
     if crate::list_ops::resolved_program_uses_list(program)
         && list_heap_global.is_none()
@@ -3164,8 +3183,12 @@ fn emit_function_profile(
             external_root_bytes,
         )?;
     }
-    // With call-depth admission a frame without room ends there, with a status.
-    if plan.frame_size != 0 && !call_admission::is_active() {
+    // Only the proven leaf profile can keep its historical invariant check
+    // while depth admission is active. Check the actual plan before publication.
+    if let Some(proof) = bounded_leaves {
+        proof.check_frame(plan.frame_size)?;
+    }
+    if plan.frame_size != 0 && (!call_admission::is_active() || bounded_leaves.is_some()) {
         super::local_get(&mut body, plan.old_stack);
         body.push(0x41);
         write_i64(&mut body, i64::from(plan.frame_size));
@@ -3322,7 +3345,7 @@ fn emit_function_profile(
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
-    emitter.call_depth_admission()?;
+    emitter.call_depth_admission(bounded_leaves)?;
     // This writes to the frame, so it follows the admission.
     emitter.rehome_range_parameters()?;
     let restarts = emitter.enter_self_tail();

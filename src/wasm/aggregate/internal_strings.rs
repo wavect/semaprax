@@ -438,6 +438,7 @@ pub(in crate::wasm) fn emit(
             true,
             toolkit_byte_get.then_some(selected_import_count - 1),
             None,
+            None,
         )
         .map_err(|refusal| {
             crate::build_refusal::emitted(refusal, "the String profile", program, function)

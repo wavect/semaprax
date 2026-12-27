@@ -226,6 +226,29 @@ fn snake_cases_record_names() {
 #[test]
 fn the_language_card_web_example_projects() {
     let card = include_str!("../../docs/AGENT-QUICK-REFERENCE.md");
+    let web = &card[card.find("## Web applications\n").unwrap()..];
+    let web = web.split_once("\n## ").unwrap().0;
+    assert!(web.len() <= 5_000, "web topic uses {} bytes", web.len());
+    assert!(crate::agent_economics::lexical_tokens(web) <= 1_500);
+    let prose = web.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    for advice in [
+        "Stored records get `/api/<snake_name>`",
+        "Outside reserved conventions, scalar `fn <entity>_<name>(…)`",
+        "view and summary records are display-only",
+        "plain text, never HTML",
+        "fn task_view(title: string) -> TaskView",
+        "Non-account forms preview valid, permitted drafts locally",
+        "fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary",
+        "Count readable rows",
+        "No account summaries",
+        "fn task_action_complete(title: string, points: i64, stage: Stage) -> Task",
+        "For non-account rows, POST `{}` to `/api/task/1/actions/complete` with session and CSRF",
+        "Before **every mutation**, GET `/api/session/csrf`",
+        "send its JSON `token` as `X-CSRF-Token`",
+    ] {
+        assert!(prose.contains(advice), "missing web guidance: {advice}");
+    }
+    let card = web;
     let start = card.find("```spx webapp\n").unwrap() + "```spx webapp\n".len();
     let end = start + card[start..].find("```\n").unwrap();
     let source = &card[start..end];

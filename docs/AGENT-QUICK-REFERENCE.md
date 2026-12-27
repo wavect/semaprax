@@ -1301,10 +1301,10 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 
 ## Web applications
 
-`semaprax webapp app.spx -o out [--title "Application name"]` turns one module into a full-stack web app:
-REST API, persistence, browser and server validation, computed fields, and a
-UI (dashboard, searchable/sortable/filterable paginated lists, detail pages,
-forms). No `main` or `@id` is needed. This example is checked by the tests:
+`semaprax webapp app.spx -o out [--title "Shop"]` generates a REST API,
+storage, browser and server validation, dashboard, forms, details and
+searchable, sortable, filterable paged lists. One module needs no `main`
+or `@id`. Checked example:
 
 ```spx webapp
 module shop;
@@ -1339,59 +1339,74 @@ fn order_status(paid: bool) -> string
 }
 ```
 
-- Each `record` is an entity at `/api/<snake_name>`. Field types: `string`,
-  `i64`, `f64`, `bool`, `char`, payload-free variant. The server assigns `id`.
-- `customer_id: i64` references `Customer`: select input, missing target
-  rejected, deleting a referenced row is 409.
-- Each `requires` line after a record is a validation rule (a record
-  invariant). Any `fn <entity>_<name>(…)` is a computed field `<name>`.
-  `<entity>` is snake_case (`time_entry`) or lowercase (`timeentry`).
-  Parameters are that entity's fields, same name and type.
-- Bodies: `let`, `if`/`else`, `match` (`A {} | B {}` joins payload-free
-  cases), `==` on enums, arithmetic, comparisons, `&&` `||` `!`, `string_len` (bytes),
-  `string_len_chars`, `string_is_empty`, `string_contains`,
-  `string_starts_with`, `string_concat`, `string_from_i64`, `string_from_char`,
-  `str_*` views over `string_as_str`, and helper functions. No `i64` to `f64` cast: use a recursive helper. Errors:
-  `SPX-WA102` type, `SPX-WA103` expression, `SPX-WA105` uncalled function.
-- Unique key: `fn customer_key(email: string) -> string { email }` (any
-  scalar; join fields with `string_concat`).
-- Workflow on variant field `state`: `fn order_state_step(from: State, to:
-  State) -> bool`. Rows start in the first case; updates must pass the step.
-- Rollups: a computed field may take `count_<child>`, `count_<child>_<bool
-  field>` (both `i64`), or `sum_<child>_<number field>` over the child rows
-  that reference this row: `fn customer_spent(sum_order_total: f64) -> f64`.
-- Accounts: `fn member_account(email: string, active: bool) -> bool {
-  active }` makes `Member` the sign-in entity (login field first; the server
-  keeps a write-only `password`). First run: start `node out/server.mjs
-  --setup` in the background; until some account has a password every request
-  is allowed, so POST the first account with a `"password"` of at least 8 bytes, then sign
-  in. The self-test needs no setup.
-- Permissions: `fn <entity>_can_read` / `_can_write(…) -> bool` take row
-  fields plus `me: i64` and `my_<account field>`. Unprefixed `can_read` /
-  `can_write` (or `can_write_<name>`) are defaults; one taking row fields such
-  as `member_id: i64` covers every entity with those fields, the most
-  specific default winning. Creation controls hide New on a definite account
-  restriction; unknown row-dependent permissions keep the validated form
-  available. The server checks the actual new row. Audit history and CSV
-  export are automatic.
-- Run `semaprax fmt app.spx && semaprax webapp app.spx -o out --title "Shop" && node
-  out/server.mjs --self-test-offline` for deterministic in-memory runtime
-  checks with no data directory, listener, or child. `--self-test [--data DIR]`
-  remains the real loopback-server check; full acceptance remains mandatory.
-  `semaprax webapp app.spx --api` lists the API.
-- Cross-row rules: `<entity>_constraint_name(fields, other_<entity>_<field>)
-  -> bool` (optional `_name` suffix) checks every distinct row pair; incoming changes recheck it.
-- Migration: `<entity>_migrate_<field>(old_<field>: type) -> type` (no
-  parameters for a default); restart with `--migrate` after reviewing changes.
-  The server validates the whole migrated state and saves the previous bytes.
-- API: `GET`/`POST /api/<entity>`, `GET`/`PUT`/`DELETE /api/<entity>/<id>`,
-  `GET /api/<entity>/<id>/history`, `?format=csv`, `GET /api/audit`; with
-  accounts `POST /api/session {"login", "password"}` (or the declared login
-  field name in place of `login`) and `DELETE
-  /api/session`. Before **every mutation**, GET `/api/session/csrf`, retain
-  its cookie and send its JSON `token` as `X-CSRF-Token` (refresh after sign-in).
-  Sign-in is rate limited. `node out/server.mjs [--port N] [--data DIR]
-  [--setup] [--migrate]` serves until killed; start it in the background.
+- Stored records get `/api/<snake_name>` and server-assigned `id`. Use
+  `string`, `i64`, `f64`, `bool`, `char` or payload-free variants. Record
+  `requires` clauses validate rows. `customer_id: i64` selects a Customer.
+  Missing targets fail and deleting a referenced row returns 409.
+- Outside reserved conventions, scalar `fn <entity>_<name>(…)` computes
+  `<name>`. Match row fields by name and type. Use `time_entry` or `timeentry`.
+- Use `let`, `if`/`else`, `match` (`A {} | B {}` joins payload-free cases),
+  enum `==`, arithmetic, comparisons, `&&`, `||`, `!`, `string_len` (bytes),
+  `string_len_chars`, `string_is_empty`, `string_contains`, `string_starts_with`,
+  `string_concat`, `string_from_i64`, `string_from_char`, `str_*` over
+  `string_as_str` and helpers. Use a recursive helper instead of an `i64` to
+  `f64` cast. See `SPX-WA102` type, `SPX-WA103` expression, `SPX-WA105` uncalled function.
+
+For typed views, summaries and actions, use pure snake_case functions
+returning direct record literals. Paired view and summary records are
+display-only. Use plain text, never HTML.
+
+- `fn task_view(title: string) -> TaskView` needs `title: string`.
+  Optional `subtitle` and `badge` are strings and `highlight` is bool.
+  Non-account forms preview valid, permitted drafts locally.
+- `fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary`
+  needs `title: string` and `value: i64`, optionally `detail: string` and
+  `highlight: bool`. Count readable rows, enum cases or true flags
+  (`count_active`), or sum stored i64 fields. No account summaries.
+- `fn task_action_complete(title: string, points: i64, stage: Stage) -> Task`
+  may use `requires`. For non-account rows, POST `{}` to
+  `/api/task/1/actions/complete` with session and CSRF. The server rechecks
+  permissions and validates the updated row.
+
+**Other conventions**
+
+- Unique `fn customer_key(email: string) -> string { email }` accepts any
+  scalar key. Join fields with `string_concat`.
+- `fn order_state_step(from: State, to: State) -> bool` guards workflow
+  changes. Rows start in the first case.
+- Computed rollups over referencing rows take `count_<child>` or
+  `count_<child>_<bool field>` as i64, or `sum_<child>_<number field>`,
+  e.g. `fn customer_spent(sum_order_total: f64) -> f64`.
+- `<entity>_constraint_name(fields, other_<entity>_<field>) -> bool`
+  (optional `_name`) checks distinct row pairs on incoming changes.
+- `<entity>_migrate_<field>(old_<field>: type) -> type` takes no parameters
+  for a default. Review then restart with `--migrate`. The server validates
+  the whole state and saves prior bytes.
+- `fn member_account(email: string, active: bool) -> bool { active }`
+  selects Member accounts, login first, write-only `password`. Start with
+  `--setup` only on trusted loopback. Access is unrestricted until a password
+  exists. POST the first account with a password of at least 8 bytes,
+  then sign in.
+- `fn <entity>_can_read` / `_can_write(…) -> bool` take row fields,
+  `me: i64`, `my_<account field>`. Defaults `can_read`, `can_write` or
+  `can_write_<name>` cover entities matching their fields (e.g. `member_id: i64`).
+  Most specific wins. Definite denial hides New. Unknowns allow the form.
+  The server checks the proposed row.
+
+Run in the background with `node out/server.mjs [--port N] [--data DIR]
+[--setup] [--migrate]` until killed. Self-tests need no setup.
+Run `semaprax fmt app.spx && semaprax webapp app.spx -o out --title "Shop" &&
+node out/server.mjs --self-test-offline` for deterministic in-memory runtime
+checks with no data directory, listener, or child. `--self-test [--data DIR]`
+remains the real loopback-server check and full acceptance remains mandatory.
+
+`semaprax webapp app.spx --api` lists GET/POST `/api/<entity>`,
+GET/PUT/DELETE `/api/<entity>/<id>`, GET `/api/<entity>/<id>/history`,
+`?format=csv`, GET `/api/audit`. With accounts POST `/api/session` with
+`{"login":"alex","password":"example1"}` (or use the login field name).
+DELETE `/api/session` to sign out.
+Sign-in is rate limited. Before **every mutation**, GET `/api/session/csrf`,
+retain its cookie and send its JSON `token` as `X-CSRF-Token` (refresh after sign-in).
 
 ## Projects
 

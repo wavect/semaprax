@@ -114,6 +114,38 @@ fn declaration_directory<'a>(
     Some(declared)
 }
 
+// One inline name, like Names::first. A direct unshadowed read of either
+// view is a borrowed Place with an expression and binding identity. No
+// nominal result identity exists. Keep both Place IDs, every loan and every
+// other term. Never pass the view to the scalar initializer or call proofs.
+fn first_view<'a>(
+    function: &'a crate::ast::Function,
+    declared: &Declared<'_, '_, '_>,
+    shadowed: &Names<'_, ()>,
+) -> Option<&'a str> {
+    use crate::ast::{ParamMode, Type};
+    let params = &function.params;
+    if !function.type_parameters.is_empty() || params.len() > MAX_NAMES {
+        return None;
+    }
+    let parameter = params
+        .iter()
+        .find(|p| p.mode == ParamMode::Borrow && matches!(p.ty, Type::Str | Type::SliceU8))?;
+    let name = parameter.name.as_str();
+    if name.is_empty()
+        || name == "result"
+        || shadowed.contains(name)
+        || params.iter().filter(|p| p.name == name).count() != 1
+    {
+        return None;
+    }
+    let entry = declared.authored.get(function.stable_id.as_str())?;
+    if !std::ptr::eq(entry.function?, function) {
+        return None;
+    }
+    Some(name)
+}
+
 fn discount_functions(
     program: &Program,
     declared: &Declared<'_, '_, '_>,
@@ -128,6 +160,7 @@ fn discount_functions(
             let mut shadowed = Names::<()>::default();
             let mut refused = false;
             let mut complete = true;
+            let mut has_closure = false;
             for root in roots(function) {
                 complete &= walk(root, &mut |expression| {
                     match &expression.kind {
@@ -159,6 +192,7 @@ fn discount_functions(
                             }
                         }
                         ExprKind::Closure { params, .. } => {
+                            has_closure = true;
                             for param in params {
                                 if shadowed.entry(&param.name, scratch).is_none() {
                                     refused = true;
@@ -192,6 +226,11 @@ fn discount_functions(
             // Parameters are in scope in contracts and the body. No declaration
             // anywhere may reuse a candidate name (including closure/pattern
             // scopes), so binding-first resolution is sufficient: no inference.
+            let view = if has_closure || programs.is_empty() {
+                None
+            } else {
+                first_view(function, declared, &shadowed)
+            };
             let mut scalar_parameters = Names::<()>::default();
             for parameter in function.params.iter().filter(|parameter| {
                 parameter.mode == crate::ast::ParamMode::Value
@@ -214,7 +253,7 @@ fn discount_functions(
             for root in roots(function) {
                 if !walk(root, &mut |expression| {
                     if let ExprKind::Var(name) = &expression.kind {
-                        if scalar_parameters.contains(name.as_str()) {
+                        if view == Some(name.as_str()) || scalar_parameters.contains(name.as_str()) {
                             let Some(next) = count.checked_add(1) else {
                                 refused = true;
                                 return false;
@@ -365,3 +404,5 @@ fn record_pattern<'a>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;

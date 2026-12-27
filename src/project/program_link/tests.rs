@@ -308,3 +308,183 @@ fn a_web_export_takes_what_it_reaches() {
     linked.web_exports = vec!["app.main".to_owned()];
     assert!(linked.web_exports().is_none());
 }
+
+// Count tree entries/inserts, pending lookups (formerly linear comparisons),
+// and terminal membership checks. A tree operation can compare multiple keys.
+thread_local! {
+    static IMPORT_WORK: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+    static IMPORT_READS: std::cell::RefCell<Option<Vec<*const SemanticWorkspaceSource>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn import_probe(stage: usize) {
+    IMPORT_WORK.with(|work| {
+        let mut counts = work.get();
+        counts[stage] += 1;
+        work.set(counts);
+    });
+}
+
+pub(super) fn import_read(source: &SemanticWorkspaceSource) {
+    IMPORT_READS.with(|reads| {
+        if let Some(log) = reads.borrow_mut().as_mut() {
+            log.push(std::ptr::from_ref(source));
+        }
+    });
+}
+
+// The pre-index receiver with only the observation points added.
+fn previous_imported<'a>(
+    own: &[&SemanticWorkspaceSource],
+    dependencies: Vec<&'a SemanticWorkspaceSource>,
+) -> Result<Vec<&'a SemanticWorkspaceSource>, Refusal> {
+    if dependencies.is_empty() {
+        return Ok(dependencies);
+    }
+    // The name of a module, and those that it imports.
+    let read = |source: &SemanticWorkspaceSource| {
+        import_read(source);
+        let program = crate::parse(&source.source, &source.path).map_err(|_| Refusal::new())?;
+        let imports: Vec<String> = program
+            .module_uses
+            .iter()
+            .map(|import| import.target_module.clone())
+            .collect();
+        Ok::<_, Refusal>((program.module.clone(), imports))
+    };
+    let offered = dependencies
+        .iter()
+        .map(|source| read(source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut pending = Vec::new();
+    for source in own {
+        pending.extend(read(source)?.1);
+    }
+    let mut wanted = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        for (_, imports) in offered.iter().filter(|(module, _)| {
+            import_probe(1);
+            *module == name
+        }) {
+            import_probe(0);
+            if wanted.insert(name.clone()) {
+                pending.extend(imports.iter().cloned());
+            }
+        }
+    }
+    Ok(dependencies
+        .into_iter()
+        .zip(&offered)
+        .filter(|(_, (module, _))| {
+            import_probe(2);
+            wanted.contains(module)
+        })
+        .map(|(source, _)| source)
+        .collect())
+}
+
+fn offering(module: &str, imports: &[&str]) -> SemanticWorkspaceSource {
+    let mut source = format!("module {module};\n");
+    for (i, target) in imports.iter().enumerate() {
+        source.push_str(&format!(
+            "use function @id(\"{target}.f{i}\") from {target} as f{i};\n"
+        ));
+    }
+    source.push_str("@id(\"decl.value\") fn value() -> i64 { 0 }\n");
+    SemanticWorkspaceSource {
+        path: format!("{module}.spx"),
+        source,
+    }
+}
+
+fn compare_imports(
+    own: &[SemanticWorkspaceSource],
+    offered: &[SemanticWorkspaceSource],
+    expected: Option<&[usize]>,
+    reads: usize,
+) -> [[usize; 3]; 2] {
+    let own: Vec<_> = own.iter().collect();
+    let expected = expected.map(|slots| {
+        slots
+            .iter()
+            .map(|&i| std::ptr::from_ref(&offered[i]))
+            .collect::<Vec<_>>()
+    });
+    let order: Vec<_> = offered
+        .iter()
+        .chain(own.iter().copied())
+        .take(reads)
+        .map(std::ptr::from_ref)
+        .collect();
+    [previous_imported, imported].map(|receiver| {
+        IMPORT_WORK.with(|work| work.set([0; 3]));
+        IMPORT_READS.with(|log| *log.borrow_mut() = Some(Vec::new()));
+        let result = receiver(&own, offered.iter().collect());
+        IMPORT_READS.with(|log| assert_eq!(log.take().unwrap(), order));
+        let pointers = match result {
+            Ok(selected) => Some(
+                selected
+                    .into_iter()
+                    .map(std::ptr::from_ref)
+                    .collect::<Vec<_>>(),
+            ),
+            Err(refusal) => {
+                assert!(refusal.is_empty());
+                None
+            }
+        };
+        assert_eq!(pointers, expected);
+        IMPORT_WORK.with(std::cell::Cell::get)
+    })
+}
+
+#[test]
+fn import_closure_preserves_membership_order_and_parse_refusals() {
+    let own = [offering("app.main", &["pkg.a", "missing", "pkg.a"])];
+    let mut offered = [
+        offering("pkg.x", &[]),
+        offering("pkg.b", &["pkg.a"]),
+        offering("pkg.a", &["pkg.b", "pkg.b"]),
+        offering("pkg.a", &["pkg.x"]),
+        offering("pkg.y", &["pkg.x"]),
+    ];
+    compare_imports(&own, &offered, Some(&[1, 2, 3]), 6);
+    compare_imports(
+        &[offering("app.main", &["missing"])],
+        &offered,
+        Some(&[]),
+        6,
+    );
+    compare_imports(&[offering("app.main", &["pkg.x"])], &offered, Some(&[0]), 6);
+    let mut broken = [offering("app.main", &[])];
+    assert_eq!(
+        compare_imports(&broken, &offered, Some(&[]), 6),
+        [[0, 0, 5], [0, 0, 0]]
+    );
+    broken[0].source = "module ;".into();
+    compare_imports(&broken, &[], Some(&[]), 0);
+    compare_imports(&broken, &offered, None, 6);
+    offered[4].source = "module ;".into();
+    compare_imports(&own, &offered, None, 5);
+    offered[3].source = "module ;".into();
+    compare_imports(&own, &offered, None, 4);
+}
+
+#[test]
+fn import_closure_indexes_dense_repeated_cycles_once() {
+    for n in [1, 16, 64] {
+        let own = [offering("app.main", &["chain.m0"; 8])];
+        let offered: Vec<_> = (0..n)
+            .map(|i| {
+                let next = format!("chain.m{}", (i + 1) % n);
+                offering(&format!("chain.m{i}"), &[next.as_str(); 8])
+            })
+            .collect();
+        let slots: Vec<_> = (0..n).collect();
+        let [old, indexed] = compare_imports(&own, &offered, Some(&slots), n + 1);
+        let pending = 8 * (n + 1);
+        assert_eq!(old, [pending, n * pending, n]);
+        assert_eq!(indexed, [n, pending, n]);
+        eprintln!("OPT3327 modules={n} pending={pending} old={old:?} indexed={indexed:?}");
+    }
+}

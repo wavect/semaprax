@@ -618,3 +618,6 @@ mod range_layout {
 // #3285: keep every complete historical collector on its original Node layout.
 #[path = "successor_tests.rs"]
 mod successor;
+
+#[path = "callee_tests.rs"]
+mod callee;

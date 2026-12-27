@@ -398,6 +398,7 @@ fn discount_functions(
                     {
                         cost.exact_fixed_discount =
                             cost.exact_fixed_discount.checked_add(HEADER_SLACK)?;
+                        statement_headers::account(scratch, cost, function)?;
                     }
                 }
             }
@@ -674,3 +675,4 @@ mod entry_headers;
 #[cfg(test)]
 mod header_tests;
 mod parameter_reads;
+mod statement_headers;

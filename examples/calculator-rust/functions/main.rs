@@ -36,6 +36,90 @@ fn failure<T, E: std::error::Error + Send + Sync + 'static>(result: Result<T, E>
     *error.downcast::<E>().unwrap()
 }
 
+#[derive(Default)]
+struct Host {
+    events: [(&'static str, i64); 9],
+    count: usize,
+}
+
+impl Host {
+    fn record(&mut self, method: &'static str, value: i64) {
+        self.events[self.count] = (method, value);
+        self.count += 1;
+    }
+
+    fn double(&mut self, value: i64) -> i64 {
+        self.record("double", value);
+        double(value)
+    }
+
+    fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
+        self.record("adjust", value);
+        adjust(value)
+    }
+}
+
+fn shared_methods() -> Result<(), Error> {
+    let mut host = Host::default();
+    let methods = Functions {
+        double: Host::double,
+        adjust: Host::adjust,
+    };
+    assert!(matches!(
+        NativeRustSdk::new(methods.with_state(&mut host), &[]),
+        Err(NativeRustSdkAdmissionError)
+    ));
+    assert_eq!(host.count, 0);
+    {
+        let methods = Functions {
+            double: Host::double,
+            adjust: Host::adjust,
+        };
+        let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
+        assert_eq!(sdk.apply(20)?, 42);
+        assert_eq!(
+            sdk.apply(-1),
+            Err(NativeRustSdkCallError::Semantic {
+                domain_id: "host.math.v1",
+                code: NonZeroU32::new(17).unwrap(),
+                class: NativeRustSdkStatusClass::Import,
+                retryable: true,
+            })
+        );
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let result = sdk.apply(i64::MAX);
+        std::panic::set_hook(hook);
+        assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
+        assert_eq!(sdk.apply(20)?, 42);
+    }
+    assert_eq!(
+        &host.events[..host.count],
+        &[
+            ("double", 20),
+            ("adjust", 40),
+            ("double", -1),
+            ("adjust", -2),
+            ("double", i64::MAX),
+            ("double", 20),
+            ("adjust", 40),
+        ]
+    );
+    {
+        let methods = Functions {
+            double: Host::double,
+            adjust: Host::adjust,
+        };
+        let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
+        assert_eq!(sdk.apply(5)?, 12);
+    }
+    assert_eq!(
+        &host.events[7..host.count],
+        &[("double", 5), ("adjust", 10)]
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Error> {
     for missing_or_extra in [&[][..], &["host.math", "host.other"][..]] {
         assert_eq!(
@@ -103,6 +187,7 @@ fn main() -> Result<(), Error> {
         assert_eq!(sdk.apply(20), Ok(42));
     }
     assert_eq!(calls, 5);
+    shared_methods()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())
 }

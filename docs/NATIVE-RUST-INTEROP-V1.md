@@ -546,6 +546,21 @@ separately. The [mixed source example](../examples/calculator-rust/functions/mat
 and [Rust implementation](../examples/calculator-rust/functions/main.rs)
 exercise both signatures.
 
+For one or more eligible imports, `Functions::with_state` consumes the
+function fields and borrows one caller-owned Rust value exclusively. The
+resulting `StatefulFunctions` implements `NativeRustSdkImports` when every
+field accepts an additional first argument `&mut S` for the same `S`. Each
+call reborrows the receiver for that invocation. Rust checks the lifetime
+and exclusivity statically. The wrapper stores its fields privately and
+uses no heap allocation or dynamic borrow checks. A field named
+`with_state` remains a field and the adapter remains an inherent method.
+
+The remaining arguments, result channels, first-failure behavior, explicit
+capability admission and ABI are unchanged. The SDK can be dropped to
+return access to the caller's state, including effects that preceded a
+failure. Preview v1 continues to show the ordinary `Functions` bounds.
+Prepend the mutable receiver to each of those bounds for this adapter.
+
 The generated admission and call errors, and `ImportError` when present,
 implement `Display` and `std::error::Error`. A Rust caller can use `?`
 with a boxed standard error and downcast it to recover the exact failure.

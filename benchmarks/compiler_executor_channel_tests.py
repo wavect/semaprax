@@ -87,14 +87,14 @@ class CompletionChannelChecks(unittest.TestCase):
                 clock.return_value = 7
                 return [], writable, []
 
-            with session._within(.1), mock.patch.object(runtime.select, 'select', delayed), \\
+            with session._within(.1), mock.patch.object(runtime.select, 'select', delayed), \
                     mock.patch.object(runtime.os, 'write') as write:
                 with self.assertRaisesRegex(Refusal, 'timeout'):
                     runtime.Session.send(session, {'method': 'initialized'})
                 write.assert_not_called()
 
     def test_deadline_queued_reply_inherits_outer_and_restores_it(self):
-        with mock.patch.object(runtime, 'require_authority'), \\
+        with mock.patch.object(runtime, 'require_authority'), \
                 mock.patch.object(runtime.time, 'monotonic', return_value=4) as clock:
             for delay, expired in [(1.99, False), (2, True)]:
                 session, _ = self.session()
@@ -117,7 +117,7 @@ class CompletionChannelChecks(unittest.TestCase):
                 self.assertFalse(session.pending or session.responses)
 
     def test_deadline_includes_start_deferred_handler_and_queued_completion(self):
-        with mock.patch.object(runtime, 'require_authority'), \\
+        with mock.patch.object(runtime, 'require_authority'), \
                 mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:
             for stage in ('start', 'handler', 'queued', 'timely'):
                 session, _ = self.session()
@@ -181,7 +181,7 @@ class CompletionChannelChecks(unittest.TestCase):
                     self.assertIsNone(owned._active)
 
     def test_deadline_revokes_late_command_and_burns_late_adoption(self):
-        with mock.patch.object(runtime, 'require_authority'), \\
+        with mock.patch.object(runtime, 'require_authority'), \
                 mock.patch.object(runtime.time, 'monotonic', return_value=0) as clock:
             for stage in ('response', 'completion', 'adoption'):
                 clock.return_value = 0

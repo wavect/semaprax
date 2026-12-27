@@ -355,21 +355,16 @@ impl Parser {
         }
         let (attribute, _) = self.ident("workspace module use attribute")?;
         if attribute != "id" {
-            return Err(self.error_here(
+            return Err(self.error_previous(
                 "SPX-G170",
                 "workspace module use requires the `@id` attribute",
             ));
         }
         self.expect(&TokenKind::LParen, "`(` after workspace module use @id")?;
-        let persistent_id = match &self.bump().kind {
-            TokenKind::String(value) => value.clone(),
-            _ => {
-                return Err(self.error_previous(
-                    "SPX-G170",
-                    "workspace module use @id expects a string literal",
-                ));
-            }
-        };
+        let persistent_id = self.identity_text(
+            "SPX-G170",
+            "workspace module use @id expects a string literal",
+        )?;
         self.expect(&TokenKind::RParen, "`)` after workspace module use @id")?;
         self.keyword("from")?;
         let (target_module, _) = self.qualified_ident("workspace module use target")?;
@@ -386,6 +381,13 @@ impl Parser {
             span: start.merge(end),
         })
     }
+    fn identity_text(&mut self, code: &'static str, message: &str) -> Result<String, Diagnostic> {
+        let span = self.current().span;
+        match &self.bump().kind {
+            TokenKind::String(value) => Ok(value.clone()),
+            _ => Err(Diagnostic::error(code, message, span).at_path(&self.path)),
+        }
+    }
     fn stable_id_attribute(&mut self) -> Result<Option<String>, Diagnostic> {
         if !self.take(&TokenKind::At) {
             return Ok(None);
@@ -395,10 +397,7 @@ impl Parser {
             return Err(self.unknown_attribute(&attribute));
         }
         self.expect(&TokenKind::LParen, "`(` after @id")?;
-        let id = match &self.bump().kind {
-            TokenKind::String(value) => value.clone(),
-            _ => return Err(self.error_previous("SPX-P103", "@id expects a string literal")),
-        };
+        let id = self.identity_text("SPX-P103", "@id expects a string literal")?;
         self.refuse_check_identity(&id)?;
         self.expect(&TokenKind::RParen, "`)` after stable id")?;
         Ok(Some(id))

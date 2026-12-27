@@ -679,3 +679,72 @@ fn command_policy_cli_names_the_entry_it_needs() {
         }
     }
 }
+
+/// A late channel limit settles both streams, including a complete earlier diagnostic.
+#[test]
+fn command_policy_cli_early_stderr_and_late_stdout_settle_together() {
+    let source = r#"
+module test.two_streams;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.write } {
+    let early = arg_utf8(0usize);
+    let note = str_as_bytes(early);
+    let err = stderr_append(note);
+    let late = arg_utf8(1usize);
+    let body = str_as_bytes(late);
+    let out = stdout_append(body);
+    err == byte_len(note) && out == byte_len(body)
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let caps = "process.args.read,process.stdout.write,process.stderr.write";
+    let early = "π-trace";
+    let late = "private-payload-".repeat(128);
+    let args = ["--", early, late.as_str()];
+    for (out, err, refusal) in [
+        (late.len(), early.len(), None),
+        (
+            late.len() - 1,
+            early.len(),
+            Some(("standard output", late.len() - 1)),
+        ),
+        (
+            late.len(),
+            early.len() - 1,
+            Some(("standard error", early.len() - 1)),
+        ),
+    ] {
+        let policy = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+            "invocation":{"stdout":{"min":1,"max":1},"stderr":{"min":1,"max":1}},
+            "publication":{"stdout":out,"stderr":err,"total":early.len()+late.len()}})
+        .to_string();
+        for mode in [&[][..], &["--native"], &["--wasm"]] {
+            let got = invoke(source, &policy, caps, &[mode, &args].concat(), &[]);
+            if let Some((channel, limit)) = refusal {
+                let reason = format!("denied publication of {channel}: limit {limit} bytes");
+                assert_eq!(got.status.code(), Some(2), "{mode:?} {got:?}");
+                assert!(got.stdout.is_empty());
+                assert_eq!(got.stderr, failed(&reason).as_bytes(), "{mode:?}");
+            } else {
+                assert_eq!(got.status.code(), Some(0), "{mode:?} {got:?}");
+                assert_eq!(got.stdout, late.as_bytes());
+                assert_eq!(got.stderr, early.as_bytes());
+            }
+        }
+        if refusal.is_some() {
+            let flags = [&["--json"][..], &args].concat();
+            let got = invoke(source, &policy, caps, &flags, &[]);
+            assert_eq!(got.status.code(), Some(2), "{got:?}");
+            assert!(got.stderr.is_empty());
+            let text = String::from_utf8(got.stdout).unwrap();
+            assert!(!text.contains("trace") && !text.contains("private-payload"));
+            let report: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(report["outcome"], "publication_denied");
+            for channel in ["stdout", "stderr"] {
+                assert_eq!(report["used"][channel], 1);
+                assert_eq!(report[format!("{channel}_bytes")], 0);
+            }
+        }
+    }
+}

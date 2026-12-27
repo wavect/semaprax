@@ -444,3 +444,97 @@ fn unlisted_provider_requires_complete_unique_parse_and_matching_target() {
     .unwrap();
     check_correction(&root, &app);
 }
+
+#[test]
+fn malformed_identity_spans_match_direct_and_transitive_project_checks() {
+    // Preserve the calculator's tests and exports. The entry calls add in
+    // core, which now imports sum from the third module in this chain.
+    let (root, _) = import_project();
+    let manifest = root.join("semaprax.toml");
+    let core = root.join("src/core.spx");
+    let leaf = "src/leaf.spx";
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &manifest,
+        text.replace("\"src/tests.spx\"", "\"src/leaf.spx\", \"src/tests.spx\""),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&core).unwrap();
+    let header = "module calculator.core;\n\
+                  use function @id(\"calculator.sum\") from calculator.leaf as sum;";
+    let importing = text.replace("module calculator.core;", header).replacen(
+        "left + right",
+        "sum(left, right)",
+        1,
+    );
+    std::fs::write(&core, importing).unwrap();
+    let run = |input: &str, json: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command.current_dir(root.path()).args(["check", input]);
+        if json {
+            command.arg("--json");
+        }
+        command.output().unwrap()
+    };
+    let import = "workspace module use @id expects a string literal";
+    for (tail, token, column, code, message) in [
+        (
+            "use function @idx\n    (\"other.f\") from other as f;\n",
+            "idx",
+            15,
+            "SPX-G170",
+            "workspace module use requires the `@id` attribute",
+        ),
+        (
+            "use function @id(71) from other as f;\n",
+            "71",
+            18,
+            "SPX-G170",
+            import,
+        ),
+        ("use function @id(\n", "", 1, "SPX-G170", import),
+        ("@id(\n", "", 1, "SPX-P103", "@id expects a string literal"),
+    ] {
+        let source = format!("module calculator.leaf;\n// café 🙂\n{tail}");
+        std::fs::write(root.join(leaf), &source).unwrap();
+        let line = if token.is_empty() { 4 } else { 3 };
+        let start = source.rfind(token).unwrap();
+        for input in [leaf, "semaprax.toml"] {
+            let human = run(input, false);
+            assert_eq!(human.status.code(), Some(1), "{human:?}");
+            assert!(human.stdout.is_empty());
+            assert_eq!(
+                String::from_utf8(human.stderr)
+                    .unwrap()
+                    .lines()
+                    .next()
+                    .unwrap(),
+                format!("error[{code}]: {message} at {leaf}:{line}:{column}")
+            );
+            let json = run(input, true);
+            assert_eq!(json.status.code(), Some(1), "{json:?}");
+            assert!(json.stderr.is_empty());
+            let row: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+            assert_eq!(row["code"], code);
+            assert_eq!(row["message"], message);
+            assert_eq!(row["path"], leaf);
+            assert_eq!(
+                row["location"],
+                serde_json::json!({
+                    "start": start, "end": start + token.len(), "line": line, "column": column
+                })
+            );
+        }
+    }
+    let valid = r#"module calculator.leaf;
+
+@id("calculator.sum")
+fn sum(left: i64, right: i64) -> i64
+{
+    left + right
+}
+"#;
+    std::fs::write(root.join(leaf), valid).unwrap();
+    let repaired = check_import(&root);
+    assert!(repaired.status.success(), "{repaired:?}");
+}

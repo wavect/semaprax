@@ -1173,3 +1173,30 @@ and hostile inputs. The [18 earlier preparation runs](../opt785-application-prep
 measure matched compiler allocation through refusal. Neither set measures a
 live agent's cost on the same task before and after the representation
 change. That comparison remains open under #785.
+
+### Seven compiler rechecks at b3a0a7299
+
+All [seven selected checks](compiler-b3a0a7299.txt) passed. Each ran in a
+fresh process with a 16 MiB test thread stack. One reduced arm64 Rust
+1.98.0 library build retained the tested modules and excluded unrelated
+test functions in a disposable copy. The executable had SHA-256
+`8f30bb562123c04484ad67a6a63d87d106709c95d8b69e4450cf71f3116bf439`.
+The log names each selector and records every comparison row.
+
+* **#764.** The cold and warm runs each prebound 504,266 and consumed
+  712,278 bytes, with distinct stage costs. Both builds, comparisons
+  and destruction released all 4,701,441 requested bytes.
+* **#898.** The 64-call fixture retained a 549,252-byte HIR forecast
+  versus 585,172 before. Its peak was 425,714 bytes. Resolution,
+  validation and destruction released all 13,573,707 requested bytes.
+  Both mode-six allocation checks and the complete 23-row comparison
+  passed. The comparison includes regressions. For example, 64 headers
+  and 128 groups in shape three cost 34,256,952 bytes in mode six
+  versus 12,733,712 before #898 and 36,018,500 with the immediate
+  linear lookup. That row includes 22,536,670 bytes of local fees.
+* **#903.** The four-module forecast of 6,276,218 bytes includes 6,254,380
+  retained, 21,534 simultaneous later scratch and 304 directory bytes.
+  The independent predecessor forecast 6,418,504. Cold and warm peaks
+  were 881,607 and 875,187 bytes. The cold process retained exactly
+  6,420 bytes of prelude storage. The warm run released all 42,988,884
+  requested bytes. The exact, one-byte-short and zero controls passed.

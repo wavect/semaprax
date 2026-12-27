@@ -127,7 +127,9 @@ impl Descriptor {
     }
 
     fn field_ids(&self) -> impl ExactSizeIterator<Item = (&str, bool)> + Clone {
-        self.keys.iter().map(|key| (key.field.as_str(), key.descending))
+        self.keys
+            .iter()
+            .map(|key| (key.field.as_str(), key.descending))
     }
 
     pub(super) fn reserve_identity(&self) -> Option<usize> {
@@ -551,20 +553,28 @@ fn source_layout(
 }
 
 fn source_field<'a>(fields: &'a [crate::ast::FieldDeclaration], name: &str) -> Option<&'a str> {
-    fields.iter().find(|f| f.name == name).map(|f| f.stable_id.as_str())
+    fields
+        .iter()
+        .find(|f| f.name == name)
+        .map(|f| f.stable_id.as_str())
 }
 
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
     let (element, layout, fields) = source_layout(declaration)?;
     Descriptor::from_selector(element, layout, value, |name| {
-        Some(DeclarationId::new_unfunded_borrowed(source_field(fields, name)?))
+        Some(DeclarationId::new_unfunded_borrowed(source_field(
+            fields, name,
+        )?))
     })
 }
 
 /// When only the wire escapes, reuse the bounded selector slots for borrowed
 /// IDs. Duplicate checks apply to names before binding, never to the resulting
 /// spellings. Keep both the descriptor and output reservations in that order.
-pub(crate) fn source_identity(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<String> {
+pub(crate) fn source_identity(
+    declaration: &crate::ast::TypeDeclaration,
+    value: &str,
+) -> Option<String> {
     let (element, layout, fields) = source_layout(declaration)?;
     let mut selected = selector(value)?;
     for (name, _) in &mut selected.entries[..selected.len] {

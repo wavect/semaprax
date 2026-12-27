@@ -29,7 +29,13 @@ fn run(
     })
 }
 
-fn observe(record: &TypeDeclaration, policy: &str, encode: Encode, expected: &str, paid: usize) -> Metrics {
+fn observe(
+    record: &TypeDeclaration,
+    policy: &str,
+    encode: Encode,
+    expected: &str,
+    paid: usize,
+) -> Metrics {
     // The source, comparison wire and ledger predate this observation.
     let (((), heap), refused, used, first) = with_limit_usage_refusal(paid, || {
         measure(|| {
@@ -56,16 +62,29 @@ fn compare(record: &TypeDeclaration, policy: &str) {
     assert_eq!(before.allocations, after.allocations + count + 1);
     assert_eq!(before.reallocations, after.reallocations);
     let word = std::mem::size_of::<usize>();
-    let backing: usize = descriptor.keys.iter().map(|key| {
-        (2 * word + key.field.as_str().len()).div_ceil(word) * word
-    }).sum();
-    assert_eq!(before.allocated - after.allocated, count * std::mem::size_of::<Key>() + backing);
+    let backing: usize = descriptor
+        .keys
+        .iter()
+        .map(|key| (2 * word + key.field.as_str().len()).div_ceil(word) * word)
+        .sum();
+    assert_eq!(
+        before.allocated - after.allocated,
+        count * std::mem::size_of::<Key>() + backing
+    );
     assert!(after.highwater <= before.highwater);
 
     // Probe each of the two consecutive wire-sized requests independently.
     let prefix = paid - 2 * wire.len();
     for floor in [0, 5] {
-        for available in [0, prefix, prefix + wire.len() - 1, prefix + wire.len(), paid - 1, paid, paid + 1] {
+        for available in [
+            0,
+            prefix,
+            prefix + wire.len() - 1,
+            prefix + wire.len(),
+            paid - 1,
+            paid,
+            paid + 1,
+        ] {
             let limit = available + floor;
             let old = run(record, policy, owned, limit, floor);
             let new = run(record, policy, source_identity, limit, floor);
@@ -76,7 +95,10 @@ fn compare(record: &TypeDeclaration, policy: &str) {
                 assert_eq!(refusal.floor, floor);
                 if available >= prefix {
                     assert_eq!(refusal.requested, wire.len());
-                    assert_eq!(new.2, prefix + usize::from(available >= prefix + wire.len()) * wire.len());
+                    assert_eq!(
+                        new.2,
+                        prefix + usize::from(available >= prefix + wire.len()) * wire.len()
+                    );
                 }
             } else {
                 assert_eq!(new.0.as_ref(), Some(&wire));
@@ -112,16 +134,28 @@ fn borrowed_source_sort_exact_wire_charges_and_release() {
     let record = &start[..start.find("\n}").unwrap() + 2];
     let text = format!("module sample;\n{record}\n@id(\"main\") fn main()->i64 {{0}}");
     let program = crate::check(&text, "patient.spx").unwrap();
-    compare(&program.types[0], "priority:asc,arrival:asc,id:asc,service:asc,deadline:asc");
+    compare(
+        &program.types[0],
+        "priority:asc,arrival:asc,id:asc,service:asc,deadline:asc",
+    );
 }
 
 #[test]
 fn borrowed_source_sort_rejects_bad_names_and_preserves_detached_ids() {
     let mut record = wide();
     for policy in [
-        "", "f0", "f0:", "f0:ascending", "f0:asc,", "f0:asc,f0:desc", "f0:asc,no:desc",
+        "",
+        "f0",
+        "f0:",
+        "f0:ascending",
+        "f0:asc,",
+        "f0:asc,f0:desc",
+        "f0:asc,no:desc",
         "f0:asc,f1:desc,f2:asc,f3:asc,f4:asc,f5:asc,f6:asc,f7:asc,f8:asc",
-        "f0:asc,é:asc", "1f:asc", "f0:asc:asc", &"x".repeat(1025),
+        "f0:asc,é:asc",
+        "1f:asc",
+        "f0:asc:asc",
+        &"x".repeat(1025),
     ] {
         let old = run(&record, policy, owned, usize::MAX, 0);
         assert!(old.0.is_none() && !old.1);
@@ -135,7 +169,9 @@ fn borrowed_source_sort_rejects_bad_names_and_preserves_detached_ids() {
     }
     // A detached source can contain duplicate IDs or names. Preserve the
     // derivation's exact behavior without granting such a source authority.
-    let TypeDeclarationKind::Record { fields } = &mut record.kind else { panic!() };
+    let TypeDeclarationKind::Record { fields } = &mut record.kind else {
+        panic!()
+    };
     fields[0].stable_id = "λ:\0a".into();
     fields[1].stable_id = fields[0].stable_id.clone();
     fields[2].name = fields[0].name.clone();

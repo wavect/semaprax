@@ -735,6 +735,16 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
                         data, numiterations=count, blocksplittingmax=0))
                 if compact is not None:
                     return compact
+            # This is the same V27 frame and decoder. A boundary inside
+            # the large source inventories can improve the DEFLATE tables
+            # even after more iterations on one stream failed to fit.
+            if len(raw) > overlay['PAGE_CAP']:
+                compact = overlay['try_encode_v27'](
+                    page, lambda data: partitioned_zopfli(
+                        data, 110_000, (40, 20)) if len(data) > 110_000 else
+                    compress(data, numiterations=20, blocksplittingmax=0))
+                if compact is not None:
+                    return compact
         # Retain the original bytes whenever the default split budget fits.
         # A growing inventory can benefit from more DEFLATE block boundaries
         # before the binary trailer. The wire and decoded caps stay fixed.

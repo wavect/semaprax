@@ -774,6 +774,19 @@ class OverlayV24Tests(unittest.TestCase):
                 self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
                 self.assertEqual(self.codec["expand_compressed_page"](wire), page)
 
+            threshold = 161
+            calls.clear()
+            with patch.object(CUSTODY, "partitioned_zopfli",
+                              side_effect=lambda raw, *_: zlib.compress(raw, 9)) as split:
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec, page, self.codec["V23_SCHEMA"], retry_v24=True,
+                )
+            split.assert_called_once()
+            self.assertEqual(split.call_args.args[1:], (110_000, (40, 20)))
+            self.assertEqual(calls, earlier + retries)
+            self.assertEqual(wire["schema"], self.codec["V27_SCHEMA"])
+            self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
     def test_v27_paths_only_reference_prior_literals_and_fit_the_logical_bound(self):
         encode = self.codec["try_encode_v27"]
         expand = self.codec["expand_compressed_page"]

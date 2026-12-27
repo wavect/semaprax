@@ -21,16 +21,23 @@ use super::{
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) fn run_examples_and_conformance(selected: Vec<PackageMetadata>) {
+    run_cases(selected, None);
+}
+
+pub(super) fn run_cases(selected: Vec<PackageMetadata>, only: Option<&'static str>) {
     std::thread::Builder::new()
         .name("standard-library-conformance".to_owned())
         .stack_size(COMPILER_STACK_BYTES)
-        .spawn(move || run_examples_and_conformance_on_compiler_stack(selected))
+        .spawn(move || run_examples_and_conformance_on_compiler_stack(selected, only))
         .unwrap()
         .join()
         .unwrap_or_else(|payload| std::panic::resume_unwind(payload));
 }
 
-fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>) {
+fn run_examples_and_conformance_on_compiler_stack(
+    selected: Vec<PackageMetadata>,
+    only: Option<&str>,
+) {
     assert!(!selected.is_empty());
     let scratch = temporary("lanes");
     for package in selected {
@@ -60,8 +67,12 @@ fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>
             .join("std")
             .join(&package.directory)
             .join("semaprax.toml");
-        let manifests =
+        let mut manifests =
             pattern_conformance::conformance_manifests(&scratch, &manifest, &package.module);
+        if let Some(case) = only {
+            manifests.retain(|path| path.parent().is_some_and(|parent| parent.ends_with(case)));
+            assert_eq!(manifests.len(), 1, "expected exactly one split for {case}");
+        }
         for manifest in manifests {
             project::with_authenticated_project(&manifest, |snapshot| {
                 snapshot.check()?;

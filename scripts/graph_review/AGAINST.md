@@ -127,6 +127,29 @@ The same scalar order cells and eight-million-unit valuation cap apply.
 Exit 0 means analysis completed. Unsupported clauses and budget overruns
 exit 1 without a report.
 
+### Does the operand affect acceptance?
+
+Append `--influence` to the guard command for `semaprax.guard-reach.v2`.
+Each row retains its ordinary reachability status. Its `influence` is
+`skipped` if the operand never runs, `masked` if it runs but flipping
+its Boolean answer never changes acceptance, or `influential` if a
+single flip can change the verdict. The last case includes an
+`influence_witness` with `args`, candidate `result`, and Boolean `before`
+and `after` verdicts for the **entire** postcondition list.
+
+For example, in `((false || result == x) || true) && result >= 0`,
+the equality runs but the fallback `true` masks its answer. The final
+comparison can still reject a negative result. Influence alone cannot
+establish that a contract expresses the intended behavior or that the
+body ever produces the witness.
+
+Each replay flips one occurrence after evaluating its right operand,
+then follows the resulting lazy path through the remaining clauses.
+Only ordinary evaluations count toward reachability. Flips add no new
+comparison boundaries, so the same order cells suffice. Before exploring
+them the tool charges the original bound times one plus the number of
+lazy operands, still capped at eight million units.
+
 ## Receipt and resource limits
 
 `semaprax.module-contract-review.v1` binds exact source and graph hashes,

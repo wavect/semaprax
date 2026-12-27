@@ -1,6 +1,7 @@
 module std.time.examples;
 use function @id("std.time.deadline_reached") from std.time as deadline_reached;
 use function @id("std.time.elapsed_milliseconds") from std.time as elapsed_milliseconds;
+use function @id("std.time.local_day_index") from std.time as local_day_index;
 use function @id("std.time.milliseconds") from std.time as milliseconds;
 use function @id("std.time.remaining_milliseconds") from std.time as remaining_milliseconds;
 use function @id("std.time.unix_seconds") from std.time as unix_seconds;
@@ -15,5 +16,6 @@ fn main() -> i64
     let deadline = milliseconds(5);
     let instant = unix_seconds(1969, 12, 31, 86399);
     let utc = utc_valid_date(1969, 12, 31) && instant == -1 && utc_date(instant) == 19691231 && utc_weekday(instant) == 3 && utc_second_of_day(instant) == 86399;
-    if utc && !deadline_reached(1250, deadline) && remaining_milliseconds(1250, deadline) == 3750 && elapsed_milliseconds(1250, deadline) == 3750 { 0 } else { 1 }
+    let next_day = local_day_index(-1000, 60) == 0 && local_day_index(-1000, 0) == -1;
+    if utc && next_day && !deadline_reached(1250, deadline) && remaining_milliseconds(1250, deadline) == 3750 && elapsed_milliseconds(1250, deadline) == 3750 { 0 } else { 1 }
 }

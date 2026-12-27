@@ -131,3 +131,17 @@ fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
     let days = march_year * 365 + march_year / 4 - march_year / 100 + march_year / 400 + (153 * march_month + 2) / 5 + day - 1;
     (days - 719468) * 86400 + second_of_day
 }
+
+// Days since 1970-01-01 at a fixed offset east of UTC. Split off whole
+// days before shifting so even the extreme Unix milliseconds fit. The
+// signed remainder and offset each have magnitude below one day. Adding
+// two days makes truncation equal floor, then we remove those two days.
+@id("std.time.local_day_index")
+fn local_day_index(unix_ms: i64, offset_minutes: i64) -> i64
+    requires offset_minutes >= -1439 && offset_minutes <= 1439
+    ensures result >= -106751991169 && result <= 106751991168
+{
+    let days = unix_ms / 86400000;
+    let shifted = unix_ms % 86400000 + offset_minutes * 60000;
+    days + (shifted + 172800000) / 86400000 - 2
+}

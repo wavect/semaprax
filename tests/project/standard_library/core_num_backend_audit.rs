@@ -109,3 +109,62 @@ use function @id("std.time.unix_seconds") from std.time as unix_seconds;
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn local_day_index_consumer_refuses_offsets_of_a_whole_day() {
+    let dir = temporary("local-day-guards");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = dir.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "local-day-consumer"
+version = "0.1.0"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.time = "=0.1.0"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/app.spx"),
+        "module consumer.app;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    for offset in [-1440, 1440] {
+        let snippet = format!(
+            r#"module consumer.tests;
+use function @id("std.time.local_day_index") from std.time as local_day_index;
+@id("consumer.tests.main") fn main() -> i64 {{ local_day_index(0, {offset}) }}"#
+        );
+        let ast = semaprax::parse(&snippet, "tests.spx").unwrap();
+        std::fs::write(dir.join("src/tests.spx"), format::canonical(&ast)).unwrap();
+        project::with_authenticated_project(&manifest, |snapshot| {
+            let result = snapshot.execute_test(&project::ProjectExecutionOptions::default())?;
+            let project::ProjectExecutionOutcome::LanguageFailure(status) = result.outcome() else {
+                panic!("local_day_index(0, {offset}): {:?}", result.outcome());
+            };
+            assert_eq!(
+                status.domain_id(),
+                semaprax::conformance::CONTRACT_STATUS_DOMAIN_V1
+            );
+            assert_eq!(
+                status.code(),
+                semaprax::conformance::CONTRACT_REQUIRES_FALSE_CODE
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

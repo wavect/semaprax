@@ -1,6 +1,7 @@
 module std.time.tests;
 use function @id("std.time.deadline_reached") from std.time as deadline_reached;
 use function @id("std.time.elapsed_milliseconds") from std.time as elapsed_milliseconds;
+use function @id("std.time.local_day_index") from std.time as local_day_index;
 use function @id("std.time.milliseconds") from std.time as milliseconds;
 use function @id("std.time.remaining_milliseconds") from std.time as remaining_milliseconds;
 use function @id("std.time.saturating_add_milliseconds") from std.time as saturating_add_milliseconds;
@@ -58,6 +59,19 @@ fn utc_inverse() -> bool
     first == -62135596800 && utc_date(first) == 10101 && utc_weekday(first) == 1 && last == 253402300799 && utc_date(last) == 99991231 && utc_second_of_day(last) == 86399 && unix_seconds(1969, 12, 31, 86399) == -1 && unix_seconds(1970, 1, 1, 0) == 0 && stamp == 951794745 && round_trip == stamp
 }
 
+@id("std.time.tests.local_days")
+fn local_days() -> bool
+{
+    let first = -9223372036854775807 - 1;
+    let last = 9223372036854775807;
+    let before = local_day_index(-86400001, 0) == -2 && local_day_index(-86400000, 0) == -1 && local_day_index(-1, 0) == -1;
+    let east = local_day_index(-60001, 1) == -1 && local_day_index(-60000, 1) == 0 && local_day_index(86340000, 1) == 1;
+    let west = local_day_index(0, -1) == -1 && local_day_index(60000, -1) == 0 && local_day_index(-86340000, -1) == -1;
+    let low = local_day_index(first, -1439) == -106751991169 && local_day_index(first, 1439) == -106751991167;
+    let high = local_day_index(last, -1439) == 106751991166 && local_day_index(last, 1439) == 106751991168;
+    before && east && west && low && high
+}
+
 @id("std.time.tests.main")
 fn main() -> i64
 {
@@ -68,5 +82,6 @@ fn main() -> i64
     failed = failed + if utc_boundaries() { 0 } else { 8 };
     failed = failed + if utc_calendar() { 0 } else { 16 };
     failed = failed + if utc_inverse() { 0 } else { 32 };
+    failed = failed + if local_days() { 0 } else { 64 };
     failed
 }

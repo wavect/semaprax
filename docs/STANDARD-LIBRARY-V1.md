@@ -290,7 +290,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.env` | Explicit environment access with capability and deterministic test replacement | Partial: registered private `environment-io.v1` source package with bounded snapshot-backed count, UTF-8 name/value observations, key lookup, and caller-owned Writer copying. Focused local Project commands pass on the interpreter, native C11, and Core Wasm; broader Everyday environment support remains Missing |
 | `std.env.policy` | Effect-free environment name and assignment policy | Partial: additive sibling package holding the policy a caller would otherwise reimplement - a portable name predicate (non-empty, no `=` or NUL, not digit-initial, POSIX portable character set), a value predicate (no NUL, otherwise arbitrary bytes, no UTF-8 claim), and a `NAME=VALUE` assignment cursor splitting at the first `=`. It is a sibling package rather than more of `std.env` because the completion gate requires every `std.env` function to declare `process.environment.read`, and these functions read no environment; declaring that effect would over-claim a capability they never exercise. Broader Everyday environment support remains Missing |
 | `std.process` | Bounded process launch, pipes, exit, and settlement | Partial: private `process-io.v1` composition now executes the example, conformance, and bundled consumer commands on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm. Additive effect-free policy classifies an existing settlement value as a normal exit or a signal termination - the only two kinds the termination encoding defines - and extracts an exit code only where the classification says the process exited normally. A deadline expiry is deliberately not a settlement class: it is a call-level failure that prevents an output from being constructed at all, so no settlement value ever carries it. Argument admissibility and argv counting complete the policy; only `std.process.run` still carries `process.execute`. The historical five-case physical Darwin witness passed, covering registered launch, pipe/deadline and settlement behavior; the admitted release regression corpus is HOSTED GREEN, while broader physical-provider, public and general process support remain open |
-| `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, saturating duration addition and pure UTC calendar conversion. Duration types, clock reads, instants, sleeps, and timers are Missing |
+| `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, saturating duration addition, pure UTC calendar conversion and fixed-offset day indices. Duration types, clock reads, instants, sleeps, and timers are Missing |
 | `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, bounded advancement, and sampling below an upper bound; stateful generators, unbiased range sampling, byte filling, and capability-gated secure randomness are Missing |
 | `std.net` | Addresses, DNS, TCP, UDP, and explicit target support | Partial: pure helpers and the v1 TCP client operations now have a hosted-only bind/accept extension; native/Wasm service ABI, structured addresses, DNS policy, and UDP are Missing |
 | `std.tls` | Vetted provider-backed TLS interface and certificate policy | Partial: the explicit Rust host supports authenticated outbound TLS 1.2/1.3 and server-side TLS with caller-installed certificate/key policy; source-level server TLS and native-C11/Wasm lanes are Missing |
@@ -515,6 +515,15 @@ day. No operation reads a clock or applies leap seconds or a local time zone.
 - `utc_valid_date` accepts a date only if its month and day exist in range.
   `unix_seconds(1969, 12, 31, 86399)` returns -1. Invalid dates and
   seconds outside 0 through 86399 fail its preconditions.
+
+`std.time.local_day_index(unix_ms, offset_minutes)` counts days from
+1970-01-01 in the supplied fixed offset. It accepts every signed `i64` Unix
+millisecond value. Positive offsets are east of UTC. Offsets outside -1439
+through 1439 minutes fail the precondition. The result is the mathematical
+floor of `(unix_ms + offset_minutes × 60000) / 86400000`, even when the sum
+would overflow `i64`. For example, `local_day_index(-60001, 1)` returns -1
+and `local_day_index(-60000, 1)` returns 0. The caller supplies the offset
+for that instant. The function consults no clock or daylight saving rules.
 
 The `std.path` predicates read POSIX bytes. `is_normalized_relative`
 rejects empty paths, NUL, leading, repeated or trailing slashes, and whole

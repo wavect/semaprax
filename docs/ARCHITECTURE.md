@@ -5935,6 +5935,17 @@ The embedded `security.mjs` owns bounded sign-in budgets and session-bound CSRF,
 and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.
+
+[Typed webapp views](WEBAPP-VIEWS-V1.md) are classified in
+`webapp/model/views.rs` before building the stored schema.
+`webapp/model/dashboard.rs` binds aggregate inputs. The browser evaluates
+summaries over the rows returned by the authorized collection request.
+`webapp/model/actions.rs` classifies named transformations, and
+`webapp/translate.rs` lowers their checked expressions. Only
+`webapp/runtime/server.mjs` applies a named action to persistent data.
+It rechecks the actor and latest row after reading the body, then uses the
+ordinary candidate validation, update and audit path.
+
 The additive [Wasm Text Toolkit v1](WASM-TEXT-TOOLKIT-V1.md) is owned by
 `wasm/aggregate/text_toolkit.rs`, the explicit `wasm/internal_strings` selector,
 and its `runtime/toolkit.js` host extension. Checked output/status transport

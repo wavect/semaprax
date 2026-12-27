@@ -519,6 +519,13 @@ separately. The [mixed source example](../examples/calculator-rust/functions/mat
 and [Rust implementation](../examples/calculator-rust/functions/main.rs)
 exercise both signatures.
 
+The generated admission and call errors, and `ImportError` when present,
+implement `Display` and `std::error::Error`. A Rust caller can use `?`
+with a boxed standard error and downcast it to recover the exact failure.
+Match on the typed value to make retry decisions. Display text omits
+arguments and panic payloads. A caught panic does not roll back effects
+already performed by a host function.
+
 Each eligible direct export also offers a synchronous `<name>_callback()`
 method unless the resulting name matches any selected ID tail or starts
 with `spx_`. The direct method takes precedence. For example,

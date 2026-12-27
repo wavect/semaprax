@@ -290,8 +290,13 @@ fn evaluate_admitted<'a>(
     scan_closure(entry_id, &admitted, program)?;
 
     let streams = output.is_some();
+    // Reborrow the trait object for the evaluator's shorter lifetime.
+    let mut network = None;
+    if let Some(provider) = provider {
+        network = Some(network::NetworkState::new(provider));
+    }
     let command_input = CommandInputState {
-        network: provider.map(network::NetworkState::new),
+        network,
         // A closure, not the bare constructor path: the provider's trait-object
         // lifetime shortens to the evaluator's only at this call.
         filesystem: files.map(|provider| {

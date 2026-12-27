@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       pure_helpers:
-        description: Check only path and calendar operations, regenerate their catalogs and observe the range backing
+        description: Check path, UTC, verdicts and repaired quantifiers, generate catalogs and measure range backing
         type: boolean
         default: false
       original_cap:
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       original_receivers:
-        description: Check only the selected replay, codec and quantifier controls on the historical-limit image
+        description: Check only remaining replay and codec controls on the historical-limit image
         type: boolean
         default: false
 permissions:
@@ -79,59 +79,33 @@ jobs:
           done
           test "${#executable[@]}" = 1
           python3 -IB scripts/measure_opt903.py "${executable[0]}" target/debug/semaprax
-      - name: Check nested quantifiers and both unchanged production codec fixtures
+      - name: Check native copy classification and unchanged short refusal
         if: inputs.original_receivers
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            printing_web::loop_invariants::borrowed_text_quantifiers_keep_the_element_and_the_first_rejected_index
-            printing_web::loop_invariants::a_quantifier_that_cannot_be_checked_is_refused
-            property_data::text_list_properties_filter_guards_and_defer_ownership
-            property_data::text_list_witness_preserves_the_clause_and_replays_on_both_engines
-            property_data::sampler::tests::text_lists_keep_the_fixed_prefix_and_bounded_seeded_tail
-            property_data::scalar_reports_keep_their_bytes
-            property_data::a_witness_reduces_text_and_lists_and_binds_the_seed
-            printing_web::loop_invariants::nested_quantifier_binders_keep_free_reads_and_the_outer_list_element
-            printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
-            printing_web::quantifier_names::quantified_result_is_an_ordinary_argument_until_the_call_passes_result
-            printing_web::quantifier_names::quantified_results_do_not_capture_indices_or_fields
-            printing_web::loop_invariants::quantified_result_spelling_preserves_literals_and_longer_identifiers
-            printing_web::loop_invariants::quantifier_loop_names_keep_the_values_of_captured_parameters
-            printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
-            printing_web::quantifier_bounds::length_named_quantifier_parameters_keep_their_declared_integer_type
-            printing_web::quantifier_bounds::length_named_quantifier_locals_count_over_a_signed_range
-            printing_web::quantifier_bounds::the_element_type_decides_direct_and_canonical_quantifier_bounds
-            printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
-            printing_web::quantifier_bounds::local_vector_bounds_use_the_element_unless_the_read_itself_is_cast
-            printing_web::quantifier_bounds::conflicting_quantifier_bound_types_still_refuse_the_argument
             string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once
             string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output
           )
           log="$RUNNER_TEMP/owners.log"
           cargo test --offline --locked --color never --no-fail-fast -p semaprax \
-            --test language --test native -- --exact "${cases[@]}" \
+            --test native -- --exact "${cases[@]}" \
             --test-threads=1 --format pretty 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
-      - name: Check original-budget Project receivers, frame growth and immediate PLAN predecessors
+      - name: Check original-budget Project receivers and remaining PLAN controls
         if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          frame=cleanup_plan::replay::factored::canonical_shared::inline_singleton::tests
           owner=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests
-          pair=$owner::pair_scope_tests
           shared=$owner::shared_prefix_tests
           heads=$shared::certified_head_tests
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
-            cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
-            cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
-            cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes
-            cleanup_plan::build::call_parameter_tests::hostile_authored_call_arity_fails_identically_in_both_routes
             literal_format::move_tests::direct_formatter_places_transfer_into_group_and_forged_clone_plan_is_rejected
             cleanup_plan::replay::resolved_call::param_view::tests::literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier
             workspace_graph::expected_projection::cached_exact::tests::shared_project_forecast_prices_scalar_and_owned_roots_through_drop
@@ -140,14 +114,9 @@ jobs:
             interpreter::property_case::tests::text_list_roots_charge_empty_elements_and_reject_oversized_inputs
             workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible
             workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::incomplete_visibility_keeps_the_original_empty_roots_but_paid_backing_failure
-            ast::quantifiers::tests::only_the_exact_borrowed_text_slot_becomes_an_element
             workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
             workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure
             cleanup_plan::replay::expression_facts::receiving::retained::case_certified::lookup_tests::receiving::whole_immediate_ordinary_result_exact_short_zero_and_real_nm_are_observed
-            "$frame::genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_old"
-            "$frame::acyclic_singleton_preserves_both_distinct_targets_under_one_label"
-            "$frame::singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short"
-            "$frame::every_signature_state_and_cumulative_frame_capacity_matches_the_whole_old_owner"
             "$carriers::tests::dispatch::carrier_dispatch_rechecks_arity_and_intrinsics_on_local_and_imported_headers"
             "$carriers::tests::dispatch::nullary_integer_constants_price_actual_carriers_and_dispatch_in_the_forecast"
             "$carriers::tests::independent_cold_invoice_prices_zero_and_every_closed_dense_proof_role"
@@ -165,15 +134,27 @@ jobs:
             "$heads::certified_heads_opt_in_counts_every_real_new_packet_after_complete_teardown"
             "$shared::event_suffix_tests::certified_fallback_tests::certified_right_fallback_counts_physical_visits_without_billing_certified_skips"
             "$shared::event_suffix_tests::fallback_observations::shared_prefix_fallback_counts_certified_and_compared_items_without_tail_rounds"
-            "$pair::fused_pair_matches_immediate_886_empty_short_many_tails_every_work_cut_and_exact_invoice"
-            "$pair::fused_whole_immediate_886_oracle_and_original_cursor_have_exact_finite_glue"
           )
+          # Build once. Keep each receiver independent so a process abort
+          # cannot suppress results or panic diagnostics for later owners.
+          cargo test --offline --locked --no-run -p semaprax --features unstable-workflow-profiling --lib --message-format=json > "$RUNNER_TEMP/images.jsonl"
+          image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
+          test -x "$image"
+          failed=0
           log="$RUNNER_TEMP/receivers.log"
-          cargo test --offline --locked --color never -p semaprax --features unstable-workflow-profiling --lib -- --exact "${cases[@]}" \
-            --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
           for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            # This opt-in profiling fixture exhausted libtest's default stack.
+            # Only its worker stack changes. Replay and compiler ceilings do not.
+            stack=()
+            if [[ "$name" == "$heads::certified_heads_opt_in_counts_every_real_new_packet_after_complete_teardown" ]]; then
+              stack=(RUST_MIN_STACK=16777216)
+            fi
+            if ! env "${stack[@]}" "$image" --exact "$name" --test-threads=1 --format pretty --show-output 2>&1 | tee "$log" ||
+               ! grep -Fqx "test $name ... ok" "$log"; then
+              failed=1
+            fi
           done
+          exit "$failed"
 
   calls-last:
     if: inputs.calls_last
@@ -222,7 +203,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.97.1
-      - name: Build only the Project harness under the shipping budget
+      - name: Build the three selected harnesses under the shipping budget
         id: project
         shell: bash
         run: |
@@ -231,12 +212,49 @@ jobs:
           clang --version
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
-          cargo test --offline --locked --no-run -p semaprax --test project
+          cargo test --offline --locked --no-run -p semaprax --test project --test language --test cli_check_routing_v1
           mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
           test "${#image[@]}" = 1
           echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
+      - name: Check repaired nested ranges, field captures, literal guards and proof exits
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          language=(
+            printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
+            printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
+            printing_web::quantifier_names::quantified_results_do_not_capture_indices_or_fields
+            printing_web::loop_invariants::quantified_text_literals_are_not_captured_as_free_inputs
+            property_data::text_list_properties_filter_guards_and_defer_ownership
+            property_data::text_list_witness_preserves_the_clause_and_replays_on_both_engines
+          )
+          cli_check_routing_v1=(loop_proofs::require_proof_changes_only_the_exit_for_a_single_file)
+          project=(
+            developer_loop::verdict::require_proof_needs_a_verified_lock_even_when_every_clause_is_proved
+            developer_loop::verdict::require_proof_rejects_empty_sampled_and_unobserved_project_contracts
+            developer_loop::verdict::require_proof_keeps_dependency_proofs_and_project_counterexamples
+            developer_loop::verdict::sampled_vector_suggestions_check_and_replay_the_same_postcondition
+          )
+          failed=0
+          for suite in language cli_check_routing_v1 project; do
+            case "$suite" in
+              language) cases=("${language[@]}") ;;
+              cli_check_routing_v1) cases=("${cli_check_routing_v1[@]}") ;;
+              project) cases=("${project[@]}") ;;
+            esac
+            mapfile -t image < <(find target/debug/deps -name "$suite-*" -type f -executable)
+            test "${#image[@]}" = 1
+            log="$RUNNER_TEMP/$suite.log"
+            "${image[0]}" --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
+            for name in "${cases[@]}"; do
+              grep -Fqx "test $name ... ok" "$log" || failed=1
+            done
+          done
+          exit "$failed"
       - name: Format the two packages and collect the owning catalog projections
         id: catalog
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         env:
           RUNNER: ${{ steps.project.outputs.runner }}
@@ -246,13 +264,17 @@ jobs:
           "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
           grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
           git diff --stat
+          git diff --exit-code -- std/path std/time std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
       - name: Check path and UTC examples, conformance and the import-only consumer
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         env:
           RUNNER: ${{ steps.project.outputs.runner }}
         run: |
           set -euo pipefail
           cases=(
+            standard_library::committed_catalogs_match_the_sources
+            standard_library::every_public_declaration_has_a_std_identity_contracts_examples_and_conformance
             standard_library::utc_conformance
             standard_library::path_policy_conformance
             standard_library::core_num_backend_audit::utc_consumer_keeps_both_calendar_and_second_guards
@@ -260,6 +282,25 @@ jobs:
           "$RUNNER" --include-ignored --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/helpers.log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
+          done
+      - name: Compare request-local symbol indexes with independent scans and real stdio edits
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unit=cli_driver::cli::lsp::features::outline_tests
+          live=language_server::outline
+          cases=(
+            "$unit::outline_indexes_match_all_byte_boundaries_and_first_extent"
+            "$unit::outline_indexes_preserve_method_order_and_ownership"
+            "$unit::outline_indexes_scan_each_prefix_once"
+            "$live::language_server_outlines_each_class_with_its_own_methods"
+            "$live::language_server_outlines_a_project_class_without_its_imported_parent"
+            "$live::language_server_outlines_recompute_utf16_ranges_after_a_full_edit"
+          )
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
+          for name in "${cases[@]}"; do
+            grep -Fqx "test $name ... ok" "$RUNNER_TEMP/outline.log"
           done
       - name: Measure held range backing and generate the bundle from the new compiled catalog
         if: ${{ !cancelled() && steps.catalog.outcome == 'success' }}

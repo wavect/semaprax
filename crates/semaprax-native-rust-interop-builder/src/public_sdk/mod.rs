@@ -683,6 +683,10 @@ pub use indexed::{
 };
 pub use indexed_multiple::{build_indexed_scalars_native_rust_sdk, IndexedScalarSelection};
 pub use owned_data::build_native_rust_owned_data_sdk;
+pub use package::preview::{
+    preview_native_rust_sdk, NativeRustSdkExport, NativeRustSdkHostField, NativeRustSdkImport,
+    NativeRustSdkPreview,
+};
 pub use project::{build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk};
 pub use serde_projection::{prepare_serde_record_projection, SerdeRecordProjection};
 

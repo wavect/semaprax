@@ -34,7 +34,7 @@ impl<'hir> Operands<'hir> {
         const UNAVAILABLE: Flow = Flow::Guard("read-only String operand is unavailable");
         let value = match self.args.get(index).map(|argument| &argument.kind) {
             Some(ResolvedExprKind::Place(place)) if self.reads.contains(index) => {
-                environment.get(&place.root).ok_or(UNAVAILABLE)?
+                projected_string_view::storage(environment, place)?
             }
             Some(_) => &self.values[index],
             None => return Err(UNAVAILABLE),

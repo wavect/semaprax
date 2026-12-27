@@ -115,3 +115,21 @@ remain required to measure authored tokens, turns and accepted-task cost.
 Both projected String view regressions also passed on the retained Rust
 1.97.1 macOS arm64 test image at `6f1db7ec4`. The HIR, code generator,
 interpreter, graph, codec, and owning harness sources match `154fddcf3`.
+
+## Direct field byte length (#3211)
+
+In an ordinary function body, `string_len(pair.left)` can inspect a live
+String field without making a temporary copy. The reserved call takes
+one argument. The read set requires a String place in Own mode with
+exactly one ordinary record field projection. HIR validation still checks
+the root, field identity, availability and type. The interpreter resolves
+the current leaf at each evaluation and charges the operand as before.
+No borrow escapes, and no new loan is created.
+
+The cleanup builder, replay, allocation selection, native emitter and Web
+emitter use the same read classification. The inventory slot stays
+inactive, with no clone to allocate, transfer or settle. A plan purporting
+to perform a clone there no longer describes the program. Contract
+expressions, variant and nested field paths, calls with later arguments
+and ordinary copies keep their previous treatment. This optimization adds
+no new field syntax or permission to access an unavailable owner.

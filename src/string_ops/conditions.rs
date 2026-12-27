@@ -2,8 +2,8 @@
 //!
 //! HIR keeps the reserved String operation and each operand's ordinary type and
 //! mode. This derived set names the operands an operation reads in place: a
-//! named whole String owner, or a named `str` view that the operation would
-//! otherwise copy into a String. They neither create storage nor supply owned
+//! named whole String owner, a direct field for byte length, or a named `str`
+//! view otherwise copied into a String. They create no storage and supply no owned
 //! transfer sources. Full HIR validation separately authenticates binding
 //! availability and types.
 //!
@@ -145,9 +145,17 @@ pub(crate) fn operand_reads(op: super::StringOp, args: &[ResolvedExpr]) -> Reads
         {
             continue;
         }
-        let named = matches!(&argument.kind,
-            ResolvedExprKind::Place(place) if place.projections.is_empty());
-        if !named && view_source(argument).is_none() {
+        // Len consumes the length immediately. There is no second operand
+        // that could replace the record between evaluating and reading it.
+        let in_place = match &argument.kind {
+            ResolvedExprKind::Place(place) => match place.projections.as_slice() {
+                [] => true,
+                [crate::hir::PlaceProjection::Field(_)] => op == super::StringOp::Len,
+                _ => false,
+            },
+            _ => false,
+        };
+        if !in_place && view_source(argument).is_none() {
             continue;
         }
         let mut nodes = LATER_NODES;

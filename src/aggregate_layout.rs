@@ -297,6 +297,7 @@ fn layout_type(
         ResolvedType::Never => Err(layout_error("lexical completion has no value layout")),
         ResolvedType::Unit => Err(layout_error("unit has no aggregate value layout")),
         ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8
@@ -369,7 +370,7 @@ pub(crate) fn scalar_size_align(
 ) -> Result<(u32, u32), Diagnostic> {
     match ty {
         ResolvedType::I64 => Ok((8, 8)),
-        ResolvedType::I32 => Ok((4, 4)),
+        ResolvedType::I32 | ResolvedType::U32 => Ok((4, 4)),
         ResolvedType::Char => Ok((4, 4)),
         ResolvedType::U8 => match target {
             AggregateTarget::Native64 => Ok((1, 1)),
@@ -635,6 +636,7 @@ fn bounded_layout_instance_is_admitted(
             }
             Frame::Type(
                 ResolvedType::I64
+                | ResolvedType::U32
                 | ResolvedType::I32
                 | ResolvedType::Char
                 | ResolvedType::U8

@@ -604,6 +604,24 @@ loans, bookkeeping and live debits. Runtime and generic expansions, cached
 forecasts and earlier modes retain their prior calculation. This changes
 the forecast alone and establishes no application admission.
 
+For the same direct function headers as #3339, both final mode-six arms
+can also bound a prefix of plain local statements (#3428). The block must
+have at most 32 statements and the owner at most 16 parameters. Stop at
+an unsupported statement. Require distinct, ordered spans with canonical
+spacing around the binding name, at most 64 name bytes, no parameter
+collision and an unannotated authored declaration. An assignment must
+target one earlier mutable local in that prefix, with no field. A duplicate
+declaration of a selected name cancels the prefix allowance.
+
+Only the sixteen fixed copies of the statement header outside its inline
+expression are eligible. Retain at least a complete resolved statement,
+two additional resolved bindings and a scope key, or the old price if
+lower. The eight bookkeeping copies, child expressions, text, identities,
+cleanup, loans and live charges remain intact. Each arm prepays 272 bytes
+on x64 per eligible block and 512 per attempted statement including
+misses. These are forecast scratch costs. The bound establishes no
+application admission or reduction in physical allocations.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical

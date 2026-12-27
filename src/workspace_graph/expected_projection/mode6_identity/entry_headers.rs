@@ -47,7 +47,7 @@ pub(super) fn account(scratch: &Scratch, raw: &mut StructuralCost) -> Option<()>
 
 #[cfg(test)]
 thread_local! {
-    static PRIOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static PRIOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]

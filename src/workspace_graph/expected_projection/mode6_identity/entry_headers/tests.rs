@@ -17,7 +17,7 @@ pub(in crate::workspace_graph::expected_projection::mode6_identity) fn prior_sou
             crate::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
         )
     };
-    let module = include_str!("../mod.rs")
+    let module = super::super::statement_headers::tests::prior_source()
         .replace("mod entry_headers;\n", "")
         .replace(
             "    if let Some(cost) = raw.as_deref_mut() {\n        entry_headers::account(declared.scratch, cost)?;\n    }\n",
@@ -143,6 +143,7 @@ const OWNED: &str = r#"
 
 #[test]
 fn entry_headers_full_retained_dense_owned_and_conditional_through_drop() {
+    let _statements = super::super::statement_headers::tests::previous();
     let mut dense = (0..64)
         .map(|i| format!("let saved{i} = {i}; "))
         .collect::<String>();

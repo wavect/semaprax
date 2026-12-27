@@ -23,6 +23,7 @@ pub(super) fn separate<'p>(
     program: &'p Program,
     entities: &mut Vec<Entity>,
     enums: &BTreeMap<String, Vec<String>>,
+    changes: &BTreeSet<&str>,
 ) -> Result<BTreeMap<&'p str, Presentation>, Vec<Diagnostic>> {
     let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
@@ -41,6 +42,10 @@ pub(super) fn separate<'p>(
         let Type::Named { name, arguments } = &function.return_type else {
             continue;
         };
+        // A partial action verb may also end in _view, _form or _summary.
+        if changes.contains(name.as_str()) {
+            continue;
+        }
         // Scalar computed fields, including payload-free enums, keep v1 behavior.
         let Some(record) = entities.iter().find(|e| e.name == *name) else {
             continue;
@@ -98,62 +103,15 @@ pub(super) fn separate<'p>(
             return Err(error("invalid presentation fields or record invariant"));
         }
 
-        let alias = record.name.to_ascii_lowercase();
-        if entities.iter().any(|e| {
-            (e.name != *name && (prefix(e, &record.path) || prefix(e, &alias)))
-                || e.fields
-                    .iter()
-                    .any(|f| f.reference.as_ref() == Some(&record.path))
-        }) {
-            return Err(error(
-                "a stored entity names or references the presentation record",
-            ));
-        }
-        for other in &program.functions {
-            if names(&record.path, &other.name)
-                || names(&alias, &other.name)
-                || (other.name != function.name
-                    && other
-                        .name
-                        .strip_suffix(suffix)
-                        .is_some_and(|n| prefix(owner, n)))
-            {
-                return Err(error("a second convention shadows the presentation record"));
-            }
-            // Pairwise constraints and rollups also use longest-prefix
-            // lookup. Do not let removing a route redirect them to a parent.
-            for param in &other.params {
-                let constraint = param
+        isolated(program, entities, enums, record).map_err(error)?;
+        if program.functions.iter().any(|other| {
+            other.name != function.name
+                && other
                     .name
-                    .strip_prefix("other_")
-                    .is_some_and(|rest| names(&record.path, rest) || names(&alias, rest));
-                let rollup = ["count_", "sum_"].iter().any(|p| {
-                    param
-                        .name
-                        .strip_prefix(*p)
-                        .is_some_and(|rest| rest == record.path || names(&record.path, rest))
-                });
-                if !constraint && !rollup {
-                    continue;
-                }
-                let Some((index, length)) = owning_entity(entities, &other.name) else {
-                    continue;
-                };
-                let entity = &entities[index];
-                // Direct field binding precedes either convention.
-                if entity.fields.iter().any(|field| {
-                    field.name == param.name
-                        && super::scalar(&param.ty, enums).as_ref() == Some(&field.ty)
-                }) {
-                    continue;
-                }
-                let convention = kind(entity, &other.name[length + 1..]);
-                if (constraint && convention == Kind::Constraint)
-                    || (rollup && convention == Kind::Computed)
-                {
-                    return Err(error("a parameter refers to a presentation route"));
-                }
-            }
+                    .strip_suffix(suffix)
+                    .is_some_and(|n| prefix(owner, n))
+        }) {
+            return Err(error("a second convention shadows the presentation record"));
         }
         if role == Presentation::Form {
             forms.insert(
@@ -168,7 +126,66 @@ pub(super) fn separate<'p>(
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;
         }
-        !hidden.contains(e.name.as_str())
+        !hidden.contains(e.name.as_str()) && !changes.contains(e.name.as_str())
     });
     Ok(presentations)
+}
+
+// Check against the original route inventory before removing any records.
+// Changes records and presentation records obey the same isolation rules.
+pub(super) fn isolated(
+    program: &Program,
+    entities: &[Entity],
+    enums: &BTreeMap<String, Vec<String>>,
+    record: &Entity,
+) -> Result<(), &'static str> {
+    let alias = record.name.to_ascii_lowercase();
+    if entities.iter().any(|e| {
+        (e.name != record.name && (prefix(e, &record.path) || prefix(e, &alias)))
+            || e.fields
+                .iter()
+                .any(|f| f.reference.as_ref() == Some(&record.path))
+    }) {
+        return Err("a stored entity names or references the presentation record");
+    }
+    for other in &program.functions {
+        if names(&record.path, &other.name) || names(&alias, &other.name) {
+            return Err("a second convention shadows the presentation record");
+        }
+        // Pairwise constraints and rollups also use longest-prefix
+        // lookup. Do not let removing a route redirect them to a parent.
+        for param in &other.params {
+            let constraint = param
+                .name
+                .strip_prefix("other_")
+                .is_some_and(|rest| names(&record.path, rest) || names(&alias, rest));
+            let rollup = ["count_", "sum_"].iter().any(|p| {
+                param
+                    .name
+                    .strip_prefix(*p)
+                    .is_some_and(|rest| rest == record.path || names(&record.path, rest))
+            });
+            if !constraint && !rollup {
+                continue;
+            }
+            let Some((index, length)) = owning_entity(entities, &other.name) else {
+                continue;
+            };
+            let entity = &entities[index];
+            // Direct field binding precedes either convention.
+            if entity.fields.iter().any(|field| {
+                field.name == param.name
+                    && super::scalar(&param.ty, enums).as_ref() == Some(&field.ty)
+            }) {
+                continue;
+            }
+            let convention = kind(entity, &other.name[length + 1..]);
+            if (constraint && convention == Kind::Constraint)
+                || (rollup && convention == Kind::Computed)
+            {
+                return Err("a parameter refers to a presentation route");
+            }
+        }
+    }
+    Ok(())
 }

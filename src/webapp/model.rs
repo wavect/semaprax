@@ -77,7 +77,7 @@ enum Kind {
     CanWrite,
     Computed,
     Presentation(Presentation),
-    Action(String),
+    Action { verb: String, partial: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,7 +297,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
-    let presentations = views::separate(program, &mut entities, &enums)?;
+    let changes = actions::changes(program, &entities, &enums)?;
+    let presentations = views::separate(program, &mut entities, &enums, &changes)?;
 
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
@@ -310,7 +311,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let kind = if let Some(&role) = presentations.get(function.name.as_str()) {
             Kind::Presentation(role)
         } else {
-            match actions::classify(function, &entities, index, &suffix, &enums) {
+            match actions::classify(function, &entities, index, &suffix, &enums, &changes) {
                 Ok(kind) => kind,
                 Err(error) => {
                     errors.push(error);
@@ -372,7 +373,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 "summarize only non-account entities",
             ));
         }
-        if !matches!(kind, Kind::Action(_)) {
+        if !matches!(kind, Kind::Action { .. }) {
             continue;
         }
         if signatures
@@ -505,8 +506,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
-            Kind::Action(verb) => translator
-                .action(function, &bound, &entity.fields)
+            Kind::Action { verb, partial } => translator
+                .action(function, &bound, &entity.fields, *partial)
                 .map(|body| {
                     entity.actions.push(format!(
                         "{{ name: {}, apply: {body} }}",

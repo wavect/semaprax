@@ -124,6 +124,9 @@ jobs:
           carriers=workspace_graph::expected_projection::call_carriers
           overlay=source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests
           cases=(
+            interpreter::property_case::tests::text_list_roots_charge_empty_elements_and_reject_oversized_inputs
+            workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::absent_explicit_zero_types_and_ordinary_fallback_keep_unfavorable_controls_visible
+            workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::incomplete_visibility_keeps_the_original_empty_roots_but_paid_backing_failure
             ast::quantifiers::tests::only_the_exact_borrowed_text_slot_becomes_an_element
             workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
             workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure

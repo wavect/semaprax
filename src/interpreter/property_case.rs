@@ -218,3 +218,48 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_list_roots_charge_empty_elements_and_reject_oversized_inputs() {
+        let program = crate::check(
+            r#"module test.paths;
+@id("t.size")
+fn size(paths: borrow Vec<string>) -> usize { vec_len<string>(paths) }
+@id("app.main")
+fn main() -> i64 { 0 }
+"#,
+            "paths.spx",
+        )
+        .unwrap();
+        let cases = Cases::new(&program).unwrap();
+        let run = |items: Vec<String>, fuel| {
+            let args = [("paths".to_owned(), CaseArgument::TextList(items.into()))];
+            cases.run("t.size", &args, fuel)
+        };
+        let (base, outcome) = run(vec![], CASE_STEPS);
+        assert!(matches!(outcome, CaseOutcome::Returned));
+        let full = vec![String::new(); 16];
+        let (exact, outcome) = run(full.clone(), CASE_STEPS);
+        assert!(matches!(outcome, CaseOutcome::Returned));
+        assert_eq!(exact, base + 16);
+        assert!(matches!(run(full.clone(), exact).1, CaseOutcome::Returned));
+        assert!(matches!(run(full, exact - 1).1, CaseOutcome::Limit));
+        assert!(matches!(run(vec![], 0).1, CaseOutcome::Limit));
+        assert!(matches!(
+            run(vec![String::new(); 17], CASE_STEPS).1,
+            CaseOutcome::Refused
+        ));
+        assert!(matches!(
+            run(vec!["é".repeat(32)], CASE_STEPS).1,
+            CaseOutcome::Returned
+        ));
+        assert!(matches!(
+            run(vec!["é".repeat(33)], CASE_STEPS).1,
+            CaseOutcome::Refused
+        ));
+    }
+}

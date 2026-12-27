@@ -910,11 +910,34 @@ fn next_emission_before(owner: &str, source: &str, supplied: &str, actual: &str)
     Some(restored)
 }
 
+// Before the arity inverse, undo #3291's shared probe and borrowed row
+// selectors. Both endpoints are physically authenticated. Take only the
+// three changed spans from each archive and compare the entire result.
+struct BorrowedDirectory {
+    length: usize,
+    sha: &'static str,
+    edits: [(usize, usize, usize, usize); 3],
+    call: usize,
+}
+
+impl BorrowedDirectory {
+    fn restore(&self, current: &mut String) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("e")
+            .join(self.sha);
+        let before = reader::read(&path, self.length, self.sha, 2_097_152).unwrap();
+        for &(start, end, old_start, old_end) in self.edits.iter().rev() {
+            current.replace_range(start..end, &before[old_start..old_end]);
+        }
+        assert_eq!(*current, before, "complete pre-#3291 directory");
+    }
+}
+
 // Three constructor rows acquired exact successors in #3236 and #3238.
 // Hold the complete file through the original 903 inverse. Only its final
 // predecessor and the physical source are legal caller inputs.
 fn carrier903_front(source: &str) -> Option<(&'static str, String)> {
-    let (physical, length, sha, call) = match source {
+    let (physical, length, sha, borrowed) = match source {
         "src/workspace_graph/expected_projection/call_carriers.rs" => (
             include_str!("../../workspace_graph/expected_projection/call_carriers.rs"),
             26674,
@@ -923,24 +946,44 @@ fn carrier903_front(source: &str) -> Option<(&'static str, String)> {
         ),
         "src/workspace_graph/expected_projection/call_carriers_directory.rs" => (
             include_str!("../../workspace_graph/expected_projection/call_carriers_directory.rs"),
-            32588,
-            "26180cf1c9f6ee9439e644c5c0ea0ab267edeac9ed86697d3b8a722ac783b08f",
-            Some(11438),
+            32971,
+            "93bb52ae7e75549d67ff2efb2b980e1e8fd564dacf18968831a8b10fb021b892",
+            Some(BorrowedDirectory {
+                length: 32588,
+                sha: "26180cf1c9f6ee9439e644c5c0ea0ab267edeac9ed86697d3b8a722ac783b08f",
+                edits: [
+                    (4044, 6083, 4044, 4044),
+                    (13564, 13624, 11525, 13228),
+                    (13813, 13856, 13417, 13473),
+                ],
+                call: 11438,
+            }),
         ),
         "src/workspace_graph/expected_projection/call_carriers_directory/reused.rs" => (
             include_str!(
                 "../../workspace_graph/expected_projection/call_carriers_directory/reused.rs"
             ),
-            7094,
-            "512ab4e376aac650170855c47e10b8b7bcc2f2965d4c037a6ffeedf25040162e",
-            Some(2492),
+            5420,
+            "b641196a927dd03a40b1b29ce552ddc23ca9612e398ea8d5acba884dd2145022",
+            Some(BorrowedDirectory {
+                length: 7094,
+                sha: "512ab4e376aac650170855c47e10b8b7bcc2f2965d4c037a6ffeedf25040162e",
+                edits: [
+                    (2584, 2649, 2584, 4297),
+                    (2874, 2914, 4522, 4575),
+                    (3007, 3050, 4668, 4724),
+                ],
+                call: 2492,
+            }),
         ),
         _ => return None,
     };
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     let mut previous = reader::read(&path, length, sha, 2_097_152).unwrap();
     assert_eq!(previous, physical, "complete #903 carrier successor");
-    if let Some(at) = call {
+    if let Some(directory) = borrowed {
+        directory.restore(&mut previous);
+        let at = directory.call;
         let line = "        if compiler_dispatch(name, arity, proof) {\n";
         assert_eq!(previous.get(at..at + line.len()), Some(line));
         previous.replace_range(
@@ -1066,6 +1109,17 @@ fn constructor903_history_only_admits_physical_and_named_predecessor_bytes() {
             assert!(
                 std::panic::catch_unwind(|| constructor903_before(source, &checkpoint)).is_err()
             );
+            if source.ends_with("call_carriers_directory.rs") || source.ends_with("/reused.rs") {
+                let prior = checkpoint.replacen(
+                    "        if compiler_dispatch(name, proof) {",
+                    "        if compiler_dispatch(name, arity, proof) {",
+                    1,
+                );
+                assert_ne!(prior, checkpoint);
+                assert!(
+                    std::panic::catch_unwind(|| constructor903_before(source, &prior)).is_err()
+                );
+            }
             let mut altered = physical.to_owned();
             altered.replace_range(..1, "!");
             assert!(std::panic::catch_unwind(|| constructor903_before(source, &altered)).is_err());

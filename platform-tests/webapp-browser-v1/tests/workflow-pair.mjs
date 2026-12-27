@@ -1,3 +1,4 @@
+import { summary } from "./dashboard.mjs";
 import { expect } from "@playwright/test";
 
 // Fresh authenticated Task list. The policy requires stage == review.
@@ -27,7 +28,8 @@ export async function workflowPair(page, baseURL) {
   await button("Create").click();
   await expect(page).toHaveURL(new URL("#/task/1", baseURL).href);
   await checkView(detail, "Ready");
-  await back();
+  await summary(page, baseURL, 1, "1 task · " + points + " points");
+  await page.goto(new URL("#/task", baseURL).href);
   for (const field of ["stage", "review"]) {
     const lane = await board(field, "Open");
     await checkView(lane.locator(".custom-view.is-highlighted"), "Ready");

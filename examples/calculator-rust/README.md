@@ -129,3 +129,52 @@ and expects E0499 for overlapping mutable uses, E0271 for losing the error
 channel, E0277 for thread transfer and E0597 for escaping the SDK lifetime.
 It uses Rust metadata emission and leaves the sources and diagnostics in
 the scratch directory.
+
+## Use ordinary functions for mixed imports
+
+In [math.spx](functions/math.spx), SEMAPRAX calls `adjust(twice(value))`.
+The stable ID `host.double` supplies the Rust field name `double`. The
+infallible function returns an `i64` directly. The `host.adjust` import
+declares `failure status "host.math.v1"`, so its Rust signature returns
+`Result<i64, ImportError>`. The host supplies only a nonzero code and a
+retry flag. The bridge preserves the declared domain and Import class.
+
+[main.rs](functions/main.rs) passes a plain function and a borrowing closure
+through `NativeRustSdk::new(Functions { double, adjust }, &["host.math"])`.
+It checks missing and extra capabilities, both retry flags, containment of
+a panic in the first function, and a successful subsequent call. The second
+function reports a checked addition overflow as code 18 and runs exactly
+five times across six calls.
+
+With the same tool setup as above, use a fresh absolute `WORK` directory.
+Reuse the independent consumer manifest and replace its entry point.
+
+```sh
+src=examples/calculator-rust/functions
+cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+cp "$src/main.rs" "$WORK/callback-consumer/src/main.rs"
+semaprax-native-rust-sdk source --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  --output "$WORK/callback-sdk" < "$src/math.spx"
+manifest="$WORK/callback-consumer/Cargo.toml"
+cargo generate-lockfile --offline --manifest-path "$manifest"
+cargo run --offline --locked --manifest-path "$manifest"
+```
+
+Expect `42` and LF. To check the required Rust return type with the same
+built SDK on Linux, use Bash and the same absolute `RUSTC`. The negative
+control [wrong.rs](functions/wrong.rs) returns an integer from `adjust`
+and must fail with E0271.
+
+```bash
+deps="$WORK/callback-consumer/target/debug/deps"
+libs=("$deps"/libsemaprax_generated_native_rust_sdk-*.rlib)
+[[ ${#libs[@]} == 1 && -f ${libs[0]} ]] || exit 1
+probe=("$RUSTC" --edition=2021 --crate-name functions_probe --emit=metadata
+       --error-format=short -L "dependency=$deps" -o "$WORK/probe.rmeta"
+       --extern "semaprax_generated_native_rust_sdk=${libs[0]}")
+"${probe[@]}" "$src/main.rs" || exit 1
+status=0
+"${probe[@]}" "$src/wrong.rs" 2>"$WORK/wrong.log" || status=$?
+[[ $status == 1 ]] && grep -F 'error[E0271]' "$WORK/wrong.log"
+```

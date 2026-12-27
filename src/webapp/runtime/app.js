@@ -94,14 +94,44 @@ const cmp = (a, b) => (isErr(a) || isErr(b) ? isErr(a) - isErr(b) : a < b ? -1 :
 const flash = (msg) => { const old = document.getElementById("flash"); if (old) old.remove(); if (msg) $main.prepend(h("div", { class: "flash", id: "flash", role: "alert" }, msg)); };
 
 // ---- views ----
-function dashboard() {
-  return h("div", {}, h("h1", {}, app.title),
-    h("div", { class: "grid" }, entities.map((e) => h("div", {},
-      h("h3", {}, link("#/" + e.path, e.name)),
-      h("p", { class: "big" }, D[e.path].length),
+// The authenticated collection is also the entire aggregate input. Never
+// substitute server counts, a reference index, or the current filtered page.
+function dashboardTile(e) {
+  const rows = D[e.path], open = link("#/" + e.path, e.name);
+  if (!e.dashboard) {
+    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, rows.length),
       e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
         h("p", {}, h("strong", {}, f.name)),
-        enums[f.enum].map((c) => h("p", {}, `${c}: ${D[e.path].filter((r) => r[f.name] === c).length}`))))))));
+        enums[f.enum].map((c) => h("p", {}, `${c}: ${rows.filter((r) => r[f.name] === c).length}`)))));
+  }
+  try {
+    const inputs = Object.create(null);
+    for (const { name, kind, field, value } of e.dashboard.inputs) {
+      let n = 0n;
+      switch (kind) {
+        case "count": n = BigInt(rows.length); break;
+        case "bool":
+        case "case":
+          for (const row of rows) if (row[field] === (kind === "bool" ? true : value)) n = rt.add(n, 1n);
+          break;
+        case "sum":
+          for (const row of rows) n = rt.add(n, row[field]);
+          break;
+        default: throw new Error("invalid dashboard input");
+      }
+      inputs[name] = n;
+    }
+    const summary = e.dashboard.render(inputs);
+    return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
+      h("p", { class: "big" }, summary.value), summary.detail && h("p", {}, summary.detail));
+  } catch {
+    return h("div", { class: "summary" }, h("h3", {}, open), h("p", { role: "status" }, "Summary unavailable"));
+  }
+}
+
+function dashboard() {
+  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map(dashboardTile)));
 }
 
 // A view has only the current readable row. Its results can fill text slots
@@ -427,7 +457,7 @@ async function signOut() {
 // ---- router ----
 function drawNav(cur) {
   $nav.replaceChildren(link("#/", "Dashboard", cur === "" ? "on" : ""), ...entities.map((e) => link("#/" + e.path, e.name, cur === e.path ? "on" : "")),
-    canAudit() ? link("#/~audit", "Audit", cur === "~audit" ? "on" : "") : null);
+    ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []));
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
 let seq = 0;

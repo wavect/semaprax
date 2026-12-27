@@ -8,12 +8,18 @@ variant Stage {
 record Member {
     email: string,
     active: bool,
+    viewer: bool,
 }
     requires string_contains(email, "@")
 
 fn member_account(email: string, active: bool) -> bool
 {
     active
+}
+
+fn member_can_write(my_viewer: bool) -> bool
+{
+    !my_viewer
 }
 
 record Task {
@@ -35,9 +41,14 @@ fn task_review_step(from: Stage, to: Stage) -> bool
     task_stage_step(from, to)
 }
 
-fn task_can_write(stage: Stage, review: Stage) -> bool
+fn task_can_read(points: i64, my_viewer: bool) -> bool
 {
-    stage == review
+    !my_viewer || points <= 8
+}
+
+fn task_can_write(stage: Stage, review: Stage, my_viewer: bool) -> bool
+{
+    !my_viewer && stage == review
 }
 
 record TaskView {
@@ -76,5 +87,22 @@ fn task_action_add_point(title: string, points: i64, stage: Stage, review: Stage
         points: points + 1,
         stage: stage,
         review: review,
+    }
+}
+
+record TaskSummary {
+    title: string,
+    value: i64,
+    detail: string,
+    highlight: bool,
+}
+
+fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary
+{
+    TaskSummary {
+        title: "Open tasks",
+        value: count_stage_open,
+        detail: string_concat(string_from_i64(count_rows), string_concat(if count_rows == 1 { " task · " } else { " tasks · " }, string_concat(string_from_i64(sum_points), " points"))),
+        highlight: count_stage_open > 0,
     }
 }

@@ -1,3 +1,4 @@
+import { summary, viewerDashboard } from "./dashboard.mjs";
 import { actionButtons } from "./action-buttons.mjs";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,8 +25,10 @@ test("render typed views, write both workflow fields, and keep presentation out 
     await page.getByLabel("password").fill("workboard-passphrase");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await summary(page, baseURL, 0, "0 tasks · 0 points");
     await page.goto(url("#/task"));
     await workflowPair(page, baseURL);
+    await summary(page, baseURL, 0, "1 task · 9007199254740993 points");
     const db = JSON.parse(JSON.parse(readFileSync(join(dataDir, "state.json"), "utf8")).db);
     expect(Object.keys(db.rows)).toEqual(["member", "task"]);
     expect(db.rows.task).toEqual([{ id: "1", title: expect.any(String), points: "9007199254740993", stage: "Done", review: "Done" }]);
@@ -47,6 +50,7 @@ test("render typed views, write both workflow fields, and keep presentation out 
     await expect(page.locator(".view-grid .view-badge")).toHaveText("Complete");
     await expect(page.locator(".view-failed a")).toHaveAttribute("href", "#/task/2");
     await actionButtons(page, baseURL);
+    await viewerDashboard(page, baseURL);
     expect(errors).toEqual([]);
   } finally { await stop(fixture); }
 });

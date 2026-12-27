@@ -126,43 +126,59 @@ impl Descriptor {
         (!key.descending).then_some((self.element, self.layout, key.field))
     }
 
+    fn field_ids(&self) -> impl ExactSizeIterator<Item = (&str, bool)> + Clone {
+        self.keys.iter().map(|key| (key.field.as_str(), key.descending))
+    }
+
     pub(super) fn reserve_identity(&self) -> Option<usize> {
-        if !(1..=MAX_KEYS).contains(&self.keys.len()) {
-            return None;
-        }
-        let mut length = PREFIX
-            .len()
-            .checked_add(part_len(&self.element)?)?
-            .checked_add(part_len(&self.layout)?)?
-            .checked_add(2)?;
-        for key in &self.keys {
-            length = length
-                .checked_add(part_len(key.field.as_str())?)?
-                .checked_add(1)?;
-        }
-        if length > MAX_DESCRIPTOR_BYTES {
-            return None;
-        }
-        if !crate::bounded_output::reserve_active_required(length) {
-            return None;
-        }
-        Some(length)
+        reserve_wire(&self.element, &self.layout, self.field_ids())
     }
 
     pub(crate) fn identity(&self) -> Option<String> {
-        let length = self.reserve_identity()?;
-        let mut out = String::with_capacity(length);
-        out.push_str(PREFIX);
-        part(&mut out, &self.element);
-        part(&mut out, &self.layout);
-        write!(out, "{}:", self.keys.len()).unwrap();
-        for key in &self.keys {
-            part(&mut out, key.field.as_str());
-            out.push(if key.descending { 'd' } else { 'a' });
-        }
-        (out.len() <= MAX_DESCRIPTOR_BYTES).then_some(out)
+        encode_wire(&self.element, &self.layout, self.field_ids())
     }
 }
+
+fn reserve_wire<'a>(
+    element: &str,
+    layout: &str,
+    keys: impl ExactSizeIterator<Item = (&'a str, bool)>,
+) -> Option<usize> {
+    if !(1..=MAX_KEYS).contains(&keys.len()) {
+        return None;
+    }
+    let mut length = PREFIX
+        .len()
+        .checked_add(part_len(element)?)?
+        .checked_add(part_len(layout)?)?
+        .checked_add(2)?;
+    for (field, _) in keys {
+        length = length.checked_add(part_len(field)?)?.checked_add(1)?;
+    }
+    if length > MAX_DESCRIPTOR_BYTES || !crate::bounded_output::reserve_active_required(length) {
+        return None;
+    }
+    Some(length)
+}
+
+fn encode_wire<'a>(
+    element: &str,
+    layout: &str,
+    keys: impl ExactSizeIterator<Item = (&'a str, bool)> + Clone,
+) -> Option<String> {
+    let length = reserve_wire(element, layout, keys.clone())?;
+    let mut out = String::with_capacity(length);
+    out.push_str(PREFIX);
+    part(&mut out, element);
+    part(&mut out, layout);
+    write!(out, "{}:", keys.len()).unwrap();
+    for (field, descending) in keys {
+        part(&mut out, field);
+        out.push(if descending { 'd' } else { 'a' });
+    }
+    (out.len() <= MAX_DESCRIPTOR_BYTES).then_some(out)
+}
+
 pub(super) fn take<'a>(input: &mut &'a str) -> Option<&'a str> {
     let (size, tail) = input.split_once(':')?;
     let size_value = canonical_decimal(size)?;
@@ -465,7 +481,9 @@ pub(crate) fn positions(
 }
 
 /// Independent source layout derivation; no resolved or generated facts enter.
-pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
+fn source_layout(
+    declaration: &crate::ast::TypeDeclaration,
+) -> Option<(String, String, &[crate::ast::FieldDeclaration])> {
     use crate::ast::{Type, TypeDeclarationKind};
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
@@ -529,12 +547,32 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
         if copy { "copy-record" } else { "owned-record" },
         capacity,
     )?;
+    Some((element, layout, fields))
+}
+
+fn source_field<'a>(fields: &'a [crate::ast::FieldDeclaration], name: &str) -> Option<&'a str> {
+    fields.iter().find(|f| f.name == name).map(|f| f.stable_id.as_str())
+}
+
+pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
+    let (element, layout, fields) = source_layout(declaration)?;
     Descriptor::from_selector(element, layout, value, |name| {
-        fields
-            .iter()
-            .find(|f| f.name == name)
-            .map(|field| DeclarationId::new_unfunded_borrowed(&field.stable_id))
+        Some(DeclarationId::new_unfunded_borrowed(source_field(fields, name)?))
     })
+}
+
+/// When only the wire escapes, reuse the bounded selector slots for borrowed
+/// IDs. Duplicate checks apply to names before binding, never to the resulting
+/// spellings. Keep both the descriptor and output reservations in that order.
+pub(crate) fn source_identity(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<String> {
+    let (element, layout, fields) = source_layout(declaration)?;
+    let mut selected = selector(value)?;
+    for (name, _) in &mut selected.entries[..selected.len] {
+        *name = source_field(fields, name)?;
+    }
+    let keys = selected.keys().iter().copied();
+    reserve_wire(&element, &layout, keys.clone())?;
+    encode_wire(&element, &layout, keys)
 }
 
 pub(crate) fn expression_positions(
@@ -568,5 +606,7 @@ pub(crate) fn uses(program: &crate::hir::ResolvedProgram) -> bool {
     super::uses_descriptor(program, PREFIX)
 }
 
+#[cfg(test)]
+mod source_identity_tests;
 #[cfg(test)]
 mod tests;

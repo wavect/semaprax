@@ -710,9 +710,23 @@ selection itself and establish no application-level budget change.
 ## Sort-key field identities
 
 Source and resolved descriptors use the same ordered selector and final
-reservation. The source lookup copies each selected stable ID directly
-into unfunded shared backing. Resolved lookup still clones the exact held
-field. Each path authenticates its own layout before binding the keys.
+reservation. The [source verifier](../src/source_verify/sort_keys.rs) and
+[workspace projection](../src/workspace_graph/expected_projection/sort_keys.rs)
+need only the encoded sort identity. They validate the entire selector,
+then replace each name in its bounded array with a borrow of the first
+matching source field's stable ID. Duplicate checks apply to selector
+names. Equal ID bytes on distinct fields in a detached declaration do not
+authorize a new rejection or a different lookup. The descriptor and output
+reservations still occur separately, in order, before encoding.
+
+The owned source descriptor used by unique and update operations still
+copies each selected stable ID into unfunded shared backing. Resolved
+lookup clones the exact held field. Each path authenticates its own layout
+before binding the keys. The [comparison controls](../src/vec_ops/sort_keys/source_identity_tests.rs)
+observe derivation, encoding and release on one through eight keys and a
+ShiftSim record, with inputs and the comparison wire outside observation.
+They compare requested backing separately from logical reservations.
+The descriptor forecast and application limits are unchanged.
 
 A local comparison against `2a00377b9` selected one through eight fields
 of an eight-field record with IDs `sort.é0` through `sort.é7`. With all

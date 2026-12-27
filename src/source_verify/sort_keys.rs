@@ -18,5 +18,5 @@ pub(super) fn descriptor(
     let ExprKind::String(value) = &selector.kind else {
         return None;
     };
-    crate::vec_ops::sort_keys::source(types.declaration(name)?, value)?.identity()
+    crate::vec_ops::sort_keys::source_identity(types.declaration(name)?, value)
 }

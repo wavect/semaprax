@@ -687,3 +687,81 @@ fn language_server_imports_resolve_split_module_headers_in_current_project_text(
     check(&mut session, &app, &base, "twice");
     session.stop();
 }
+
+#[test]
+fn language_server_follows_imported_parents_to_the_nearest_method() {
+    let real = TempDir::new("language-server inherited methods");
+    std::fs::create_dir(real.join("src")).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    let manifest = MANIFEST.replace("\"src/tests.spx\"", "\"src/dog.spx\", \"src/tests.spx\"");
+    std::fs::write(real.join("semaprax.toml"), manifest).unwrap();
+    let base = r#"module family.base;
+@id("family.animal")
+class Animal {
+    @id("family.animal.legs") legs: i64,
+    @id("family.animal.walk") fn walk(self: Animal) -> i64 { self.legs }
+    @id("family.animal.run") fn run(self: Animal) -> i64 { self.legs * 2 }
+}
+@id("family.twice") fn twice(value: i64) -> i64 { value * 2 }
+"#;
+    let dog = r#"module family.dog;
+use type @id("family.animal") from family.base as Creature;
+@id("family.dog")
+class Dog : Creature {
+    @id("family.dog.age") age: i64,
+    @id("family.dog.run") fn run(self: Dog) -> i64 { self.age + 1 }
+}
+"#;
+    // The checked Project requires explicit imports for both ancestors.
+    let app = r#"module family.app;
+use type @id("family.animal") from family.base as Creature;
+use type @id("family.dog") from family.dog as Hound;
+@id("family.puppy")
+class Puppy : Hound {
+    @id("family.puppy.size") size: i64,
+}
+@id("family.main") fn main() -> i64 {
+    let pup = Puppy { legs: 4, age: 1, size: 2 };
+    pup.walk() + pup.run()
+}
+"#;
+    for (name, text) in [("app", app), ("base", base), ("dog", dog), ("tests", TESTS)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+    let mut session = Session::start(Some(real.path()));
+    let caller = uri(&path("app"));
+    let middle = uri(&path("dog"));
+    assert_eq!(session.open(&caller, app), json!([]));
+    assert_eq!(session.open(&middle, dog), json!([]));
+    let check = |session: &mut Session, method: &str, file: &str, text: &str, owner: &str| {
+        let call = format!("{method}()");
+        let start = text.find(&format!("fn {method}(")).unwrap() + 3;
+        let target = json!({"uri": uri(&path(file)), "range": {
+            "start": position(text, start), "end": position(text, start + method.len())
+        }});
+        assert_eq!(session.on("definition", &caller, app, &call), target);
+        let hover = session.on("hover", &caller, app, &call);
+        let id = format!("family.{}.{method}", owner.to_ascii_lowercase());
+        let signature = format!("@id(\"{id}\")\nfn {method}(self: {owner}) -> i64");
+        let at = app.find(&call).unwrap();
+        assert_eq!(
+            hover,
+            json!({
+                "contents": {"kind": "markdown", "value": format!("```semaprax\n{signature}\n```")},
+                "range": {"start": position(app, at), "end": position(app, at + method.len())}
+            })
+        );
+    };
+    check(&mut session, "walk", "base", base, "Animal");
+    check(&mut session, "run", "dog", dog, "Dog");
+    // Removing only the override should expose the grandparent in the same session.
+    let edited = dog.replace(
+        "    @id(\"family.dog.run\") fn run(self: Dog) -> i64 { self.age + 1 }\n",
+        "",
+    );
+    assert_eq!(session.change(&middle, 2, &edited), json!([]));
+    check(&mut session, "run", "base", base, "Animal");
+    assert_eq!(session.change(&middle, 3, dog), json!([]));
+    check(&mut session, "run", "dog", dog, "Dog");
+    session.stop();
+}

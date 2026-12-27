@@ -11,9 +11,10 @@ import gbnf_reader
 
 def cases():
     for digits in ("0_0_7", "0xA_f", "0o3_7_7", "0b1_0_01"):
-        for suffix in ("", "i32", "u8", "usize"):
+        for suffix in ("", "i32", "u32", "u8", "usize"):
             yield digits + suffix, None
-    for bad in ("1__2", "1_", "1_u8", "0x_", "0x_f", "0xa__f",
+    yield "4294967295u32", None
+    for bad in ("1_u32", "0x1_u32", "1u32u8", "1__2", "1_", "1_u8", "0x_", "0x_f", "0xa__f",
                 "0o_1", "0o7_", "0b1__0", "0b1_usize"):
         yield bad, "SPX-P003"
 

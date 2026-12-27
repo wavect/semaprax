@@ -367,3 +367,41 @@ emitted 16,738 and 20,852 bytes respectively. The
 input and output digests and the exact invocations. Equality covers the
 two Wasm files only. The allocation probe isolates constructing and
 releasing the field buffers, outside runtime execution.
+
+### Earlier frame registration and rejected graph (#3278, #3286)
+
+The [registered observer run](https://github.com/wavect/semaprax/actions/runs/52103333346/job/161109163003)
+compiled the pinned earlier image at 8446e3a17. The test binary had SHA-256
+`3fa0b41af37c7253a05298526a67842718983a2509bc8d0ab0ba66e0a09b2c92`.
+It passed the two inverse controls and exited 101 on the final
+`calls64` fixture (48 requested, 22 remaining). The workflow failed
+again in the reader. The historical `borrowed` graph contains duplicate
+`ownership_mode` fields in two match objects. Each has a result mode of
+`value` followed by a match mode of `borrow` or `own`. The current
+[graph controls](../../../src/graph/tests.rs) distinguish these roles (#2772).
+The original graph equality observations above mean byte equality only.
+
+The [complete log](registered-frame.log.gz) preserves the failing run.
+[Offline replay](../../../scripts/opt904-matched-observation/REGISTERED-OLD.md)
+checks the registered earlier observer against the original graph digests
+and outcomes. The frame reader requires the exact historical rejection
+and publishes no graph. The original qualification reader still rejects it.
+
+| Fixture | Earlier backing at 224 bytes | Later backing at 144 bytes |
+| --- | ---: | ---: |
+| deep_binary | 110,656 | 71,136 |
+| tiny | 1,792 | 1,152 |
+| witness | 9,856 | 3,168 |
+| guarded | 4,928 | 3,168 |
+| never | 4,928 | 3,168 |
+| mixed | 4,928 | 3,168 |
+| borrowed | 13,440 | 7,488 |
+| nested | 53,760 | 34,560 |
+| variant_witness | 4,928 | 3,168 |
+| generic_guard | 10,304 | 6,624 |
+
+Both alignments were eight. The later column comes from the earlier
+[calls-last run](calls-last.json). Ordered capacities differed between
+revisions for `witness` and `borrowed`. These are capacity charges only.
+Neither executable qualified all 66 records. The table cannot isolate a
+net change in whole-caller cost.

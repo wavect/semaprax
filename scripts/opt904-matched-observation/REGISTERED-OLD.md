@@ -50,3 +50,16 @@ Both historical 64 MiB calls64 refusals remain visible. Only the earlier
 one is replayed (48 requested with 22 remaining). The later one (2,536
 requested with 171 remaining) is historical. A successful runner exit
 does not qualify either image, establish savings or close #904.
+
+## Replay the retained failure without a compiler
+
+The offline command above also reads the [archived test output](../../docs/evidence/opt-legacy-20261227/registered-frame.log.gz)
+from [job 161109163003](https://github.com/wavect/semaprax/actions/runs/52103333346/job/161109163003).
+It authenticates the log and regenerates the source bindings from the
+original patch. The strict reader must refuse the historical duplicate
+keys. For frame accounting alone, the registered reader verifies the exact
+source, the digest of all 38,540 rejected bytes and the two ordered
+conflicts without choosing either value. It requires unique fields for
+all other graphs and all records, then removes all full graphs before
+returning. It checks the complete 60-row outcomes and final refusal against
+the retained record. The original job remains failed.

@@ -186,7 +186,35 @@ def read_records(log, image, manifest):
     return validate_groups(records, image, manifest)
 
 
-def validate_groups(records, image, manifest, *, diagnostic=False):
+# The frozen borrowed fixture predates #2772. Never interpret these bytes
+# as a semantic graph. Only an unqualified frame observation may record the
+# known rejection, and only with this exact source and historical graph.
+REJECTED_SOURCE = "11eae702419fb3edb989643df67337ed677bbfd78b9a37857db80dcebb4c947c"
+REJECTED_GRAPH = "2e7352d75ce2be6d7b5ea27fc1c3dd4b9e02fcc8b2b01a6d25c3258fd94264a7"
+
+
+def check_rejected_match_graph(graph):
+    require(digest(graph.encode()) == REJECTED_GRAPH, "historical graph bytes changed")
+    conflicts = []
+
+    def inspect(pairs):
+        keys = [k for k, _ in pairs]
+        if len(set(keys)) != len(keys):
+            require(keys.count("ownership_mode") == 2 and len(keys) == len(set(keys)) + 1
+                    and ("kind", "match") in pairs, "unexpected historical ambiguity")
+            conflicts.append([v for k, v in pairs if k == "ownership_mode"])
+        # Discard each object without ever constructing a winning mapping.
+
+    json.loads(graph, object_pairs_hook=inspect)
+    require(conflicts == [["value", "borrow"], ["value", "own"]], "historical match ambiguity changed")
+
+
+def validate_groups(records, image, manifest, *, diagnostic=False, frame_only=False):
+    if frame_only:
+        require(not diagnostic and image["name"] == "old"
+                and image["record_bindings"]["observation_source_sha256"]
+                == "ec34b978fb5984b8eac6b3a4772a28e44fdf9d8359eb577063011fd7558e1bc0",
+                "frame evidence requires the registered earlier observer")
     groups = {}
     image_units = None
     image_layout = None
@@ -224,7 +252,10 @@ def validate_groups(records, image, manifest, *, diagnostic=False):
         graph = full["accepted_graph"]
         require(isinstance(graph, str), "missing full accepted semantic graph")
         require(digest(graph.encode()) == full["accepted_graph_sha256"] and len(graph.encode()) == full["accepted_graph_bytes"], "graph bytes mismatch")
-        json.loads(graph, object_pairs_hook=unique_fields)
+        if frame_only and full["source_sha256"] == REJECTED_SOURCE:
+            check_rejected_match_graph(graph)
+        else:
+            json.loads(graph, object_pairs_hook=unique_fields)
         require(full["frame_size"] > 0, "unobserved complete enum layout")
         require(full["requested_capacities"] == full["acquired_capacities"], "successful full backing incomplete")
         for index, role in enumerate(_ROLES):
@@ -449,14 +480,20 @@ def read_diagnostic(log, image, manifest):
     return calls_last_records(log, {**image, "record_bindings": bindings}, manifest, historical=True)
 
 
-def calls_last_records(log, image, manifest, *, historical=False):
+def calls_last_records(log, image, manifest, *, historical=False, frame_only=False):
     name = image["name"]
     records, summary = collect_records(log, 60)
     require(summary is not None and summary["result"] == "FAILED"
             and summary["passed"] == image["tests"] - 1 and summary["failed"] == 1
             and summary["ignored"] == summary["measured"] == 0, "unexpected diagnostic test result")
     require(len(records) == 60, "need exactly 60 diagnostic records")
-    groups = validate_groups(records, image, {**manifest, "fixtures": 10}, diagnostic=historical)
+    groups = validate_groups(records, image, {**manifest, "fixtures": 10},
+                             diagnostic=historical, frame_only=frame_only)
+    if frame_only:
+        require(REJECTED_SOURCE in groups, "missing historical match rejection")
+        # No caller of this route receives any graph suitable for comparison.
+        for cases in groups.values():
+            del cases["full"]["accepted_graph"]
     sources = diagnostic_sources()
     require([row["source"] for row in records] == [s for s in sources[:-1] for _ in range(6)],
             "diagnostic source order or identity changed")
@@ -641,9 +678,13 @@ def main():
                 if diagnostic:
                     verify(worktree, image)
                     require(image_result["status"] == 101, "expected libtest failure on calls64")
-                    reader = calls_last_records if registered else read_diagnostic
-                    groups[image["name"]], image_result["calls64_refusal"] = reader(log, image, manifest)
-                    if registered:
+                    if not registered:
+                        groups[image["name"]], image_result["calls64_refusal"] = read_diagnostic(log, image, manifest)
+                    else:
+                        groups["old"], image_result["calls64_refusal"] = calls_last_records(
+                            log, image, manifest, frame_only=True)
+                        image_result.update(graph_qualified=False, rejected_graph_sha256=REJECTED_GRAPH,
+                                            rejected_source_sha256=REJECTED_SOURCE)
                         overlay.compare(groups["old"], image_result["calls64_refusal"], retained["old"])
                         image_result["observations"] = [
                             {key: row[key] for key in ("source_sha256", "case", "frame_size", "frame_align",

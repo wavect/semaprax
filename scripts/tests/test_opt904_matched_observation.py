@@ -1,4 +1,5 @@
 """Replay the closed observation rows without building either Rust image."""
+import gzip
 import json
 from pathlib import Path
 import runpy
@@ -473,7 +474,7 @@ class DiagnosticCallsLast(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         RUNNER["read_diagnostic"](self.log, image, self.manifest)
 
-    def test_registered_old_overlay_restores_all_predecessors_and_rejects_drift(self):
+    def registered_sources(self):
         with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
             import opt904_registered as overlay
         self.assertEqual(RUNNER["file_digest"](Path(overlay.__file__)), RUNNER["REGISTERED_SHA"])
@@ -498,6 +499,40 @@ class DiagnosticCallsLast(unittest.TestCase):
             files[path] = body
 
         changed = overlay.overlay(old, files, RUNNER["diagnostic_observer"])
+        return overlay, old, files, original, changed
+
+    def test_registered_old_frame_replay_keeps_duplicate_graph_rejected(self):
+        overlay, old, _, _, changed = self.registered_sources()
+        bindings = dict(old["record_bindings"],
+                        observation_source_sha256=overlay.digest(changed[overlay.OBSERVER]),
+                        compiled_primary_source_sha256=overlay.digest(changed[overlay.ROOT]),
+                        source_binding_sha256=overlay.digest(changed[overlay.BINDING]))
+        image = dict(old, record_bindings=bindings)
+        fixture = SCRIPTS.parent / "docs/evidence/opt-legacy-20261227/registered-frame.log.gz"
+        with gzip.open(fixture) as stream:
+            log = stream.read(507605)
+        self.assertEqual(overlay.digest(log), "b166bbe44331969bff33f443fe2d8bdc2b73599d7efb9800e59c2ec47cbcea52")
+        self.log.write_bytes(log)
+        read = RUNNER["calls_last_records"]
+        with self.assertRaisesRegex(RuntimeError, "ambiguous observation JSON"):
+            read(self.log, image, self.manifest)
+        groups, refusal = read(self.log, image, self.manifest, frame_only=True)
+        overlay.compare(groups, refusal, overlay.receipt()["old"])
+        for cases in groups.values():
+            self.assertNotIn("accepted_graph", cases["full"])
+        self.assertEqual(len(groups), 10)
+        rows, _ = RUNNER["collect_records"](self.log, 60)
+        graph, = [r["accepted_graph"] for r in rows if r["source_sha256"] == RUNNER["REJECTED_SOURCE"]
+                  and r["case"] == "full"]
+        for other in (graph + " ", graph.replace("ownership_mode", "changed", 1),
+                      '{"key":1,"key":2}', '{}'):
+            with self.assertRaisesRegex(RuntimeError, "historical graph bytes changed"):
+                RUNNER["check_rejected_match_graph"](other)
+        with self.assertRaisesRegex(RuntimeError, "registered earlier observer"):
+            read(self.log, old, self.manifest, frame_only=True)
+
+    def test_registered_old_overlay_restores_all_predecessors_and_rejects_drift(self):
+        overlay, old, files, original, changed = self.registered_sources()
         self.assertEqual(set(changed), {overlay.LEXICAL, overlay.ROOT, overlay.BINDING, overlay.OBSERVER})
         self.assertIn(b"std::any::type_name::<Frame<'static>>()", changed[overlay.ROOT])
         self.assertNotIn(b'ends_with("::validate_expr_iterative_effects::Frame")', changed[overlay.LEXICAL])

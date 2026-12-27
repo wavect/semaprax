@@ -2,6 +2,10 @@ name: OPT source controls
 on:
   workflow_dispatch:
     inputs:
+      native_web:
+        description: With checked_word, run only the native callback and browser projection
+        type: boolean
+        default: false
       checked_word:
         description: Run only checked u32 source, cache, backend and fixed admission probes
         type: boolean
@@ -612,8 +616,70 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  native-web:
+    if: inputs.native_web && inputs.checked_word
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_DEV_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Pin native tools and fetch locked dependencies
+        run: |
+          set -eu
+          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
+          echo "CLANG=$(readlink -f "$(command -v clang)")" >> "$GITHUB_ENV"
+          echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Build the current TeamDesk projection for the serial browser fixture
+        id: app
+        run: |
+          set -eu
+          cargo build --locked --offline -p semaprax --bin semaprax
+          target/debug/semaprax webapp benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx -o "$RUNNER_TEMP/teamdesk"
+          for file in src/webapp/runtime/*; do cmp "$file" "$RUNNER_TEMP/teamdesk/${file##*/}"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.app.outcome == 'success'
+        with:
+          name: webapp-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/teamdesk/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify the new source transport and original Project grammar
+        if: ${{ !cancelled() && env.RUSTC != '' }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/sdk.log"
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- source_cli:: closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
+          grep -F 'test result: ok. 2 passed; 0 failed;' "$log"
+          grep -F 'test result: ok. 5 passed; 0 failed;' "$log"
+          grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
+      - name: Run a locked standalone Rust consumer through the generated native callback
+        if: ${{ !cancelled() && env.RUSTC != '' }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")"
+          cp -R examples/calculator-rust/callback-consumer "$root/"
+          target/debug/semaprax-native-rust-sdk source --stdin --export calculator.callback.apply --import calculator.callback.adjust --output "$root/callback-sdk" < examples/calculator-rust/callback.spx
+          manifest="$root/callback-consumer/Cargo.toml"
+          cargo generate-lockfile --offline --manifest-path "$manifest"
+          cargo run --offline --locked --manifest-path "$manifest" > "$root/observed"
+          printf '42\n' | cmp - "$root/observed"
+          cat "$root/observed"
+
   checked-word:
-    if: inputs.checked_word
+    if: inputs.checked_word && !inputs.native_web
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

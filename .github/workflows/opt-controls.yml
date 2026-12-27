@@ -160,11 +160,10 @@ jobs:
             "workspace_graph::shape_identity::source_controls::complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved"
             "workspace_graph::shape_identity::tests::both_complete_callers_keep_original_results_all_six_diagnostic_fields_and_budget_order"
           )
+          # Capturing an observation inside libtest can extend its lifetime.
           log="$RUNNER_TEMP/declarations.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
-          for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
-          done
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
       - name: Check the shipped Report schema and borrowed JSON boundaries
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash

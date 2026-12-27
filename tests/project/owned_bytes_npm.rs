@@ -514,7 +514,10 @@ fn legacy_project_v3_leaf_guards_cover_reentry_and_exclude_mixed_modules() {
                 _ => None,
             });
         for _ in 0..2 {
-            let body = &bytes[bodies.next().unwrap().range()];
+            let range = bodies.next().unwrap().range();
+            let start = usize::try_from(range.start).unwrap();
+            let end = usize::try_from(range.end).unwrap();
+            let body = &bytes[start..end];
             assert_eq!(
                 body.windows(invariant.len()).any(|w| w == invariant),
                 bounded

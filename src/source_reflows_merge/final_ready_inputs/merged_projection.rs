@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2390065;
+const CURRENT_LENGTH: usize = 2392326;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "38918281de7a2bad50bb8fb7955ceb69e1c821b0afe8b498696e8a652cdb3010";
+const CURRENT_SHA: &str = "96ffcc7d92390ed96aeadbe02f549bac8544dd6480b91fc732978c215e793590";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -28,7 +28,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/path_join/before_frontier/boxed_states.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/boxed_states.rs")), 7075, "7cc391286fb5a3b24eb5aa2b5b1bacd8bb8599f9161d3f5dbc427a048c85b57c"),
     ("src/cleanup_plan/replay/path_join/before_frontier/branch_join.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/branch_join.rs")), 10800, "3f57f0045c8efcb0f0808e7d0a10f786cae7e99f18e2f8b3fd3448ed53be0106"),
     ("src/cleanup_plan/replay/path_join/before_frontier/mod.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/mod.rs")), 50333, "749400ec833f546f5c2f88c913c6c2ff5ba7fa5bea179de50d660411f9919211"),
-    ("src/cleanup_plan/replay/path_join/before_frontier/storage.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/storage.rs")), 15707, "d808642b7378f760230e653d45278899f95c44fedb5c61b575c92fce652a0540"),
+    ("src/cleanup_plan/replay/path_join/before_frontier/storage.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/storage.rs")), 15743, "11f5c999d3613b1f8c2fe06b24de443dbf3859ab3363f42ba8e01a1e959411d8"),
     ("src/cleanup_plan/replay/path_join/before_frontier/storage/atomic_controls.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/storage/atomic_controls.rs")), 2718, "74bb79ec4c77853cb2ec255e8b19f2b4f537fcabd24f88d61d7383022dd598fc"),
     ("src/cleanup_plan/replay/path_join/before_frontier/storage/empty_renewals.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/storage/empty_renewals.rs")), 5187, "02772ccf762867b1aeffc64d4fffc4a3b0ad26adb4df030aa27f9a06ef22a110"),
     ("src/cleanup_plan/replay/path_join/before_frontier/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/path_join/before_frontier/tests.rs")), 5325, "d7841a842bf900a756905b56623fca40766ae1c3344bfb1dc4e1f86efe396df0"),
@@ -45,8 +45,8 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/before.rs")), 2168, "5cab19b5b7c91dad5fe1240b586ac7a5f3c92896a8575b56a62bf0ed92c5b9f5"),
     ("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/receiving_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/skeleton_work/enumerated_prefix/flat_probe/receiving_tests.rs")), 6801, "2c6e246527ec365687dbc3bd8339184b8ff4367c9e7ae546bda2d1920777ff60"),
     ("src/workspace_graph/expected_projection/private_layout/names/interface_census.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/names/interface_census.rs")), 5132, "5122d3abd1d880fb1598104c2d7367a747c668b00fa971383d38e7ff55bdee75"),
-    ("src/workspace_graph/expected_projection/private_layout/names/interface_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/names/interface_before.rs")), 24587, "58dd9a33aa98e22cb8d89fbf3d47512e68dac56c10952cba055da265f5078dd8"),
-    ("src/workspace_graph/expected_projection/private_layout/names/interface_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/names/interface_tests.rs")), 15209, "71f8017e2d30695b065e958f1146cb88b36edf4582bfd0b7a32e50fa42ef433a"),
+    ("src/workspace_graph/expected_projection/private_layout/names/interface_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/names/interface_before.rs")), 24657, "cc73ae19d5e5aea65859e72cbcb3fcc663c53d4708a534e6c2b65c4c7177fb1e"),
+    ("src/workspace_graph/expected_projection/private_layout/names/interface_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/names/interface_tests.rs")), 15601, "1962107b1a9ca9b30f2f4d8bfc164d25e8925e2742be5b59a5b8b832c338fe30"),
     ("src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/validation.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/validation.rs")), 11934, "3cf62df5115b8065bc47c4e4f7186e913a5aa2eacc5d0b43191ac98d391ab699"),
     ("src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/validation/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/validation/tests.rs")), 18420, "4a34e1c29cac7e84131d82c68fb635892945c560dd16e8fbd1a93f6e43b4a3ed"),
     ("src/cleanup_plan/replay/ordinary_plan_history/completed_fork/shipping/flat_admission.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/ordinary_plan_history/completed_fork/shipping/flat_admission.rs")), 10932, "792be2624414510de96336103ccc964f39ff7c474581aa90521be539b8e21d2d"),
@@ -66,7 +66,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/shared_local_callees/record_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_before.rs")), 12593, "f472fe9bc7bea0097f6ae0323fcf5fa593790ec229c8499f75fb2a14deff050a"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs")), 14109, "79a9568ee455f5e17d68b6338f510d0d714629afb56f89bff4a5e435522f5a29"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs")), 14909, "57326e0db56e3377162c455738959c2d699e413e5d5d5d4224f523dcbb950ed7"),
-    ("src/workspace_graph/expected_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection.rs")), 67618, "09246f6833da24345cfd6f1a390b7ae4ad10eefeadb4eee01eeb507d1b491aa8"),
+    ("src/workspace_graph/expected_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection.rs")), 67648, "0f1d16ecee2c0db63bdc502fbde603fd4c33e7af7fff44e2cf7677201550d3cf"),
     ("src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs")), 30829, "68b4e8709438aed0c2602c64e950c1e8b3e1321d49c61346e162f189f3c75c8e"),
     ("src/workspace_graph/expected_projection/retained_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/retained_scratch.rs")), 1746, "26f398991a4d64fe85416c823e1080b6395170625c2822e2e67793357d200555"),
     ("src/workspace_graph/expected_projection/uncached_peak_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/uncached_peak_before.rs")), 14469, "bf7ec7139714b6613e5573af38af1202e38825161cded497022524cf85893d85"),
@@ -118,7 +118,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/borrowed_imports/typed/alias/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/typed/alias/tests.rs")), 24267, "97d414632c2eb68e7c1e6d27785e78a003d4ff9d439306629f23fa5a1cf256cb"),
     ("src/workspace_graph/expected_projection/borrowed_imports/typed/before_alias.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/typed/before_alias.rs")), 9900, "e3765f7769af43df16f0ddec00d1df1af56414da65a35633dc3435d3c6145f8c"),
     ("src/workspace_graph/expected_projection/borrowed_imports/inline.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/inline.rs")), 9225, "30586033a207b11b600cdb0d08361a37dd78c7a159660aa645115c82b7475422"),
-    ("src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs")), 41916, "f2f3e2251e1f07a737eeeca4e0f12ffea68b1612f67c59b83c2ae5f46a68da01"),
+    ("src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs")), 43479, "d8061250347ab68918e6da7f6e80a1e6a9ea81112a5193302071fdf955b4fb64"),
     ("src/workspace_graph/expected_projection/borrowed_imports_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports_original.rs")), 14714, "f2c4873ebc9e093e5d837490cc5b5573a282c9b7efa9fd5bb258af81910917e2"),
     ("src/workspace_graph/expected_projection/borrowed_imports/alias_clone.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/alias_clone.rs")), 2171, "b0459d75aafc04ae2d83b59e3683874e0949b9988742bcbc34cc8abeb799c4e3"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/borrowed_imports/tests.rs")), 25644, "0d2fcb9740e485ea3a89659609da33e80766f2a8f553d30eb213916cc7177bd3"),
@@ -151,9 +151,9 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs")), 34068, "1c284867e62b0585a7975471511a9192b49a5cc03d595bd8d019d2dad927ab08"),
     ("src/cleanup_plan/replay/workspace_oracle.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/workspace_oracle.rs")), 5815, "6c63393760f3fda3393673428df55a615bac6b25068b6d3d3d21f30aae7594bc"),
     ("src/hir/inspection/paid_nul/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/tests.rs")), 45180, "e2b9674bcc15d0f2777a7bb5bf56447bceab08df435899c08b548f933f7b7147"),
-    ("src/hir/inspection/paid_nul/reuse_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/reuse_before.rs")), 38440, "f244990419557597356086d2b3e6005f84c1d471160eb4b2e1506b1727e1ca3f"),
+    ("src/hir/inspection/paid_nul/reuse_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/reuse_before.rs")), 38542, "8efee90e0433f7e539a553397dc4f3218961fc15c9439a21c1c2a7d3b783f7f0"),
     ("src/hir/inspection/paid_nul/reuse_before/pending.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/reuse_before/pending.rs")), 2490, "27622dc1bce1918fa8366f1ec97267692a655758907e270ff032156b385b0ebd"),
-    ("src/hir/inspection/paid_nul/type_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/type_scratch.rs")), 8271, "43bebbb4746fbd9182793e37806790df77bf590983657b1653568aed31435e5e"),
+    ("src/hir/inspection/paid_nul/type_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/type_scratch.rs")), 8339, "759b90b5f830db1098f8a6e1fc0fb7ea9937c378f20f61dfc128602f88212555"),
     ("src/cleanup_plan/replay/continuation_storage/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/continuation_storage/tests.rs")), 28156, "c3042cb4a7cc21a9cbf35404501106cdde9aa23c2337c842bb570eb525311636"),
     ("src/cleanup_plan/replay/continuation_storage/reached.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/continuation_storage/reached.rs")), 6548, "d8c98f2a9a41aaa5a03ff2c9d6bf6b7476f7f77ecdc548958b45386fa7c4238a"),
     ("src/cleanup_plan/replay/continuation_storage/reached_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/continuation_storage/reached_before.rs")), 9194, "980ab986d43f41e0e3f4d7aae59190c0f6ece37ce354ad967536341911782ceb"),
@@ -165,6 +165,12 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/cleanup_plan/replay/path_join/before_frontier/storage.rs", 15707, "d808642b7378f760230e653d45278899f95c44fedb5c61b575c92fce652a0540"),
+    ("src/workspace_graph/expected_projection/private_layout/names/interface_before.rs", 24587, "58dd9a33aa98e22cb8d89fbf3d47512e68dac56c10952cba055da265f5078dd8"),
+    ("src/workspace_graph/expected_projection/private_layout/names/interface_tests.rs", 15209, "71f8017e2d30695b065e958f1146cb88b36edf4582bfd0b7a32e50fa42ef433a"),
+    ("src/workspace_graph/expected_projection/borrowed_imports/typed_cost.rs", 41916, "f2f3e2251e1f07a737eeeca4e0f12ffea68b1612f67c59b83c2ae5f46a68da01"),
+    ("src/hir/inspection/paid_nul/reuse_before.rs", 38440, "f244990419557597356086d2b3e6005f84c1d471160eb4b2e1506b1727e1ca3f"),
+    ("src/hir/inspection/paid_nul/type_scratch.rs", 8271, "43bebbb4746fbd9182793e37806790df77bf590983657b1653568aed31435e5e"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", 11968, "d588429142af0102d9d3cde1f9c2ee50f76661efe22b19c2b44a7e6d1dc95f52"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs", 12946, "342ca60956a62f93878ae04b67aab70a971012aa38839a0a307cbf37001746ba"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", 12461, "e718c935351680f7d1c78458b5c7df1b503348ffc887115cda75197fbb749917"),

@@ -337,12 +337,32 @@
     },
     {
       "source": "src/cleanup_plan/replay.rs",
-      "length": 326510,
-      "sha256": "66b4345bb7809fafa4726f8783700ad082a11e64a660b6c62c6ad0dcd65b032e",
+      "length": 326726,
+      "sha256": "8705175defbfbecd4a1da132e682923501d82b1d30cb3e4e23766aa66aee9271",
       "checkpoint_length": 326264,
       "checkpoint_sha256": "cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "archive": "e/cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "inverse": [
+        [
+          "        | ResolvedType::U32\n",
+          ""
+        ],
+        [
+          "                    ResolvedExprKind::FunctionReference { .. }\n                    | ResolvedExprKind::Int(_)\n                    | ResolvedExprKind::Int32(_)\n                    | ResolvedExprKind::Uint32(_)\n                    | ResolvedExprKind::Char(_)\n                    | ResolvedExprKind::Uint8(_)\n                    | ResolvedExprKind::Usize(_)\n",
+          "                    ResolvedExprKind::FunctionReference { .. }\n                    | ResolvedExprKind::Int(_)\n                    | ResolvedExprKind::Int32(_)\n                    | ResolvedExprKind::Char(_)\n                    | ResolvedExprKind::Uint8(_)\n                    | ResolvedExprKind::Usize(_)\n"
+        ],
+        [
+          "                | ResolvedExprKind::Int32(_)\n                | ResolvedExprKind::Uint32(_)\n                | ResolvedExprKind::Char(_)\n",
+          "                | ResolvedExprKind::Int32(_)\n                | ResolvedExprKind::Char(_)\n"
+        ],
+        [
+          "                    | ResolvedExprKind::Uint32(_)\n",
+          ""
+        ],
+        [
+          "            | ResolvedExprKind::Uint32(_)\n",
+          ""
+        ],
         [
           "                    if !sealed_transfer::ends_agree(\n                        program,\n                        function,\n                        (source, &source_flags),\n                        (destination, &destination_flags),\n                        variant,\n                        leaves,\n                        budget,\n                    )? {\n",
           "                    if source_flags.len() != destination_flags.len()\n                        || function\n                            .cleanup_plan\n                            .slots\n                            .iter()\n                            .filter(|slot| {\n                                slot.storage == source.storage\n                                    || slot.storage == destination.storage\n                            })\n                            .any(|slot| {\n                                !matches!(\n                                    &slot.ty,\n                                    ResolvedType::Nominal { declaration, .. }\n                                        if declaration == variant\n                                )\n                            })\n                    {\n"

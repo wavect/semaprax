@@ -179,3 +179,6 @@ fn authenticated_checks_at_64_mib() {
     }
     assert!(reached, "no checked application completed a certified head");
 }
+
+#[path = "plan_census/completed.rs"]
+mod completed;

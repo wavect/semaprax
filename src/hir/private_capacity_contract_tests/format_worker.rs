@@ -320,7 +320,10 @@ impl crate::hir::ResolvedProgram {
         inspect: impl FnOnce(&crate::ast::Program, &Self) -> Option<()>,
     ) -> Option<()> {
         use crate::bounded_output::{active_refused, active_usable_remaining};
-        use crate::hir::{byte_slice_provenance, FunctionResolutionWork, Resolver};
+        use crate::hir::{
+            byte_slice_provenance, FunctionResolutionWork, ResolvedTypeDeclaration,
+            ResolvedTypeDeclarationKind, Resolver,
+        };
         use crate::literal_format::{accepts_ast_type, MAX_FIELDS};
         active_usable_remaining()?;
         // Reserve even the source-size check and header scan. The function
@@ -372,12 +375,40 @@ impl crate::hir::ResolvedProgram {
         // of the additional census debit. No plan is built or cleared here.
         let mut payer =
             crate::bounded_output::identity_reservation::IdentityReservation::acquire().ok()?;
-        let declarations = DeclarationIndex::from_verified_with_identity_reservation(
-            &ast,
-            crate::prelude::declarations_for_program(&ast),
-            |bytes| payer.reserve(bytes),
-        )
-        .ok()?;
+        let prelude = crate::prelude::declarations_for_program(&ast);
+        let declarations =
+            DeclarationIndex::from_verified_with_identity_reservation(&ast, prelude, |bytes| {
+                payer.reserve(bytes)
+            })
+            .ok()?;
+        // Even a module without authored types has resolved prelude roots.
+        // Match ordinary resolution in declaration order from the same index.
+        let types = prelude
+            .iter()
+            .map(|declaration| {
+                let id = declarations.held_identity(&declaration.stable_id);
+                let kind = match &declaration.kind {
+                    crate::ast::TypeDeclarationKind::Variant { .. } => {
+                        ResolvedTypeDeclarationKind::Variant {
+                            cases: declarations.case_payload(&id)?.clone(),
+                        }
+                    }
+                    crate::ast::TypeDeclarationKind::Record { .. } => {
+                        ResolvedTypeDeclarationKind::Record {
+                            fields: declarations.record_payload(&id)?.clone(),
+                        }
+                    }
+                    _ => return None,
+                };
+                Some(ResolvedTypeDeclaration {
+                    type_parameters: declarations.parameter_payload(&id)?.clone(),
+                    id,
+                    name: declaration.name.clone(),
+                    kind,
+                    span: declaration.span,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
         let resolver = Resolver {
             function_cells: crate::source_verify::function_cells(&ast).into(),
             program: &ast,
@@ -407,7 +438,7 @@ impl crate::hir::ResolvedProgram {
             functions,
             permits: vec![],
             agents: vec![],
-            types: vec![],
+            types,
             interfaces: vec![],
             function_templates: vec![],
             function_instances: vec![],

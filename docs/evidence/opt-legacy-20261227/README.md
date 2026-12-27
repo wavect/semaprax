@@ -943,3 +943,49 @@ is a reduced test image. It supplies no full-harness, lint or CI result.
 | Lexical condition | 25,432 → 760 | 516 → 505 | 288 |
 | Nested ordinary loop | 1,864 → 1,864 | 2,041 → 2,041 | 720 |
 | Outside join | 25,488 → 25,488 | 529 → 529 | 320 |
+
+## Completed codec and Normalizer observations at 7c103c865
+
+The [opt-in Project observer](../../../tests/project/plan_census/completed.rs)
+ran on arm64 macOS using Rust 1.98.0 and the single-threaded build settings
+above. The [counts and debits](plan-7c103c865.txt) bind each example’s
+manifest and source inventory to the measured revision. For Catalog and
+ShiftSim the capture starts **after** acquiring the authored Project.
+It covers public derivation of the paired request and response codecs.
+The independent verifier rebuilt and compared each bundle outside capture.
+Normalizer used the reporting check. These are compiler operations. The
+native functional cases ran separately at 58bf1e667.
+
+| Operation | Mode | Prebound | Consumed | Outcome at 134,217,728 bytes |
+| --- | ---: | ---: | ---: | --- |
+| Catalog codec derivation | 1 | 108,795,637 | 127,948,364 | Succeeded |
+| ShiftSim codec derivation | 1 | 110,327,019 | 133,745,551 | Succeeded |
+| Normalizer first attempt | 1 | 117,144,618 | 134,216,750 | Refused |
+| Normalizer retry | 2 | 81,369,005 | 106,420,401 | Succeeded |
+
+Each attempt's stage sum and operation sum independently matched the debit.
+The prebound is included in that debit. Do not add attempts, or subtract
+a different mode’s prebound to estimate the 64 MiB deficit. The [original
+limit](forwarding-93618a7c8/README.md) still refused all three.
+
+| Operation | Successful owners | Prepared pairs | Rounds | RHS acquired / first acquired / identity hits | Certified suffix items | Replayed work | Physical borrowed right steps / tails |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Catalog | 95 | 16,159 | 55,198 | 14,344 / 14,344 / 14,344 | 24,695 | 123,475 | 5,940 / 743 |
+| ShiftSim | 105 | 17,632 | 65,593 | 14,713 / 14,713 / 14,713 | 33,248 | 166,240 | 6,772 / 766 |
+| Normalizer | 478 | 58,030 | 208,421 | 56,310 / 56,310 / 56,310 | 94,081 | 470,405 | 30,239 / 2,564 |
+
+All aggregate counts were complete. Normalizer detail exceeded the row
+capacity, and its totals include both attempts. The controls retain the
+distinction between acquiring a packet and completing an observation.
+These counts establish reach for #899 and #902. They cannot isolate
+savings, certify the smaller limit or establish a runtime improvement.
+
+For a clean, pinned checkout, set `GITHUB_SHA` to the verified commit and
+select only the opt-in test below.
+
+```sh
+cargo test --locked --offline --no-default-features --features unstable-workflow-profiling \
+  -p semaprax --test project -- --ignored --exact \
+  plan_census::completed::completed_application_debits_and_plan_events \
+  --test-threads=1 --nocapture
+```

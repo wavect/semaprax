@@ -450,3 +450,27 @@ For #3289 the same d6db67f76 compiler and the identical standalone source
 produced a 49,228-byte native translation unit. Its SHA-256 is
 `b310ebb3e9cd4ae547b422d21e342bd551733d9fb2295a87e0d5bd1ac69db5e1`.
 The native control captures the C file supplied to Clang before execution.
+
+### External codec comparison for #886
+
+The [serial Linux comparison](https://github.com/wavect/semaprax/actions/runs/52106976863/job/161120925168)
+used the [runner at 50df1d1e6](https://github.com/wavect/semaprax/blob/50df1d1e6/scripts/opt886_pair.py)
+and two independently built native harnesses. The [result](pair886/result.json)
+records the corrected overlay, original blob identities, toolchain,
+commands, binary hashes and exact diagnostics. The four compressed case
+logs reproduce the SHA-256 values after decompression.
+
+Both cases stopped at initial preparation in both revisions. The manifest,
+application, schema and tests matched in each pair, giving eight shared
+checkpoints of 48. Both reported `SPX-G171` at HIR final validation under
+the original 67,108,864-byte limit with a zero reserved floor.
+
+| Revision | Requested at first refusal | Remaining |
+| --- | ---: | ---: |
+| 4624d6b6a | 258 | 112 |
+| 3f3f211de | 304 | 193 |
+
+The two first refusals may occur at different operations. Subtracting their
+remaining balances would not measure savings. Neither arm reached the
+final generated sources or native allocation assertions. The instrumented
+counts at 3642d593e remain separate.

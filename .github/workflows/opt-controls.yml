@@ -468,7 +468,7 @@ jobs:
             vec_ops::sort_keys::source_field_tests::borrowed_source_fields_keep_duplicate_and_legacy_rules
             "$projection::field_unique::tests::independent_source_projection_binds_the_literal_field_at_exact_call_identity"
             "$projection::field_unique::tests::scalar_updates_reject_missing_extra_and_swapped_retained_descriptors"
-            "$projection::descriptor_discount::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
+            "$projection::mode6_identity::descriptor_discount::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
             cleanup_plan::replay::expression_facts::arena::cursor_tests::actual_full_fact_owners_and_duplicate_error_match_the_complete_original_entry
             cleanup_plan::replay::expression_facts::arena::cursor_tests::prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
             "$successor::successor_checks_publication_bound_and_distinct_nil"

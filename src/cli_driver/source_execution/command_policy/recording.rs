@@ -58,6 +58,7 @@ enum Call {
         index: u64,
     },
     StdinRead {},
+    #[serde(deserialize_with = "read_clock")]
     ClockRead {
         ms: i64,
     },
@@ -72,6 +73,29 @@ enum Call {
         max: u64,
         result: Outcome,
     },
+}
+
+// A struct variant would also accept a positional array such as [123].
+// A recorded clock answer must be an object with exactly one integer field.
+fn read_clock<'de, D: Deserializer<'de>>(input: D) -> Result<i64, D::Error> {
+    struct Clock;
+    impl<'de> serde::de::Visitor<'de> for Clock {
+        type Value = i64;
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("one recorded clock answer in milliseconds")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<i64, A::Error> {
+            if map.next_key::<String>()?.as_deref() != Some("ms") {
+                return Err(A::Error::missing_field("ms"));
+            }
+            let time = map.next_value()?;
+            if map.next_key::<serde::de::IgnoredAny>()?.is_some() {
+                return Err(A::Error::custom("extra clock field"));
+            }
+            Ok(time)
+        }
+    }
+    input.deserialize_map(Clock)
 }
 
 /// The bytes of a file, or the `semaprax.filesystem.v1` status of the read.
@@ -320,6 +344,16 @@ impl Recording {
             return Err(refuse("invalid recording"));
         }
         Ok(recording)
+    }
+
+    /// The converter has no policy to replay. Require the same ordered,
+    /// duplicate-free grant spelling a recorder uses before taking a time.
+    pub(super) fn grants_clock(&self) -> bool {
+        if self.granted.len() > EFFECTS.len() {
+            return false;
+        }
+        let grants = EFFECTS.map(|effect| self.granted.iter().any(|name| name == effect));
+        grants[5] && self.granted == granted_names(grants)
     }
 
     pub(super) fn take_stdin(&mut self) -> Vec<u8> {

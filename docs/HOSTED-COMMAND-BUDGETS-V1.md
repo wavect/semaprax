@@ -278,7 +278,12 @@ gives `call`, `recorded` and `actual`. A null name stands for the end of that
 side. Step counts are recorded but not compared.
 
 [`semaprax test <file.spx> --from-recording <file>`](PROJECT-TEST-CASES-V1.md#a-test-from-a-recording)
-prints a recorded run as a test on declared inputs.
+prints a recorded run as a test on declared inputs. For a clock-using
+entry, conversion requires the recorded `clock.read` grant and one or more
+identical, bounded times. Each `clock_read` answer is an object containing
+only the integer `ms`. The generated test has one fixed `@given_clock`.
+Conversion checks the read count and result without sampling a clock. The
+recording supplies test data and cannot authorize any host operation.
 
 Both flags use the interpreter. They refuse `--native`, `--wasm` and
 `--policy-preview`. Recording needs owner-only file creation and is refused

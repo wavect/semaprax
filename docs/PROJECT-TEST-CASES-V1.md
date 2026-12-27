@@ -385,14 +385,24 @@ go with the option.
 prints a test that repeats a
 [recorded run](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) of a
 function in that file, to append to the file. The name is `test_recorded` when
-none is given. It declares the arguments, stdin and files that the run read,
-expects its output, and checks its result. It changes no file.
+none is given. It declares the arguments, stdin, clock and files that the run
+read, expects its output, and checks its result. It changes no file.
 
 The command first runs the test, and prints nothing when it does not pass, so a
 program that changed since the recording is reported with the difference. It
-also exits with status 1 if a run did not return, a read failed, the program
-read the clock, a file changed between reads or the bytes were invalid UTF-8. A recording contains the data the run
-read, and so does the test.
+also exits with status 1 if a run did not return, a read failed, a file
+changed between reads or the bytes were invalid UTF-8. A recording contains
+the data the run read, and so does the test.
+
+For an entry that uses `clock.read`, conversion requires a recorded grant
+and at least one `clock_read` answer. Every answer must contain the same
+[in-range time](#a-given-clock). The case has one `@given_clock`. The
+converter checks the number of clock reads when it runs the case and
+refuses a truncated trace. It never substitutes zero or the current time
+for a missing answer. A clock answer for an entry without that effect
+is also refused. The generated case fixes the time without asserting a
+call count on future test runs. Use [command replay](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run)
+to compare the full call order.
 
 `--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
 with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
@@ -446,7 +456,8 @@ The interpreter and native tests return the same time for every read in
 the test, including its callees and all combinations of other answers.
 Other tests choose their own times. Neither engine samples the host clock.
 A comparison requires equal inputs and an `--as-test` witness keeps the
-chosen time. Clock reads remain excluded from `--from-recording`.
+chosen time. A [converted recording](#a-test-from-a-recording) can supply
+that time too.
 
 A Rust runner can instead supply one time for all clock-using cases with
 `declared_inputs::tests_at`. Combining that input with `@given_clock`, even

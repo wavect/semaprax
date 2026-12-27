@@ -28,7 +28,7 @@ mod recorded;
 mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
-pub use recorded::{case_from_recording, RecordedRun};
+pub use recorded::{case_from_recording, case_from_recording_with_clock_reads, RecordedRun};
 pub use witness::{case_from_difference, WitnessCase};
 pub mod effects;
 

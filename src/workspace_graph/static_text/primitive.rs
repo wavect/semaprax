@@ -48,7 +48,7 @@ pub(super) fn ty(ty: &Type) -> Option<hir::ResolvedType> {
         Type::OnceFunctionI64 => R::OnceFunctionI64,
         Type::OnceFunctionI64Pair => R::OnceFunctionI64Pair,
         Type::MutFunctionI64 => R::MutFunctionI64,
-        Type::Never | Type::Named { .. } | Type::Function { .. } => return None,
+        Type::Never | Type::U32 | Type::Named { .. } | Type::Function { .. } => return None,
     })
 }
 fn ownership(param: &crate::ast::Param, ty: &hir::ResolvedType) -> Option<hir::OwnershipMode> {

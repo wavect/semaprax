@@ -122,6 +122,10 @@ pub(super) fn default_expr_expanded_cost_with_layout(
             identity_slots: 7,
             identity_carriers: 6,
         }),
+        Type::U32 => Err(vec![graph_error(
+            "SPX-G173",
+            "u32 has no synthesizable workspace default",
+        )]),
         Type::ArrayU8(_)
         | Type::Bytes
         | Type::OnceFunction
@@ -369,6 +373,12 @@ pub(super) fn default_expr(
                 }],
             }
         }
+        Type::U32 => {
+            return Err(vec![Diagnostic::io_static(
+                "SPX-G173",
+                "u32 has no synthesizable workspace default",
+            )]);
+        }
         Type::ArrayU8(_)
         | Type::Bytes
         | Type::OnceFunction
@@ -537,6 +547,53 @@ mod tests {
 use type @id("row") from defaults.provider as ImportedRow;
 @id("main") fn main()->i64 {0}
 "#;
+
+    #[test]
+    fn staged_u32_cannot_supply_a_workspace_signature_or_default() {
+        use crate::workspace_graph::{
+            constructor_failure::{receiving::Receiver, typed::Failure},
+            signature_type_is_admitted,
+        };
+        let caller = crate::parse(CALLER, "caller.spx").unwrap();
+        let authored = BTreeMap::new();
+        let admitted = |ty| {
+            signature_type_is_admitted(
+                "defaults.provider",
+                ty,
+                &caller,
+                &authored,
+                &[],
+                &mut BTreeSet::new(),
+            )
+        };
+        assert!(admitted(&Type::I32));
+        assert!(!admitted(&Type::U32));
+        for owned in [false, true] {
+            let cost = default_expr_expanded_cost(
+                &Type::U32,
+                "defaults.provider",
+                &caller,
+                &authored,
+                &[],
+                &mut [BTreeMap::new(), BTreeMap::new()],
+                &mut BTreeSet::new(),
+                owned,
+            );
+            assert_eq!(cost.err().unwrap()[0].code, "SPX-G173");
+            let expected = default_expr(&Type::U32, &[], owned).unwrap_err();
+            assert_eq!(expected[0].code, "SPX-G173");
+            let ((), refused, _, first) =
+                crate::bounded_output::with_limit_usage_refusal(8 * 1024 * 1024, || {
+                    let inline = super::inline::default_expr(&Type::U32, &[], owned).unwrap_err();
+                    assert_eq!(inline.diagnostics(), expected.as_slice());
+                    let mut owner = Receiver::acquire().unwrap();
+                    let error =
+                        super::typed::default_expr(&Type::U32, &[], owned, &mut owner).unwrap_err();
+                    assert!(matches!(error, Failure::One(d) if d == expected[0]));
+                });
+            assert!(!refused && first.is_none());
+        }
+    }
 
     #[test]
     fn concrete_record_vector_default_and_cost_preserve_the_exact_imported_alias() {

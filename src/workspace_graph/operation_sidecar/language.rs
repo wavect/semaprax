@@ -108,6 +108,18 @@ pub(super) fn collect(
     declarations: &mut [WorkspaceOperationDeclaration],
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
+    if let ExprKind::Uint32(value) = &source.kind {
+        return match &resolved.kind {
+            hir::ResolvedExprKind::Uint32(word)
+                if value == word
+                    && resolved.ty == hir::ResolvedType::U32
+                    && resolved.ownership == hir::OwnershipMode::Value =>
+            {
+                Ok(())
+            }
+            _ => Err(operation_sidecar_disagreement()),
+        };
+    }
     if let Some(result) = classes::collect(
         program,
         source,
@@ -233,4 +245,47 @@ pub(super) fn invariant_clause<'a>(
         loop_invariants::Step::Entry => None,
         loop_invariants::Step::Pass => args.first().zip(resolved_args.first()),
     })
+}
+
+#[test]
+fn staged_u32_occurrence_requires_the_exact_word_type_and_ownership() {
+    let program = crate::parse(
+        r#"module words; @id("main") fn main()->i64 {0}"#,
+        "words.spx",
+    )
+    .unwrap();
+    // Reuse a real expression identity. Only the local occurrence relation
+    // is under test here, independent of workspace entry-point admission.
+    let mut resolved = hir::resolve(&program).unwrap().functions.remove(0).body;
+    let source = Expr {
+        kind: ExprKind::Uint32(u32::MAX),
+        span: resolved.span,
+    };
+    let occurrences = |node: &hir::ResolvedExpr| {
+        super::collect_operation_expr_occurrences(
+            &program,
+            &source,
+            node,
+            &[],
+            "main",
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &mut [],
+            &mut [],
+        )
+    };
+    resolved.kind = hir::ResolvedExprKind::Uint32(u32::MAX);
+    resolved.ty = hir::ResolvedType::U32;
+    resolved.ownership = hir::OwnershipMode::Value;
+    occurrences(&resolved).unwrap();
+    for ty in [hir::ResolvedType::Usize, hir::ResolvedType::I32] {
+        resolved.ty = ty;
+        assert_eq!(occurrences(&resolved).unwrap_err()[0].code, "SPX-G173");
+    }
+    resolved.ty = hir::ResolvedType::U32;
+    resolved.ownership = hir::OwnershipMode::Own;
+    assert_eq!(occurrences(&resolved).unwrap_err()[0].code, "SPX-G173");
+    resolved.ownership = hir::OwnershipMode::Value;
+    resolved.kind = hir::ResolvedExprKind::Uint32(0);
+    assert_eq!(occurrences(&resolved).unwrap_err()[0].code, "SPX-G173");
 }

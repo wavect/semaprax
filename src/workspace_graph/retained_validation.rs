@@ -1271,6 +1271,7 @@ fn collect_resolved_expression_type_sites<'a>(
         }
         hir::ResolvedExprKind::Int(_)
         | hir::ResolvedExprKind::Int32(_)
+        | hir::ResolvedExprKind::Uint32(_)
         | hir::ResolvedExprKind::Char(_)
         | hir::ResolvedExprKind::Uint8(_)
         | hir::ResolvedExprKind::Usize(_)

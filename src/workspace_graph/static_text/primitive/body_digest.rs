@@ -508,7 +508,8 @@ impl<const BYTE_ITERATOR: bool> Encoder<'_, BYTE_ITERATOR> {
                 self.text(variant.as_str())?;
                 self.text(case.as_str())
             }
-            E::Closure { .. }
+            E::Uint32(_)
+            | E::Closure { .. }
             | E::FunctionReference { .. }
             | E::Invoke { .. }
             | E::LiteralFormat { .. }

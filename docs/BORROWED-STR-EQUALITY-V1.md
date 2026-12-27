@@ -25,7 +25,16 @@ Existing source/HIR validation precedes all receiving backend paths.
 
 The interpreter compares the actual borrowed backing. Native validates both
 length-delimited views before a length check and bounded memcmp (no empty
-pointer dereference). Aggregate Wasm reuses its authenticated StartsWith
+pointer dereference). For each operand of `==` and `!=`, native code may
+reuse an earlier complete check under the same immutable direct-binding
+rule as `str_byte_at`. Foreign parameters still undergo validation at entry,
+even when the comparison will fail on length. Literals, aliases, projections
+and values without that proof retain the check at the comparison site.
+In a keyword match each attempted literal still incurs validation. The
+`borrowed_text_byte_at::native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views`
+probe counts these calls separately from checks of the input at O0 and O2.
+
+Aggregate Wasm reuses its authenticated StartsWith
 receiver and exact length equality: tagged owned/provider handles stay tagged,
 while ordinary guest views use the existing range helper. Neither route uses
 packed pointer identity as equality.

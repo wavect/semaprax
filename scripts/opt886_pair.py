@@ -141,6 +141,18 @@ def exercise(root, output, arms, raw, overlay, env, fetch, lock):
             compare_case(selector, arms[0]["cases"][i], arm["cases"][i])
 
 
+def audited_inputs(pair, result):
+    pins, raw, overlay = fixture.audit(pair)
+    if pair == "888":
+        result["historical_compatibility"] = {
+            "reason": "E0026 src/project/json_codec/decode_only.rs:506 SuperMethod lacks type_arguments",
+            "original": "https://github.com/wavect/semaprax/actions/runs/52108374595/job/161125402783",
+            "pristine_source": False,
+        }
+    result.update(blobs=pins, overlay={p: fixture.sha256(b).hexdigest() for p, b in overlay.items()})
+    return raw, overlay
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pair", required=True, choices=PAIRS)
@@ -183,8 +195,7 @@ def main():
             except subprocess.CalledProcessError:
                 require(args.fetch_missing, f"missing {tip}")
                 git(ROOT, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin", tip)
-        pins, raw, overlay = fixture.audit()
-        result.update(blobs=pins, overlay={p: fixture.sha256(b).hexdigest() for p, b in overlay.items()})
+        raw, overlay = audited_inputs(args.pair, result)
         with tempfile.TemporaryDirectory(dir=scratch, prefix="opt886-") as directory:
             for tip in PAIRS[args.pair]:
                 root = Path(directory) / tip

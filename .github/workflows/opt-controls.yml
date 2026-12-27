@@ -132,66 +132,60 @@ jobs:
           test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
           python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
           python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
-      - name: Compare ordered loan endpoints and authenticated dependency closure
+      - name: Check modular alias filters and exact declaration comparison
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          local=workspace_graph::expected_projection::shared_local_callees
+          session=$local::modular_session
+          prior=workspace_graph::validation::before3345
+          cases=(
+            "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
+            "$session::alias_tests::alias_filter_collisions_hits_partial_scans_and_work_refusal"
+            "$session::alias_tests::alias_filter_exact_work_boundary_and_excluded_session"
+            "$session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            "$session::tests::every_competing_alias_kind_closes_owner_or_target_even_without_provider"
+            "$session::tests::foreign_function_context_lender_and_optional_work_never_mint_modular_slots"
+            "$session::tests::actual_imported_module_proof_pays_exact_short_zero_and_drops_completely"
+            "$session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles"
+            "$local::modular_pair::tests::selector_and_real_modular_pair_keep_exact_short_zero_sticky_and_full_drop"
+            "$local::modular_pair::tests::full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms"
+            "$prior::prior_receiver_reconstructs_complete_validation_source"
+            "$prior::differential::exact_five_fields_key_domain_and_delayed_error_order_match_prior_receiver"
+            "$prior::differential::lookup_slots_key_and_first_refusal_are_paid_before_use"
+            "$prior::differential::whole_receiver_invoice_exact_short_and_actual_backing_through_drop"
+            "workspace_graph::tests::static_protocol::compact_validation_index_preserves_cross_module_signature_and_identity_proof"
+            "workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::all_four_complete_consumers_match_independent_previous_receivers_and_six_diagnostic_fields"
+            "workspace_graph::shape_identity::source_controls::complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved"
+            "workspace_graph::shape_identity::tests::both_complete_callers_keep_original_results_all_six_diagnostic_fields_and_budget_order"
+          )
+          log="$RUNNER_TEMP/declarations.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check the shipped Report schema and borrowed JSON boundaries
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           cases=(
-            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_exact_order_payment_and_release
-            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reject_foreign_owner_before_reading
-            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reconcile_complete_funded_attachment
-            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_single_slice_preserves_union_and_payer_frontiers
-            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_single_slice_reconciles_paid_plans
-            loan_plan::cfg_directory::tree::height_tests::compact_height_compiles_the_complete_previous_tree_and_map
-            loan_plan::cfg_directory::tree::height_tests::compact_height_real_layouts_exact_short_sticky_and_drop
-            loan_plan::cfg_directory::tree::height_tests::compact_height_removal_rebalances_and_drains_in_order
-            loan_plan::cfg_directory::tests::full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debits
-            loan_plan::cfg_directory::live_receivers_tests::paid_seed_clone_cursor_and_remove_literal_heap_debit_exact_short_full_drop
-            loan_plan::paid_cfg::root_cursor_tests::root_cursor_exact_short_sticky_and_complete_drop
-            loan_plan::paid_candidate::terminal_tests::candidate_terminal_exact_alias_lookups_payment_and_drop
-            hir::canonical_loan_storage::caller::stream::tests::entire_immediate_sources_and_independent_old_receivers_are_authenticated
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::successor::successor_duplicate_and_foreign_keys_never_publish_or_pay_for_a_link
-            project::program_link::tests::a_dependency_is_joined_as_far_as_the_project_calls_it
-            project::program_link::tests::a_dependency_has_only_the_authority_of_the_entry_module
-            project::program_link::tests::a_dependency_does_not_import_the_project
-            project::program_link::tests::import_closure_preserves_membership_order_and_parse_refusals
-            project::program_link::tests::import_closure_indexes_dense_repeated_cycles_once
+            "standard_library::application_json::collection_response::multi_string::collection_response_shiftsim_report_matches_wire_and_byte_limits_on_three_backends"
+            "standard_library::application_json::collection_response::multi_string::collection_response_two_strings_round_trips_utf8_nul_and_exact_output_on_three_backends"
+            "string_settlement::bulk_utf8::json_value_copies_only_scanned_tokens_from_borrowed_input"
+            "printing_web::json_values::fmt_leaves_out_the_type_and_the_functions"
+            "printing_web::json_values::borrowed_json_tokens_keep_alternate_spellings_and_slice_boundaries"
+            "printing_web::json_values::parsing_alone_does_not_reserve_the_projection_helper"
+            "printing_web::json_values::compact_json_edits_on_both_sides_of_the_slice_limit"
+            "printing_web::json_values::unwrap::unwrap_passes_the_final_diagnostic_byte_to_the_contract"
+            "printing_web::json_values::unwrap::unwrap_builds_one_view_of_the_long_diagnostic"
           )
-          log="$RUNNER_TEMP/loan-and-dependencies.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --nocapture --test-threads=1 --format pretty 2>&1 | tee "$log"
-          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
-      - name: Exercise dependency linking on both backends and standalone call spans
-        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          failed=0
-          check_rows() {
-            local kind=$1 target=$2 name
-            shift 2
-            local log="$RUNNER_TEMP/$target-check.log"
-            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
-            for name in "$@"; do
-              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
-            done
-          }
-          check_rows --test project program_main::a_program_calls_bundled_packages_on_both_engines
-          cases=(
-            cli_driver::cli::lsp::hierarchy::tests::standalone_call_extents_visit_each_declaration_once
-            cli_driver::cli::lsp::hierarchy::tests::standalone_call_extents_preserve_method_record_and_missing_spans
-            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
-            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
-          )
-          check_rows --bin semaprax "${cases[@]}"
-          cases=(
-            language_server::names::language_server_nested_manifest_skips_only_unlisted_projects_within_the_open_folder
-            language_server::names::language_server_nested_manifest_keeps_the_nearest_owner_and_its_refusals
-            language_server::hierarchy::language_server_imports_resolve_split_module_headers_in_current_project_text
-          )
-          check_rows --test projections "${cases[@]}"
-          exit "$failed"
+          log="$RUNNER_TEMP/json.log"
+          cargo test --offline --locked --color never -p semaprax --test project --test native --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

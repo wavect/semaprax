@@ -535,6 +535,16 @@ can therefore cost more. Whole immediate-linear and pre-proof forecasts remain
 independent controls; application fit and net savings require current execution.
 Source and regression definitions await executable qualification (#898).
 
+For the modular local-call proof, a session with at least eight aliases can
+remember the first complete unsuccessful alias scan (#3344). Each spelling
+sets a bit from its first byte and length. A clear bit rules out a match.
+A set bit requires the original scan, even for known collisions. A partial
+scan publishes nothing. All probes and construction pay for their work and
+storage. A negative probe still debits the full prior logical comparison work
+from the sum of alias lengths, the count and the query length. Two words
+formerly holding arities hold the mask and sum. Arity comes from the same
+authenticated immutable function. Cold and collision-heavy cases can cost more.
+
 In the final uncached mode 6 pair only, the resolver places ordinary
 preconditions and postconditions directly in expression vectors and the body
 directly in the function. Each authenticated local literal, unary, binary,
@@ -594,7 +604,14 @@ Vec/Box wrapper identity), then drops before the next module resolves; only
 the filtered `WorkspaceResolvedModule` and those compact facts remain. The
 mode-six receipt charges the accumulated filtered output and compact evidence
 beside one current full synthetic AST/HIR, rather than summing full HIR for
-every completed module. The cross-module checks compare that extracted evidence exactly. A semantic
+every completed module. The cross-module checks compare that extracted evidence exactly.
+For a retained local declaration the validator compares kind, origin, owner,
+path and module against the immutable expected row while the HIR is live
+(#3345). It pays for a borrowed lookup, map slots and an owned key, and
+retains a comparison bit with the key. Duplicates still fail immediately.
+After extraction the first differing actual key precedes the first missing
+key in diagnostic order. Only the complete expected map is returned.
+A semantic
 frontend stages both synthetic AST and HIR in its checked-module cache, so it
 stops at the earlier summed receipts and never selects this final fallback.
 

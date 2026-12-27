@@ -66,56 +66,16 @@ impl<'p, const N: usize> Lookup<'p> for Directory<'p, N> {
         if compiler_dispatch(name, arity, proof) {
             return Loan::NONE;
         }
-        // Last position is raw immutable-header DATA only. It cannot bypass
-        // Names, multiplicity or any selected target check below. No checked
-        // call result, arity verdict or provider association is retained.
-        bill!(proof; (Option<usize>, Option<usize>, usize, bool));
-        let mut found = None;
-        if let Some(last) = self.last {
-            bill!(proof; usize);
-            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
-            bill!(proof; 4 * &str);
-            bill!(proof; 2 * bool);
-            if str::eq(self.rows[last].name, name) {
-                bill!(proof; Option<usize>);
-                found = Some(last);
-                #[cfg(test)]
-                note(Event::LastHit);
-            }
-        }
-        bill!(proof; (Option<usize>, usize, usize));
-        let lower = match found {
-            Some(position) => position,
-            None => {
-                bill!(proof; 2 * (&Self, &str, &mut Proof, Option<usize>));
-                bill!(proof; (Option<usize>, usize));
-                let Some(position) = self.find(name, proof) else {
-                    return Loan::NONE;
-                };
-                bill!(proof; Option<usize>);
-                self.last = Some(position);
-                position
-            }
-        };
-        bill!(proof; (usize, usize, bool));
-        if lower + 1 < self.len {
-            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
-            bill!(proof; 4 * &str);
-            bill!(proof; 2 * bool);
-            if str::eq(self.rows[lower + 1].name, name) {
-                return Loan::NONE;
-            }
-        }
-        bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
+        let row = unique_header!(self, name, proof, Loan::NONE);
         bill!(proof; &Source<'_>);
         // A unique raw header is not a checked target. Preserve all original
         // live provider/identity/generic/arity predicates here, per query.
         bill!(proof; 2 * Loan<'_>);
-        let local = match &self.rows[lower].source {
+        let local = match &row.source {
             Source::Function(function) => Some(*function),
             _ => None,
         };
-        let function = match &self.rows[lower].source {
+        let function = match &row.source {
             Source::Empty => return Loan::NONE,
             Source::Interface(import) => {
                 proof.charge(import);

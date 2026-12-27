@@ -38,7 +38,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check --triage-json\n",
     "semaprax check --brief-json\n",
     "semaprax check --fs-readonly-json\n",
-    "semaprax check --edits-json [--multi] [--full]\n",
+    "semaprax check --edits-json [--multi] [--full|--summary]\n",
     "semaprax check --session-json [--verdict-json|--triage-json|--editor-json]\n",
 ];
 

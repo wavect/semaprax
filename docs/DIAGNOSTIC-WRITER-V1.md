@@ -336,7 +336,7 @@ session modes are invalid. No frame observes another frame's AST.
 `["source text"]`; each later frame is `["sha256:<lowercase hex>", start,
 end, "replacement"]`, with the digest of the immediately previous raw UTF-8
 source and a half-open byte span on UTF-8 boundaries. The previous source
-advances even after a source diagnostic. Each accepted frame flushes exactly the
+advances even after a source diagnostic. By default, each accepted frame flushes exactly the
 corresponding `--brief-json` reply before the next frame is read; the caller
 retains source and associates replies by order. The digest is an edit precondition,
 not a semantic revision, evidence, approval, or filesystem authority.
@@ -351,7 +351,7 @@ source diagnostic does not end the stream.
 
 ### Several replacements in one frame
 
-`check --edits-json [--multi] [--full]` accepts optional flags in that
+`check --edits-json [--multi] [--full|--summary]` accepts optional flags in that
 order. The initial frame remains `["source"]`. With `--multi`, subsequent
 frames have the form below.
 
@@ -367,6 +367,23 @@ final size must validate before constructing the next buffer. The compiler
 checks that result once, so changing a function and its callers together
 produces no intermediate missing-name diagnostics. All interactive limits
 still apply. No source file is modified.
+
+### Summary edit replies
+
+For an agent retaining every local buffer, add `--summary` to either edit
+format. Each frame produces a single LF-terminated array. A clean source
+returns `[]`. Otherwise the fields are `[errors,warnings,code,span]` from
+[batch triage](#batch-triage), without its run length. Count every diagnostic.
+Select the first error in compiler order or, in its absence, the first warning.
+The span is a half-open UTF-8 byte pair or null. A warning alone leaves the
+frame status at zero.
+
+Each reply is flushed independently, including identical summaries. Associate
+them by order with the exact source you retained. A summary carries no digest
+or permission to apply a fix. Use the retained source with `check --brief-json`
+for messages. For full help or a revision choose `--full` instead of
+`--summary`. The two options are mutually exclusive. The frame, input,
+output, reconstructed source and exit rules above apply unchanged.
 
 ### Full edit replies
 

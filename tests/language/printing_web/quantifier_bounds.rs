@@ -54,6 +54,13 @@ fn outer_list_elements_and_cast_indices_keep_their_own_bound_types() {
     for (element, ty) in [("i64", Type::I64), ("usize", Type::Usize)] {
         round_trip(&source(element, "usize", clause), ty);
     }
+    // An ordinary parameter used only after the nested range separator
+    // must also be captured. An inner binder only shadows a list element
+    // in the predicate, leaving its own upper bound in the outer scope.
+    let parameter = "forall i in 0..1: (exists j in 0..k: j == 0)";
+    round_trip(&source("i64", "usize", parameter), Type::Usize);
+    let shadowed = "forall j in v: (exists j in 0..j: j == 0)";
+    round_trip(&source("i64", "usize", shadowed), Type::I64);
     for clause in [
         "exists j in 0..v[k as usize]: j == 0",
         "exists j in 0..=v[k as usize]: j == 0",

@@ -672,6 +672,8 @@ fn nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds() {
         "y == 7 && (exists y in 0..1: y == 0)",
         "(exists y: i64 in 0..1: y == 0) && y == 7",
         "(exists y in 0..y: y == 0)",
+        "(exists y: i64 in 0..y: y == 0)",
+        "(exists z in 0..y: z == 0)",
     ] {
         let source = format!(
             "fn f() -> i64 requires forall i in 0..1: {condition} {{ 7 }}\n\

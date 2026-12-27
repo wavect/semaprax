@@ -419,6 +419,12 @@ fn bound(binders: &[Binder<'_>], at: usize, name: &str) -> bool {
         .any(|b| b.header.contains(&at) || b.name == name && b.predicate.contains(&at))
 }
 
+// A nested upper bound starts just after the two Dot tokens of `..`.
+// Its first identifier is a value read, unlike the field in `row.value`.
+fn follows_field_dot(tokens: &[Token], at: usize) -> bool {
+    at > 0 && is(tokens, at - 1, &K::Dot) && (at == 1 || !is(tokens, at - 2, &K::Dot))
+}
+
 /// A same-named inner binding is safe when all uses of the element name
 /// belong to it and no outer index read would be rewritten under it.
 pub(crate) fn shadowed_element(tokens: &[Token], element: &str, index: &str) -> Option<()> {
@@ -553,9 +559,7 @@ fn one(
             for (place, token) in condition.iter().enumerate() {
                 let named = matches!(&token.kind, K::Ident(word) if *word == variable)
                     && !bound(&binders, place, &variable)
-                    && !place
-                        .checked_sub(1)
-                        .is_some_and(|before| condition[before].kind == K::Dot);
+                    && !follows_field_dot(&condition, place);
                 if named {
                     // The text of the name is the text of the element.
                     read.extend(element.iter().cloned().map(|part| Token {
@@ -601,7 +605,8 @@ fn one(
             }
             let before = place.checked_sub(1).map(|before| &part[before].kind);
             let after = part.get(place + 1).map(|after| &after.kind);
-            let no_value = matches!(before, Some(K::Dot | K::ColonColon))
+            let no_value = follows_field_dot(part, place)
+                || matches!(before, Some(K::ColonColon))
                 || matches!(after, Some(K::LParen | K::ColonColon | K::LBrace))
                 || matches!(after, Some(K::Lt))
                     && super::assertions::type_arguments(part, &closes, place + 1)

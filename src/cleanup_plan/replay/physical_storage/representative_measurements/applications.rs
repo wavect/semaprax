@@ -251,3 +251,103 @@ fn observe_cap_owners(allow_complete: bool) {
         );
     }
 }
+
+/// Original codec generation only. Compare the settled terminal attempt with
+/// the separate Project owner using scripts/opt3372_catalog.py. The largest
+/// debit can belong to a discarded retry and cannot identify the refusal.
+#[test]
+#[ignore = "diagnostic only, requires the original 64 MiB image and matched Catalog23 log"]
+fn original_cap_catalog_trace() {
+    use crate::bounded_output::stage_debits::{take_completed, take_last_completed};
+    const CAP: usize = 67_108_864;
+    assert_eq!(crate::workspace_graph::MAX_BUILDER_BYTES, CAP);
+    let (name, prefix) = APPLICATIONS[0];
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(name);
+    let original = digest(&source);
+    let scratch = TempDir::new(LABEL);
+    copy_application(&source, &scratch);
+    assert_eq!(digest(&scratch), original);
+
+    // Mirror catalog_scoped_records::stage, including its canonical fixed point.
+    let canonical =
+        |text: &str| crate::format::canonical(&crate::parse(text, "application-json.spx").unwrap());
+    assert_eq!(std::fs::read_dir(scratch.join("src")).unwrap().count(), 9);
+    for file in [
+        "app",
+        "app.command",
+        "request",
+        "response",
+        "model",
+        "order",
+        "restock",
+        "publication",
+        "tests",
+    ] {
+        let path = scratch.join(format!("src/{file}.spx"));
+        let text = canonical(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(canonical(&text), text);
+        std::fs::write(path, text).unwrap();
+    }
+    let staged = digest(&scratch);
+    take_completed();
+    take_last_completed();
+    let result = generate(&scratch, prefix.unwrap());
+    let last = take_last_completed().expect("Catalog must reach a resolved-core attempt");
+    let maximum = take_completed().unwrap();
+    assert_eq!(digest(&source), original);
+    assert_eq!(last.initial, CAP);
+    assert!(last.consumed <= maximum.consumed && maximum.consumed <= CAP);
+    assert_eq!(last.sum(), last.consumed);
+    assert_eq!(last.operation_debits.sum(), last.consumed);
+    let (help, refusal) = match result {
+        Ok(()) => {
+            assert!(last.first_operation_refusal.is_none() && last.first_site.is_none());
+            (None, None)
+        }
+        Err(errors) => {
+            assert_eq!(digest(&scratch), staged);
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, "SPX-G171");
+            assert_eq!(
+                error.message,
+                "Workspace Semantic Graph `builder_bytes` exceeds 67108864"
+            );
+            let first = last
+                .first_operation_refusal
+                .expect("terminal ledger refusal");
+            let site = last.first_site.expect("recorded static caller");
+            let stage = first.stage.expect("scoped refusal").label();
+            let help = error.help.clone().unwrap();
+            assert!(help.contains(&format!(
+                "resolved-core phase first sticky ledger refusal: requested {} bytes with {} remaining and {} reserved floor. Authenticated internal stage: {stage}.",
+                first.requested, first.remaining, first.floor
+            )));
+            let row = serde_json::json!({
+                "stage":stage, "requested":first.requested, "remaining":first.remaining,
+                "floor":first.floor, "file":site.file(), "line":site.line(), "column":site.column()
+            });
+            (Some(help), Some(row))
+        }
+    };
+    // Bind this test binary to the observed sources even when Cargo reuses
+    // prior build artifacts. Hash only after the actual budget has settled.
+    let compiled =
+        |bytes: &[u8]| format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(bytes)));
+    let files = serde_json::json!({
+        "src/bounded_output.rs": compiled(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bounded_output.rs"))),
+        "src/workspace_graph.rs": compiled(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph.rs"))),
+        "src/workspace_graph/validation.rs": compiled(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/validation.rs")))
+    });
+    eprintln!(
+        "OPT3372 {}",
+        serde_json::json!({
+            "source":original, "canonical":staged, "mode":last.mode, "compiled":files,
+            "initial":last.initial, "prebound":last.prebound, "layouts":last.layouts,
+            "maximum_consumed":maximum.consumed, "consumed":last.consumed,
+            "help":help, "first":refusal
+        })
+    );
+}

@@ -39,16 +39,31 @@ async function api(method, url, body) {
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
 let I = Object.create(null); // path -> Map(id -> row)
 let ME = null, SETUP = false; // signed-in account row; setup mode
-const decode = (e, o) => { const { row } = rt.decodeRow(e, enums, o, true); row.$c = rt.decodeComputed(e, enums, o); return row; };
+const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
+function decode(e, o) {
+  const { row, errors } = rt.decodeRow(e, enums, o, true);
+  if (errors.length || !rt.isJSONNumber(o.id) || row.id === undefined || row.id <= 0n ||
+      e.fields.some((f) => badNumber(f, o[f.name]))) throw new Error("invalid row for " + e.path);
+  row.$c = rt.decodeComputed(e, enums, o);
+  for (const c of e.computed || []) {
+    const v = o[c.name];
+    if (typeof row.$c[c.name] === "object" ? typeof v?.error !== "string" : badNumber(c, v))
+      throw new Error("invalid computed value for " + e.path);
+  }
+  return row;
+}
 async function loadAll() {
   const res = await Promise.all(entities.map((e) => api("GET", "/api/" + e.path)));
-  if (res.some((r) => r.status === 401)) return false;
-  D = Object.create(null); I = Object.create(null);
+  if (ACC && res.some((r) => r.status === 401)) return null;
+  const rows = Object.create(null), index = Object.create(null);
   entities.forEach((e, i) => {
-    D[e.path] = (Array.isArray(res[i].data) ? res[i].data : []).map((o) => decode(e, o));
-    I[e.path] = new Map(D[e.path].map((r) => [r.id, r]));
+    const { status, data } = res[i];
+    if (status !== 200 || !Array.isArray(data)) throw new Error("invalid collection for " + e.path + " (" + status + ")");
+    rows[e.path] = data.map((o) => decode(e, o));
+    index[e.path] = new Map(rows[e.path].map((r) => [r.id, r]));
+    if (index[e.path].size !== data.length) throw new Error("duplicate id for " + e.path);
   });
-  return true;
+  return { rows, index };
 }
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
@@ -188,9 +203,13 @@ function entryView(en, withRow) {
 }
 function historyBox(url, withRow) {
   const box = h("div", {}, h("p", { class: "mut" }, "Loading…"));
-  api("GET", url).then((res) => box.replaceChildren(Array.isArray(res.data) && res.data.length
-    ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
-    : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable")));
+  const my = seq;
+  api("GET", url).then((res) => {
+    if (my !== seq) return;
+    box.replaceChildren(Array.isArray(res.data) && res.data.length
+      ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
+      : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable"));
+  }).catch(() => { if (my === seq) box.textContent = "history unavailable"; });
   return box;
 }
 
@@ -272,14 +291,33 @@ async function del(e, row) {
 }
 
 // ---- accounts ----
+let changingSession = false;
+function clearSession() {
+  for (const key of Object.keys(LS)) delete LS[key];
+  D = Object.create(null); I = Object.create(null);
+  ME = null; SETUP = false;
+  $nav.replaceChildren(); $who.replaceChildren(); $main.replaceChildren();
+}
 function signIn() {
-  $nav.replaceChildren(); $who.replaceChildren();
+  clearSession();
   const login = h("input", { type: "text", autocomplete: "username" }), pw = h("input", { type: "password", autocomplete: "current-password" }), err = h("div", { class: "err", role: "alert" });
   const submit = async (ev) => {
     ev.preventDefault();
-    const res = await api("POST", "/api/session", JSON.stringify({ login: login.value, password: pw.value }));
-    if (res.status === 200) return void route();
-    err.textContent = (res.data && res.data.error) || "sign-in failed (" + res.status + ")";
+    if (changingSession || !login.isConnected) return;
+    changingSession = true;
+    ++seq;
+    try {
+      const res = await api("POST", "/api/session", JSON.stringify({ login: login.value, password: pw.value }));
+      if (res.status !== 200) {
+        err.textContent = res.data?.error || "sign-in failed (" + res.status + ")";
+        return;
+      }
+    } catch {
+      err.textContent = "Cannot reach the server";
+      return;
+    } finally { changingSession = false; }
+    clearSession();
+    await route();
   };
   $main.replaceChildren(h("div", { class: "card signin" }, h("h1", {}, "Sign in to " + app.title),
     h("form", { onsubmit: submit, novalidate: true }, h("label", {}, ACC.login, login), h("label", {}, "password", pw), err,
@@ -287,8 +325,18 @@ function signIn() {
   login.focus();
 }
 async function signOut() {
-  await api("DELETE", "/api/session");
-  ME = null; location.hash = "#/"; route();
+  if (changingSession || !ME) return;
+  changingSession = true;
+  ++seq;
+  clearSession();
+  try {
+    const res = await api("DELETE", "/api/session");
+    if (res.status !== 204 && res.status !== 401) throw new Error("sign-out failed (" + res.status + ")");
+  } catch (err) {
+    return unavailable(err);
+  } finally { changingSession = false; }
+  if (location.hash !== "#/") location.hash = "#/";
+  else await route();
 }
 
 // ---- router ----
@@ -298,20 +346,36 @@ function drawNav(cur) {
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
 let seq = 0;
+function unavailable(err) {
+  clearSession();
+  $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
+    " ", h("button", { onclick: route }, "Retry")));
+}
 async function route() {
-  const my = ++seq;
-  const [p, id, act] = location.hash.replace(/^#\/?/, "").split("/");
+  if (changingSession) return;
+  const my = ++seq, hash = location.hash;
+  const current = () => my === seq && hash === location.hash;
+  const [p, id, act] = hash.replace(/^#\/?/, "").split("/");
   try {
+    let setup = false, me = null;
     if (ACC) {
       const s = await api("GET", "/api/session");
-      if (my !== seq) return;
+      if (!current()) return;
       if (s.status === 401) return signIn();
-      SETUP = !!(s.data && s.data.setup === true);
-      ME = SETUP ? null : decode(ents[ACC.entity], s.data);
+      if (s.status !== 200) throw new Error("invalid session (" + s.status + ")");
+      setup = s.data?.setup === true && Object.keys(s.data).length === 1;
+      if (!setup) me = decode(ents[ACC.entity], s.data);
     }
-    if (!(await loadAll())) return void (my === seq && signIn());
-  } catch (err) { $main.replaceChildren(h("div", { class: "flash" }, "Cannot reach the server: " + err.message)); return; }
-  if (my !== seq) return;
+    const data = await loadAll();
+    if (!current()) return;
+    if (!data) return signIn();
+    if (ME?.id !== me?.id || SETUP !== setup) clearSession();
+    ME = me; SETUP = setup;
+    D = data.rows; I = data.index;
+  } catch (err) {
+    if (current()) unavailable(err);
+    return;
+  }
   drawNav(p || "");
   const e = ents[p];
   let view;

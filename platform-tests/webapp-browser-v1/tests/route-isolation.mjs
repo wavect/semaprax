@@ -1,0 +1,107 @@
+import { expect } from "@playwright/test";
+
+// Continue the signed-in TeamDesk smoke test. Delay only the chosen collection
+// read. The session, other collections and both authentication writes stay real.
+export async function routeIsolation(page, baseURL) {
+  const errors = [];
+  const onError = (error) => errors.push(error.message);
+  page.on("pageerror", onError);
+  const go = (path) => page.goto(new URL("#/" + path, baseURL).href);
+  const task = page.getByRole("row").filter({ hasText: "Browser smoke task" });
+  const filter = page.getByLabel("filter status");
+  const search = page.getByLabel("search", { exact: true });
+  const heading = page.getByRole("heading", { name: "Task list", exact: true });
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const probe = window.routeProbe = { original, writes: [], pending: 0 };
+    window.fetch = async (url, opts) => {
+      if (url === "/api/session" && opts.method !== "GET") probe.writes.push(opts.method);
+      if (url === "/api/task" && probe.next) {
+        const mode = probe.next;
+        probe.next = null;
+        if (mode === "malformed") return Response.json([{ id: 1 }]);
+        if (mode === "failed") return Response.json([], { status: 503 });
+        await new Promise((resolve) => { probe.release = resolve; });
+        if (mode === "reject") throw new Error("late read failure");
+        // Use the same task boundary as the rejected read. No network or
+        // response stream remains between release and the stale continuation.
+        return { status: 200, text: async () => "[]" };
+      }
+      if (!probe.next && !probe.release) return original(url, opts);
+      // Wait until even the slower sibling collection bodies have arrived
+      // before releasing the held read, so it really completes the old load.
+      probe.pending++;
+      const response = await original(url, opts);
+      const text = await response.text();
+      probe.pending--;
+      return { status: response.status, text: async () => text };
+    };
+  });
+  const arm = (mode) => page.evaluate((mode) => { window.routeProbe.next = mode; }, mode);
+  try {
+    for (const mode of ["success", "reject"]) {
+      const old = await heading.elementHandle();
+      await arm(mode);
+      await go("team");
+      await page.waitForFunction(() => window.routeProbe.release && !window.routeProbe.pending);
+      // The old list is still displayed during loading. Wait for its actual
+      // replacement before releasing the stale response.
+      await go("task");
+      await old.waitForElementState("hidden");
+      await old.dispose();
+      await expect(heading).toBeVisible();
+      await page.evaluate(() => {
+        window.routeProbe.release();
+        window.routeProbe.release = null;
+      });
+      // Redraw from the live collection rather than merely inspecting old DOM.
+      await search.fill(mode === "success" ? "smoke" : "Browser");
+      await expect(task).toBeVisible();
+      await expect(filter).toHaveValue("Doing");
+    }
+
+    for (const mode of ["failed", "malformed"]) {
+      await arm(mode);
+      await page.goBack();
+      const retry = page.getByRole("button", { name: "Retry" });
+      await expect(retry).toBeVisible();
+      await expect(page.getByText("No rows.", { exact: true })).toHaveCount(0);
+      await retry.click();
+      await expect(page.getByRole("heading", { name: "Team list", exact: true })).toBeVisible();
+      await page.goForward();
+      await expect(task).toBeVisible();
+    }
+
+    await search.fill("Browser smoke");
+    await filter.selectOption("Doing");
+    await page.getByRole("button", { name: "Sign out" }).evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+    await expect(page.locator("#who")).toBeEmpty();
+    await expect(page.locator("#nav")).toBeEmpty();
+    await expect(task).toHaveCount(0);
+    expect((await page.request.get(new URL("api/session", baseURL).href)).status()).toBe(401);
+    await page.getByLabel("email").fill("smoke-admin@example.test");
+    await page.getByLabel("password").fill("browser-smoke-passphrase");
+    await page.getByRole("button", { name: "Sign in" }).evaluate((button) => {
+      button.form.requestSubmit();
+      button.form.requestSubmit();
+    });
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await go("task");
+    await expect(task).toBeVisible();
+    await expect(search).toHaveValue("");
+    await expect(filter).toHaveValue("");
+    await expect(page.getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", "/api/task?format=csv");
+    expect(await page.evaluate(() => window.routeProbe.writes)).toEqual(["DELETE", "POST"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.evaluate(() => {
+      window.fetch = window.routeProbe.original;
+      delete window.routeProbe;
+    });
+    page.off("pageerror", onError);
+  }
+}

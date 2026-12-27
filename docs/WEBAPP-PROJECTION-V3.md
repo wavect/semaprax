@@ -28,6 +28,22 @@ sign-out and entity mutations return 401; a signed-in request with a missing or
 mismatched token returns 403. These tokens supplement the existing SameSite cookie and do not grant permissions.
 Existing HTTP clients must adopt this explicit mutation protocol.
 
+## Browser route and session state
+
+Each hash navigation stages its account, setup flag, readable collections and
+row indexes together. Only the current navigation can publish them or show a
+load error. This also applies to browser back and forward navigation. A failed
+collection request, invalid array or invalid row gives a retryable error.
+A genuine empty array still displays an empty list. A session-required 401
+returns the user to sign-in. Late history responses cannot change a newer view.
+
+The generated client serializes sign-in and sign-out. It discards rows, indexes,
+searches, filters, sorting and pagination when signing out, receiving a session
+refusal, changing account or setup identity, or clearing a failed load. Signing
+back in starts with fresh list state even for the same account. This is local
+to the current page. Independent HTTP reads do not constitute an atomic server
+snapshot, and the server checks permissions on every request.
+
 ## Row-aware create preflight
 
 For a row-aware `can_write` policy, the generated server evaluates the

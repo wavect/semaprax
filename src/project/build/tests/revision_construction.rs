@@ -56,6 +56,45 @@ fn prelude_calls(sites: &[String]) -> usize {
     sites.iter().filter(|s| s.contains("prelude.rs:")).count()
 }
 
+// This fixture's single successful core attempt dominates canonical source
+// bytes. The typed reporting bank replaces the ordinary forwarding bank.
+// Predict the entire typed artifact from the ordinary one, without taking any
+// budget or digest field from the observed typed JSON.
+fn reporting_graph(current: &BuiltProject, controls: usize) -> String {
+    use sha2::{Digest, Sha256};
+    let graph = current.semantic.graph();
+    let value: serde_json::Value = serde_json::from_str(graph).unwrap();
+    let ordinary =
+        usize::try_from(value["budget"]["used_builder_bytes"].as_u64().unwrap()).unwrap();
+    let forwarding = workspace_graph::graph_forwarding_controls::<Vec<Diagnostic>>();
+    let typed = ordinary
+        .checked_sub(forwarding)
+        .unwrap()
+        .checked_add(controls)
+        .unwrap();
+    assert!(typed > ordinary);
+    let digest = |payload: &str| {
+        let mut hash = Sha256::new();
+        hash.update(b"semaprax.project-semantic-graph.artifact-digest.v1\0");
+        hash.update((payload.len() as u64).to_le_bytes());
+        hash.update(payload.as_bytes());
+        format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
+    };
+    let old_field = format!(r#","graph_digest":"{}""#, current.semantic.graph_digest());
+    let (prefix, rest) = graph.split_once(&old_field).unwrap();
+    assert_eq!(
+        digest(&format!("{prefix}{rest}")),
+        current.semantic.graph_digest()
+    );
+    let (before, after) = rest
+        .split_once(&format!(r#""used_builder_bytes":{ordinary},"#))
+        .unwrap();
+    let suffix = format!(r#"{before}"used_builder_bytes":{typed},{after}"#);
+    let new_digest = digest(&format!("{prefix}{suffix}"));
+    eprintln!("OPT3399 ordinary={ordinary} forwarding={forwarding} reporting_controls={controls} typed={typed}");
+    format!(r#"{prefix},"graph_digest":"{new_digest}"{suffix}"#)
+}
+
 #[test]
 fn ordinary_project_revision_reuses_construction_only_and_preserves_replay() {
     let manifest = manifest();
@@ -75,22 +114,36 @@ fn ordinary_project_revision_reuses_construction_only_and_preserves_replay() {
     assert_eq!(current.semantic.graph(), old.semantic.graph());
     drop(old);
 
-    let (_, typed) = counted(|| {
-        crate::project::with_authenticated_project_reporting(
-            &root().join("semaprax.toml"),
-            |snapshot| {
-                assert_eq!(snapshot.sources(), current.sources.as_slice());
-                assert_eq!(snapshot.workspace_manifest(), current.workspace_manifest);
-                assert_eq!(snapshot.project_revision(), current.project_revision);
-                assert_eq!(snapshot.semantic_graph(), current.semantic.graph());
-                Ok(())
-            },
-            |diagnostics| diagnostics,
-        )
-        .unwrap()
-    });
+    let reporting = |previous| {
+        let mut graph = String::new();
+        let (controls, sites) = counted(|| {
+            crate::semantic_workspace::reporting::revision_control::measure(previous, || {
+                crate::project::with_authenticated_project_reporting(
+                    &root().join("semaprax.toml"),
+                    |snapshot| {
+                        assert_eq!(snapshot.sources(), current.sources.as_slice());
+                        assert_eq!(snapshot.workspace_manifest(), current.workspace_manifest);
+                        assert_eq!(snapshot.workspace_revision(), current.workspace_revision);
+                        assert_eq!(snapshot.project_revision(), current.project_revision);
+                        graph.push_str(snapshot.semantic_graph());
+                        Ok(())
+                    },
+                    |diagnostics| diagnostics,
+                )
+                .unwrap();
+            })
+        });
+        (graph, controls, sites)
+    };
+    let (old_graph, old_controls, old_typed) = reporting(true);
+    let (new_graph, new_controls, typed) = reporting(false);
+    assert_eq!(prelude_calls(&old_typed), 2 * n, "{old_typed:?}");
     assert_eq!(prelude_calls(&typed), n, "{typed:?}");
-    eprintln!("OPT3399 files={n} public_parse_sites before={before:?} after={after:?} reporting={typed:?}");
+    assert_eq!(old_typed.len() - typed.len(), n);
+    assert_eq!(old_controls, new_controls);
+    assert_eq!(old_graph, new_graph);
+    assert_eq!(new_graph, reporting_graph(&current, new_controls));
+    eprintln!("OPT3399 files={n} public_parse_sites before={before:?} after={after:?} reporting_before={old_typed:?} reporting={typed:?}");
 
     let frontend = inputs(&manifest)
         .into_iter()

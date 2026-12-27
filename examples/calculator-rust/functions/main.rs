@@ -15,7 +15,10 @@ fn adjust(value: i64) -> Result<i64, ImportError> {
             retryable: value < 0,
         });
     }
-    Ok(value + 2)
+    value.checked_add(2).ok_or_else(|| ImportError {
+        code: NonZeroU32::new(18).unwrap(),
+        retryable: false,
+    })
 }
 
 fn main() {
@@ -47,6 +50,15 @@ fn main() {
                 })
             );
         }
+        assert_eq!(
+            sdk.apply(i64::MAX / 2),
+            Err(NativeRustSdkCallError::Semantic {
+                domain_id: "host.math.v1",
+                code: NonZeroU32::new(18).unwrap(),
+                class: NativeRustSdkStatusClass::Import,
+                retryable: false,
+            })
+        );
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let failure = sdk.apply(i64::MAX);
@@ -54,6 +66,6 @@ fn main() {
         assert_eq!(failure, Err(NativeRustSdkCallError::HostPanicked));
         assert_eq!(sdk.apply(20), Ok(42));
     }
-    assert_eq!(calls, 4);
+    assert_eq!(calls, 5);
     std::io::stdout().lock().write_all(b"42\n").unwrap();
 }

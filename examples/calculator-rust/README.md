@@ -143,7 +143,8 @@ retry flag. The bridge preserves the declared domain and Import class.
 through `NativeRustSdk::new(Functions { double, adjust }, &["host.math"])`.
 It checks missing and extra capabilities, both retry flags, containment of
 a panic in the first function, and a successful subsequent call. The second
-function must run exactly four times across five calls.
+function reports a checked addition overflow as code 18 and runs exactly
+five times across six calls.
 
 With the same tool setup as above, use a fresh absolute `WORK` directory.
 Reuse the independent consumer manifest and replace its entry point.

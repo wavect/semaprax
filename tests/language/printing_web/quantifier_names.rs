@@ -158,16 +158,46 @@ fn quantified_results_do_not_capture_indices_or_fields() {
         }
     }
 
+    // The generated helper borrows its record capture. Give Row owned text
+    // so the capture supports borrowing.
     let fields = r#"module m;
-@id("m.row") record Row { @id("m.x") result: i64, @id("m.y") quantified_result: i64, }
-@id("m.get") fn get(row: Row) -> i64
-    ensures forall i in 0..1: result == row.result && result == row.quantified_result
-{ row.result }
-@id("m.main") fn main() -> i64 { 0 }
+@id("m.row") record Row {
+    @id("m.x") amount: i64,
+    @id("m.y") quantified_result: i64,
+    @id("m.tag") tag: string,
+}
+@id("m.get") fn get(row: borrow Row) -> i64
+    ensures forall i in 0..1: result == row.amount && result == row.quantified_result
+{ row.amount }
+@id("m.main") fn main() -> i64 {
+    let row = Row { amount: 7, quantified_result: 7, tag: "ok" };
+    get(row)
+}
 "#;
+    // The parser must distinguish a field named result from the return
+    // value even though the checker reserves that field spelling.
+    let reserved = fields.replace("amount", "result");
+    let program = semaprax::parse(&reserved, "result.spx").unwrap();
+    let each = program
+        .functions
+        .iter()
+        .find(|f| quantifiers::check(&f.stable_id).is_some_and(|check| check.each))
+        .unwrap();
+    let label =
+        quantifiers::clause(&program, each, |expr| semaprax::format::expr(expr, 0)).unwrap();
+    let condition = "result == row.result && result == row.quantified_result";
+    assert!(label.contains(condition), "{label}");
+    let printed = formatted(&reserved, "result.spx").unwrap();
+    assert!(printed.contains(condition), "{printed}");
+    assert_eq!(formatted(&printed, "result.spx").unwrap(), printed);
+    let errors = check(&printed, "result.spx").unwrap_err();
+    assert!(errors.iter().any(|e| e.code == "SPX-S110"), "{errors:?}");
+
     let printed = result_round_trip(fields);
-    assert!(
-        printed.contains("result == row.result && result == row.quantified_result"),
-        "{printed}"
-    );
+    let clause = "forall i in 0..1: result == row.amount && result == row.quantified_result";
+    assert!(printed.contains(clause), "{printed}");
+    super::default_prints(&printed, 7, "");
+    let failed = fields.replace("quantified_result: 7", "quantified_result: 8");
+    let label = format!("ensures {clause} in m.get");
+    super::default_fails(&failed, [&label, &label], "semaprax.contract.v1 2");
 }

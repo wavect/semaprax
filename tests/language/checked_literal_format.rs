@@ -482,3 +482,128 @@ int main(void) {
     );
     fixture.cleanup();
 }
+
+#[test]
+fn checked_literal_format_native_character_snapshots_and_refusals() {
+    use crate::native_names::declaration as symbol;
+    // The control forces each constructor to produce an independently owned
+    // value. Both paths move all named Strings at the same grouped commit.
+    let source = r#"module test.format_chars;
+@id("chars.direct") fn direct() -> string {
+    let mut c = 'é';
+    string_format("{}{}{}{}", string_from_char(c), string_from_char({ c = '\u{0}'; c }),
+        string_from_char('€'), string_from_char('\u{1F600}'))
+}
+@id("chars.owned") fn owned() -> string {
+    let mut c = 'é';
+    let a = string_from_char(c);
+    let b = string_from_char({ c = '\u{0}'; c });
+    let d = string_from_char('€');
+    let e = string_from_char('\u{1F600}');
+    string_format("{}{}{}{}", a, b, d, e)
+}
+@id("chars.reject") fn reject(x: i64) -> i64 requires x < 0 { x }
+@id("chars.late") fn late() -> string {
+    let owner = "prefix";
+    string_format("{}{}{}", owner, string_from_char('a'), reject(1))
+}
+@id("app.main") fn main() -> i64 { string_len(direct()) }
+"#;
+    let program = semaprax::check(source, "format-chars.spx").unwrap();
+    let canonical = format::canonical(&program);
+    let again = semaprax::check(&canonical, "format-chars.spx").unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    let graph = graph::to_json(&program).unwrap();
+    assert!(graph.contains("\"kind\":\"literal_format\""));
+    graph::verify_json(&program, &graph).unwrap();
+    hir::validate(&hir::resolve(&program).unwrap()).unwrap();
+    let emitted = codegen::emit_c(&program).unwrap();
+    assert_eq!(emitted.matches(" = spx_string_from_char(").count(), 4);
+    assert_eq!(emitted.matches(" = spx_append_scalar_v1(").count(), 5);
+    assert_eq!(emitted.matches("uint64_t spx_append_scalar_v1(").count(), 1);
+    assert!(!emitted.contains("spx_string_append_char("));
+    // Combining the two consumers must not define the scalar encoder twice.
+    let both = format!(
+        r#"{source}
+@id("chars.append") fn append_char() -> string {{
+    let mut text = "";
+    text = string_concat(text, string_from_char('a'));
+    text
+}}
+"#
+    );
+    let both = codegen::emit_c(&semaprax::check(&both, "both.spx").unwrap()).unwrap();
+    assert!(both.contains(" = spx_string_append_char("));
+    assert_eq!(both.matches("uint64_t spx_append_scalar_v1(").count(), 1);
+    let mut probe = String::from(include_str!("../support/native_fixture_stdio.c"));
+    probe.push_str(include_str!(
+        "../native_owned_utf8_settlement_v1/allocations.c"
+    ));
+    probe.push_str(
+        r#"
+#undef malloc
+static size_t requests, refuse;
+static void *char_probe_malloc(size_t size) {
+    if (++requests == refuse) return NULL;
+    return fixture_malloc(size);
+}
+#define malloc char_probe_malloc
+"#,
+    );
+    probe.push_str(&emitted);
+    probe.push_str("\n#undef malloc\n#undef free\n");
+    probe.push_str(&format!(
+        "#define DIRECT {}\n#define OWNED {}\n#define LATE {}\n",
+        symbol("chars.direct"),
+        symbol("chars.owned"),
+        symbol("chars.late")
+    ));
+    probe.push_str(
+        r#"
+int main(void) {
+    REQUIRE(fixture_binary_stdout());
+    const unsigned char expected[] = {0xc3,0xa9,0,0xe2,0x82,0xac,0xf0,0x9f,0x98,0x80};
+    struct spx_status_entry entries[32];
+    struct spx_context context = {0};
+    REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));
+    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+        size_t before = fixture_allocations;
+        requests = 0;
+        /* Success on both paths, output refusals, late contract failure
+           before the second request, then ordinary constructor refusal. */
+        const size_t reject_at[] = {0,0,1,5,2,1};
+        const size_t counts[] = {1,5,1,5,1,1};
+        refuse = reject_at[scenario];
+        char sentinel, *text = &sentinel;
+        spx_status_token token = scenario == 4 ? LATE(&context, &text)
+            : scenario == 0 || scenario == 2 ? DIRECT(&context, &text)
+            : OWNED(&context, &text);
+        REQUIRE(requests == counts[scenario]);
+        if (scenario < 2) {
+            REQUIRE(token == 0 && text != &sentinel);
+            REQUIRE(spx_string_length_v10(text) == sizeof expected);
+            REQUIRE(memcmp(text, expected, sizeof expected) == 0);
+            spx_string_drop(text);
+        } else {
+            REQUIRE(token != 0 && text == &sentinel);
+            const struct spx_normalized_status *status = spx_status_resolve(&context,token);
+            REQUIRE(status != NULL && status->code == 1);
+            const char *domain = scenario == 4 ? "semaprax.contract.v1"
+                : scenario == 5 ? "semaprax.allocation.v1" : "semaprax.string-format.v1";
+            REQUIRE(strcmp(status->domain_id,domain) == 0);
+        }
+        REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);
+        printf("%u:%zu:%zu\n",scenario,requests,fixture_allocations-before);
+    }
+    return 0;
+}
+"#,
+    );
+    let mut fixture = Fixture::new(source);
+    for mode in ["-O0", "-O2"] {
+        let observed = fixture.native(&probe, mode);
+        assert_eq!(observed, "0:1:1\n1:5:5\n2:1:0\n3:5:4\n4:1:1\n5:1:0\n");
+        eprintln!("OPT3338 {mode} scenario:requests:allocations\n{observed}");
+    }
+    fixture.cleanup();
+}

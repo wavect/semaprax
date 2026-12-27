@@ -18,9 +18,7 @@ pub(super) fn emit_runtime(
     if strings.length_delimited && program_uses(program, strings.include_instances) {
         output.push_str(STATUS_C);
         if strings.reads_in_place() {
-            if !string_append::emits_digits(program, strings) {
-                output.push_str(string_append::DIGITS_RUNTIME_C);
-            }
+            string_append::emit_format_conversions(output, program, strings);
             output.push_str(PIECES_C);
         } else {
             output.push_str(WORKER_C);
@@ -263,7 +261,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let mut owners = Vec::new();
         for (index, arg) in args.iter().enumerate() {
             if arg.ty == ResolvedType::String {
-                if let Some(bytes) = self.emit_borrowed_text(arg, &args[index + 1..])? {
+                if let Some(bytes) = self.emit_borrowed_text(arg, &args[index + 1..], true)? {
                     fields.push((Cow::Owned(bytes.0), bytes.1));
                     continue;
                 }

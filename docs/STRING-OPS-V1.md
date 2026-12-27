@@ -156,7 +156,10 @@ Backends gate breadth-v2 lowering as one separate group:
   `spx_string_from_char`) only when a program reaches a v2 call. Borrowed
   operations free their staged input buffers at the operation site exactly
   like the first-wave reads; `string_from_char` allocates one fresh owned
-  buffer from the scalar's UTF-8 encoding and consumes nothing.
+  buffer from the scalar's UTF-8 encoding and consumes nothing. An immediate
+  [append](NATIVE-STRING-CONTENTS-V1.md#appending-in-place) or
+  [format field](CHECKED-LITERAL-FORMAT-V1.md) can use the encoded bytes
+  directly in profiles that allow those optimizations.
 - Wasm32 emits four host imports as one group directly after any first-wave
   imports (deterministic gap-free indexes computed from which groups are
   present). First-wave-only programs keep byte-identical modules, and

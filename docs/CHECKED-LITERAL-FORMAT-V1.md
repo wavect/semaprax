@@ -76,7 +76,13 @@ function, capability, provider, or public String ABI.
 Native programs that report a failed allocation do not need the worker. They
 write digits, literals and owned texts into the result with one allocation, and
 read a view, a slice or a literal argument where it is, unless a later argument
-could end its owner. The limit, the status and the settlement are the same.
+could end its owner. In this profile a direct `string_from_char(c)` field
+also snapshots its one to four UTF-8 bytes when the argument runs, including
+a one-byte NUL. The field needs no allocation or separate owner. A failed
+allocation for the joined output still reports `semaprax.string-format.v1`
+code 1. A separately bound character conversion still makes a String and
+can report `semaprax.allocation.v1` before the call. Profiles that account
+for individual allocations keep their original constructors and worker.
 
 Both Wasm profiles reuse one typed field plan for snapshots and failure
 cleanup. The field order and scalar locals are checked against the arguments

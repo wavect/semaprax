@@ -1,9 +1,16 @@
 """Contract-level controls for lazy operand reachability."""
 
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import contract_order as order
 import guard_reach
+import regression
 import strength
 from test_api_diff import node
 from test_strength import boolean, node as bool_node
@@ -134,6 +141,74 @@ class GuardReach(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, "valuation budget"):
             guard_reach.analyze(model)
+
+
+@unittest.skipUnless(os.environ.get("SPX"), "set SPX for checked graph and interpreter")
+class Live(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name) / "probe.spx"
+        self.compiler = Path(os.environ["SPX"])
+
+    def run_review(self, guard, body):
+        self.path.write_bytes(
+            f"""module demo;
+@id("demo.copy")
+fn copy(x: i64) -> i64
+requires x >= 0
+ensures {guard} || result == x
+{{ {body} }}
+@id("demo.main") fn main() -> i64 {{ 0 }}
+""".encode()
+        )
+        return subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                guard_reach.__file__,
+                "--compiler",
+                self.compiler,
+                "--source",
+                self.path,
+                "--function",
+                "demo.copy",
+            ],
+            capture_output=True,
+            timeout=90,
+        )
+
+    def test_guard_and_body_are_independent(self):
+        wrong = dict(kind="returned", type="i64", value="0")
+        correct = dict(kind="returned", type="i64", value="7")
+        for guard, body, status, expected in [
+            ("x >= 0", "0", "guard_dead", wrong),
+            ("x < 0", "0", "live", regression.POST),
+            ("x < 0", "x", "live", correct),
+        ]:
+            with self.subTest(guard=guard, body=body):
+                result = self.run_review(guard, body)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["function"], "demo.copy")
+                (row,) = report["guards"]
+                self.assertEqual(row["path"], ["right"])
+                self.assertEqual(row["status"], status)
+                self.assertEqual("witness" in row, status == "live")
+                observed = regression.evaluate(
+                    self.compiler,
+                    self.path.parent,
+                    self.path.read_bytes(),
+                    dict(revision=report["revision"]),
+                    node("demo.copy", name="copy"),
+                    ["7"],
+                )
+                self.assertEqual(observed["outcome"], expected)
+
+    def test_unsupported_guard_has_no_report(self):
+        result = self.run_review("x + 1 > 0", "x")
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(b"outside comparison fragment", result.stderr)
 
 
 if __name__ == "__main__":

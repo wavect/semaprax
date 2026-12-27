@@ -1212,7 +1212,10 @@ fn main() -> i64
     };
 
     // The unsupported borrowed view still carries evidence, without a call.
-    assert_eq!(evidence("witness.view"), r#"property sample with text = "é""#);
+    assert_eq!(
+        evidence("witness.view"),
+        r#"property sample with text = "é""#
+    );
     for (id, arguments, owner) in [
         ("witness.empty", "values = []", ": Vec<i64> = []"),
         (

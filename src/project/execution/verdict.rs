@@ -361,7 +361,9 @@ fn vector_example(function: &str, row: &Value, values: &[&str]) -> Option<String
                 .map(|s| canonical_string(s))
                 .collect(),
             "string" => {
-                arguments.push(canonical_string(&serde_json::from_str::<String>(value).ok()?));
+                arguments.push(canonical_string(
+                    &serde_json::from_str::<String>(value).ok()?,
+                ));
                 continue;
             }
             "i64" | "i32" | "u8" | "usize" | "bool" | "char" | "f32" | "f64" => {

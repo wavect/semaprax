@@ -511,3 +511,102 @@ fn language_server_type_hierarchy_joins_a_protocol_and_its_records() {
     assert_eq!(nothing, Value::Null);
     session.stop();
 }
+
+/// Only the simple, method-free classes in the family fixture. Locate the
+/// whole declaration independently of the server's parsed extent.
+fn family_class(uri: &str, text: &str, name: &str, id: &str) -> Value {
+    let start = text.find(&format!("class {name} ")).unwrap();
+    let end = start + text[start..].find('}').unwrap() + 1;
+    let selected = start + "class ".len();
+    json!({
+        "uri": uri, "name": name, "detail": id, "kind": 5, "data": {"id": id},
+        "range": {"start": position(text, start), "end": position(text, end)},
+        "selectionRange": {
+            "start": position(text, selected), "end": position(text, selected + name.len())
+        }
+    })
+}
+
+#[test]
+fn language_server_type_hierarchy_uses_checked_identities_and_current_project_text() {
+    let real = TempDir::new("language-server family identities");
+    std::fs::create_dir(real.join("src")).unwrap();
+    std::fs::write(real.join("semaprax.toml"), MANIFEST).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    // Both the declaration and its import decode to the same ID. Only the
+    // unrelated tests module contains the exact quoted spelling of that ID.
+    let escaped = r"family.\u{61}nimal";
+    let app = APP.replace("family.animal", escaped);
+    let mut base = BASE.replace(r#""family.animal""#, &format!(r#""{escaped}""#));
+    let tests = TESTS.replace(
+        "twice(4) - 8",
+        "// \"family.animal\"\n    if \"family.dog\" == \"family.cat\" { 1 } else { twice(4) - 8 }",
+    );
+    // Put all extra declarations after a supplementary character on the
+    // same line, in the opposite order from the requested children.
+    base.push_str(r#"@id("family.mark") fn mark() -> i64 { if "🐈" == "π" { 0 } else { 1 } } "#);
+    for i in (0..8).rev() {
+        base.push_str(&format!(
+            r#"@id("family.pet{i}") class Pet{i} : Animal {{ @id("family.pet{i}.age") age: i64, }} "#
+        ));
+    }
+    base.push('\n');
+    for (name, text) in [("app", &app), ("base", &base), ("tests", &tests)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+
+    let single = format!("{base}\n@id(\"family.base.main\") fn main() -> i64 {{ 0 }}\n");
+    let report = output(
+        &["editor-buffer", "hierarchy", "family.animal", "65536"],
+        Some(&single),
+    );
+    let near = &report["projection"];
+    let base_uri = uri(&path("base"));
+    let app_uri = uri(&path("app"));
+    let animal = family_class(&base_uri, &base, "Animal", "family.animal");
+    let cat = family_class(&app_uri, &app, "Cat", "family.cat");
+    let mut children = vec![cat.clone()];
+    for id in near["children"].as_array().unwrap() {
+        let id = id.as_str().unwrap();
+        let node = &near["nodes"][id];
+        let child = family_class(&base_uri, &base, node["name"].as_str().unwrap(), id);
+        assert_eq!(
+            child["selectionRange"],
+            range(&base, &node["start"], &node["end"])
+        );
+        children.push(child);
+    }
+    assert_eq!(children.len(), 10);
+    let mut session = Session::start(Some(real.path()));
+    assert_eq!(session.open(&base_uri, &base), json!([]));
+    assert_eq!(session.open(&app_uri, &app), json!([]));
+    let tests_uri = uri(&path("tests"));
+    assert_eq!(session.open(&tests_uri, &tests), json!([]));
+    let prepare = "prepareTypeHierarchy";
+    let sub = "typeHierarchy/subtypes";
+    let above = "typeHierarchy/supertypes";
+    assert_eq!(
+        session.on(prepare, &base_uri, &base, "Animal {"),
+        json!([animal])
+    );
+    assert_eq!(session.on(prepare, &app_uri, &app, "Animal {"), json!([animal]));
+    assert_eq!(session.on(prepare, &app_uri, &app, "Cat :"), json!([cat]));
+    assert_eq!(session.of(sub, &animal), json!(children));
+    assert_eq!(session.of(above, &cat), json!([animal]));
+
+    // Change the imported class's child without touching the root document.
+    // The old identity now occurs only in a string. The new child sorts last.
+    let edited = app.replace("family.cat", "family.zebra").replace("Cat", "Zebra");
+    let zebra = family_class(&app_uri, &edited, "Zebra", "family.zebra");
+    assert_eq!(session.change(&app_uri, 2, &edited), json!([]));
+    assert_eq!(session.of(above, &cat), Value::Null);
+    assert_eq!(session.of(above, &zebra), json!([animal]));
+    children.rotate_left(1);
+    *children.last_mut().unwrap() = zebra;
+    assert_eq!(session.of(sub, &animal), json!(children));
+
+    assert_eq!(session.change(&app_uri, 3, &app), json!([]));
+    assert_eq!(session.of(above, children.last().unwrap()), Value::Null);
+    assert_eq!(session.of(above, &cat), json!([animal]));
+    session.stop();
+}

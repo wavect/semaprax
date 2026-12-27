@@ -48,6 +48,23 @@ construction and both calls in source order. Formatting hides the declaration
 and restores the call spelling. The interpreter and Web evaluate the record
 fields in order and stop on the first failure. No task handle can escape.
 
+## Binding both results
+
+To keep the names of two serial results, write
+`let (a, b) = parallel(twice(n), next(1));` and use `a * 10 + b`.
+This spelling accepts exactly two immutable names in a flat, untyped
+`let`. It excludes skips (`_`), nested patterns and reassignment.
+A function declared or imported as `parallel` follows the ordinary
+[tuple rules](TUPLES-V1.md) for its own return type.
+
+Canonical source evaluates the pair once in a fresh local and binds
+`a` to its `.left` and `b` to its `.right`. These projections preserve
+the same record and field identities, argument checks, failure order
+and dispatch conditions as an explicit pair. The
+[pricing examples](../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/)
+show the same serial calculation and three parallel spellings. Only
+the bindings need to change when both result names are retained.
+
 ## Native execution
 
 The native emitter independently checks the resolved targets, argument

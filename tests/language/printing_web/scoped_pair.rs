@@ -373,3 +373,183 @@ fn main() -> i64 { walk(0, 0) }
     std::fs::remove_file(exe).unwrap();
     fixture.cleanup();
 }
+
+const BOUND: &str =
+    include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/bound.spx");
+
+#[test]
+fn pair_binding_preserves_multiple_uses_and_the_canonical_graph() {
+    let path = Path::new("pricing.spx");
+    for source in [
+        include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/serial.spx"),
+        include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/projected.spx"),
+        include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/inline.spx"),
+        BOUND,
+    ] {
+        semaprax::check(source, path).unwrap();
+    }
+    default_prints(BOUND, 105, "");
+    let program = parse(BOUND, path).unwrap();
+    let text = format::canonical(&program);
+    assert_eq!(text.matches("parallel(net(cents), tax(cents))").count(), 1);
+    assert!(
+        text.contains(".left;") && text.contains(".right;"),
+        "{text}"
+    );
+    assert!(!text.contains("SpxScopedPair"));
+    let again = parse(&text, path).unwrap();
+    assert_eq!(format::canonical(&again), text);
+    let json = graph::to_json(&program).unwrap();
+    assert_eq!(json, graph::to_json(&again).unwrap());
+    for id in [
+        "pricing.net",
+        "pricing.tax",
+        "pricing.main",
+        "pricing.scoped_pair.left",
+        "pricing.scoped_pair.right",
+    ] {
+        assert!(json.contains(id));
+    }
+    let c = codegen::emit_c(&program).unwrap();
+    assert_eq!(
+        c.matches("spx_status = spx_scoped_pair(spx_ctx,").count(),
+        1
+    );
+}
+
+fn bound_pair() -> String {
+    PAIR.replace("let pair =", "let (a, b) =")
+        .replace("pair.left", "a")
+        .replace("pair.right", "b")
+}
+
+#[test]
+fn pair_binding_avoids_capture_and_respects_function_shadowing() {
+    let path = Path::new("pair.spx");
+    let source = bound_pair()
+        .replace("let n =", "let _if1 =")
+        .replace("twice(n)", "twice(_if1)")
+        .replace("(a, b)", "(_if2, b)")
+        .replace("a * 10", "_if2 * 10");
+    let program = semaprax::check(&source, path).unwrap();
+    let text = format::canonical(&program);
+    assert!(text.contains("let _if3 = parallel("), "{text}");
+    semaprax::check(&text, path).unwrap();
+
+    let local =
+        bound_pair() + "\n@id(\"swap\") fn parallel(x: i64, y: i64) -> (i64, i64) { (y, x) }\n";
+    default_prints(&local, 24, "");
+    let imported = bound_pair().replace(
+        "module app.main;",
+        "module app.main;\nuse function @id(\"shop.swap\") from shop.core as parallel;",
+    );
+    assert_eq!(parse(&imported, path).unwrap_err().code, "SPX-P106");
+    let typed = imported.replace("(a, b) =", "(a, b): (i64, i64) =");
+    for source in [&local, &typed] {
+        let p = parse(source, path).unwrap();
+        assert!(!p
+            .types
+            .iter()
+            .any(|ty| ty.name == semaprax::ast::SCOPED_PAIR));
+        let mut calls = 0;
+        p.functions
+            .iter()
+            .find(|f| f.name == "main")
+            .unwrap()
+            .body
+            .visit_calls(&mut |name, _| {
+                if name == "parallel" {
+                    calls += 1;
+                }
+            });
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+fn pair_binding_keeps_shape_checks_and_first_failure() {
+    let path = Path::new("pair.spx");
+    for names in ["(a, b, c)", "(_, b)", "(mut a, b)"] {
+        let source = bound_pair().replace("(a, b)", names);
+        assert_eq!(parse(&source, path).unwrap_err().code, "SPX-P106");
+    }
+    for source in [
+        bound_pair().replace(", next(1)", ""),
+        bound_pair().replace("next(1)", "next(twice(1))"),
+    ] {
+        assert_eq!(parse(&source, path).unwrap_err().code, "SPX-P198");
+    }
+    let right = bound_pair().replace("next(1)", "next(0)");
+    default_fails(&right, ["requires x > 0"; 2], "semaprax.contract.v1 1");
+    let both = right.replace("x * 2", "1 / x").replace("n = 2", "n = 0");
+    default_fails(&both, ARITHMETIC, "semaprax.arithmetic.v1 4");
+}
+
+#[cfg(unix)]
+#[test]
+fn pair_binding_right_finishes_first_without_reordering_results_or_failures() {
+    use super::{command_available, Fixture};
+    use std::process::Command;
+
+    if !command_available("clang") {
+        return;
+    }
+    // Hold the first call until the second has returned. An unavailable
+    // worker must not accidentally pass this overlap control via fallback.
+    let prefix = r#"#include <stdatomic.h>
+#include <unistd.h>
+#include <stdlib.h>
+static atomic_int done;
+static void check_done(void) { if (atomic_load(&done) != 1) abort(); }
+"#;
+    let both = bound_pair()
+        .replace("x * 2", "1 / x")
+        .replace("n = 2", "n = 0")
+        .replace("next(1)", "next(0)");
+    for (source, status) in [(BOUND, 0), (both.as_str(), 71)] {
+        let p = parse(source, Path::new("pair.spx")).unwrap();
+        let c = codegen::emit_c(&p).unwrap();
+        let worker = "job->input, &job->result);";
+        let parent = "            spx_status_token status = first(ctx, x, a);";
+        for site in [worker, parent, "int main(void) {"] {
+            assert_eq!(c.matches(site).count(), 1);
+        }
+        let c = c
+            .replace(worker, &format!("{worker} atomic_fetch_add(&done, 1);"))
+            .replace(
+                parent,
+                &format!("while (!atomic_load(&done)) {{}}\n{parent}"),
+            )
+            .replace(
+                "int main(void) {",
+                "int main(void) { alarm(15); if (atexit(check_done)) abort();",
+            );
+        let mut fixture = Fixture::new(source);
+        let path = fixture.write("probe.c", format!("{prefix}{c}"));
+        let exe = fixture.root.join("binding");
+        for level in ["-O0", "-O2"] {
+            let build = Command::new("clang")
+                .args(["-std=c11", level, "-pthread"])
+                .arg(&path)
+                .arg("-o")
+                .arg(&exe)
+                .output()
+                .unwrap();
+            assert!(build.status.success(), "{build:?}");
+            let out = Command::new(&exe).output().unwrap();
+            assert_eq!(out.status.code(), Some(status), "{out:?}");
+            if status == 0 {
+                assert_eq!(out.stdout, b"105\n");
+                assert!(out.stderr.is_empty());
+            } else {
+                assert!(out.stdout.is_empty());
+                assert_eq!(
+                    out.stderr,
+                    b"SEMAPRAX checked arithmetic failure: invalid division\n"
+                );
+            }
+            std::fs::remove_file(&exe).unwrap();
+        }
+        fixture.cleanup();
+    }
+}

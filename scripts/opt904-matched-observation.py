@@ -445,14 +445,18 @@ def read_diagnostic(log, image, manifest):
             and image["tests"] == {"old": 3, "current": 2}[name]
             and image["record_bindings"]["observation_source_sha256"] == _ORIGINAL_HASHES[name],
             "diagnostic requires the frozen image contract")
+    bindings = {**image["record_bindings"], "observation_source_sha256": DIAGNOSTIC_HASHES[name]}
+    return calls_last_records(log, {**image, "record_bindings": bindings}, manifest, historical=True)
+
+
+def calls_last_records(log, image, manifest, *, historical=False):
+    name = image["name"]
     records, summary = collect_records(log, 60)
     require(summary is not None and summary["result"] == "FAILED"
             and summary["passed"] == image["tests"] - 1 and summary["failed"] == 1
             and summary["ignored"] == summary["measured"] == 0, "unexpected diagnostic test result")
     require(len(records) == 60, "need exactly 60 diagnostic records")
-    bindings = {**image["record_bindings"], "observation_source_sha256": DIAGNOSTIC_HASHES[name]}
-    groups = validate_groups(records, {**image, "record_bindings": bindings},
-                             {**manifest, "fixtures": 10}, diagnostic=True)
+    groups = validate_groups(records, image, {**manifest, "fixtures": 10}, diagnostic=historical)
     sources = diagnostic_sources()
     require([row["source"] for row in records] == [s for s in sources[:-1] for _ in range(6)],
             "diagnostic source order or identity changed")
@@ -484,13 +488,44 @@ def read_diagnostic(log, image, manifest):
                                       "stage": "HirValidation"}}
 
 
+REGISTERED_SHA = "52ff82ebdc3a13e7d6d6cbc689da378d58a9ca86a69ac2cf0bf8f8d80ece1712"
+
+
+def registered_image(path, image, overlay):
+    changed = overlay.overlay(image, {row["path"]: authenticated_file(path, row)
+                                      for row in image["sources"]}, diagnostic_observer)
+    sources = []
+    for row in image["sources"]:
+        name = row["path"]
+        if name in changed:
+            data = changed[name]
+            (path / name).write_bytes(data)
+            row = {**row, "bytes": len(data), "sha256": digest(data)}
+        sources.append(row)
+    bindings = dict(image["record_bindings"], observation_source_sha256=digest(changed[OBSERVER]),
+                    compiled_primary_source_sha256=digest(changed[overlay.ROOT]),
+                    source_binding_sha256=digest(changed[overlay.BINDING]))
+    return dict(image, sources=sources, record_bindings=bindings, delta=sorted(changed))
+
+
+def verify_registered(path, image):
+    require(git(path, "write-tree").decode().strip() == image["patched_tree"], "registered index drift")
+    require(git(path, "diff", "--name-only", "-z") == b"".join(p.encode() + b"\0" for p in image["delta"])
+            and not git(path, "diff", "--summary"), "unexpected registered worktree edits")
+    for row in image["sources"]:
+        authenticated_file(path, row)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--scratch-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fetch-missing", action="store_true")
-    parser.add_argument("--diagnostic-calls-last", action="store_true",
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--diagnostic-registered-old", action="store_true",
+                       help="revisit only the earlier image with its actual frame label, never qualify")
+    modes.add_argument("--diagnostic-calls-last", action="store_true",
                         help="observe ten fixtures before calls64 refusal, never qualify either image")
     parser.add_argument("--fetch-dependencies", action="store_true",
                         help="explicitly provision locked Cargo dependencies before each offline test invocation")
@@ -503,6 +538,17 @@ def main():
     manifest = json.loads(manifest_bytes)
     require(manifest["schema"] == SCHEMA, "runner manifest schema mismatch")
     require(git(repo, "remote", "get-url", "origin").decode().strip() in manifest["origins"], "unexpected origin")
+    registered = args.diagnostic_registered_old
+    images = manifest["images"]
+    if registered:
+        overlay_path = Path(__file__).resolve().with_name("opt904_registered.py")
+        require(file_digest(overlay_path) == REGISTERED_SHA, "registered observer drift")
+        import opt904_registered as overlay
+        require(Path(overlay.__file__).resolve() == overlay_path
+                and digest(manifest_bytes) == overlay.MANIFEST, "registered observer or manifest drift")
+        retained = overlay.receipt()
+        images = [manifest["images"][0]]
+        require(images[0]["name"] == "old", "earlier image missing")
     flags = os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW
     lock = os.open("/tmp/semaprax-heavy-job.lock", flags, 0o600)
     created = []
@@ -516,7 +562,12 @@ def main():
               "available_physical_pages_bytes_before_jobs": available_memory(),
               "dependency_fetch_opted_in": args.fetch_dependencies,
               "application_admission_proven": False, "opt904_only_total_invoice_savings_proven": False}
-    diagnostic = args.diagnostic_calls_last
+    diagnostic = args.diagnostic_calls_last or registered
+    verify = verify_registered if registered else verify_diagnostic
+    if registered:
+        result.update(schema="semaprax.opt904-registered-old-diagnostic.v1",
+                      overlay_sha256=REGISTERED_SHA, retained_receipt_sha256=overlay.RECEIPT,
+                      historical_calls64_refusals={k: retained[k]["calls64_refusal"] for k in ("old", "current")})
     if diagnostic:
         result.update(diagnostic_calls_last=True, diagnostic_observation_complete=False,
                       paired_observation_complete=False)
@@ -531,7 +582,7 @@ def main():
         groups = {}
         result["attempted_images"] = []
         result["failed_images"] = []
-        for image in manifest["images"]:
+        for image in images:
             worktree = session / image["name"]
             image_result = {"base": image["base"], "base_tree": image["base_tree"],
                             "patched_tree": image["patched_tree"], "patch_sha256": image["patch"]["sha256"],
@@ -544,8 +595,13 @@ def main():
                 if diagnostic:
                     observer = worktree / OBSERVER
                     original = observer.read_bytes()
-                    observer.write_bytes(diagnostic_observer(original, image))
-                    verify_diagnostic(worktree, image)
+                    if registered:
+                        image = registered_image(worktree, image, overlay)
+                        old_source_proof(repo, worktree, image, manifest["old_source_proof"])
+                        image_result["registered_sources"] = image["sources"]
+                    else:
+                        observer.write_bytes(diagnostic_observer(original, image))
+                    verify(worktree, image)
                     image_result.update(original_observer_sha256=digest(original),
                                         diagnostic_observer_sha256=file_digest(observer))
                 env = os.environ.copy()
@@ -573,7 +629,7 @@ def main():
                 target = Path(env["CARGO_TARGET_DIR"])
                 binary, snapshot = emitted_library_test(build_log, worktree, target, host)
                 if diagnostic:
-                    verify_diagnostic(worktree, image)
+                    verify(worktree, image)
                 image_result["executed_test_image"] = snapshot
                 log = args.output / f"{image['name']}-test.log"
                 require(binary_snapshot(binary, worktree, target, host) == snapshot, "test executable drift before execution")
@@ -583,9 +639,18 @@ def main():
                 ))
                 require(binary_snapshot(binary, worktree, target, host) == snapshot, "test executable drift after execution")
                 if diagnostic:
-                    verify_diagnostic(worktree, image)
+                    verify(worktree, image)
                     require(image_result["status"] == 101, "expected libtest failure on calls64")
-                    groups[image["name"]], image_result["calls64_refusal"] = read_diagnostic(log, image, manifest)
+                    reader = calls_last_records if registered else read_diagnostic
+                    groups[image["name"]], image_result["calls64_refusal"] = reader(log, image, manifest)
+                    if registered:
+                        overlay.compare(groups["old"], image_result["calls64_refusal"], retained["old"])
+                        image_result["observations"] = [
+                            {key: row[key] for key in ("source_sha256", "case", "frame_size", "frame_align",
+                             "requested_capacities", "acquired_capacities", "full_frame_backing",
+                             "limit", "paid", "floor", "first_refusal", "diagnostics", "accepted_graph_sha256")}
+                            for cases in groups["old"].values() for row in cases.values()
+                        ]
                     image_result["diagnostic_records"] = 60
                 else:
                     require(image_result["status"] == 0, f"{image['name']} selected tests failed; complete log retained")
@@ -607,6 +672,11 @@ def main():
                 image_result["worktree_and_private_target_removed"] = True
         require(not result["failed_images"],
                 "one or more independent image qualifications failed; all attempted logs retained")
+        if registered:
+            require(set(groups) == {"old"}, "expected only the earlier diagnostic")
+            result.update(diagnostic_observation_complete=True, records_per_image=60,
+                          retained_outcomes_matched=True, old_later_borrowed_witness_runtime_suite_qualified=False)
+            return
         require(set(groups) == {"old", "current"}, "both complete qualified record groups required")
         compare(groups["old"], groups["current"])
         if diagnostic:

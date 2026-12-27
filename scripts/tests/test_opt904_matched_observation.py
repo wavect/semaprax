@@ -472,3 +472,82 @@ class DiagnosticCallsLast(unittest.TestCase):
                     self.write(bad_rows, bad_tail)
                     with self.assertRaises(RuntimeError):
                         RUNNER["read_diagnostic"](self.log, image, self.manifest)
+
+    def test_registered_old_overlay_restores_all_predecessors_and_rejects_drift(self):
+        with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            import opt904_registered as overlay
+        self.assertEqual(RUNNER["file_digest"](Path(overlay.__file__)), RUNNER["REGISTERED_SHA"])
+        self.assertEqual(RUNNER["file_digest"](PACKAGE / "manifest.json"), overlay.MANIFEST)
+        old = self.manifest["images"][0]
+        raw = RUNNER["authenticated_file"](PACKAGE, old["patch"])
+        # No checkout or Git commands needed. Reconstruct the frozen files
+        # from the included predecessors and the literal indexed splices.
+        files = {}
+        for fragment in raw.split(b"diff --git ")[1:]:
+            if b"--- /dev/null\n" in fragment:
+                name, body = fragment.split(b"+++ b/", 1)[1].split(b"\n", 1)
+                files[name.decode()] = b"".join(line[1:] for line in body.splitlines(True)[1:])
+        original = json.loads(files[overlay.BINDING])["rows"]
+        for path, row in original.items():
+            body, = [v for v in files.values() if RUNNER["digest"](v) == row["before_sha256"]]
+            for edit in row["edits"]:
+                start = edit["start"]
+                end = start + len(edit["before"].encode())
+                self.assertEqual(body[start:end], edit["before"].encode())
+                body = body[:start] + edit["current"].encode() + body[end:]
+            files[path] = body
+
+        changed = overlay.overlay(old, files, RUNNER["diagnostic_observer"])
+        self.assertEqual(set(changed), {overlay.LEXICAL, overlay.ROOT, overlay.BINDING, overlay.OBSERVER})
+        self.assertIn(b"std::any::type_name::<Frame<'static>>()", changed[overlay.ROOT])
+        self.assertNotIn(b'ends_with("::validate_expr_iterative_effects::Frame")', changed[overlay.LEXICAL])
+        self.assertEqual(changed[overlay.LEXICAL].count(b"report.registered) == Some("), 2)
+        self.assertIn(overlay.CONTROL.encode(), changed[overlay.OBSERVER])
+        self.assertIn(overlay.digest(changed[overlay.BINDING]).encode(), changed[overlay.OBSERVER])
+        for path, row in json.loads(changed[overlay.BINDING])["rows"].items():
+            current = changed.get(path, files[path])
+            self.assertEqual(overlay.inverse(current, row), overlay.inverse(files[path], original[path]))
+            with self.assertRaises(RuntimeError):
+                overlay.inverse(current + b" ", row)
+        for path in changed:
+            with patch.dict(files, {path: files[path] + b" "}), self.assertRaises(RuntimeError):
+                overlay.overlay(old, files, RUNNER["diagnostic_observer"])
+
+    def test_registered_old_requires_positive_replay_and_identical_retained_outcomes(self):
+        with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            import opt904_registered as overlay
+        old = self.manifest["images"][0]
+        rows, tail, *_ = self.transcript(old)
+        image = dict(old, record_bindings={**old["record_bindings"],
+                                          "observation_source_sha256": "a" * 64})
+        for row in rows:
+            row.update(image["record_bindings"])
+        self.write(rows, tail)
+        groups, refusal = RUNNER["calls_last_records"](self.log, image, self.manifest)
+        retained = overlay.receipt()["old"]
+        self.assertEqual(refusal, retained["calls64_refusal"])
+        self.assertEqual(list(groups), [r["source_sha256"] for r in retained["records"]])
+        with patch.dict(rows[0], requested_capacities=[], acquired_capacities=[], full_frame_backing=0), \
+                patch.dict(rows[1], requested_capacities=[], acquired_capacities=[], full_frame_backing=0):
+            self.write(rows, tail)
+            with self.assertRaisesRegex(RuntimeError, "missing successful frame backing"):
+                RUNNER["calls_last_records"](self.log, image, self.manifest)
+        for requested, acquired in [([0], [0]), ([8, 24], [8]), ([8, 32], [8, 32])]:
+            with patch.dict(rows[1], requested_capacities=requested, acquired_capacities=acquired,
+                            full_frame_backing=sum(acquired) * rows[1]["frame_size"]):
+                self.write(rows, tail)
+                with self.assertRaises(RuntimeError):
+                    RUNNER["calls_last_records"](self.log, image, self.manifest)
+        # Compare only the fields retained in the original compact receipt.
+        by_source = {}
+        for record in retained["records"]:
+            cases = {name: dict(outcome) for name, outcome in record["cases"].items()}
+            cases["full"].update(record)
+            by_source[record["source_sha256"]] = cases
+        overlay.compare(by_source, refusal, retained)
+        first = next(iter(by_source.values()))
+        for case in CASE_NAMES:
+            with patch.dict(first[case], paid=-1), self.assertRaises(RuntimeError):
+                overlay.compare(by_source, refusal, retained)
+        with self.assertRaises(RuntimeError):
+            overlay.compare(by_source, {**refusal, "paid": 0}, retained)

@@ -439,6 +439,45 @@ pub(crate) fn shadowed_element(tokens: &[Token], element: &str, index: &str) -> 
     Some(())
 }
 
+/// A whole list read, with its element spelling if this is the canonical
+/// call. An index can contain its own calls, casts and subscripts. Do not
+/// mistake the first and last brackets of `a[i] + b[j]` for one read.
+fn indexed_bound(mut part: &[Token]) -> Option<(&str, Option<&str>)> {
+    while let [open, inside @ .., close] = part {
+        if open.kind != K::LParen || close.kind != K::RParen {
+            break;
+        }
+        part = inside;
+    }
+    let (name, written, index) = match part {
+        [_, open, index @ .., close] if open.kind == K::LBracket && close.kind == K::RBracket => {
+            (word(part, 0)?, None, index)
+        }
+        [_, lt, _, gt, open, _, comma, index @ .., close]
+            if word(part, 0) == Some("vec_get")
+                && lt.kind == K::Lt
+                && gt.kind == K::Gt
+                && open.kind == K::LParen
+                && comma.kind == K::Comma
+                && close.kind == K::RParen =>
+        {
+            (word(part, 5)?, Some(word(part, 2)?), index)
+        }
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    for token in index {
+        if opens(&token.kind) {
+            depth += 1;
+        } else if closes(&token.kind) {
+            depth = depth.checked_sub(1)?;
+        } else if depth == 0 && token.kind == K::Comma {
+            return None;
+        }
+    }
+    (!index.is_empty() && depth == 0).then_some((name, written))
+}
+
 /// The call that stands for the quantifier at `at`, where the quantifier
 /// ends, and its two functions.
 fn one(
@@ -462,7 +501,7 @@ fn one(
     });
     let mut condition = tokens[colon + 1..end].to_vec();
     let mut list = false;
-    let (index_name, low, high) = match (range, bounds) {
+    let (index_name, low, high, upper_bound) = match (range, bounds) {
         (Some(dots), _) => {
             let inclusive = bounds
                 .get(dots + 2)
@@ -473,7 +512,7 @@ fn one(
             } else {
                 rest.to_vec()
             };
-            (variable.clone(), bounds[..dots].to_vec(), high)
+            (variable.clone(), bounds[..dots].to_vec(), high, rest)
         }
         (None, [items]) if matches!(items.kind, K::Ident(_)) => {
             // Each element by its index, which a failure names.
@@ -500,7 +539,7 @@ fn one(
             }
             condition = read;
             let high = code("$0 . len ( )", &[bounds], span);
-            (index_name, code("0", &[], span), high)
+            (index_name, code("0", &[], span), high, bounds)
         }
         _ => {
             let message =
@@ -601,16 +640,40 @@ fn one(
     }
     // The bounds decide the type of the index: a `usize` where one of them
     // is one, as a length is, and an `i64` otherwise.
-    let usize_name = |name: &str| {
+    let declared_type = |name: &str| {
         let param = function.params.iter().find(|(param, _)| *param == name);
-        let ty = match param {
+        match param {
             Some((_, ty)) => Some(ty.to_vec()),
             None if signature => None,
             None => local(tokens, function.body, at, name, span),
-        };
-        ty.is_some_and(|ty| matches!(ty.as_slice(), [one] if one.kind == kind("usize")))
+        }
+    };
+    let usize_name = |name: &str| {
+        declared_type(name)
+            .is_some_and(|ty| matches!(ty.as_slice(), [one] if one.kind == kind("usize")))
     };
     let counted = |part: &[Token]| {
+        // The element supplies this bound, even when its index is a
+        // generated usize from an enclosing list quantifier.
+        if let Some((name, written)) = indexed_bound(part) {
+            let ty = declared_type(name);
+            let ty = match ty.as_deref() {
+                Some(ty) => ty,
+                None if name == "result" && signature => function.result,
+                None => &[],
+            };
+            if let [_, lt, _, gt] = ty {
+                let element = word(ty, 2);
+                if word(ty, 0) == Some("Vec")
+                    && lt.kind == K::Lt
+                    && gt.kind == K::Gt
+                    && matches!(element, Some("i64" | "usize"))
+                    && (written.is_none() || written == element)
+                {
+                    return element == Some("usize");
+                }
+            }
+        }
         // `… as i64` says it.
         if let Some(cast) = part.iter().rposition(|token| token.kind == kind("as")) {
             return part
@@ -632,7 +695,7 @@ fn one(
     };
     let index_type = match stated {
         Some(stated) => stated,
-        None if list || counted(&low) || counted(&high) => "usize",
+        None if list || counted(&low) || counted(upper_bound) => "usize",
         None => "i64",
     };
     // `result` under the name of its parameter.

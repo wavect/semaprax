@@ -1124,6 +1124,38 @@ fn member_methods_are_receiver_scoped_and_override_aware() {
     }
 }
 
+#[test]
+fn member_method_ties_use_only_the_effective_argument_count() {
+    let classes = MEMBER_CLASS.replace(
+        "fn weight(self: Base) -> i64 { self.width }",
+        "fn weight(self: Base, k: i64) -> i64 { self.width * k }",
+    );
+    let source = |expr: &str| {
+        member_source(
+            &classes,
+            &format!("let child = Child {{ width: 3, size: 2 }}; child.{expr}"),
+        )
+    };
+    for (expr, name, owner) in [
+        ("deight()", "height", "Child"),
+        ("deight(2)", "weight", "Base"),
+    ] {
+        let input = source(expr);
+        member_repair(&input, "SPX-T203", "deight", "method", name);
+        let diagnostic = only(&input, "SPX-T203");
+        assert!(help(&diagnostic).contains(&format!("{name}(self: {owner}")));
+    }
+    // Neither tied method accepts two arguments. A unique misspelling
+    // remains useful even when there is also an argument count error.
+    assert!(only(&source("deight(2, 3)"), "SPX-T203").help.is_none());
+    assert!(help(&only(&source("heght(2)"), "SPX-T203")).contains("method `height`"));
+    // Both nearest names now accept one argument, so the tie remains.
+    let equal = source("deight(2)")
+        .replace("height(self: Base)", "height(self: Base, k: i64)")
+        .replace("height(self: Child)", "height(self: Child, k: i64)");
+    assert!(only(&equal, "SPX-T203").help.is_none());
+}
+
 const MEMBER_RECORD: &str = r#"
 @id("dims") record Dimensions {
     @id("dims.width") width: i64,

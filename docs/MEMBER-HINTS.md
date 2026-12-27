@@ -25,7 +25,16 @@ To contain work on invalid input, the search considers misspellings of 3–64
 bytes and candidates up to 64 bytes. It accepts a unique nearest name at
 Levenshtein distance one, or up to two for names at least five bytes long.
 A single adjacent transposition counts as one typo. For example, `widht`
-selects `width` ahead of `weight`. A tie produces no suggestion. Each declared or written field list is limited
+selects `width` ahead of `weight`.
+
+Field ties produce no suggestion. For a method tie, the verifier suggests a
+name only if exactly one nearest method takes the supplied number of arguments
+after `self`. With `height()` and `weight(k)`, `deight()` suggests `height` and
+`deight(2)` suggests `weight`. An override supplies the signature used for
+that name. A unique nearest spelling keeps its suggestion regardless of
+argument count. The hint does not check the types of the arguments.
+
+Each declared or written field list is limited
 to 128 entries for hints. Method lookup counts each class and declaration
 against a shared limit of 128 and suppresses advice on incomplete chains.
 

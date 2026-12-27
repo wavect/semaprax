@@ -61,8 +61,10 @@ or imports and the compiler-owned functions.
 
 A suggestion is made only when one candidate is best. In the example `total`
 starts `total_of`, which therefore outranks `totem`, two edits away. Two best
-candidates of one rank are a tie, and a tie suggests nothing. Method and field
-suggestions keep their own rule: one edit or one swap of adjacent letters.
+function candidates of one rank are a tie, and a tie suggests nothing.
+[Method and field suggestions](MEMBER-HINTS.md) use bounded edit distance
+with adjacent swaps. Only a method tie can be broken by a unique match
+on the number of arguments after `self`.
 
 ### Projects
 

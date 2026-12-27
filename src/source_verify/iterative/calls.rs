@@ -504,7 +504,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     format!("unknown method `{method}` on `{class_name}`"),
                     expression.span,
                 ),
-                hints::members::method(self.types, class_name, method),
+                hints::members::method(self.types, class_name, method, args.len()),
             ));
             self.values.push(None);
             return Ok(());

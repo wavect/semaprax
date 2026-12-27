@@ -1079,5 +1079,10 @@ fn member_spelling_advice_matches_recursive_oracle() {
     }
     compare_scalar_body("module t; record Dimensions { width: i64, height: i64, weight: i64, } fn main(p: Dimensions) -> i64 { p.deight }");
     compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?\n    method distance(self: Size) -> i64")));
+    compare_receivers(
+        "module t; class Size { width: i64, fn height(self: Size) -> i64 { self.width } fn weight(self: Size, k: i64) -> i64 { self.width * k } } fn main(p: Size) -> i64 { p.deight() }",
+        false,
+        Some(("SPX-T203", "did you mean the method `height`?\n    method height(self: Size) -> i64")),
+    );
     compare_receivers("module t; variant Choice { Box { width: i64, }, } fn main(c: Choice) -> i64 { match c { Choice::Box { widht: x } => x, } }",false,Some(("SPX-M104",field)));
 }

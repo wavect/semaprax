@@ -370,10 +370,24 @@ impl<'a> Module<'a> {
                 for method in index.methods.get(entry.id.as_str()).into_iter().flatten() {
                     let name = (method.location.start, method.location.end);
                     let span = index.span(name);
-                    children.push(symbol(range, &method.name, &method.id, "method", span, name));
+                    children.push(symbol(
+                        range,
+                        &method.name,
+                        &method.id,
+                        "method",
+                        span,
+                        name,
+                    ));
                 }
             }
-            let mut row = symbol(range, &entry.name, &entry.id, entry.kind, span, (start, end));
+            let mut row = symbol(
+                range,
+                &entry.name,
+                &entry.id,
+                entry.kind,
+                span,
+                (start, end),
+            );
             row["children"] = json!(children);
             rows.push((start, row));
         }
@@ -609,13 +623,27 @@ mod outline_tests {
                 for method in file.document.entries.iter().filter(owned) {
                     let name = (method.location.start, method.location.end);
                     let span = first(name.0).unwrap_or(name);
-                    children.push(symbol(range, &method.name, &method.id, "method", span, name));
+                    children.push(symbol(
+                        range,
+                        &method.name,
+                        &method.id,
+                        "method",
+                        span,
+                        name,
+                    ));
                 }
             }
             if entry.kind == "method" {
                 continue;
             }
-            let mut row = symbol(range, &entry.name, &entry.id, entry.kind, span, (start, end));
+            let mut row = symbol(
+                range,
+                &entry.name,
+                &entry.id,
+                entry.kind,
+                span,
+                (start, end),
+            );
             row["children"] = json!(children);
             rows.push((start, row));
         }
@@ -658,6 +686,7 @@ class B {
     @id("b.x") x: i64,
     @id("b.first") fn first(self: B) -> i64 { 3 }
 }
+@id("lab.main") fn main() -> i64 { 0 }
 "#;
         let module = Module::parse(LABEL, source, &[]).unwrap();
         let actual = module.symbols();

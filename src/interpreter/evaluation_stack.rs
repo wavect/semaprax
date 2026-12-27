@@ -104,7 +104,11 @@ fn field(text: &str) -> String {
 /// Called on the single refused entry, never while unwinding its callers.
 #[cold]
 pub(super) fn record(stack_depth: Option<usize>, name: &str, id: &str, span: crate::ast::Span) {
-    let site = format!("  refused call to fn {} @id(\"{}\")", field(name), field(id));
+    let site = format!(
+        "  refused call to fn {} @id(\"{}\")",
+        field(name),
+        field(id)
+    );
     // A lookup must never use a display escape or a truncated identity.
     let lookup_id = (id.len() <= 512).then(|| id.to_owned());
     *shared().lock().unwrap_or_else(PoisonError::into_inner) = Some(Denied {
@@ -128,7 +132,12 @@ pub(crate) fn take_depth_site<'a>(
     } = take()?;
     if span.line != 0 && span.column != 0 {
         if let Some(path) = lookup_id.as_deref().and_then(|id| locate(id, span)) {
-            site.push_str(&format!(" at {}:{}:{}", field(path), span.line, span.column));
+            site.push_str(&format!(
+                " at {}:{}:{}",
+                field(path),
+                span.line,
+                span.column
+            ));
         }
     }
     Some(site)

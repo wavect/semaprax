@@ -60,7 +60,7 @@ sources = ["src/app.spx", "src/tests.spx"]
 tests = ["consumer.tests"]
 
 [exports]
-web = []
+web = ["consumer.main"]
 
 [dependencies]
 std.time = "=0.1.0"
@@ -129,7 +129,7 @@ sources = ["src/app.spx", "src/tests.spx"]
 tests = ["consumer.tests"]
 
 [exports]
-web = []
+web = ["consumer.main"]
 
 [dependencies]
 std.time = "=0.1.0"

@@ -17,6 +17,7 @@ READS = 100
 OPERANDS = {
     "direct": "string_len(pair.left)",
     "view": "str_len_bytes(string_as_str(pair.left))",
+    "copy": "consume(pair.left)",
 }
 FLAGS = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-tautological-compare"]
 MARK = re.compile(
@@ -39,6 +40,9 @@ def source(mode, size):
     require(len(payload.encode()) == size, "payload length")
     literal = payload.replace("\0", r"\u{0}")
     reads = f"    total = total + {OPERANDS[mode]};\n" * READS
+    # Preserve the exact #3208 direct and view sources, including whitespace.
+    helper = ('@id("probe.consume")\nfn consume(text: string) -> i64 { string_len(text) }\n\n'
+              if mode == "copy" else "")
     return f'''module probe;
 
 @id("probe.pair")
@@ -50,7 +54,7 @@ record Pair {{
 @id("probe.mark")
 fn mark(n: i64) -> i64 {{ n }}
 
-@id("app.main")
+{helper}@id("app.main")
 fn main() -> i64 {{
     let pair = Pair {{ left: "{literal}", right: "held" }};
     let mut total = mark(0);
@@ -130,7 +134,7 @@ def measure(work, compiler, clang, mode, size):
     require(total == READS * size, (row, total))
     require(clones == requests and copied == clones * size and requested == copied + 9 * requests,
             (row, clones, requests, requested, copied))
-    require(clones == (READS if mode == "direct" else 0), (row, "unexpected clones", clones))
+    require(clones == (READS if mode == "copy" else 0), (row, "unexpected clones", clones))
     return dict(row, status="ok", total=total, clone_calls=clones, string_requests=requests,
                 requested_bytes=requested, copied_payload_bytes=copied)
 
@@ -143,6 +147,14 @@ def main():
     require(args.compiler.is_absolute() and args.scratch.is_absolute(), "use absolute paths")
     clang = shutil.which("clang")
     require(clang and Path(clang).is_absolute(), "need installed clang")
+    baseline = json.loads(HERE.with_name("projected-length.json").read_bytes())
+    require(baseline["reads"] == READS, "historical read count changed")
+    for mode in ("direct", "view"):
+        for size in (32, 16384):
+            expected = [row["source_sha256"] for row in baseline["cases"]
+                        if row["mode"] == mode and row["utf8_bytes"] == size]
+            require(expected == [hashlib.sha256(source(mode, size)).hexdigest()],
+                    (mode, size, "source differs from #3208"))
     compiler = sha(args.compiler)
     with tempfile.TemporaryDirectory(dir=args.scratch) as root:
         rows = [measure(Path(root) / f"{mode}-{size}", args.compiler, clang, mode, size)

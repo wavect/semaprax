@@ -274,6 +274,37 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 self.line(&format!("{temporary} = UINT64_C(0);"));
                 self.line(&format!("if ({index} <= ({slice}).len) {{"));
                 self.indent += 1;
+                // Keep statically incompatible scans (including JSON) unchanged.
+                let searchable = !matches!(&args[3].kind, ResolvedExprKind::Uint8(v) if *v != 0)
+                    && !matches!(&args[4].kind, ResolvedExprKind::Uint8(v) if *v != u8::MAX)
+                    && !matches!((&args[5].kind, &args[6].kind),
+                        (ResolvedExprKind::Uint8(a), ResolvedExprKind::Uint8(b)) if a != b);
+                if searchable {
+                    // A nonempty window implies a validated non-null base. Bound the
+                    // entire extent so both the size_t offsets and the pointer
+                    // difference fit, even on a narrow hosted target.
+                    self.line("#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ && defined(PTRDIFF_MAX) && defined(SIZE_MAX) && SIZE_MAX >= PTRDIFF_MAX");
+                    self.line(&format!(
+                        "const uint64_t spx_prefix_extent = ({slice}).len;"
+                    ));
+                    self.line(&format!(
+                        "const uint64_t spx_prefix_left = spx_prefix_extent - {index};"
+                    ));
+                    self.line(&format!("const uint64_t spx_prefix_count = spx_prefix_left < {limit} ? spx_prefix_left : {limit};"));
+                    self.line(&format!("const uint8_t spx_prefix_stop = {stop1};"));
+                    self.line(&format!("if (spx_prefix_count != 0 && spx_prefix_extent <= (uint64_t)PTRDIFF_MAX && {low} == 0 && {high} == 255 && spx_prefix_stop == {stop2}) {{"));
+                    self.indent += 1;
+                    self.line(&format!(
+                        "const uint8_t *spx_prefix_begin = ({slice}).ptr + (size_t){index};"
+                    ));
+                    self.line("const uint8_t *spx_prefix_hit = memchr(spx_prefix_begin, spx_prefix_stop, (size_t)spx_prefix_count);");
+                    self.line(&format!("{temporary} = spx_prefix_hit == NULL ? spx_prefix_count : (uint64_t)(spx_prefix_hit - spx_prefix_begin);"));
+                    self.indent -= 1;
+                    self.line("} else");
+                    self.line("#endif");
+                    self.line("{");
+                    self.indent += 1;
+                }
                 self.line(&format!(
                     "while ({temporary} < {limit} && {temporary} < ({slice}).len - {index}) {{"
                 ));
@@ -285,6 +316,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 self.line(&format!("++{temporary};"));
                 self.indent -= 1;
                 self.line("}");
+                if searchable {
+                    self.indent -= 1;
+                    self.line("}");
+                }
                 self.indent -= 1;
                 self.line("}");
             }

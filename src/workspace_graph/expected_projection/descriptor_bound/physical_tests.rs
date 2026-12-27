@@ -21,6 +21,7 @@ fn observed(ceiling: usize, work: impl FnOnce()) -> Metrics {
 struct Operation<T> {
     name: &'static str,
     source: fn(&TypeDeclaration, &str) -> Option<T>,
+    source_identity: fn(&TypeDeclaration, &str) -> Option<String>,
     encode: fn(&T) -> Option<String>,
     decode: fn(&str) -> Option<T>,
     replay: fn(&DeclarationIndex, &ResolvedType, &str) -> Option<T>,
@@ -29,6 +30,7 @@ struct Operation<T> {
 const SORT: Operation<sort_keys::Descriptor> = Operation {
     name: sort_keys::NAME,
     source: sort_keys::source,
+    source_identity: sort_keys::source_identity,
     encode: sort_keys::Descriptor::identity,
     decode: sort_keys::decode,
     replay: sort_keys::replay,
@@ -36,6 +38,7 @@ const SORT: Operation<sort_keys::Descriptor> = Operation {
 const UNIQUE: Operation<field_unique::Descriptor> = Operation {
     name: field_unique::NAME,
     source: field_unique::source,
+    source_identity: field_unique::source_identity,
     encode: field_unique::Descriptor::identity,
     decode: field_unique::decode,
     replay: field_unique::replay,
@@ -43,12 +46,18 @@ const UNIQUE: Operation<field_unique::Descriptor> = Operation {
 const UPDATE: Operation<field_update::Descriptor> = Operation {
     name: field_update::NAME,
     source: field_update::source,
+    source_identity: field_update::source_identity,
     encode: field_update::Descriptor::identity,
     decode: field_update::decode,
     replay: field_update::replay,
 };
 
-fn site<T: std::fmt::Debug + Eq>(record: &str, op: Operation<T>, selector: &str) -> usize {
+fn site<T: std::fmt::Debug + Eq>(
+    record: &str,
+    op: Operation<T>,
+    selector: &str,
+    expected_width: usize,
+) -> usize {
     let source =
         format!("module measured;\n{record}\n@id(\"measured.main\") fn main() -> i64 {{ 0 }}\n");
     let program = crate::check(&source, "measured.spx").unwrap();
@@ -66,12 +75,20 @@ fn site<T: std::fmt::Debug + Eq>(record: &str, op: Operation<T>, selector: &str)
     let (width, allocation) = measure(|| buffer(declaration, op.name, selector));
     assert_eq!(allocation, Metrics::default());
     assert_eq!(width, 4096);
+    let (width, allocation) = measure(|| super::selected_buffer(declaration, op.name, selector));
+    assert_eq!(allocation, Metrics::default());
+    assert_eq!(width, expected_width);
     let ceiling = 8 * width;
     let build = || (op.source)(declaration, selector).unwrap();
     let expected = build();
     let wire = (op.encode)(&expected).unwrap();
     assert!(wire.capacity() <= width);
 
+    observed(ceiling, || {
+        let current = (op.source_identity)(declaration, selector).unwrap();
+        assert_eq!(current, wire);
+        assert!(current.capacity() <= width);
+    });
     // Keep the historical construction and decode windows separate. The
     // latter starts with a complete wire and ends after the decoded Drop.
     let construction = observed(ceiling, || {
@@ -126,9 +143,9 @@ fn shiftsim_descriptor_construction_decode_and_replay_through_drop() {
         r#"@id("shiftsim.worker")"#,
     );
     let order = "priority:asc,arrival:asc,id:asc,service:asc,deadline:asc";
-    assert_eq!(site(patient, SORT, order), 409);
-    assert_eq!(site(patient, UNIQUE, "id"), 294);
-    assert_eq!(site(worker, UPDATE, "free_at"), 199);
+    assert_eq!(site(patient, SORT, order, 1024), 409);
+    assert_eq!(site(patient, UNIQUE, "id", 1024), 294);
+    assert_eq!(site(worker, UPDATE, "free_at", 1024), 199);
 }
 
 #[test]
@@ -151,9 +168,58 @@ fn maximum_descriptor_inputs_round_trip_through_drop() {
     // Update needs a Copy key and at least one other field that owns data.
     let copy = record.replace(": string,", ": usize,");
     for layout in [&record, &copy] {
-        site(layout, SORT, &order);
-        site(layout, UNIQUE, &keys[0]);
+        site(layout, SORT, &order, 4096);
+        site(layout, UNIQUE, &keys[0], 4096);
     }
     let mixed = record.replacen(": string,", ": usize,", 1);
-    site(&mixed, UPDATE, &keys[0]);
+    site(&mixed, UPDATE, &keys[0], 4096);
+}
+
+#[test]
+fn compact_descriptor_maximum_and_stale_all_field_replay_through_drop() {
+    use std::fmt::Write;
+    let mut record = format!("@id(\"{}\") record Small {{\n", "r".repeat(28));
+    let mut names = Vec::new();
+    for i in 0..5 {
+        let name = format!("{}{}", "k".repeat(63), i);
+        let id = format!("{}{}", "f".repeat(27), i);
+        writeln!(record, "@id(\"{id}\") {name}: string,").unwrap();
+        names.push(name);
+    }
+    record.push('}');
+    let all = format!("{}:desc", names.join(":desc,"));
+    assert_eq!(all.len(), 349);
+    site(&record, SORT, &all, 1024);
+    site(&record, UNIQUE, &names[0], 1024);
+    site(
+        &record.replacen(": string,", ": usize,", 1),
+        UPDATE,
+        &names[0],
+        1024,
+    );
+    site(&record.replace(": string,", ": usize,"), SORT, &all, 1024);
+
+    let source = format!("module stale;\n{record}\n@id(\"stale.main\") fn main() -> i64 {{ 0 }}\n");
+    let program = crate::check(&source, "stale.spx").unwrap();
+    let row = &program.types[0];
+    let one = format!("{}:asc", names[0]);
+    assert_eq!(super::selected_buffer(row, sort_keys::NAME, &one), 1024);
+    let resolved = hir::resolve(&program).unwrap();
+    let index = &resolved.declarations;
+    let element = ResolvedType::Nominal {
+        declaration: index
+            .declaration_by_text(&row.stable_id)
+            .unwrap()
+            .id
+            .clone(),
+        arguments: vec![],
+    };
+    // Valid keys force reconstruction of all five names before a stale
+    // element identity fails equality. Incoming wire bytes stay independent.
+    let mut descriptor = sort_keys::source(row, &all).unwrap();
+    descriptor.element.push('!');
+    let stale = descriptor.identity().unwrap();
+    observed(8 * 1024, || {
+        assert!(sort_keys::replay(index, &element, &stale).is_none());
+    });
 }

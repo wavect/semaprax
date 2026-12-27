@@ -130,6 +130,67 @@ fn sort_selector(fields: &[FieldDeclaration], selector: &str) -> bool {
     true
 }
 
+// Compact descriptor tier (#3357). Keep the original predicate and price as
+// the first gate, including its whole-record test for stale replay selectors.
+const COMPACT: usize = 1024;
+const SMALL_FIELDS: usize = 5;
+const SMALL_ID: usize = 28;
+const SMALL_NAME: usize = 64;
+const SMALL_ELEMENT: usize = "nominal:".len() + part(SMALL_ID) + ":0:".len();
+const SMALL_LAYOUT: usize = part("owned-record".len())
+    + part(SMALL_ELEMENT)
+    + 21
+    + SMALL_FIELDS * (part(SMALL_ID) + part("string".len()));
+const SMALL_SORT: usize = sort_keys::PREFIX.len()
+    + part(SMALL_ELEMENT)
+    + part(SMALL_LAYOUT)
+    + 2
+    + SMALL_FIELDS * (part(SMALL_ID) + 1);
+const SMALL_SELECTOR: usize = SMALL_FIELDS * (SMALL_NAME + ",:desc".len()) - 1;
+
+const _: () = {
+    let tail = part(SMALL_ELEMENT) + part(SMALL_LAYOUT) + part(SMALL_ID);
+    assert!(field_unique::PREFIX.len() + tail <= SMALL_SORT);
+    assert!(field_update::PREFIX.len() + tail <= SMALL_SORT);
+    assert!(2 * SMALL_SORT <= COMPACT);
+    assert!(2 * SMALL_SELECTOR <= COMPACT);
+    assert!(2 * (SMALL_NAME + ":asc".len()) <= COMPACT);
+    assert!(SMALL_FIELDS * std::mem::size_of::<sort_keys::Key>() <= COMPACT);
+    assert!(COMPACT <= BUFFER);
+};
+
+pub(super) fn selected_buffer(
+    declaration: &TypeDeclaration,
+    operation: &str,
+    selector: &str,
+) -> usize {
+    let prior = buffer(declaration, operation, selector);
+    if prior != BUFFER || !super::compact_enabled() {
+        return prior;
+    }
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return prior;
+    };
+    // A stale sort can name every distinct field before the layout mismatch
+    // is detected. Check all names and IDs, not just the selected fields.
+    if fields.len() > SMALL_FIELDS
+        || declaration.stable_id.len() > SMALL_ID
+        || selector.len() > SMALL_SELECTOR
+        || fields
+            .iter()
+            .any(|field| field.name.len() > SMALL_NAME || field.stable_id.len() > SMALL_ID)
+        || !crate::hir::DeclarationId::shared_backing_bytes(SMALL_SORT)
+            .is_some_and(|bytes| bytes <= COMPACT)
+    {
+        return prior;
+    }
+    COMPACT
+}
+#[cfg(test)]
+#[path = "descriptor_bound/compact_tests.rs"]
+mod compact_tests;
+// End compact descriptor tier.
+
 #[cfg(test)]
 #[path = "descriptor_bound/physical_tests.rs"]
 mod physical_tests;

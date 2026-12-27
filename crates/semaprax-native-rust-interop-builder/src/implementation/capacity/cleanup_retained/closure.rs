@@ -10,6 +10,7 @@ pub(super) fn key_for_type(program: &Program, ty: &crate::ast::Type) -> CleanupT
         | crate::ast::Type::I32
         | crate::ast::Type::Char
         | crate::ast::Type::U8
+        | crate::ast::Type::U32
         | crate::ast::Type::Usize
         | crate::ast::Type::F32
         | crate::ast::Type::F64

@@ -80,6 +80,7 @@ pub(in crate::implementation) fn type_identity_metrics(
                     ResolvedType::I32 => Some(leaf("i32".len())),
                     ResolvedType::Char => Some(leaf("char".len())),
                     ResolvedType::U8 => Some(leaf("u8".len())),
+                    ResolvedType::U32 => Some(leaf("u32".len())),
                     ResolvedType::Usize => Some(leaf("usize".len())),
                     ResolvedType::ArrayU8(length) => Some(leaf(
                         "array:u8:"
@@ -236,6 +237,7 @@ pub(in crate::implementation) fn fingerprint_type_identity(
                 | ResolvedType::I32
                 | ResolvedType::Char
                 | ResolvedType::U8
+                | ResolvedType::U32
                 | ResolvedType::Usize
                 | ResolvedType::F32
                 | ResolvedType::F64
@@ -252,6 +254,7 @@ pub(in crate::implementation) fn fingerprint_type_identity(
                         ResolvedType::I32 => "i32",
                         ResolvedType::Char => "char",
                         ResolvedType::U8 => "u8",
+                        ResolvedType::U32 => "u32",
                         ResolvedType::Usize => "usize",
                         ResolvedType::F32 => "f32",
                         ResolvedType::F64 => "f64",
@@ -518,6 +521,7 @@ pub(in crate::implementation) fn fingerprint_expression_types_scratch(
                     | ResolvedExprKind::Int32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Usize(_)
                     | ResolvedExprKind::ArrayU8(_)
                     | ResolvedExprKind::RepeatArrayU8 { .. }

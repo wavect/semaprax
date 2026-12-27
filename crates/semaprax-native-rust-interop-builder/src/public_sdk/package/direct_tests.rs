@@ -87,6 +87,39 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
 
 #[test]
 fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
+    // A checked internal word has no direct or encoded scalar SDK export.
+    let program = semaprax::check(
+        r#"module sdk.words;
+@id("words.high") fn high() -> u32 { 4294967295u32 }
+@id("words.test") fn above(value: u32) -> bool { value > 2147483647u32 }
+@id("words.main") fn main() -> i64 { 0 }
+"#,
+        std::path::Path::new("words.spx"),
+    )
+    .unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let revision = domain_digest(SOURCE_DOMAIN, canonical.as_bytes());
+    for id in ["words.high", "words.test"] {
+        let options = NativeRustSdkOptions {
+            exports: vec![id.into()],
+            imports: vec![],
+            capabilities: vec![],
+        };
+        let spec = super::super::descriptor::canonical_spec(
+            &program.module,
+            &revision,
+            target_triple().unwrap(),
+            &options,
+        )
+        .unwrap();
+        let errors = crate::implementation::prepare_native_rust_interop(&program, spec.as_bytes())
+            .err()
+            .expect("u32 export must be refused");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "SPX-B107");
+        assert!(errors[0].message.contains("scalar value signature required"));
+    }
+
     for id in [
         "a.new",
         "a.bridge",

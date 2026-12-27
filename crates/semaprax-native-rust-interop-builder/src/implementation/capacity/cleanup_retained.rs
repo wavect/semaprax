@@ -965,6 +965,7 @@ pub(super) fn cleanup_retained_stats(
                     | crate::ast::ExprKind::Int32(_)
                     | crate::ast::ExprKind::Char(_)
                     | crate::ast::ExprKind::Uint8(_)
+                    | crate::ast::ExprKind::Uint32(_)
                     | crate::ast::ExprKind::Usize(_)
                     | crate::ast::ExprKind::ArrayU8(_)
                     | crate::ast::ExprKind::RepeatArrayU8 { .. }

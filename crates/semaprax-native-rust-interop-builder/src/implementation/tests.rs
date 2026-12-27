@@ -281,6 +281,7 @@ fn observed_type_bytes(ty: &ResolvedType) -> usize {
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8
+        | ResolvedType::U32
         | ResolvedType::Usize
         | ResolvedType::F32
         | ResolvedType::F64

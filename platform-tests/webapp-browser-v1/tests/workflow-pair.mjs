@@ -61,8 +61,8 @@ export async function workflowPair(page, baseURL) {
   }
   const edit = page.getByRole("link", { name: "Edit", exact: true });
   await edit.click();
-  const stage = page.locator("form").getByLabel("stage");
-  const review = page.locator("form").getByLabel("review");
+  const stage = page.locator("form").getByRole("combobox", { name: "Delivery stage", exact: true });
+  const review = page.locator("form").getByRole("combobox", { name: "Review status", exact: true });
   await expect(stage.locator("option")).toHaveText(["Open", "Done"]);
   await expect(review.locator("option")).toHaveText(["Open", "Done"]);
   await expect(page.getByLabel("points")).toHaveValue(points);

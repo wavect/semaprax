@@ -137,13 +137,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          failed=0
           check_rows() {
             local kind=$1 target=$2 name
             shift 2
             local log="$RUNNER_TEMP/$target-editor.log"
-            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
             for name in "$@"; do
-              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1 || failed=1
             done
           }
           cases=(
@@ -165,6 +166,7 @@ jobs:
             language_server::hierarchy::language_server_type_hierarchy_joins_a_protocol_and_its_records
           )
           check_rows --test projections "${cases[@]}"
+          exit "$failed"
       - name: Keep the original refusal and the independently observed rows
         if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

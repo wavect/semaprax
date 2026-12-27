@@ -161,3 +161,34 @@ can occupy a whole page. Open proposals provide questions to test, and
 this snapshot makes no assertion about shipped peer behavior. Run
 `python3 -B check_open_work.py` here to check the two inventories, counts,
 limits and duplicate identities offline.
+
+## Locations, publication and vacuous proofs
+
+A separate review on 27 December 2026 followed three reports without
+changing the counts in the snapshots above.
+
+- [Bend PR 2317](https://github.com/bendlang/bend/pull/2317) follows
+  an import error through two callers. SEMAPRAX already carries the
+  leaf path. Its parser could advance past the bad attribute before
+  choosing the location. In `use function @idx` followed by a newline
+  and `(`, the repair belongs on `idx`. If the source ends after
+  `@id(` and a newline, the absent argument belongs at EOF.
+  [#3393](https://github.com/wavect/semaprax/issues/3393) checks byte
+  offsets and display coordinates on both direct and Project paths.
+- [AILANG issue 2890](https://github.com/sunholo-data/ailang/issues/2890)
+  asks what happens to an earlier stderr write if stdout exceeds a
+  limit. The SEMAPRAX [publication policy](../../../docs/HOSTED-COMMAND-BUDGETS-V1.md)
+  stages both streams until the decision. A denied command should reveal
+  neither. [#3395](https://github.com/wavect/semaprax/issues/3395) places
+  a multibyte stderr marker before 2,048 stdout bytes, then independently
+  reduces each ceiling by one byte. A fixed compiler diagnostic is allowed.
+- [Rattle issue 1664](https://github.com/anthropics/rattle/issues/1664)
+  asks whether tightening a bound can make a false guarantee hold because
+  it excludes the last input. SEMAPRAX's optional
+  [contract review](../../../scripts/graph_review/AGAINST.md) already
+  reports an empty domain separately from an admitted input with no
+  permitted result. The finite integer-order analysis has a restricted
+  grammar. A proof outside it receives no such guarantee.
+
+These checks address local behavior. None measures a competing release
+or establishes that a proposal shipped.

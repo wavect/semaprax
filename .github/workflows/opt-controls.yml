@@ -646,6 +646,7 @@ jobs:
         with:
           toolchain: 1.97.1
       - name: Pin native tools and fetch locked dependencies
+        id: tools
         run: |
           set -eu
           echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
@@ -657,26 +658,31 @@ jobs:
         run: |
           set -eu
           cargo build --locked --offline -p semaprax --bin semaprax
-          target/debug/semaprax webapp benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx -o "$RUNNER_TEMP/teamdesk"
-          for file in src/webapp/runtime/*; do cmp "$file" "$RUNNER_TEMP/teamdesk/${file##*/}"; done
+          mkdir "$RUNNER_TEMP/apps"
+          target/debug/semaprax webapp benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx -o "$RUNNER_TEMP/apps/teamdesk"
+          target/debug/semaprax webapp examples/webapp/workboard.spx -o "$RUNNER_TEMP/apps/workboard"
+          for file in src/webapp/runtime/*; do
+            for app in teamdesk workboard; do cmp "$file" "$RUNNER_TEMP/apps/$app/${file##*/}"; done
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.app.outcome == 'success'
         with:
           name: webapp-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/teamdesk/
+          path: ${{ runner.temp }}/apps/
           if-no-files-found: error
           retention-days: 7
       - name: Verify the new source transport and original Project grammar
-        if: ${{ !cancelled() && env.RUSTC != '' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/sdk.log"
-          cargo test --offline --locked --color never -p semaprax-native-rust-interop --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- source_cli:: closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 2 passed; 0 failed;' "$log"
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ source_cli:: closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
+          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 2
+          grep -F 'direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures ... ok' "$log"
           grep -F 'test result: ok. 5 passed; 0 failed;' "$log"
           grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
       - name: Run a locked standalone Rust consumer through the generated native callback
-        if: ${{ !cancelled() && env.RUSTC != '' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           set -euo pipefail
           root="$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")"
@@ -687,6 +693,28 @@ jobs:
           cargo run --offline --locked --manifest-path "$manifest" > "$root/observed"
           printf '42\n' | cmp - "$root/observed"
           cat "$root/observed"
+
+      - name: Check typed UI, sealed native receipts and the failed historical controls
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cases=(
+            webapp::tests::views::
+            webapp::tests::v2_conventions_project_accounts_permissions_keys_steps_and_rollups
+            validation_reuse_tests::
+            call_index::validation_receipt_tests::
+            codegen::native_resource::tests::ordinary_receipt_
+            complete_prior_program_drop_and_new_method_root_source_projection_remain_exact
+            entire_program_source_and_original_destructor_test_stay_exact_with_four_carrier_hooks
+            source_verify::recovery_tests::source_guard_views::every_registered_full_receiver_has_an_exact_inverse
+            complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
+            all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
+            constructed_worker_retains_exact_typed_pieces_commits_and_oracle_fuel
+            original_inventory_builds_two_private_images_with_independent_plans_and_fuel
+          )
+          log="$RUNNER_TEMP/recheck.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -F 'test result: ok. 27 passed; 0 failed;' "$log"
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web

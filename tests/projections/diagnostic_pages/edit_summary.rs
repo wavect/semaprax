@@ -1,5 +1,6 @@
 use super::{check_input, cli, edit_hash, Command, Value};
 use serde_json::json;
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::process::Stdio;
 use std::sync::mpsc;

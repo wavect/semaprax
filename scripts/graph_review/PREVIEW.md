@@ -68,6 +68,13 @@ measure is distinct from a replayed failure. Template witnesses are
 abstract equivalence classes. A replay in a full engine receipt has the
 scope and bounds of that engine.
 
+An [induction replay](INDUCTION.md#receipts) belongs to its function and
+may show a failure in a deeper call. The full preview retains it in the
+corresponding function row on each side. Its presence or a change to that
+trace alone does not change any obligation. A replay recorded directly
+on an obligation still participates in comparing that obligation. The
+preview decision continues to use the full candidate proof status.
+
 Compact reports include the full receipt digest, profile, decision, both
 proof statuses and contract decision. Missing counts mean zero. Missing
 `changes`, `findings` and `incomplete` mean empty lists. Each change gives

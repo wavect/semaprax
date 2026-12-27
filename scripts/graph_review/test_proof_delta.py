@@ -85,6 +85,33 @@ class ProofDeltaTests(unittest.TestCase):
                 1,
             )
 
+    def test_local_replay_changes_are_distinct_from_the_function_trace(self):
+        for profile, (_, field) in proof_delta.SCHEMAS.items():
+            with self.subTest(profile=profile):
+                old, graph = fixture(profile)
+                row = old[field][0]
+                row["replay"] = {"trace": "function"}
+                row["obligations"][-1].update(
+                    status="refuted", replay={"trace": "first"}
+                )
+                new = copy.deepcopy(old)
+                new[field][0]["obligations"][-1]["replay"] = {"trace": "second"}
+                delta = proof_delta.compare(profile, old, graph, new, graph)
+                (change,) = delta["changes"]
+                self.assertEqual(change["kind"], "changed")
+                self.assertEqual(change["before"]["replay"], {"trace": "first"})
+                self.assertEqual(change["after"]["replay"], {"trace": "second"})
+
+    def test_row_replay_inheritance_is_unchanged_outside_induction(self):
+        for profile, (_, field) in proof_delta.SCHEMAS.items():
+            old, graph = fixture(profile)
+            new = copy.deepcopy(old)
+            new[field][0]["replay"] = {"trace": "function"}
+            delta = proof_delta.compare(profile, old, graph, new, graph)
+            count = 0 if profile == "induction" else len(old[field][0]["obligations"])
+            self.assertEqual(delta["counts"]["changed"], count, profile)
+            self.assertEqual(len(delta["changes"]), count, profile)
+
     def test_shape_ignores_ids_but_not_argument_slots(self):
         old, graph = fixture()
         new_graph = copy.deepcopy(graph)

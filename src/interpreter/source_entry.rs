@@ -351,3 +351,151 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod checked_u32 {
+    use super::*;
+    use crate::interpreter::{verify_envelope, MAX_STEPS_LIMIT};
+    use serde_json::{json, Value};
+
+    fn run(source: &str, id: &str) -> (Interpretation, Value) {
+        let options = InterpreterOptions::new(65_536, 160_000_000).unwrap();
+        let label = Path::new("word.spx");
+        let run = interpret_text(source, label, id, &options, 0).unwrap();
+        verify_envelope(&run.envelope).unwrap();
+        let envelope: Value = serde_json::from_str(&run.envelope).unwrap();
+        let payload = &envelope["payload"];
+        assert_eq!(payload["schema"], "semaprax.interpret.v1");
+        assert_eq!(
+            payload["function"],
+            json!({"stable_id": id, "name": "main"})
+        );
+        assert_eq!(payload["arguments"], json!([]));
+        assert_eq!(payload["source"]["path"], "word.spx");
+        let program = crate::parse(source, label).unwrap();
+        assert_eq!(
+            payload["source"]["revision"],
+            crate::graph::revision(&program)
+        );
+        assert_eq!(
+            payload["source"]["sha256"],
+            super::super::source_digest(source)
+        );
+        assert_eq!(
+            payload["limits"],
+            json!({"max_bytes": 65536, "max_steps": 160000000})
+        );
+        let steps = payload["fuel"]["steps_used"].as_u64().unwrap();
+        assert!((1..=160_000_000).contains(&steps));
+        assert_eq!(
+            payload["fuel"],
+            json!({"budget": 160000000, "steps_used": steps, "exhausted": false})
+        );
+        (run, payload["outcome"].clone())
+    }
+
+    #[test]
+    fn staged_u32_pinned_calls_keep_the_i64_envelope_and_checked_overflow() {
+        for (case, source, expected) in [
+            (
+                "success",
+                include_str!(
+                    "../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx"
+                ),
+                Some("0"),
+            ),
+            (
+                "boundary",
+                include_str!(
+                    "../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx"
+                ),
+                Some("4294967295"),
+            ),
+            (
+                "overflow",
+                include_str!(
+                    "../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx"
+                ),
+                None,
+            ),
+        ] {
+            let (run, outcome) = run(source, &format!("law16.checked_u32_{case}.main"));
+            assert_eq!(run.returned, expected.is_some());
+            if let Some(value) = expected {
+                assert!(run.failure.is_none());
+                assert_eq!(
+                    outcome,
+                    json!({"kind":"returned", "type":"i64", "value":value})
+                );
+            } else {
+                assert_eq!(
+                    outcome,
+                    json!({"kind":"failed", "status":{
+                        "schema":"semaprax.status.v1", "domain_id":"semaprax.arithmetic.v1",
+                        "code":1, "class":"arithmetic", "retryable":false
+                    }})
+                );
+                let fault = run.failure.as_ref().unwrap().fault().unwrap();
+                assert_eq!(fault.function_id, "law16.checked_u32_overflow.overflow");
+                let span = fault.span.unwrap();
+                assert_eq!(&source[span.start..span.end], "4294967295u32 + 1u32");
+                assert_eq!(fault.operands.as_deref(), Some("4294967295u32 + 1u32"));
+            }
+        }
+    }
+
+    #[test]
+    fn staged_u32_contract_failure_retains_phase_and_unsigned_values() {
+        for (clause, phase, code, result) in [
+            ("requires x < 4294967295u32", "requires", 1, None),
+            ("ensures result < x", "ensures", 2, Some("4294967295u32")),
+        ] {
+            let source = format!(
+                r#"module words;
+                @id("checked") fn checked(x: u32) -> u32 {clause} {{ x }}
+                @id("main") fn main() -> i64 {{ let ignored = checked(4294967295u32); 0 }}"#
+            );
+            let (run, outcome) = run(&source, "main");
+            assert!(!run.returned);
+            assert_eq!(outcome["status"]["domain_id"], "semaprax.contract.v1");
+            assert_eq!(outcome["status"]["code"], code);
+            let failure = run.failure.as_ref().unwrap().contract().unwrap();
+            assert_eq!(failure.phase_text(), phase);
+            assert_eq!(failure.function_id, "checked");
+            assert_eq!(failure.arguments[0].ty, "u32");
+            assert_eq!(failure.arguments[0].value, "4294967295u32");
+            assert_eq!(failure.result.as_deref(), result);
+        }
+    }
+
+    #[test]
+    fn staged_u32_test_assertion_keeps_both_unsigned_operands() {
+        use crate::interpreter::prepared::{
+            PreparedCancellation, PreparedResolvedEvaluationOutcome,
+        };
+        let source = r#"module words;
+            @id("test.words") fn test_words() -> i64 {
+                assert(0u32 < 2147483648u32);
+                assert_eq(4294967294u32 + 1u32, 0u32);
+                0
+            }
+            @id("main") fn main() -> i64 { 0 }"#;
+        let program = crate::check(source, "word.spx").unwrap();
+        let resolved = crate::hir::resolve(&program).unwrap();
+        let result = crate::interpreter::resolved_case::evaluate_resolved_zero_arg_i64_function(
+            &resolved,
+            "test.words",
+            MAX_STEPS_LIMIT,
+            false,
+            PreparedCancellation::Never,
+        )
+        .unwrap();
+        assert_eq!(
+            result.outcome,
+            PreparedResolvedEvaluationOutcome::ReturnedI64(2)
+        );
+        let comparison = result.decision.unwrap().comparison.unwrap();
+        assert_eq!(comparison.left, "4294967295u32");
+        assert_eq!(comparison.right, "0u32");
+    }
+}

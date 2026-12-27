@@ -231,7 +231,17 @@ fn require_proof_changes_only_the_exit_for_a_single_file() {
     for (name, body, default_exit, proof_exit) in [
         ("proved", clause("ensures result == x"), 0, 0),
         ("no_contracts", String::new(), 0, 1),
-        ("not_proved", clause("requires x >= 0"), 0, 1),
+        // Filtering ordinary samples does not exercise a caller's guard.
+        (
+            "not_proved",
+            format!(
+                "{}\n{}",
+                clause("requires x >= 0"),
+                r#"@id("p.hit") fn test_echo() -> i64 { echo(0) }"#
+            ),
+            0,
+            1,
+        ),
         // No test or sample constructs this record to check its invariant.
         (
             "incomplete",

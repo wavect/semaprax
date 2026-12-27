@@ -456,7 +456,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             Kind::CanRead | Kind::CanWrite => returns_bool().and_then(|()| {
                 translator.body(function, &bound).map(|(body, fields)| {
                     let create = if *kind == Kind::CanWrite && !fields.is_empty() {
-                        format!(", create: {}", translator.creation(function, &bound))
+                        write_metadata(translator.creation(function, &bound), &fields)
                     } else {
                         String::new()
                     };
@@ -542,9 +542,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
         match translator.body(function, &bound) {
-            Ok((body, _)) => defaults.push((kind.clone(), row.clone(), {
+            Ok((body, fields)) => defaults.push((kind.clone(), row.clone(), {
                 let create = if kind == Kind::CanWrite && !row.is_empty() {
-                    format!(", create: {}", translator.creation(function, &bound))
+                    write_metadata(translator.creation(function, &bound), &fields)
                 } else {
                     String::new()
                 };
@@ -622,6 +622,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         account,
         login: login_field,
     })
+}
+
+// A single-field trial cannot rule out a simultaneous workflow edit when
+// the predicate reads both fields. Keep this hint out of server authority.
+fn write_metadata(create: String, fields: &[String]) -> String {
+    if fields.len() < 2 {
+        return format!(", create: {create}");
+    }
+    let names = fields
+        .iter()
+        .map(|field| translate::js_string(field))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(", create: {create}, fields: [{names}]")
 }
 
 /// A default policy: its kind, the row fields it names, and its test object.

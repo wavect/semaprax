@@ -108,6 +108,32 @@ edits without changing the file. It accepts a single JSON array on stdin:
 ["sha256:<lowercase raw base digest>", [[0, 0, "inserted text"]], [[3, 5, "replacement"]]]
 ```
 
+To build this plan from successive versions, give `sender.py --session`
+a UTF-8 JSON array of 1–63 strings. Each string is the complete next
+snapshot. The base file provides the initial version separately.
+
+```sh
+python3 -IB scripts/check_edits/sender.py --base "$BASE" --session < versions.json > edits.json
+python3 -IB scripts/check_edits/resident.py --compiler "$SPX" --base "$BASE" \
+  --scratch "$TMPDIR" --summary < edits.json
+```
+
+The Python API `sender.session(base: bytes, candidates: list[bytes]) -> bytes`
+returns the same compact plan with a trailing LF. It applies the single-attempt
+selection rule to each adjacent pair. The digest prefix and LF add the same
+cost to both candidate frames. A version must differ from its immediate
+predecessor but can return to an earlier version. The sender replays the
+whole plan with `resident.prepare` and compares every reconstructed snapshot.
+Invalid input, a failed replay or a changed base on reread returns exit 2
+with empty stdout. The sender never invokes the compiler or edits the base.
+
+The versions JSON, plan, compiler input and cumulative source bytes each
+have an 8 MiB limit. Every pair also passes the independent sender's source
+and frame checks, including the preceding snapshot as a standalone base.
+The versions JSON stays local. The compiler receives the initial source
+frame and one digest-bound frame per round. Count these separately from
+the local plan when comparing wire costs.
+
 Each round contains 1–128 `[start, end, replacement]` edits, with offsets in
 the immediately preceding source's UTF-8 bytes. Ranges are half-open, sorted,
 disjoint and have strictly increasing starts; adjacent ranges are allowed.

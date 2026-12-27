@@ -89,6 +89,79 @@ class Sender(unittest.TestCase):
             with self.subTest(sizes=(len(base), len(new))), self.assertRaises(ValueError):
                 sender.request(base, new)
 
+    def test_session_sparse_unicode_and_return_to_base(self):
+        middle = b"\r\n" + b"x" * 60 + b"\n"
+        base = b"a" + middle + b"b"
+        first = "🙂".encode() + middle + b"c"
+        versions = [first, first + b"\0", base]
+        raw = sender.session(base, versions)
+        self.assertEqual(raw, resident.encode([
+            resident.digest(base),
+            [[0, 1, "🙂"], [len(base) - 1, len(base), "c"]],
+            [[len(first), len(first), "\0"]],
+            [[0, 4, "a"], [len(first) - 1, len(first) + 1, "b"]],
+        ]))
+        sources, frames = resident.prepare(base, raw)
+        self.assertEqual(sources, [base, *versions])
+        for before, after, frame in zip(sources[:-1], versions, frames[1:], strict=True):
+            _, edits = json.loads(sender.request(before, after))
+            self.assertEqual(frame, resident.encode([resident.digest(before), edits]))
+
+    def test_session_limits_and_invalid_versions(self):
+        versions = [str(n).encode() for n in range(63)]
+        raw = sender.session(b"", versions)
+        self.assertEqual(resident.prepare(b"", raw)[0], [b"", *versions])
+        for bad in ([], versions + [b"x"], [b""], [b"x", b"x"], [b"x", "y"],
+                    [b"\xff"], [b"x" * (resident.MAX_SOURCE + 1)], (b"x",)):
+            with self.subTest(count=len(bad)), self.assertRaises(ValueError):
+                sender.session(b"", bad)
+        # Each pair fits individually. The third source or wire frame
+        # makes the combined session too large.
+        with patch.object(resident, "MAX_INPUT", 200):
+            with self.assertRaisesRegex(ValueError, "cumulative source limit"):
+                sender.session(b"a" * 80, [b"b" * 80, b"c" * 80])
+            with self.assertRaisesRegex(ValueError, "frame budget"):
+                sender.session(b"", [b"\0" * 10, b""])
+
+    def test_session_rejects_stale_round_and_intermediate_replay_drift(self):
+        with patch.object(sender, "request", return_value=packet(b"x", [[0, 1, "z"]])):
+            with self.assertRaisesRegex(ValueError, "stale round"):
+                sender.session(b"a", [b"z"])
+        original = resident.prepare
+
+        def changed(base, raw):
+            sources, frames = original(base, raw)
+            if len(sources) == 3:
+                sources[1] = b"wrong"
+            return sources, frames
+
+        with patch.object(resident, "prepare", side_effect=changed):
+            with self.assertRaisesRegex(ValueError, "session replay mismatch"):
+                sender.session(b"a", [b"b", b"c"])
+
+    def test_session_cli_all_or_nothing(self):
+        expected = resident.encode([resident.digest(b"a"), [[0, 1, "é"]], [[0, 2, ""]]])
+        good = '["é",""]'.encode()
+        with patch.object(resident, "MAX_INPUT", 256):
+            for raw, second, result in [
+                (good, b"a", expected), (good, b"changed", b""),
+                (b'["b","b"]', b"a", b""), (b'["b",false]', b"a", b""),
+                (b'"b"', b"a", b""), (b'["b",[]]', b"a", b""),
+                (b'["\\ud800"]', b"a", b""), (b"\xff", b"a", b""),
+                (good + b" " * 256, b"a", b""),
+            ]:
+                output = io.BytesIO()
+                with (
+                    self.subTest(raw=raw, second=second),
+                    patch.object(sys, "argv", ["sender.py", "--base", "/base", "--session"]),
+                    patch.object(sys, "stdin", buffer=io.BytesIO(raw)),
+                    patch.object(sys, "stdout", buffer=output),
+                    patch.object(sys, "stderr", io.StringIO()),
+                    patch.object(resident, "read_base", side_effect=[b"a", second]),
+                ):
+                    self.assertEqual(sender.main(), 0 if result else 2)
+                    self.assertEqual(output.getvalue(), result)
+
     def test_cli_no_output_on_drift_or_failed_replay(self):
         for second, replay in [(b"changed", b"new"), (b"base", b"wrong")]:
             output = io.BytesIO()

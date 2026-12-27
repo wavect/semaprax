@@ -34,6 +34,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       RUST_TEST_THREADS: "1"
@@ -50,6 +51,7 @@ jobs:
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Restore only the historical ceiling and matching fallback in the disposable checkout
+        id: ceiling
         run: |
           set -euo pipefail
           patch=docs/evidence/opt903-loan-release-20261113/application-ownership/cap64.patch
@@ -95,12 +97,14 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
       - name: Check original-budget Project receivers, frame growth and immediate PLAN predecessors
-        if: inputs.original_receivers
+        if: ${{ !cancelled() && inputs.original_receivers && steps.ceiling.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
           frame=cleanup_plan::replay::factored::canonical_shared::inline_singleton::tests
-          pair=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests::pair_scope_tests
+          owner=cleanup_plan::replay::ordinary_plan_history::comparison_owner::tests
+          pair=$owner::pair_scope_tests
+          shared=$owner::shared_prefix_tests
           cases=(
             workspace_graph::tests::callable_limit_exact_advances_and_one_over_is_g171_at_original_budget
             workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure
@@ -109,6 +113,7 @@ jobs:
             "$frame::acyclic_singleton_preserves_both_distinct_targets_under_one_label"
             "$frame::singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short"
             "$frame::every_signature_state_and_cumulative_frame_capacity_matches_the_whole_old_owner"
+            "$shared::event_suffix_tests::fallback_observations::shared_prefix_fallback_counts_certified_and_compared_items_without_tail_rounds"
             "$pair::fused_pair_matches_immediate_886_empty_short_many_tails_every_work_cut_and_exact_invoice"
             "$pair::fused_whole_immediate_886_oracle_and_original_cursor_have_exact_finite_glue"
           )

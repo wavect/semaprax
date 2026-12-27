@@ -54,7 +54,10 @@ fn shared_prefix_fallback_counts_certified_and_compared_items_without_tail_round
         assert_eq!(row.identity_work, row.identity_observations * 5);
         let fallback = row.certified_views + row.independent_turns;
         let certified = row.certified_firsts + row.identity_observations;
-        assert_eq!((certified, fallback), if shared { (112, 0) } else { (0, 112) });
+        assert_eq!(
+            (certified, fallback),
+            if shared { (112, 0) } else { (0, 112) }
+        );
 
         // Each pair ends in a different tail or exhaustion. Keep that
         // deciding round out of both common-segment counts.

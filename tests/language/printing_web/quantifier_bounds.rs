@@ -85,8 +85,9 @@ fn conflicting_quantifier_bound_types_still_refuse_the_argument() {
     ] {
         let errors = check(&source("i64", "usize", clause), "bounds.spx").unwrap_err();
         assert!(
-            errors.iter().any(|d| d.code == "SPX-T205"
-                && d.message.contains("expects usize, received i64")),
+            errors
+                .iter()
+                .any(|d| d.code == "SPX-T205" && d.message.contains("expects usize, received i64")),
             "{clause}: {errors:?}"
         );
     }

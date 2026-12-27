@@ -158,6 +158,7 @@ impl Parser {
         while self.at_keyword("use") {
             module_uses.push(self.module_use()?);
         }
+        self.tuples.imported_parallel = scoped_pair::imported(&module_uses);
 
         let permits = if self.at_keyword("permit") {
             self.bump();

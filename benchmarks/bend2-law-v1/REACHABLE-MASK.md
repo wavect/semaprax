@@ -1,10 +1,12 @@
-# Low-word mask in the reachable pair comparison (#3382)
+# Checked loop guards and a low-word mask (#3376, #3382, #3383)
 
 The two new [plain](fixtures/reachable-pair-v1/plain-mask.spx) and
 [pair](fixtures/reachable-pair-v1/pair-mask.spx) fixtures change exactly one
 expression in each SEMAPRAX input to the [original comparison](../../docs/BEND2-REVIEW.md#reachable-untaken-parallel-branch-27-december-2026).
 They replace `% 4294967296` with `& 4294967295` and preserve the stable IDs.
-This measures an explicit source edit under one compiler.
+The mask is an explicit source edit. For each of the four SEMAPRAX
+sources, a separate build changes only how generated C communicates
+failure to the optimizer.
 
 ## Why this edit works here
 
@@ -24,6 +26,25 @@ before adding n preserves the residue. All four source shapes start with
 the same accumulator and always pass false, so induction gives the same
 final word. This argument depends on the admitted inputs. For v = −1,
 signed remainder by M gives −1 while the mask gives 4,294,967,295.
+
+## The compiler change
+
+For ordinary native loops with public failure handling, two inline
+wrappers forward to the existing cold arithmetic and call-depth failure
+recorders. Each checks that the returned token is nonzero. A zero token
+from either failure path would violate a runtime invariant. This gives
+clang a reason to keep the successful iteration's private depth in a
+register. The generated source still checks depth and arithmetic, keeps
+the selected failure and restores depth before returning. A status test
+reuses one context at depth 254 across overflow, depth denial and recovery.
+
+The guard experiment regenerates four C files independently from the
+corresponding authenticated translation units and uses their recorded
+clang flags. The [emitter regression](../../tests/native/status_abi.rs)
+compares all four complete generated C files by byte length and SHA-256
+against the timed inputs. The archived SEMAPRAX executable itself still
+emits the earlier templates. The production comparison depends on that
+regression passing.
 
 ## Local replay
 
@@ -45,9 +66,9 @@ and their flags before forwarding to clang. The driver requires identical
 flags after normalizing temporary paths. Original Bend build metadata
 comes from the receipt. Replay invokes neither Bun nor a Bend compiler.
 
-All six native programs run in fresh processes with the same working
+All ten native programs run in fresh processes with the same working
 directory and environment, including `BENDRTS="--threads 2"`. Each runs
-once for warmup, then once in each of six measured blocks. Every arm
+once for warmup, then once in each of ten measured blocks. Every arm
 occupies each position once and every directed adjacency occurs once
 within blocks. Every run must exit successfully with empty stderr and
 exactly `1953391233` followed by a newline, independently recomputed
@@ -56,3 +77,39 @@ and hashes and computes fresh medians excluding warmups. Durations include
 startup, output and exit. Short runs include scheduling noise and make no
 claim about active parallel dispatch. Compare each mask against its own
 remainder baseline and the corresponding Bend arm, including any losses.
+
+## Results on the same arm64 Mac
+
+The [receipt](evidence/reachable-cross-v1.json) retains all 110 processes.
+Each printed the expected word. The old compiler is d6db67f76. The Bend
+builds use 6dda2093a. The same Apple clang 21.0.0 compiled the SEMAPRAX
+inputs with -O2 and the Bend inputs with -O3, pthread and libm.
+
+| Program | Source bytes | cl100k_base | o200k_base | Binary bytes | Median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bend plain | 543 | 212 | 211 | 71,288 | 10.992 |
+| Original plain | 581 | 205 | 205 | 34,280 | 23.737 |
+| Mask plain | 581 | 205 | 205 | 34,280 | 23.601 |
+| Guards plain | 581 | 205 | 205 | 34,216 | 19.657 |
+| Both plain | 581 | 205 | 205 | 34,216 | 13.715 |
+| Bend pair | 535 | 210 | 209 | 71,704 | 48.706 |
+| Original pair | 625 | 213 | 213 | 34,280 | 23.733 |
+| Mask pair | 625 | 213 | 213 | 34,280 | 23.679 |
+| Guards pair | 625 | 213 | 213 | 34,216 | 19.636 |
+| Both pair | 625 | 213 | 213 | 34,216 | 13.697 |
+
+The mask alone moved both medians by less than 1%, too little to
+distinguish from noise here. With the guards the mask saved another
+5.94 ms on each input. The combined plain loop still took about 25%
+longer than Bend. The combined pair took about 72% less time. Bend's
+pair also cost three to four fewer source tokens. The edit changes no
+token counts for either SEMAPRAX program. We counted complete files
+individually, excluding any agent transcript or tool calls.
+
+Recount with tiktoken 0.12.0 and both vocabularies cached locally.
+The reader checks the original receipt, inputs, order, outcomes and
+medians without executing the measured programs.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/reachable_recount.py
+```

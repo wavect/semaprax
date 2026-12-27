@@ -441,3 +441,5 @@ pub(super) fn observe(ast: &Program, original: &ResolvedProgram, generated: &Res
     assert!(compare(ast, original, &broken).is_none());
     assert!(crate::cleanup_plan::validate_program(&broken).is_err());
 }
+
+mod lowering;

@@ -258,3 +258,14 @@ files and all measured times unchanged.
 ```sh
 python3 -IB -m unittest discover -s benchmarks/bend2-law-v1 -p test_driver_deadlines.py
 ```
+
+### Which changes helped the loop?
+
+A [ten-program comparison](../benchmarks/bend2-law-v1/REACHABLE-MASK.md)
+separates checked failure-token guards in native code from an explicit
+low-word mask justified by the input bounds. All 110 processes printed
+the expected result. The mask alone moved both medians by less than 1%.
+With guards, the mask took the plain loop from 19.657 to 13.715 ms.
+Bend still won that case at 10.992 ms. SEMAPRAX took 13.697 ms against
+Bend's 48.706 ms with the untaken pair. That branch starts no worker
+on the SEMAPRAX path. No inference about parallel scaling follows.

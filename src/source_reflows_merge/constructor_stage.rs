@@ -1090,6 +1090,9 @@ fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
             "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35"
         }
         "src/project/mod.rs" => "a06b82a45a0e566c7e4cb2dc0c4cfd08112b5c28a2b0719a9102ee60776fb088",
+        "src/semantic_workspace/reporting.rs" => {
+            "857b705abaae5108bee7de9024de498cc3e04ba5a29cc5d8b3de546fd066896a"
+        }
         "src/workspace_graph.rs" => {
             "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070"
         }
@@ -1214,6 +1217,7 @@ fn report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_ea
         "src/source_reflows_merge/constructor_stage.rs",
         "src/project/build.rs",
         "src/project/mod.rs",
+        "src/semantic_workspace/reporting.rs",
         "src/workspace_graph.rs",
     ] {
         let (compiled, prior, _) = report947_row(source).unwrap();

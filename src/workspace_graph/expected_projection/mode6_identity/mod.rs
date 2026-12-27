@@ -146,12 +146,54 @@ fn first_view<'a>(
     Some(name)
 }
 
+// A single linear pass over declaration names, independent of lazy scalar
+// directory creation. Even a hidden import alias closes the corresponding
+// builtin for both estimates. No directory entries or allocation are added.
+const VIEWS: [crate::byte_ops::ByteOp; 4] = {
+    use crate::byte_ops::ByteOp::*;
+    [StringAsStr, StrAsBytes, BytesAsSlice, ArrayAsSlice]
+};
+
+fn available_views(program: &Program, programs: &[Program]) -> Option<[bool; 4]> {
+    if programs.len() > crate::workspace_graph::MAX_FILES || program.module.is_empty() {
+        return None;
+    }
+    let mut owners = programs.iter().filter(|p| p.module == program.module);
+    if !std::ptr::eq(owners.next()?, program) || owners.next().is_some() {
+        return None;
+    }
+    let mut available = [true; 4];
+    for name in program
+        .functions
+        .iter()
+        .map(|f| &f.name)
+        .chain(program.module_uses.iter().map(|u| &u.alias))
+        .chain(
+            program
+                .interfaces
+                .iter()
+                .flat_map(|i| i.imports.iter().map(|f| &f.name)),
+        )
+    {
+        if let Some(index) = VIEWS.iter().position(|op| op.name() == name.as_str()) {
+            available[index] = false;
+        }
+    }
+    Some(available)
+}
+
+struct ViewCalls<'a> {
+    available: [bool; 4],
+    parameter: Option<&'a str>,
+}
+
 fn discount_functions(
     program: &Program,
     declared: &Declared<'_, '_, '_>,
     programs: &[Program],
     descriptors: &mut descriptor_discount::Census,
 ) -> Option<usize> {
+    let available = available_views(program, programs);
     program
         .functions
         .iter()
@@ -231,6 +273,33 @@ fn discount_functions(
             } else {
                 first_view(function, declared, &shadowed)
             };
+            let calls = available.and_then(|available| {
+                if has_closure
+                    || !function.type_parameters.is_empty()
+                    || function.params.len() > MAX_NAMES
+                    || !std::ptr::eq(
+                        declared
+                            .authored
+                            .get(function.stable_id.as_str())?
+                            .function?,
+                        function,
+                    )
+                {
+                    return None;
+                }
+                // One inline parameter witness. Unique locals use their
+                // existing declaration-order walk, independently of #3262.
+                let parameter = function.params.first().and_then(|p| {
+                    let name = p.name.as_str();
+                    (!shadowed.contains(name)
+                        && function.params.iter().filter(|q| q.name == name).count() == 1)
+                        .then_some(name)
+                });
+                Some(ViewCalls {
+                    available,
+                    parameter,
+                })
+            });
             let mut scalar_parameters = Names::<()>::default();
             for parameter in function.params.iter().filter(|parameter| {
                 parameter.mode == crate::ast::ParamMode::Value
@@ -248,8 +317,14 @@ fn discount_functions(
             for parameter in &function.params {
                 shadowed.entry(&parameter.name, scratch)?;
             }
-            let mut count =
-                locals::discount(function, program, &scalar_parameters, declared, &shadowed)?;
+            let mut count = locals::discount(
+                function,
+                program,
+                &scalar_parameters,
+                declared,
+                &shadowed,
+                calls,
+            )?;
             for root in roots(function) {
                 if !walk(root, &mut |expression| {
                     if let ExprKind::Var(name) = &expression.kind {
@@ -405,5 +480,7 @@ fn record_pattern<'a>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_call_tests;
 #[cfg(test)]
 mod view_tests;

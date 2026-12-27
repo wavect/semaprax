@@ -610,3 +610,75 @@ fn language_server_type_hierarchy_uses_checked_identities_and_current_project_te
     assert_eq!(session.of(above, &cat), json!([animal]));
     session.stop();
 }
+
+#[test]
+fn language_server_imports_resolve_split_module_headers_in_current_project_text() {
+    let real = TempDir::new("language-server split module");
+    std::fs::create_dir(real.join("src")).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    let app = APP
+        .replace("family.twice", "math.twice")
+        .replace("as twice;", "as scale;")
+        .replace(
+            "twice(cat.legs) + twice(cat.lives)",
+            r#"if "🐈" == "π" { 0 } else { scale(cat.legs) + scale(cat.lives) }"#,
+        );
+    let base = BASE
+        .replace("family.base", "family . base")
+        .replace("family.twice", "math.twice")
+        .replace(
+            r#"@id("math.twice")"#,
+            r#"@id("family.pet") fn pet() -> string { "🐈" } @id("math.twice")"#,
+        )
+        .replace(")\nfn twice", ") fn twice");
+    let decoy = r#"module family.tests;
+// module family.base; @id("math.twice") fn twice(value: i64) -> i64
+@id("family.tests.main") fn main() -> i64 { 0 }
+"#;
+    let manifest = MANIFEST.replace("family.twice", "math.twice");
+    std::fs::write(real.join("semaprax.toml"), manifest).unwrap();
+    std::fs::write(path("app"), &app).unwrap();
+    std::fs::write(path("base"), &base).unwrap();
+    std::fs::write(path("tests"), decoy).unwrap();
+
+    let mut session = Session::start(Some(real.path()));
+    let caller = uri(&path("app"));
+    let provider = uri(&path("base"));
+    let check = |session: &mut Session, text: &str, source: &str, name: &str| {
+        assert!(!source.contains("family.base"));
+        let start = source.find(&format!("fn {name}(")).unwrap() + 3;
+        let target = json!({"uri": provider, "range": {
+            "start": position(source, start), "end": position(source, start + name.len())
+        }});
+        for needle in ["math.twice", "scale;", "scale(cat.legs)"] {
+            assert_eq!(session.on("definition", &caller, text, needle), target);
+        }
+        let call = text.find("scale(cat.legs)").unwrap();
+        let hover = session.on("hover", &caller, text, "scale(cat.legs)");
+        assert_eq!(
+            hover["range"],
+            json!({"start": position(text, call), "end": position(text, call + 5)})
+        );
+        let shown = hover["contents"]["value"].as_str().unwrap();
+        assert!(shown.contains(&format!("fn {name}(")), "{shown}");
+        assert!(shown.contains("ensures result == value * 2"), "{shown}");
+    };
+    assert_eq!(session.open(&caller, &app), json!([]));
+    check(&mut session, &app, &base, "twice");
+    assert_eq!(session.open(&provider, &base), json!([]));
+    let edited = base
+        .replace("family . base", "family . // split here\nbase")
+        .replace("fn twice(", "fn doubled(");
+    assert_eq!(session.change(&provider, 2, &edited), json!([]));
+    check(&mut session, &app, &edited, "doubled");
+
+    // An error in a different call does not hide the parsed declaration.
+    let broken = app.replace("scale(cat.lives)", "scale(true)");
+    assert_eq!(session.change(&caller, 2, &broken)[0]["code"], "SPX-T205");
+    check(&mut session, &broken, &edited, "doubled");
+    assert_eq!(session.change(&caller, 3, &app), json!([]));
+    check(&mut session, &app, &edited, "doubled");
+    assert_eq!(session.change(&provider, 3, &base), json!([]));
+    check(&mut session, &app, &base, "twice");
+    session.stop();
+}

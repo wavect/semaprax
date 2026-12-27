@@ -109,6 +109,29 @@ fn a_binding_named_return_still_parses() {
 }
 
 #[test]
+fn negation_after_a_call_points_to_the_missing_semicolon() {
+    let source = r#"module habit.negation;
+@id("habit.id") fn id(b: bool) -> bool { b }
+@id("habit.flip") fn flip(b: bool) -> bool {
+    id(b)
+    !b
+}
+@id("app.main") fn main() -> i64 { if flip(false) != false && !flip(true) { 1 } else { 0 } }
+"#;
+    let diagnostic = rejection(source);
+    assert_eq!(diagnostic.code, "SPX-P106");
+    assert_eq!(diagnostic.message, "expected `}` after block");
+    let span = diagnostic.span.unwrap();
+    assert_eq!((span.line, span.column), (5, 5));
+    assert_eq!(&source[span.start..span.end], "!");
+    assert!(help(&diagnostic).contains("insert `;` after the preceding call"));
+    assert!(!help(&diagnostic).contains("macro"));
+
+    let fixed = source.replace("    id(b)\n", "    id(b);\n");
+    admitted_lexical(&fixed, "1", "call-before-negation");
+}
+
+#[test]
 fn expression_statement_explains_the_block_shape() {
     admitted_lexical(
         r#"

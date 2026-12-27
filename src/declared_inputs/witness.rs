@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::calls::{self, CallRule};
 use super::recorded::{is_test_name, render};
-use super::{interpret, interpret_with, select, DeclaredTest, TestOutcome, TestRun};
+use super::{interpret, interpret_with, DeclaredTest, TestOutcome, TestRun};
 use crate::ast::{Function, Program, Span, TestInput, TestInputKind};
 use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
@@ -120,7 +120,7 @@ fn version(
 ) -> Result<Version, Vec<Diagnostic>> {
     let program = crate::check(source, path)?;
     let resolved = crate::hir::resolve(&program)?;
-    let mut runs = select(&program, false, None)?
+    let mut runs = super::tests(&program, false)?
         .into_iter()
         .filter(|test| test.stable_id() == id);
     let test = run
@@ -207,6 +207,9 @@ fn inputs(test: &DeclaredTest, span: Span) -> Vec<TestInput> {
     let inputs = &test.inputs;
     let mut items = Vec::new();
     let mut add = |kind, values| items.push(TestInput { kind, values, span });
+    if let Some(time) = inputs.clock_ms {
+        add(TestInputKind::GivenClock, vec![time.to_string()]);
+    }
     if let Some(arguments) = &inputs.arguments {
         add(TestInputKind::GivenArgs, arguments.clone());
     }
@@ -237,4 +240,32 @@ fn judge(
     let whole = version((whole.as_str(), path), id, 1)?;
     let run = interpret(&whole.resolved, &whole.test, steps)?;
     Ok(whole.test.failure(&run))
+}
+
+#[test]
+fn clock_witness_preserves_the_time_and_refuses_changed_inputs() {
+    let source = r#"module witness;
+permit { clock.read }
+@id("w.main") fn main() -> i64 { 0 }
+@id("w.fixed") @given_clock("123")
+fn test_fixed() -> i64 uses { clock.read } { clock_read() - 123 }
+"#;
+    let compare = |after: &str| {
+        case_from_difference(
+            (source, Path::new("before.spx")),
+            (after, Path::new("after.spx")),
+            WitnessCase {
+                stable_id: "w.fixed",
+                run: 1,
+                name: None,
+            },
+            CommandSteps::Exactly(10_000),
+        )
+    };
+    let changed = source.replace("- 123", "- 122");
+    let case = compare(&changed).unwrap();
+    assert!(case.contains("@given_clock(\"123\")\n"), "{case}");
+    let errors = compare(&changed.replace("\"123\"", "\"124\"")).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-F118");
+    assert!(errors[0].message.contains("declares other inputs"));
 }

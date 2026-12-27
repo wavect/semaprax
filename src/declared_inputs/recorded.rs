@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::{interpret, select, ARGUMENTS, STDERR, STDIN, STDOUT};
+use super::{interpret, ARGUMENTS, STDERR, STDIN, STDOUT};
 use crate::ast::{Function, TestInput, TestInputKind, Type};
 use crate::diagnostic::Diagnostic;
 use crate::interpreter::source_command::CommandSteps;
@@ -69,7 +69,7 @@ pub fn case_from_recording(
     let whole = format!("{source}{separator}{case}");
     let program = crate::check(&whole, path)?;
     let resolved = crate::hir::resolve(&program)?;
-    let tests = select(&program, false, None)?;
+    let tests = super::tests(&program, false)?;
     let test = tests
         .iter()
         .find(|test| test.stable_id() == id)

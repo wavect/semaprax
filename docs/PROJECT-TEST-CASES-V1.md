@@ -99,7 +99,7 @@ the test when they fail. A test without a declared result, `fn test_<name>()
 
 ## Declared inputs
 
-A test of a function that reads files, the environment, stdin or arguments
+A test of a function that reads files, the environment, stdin, arguments or the clock
 declares the answers itself. Attributes between the test's `@id` and its `fn`
 give the inputs and state the expected output:
 
@@ -144,6 +144,7 @@ fn main() -> i64
 | `@given_env("NAME", "value", …)` | one environment variable; once per name | `process.environment.read` |
 | `@given_stdin("text", …)` | all of stdin | `process.stdin.read` |
 | `@given_args("a", "b")` | the arguments; may be empty; each repetition is one more answer | `process.args.read` |
+| `@given_clock("1700000000123")` | one fixed Unix time in milliseconds per single-file test | `clock.read` |
 | `@expect_stdout("text")` | the whole of stdout | `process.stdout.write` |
 | `@expect_stderr("text")` | the whole of stderr | `process.stderr.write` |
 | `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
@@ -187,8 +188,9 @@ Design and rules:
 `semaprax test <file.spx>` runs every case of one file. In a Project, once one
 function of the test module declares inputs, `main` and all its cases run on
 declared inputs only, so none of them needs, or gets, real access. Both accept
-`--target native` and `--target wasm`, which compile one program for each test,
-and give equal results. Wasm tests run in Node, found on `PATH`, without the
+`--target native` and `--target wasm`, which compile one program for each test.
+The [clock](#a-given-clock) requires a single file and the interpreter or native
+target. Wasm tests run in Node, found on `PATH`, without the
 caller's environment; the native time limits apply to them. `--target wasm` runs
 a Project's tests the same way when none declares inputs; a test there that needs
 arguments, stdin or the environment is then `SPX-P131`. Every collection works
@@ -365,9 +367,11 @@ do not pass or fail the test. Each has its own ending:
 - `failed`: anything else, such as a contract, an index out of range, arithmetic,
   a read of an undeclared file, or `--max-steps`.
 
-The exit status is 1 when a run `failed`, or when no test declares an input, and
-2 for a wrong option. A run that returned may still have a wrong value: the
-report shows the value and does not judge it. `--json` prints
+The exit status is 1 when a run `failed` or no input has boundary variants,
+and 2 for a wrong option. A fixed clock keeps its declared value while the
+runner varies other inputs. It has no boundary variants of its own. A run
+that returned may still have a wrong value. The report shows the value
+without judging it. `--json` prints
 `semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
 has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
 
@@ -386,9 +390,8 @@ expects its output, and checks its result. It changes no file.
 
 The command first runs the test, and prints nothing when it does not pass, so a
 program that changed since the recording is reported with the difference. It
-also refuses what the attributes cannot state, with status 1: a run that did
-not return, a failed read, a read of the clock, a file that changed between two
-reads, and bytes that are not UTF-8. A recording contains the data the run
+also exits with status 1 if a run did not return, a read failed, the program
+read the clock, a file changed between reads or the bytes were invalid UTF-8. A recording contains the data the run
 read, and so does the test.
 
 `--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
@@ -408,15 +411,51 @@ them in the signature and as the `Test inputs` fact.
 
 ### A given clock
 
-No attribute declares a time yet, so a test that uses
-[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
-supplies one fixed time with `declared_inputs::tests_at`: every test that uses
-`clock.read` then reads that number on both engines, and never the real clock.
-`--target wasm` refuses a program in which any function reads the clock, with
-`SPX-F118`. Projects do not admit `clock.read`;
-[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
-[file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
-`--record` replays them.
+In a single file, put `@given_clock` after the test's explicit `@id` to fix
+the time returned by [`clock_read()`](TEXT-TOOLKIT-V1.md#read-the-clock).
+
+```semaprax
+module clock.tests;
+
+permit { clock.read }
+
+@id("clock.tests.fixed")
+@given_clock("1700000000123")
+fn test_fixed() -> i64
+    uses { clock.read }
+{
+    let first = clock_read();
+    if first == 1700000000123 && clock_read() == first { 0 } else { 1 }
+}
+
+@id("clock.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+The argument is one string of ASCII decimal digits after string decoding,
+without a sign, whitespace or leading zeros except for `"0"`. It denotes
+milliseconds since 1970-01-01T00:00:00Z in `0..=253402300799999`. Duplicate,
+malformed or out-of-range answers are `SPX-P131`. The test must still name
+`clock.read` in `uses` and the module must permit it. The attribute grants
+no authority.
+
+The interpreter and native tests return the same time for every read in
+the test, including its callees and all combinations of other answers.
+Other tests choose their own times. Neither engine samples the host clock.
+A comparison requires equal inputs and an `--as-test` witness keeps the
+chosen time. Clock reads remain excluded from `--from-recording`.
+
+A Rust runner can instead supply one time for all clock-using cases with
+`declared_inputs::tests_at`. Combining that input with `@given_clock`, even
+at the same time, is `SPX-P131`. A test using `clock.read` with neither
+input is also `SPX-P131`. A clock read in the Wasm test program remains
+`SPX-F118`. Project test runners do not accept `@given_clock`.
+[Pass the time as data](TEXT-TOOLKIT-V1.md#time-in-a-project) there. For
+the host’s own checks, a [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md)
+narrows real reads and `--record` captures them for replay.
 
 ### Compare two versions
 

@@ -1128,7 +1128,10 @@ fn v27_reconstructs_paths_before_archive_names_and_keeps_logical_authentication(
 fn v27_counts_physical_paths_only_and_bounds_the_whole_intermediate() {
     let input = b"\"src/a\"\x040000\"src/a\"\"src/b\"\x040001\x040002\0\x0400FF\0\xff";
     let expected = b"\"src/a\"\"src/a\"\"src/a\"\"src/b\"\"src/a\"\"src/b\"\0\x0400FF\0\xff";
-    assert_eq!(expand_paths(input, expected.len()).unwrap(), expected.as_slice());
+    assert_eq!(
+        expand_paths(input, expected.len()).unwrap(),
+        expected.as_slice()
+    );
     assert_eq!(
         expand_paths(input, expected.len() - 1).unwrap_err(),
         "v27 reconstructed length"
@@ -1150,7 +1153,10 @@ fn v27_counts_physical_paths_only_and_bounds_the_whole_intermediate() {
         .ends_with(b"\"src/z\"\"src/z\"\0"));
     full.pop();
     full.extend_from_slice(b"\"src/q\"\0");
-    assert_eq!(expand_paths(&full, V21_OUTPUT_CAP).unwrap_err(), "v27 path table");
+    assert_eq!(
+        expand_paths(&full, V21_OUTPUT_CAP).unwrap_err(),
+        "v27 path table"
+    );
 }
 
 #[test]

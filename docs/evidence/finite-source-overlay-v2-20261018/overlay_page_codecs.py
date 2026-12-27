@@ -1495,7 +1495,8 @@ V23_SCHEMA = 'semaprax.finite-source-overlay-page.v23'
 V24_SCHEMA = 'semaprax.finite-source-overlay-page.v24'
 V25_SCHEMA = 'semaprax.finite-source-overlay-page.v25'
 V26_SCHEMA = 'semaprax.finite-source-overlay-page.v26'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA)
+V27_SCHEMA = 'semaprax.finite-source-overlay-page.v27'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1577,6 +1578,48 @@ def try_encode_v25(page, compress=None):
 def try_encode_v26(page, compress=None):
  return _encode_references(page, compress, V26_SCHEMA)
 
+# V27 references only earlier, physically present quoted source paths.
+# Markers are outside JSON text. Trailer bytes are never scanned.
+_V27_PATH = re.compile(rb'"src/[A-Za-z0-9_./-]{1,512}"')
+_V27_TOKEN = re.compile(_V27_PATH.pattern + rb'|\x04([0-9a-f]{4})')
+
+def try_encode_v27(page, compress=None):
+ return _encode_references(page, compress, V27_SCHEMA)
+
+def _pack_v27_paths(skeleton):
+ paths = {}
+ def reference(match):
+  name = match[0]
+  if name in paths:
+   return b'\4' + b'%04x' % paths[name]
+  assert len(paths) < 65536, 'v27 path count'
+  paths[name] = len(paths)
+  return name
+ return _V27_PATH.sub(reference, skeleton)
+
+def _expand_v27_paths(packed, length):
+ skeleton, sep, trailer = packed.partition(b'\0')
+ assert sep and len(packed) <= length, 'v27 path envelope'
+ paths = []
+ output = bytearray()
+ start = count = 0
+ for match in _V27_TOKEN.finditer(skeleton):
+  if match[1] is None:
+   assert len(paths) < 65536, 'v27 path count'
+   paths.append(match[0])
+   continue
+  index = int(match[1], 16)
+  assert index < len(paths), 'v27 path index'
+  size = len(output) + match.start() - start + len(paths[index])
+  assert size + len(packed) - match.end() <= length, 'v27 path expansion'
+  output.extend(skeleton[start:match.start()])
+  output.extend(paths[index])
+  start = match.end()
+  count += 1
+ assert count and count == skeleton.count(b'\4'), 'v27 path reference'
+ output.extend(packed[start:])
+ return bytes(output)
+
 def _encode_references(page, compress, schema):
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
@@ -1596,7 +1639,7 @@ def _encode_references(page, compress, schema):
    return match[0]
   return b'\2' + f'{index:04x}'.encode('ascii')
  skeleton = re.sub(rb'[0-9a-f]{64}', reference, skeleton)
- if schema == V26_SCHEMA:
+ if schema in (V26_SCHEMA,V27_SCHEMA):
   def filename(match):
    digest = base64.urlsafe_b64decode(match[0] + b'=')
    index = indices.get(digest.hex().encode('ascii'))
@@ -1606,6 +1649,10 @@ def _encode_references(page, compress, schema):
   skeleton = re.sub(rb'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?=\.txt)', filename, skeleton)
   if b'\3' not in skeleton:
    return None
+  if schema == V27_SCHEMA:
+   skeleton = _pack_v27_paths(skeleton)
+   if b'\4' not in skeleton:
+    return None
  elif b'\2' not in skeleton:
   return None
  if compress is None:
@@ -1640,8 +1687,10 @@ def expand_compressed_page(page):
  stream=zlib.decompressobj()
  raw=stream.decompress(compressed,length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
- if page['schema'] in (V25_SCHEMA,V26_SCHEMA):
-  raw=_expand_v25_references(raw,length,page['schema']==V26_SCHEMA)
+ if page['schema']==V27_SCHEMA:
+  raw=_expand_v27_paths(raw,length)
+ if page['schema'] in (V25_SCHEMA,V26_SCHEMA,V27_SCHEMA):
+  raw=_expand_v25_references(raw,length,page['schema']!=V25_SCHEMA)
  elif page['schema']==V24_SCHEMA:
   raw=_expand_v24_digest_trailer(raw,length)
  assert len(raw)==length and H(raw)==page['sha256'], 'v21 complete logical bytes'
@@ -1673,6 +1722,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V27_SCHEMA:
+  result=try_encode_v27(page)
+  assert result is not None, 'v27 missing references or exceeds the one-page cap'
+  return result
  if schema==V26_SCHEMA:
   result=try_encode_v26(page)
   assert result is not None, 'v26 no filename references or exceeds the one-page cap'

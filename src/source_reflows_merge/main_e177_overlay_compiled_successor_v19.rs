@@ -327,7 +327,13 @@ fn is_compressed(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
         Some(
-            SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27
+            SCHEMA_V21
+                | SCHEMA_V22
+                | SCHEMA_V23
+                | SCHEMA_V24
+                | SCHEMA_V25
+                | SCHEMA_V26
+                | SCHEMA_V27
         )
     )
 }

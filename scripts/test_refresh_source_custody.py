@@ -710,8 +710,10 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema == self.codec['V26_SCHEMA']:
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
+                if schema == self.codec['V27_SCHEMA']:
+                    subject['sources'] = ['src/owner.rs'] * 2
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
                 decoded = self.codec['expand_compressed_page'](wire)
@@ -742,6 +744,34 @@ class OverlayV24Tests(unittest.TestCase):
                 self.assertEqual(wire["schema"], self.codec["V26_SCHEMA"])
                 self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
                 self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+    def test_v27_paths_only_reference_prior_literals_and_fit_the_logical_bound(self):
+        encode = self.codec["try_encode_v27"]
+        expand = self.codec["expand_compressed_page"]
+        name = self.page["pins"][1] + ".txt"
+        source = "src/child-1/owner.rs"
+        page = self.page | {"archive": name, "paths": [source, source, "src/Z2.rs", "src/Z2.rs", source]}
+        self.assertIsNone(encode(self.page | {"archive": name}))
+        self.assertIsNone(encode(self.page | {"paths": [source] * 2}))
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(expand(wire), page)
+        raw = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+        self.assertIn(b'"src/child-1/owner.rs",\x040000,"src/Z2.rs",\x040001,\x040000', raw)
+        for replacement in (b'\x040001', b'\x04ffff', b'\x04000A', b'\x04000', b'\x04'):
+            changed = raw.replace(b'\x040000', replacement, 1)
+            with self.assertRaises(AssertionError):
+                self.codec["_expand_v27_paths"](changed, wire["length"])
+        with self.assertRaises(AssertionError):
+            expand(wire | {"schema": self.codec["V26_SCHEMA"]})
+        unpack = self.codec["_expand_v27_paths"]
+        data = b'"src/x.rs"\x040000\x00\x04'
+        expected = b'"src/x.rs""src/x.rs"\x00\x04'
+        self.assertEqual(unpack(data, len(expected)), expected)
+        with self.assertRaises(AssertionError):
+            unpack(data, len(expected) - 1)
+        with self.assertRaises(AssertionError):
+            unpack(b'"src/' + b'a' * 513 + b'"\x040000\x00', 2048)
 
     def test_v26_filename_references(self):
         encode = self.codec['try_encode_v26']

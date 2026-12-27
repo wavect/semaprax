@@ -20,6 +20,13 @@ OWNER = "semaprax.forecast-owner.v1"
 STEP = "semaprax.forecast-live-precharge.v1"
 MODULE = "semaprax.forecast-live-module.v1"
 TERMS = "fixed_upper,call_proof,shared_callee_proof,prelude_hir,identity_carrier,identity_occurrence,hir_upper"
+ORDER = ("raw_total,raw_strings,raw_exact_expressions,raw_literal_absence,runtime_total,"
+         "runtime_strings,runtime_exact_expressions,structure_input,string_input,fixed_before,"
+         "fixed_after,identity_occurrence,identity_carrier,retained_clone_and_hir,generic_instances,"
+         "transient_import_clone,original_mode7_fixed,prelude_hir,hir_upper")
+CHECKS = ("full_reconciles", "retained_reconciles", "paths_match_actual_module",
+          "component_equations_valid", "hir_term_paths_match", "hir_term_equations_valid",
+          "hir_terms_match_returned_costs")
 
 
 def require(condition, subject):
@@ -39,7 +46,11 @@ def unique(pairs):
 
 def check_module(row, position, step):
     path = row["path"]
-    require(isinstance(path, str) and path and row["module_index"] == position
+    require(isinstance(path, str) and path
+            and number(row["module_index"]) and row["module_index"] == position
+            and number(row["pass_id"]) and row["component_order"] == ORDER
+            and row["proof_byte_order"] == "call_proof,shared_callee_proof"
+            and all(row[k] is True for k in CHECKS)
             and row["pass_id"] == step["pass_id"] and row["hir_term_order"] == TERMS, path)
     for key in ("receiving", "retired_scratch_bytes", "full_cost", "retained_cost"):
         require(number(row[key]), key)
@@ -73,7 +84,8 @@ def reconcile(name, records, log):
     require([r["schema"] for r in records] == [OWNER, STEP] + [MODULE] * count
             and all(r["application"] == name for r in records), name)
     require(owner["source"] == digest and owner["message"] == LIMIT and owner["code"] == "SPX-G171"
-            and step["limit"] == CAP and step["expected_modules"] == count and number(step["pass_id"])
+            and number(step["limit"]) and step["limit"] == CAP and number(step["pass_id"])
+            and number(step["expected_modules"]) and step["expected_modules"] == count
             and step["complete_live_components"] is True and step["would_refuse"] is True, name)
     for index, row in enumerate(modules):
         check_module(row, index, step)

@@ -15,7 +15,9 @@ def fixture(name):
     rows = []
     for i in range(count):
         row = dict(application=name, module_index=i, path=f"{i:02}.spx", pass_id=4,
-                   schema=probe.MODULE, receiving=2, retired_scratch_bytes=1, hir_term_order=probe.TERMS)
+                   schema=probe.MODULE, receiving=2, retired_scratch_bytes=1, hir_term_order=probe.TERMS,
+                   component_order=probe.ORDER, proof_byte_order="call_proof,shared_callee_proof")
+        row.update(dict.fromkeys(probe.CHECKS, True))
         for arm in ("full", "retained"):
             fixed = 40_000_000 if i < 2 else 50
             terms = [fixed, 1, 2, 3, 4, 5, fixed + 15]
@@ -60,6 +62,9 @@ class Forecast(unittest.TestCase):
                 probe.reconcile(probe.SHIFT, bad, log)
         for index, key, wrong in ((0, "source", "0"*64), (1, "total", 1), (1, "limit", probe.CAP*2),
                                   (1, "module_index", 0), (1, "sorted_step", 0), (-1, "pass_id", 5),
+                                  (2, "module_index", False), (3, "pass_id", 4.0),
+                                  (-1, "component_order", "other"), (-1, "proof_byte_order", ""),
+                                  (2, "component_equations_valid", False),
                                   (-1, "actual_full_proof_bytes", [0, 3]), (-1, "receiving", 3),
                                   (-1, "retired_scratch_bytes", 0), (-1, "actual_full_path", "other")):
             bad = copy.deepcopy(rows)

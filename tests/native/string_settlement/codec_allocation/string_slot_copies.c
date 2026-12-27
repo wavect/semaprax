@@ -1,9 +1,11 @@
 /* Probe-only classification layered over the unchanged TOTAL memcpy observer.
  * This does not replace a backend operation, filter the total, or change owners.
- * Only the exact checked String-slot extraction call is separately identified;
- * every forward reaches fixture_bulk_memcpy once, including descriptor bytes. */
+ * The exact String-slot and UTF-8 validator loads are separately identified.
+ * Every forward reaches fixture_bulk_memcpy once, including descriptor bytes. */
 #undef memcpy
 static size_t fixture_slot_copy_calls, fixture_slot_copy_bytes;
+static size_t fixture_word_copy_calls, fixture_word_copy_bytes;
+static uintptr_t fixture_wire_destination;
 static size_t fixture_other_copy_calls, fixture_other_copy_bytes;
 static size_t fixture_payload_copy_calls, fixture_payload_copy_bytes;
 static const uint8_t *fixture_payload_expected;
@@ -23,6 +25,8 @@ static void fixture_payload_watch(const uint8_t *expected,size_t length) {
 static void fixture_copy_reset(void) {
     fixture_watch(NULL,0);
     fixture_slot_copy_calls=fixture_slot_copy_bytes=0;
+    fixture_word_copy_calls=fixture_word_copy_bytes=0;
+    fixture_wire_destination=0;
     fixture_other_copy_calls=fixture_other_copy_bytes=0;
     fixture_payload_copy_calls=fixture_payload_copy_bytes=0;
 }
@@ -34,7 +38,34 @@ static void *fixture_other_memcpy(void *output,const void *input,size_t length) 
     if(fixture_payload_expected && length==fixture_payload_length && from!=SIZE_MAX
        && to!=SIZE_MAX && from!=to && !memcmp(input,fixture_payload_expected,length)){
         ++fixture_payload_copy_calls;fixture_payload_copy_bytes+=length;
+        fixture_wire_destination=(uintptr_t)output;
     }
+    return fixture_bulk_memcpy(output,input,length);
+}
+static void fixture_report_copies(void) {
+    fprintf(stderr,"copies (calls/bytes): total=%zu/%zu slots=%zu/%zu words=%zu/%zu other=%zu/%zu payload=%zu/%zu\n",
+            fixture_copy_calls,fixture_copy_bytes,fixture_slot_copy_calls,fixture_slot_copy_bytes,
+            fixture_word_copy_calls,fixture_word_copy_bytes,fixture_other_copy_calls,fixture_other_copy_bytes,
+            fixture_payload_copy_calls,fixture_payload_copy_bytes);
+}
+/* The composed consumer views the final String once. The wire begins with
+ * 20 ASCII bytes, so the third word encounters the first multibyte scalar.
+ * All decoded fields are shorter than one word. */
+static void *fixture_word_memcpy(void *output,const void *input,size_t length,
+                                 uint64_t offset,uint64_t extent,const char *caller) {
+    REQUIRE(strcmp(caller,"spx_str_require_valid")==0 && length==sizeof(uint64_t));
+    /* Fault-recovery probes repeat the same composition without resetting
+     * the census. Every group of three must follow a fresh payload copy. */
+    if(fixture_payload_copy_calls!=1+fixture_word_copy_calls/3 || extent!=fixture_payload_length
+       || offset!=fixture_word_copy_bytes%24)
+        fixture_report_copies();
+    REQUIRE(fixture_payload_expected && fixture_payload_copy_calls==1+fixture_word_copy_calls/3);
+    REQUIRE(extent==fixture_payload_length && offset==fixture_word_copy_bytes%24);
+    REQUIRE(offset+length<=extent && (uintptr_t)input==fixture_wire_destination+offset);
+    REQUIRE(fixture_copy_owner(input,length)!=SIZE_MAX);
+    REQUIRE(fixture_copy_owner(output,length)==SIZE_MAX);
+    REQUIRE(!memcmp(input,fixture_payload_expected+offset,length));
+    ++fixture_word_copy_calls;fixture_word_copy_bytes+=length;
     return fixture_bulk_memcpy(output,input,length);
 }
 static void *fixture_slot_memcpy(void *output,const void *input,size_t length) {

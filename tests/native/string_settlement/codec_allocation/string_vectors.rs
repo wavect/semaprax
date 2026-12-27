@@ -220,8 +220,8 @@ fn generated_v2(response: project::JsonCodecProfile, invalid: bool) -> String {
     fs::remove_dir_all(root).unwrap();
     result
 }
-// Probe-only forwarding: count the exact emitted descriptor operation while the
-// original total-copy observer still sees every production memcpy.
+// Probe-only forwarding: count exact descriptor and validation loads while
+// the original total-copy observer still sees every production memcpy.
 fn observe_slot_copies(generated: String) -> String {
     let backend =
         include_str!("../../../../src/codegen/native_emit/expression/vec_ops/string_slot.rs");
@@ -258,7 +258,13 @@ fn observe_slot_copies(generated: String) -> String {
         watched.replace("fixture_slot_memcpy(&spx_string_slot_text_", needle),
         generated
     );
-    watched
+    let word = "memcpy(&word, value.data + offset, sizeof(word));";
+    let forward =
+        "fixture_word_memcpy(&word, value.data + offset, sizeof(word), offset, value.len, __func__);";
+    assert_eq!(watched.matches(word).count(), 1);
+    let classified = watched.replace(word, forward);
+    assert_eq!(classified.replace(forward, word), watched);
+    classified
 }
 fn expected_wire_bytes() -> String {
     OUTPUT_V2
@@ -312,9 +318,18 @@ REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);
 REQUIRE(context.call_depth==0 && context.borrowed_str_depth==0);
 fixture_copy_reset();size_t composed=baseline(true);
 REQUIRE(composed==decoded+2); /* one actual Bytes reservation, one final String */
-REQUIRE(fixture_other_copy_calls==decode_copies+1 && fixture_other_copy_bytes==decode_bytes+{});
+/* The fused str_as_bytes(string_as_str(text)) reads words at 0, 8 and
+ * 16 for validation. Only the complete wire moves between allocations. */
+if(fixture_other_copy_calls!=decode_copies+1 || fixture_other_copy_bytes!=decode_bytes+{0}
+   || fixture_word_copy_calls!=3 || fixture_word_copy_bytes!=24 || fixture_payload_copy_calls!=1){{
+    fprintf(stderr,"decode copies (calls/bytes): %zu/%zu\n",decode_copies,decode_bytes);
+    fixture_report_copies();
+}}
+REQUIRE(fixture_other_copy_calls==decode_copies+1 && fixture_other_copy_bytes==decode_bytes+{0});
+REQUIRE(fixture_word_copy_calls==3 && fixture_word_copy_bytes==24);
 REQUIRE(fixture_slot_copy_calls>preflight_slots && fixture_slot_copy_bytes==fixture_slot_copy_calls*sizeof(const char *));
-REQUIRE(fixture_copy_calls==fixture_other_copy_calls+fixture_slot_copy_calls && fixture_copy_bytes==fixture_other_copy_bytes+fixture_slot_copy_bytes);
+REQUIRE(fixture_copy_calls==fixture_other_copy_calls+fixture_slot_copy_calls+fixture_word_copy_calls);
+REQUIRE(fixture_copy_bytes==fixture_other_copy_bytes+fixture_slot_copy_bytes+fixture_word_copy_bytes);
 REQUIRE(fixture_payload_copy_calls==1 && fixture_payload_copy_bytes==sizeof fixture_expected_wire);
 }}
 "#,

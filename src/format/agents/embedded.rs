@@ -32,6 +32,7 @@ pub(in super::super) fn write_function(
     output: &mut impl std::fmt::Write,
     placement: &comments::Placement,
     depth: usize,
+    pairs: bool,
 ) {
     let _function_scope = expression_statement::whole_function_scope(function);
     placement.leading(output, function.span.start, depth);
@@ -121,11 +122,7 @@ pub(in super::super) fn write_function(
     write_contracts(function, output, depth + 1);
     let _expression_scope = expression_statement::function_scope(&function.body, &function.params);
     write_indent(output, depth);
-    if depth == 0 {
-        write_function_body(output, &function.body, placement);
-    } else {
-        write_indented_function_body(output, &function.body, depth + 1, placement);
-    }
+    write_indented_function_body(output, &function.body, depth + 1, placement, pairs);
 
     placement.trailing(output, function.span.start, depth);
 }

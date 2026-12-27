@@ -213,9 +213,11 @@ fn root_sequence(program: &Program) -> Sequence {
             .filter(|use_| use_.span.start != use_.span.end)
             .map(|use_| leaf(use_.span)),
     );
-    // A tuple record the parser declared has no source text to comment.
-    let written =
-        |declaration: &&crate::ast::TypeDeclaration| declaration.span.start != declaration.span.end;
+    // Synthetic tuple and scoped pair records have no declaration to comment.
+    let written = |declaration: &&crate::ast::TypeDeclaration| {
+        declaration.span.start != declaration.span.end
+            && declaration.name != crate::ast::SCOPED_PAIR
+    };
     items.extend(
         program
             .types
@@ -333,7 +335,11 @@ fn statement_items(statements: &[Statement]) -> Vec<Item> {
             index += 1;
             continue;
         }
-        if let Some(range) = super::range_for::prepare(&statements[index..]) {
+        if super::block_statement::pairs::binding(&statements[index..]).is_some() {
+            // The projections have spans inside the single authored statement.
+            items.push(statement_item(statement));
+            index += 3;
+        } else if let Some(range) = super::range_for::prepare(&statements[index..]) {
             let mut inner = statement_items(range.statements);
             inner.push(leaf(range.tail.span));
             let span = super::statement_span(statement);

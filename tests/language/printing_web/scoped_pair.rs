@@ -399,9 +399,20 @@ fn pair_binding_preserves_multiple_uses_and_the_canonical_graph() {
     let program = parse(BOUND, path).unwrap();
     let text = format::canonical(&program);
     assert_eq!(text.matches("parallel(net(cents), tax(cents))").count(), 1);
+    assert!(text.contains("let (goods, fee) = parallel("), "{text}");
+    assert!(!text.contains("_if"), "{text}");
+    let projected =
+        include_str!("../../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/projected.spx");
+    let explicit = parse(projected, path).unwrap();
+    let expanded = format::canonical(&explicit);
+    assert!(expanded.contains("let pair = parallel("), "{expanded}");
     assert!(
-        text.contains(".left;") && text.contains(".right;"),
-        "{text}"
+        expanded.contains("let goods = pair.left;") && expanded.contains("let fee = pair.right;"),
+        "{expanded}"
+    );
+    assert_eq!(
+        graph::to_json(&explicit).unwrap(),
+        graph::to_json(&parse(&expanded, path).unwrap()).unwrap()
     );
     assert!(!text.contains("SpxScopedPair"));
     let again = parse(&text, path).unwrap();
@@ -558,5 +569,137 @@ static void check_done(void) { if (atomic_load(&done) != 1) abort(); }
             std::fs::remove_file(&exe).unwrap();
         }
         fixture.cleanup();
+    }
+}
+
+#[test]
+fn pair_binding_compacts_in_order_and_keeps_comments_and_generated_names() {
+    use semaprax::ast::{ExprKind, Statement};
+    let path = Path::new("pair.spx");
+    let source = bound_pair()
+        .replace("let (a, b)", "// first\n    let (a, // inside\n        b)")
+        .replace(
+            "a * 10 + b",
+            "// joined\n    let (c, d) = parallel(twice(a), next(b)); // second\n    c * 10 + d",
+        );
+    let source = source + "// after main\n";
+    let (p, text) = semaprax::parse_canonical(&source, path).unwrap();
+    let (q, again) = semaprax::parse_canonical(&text, path).unwrap();
+    assert_eq!(text, again);
+    assert_eq!(graph::to_json(&p).unwrap(), graph::to_json(&q).unwrap());
+    assert_eq!(text.matches(" = parallel(").count(), 2);
+    assert!(text.contains("let (a, b) = parallel(twice(n), next(1));"));
+    assert!(text.contains("let (c, d) = parallel(twice(a), next(b));"));
+    let comments: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("// "))
+        .collect();
+    assert_eq!(
+        comments,
+        ["first", "inside", "joined", "second", "after main"]
+    );
+    for program in [&p, &q] {
+        let ExprKind::Block { statements, .. } = &program.functions.last().unwrap().body.kind
+        else {
+            panic!("main block")
+        };
+        assert_eq!(
+            statements.iter().map(Statement::name).collect::<Vec<_>>(),
+            ["n", "_if1", "a", "b", "_if2", "c", "d"]
+        );
+    }
+}
+
+#[test]
+fn pair_binding_keeps_explicit_projections_and_other_discards_visible() {
+    let path = Path::new("pair.spx");
+    let named = bound_pair();
+    let later = named.clone() + "\n@id(\"later\") fn later(_if1:i64)->i64 { _if1 }\n";
+    for (source, expected) in [
+        (
+            PAIR.replace("let pair =", "let _if1 =")
+                .replace("pair.", "_if1."),
+            "_if1",
+        ),
+        (named.replace("let (a, b)", "7; let (a, b)"), "_if2"),
+        (later, "_if2"),
+    ] {
+        let p = semaprax::check(&source, path).unwrap();
+        let text = format::canonical(&p);
+        assert!(
+            text.contains(&format!("let {expected} = parallel(")),
+            "{text}"
+        );
+        let again = semaprax::check(&text, path).unwrap();
+        assert_eq!(format::canonical(&again), text);
+        assert_eq!(graph::to_json(&p).unwrap(), graph::to_json(&again).unwrap());
+    }
+    let expanded = named.replace(
+        "let (a, b) = parallel(twice(n), next(1));",
+        "let _if1 = parallel(twice(n), next(1)); let a = _if1.left; let b = _if1.right;",
+    );
+    let p = semaprax::check(&expanded, path).unwrap();
+    let text = format::canonical(&p);
+    assert!(text.contains("let a = _if1.left;"), "{text}");
+    assert!(text.contains("let b = _if1.right;"), "{text}");
+    let tuple = named.replace("parallel(twice(n), next(1))", "(twice(n), next(1))");
+    let p = semaprax::check(&tuple, path).unwrap();
+    let text = format::canonical(&p);
+    assert!(!text.contains("parallel("));
+    assert_eq!(
+        format::canonical(&semaprax::check(&text, path).unwrap()),
+        text
+    );
+}
+
+#[test]
+fn pair_binding_revalidates_edited_projections_and_new_readers() {
+    use semaprax::ast::{ExprKind, LetSyntax, Statement};
+    let path = Path::new("pair.spx");
+    let mut p = semaprax::check(&bound_pair(), path).unwrap();
+    let canonical = format::canonical(&p);
+    assert!(canonical.contains("let (a, b) = parallel("));
+    for edit in 0..4 {
+        let ExprKind::Block { statements, tail } = &mut p.functions.last_mut().unwrap().body.kind
+        else {
+            panic!("main block")
+        };
+        match edit {
+            0 => {
+                let Statement::Let { syntax, .. } = &mut statements[1] else {
+                    panic!()
+                };
+                *syntax = LetSyntax::Authored;
+            }
+            1 => {
+                let Statement::Let { value, .. } = &mut statements[2] else {
+                    panic!()
+                };
+                let ExprKind::Project { field, .. } = &mut value.kind else {
+                    panic!()
+                };
+                *field = "right".into();
+            }
+            2 => {
+                let Statement::Let { value, .. } = &statements[2] else {
+                    panic!()
+                };
+                **tail = value.clone();
+            }
+            _ => statements.swap(2, 3),
+        }
+        let visible = format::canonical(&p);
+        assert!(visible.contains("let _if1 = parallel("), "{visible}");
+        if edit == 2 {
+            assert_eq!(visible.matches("_if1.left").count(), 2);
+        }
+        let repaired = semaprax::check(&visible, path).unwrap();
+        assert_eq!(format::canonical(&repaired), visible);
+        assert_eq!(
+            graph::to_json(&p).unwrap(),
+            graph::to_json(&repaired).unwrap()
+        );
+        p = semaprax::check(&canonical, path).unwrap();
+        assert_eq!(format::canonical(&p), canonical);
     }
 }

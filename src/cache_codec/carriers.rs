@@ -309,8 +309,9 @@ mod ast {
     codec_enum!(LetSyntax {
         0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
         4 => RangeFor, 5 => Audited(audited), 6 => Decreases,
-        7 => InvariantEntry, 8 => InvariantPass
+        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair)
     });
+    codec_struct!(ScopedPairSyntax { left, right });
     codec_struct!(AuditedCall { reason, discarded });
     codec_struct!(StatementIfSyntax {
         branches,
@@ -605,6 +606,36 @@ mod tests {
         assert_eq!(&restored, value);
         assert_eq!(encode(&restored).unwrap(), bytes);
         assert!(decode::<T>(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn scoped_pair_syntax_roundtrip_keeps_binding_and_rejects_unknown_tag() {
+        use crate::ast::{ExprKind, LetSyntax, Statement};
+        let program = crate::parse(
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/bound.spx"),
+            "pricing.spx",
+        )
+        .unwrap();
+        let bytes = encode(&program).unwrap();
+        let restored: crate::ast::Program = decode(&bytes).unwrap();
+        assert_eq!(restored.functions, program.functions);
+        assert_eq!(encode(&restored).unwrap(), bytes);
+        assert!(crate::format::canonical(&restored).contains("let (goods, fee) = parallel("));
+        let ExprKind::Block { statements, .. } = &restored.functions.last().unwrap().body.kind
+        else {
+            panic!("main block")
+        };
+        let Statement::Let { syntax, .. } = &statements[1] else {
+            panic!("pair temporary")
+        };
+        assert!(matches!(syntax, LetSyntax::ScopedPair(_)));
+        roundtrip(syntax);
+        let mut wire = encode(syntax).unwrap();
+        assert_eq!(&wire[..2], &9u16.to_le_bytes());
+        for tag in [0u16, u16::MAX] {
+            wire[..2].copy_from_slice(&tag.to_le_bytes());
+            assert!(decode::<LetSyntax>(&wire).is_err());
+        }
     }
 
     #[test]

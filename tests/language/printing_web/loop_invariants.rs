@@ -807,3 +807,24 @@ fn main() -> i64 { pick(0, 4, true, 2, 3) }
         default_fails(&failed, [text.as_str(); 2], "semaprax.contract.v1 1");
     }
 }
+
+#[test]
+fn quantified_text_literals_are_not_captured_as_free_inputs() {
+    let source = r#"fn guard(paths: borrow Vec<string>) -> bool {
+    exists p in paths: str_contains(p, str"日本") || str_contains(p, str"a\u{0}b")
+}
+fn main() -> i64 {
+    let paths: Vec<string> = ["日本"];
+    if guard(paths) { 1 } else { 0 }
+}
+"#;
+    let printed = round_trip(source, "exists p in paths:");
+    assert!(printed.contains(r#"str"日本""#), "{printed}");
+    assert!(printed.contains(r#"str"a\u{0}b""#), "{printed}");
+    for other in ["str", r#"str "日本""#, "str // gap\n \"日本\""] {
+        let invalid = source.replace(r#"str"日本""#, other);
+        let error = parse(&invalid, "main.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P106", "{other}: {error:?}");
+        assert!(error.message.contains("reads `str`"), "{error:?}");
+    }
+}

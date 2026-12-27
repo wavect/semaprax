@@ -419,6 +419,15 @@ fn bound(binders: &[Binder<'_>], at: usize, name: &str) -> bool {
         .any(|b| b.header.contains(&at) || b.name == name && b.predicate.contains(&at))
 }
 
+// Keep str"…" intact both when substituting a list element and when
+// collecting free inputs. A separated identifier is still an ordinary read.
+fn literal_prefix(tokens: &[Token], at: usize) -> bool {
+    word(tokens, at) == Some("str")
+        && tokens
+            .get(at + 1)
+            .is_some_and(|literal| super::static_text::adjacent_literal(tokens[at].span, literal))
+}
+
 // A nested upper bound starts just after the two Dot tokens of `..`.
 // Its first identifier is a value read, unlike the field in `row.value`.
 fn follows_field_dot(tokens: &[Token], at: usize) -> bool {
@@ -433,7 +442,7 @@ pub(crate) fn shadowed_element(tokens: &[Token], element: &str, index: &str) -> 
         let Some(name) = word(tokens, at) else {
             continue;
         };
-        if name == element && !bound(&binders, at, name)
+        if name == element && !literal_prefix(tokens, at) && !bound(&binders, at, name)
             || name == index
                 && binders
                     .iter()
@@ -559,6 +568,7 @@ fn one(
             for (place, token) in condition.iter().enumerate() {
                 let named = matches!(&token.kind, K::Ident(word) if *word == variable)
                     && !bound(&binders, place, &variable)
+                    && !literal_prefix(&condition, place)
                     && !follows_field_dot(&condition, place);
                 if named {
                     // The text of the name is the text of the element.
@@ -605,7 +615,8 @@ fn one(
             }
             let before = place.checked_sub(1).map(|before| &part[before].kind);
             let after = part.get(place + 1).map(|after| &after.kind);
-            let no_value = follows_field_dot(part, place)
+            let no_value = literal_prefix(part, place)
+                || follows_field_dot(part, place)
                 || matches!(before, Some(K::ColonColon))
                 || matches!(after, Some(K::LParen | K::ColonColon | K::LBrace))
                 || matches!(after, Some(K::Lt))

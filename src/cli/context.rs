@@ -131,6 +131,7 @@ fn member<'a>(value: &'a Value, name: &str) -> Result<&'a Value, Vec<Diagnostic>
         .ok_or_else(invalid_projection)
 }
 
+mod indexed;
 #[cfg(test)]
 mod projection_tests;
 
@@ -198,6 +199,29 @@ fn rows(out: &mut Output, values: &Value, fields: &[&str]) -> Result<(), Vec<Dia
 }
 
 fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
+    render_with(full, out, SCHEMA_V1, |out, _, edges| {
+        rows(
+            out,
+            edges,
+            &[
+                "kind",
+                "caller",
+                "target",
+                "caller_path",
+                "target_path",
+                "site",
+                "expression",
+            ],
+        )
+    })
+}
+
+fn render_with(
+    full: &Value,
+    out: &mut Output,
+    schema: &str,
+    edges: impl FnOnce(&mut Output, &Value, &Value) -> Result<(), Vec<Diagnostic>>,
+) -> Result<(), Vec<Diagnostic>> {
     if member(full, "schema")? != "semaprax.project-semantic-context.v1" {
         return Err(invalid_projection());
     }
@@ -206,7 +230,7 @@ fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
     let max_bytes = out.limit;
     write!(
         out,
-        r#"{{"schema":"{SCHEMA_V1}","project_revision":{},"graph_revision":{},"context_revision":{},"target":[{},{},{},{}],"query":[{},{},{max_bytes},{},{}],"nodes":["#,
+        r#"{{"schema":"{schema}","project_revision":{},"graph_revision":{},"context_revision":{},"target":[{},{},{},{}],"query":[{},{},{max_bytes},{},{}],"nodes":["#,
         member(full, "project_revision")?,
         member(full, "project_graph_digest")?,
         member(full, "artifact_digest")?,
@@ -219,9 +243,10 @@ fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
         member(query, "max_nodes")?,
         member(query, "max_bytes")?,
     ).map_err(|_| invalid_projection())?;
+    let nodes = member(full, "nodes")?;
     rows(
         out,
-        member(full, "nodes")?,
+        nodes,
         &[
             "id",
             "kind",
@@ -234,19 +259,7 @@ fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
     )?;
     out.write_str(r#"],"edges":["#)
         .map_err(|_| invalid_projection())?;
-    rows(
-        out,
-        member(full, "edges")?,
-        &[
-            "kind",
-            "caller",
-            "target",
-            "caller_path",
-            "target_path",
-            "site",
-            "expression",
-        ],
-    )?;
+    edges(out, nodes, member(full, "edges")?)?;
     let budget = member(full, "budget")?;
     write!(
         out,
@@ -261,12 +274,31 @@ fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
 }
 
 fn compact(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+    compact_with(full, max_bytes, render)
+}
+
+fn compact_indexed(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+    compact_with(full, max_bytes, |full, out| {
+        render_with(
+            full,
+            out,
+            "semaprax.project-agent-context.v2",
+            indexed::edges,
+        )
+    })
+}
+
+fn compact_with(
+    full: &str,
+    max_bytes: usize,
+    renderer: impl FnOnce(&Value, &mut Output) -> Result<(), Vec<Diagnostic>>,
+) -> Result<String, Vec<Diagnostic>> {
     let full: Value = serde_json::from_str(full).map_err(|_| invalid_projection())?;
     let mut out = Output {
         limit: max_bytes,
         ..Output::default()
     };
-    render(&full, &mut out)?;
+    renderer(&full, &mut out)?;
     if out.required > max_bytes {
         return Err(vec![Diagnostic::io(
             "SPX-G004",

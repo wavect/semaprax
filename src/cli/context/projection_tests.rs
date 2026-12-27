@@ -235,6 +235,10 @@ fn authenticated_calculator_directory_and_manifest_match_previous_projection() {
     })
     .unwrap();
     let expected = previous(&full, 2048).unwrap();
+    assert_eq!(
+        reconstruct(&super::compact_indexed(&full, 2048).unwrap()),
+        expected
+    );
     for path in [directory, manifest] {
         let selected = resolve_positional(path);
         let actual = project(
@@ -251,4 +255,131 @@ fn authenticated_calculator_directory_and_manifest_match_previous_projection() {
         // context_dispatch adds the single CLI newline outside this budget.
         assert!(!actual.contains('\n'));
     }
+}
+
+// Resolve references only through the emitted rows, without access to the
+// source index. Rebuild the entire v1 line, including exact field order.
+fn reconstruct(indexed: &str) -> String {
+    let v2: Value = serde_json::from_str(indexed).unwrap();
+    assert_eq!(v2["schema"], "semaprax.project-agent-context.v2");
+    let pair = |endpoint: &Value| {
+        if let Some(position) = endpoint.as_u64() {
+            let node = v2["nodes"]
+                .as_array()
+                .unwrap()
+                .get(position as usize)
+                .unwrap();
+            json!([node[0], node[3]])
+        } else {
+            assert_eq!(endpoint.as_array().unwrap().len(), 2);
+            endpoint.clone()
+        }
+    };
+    let edges: Vec<_> = v2["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|edge| {
+            assert_eq!(edge.as_array().unwrap().len(), 5);
+            let caller = pair(&edge[1]);
+            let target = pair(&edge[2]);
+            json!([edge[0], caller[0], target[0], caller[1], target[1], edge[3], edge[4]])
+        })
+        .collect();
+    indexed
+        .replacen("semaprax.project-agent-context.v2", SCHEMA_V1, 1)
+        .replacen(
+            &format!("\"edges\":{}", v2["edges"]),
+            &format!("\"edges\":{}", Value::Array(edges)),
+            1,
+        )
+}
+
+#[test]
+fn indexed_edges_keep_first_exact_pair_pathless_nodes_and_missing_endpoints() {
+    let mut full = fixture(3);
+    let node = full["nodes"][0].clone();
+    let mut alternate = node.clone();
+    alternate["path"] = json!("elsewhere.spx");
+    let mut capability = node.clone();
+    capability["kind"] = json!("capability");
+    capability["id"] = json!("other");
+    capability["path"] = Value::Null;
+    full["nodes"] = json!([capability, alternate, node, node]);
+    full["budget"]["used_nodes"] = json!(4);
+    full["edges"][1]["caller_path"] = json!("elsewhere.spx");
+    full["edges"][1]["target"] = node["id"].clone();
+    full["edges"][1]["target_path"] = node["path"].clone();
+    full["edges"][2]["caller_path"] = json!("unknown/é😀\"\\.spx");
+    full["edges"][2]["target"] = json!("different");
+    full["edges"][2]["target_path"] = node["path"].clone();
+    let source = full.to_string();
+    let line = super::compact_indexed(&source, 4096).unwrap();
+    assert_eq!(line, super::compact_indexed(&source, 4096).unwrap());
+    assert_eq!(reconstruct(&line), previous(&source, 4096).unwrap());
+    let indexed: Value = serde_json::from_str(&line).unwrap();
+    let edges = &indexed["edges"];
+    assert_eq!(edges[0][1], 2);
+    assert_eq!(edges[0][2], json!(["other", "src/lib.spx"]));
+    assert_eq!(edges[1][1], 1);
+    assert_eq!(edges[1][2], 2);
+    assert_eq!(
+        edges[2][1],
+        json!(["self", full["edges"][2]["caller_path"]])
+    );
+    assert_eq!(edges[2][2], json!(["different", node["path"]]));
+    let empty = fixture(0).to_string();
+    assert_eq!(
+        reconstruct(&super::compact_indexed(&empty, 2048).unwrap()),
+        previous(&empty, 2048).unwrap()
+    );
+}
+
+#[test]
+fn indexed_projection_charges_exact_utf8_bytes_and_counts_after_overflow() {
+    let full = fixture(64).to_string();
+    let generous = super::compact_indexed(&full, 9999).unwrap();
+    assert_eq!(reconstruct(&generous), previous(&full, 9999).unwrap());
+    let exact = generous.len();
+    assert!((2049..=9999).contains(&exact));
+    let line = super::compact_indexed(&full, exact).unwrap();
+    assert_eq!(line.len(), exact);
+    assert_eq!(line, generous.replacen(",9999,", &format!(",{exact},"), 1));
+    assert!(compact(&full, exact).is_err());
+    let short = exact - 1;
+    let errors = super::compact_indexed(&full, short).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-G004");
+    assert_eq!(
+        errors[0].message,
+        format!("Project context requires {exact} output bytes but max_bytes is {short}")
+    );
+}
+
+#[test]
+fn indexed_projection_refuses_malformed_nodes_and_late_edges() {
+    for pointer in [
+        "/nodes/0/id",
+        "/nodes/0/path",
+        "/edges/127/target",
+        "/edges/127/caller_path",
+        "/edges/127",
+    ] {
+        let mut full = fixture(128);
+        *full.pointer_mut(pointer).unwrap() = json!(123);
+        let errors = super::compact_indexed(&full.to_string(), 2048).unwrap_err();
+        assert_eq!(
+            errors[0].message,
+            invalid_projection()[0].message,
+            "{pointer}"
+        );
+    }
+    let mut full = fixture(128);
+    full["edges"][127]
+        .as_object_mut()
+        .unwrap()
+        .remove("expression")
+        .unwrap();
+    let errors = super::compact_indexed(&full.to_string(), 2048).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-G004");
+    assert_eq!(errors[0].message, invalid_projection()[0].message);
 }

@@ -7,6 +7,8 @@ mod infallible_context;
 mod outcome;
 #[path = "copy_record_vec/runtime.rs"]
 mod runtime;
+#[path = "copy_record_vec/shiftsim_dispatch.rs"]
+mod shiftsim_dispatch;
 #[path = "copy_record_vec/sort_keys.rs"]
 mod sort_keys;
 #[path = "copy_record_vec/traversal.rs"]

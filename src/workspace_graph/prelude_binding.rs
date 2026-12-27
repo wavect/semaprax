@@ -151,12 +151,75 @@ pub(super) fn expected_declaration_facts_for_programs(
     })
 }
 
+// Only the per-module receiver can use a borrowed representation. The
+// independently selected workspace inventory still owns every published row.
+pub(super) trait PreludeFacts: Sized {
+    fn empty() -> Result<Self, Vec<Diagnostic>>;
+
+    fn row(
+        facts: &mut Self,
+        id: &'static str,
+        kind: hir::DeclarationKind,
+        owner: Option<&'static str>,
+    ) -> Result<(), Vec<Diagnostic>>;
+}
+
+impl PreludeFacts for BTreeMap<String, WorkspaceDeclarationFact> {
+    fn empty() -> Result<Self, Vec<Diagnostic>> {
+        Ok(BTreeMap::new())
+    }
+
+    fn row(
+        facts: &mut Self,
+        id: &'static str,
+        kind: hir::DeclarationKind,
+        owner: Option<&'static str>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        insert_expected_compiler_declaration(facts, id, kind, owner)
+    }
+}
+
+#[cfg(test)]
 pub(super) fn expected_declaration_facts(
     include_vec: bool,
     include_iterator: bool,
     include_list: bool,
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
-    let mut facts = BTreeMap::new();
+    emit_base(include_vec, include_iterator, include_list)
+}
+
+pub(super) fn expected_module_declaration_facts(
+    source: &Program,
+    programs: &[Program],
+    record_iterator: bool,
+) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
+    emit_module(source, programs, record_iterator)
+}
+
+pub(super) fn expected_declaration_facts_for(
+    include_vec: bool,
+    include_box: bool,
+    include_iterator: bool,
+    include_list: bool,
+    include_stream: bool,
+    include_record_iterator: bool,
+) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
+    emit_profile(
+        include_vec,
+        include_box,
+        include_iterator,
+        include_list,
+        include_stream,
+        include_record_iterator,
+    )
+}
+
+pub(super) fn emit_base<F: PreludeFacts>(
+    include_vec: bool,
+    include_iterator: bool,
+    include_list: bool,
+) -> Result<F, Vec<Diagnostic>> {
+    let mut facts = F::empty()?;
     for declaration in prelude::declarations().iter().filter(|declaration| {
         declaration.stable_id != crate::stdin_stream_ops::READER_ID
             && !crate::map_ops::is_declaration(&declaration.stable_id)
@@ -184,11 +247,11 @@ pub(super) fn expected_declaration_facts(
                 )]);
             }
         };
-        insert_expected_compiler_declaration(&mut facts, &declaration.stable_id, kind, None)?;
+        F::row(&mut facts, &declaration.stable_id, kind, None)?;
         match &declaration.kind {
             TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
                 for field in fields {
-                    insert_expected_compiler_declaration(
+                    F::row(
                         &mut facts,
                         &field.stable_id,
                         hir::DeclarationKind::Field,
@@ -198,14 +261,14 @@ pub(super) fn expected_declaration_facts(
             }
             TypeDeclarationKind::Variant { cases } => {
                 for case in cases {
-                    insert_expected_compiler_declaration(
+                    F::row(
                         &mut facts,
                         &case.stable_id,
                         hir::DeclarationKind::VariantCase,
                         Some(&declaration.stable_id),
                     )?;
                     for field in &case.fields {
-                        insert_expected_compiler_declaration(
+                        F::row(
                             &mut facts,
                             &field.stable_id,
                             hir::DeclarationKind::CaseField,
@@ -220,22 +283,20 @@ pub(super) fn expected_declaration_facts(
     Ok(facts)
 }
 
-fn insert_collection_facts(
-    facts: &mut BTreeMap<String, WorkspaceDeclarationFact>,
-) -> Result<(), Vec<Diagnostic>> {
+fn insert_collection_facts<F: PreludeFacts>(facts: &mut F) -> Result<(), Vec<Diagnostic>> {
     for id in [crate::map_ops::MAP_ID, crate::map_ops::SET_ID] {
-        insert_expected_compiler_declaration(facts, id, hir::DeclarationKind::Record, None)?;
+        F::row(facts, id, hir::DeclarationKind::Record, None)?;
     }
     Ok(())
 }
 
-pub(super) fn expected_module_declaration_facts(
+pub(super) fn emit_module<F: PreludeFacts>(
     source: &Program,
     programs: &[Program],
     record_iterator: bool,
-) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
+) -> Result<F, Vec<Diagnostic>> {
     let collections = collection_selection::module_uses(source, programs);
-    let mut facts = expected_declaration_facts_for(
+    let mut facts = emit_profile::<F>(
         prelude::program_uses_vec(source)
             || module_imports_vec_signature(source, programs)
             || vec_selection::module_uses(source, programs)
@@ -256,14 +317,14 @@ pub(super) fn expected_module_declaration_facts(
 mod collection_selection;
 mod vec_selection;
 
-pub(super) fn expected_declaration_facts_for(
+pub(super) fn emit_profile<F: PreludeFacts>(
     include_vec: bool,
     include_box: bool,
     include_iterator: bool,
     include_list: bool,
     include_stream: bool,
     include_record_iterator: bool,
-) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
+) -> Result<F, Vec<Diagnostic>> {
     // Stream v10 retains v9; record-iterator v11 retains the complete v10
     // inventory, including the independently versioned Reader declaration.
     let complete_v10 = include_stream || include_record_iterator;
@@ -273,7 +334,7 @@ pub(super) fn expected_declaration_facts_for(
     let include_list = include_list || complete_v10;
     // Prelude v4 is additive over the Vec-bearing v2/v3 predecessors, so a
     // Box-selected module retains the exact Vec declaration as well.
-    let mut facts = expected_declaration_facts(
+    let mut facts = emit_base::<F>(
         include_vec || include_box || include_iterator || include_list,
         include_iterator || include_list,
         include_list,
@@ -283,7 +344,7 @@ pub(super) fn expected_declaration_facts_for(
             .iter()
             .find(|d| d.stable_id == prelude::BOX_ID)
             .expect("Box prelude declaration");
-        insert_expected_compiler_declaration(
+        F::row(
             &mut facts,
             &declaration.stable_id,
             hir::DeclarationKind::Record,
@@ -291,7 +352,7 @@ pub(super) fn expected_declaration_facts_for(
         )?;
     }
     if complete_v10 {
-        insert_expected_compiler_declaration(
+        F::row(
             &mut facts,
             crate::stdin_stream_ops::READER_ID,
             hir::DeclarationKind::Record,

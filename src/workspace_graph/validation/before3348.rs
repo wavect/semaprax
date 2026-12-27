@@ -1,5 +1,6 @@
 //! Previous recording path compiled against the unchanged index, creation,
 //! signature check, finish and declarations. The source test binds them all.
+use super::before3362::{compiler_matches, PAIR_SETUP, PAIR_STEP};
 use super::*;
 
 impl WorkspaceValidationIndex {
@@ -239,7 +240,8 @@ impl WorkspaceValidationIndex {
 fn previous_complete_receiver_and_3345_differential_stay_bound() {
     use sha2::{Digest, Sha256};
     let digest = |text: &str| format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(text)));
-    let current = include_str!("../validation.rs")
+    let prior = super::before3362::previous_validation();
+    let current = prior
         .strip_suffix("#[cfg(test)]\nmod before3348;\n")
         .unwrap();
     let methods = include_str!("before3348.rs")
@@ -332,7 +334,7 @@ fn borrowed_preludes_match_full_receivers_and_invoice_through_drop() {
             let mut receiver = WorkspaceValidationIndex::new(&programs)?;
             let name = &programs[0].module;
             if current {
-                receiver.record_module(name, &resolved, &programs)?;
+                receiver.record_module_before3362(name, &resolved, &programs)?;
             } else {
                 receiver.record_module_before3348(name, &resolved, &programs)?;
             }

@@ -411,9 +411,9 @@ Compares every byte of both views without ever branching the *iteration
 count* on where (or whether) a difference occurs. The loop condition is
 `index < limit` alone — it never reads `mismatches` — so this function
 always performs exactly `limit` byte reads and exactly `limit` comparisons
-regardless of input content, unlike `std.bytes.equals`, whose `while index
-< length && same` stops at the first differing byte and therefore leaks a
-timing signal proportional to the shared prefix length. Any comparison of
+regardless of input content. The general-purpose `std.bytes.equals` stops
+at the first differing chunk of up to eight bytes. Its timing can reveal
+information about the shared prefix length. Any comparison of
 a session id, a bearer token, a CSRF token, or a signature/MAC MUST use
 this function, never `std.bytes.equals`.
 

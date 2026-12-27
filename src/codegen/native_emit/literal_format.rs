@@ -7,7 +7,8 @@ use super::{
 };
 use crate::codegen::native_bytes::NativeBytesProducer as _;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{OwnershipMode, ResolvedExpr, ResolvedProgram, ResolvedType};
+use std::borrow::Cow;
+use crate::hir::{ExpressionId, ResolvedExpr, ResolvedProgram, ResolvedType};
 
 pub(super) fn emit_runtime(
     output: &mut impl COutput,
@@ -34,7 +35,32 @@ pub(super) fn program_uses(program: &ResolvedProgram, include_instances: bool) -
     ))
 }
 
+enum Staged<'a> {
+    Owner { value: &'a str, flag: &'a str },
+    Scalar(String),
+}
+
 impl<'a, O: COutput> CEmitter<'a, O> {
+    fn stage_format_string(
+        &mut self,
+        call: &ExpressionId,
+        index: usize,
+        arg: &ResolvedExpr,
+        source: &str,
+    ) -> Result<(&'a str, &'a str), Diagnostic> {
+        let plan = self
+            .bytes_plan
+            .ok_or_else(|| backend_error("owned call has no canonical cleanup plan"))?;
+        let (place, value, flag) = plan.format_epoch(call, index, arg)?;
+        // The producer may already have initialized this exact epoch. Use
+        // the ordinary transfer in the current lexical execution domain.
+        let transitions = plan.transfer_field_at(&arg.id, source, place)?;
+        for line in transitions.lines() {
+            self.line(line);
+        }
+        Ok((value, flag))
+    }
+
     pub(super) fn emit_literal_format(
         &mut self,
         expression: &ResolvedExpr,
@@ -66,20 +92,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             let value = self.emit_expr(arg)?;
             self.require_type(&value.ty, &arg.ty, "literal format argument")?;
             values.push(if arg.ty == ResolvedType::String {
-                self.stage_bytes_call_argument(
-                    &expression.id,
-                    index,
-                    arg,
-                    OwnershipMode::Own,
-                    value,
-                )?
+                let (value, flag) = self.stage_format_string(&expression.id, index, arg, &value.code)?;
+                Staged::Owner { value, flag }
             } else {
                 let snapshot = self.temporary(&value.ty)?;
                 self.line(&format!("{snapshot} = {};", value.code));
-                CValue {
-                    code: snapshot,
-                    ty: value.ty,
-                }
+                Staged::Scalar(snapshot)
             });
         }
         let plan = self
@@ -95,26 +113,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             .result_at(&expression.id)
             .ok_or_else(|| backend_error("literal format result lacks canonical transfer"))?
             .to_owned();
-        let flags = values
-            .iter()
-            .enumerate()
-            .map(|(index, value)| {
-                if value.ty == ResolvedType::String {
-                    plan.call_argument(&expression.id, index as u32)
-                        .map(|(_, flag, _)| Some(flag.to_owned()))
-                } else {
-                    Ok(None)
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let serial = self.next_local;
         self.next_local += 1;
         let prefix = format!("spx_fmt_{serial}");
         let failure = format!("{prefix}_failure");
         let done = format!("{prefix}_done");
         for (index, value) in values.iter().enumerate() {
-            if let Some(flag) = &flags[index] {
-                self.line(&format!("char *{prefix}_owner_{index} = {};", value.code));
+            if let Staged::Owner { value, flag } = value {
+                self.line(&format!("char *{prefix}_owner_{index} = {value};"));
                 self.line(&format!("{flag} = false;"));
             }
         }
@@ -137,26 +143,25 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     ));
                 }
                 crate::literal_format::Piece::Field => {
-                    let value = &values[field];
-                    match value.ty {
-                        ResolvedType::String => {
+                    match (&values[field], &args[field].ty) {
+                        (Staged::Owner { .. }, ResolvedType::String) => {
                             self.line(&format!("{prefix}_part = {prefix}_owner_{field};"));
                             self.line(&format!("{prefix}_owner_{field} = NULL;"));
                         }
-                        ResolvedType::I64 | ResolvedType::U8 => {
-                            self.line(&format!("spx_status = spx_format_i64_v1(spx_ctx, (int64_t)({}), &{prefix}_part);", value.code));
+                        (Staged::Scalar(code), ResolvedType::I64 | ResolvedType::U8) => {
+                            self.line(&format!("spx_status = spx_format_i64_v1(spx_ctx, (int64_t)({}), &{prefix}_part);", code));
                             self.line(&format!(
                                 "if (spx_status != SPX_STATUS_SUCCESS) goto {failure};"
                             ));
                         }
-                        ResolvedType::Usize => {
-                            self.line(&format!("spx_status = spx_format_u64_v1(spx_ctx, (uint64_t)({}), &{prefix}_part);", value.code));
+                        (Staged::Scalar(code), ResolvedType::Usize) => {
+                            self.line(&format!("spx_status = spx_format_u64_v1(spx_ctx, (uint64_t)({}), &{prefix}_part);", code));
                             self.line(&format!(
                                 "if (spx_status != SPX_STATUS_SUCCESS) goto {failure};"
                             ));
                         }
-                        ResolvedType::Bool => {
-                            self.line(&format!("spx_status = spx_format_copy_v1(spx_ctx, ({}) ? \"true\" : \"false\", ({}) ? UINT64_C(4) : UINT64_C(5), &{prefix}_part);", value.code, value.code));
+                        (Staged::Scalar(code), ResolvedType::Bool) => {
+                            self.line(&format!("spx_status = spx_format_copy_v1(spx_ctx, ({}) ? \"true\" : \"false\", ({}) ? UINT64_C(4) : UINT64_C(5), &{prefix}_part);", code, code));
                             self.line(&format!(
                                 "if (spx_status != SPX_STATUS_SUCCESS) goto {failure};"
                             ));
@@ -192,7 +197,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             "if ({prefix}_next) spx_string_drop({prefix}_next);"
         ));
         for (index, value) in values.iter().enumerate() {
-            if value.ty == ResolvedType::String {
+            if matches!(value, Staged::Owner { .. }) {
                 self.line(&format!(
                     "if ({prefix}_owner_{index}) spx_string_drop({prefix}_owner_{index});"
                 ));
@@ -258,7 +263,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         for (index, arg) in args.iter().enumerate() {
             if arg.ty == ResolvedType::String {
                 if let Some(bytes) = self.emit_borrowed_text(arg, &args[index + 1..])? {
-                    fields.push(bytes);
+                    fields.push((Cow::Owned(bytes.0), bytes.1));
                     continue;
                 }
             }
@@ -266,19 +271,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             self.require_type(&value.ty, &arg.ty, "literal format argument")?;
             let digits = match value.ty {
                 ResolvedType::String => {
-                    let mode = OwnershipMode::Own;
-                    let value =
-                        self.stage_bytes_call_argument(&expression.id, index, arg, mode, value)?;
-                    let size = format!("spx_string_length_v10({})", value.code);
-                    fields.push((value.code.clone(), size));
-                    owners.push((index, value.code));
+                    let (owner, flag) = self.stage_format_string(&expression.id, index, arg, &value.code)?;
+                    let size = format!("spx_string_length_v10({owner})");
+                    fields.push((Cow::Borrowed(owner), size));
+                    owners.push((owner, flag));
                     continue;
                 }
                 ResolvedType::Bool => {
                     let shown = self.temporary(&value.ty)?;
                     self.line(&format!("{shown} = {};", value.code));
                     fields.push((
-                        format!("{shown} ? \"true\" : \"false\""),
+                        Cow::Owned(format!("{shown} ? \"true\" : \"false\"")),
                         format!("{shown} ? UINT64_C(4) : UINT64_C(5)"),
                     ));
                     continue;
@@ -300,7 +303,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 value.code
             ));
             fields.push((
-                format!("{text} + {start}"),
+                Cow::Owned(format!("{text} + {start}")),
                 format!("UINT64_C(20) - {start}"),
             ));
         }
@@ -317,19 +320,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             .result_at(&expression.id)
             .ok_or_else(|| backend_error("literal format result lacks canonical transfer"))?
             .to_owned();
-        let flags = owners
-            .iter()
-            .map(|(index, _)| {
-                plan.call_argument(&expression.id, *index as u32)
-                    .map(|(_, flag, _)| flag.to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let mut fields = fields.into_iter();
         let mut listed = Vec::with_capacity(pieces.len());
         for piece in pieces {
             listed.push(match piece {
                 crate::literal_format::Piece::Literal(text) => (
-                    format!("\"{}\"", c_string(&text)),
+                    Cow::Owned(format!("\"{}\"", c_string(&text))),
                     format!("UINT64_C({})", text.len()),
                 ),
                 crate::literal_format::Piece::Field => fields
@@ -352,7 +348,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             listed.len()
         ));
         // The call took its texts, also where it failed.
-        for ((_, owner), flag) in owners.iter().zip(&flags) {
+        for (owner, flag) in owners {
             self.line(&format!("{flag} = false;"));
             self.line(&format!("spx_string_drop({owner});"));
         }

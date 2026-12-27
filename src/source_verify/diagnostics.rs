@@ -601,7 +601,9 @@ pub(super) fn reject_reserved_host_id(
             ),
             span,
         ));
-    } else if crate::string_ops::by_id(stable_id).is_some() {
+    } else if stable_id == crate::literal_format::ID
+        || crate::string_ops::by_id(stable_id).is_some()
+    {
         diagnostics.push(error(
             program,
             "SPX-S113",

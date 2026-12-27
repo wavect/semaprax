@@ -87,11 +87,53 @@ function dashboard() {
         enums[f.enum].map((c) => h("p", {}, `${c}: ${D[e.path].filter((r) => r[f.name] === c).length}`))))))));
 }
 
+// The board is a second projection of the same visible page. Never synthesize
+// a transition here. The edit form intersects workflow edges and row policy.
+function workflowBoard(e, field, rows) {
+  const lanes = new Map(enums[field.enum].map((name) => [name, []]));
+  for (const row of rows) lanes.get(row[field.name]).push(row);
+  const tags = e.fields.filter((f) => f !== field && f.name !== e.label &&
+    (f.type === "enum" || f.type === "ref")).slice(0, 3);
+  const card = (r) => {
+    const href = `#/${e.path}/${r.id}`;
+    return h("li", { class: "ticket" },
+      h("div", { class: "ticket-top" }, h("span", {}, `#${r.id}`),
+        canW(e, r) && link(href + "/edit", "Edit")),
+      link(href, labelOf(e.path, r.id) || `#${r.id}`, "ticket-title"),
+      tags.map((f) => h("div", { class: "ticket-meta" },
+        h("span", {}, f.name), h("span", {}, cell(f, r[f.name])))));
+  };
+  return h("div", { class: "board", role: "region", "aria-label": "Workflow by " + field.name, tabindex: "0" },
+    [...lanes].map(([name, group]) => h("section", { class: "lane", "aria-label": name },
+      h("div", { class: "lane-head" }, h("h2", {}, name), h("span", {}, group.length)),
+      group.length ? h("ul", {}, group.map(card)) : h("p", { class: "empty" }, "No rows on this page"))));
+}
+
 const LS = Object.create(null); // per-entity list state
 function listView(e) {
-  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0 });
+  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: "" });
   const cols = colsOf(e), strs = e.fields.filter((f) => f.type === "string");
+  const workflows = e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
+  const buttons = [];
+  const table = (page) => {
+    function sort(c) {
+      S.dir = S.sort === c.name ? -S.dir : 1;
+      S.sort = c.name;
+      draw();
+      box.querySelectorAll("th button")[cols.indexOf(c)].focus();
+    }
+    return h("table", {},
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col",
+        "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
+        h("button", { class: "sort", onclick: () => sort(c) },
+          c.name, S.sort === c.name && h("span", { "aria-hidden": "true" }, S.dir > 0 ? " ▲" : " ▼")))),
+        h("th", { scope: "col" }, "Actions"))),
+      h("tbody", {}, page.map((r) => h("tr", {},
+        cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
+        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
+          h("button", { class: "del", onclick: () => del(e, r) }, "delete")])))));
+  };
   const draw = () => {
     const q = S.q.toLowerCase();
     let rows = D[e.path].filter((r) => (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) &&
@@ -104,25 +146,29 @@ function listView(e) {
     if (S.q) qs.set("q", S.q);
     for (const [k, v] of Object.entries(S.filters)) if (v) qs.set(k, v);
     csv.href = `/api/${e.path}?${qs}`;
+    const field = workflows.find((f) => f.name === S.board);
+    const page = rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
+    for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
     box.replaceChildren(
-      h("table", {},
-        h("thead", {}, h("tr", {}, cols.map((c) => h("th", { onclick: () => { S.dir = S.sort === c.name ? -S.dir : 1; S.sort = c.name; draw(); }, "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
-          c.name + (S.sort === c.name ? (S.dir > 0 ? " ▲" : " ▼") : "")), h("th", {}))),
-        h("tbody", {}, rows.slice(S.page * PAGE, (S.page + 1) * PAGE).map((r) => h("tr", {},
-          cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
-          h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
-            h("button", { class: "del", onclick: () => del(e, r) }, "delete")]))))),
+      field ? workflowBoard(e, field, page) : h("div", { class: "table-scroll" }, table(page)),
       rows.length ? null : h("p", { class: "mut" }, "No rows."),
-      h("div", { class: "bar" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
-        h("span", {}, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
-        h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›"))));
+      h("div", { class: "bar pager" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
+        h("span", { role: "status" }, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
+        h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›")));
   };
   const reset = () => { S.page = 0; draw(); };
-  const bar = h("div", { class: "bar" },
-    h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
+  const view = (name, title) => {
+    const button = h("button", { onclick: () => { S.board = name; draw(); } }, title);
+    buttons.push([name, button]);
+    return button;
+  };
+  const switcher = workflows.length > 0 && h("div", { role: "group", "aria-label": "View", class: "views" },
+    view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
+  const bar = h("div", { class: "bar filters" }, switcher,
+    strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
     e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { S.filters[f.name] = ev.target.value; reset(); } },
       h("option", { value: "" }, `${f.name}: all`), enums[f.enum].map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
-    h("span", { class: "grow" }), csv, canNew(e) && link(`#/${e.path}/new`, "+ New " + e.name, "btn pri"));
+    h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();
   return h("div", {}, h("h1", {}, e.name + " list"), bar, box);
 }

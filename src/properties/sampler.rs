@@ -23,6 +23,43 @@ pub(super) fn parameter_stream_seed(
     splitmix64(&mut state)
 }
 
+/// Fixed cases consume no draws from the parameter's stream. Paths are
+/// opaque text and confer no access to the named locations.
+pub(super) const TEXT_LISTS: [&[&str]; 12] = [
+    &[],
+    &[""],
+    &["a"],
+    &["é", "日本", "😀"],
+    &["a\0b"],
+    &["same", "same"],
+    &["./local", "../outside"],
+    &["/etc/passwd"],
+    &["safe", "/absolute"],
+    &["a/b", "a\\b"],
+    &["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+    &["x"; 16],
+];
+
+/// After the fixed cases, draw at most 16 elements of up to 16 Unicode
+/// scalars each (at most 64 UTF-8 bytes).
+pub(super) fn text_list(state: &mut u64, case_index: usize) -> std::sync::Arc<[String]> {
+    if let Some(fixed) = TEXT_LISTS.get(case_index) {
+        return fixed.iter().map(|text| (*text).to_owned()).collect();
+    }
+    const ALPHABET: [char; 16] = [
+        'a', 'b', '.', '.', '/', '/', '\\', '0', ' ', '-', '"', '\n', '\0', 'é', '日', '😀',
+    ];
+    let count = splitmix64(state) % 17;
+    (0..count)
+        .map(|_| {
+            let length = splitmix64(state) % 17;
+            (0..length)
+                .map(|_| ALPHABET[(splitmix64(state) >> 60) as usize])
+                .collect::<String>()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -42,6 +79,28 @@ mod tests {
             let mut state = parameter_stream_seed(seed, 0, 0);
             let draws: BTreeSet<u64> = (0..65_536).map(|_| splitmix64(&mut state)).collect();
             assert_eq!(draws.len(), 65_536, "{seed}");
+        }
+    }
+
+    #[test]
+    fn text_lists_keep_the_fixed_prefix_and_bounded_seeded_tail() {
+        for seed in [0, 7, u64::MAX] {
+            let mut state = parameter_stream_seed(seed, 1, 0);
+            let mut replay = state;
+            for (index, fixed) in TEXT_LISTS.iter().enumerate() {
+                let items = text_list(&mut state, index);
+                assert_eq!(items.as_ref(), *fixed);
+                assert!(items.len() <= 16 && items.iter().all(|text| text.len() <= 64));
+            }
+            assert_eq!(state, replay);
+            let mut lengths = BTreeSet::new();
+            for index in TEXT_LISTS.len()..512 {
+                let items = text_list(&mut state, index);
+                assert_eq!(items, text_list(&mut replay, index));
+                assert!(items.len() <= 16 && items.iter().all(|text| text.len() <= 64));
+                lengths.insert(items.len());
+            }
+            assert_eq!(lengths.len(), 17);
         }
     }
 

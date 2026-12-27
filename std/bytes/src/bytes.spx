@@ -64,15 +64,7 @@ fn is_ascii(view: borrow Slice<u8>) -> bool
 @id("std.bytes.equals")
 fn equals(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
 {
-    let length = byte_len(left);
-    let mut index = 0usize;
-    let mut same = length == byte_len(right);
-    while index < length && same {
-        same = get_or(left, index, -1) == get_or(right, index, -1);
-        index = index + 1usize;
-        index < length && same
-    }
-    same
+    byte_len(left) == byte_len(right) && starts_with(left, right)
 }
 
 @id("std.bytes.starts_with")
@@ -82,8 +74,10 @@ fn starts_with(view: borrow Slice<u8>, prefix: borrow Slice<u8>) -> bool
     let mut index = 0usize;
     let mut matched = length <= byte_len(view);
     while index < length && matched {
-        matched = get_or(view, index, -1) == get_or(prefix, index, -1);
-        index = index + 1usize;
+        let remaining = length - index;
+        let width = if remaining < 8usize { remaining } else { 8usize };
+        matched = match byte_read_le(view, index, width) { Option::Some { value: first } => match byte_read_le(prefix, index, width) { Option::Some { value: second } => first == second, Option::None {} => false, }, Option::None {} => false, };
+        index = index + width;
         index < length && matched
     }
     matched
@@ -98,8 +92,10 @@ fn ends_with(view: borrow Slice<u8>, suffix: borrow Slice<u8>) -> bool
     let mut matched = suffix_length <= view_length;
     let offset = if matched { view_length - suffix_length } else { 0usize };
     while index < suffix_length && matched {
-        matched = get_or(view, offset + index, -1) == get_or(suffix, index, -1);
-        index = index + 1usize;
+        let remaining = suffix_length - index;
+        let width = if remaining < 8usize { remaining } else { 8usize };
+        matched = match byte_read_le(view, offset + index, width) { Option::Some { value: first } => match byte_read_le(suffix, index, width) { Option::Some { value: second } => first == second, Option::None {} => false, }, Option::None {} => false, };
+        index = index + width;
         index < suffix_length && matched
     }
     matched

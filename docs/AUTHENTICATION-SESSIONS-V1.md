@@ -234,11 +234,10 @@ fn ct_bytes_equal(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
 }
 ```
 
-`std.bytes.equals` — the package's own general-purpose equality helper,
-already used by `std.jobs` for non-secret descriptor comparison — is `while
-index < length && same`: it stops at the first differing byte, so its total
-work is proportional to the length of the shared prefix. That is exactly the
-oracle a timing attack on a session id, bearer token, or signature exploits.
+`std.bytes.equals` checks lengths and stops at the first differing chunk
+of up to eight bytes. The work can reveal information about the shared
+prefix. This is acceptable for the non-secret descriptor comparison in
+`std.jobs`. Use `ct_bytes_equal` for session IDs, bearer tokens and signatures.
 `ct_bytes_equal`'s loop condition is `index < limit` **alone** — the loop
 never reads `mismatches` — so it performs exactly `limit` byte reads,
 `Option` decodes, and comparisons every time, independent of where content

@@ -100,6 +100,24 @@ fn suffixes() -> bool
     ends_with(view, same_view) && ends_with(view, suffix_view) && ends_with(view, none) && !ends_with(view, prefix_view) && !ends_with(prefix_view, view)
 }
 
+@id("std.bytes.tests.word_comparison")
+fn word_comparison() -> bool
+{
+    let frame = [7u8, 0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 255u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 128u8, 16u8, 99u8];
+    let full = array_as_slice(frame);
+    let view = byte_range(full, 1usize, 18usize);
+    let same = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 255u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 128u8, 16u8];
+    let first = [1u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 255u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 128u8, 16u8];
+    let middle = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 255u8, 0u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 128u8, 16u8];
+    let last = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 255u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 128u8, 0u8];
+    let sign = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 127u8];
+    let words = array_as_slice(same);
+    let exact = equals(view, words) && !equals(view, array_as_slice(first)) && !equals(view, array_as_slice(middle)) && !equals(view, array_as_slice(last));
+    let prefixes = starts_with(view, byte_range(words, 0usize, 7usize)) && starts_with(view, byte_range(words, 0usize, 8usize)) && starts_with(view, byte_range(words, 0usize, 9usize)) && !starts_with(view, array_as_slice(middle)) && !starts_with(view, array_as_slice(sign));
+    let suffixes_match = ends_with(view, byte_range(words, 2usize, 17usize)) && ends_with(view, byte_range(words, 1usize, 17usize)) && ends_with(view, words) && !ends_with(view, array_as_slice(last));
+    exact && prefixes && suffixes_match
+}
+
 @id("std.bytes.tests.endian")
 fn endian() -> bool
 {
@@ -176,5 +194,6 @@ fn main() -> i64
     failed = failed + if signed_words() { 0 } else { 128 };
     failed = failed + if strided_words() { 0 } else { 256 };
     failed = failed + if narrow_words() { 0 } else { 512 };
+    failed = failed + if word_comparison() { 0 } else { 1024 };
     failed
 }

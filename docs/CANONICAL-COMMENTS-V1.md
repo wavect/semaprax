@@ -390,7 +390,9 @@ is too small, if a later error has no rule or if the candidate is invalid.
 The closed rules use the compiler's diagnostics and corresponding source
 spans. They admit whole-line `#` prose with horizontal whitespace and no
 declaration punctuation (`SPX-P001`), an extra `=` before a function body
-(`SPX-P106`), the redundant default `i64` suffix (`SPX-P003`), decimal
+(`SPX-P106`), a [missing semicolon after a call](DIAGNOSTIC-EDITS-V1.md#what-is-offered)
+before a new-line negation (`SPX-P106`), the redundant default `i64` suffix
+(`SPX-P003`), decimal
 literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`) or
 record and variant fields (`SPX-T215`). For an unknown direct call
 (`SPX-T203`), the verifier must suggest one unambiguous spelling of a

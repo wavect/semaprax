@@ -380,3 +380,43 @@ fn mismatched_closer_keeps_strings_opaque_and_refuses_ambiguous_edits() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn diagnostic_edits_call_before_negation_preserves_the_original_location() {
+    let root = fixture();
+    let before = concat!(
+        "module demo;\r\n// 東京\r\n",
+        "@id(\"demo.id\") fn id(b: bool) -> bool { b }\r\n",
+        "@id(\"demo.flip\") fn flip(b: bool) -> bool {\r\n",
+        "    id(b) // ) !b\r\n    !b\r\n}\r\n",
+        "@id(\"app.main\") fn main() -> i64 { if flip(false) { 1 } else { 0 } }\r\n",
+    );
+    let at = before.find(" // )").unwrap();
+    let bang = before.rfind('!').unwrap();
+    let found = rows(&root, before);
+    assert_eq!(found.len(), 1);
+    let row = &found[0];
+    assert_eq!(row["code"], "SPX-P106");
+    assert_eq!(row["location"]["start"], bang);
+    assert_eq!(row["location"]["end"], bang + 1);
+    assert_eq!(row["related"][0]["line"], 5);
+    assert_eq!(row["related"][0]["column"], 9);
+    assert_eq!(
+        row["fix"]["edits"],
+        json!([{"start":at, "end":at, "replacement":";"}])
+    );
+    let expected = before.replace("id(b) //", "id(b); //");
+    assert_eq!(rebuild(before, &row["fix"]), expected);
+    let file = root.join("app.spx");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    assert!(fix(&root, &[&digest(before)]).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+
+    for body in ["id!(b)", "id(b) !b", "b\n    !b", "id(b)\n    !1"] {
+        let source = before.replace("id(b) // ) !b\r\n    !b", body);
+        let found = rows(&root, &source);
+        assert_eq!(found[0]["code"], "SPX-P106", "{source}: {found:?}");
+        assert!(found.iter().all(|r| r.get("fix").is_none()), "{found:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

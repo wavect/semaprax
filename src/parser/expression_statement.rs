@@ -2,8 +2,8 @@
 use super::statement_if::{IfItem, OpenChain};
 use super::{for_loop, statement_if, Parser};
 use crate::ast::{AuditedCall, Expr, ExprKind, LetSyntax, Span, Statement};
-use crate::diagnostic::Diagnostic;
-use crate::lexer::TokenKind;
+use crate::diagnostic::{Diagnostic, RelatedLocation};
+use crate::lexer::{lex, TokenKind};
 impl Parser {
     pub(super) fn scalar_statement(
         &mut self,
@@ -399,9 +399,18 @@ impl Parser {
                     && previous.span.start < previous.span.end
                     && previous.span.line < self.current().span.line
                 {
-                    diagnostic.with_help(
+                    let hint = diagnostic.with_help(
                         "insert `;` after the preceding call to start a new expression with `!`",
-                    )
+                    );
+                    if self.reordered {
+                        return hint;
+                    }
+                    hint.with_related(RelatedLocation {
+                        span: previous.span,
+                        label: CALL_END.into(),
+                        path: None,
+                        owner: None,
+                    })
                 } else {
                     diagnostic
                 }
@@ -416,4 +425,31 @@ enum PlainItem {
     Taken,
     End,
     Expression,
+}
+
+const CALL_END: &str = "the preceding call ends here";
+
+impl Diagnostic {
+    /// Confirm the parser's call boundary against the written tokens, including
+    /// any intervening comments. The caller must still check the candidate.
+    #[doc(hidden)]
+    pub fn call_separator(&self, source: &str) -> Option<usize> {
+        let bang = self.span?;
+        if self.code != "SPX-P106"
+            || self.message != "expected `}` after block"
+            || source.get(bang.start..bang.end)? != "!"
+        {
+            return None;
+        }
+        let close = self.shown_related().find(|r| r.label == CALL_END)?.span;
+        let tokens = lex(source, self.path.as_deref()?).ok()?;
+        tokens.windows(2).find_map(|pair| {
+            (pair[0].kind == TokenKind::RParen
+                && pair[0].span == close
+                && pair[1].kind == TokenKind::Bang
+                && pair[1].span == bang
+                && close.line < bang.line)
+                .then_some(close.end)
+        })
+    }
 }

@@ -12,6 +12,71 @@ const CASE_STEPS: usize = 20_000;
 /// Bytes of owned text one case may build.
 const CASE_TEXT_BYTES: u64 = 1024 * 1024;
 
+/// Generated inputs only. Text lists have no public argument or checkpoint spelling.
+pub(crate) enum CaseArgument {
+    Ordinary(ArgumentValue),
+    TextList(Arc<[String]>),
+}
+
+impl Evaluator<'_> {
+    fn evaluate_case(
+        &mut self,
+        entry: &ResolvedFunction,
+        arguments: &[(String, CaseArgument)],
+    ) -> Result<Value, Flow> {
+        if entry.params.len() != arguments.len() {
+            return Err(Flow::Guard("incomplete parameter frame"));
+        }
+        // Pay one step for each list and each element (including empty
+        // strings). Check all roots and materializations before copying.
+        let mut bytes = 0u64;
+        for (param, (_, argument)) in entry.params.iter().zip(arguments) {
+            let CaseArgument::TextList(items) = argument else {
+                continue;
+            };
+            if param.ownership != hir::OwnershipMode::Borrow
+                || !crate::vec_ops::resolved_vec_matches(&param.ty, &ResolvedType::String)
+            {
+                return Err(Flow::Guard("argument/parameter binding mismatch"));
+            }
+            if items.len() > 16 {
+                return Err(Flow::Guard("property text list exceeds element limit"));
+            }
+            self.charge()?;
+            for item in items.iter() {
+                if item.len() > 64 {
+                    return Err(Flow::Guard("property text list item exceeds byte limit"));
+                }
+                self.charge()?;
+                self.charge_utf8_materialization(item.len())?;
+                bytes += item.len() as u64;
+            }
+        }
+        let ordinary = arguments.iter().filter_map(|(_, argument)| match argument {
+            CaseArgument::Ordinary(value) => Some(value),
+            CaseArgument::TextList(_) => None,
+        });
+        Self::check_entry_roots(ordinary, bytes)?;
+        let mut values = Vec::with_capacity(arguments.len());
+        for (param, (_, argument)) in entry.params.iter().zip(arguments) {
+            let value = match argument {
+                CaseArgument::Ordinary(value) => Self::entry_value(param, value)?,
+                CaseArgument::TextList(items) => Value::Vec(Arc::new(owned_vec::OwnedVecValue {
+                    element: ResolvedType::String,
+                    values: items
+                        .iter()
+                        .map(|text| string_operations::joined_text(&[text]).map(Value::String))
+                        .collect::<Result<_, _>>()?,
+                    capacity: items.len(),
+                    generation: items.len() as u64,
+                })),
+            };
+            values.push((param.id.clone(), value));
+        }
+        self.call_frame(entry, values, 0)
+    }
+}
+
 /// How one call ended, seen from the selected function.
 pub(crate) enum CaseOutcome {
     Returned,
@@ -87,7 +152,7 @@ impl Cases {
     pub(crate) fn run(
         &self,
         function: &str,
-        arguments: &[(String, ArgumentValue)],
+        arguments: &[(String, CaseArgument)],
         fuel: usize,
     ) -> (usize, CaseOutcome) {
         let admitted = self.admitted();
@@ -100,14 +165,13 @@ impl Cases {
                 .stack_size(evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
                     let (evaluated, measure) = measures::watch(&self.measures, || {
-                        function_values::evaluate_with_detail(
-                            entry,
-                            arguments,
+                        function_values::evaluate_using(
                             &admitted,
                             &self.program,
                             fuel.min(CASE_STEPS),
                             false,
                             Utf8MaterializationBudget::Bytes(CASE_TEXT_BYTES),
+                            |evaluator| evaluator.evaluate_case(entry, arguments),
                         )
                     });
                     let outcome = match (measure, evaluated.outcome) {

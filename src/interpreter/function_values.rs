@@ -239,6 +239,25 @@ pub(super) fn evaluate_with_detail<'a>(
     host_stdout: bool,
     utf8_materialization_budget: Utf8MaterializationBudget,
 ) -> EntryEvaluation {
+    evaluate_using(
+        admitted,
+        program,
+        budget,
+        host_stdout,
+        utf8_materialization_budget,
+        |evaluator| evaluator.evaluate_entry(entry, arguments),
+    )
+}
+
+/// Property cases bind a private input carrier, then enter the same checked frame.
+pub(super) fn evaluate_using<'a>(
+    admitted: &'a BTreeMap<&'a str, &'a ResolvedFunction>,
+    program: &'a hir::ResolvedProgram,
+    budget: usize,
+    host_stdout: bool,
+    utf8_materialization_budget: Utf8MaterializationBudget,
+    invoke: impl FnOnce(&mut Evaluator<'a>) -> Result<Value, Flow>,
+) -> EntryEvaluation {
     let closure_functions = match closures::checked_functions(program) {
         Ok(functions) => functions,
         Err(_) => {
@@ -287,7 +306,7 @@ pub(super) fn evaluate_with_detail<'a>(
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };
-    let outcome = evaluator.evaluate_entry(entry, arguments);
+    let outcome = invoke(&mut evaluator);
     let utf8_usage = evaluator.utf8_materialization_budget.usage();
     EntryEvaluation {
         outcome,

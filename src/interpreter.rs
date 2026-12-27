@@ -4388,28 +4388,44 @@ impl Evaluator<'_> {
         function: &ResolvedFunction,
         arguments: &[(String, ArgumentValue)],
     ) -> Result<Value, Flow> {
+        Self::check_entry_roots(arguments.iter().map(|(_, arg)| arg), 0)?;
+        let mut values = Vec::with_capacity(arguments.len());
+        for (param, (_, argument)) in function.params.iter().zip(arguments.iter()) {
+            let value = Self::entry_value(param, argument)?;
+            values.push((param.id.clone(), value));
+        }
+        if values.len() != function.params.len() {
+            return Err(Flow::Guard("incomplete parameter frame"));
+        }
+        self.call_frame(function, values, 0)
+    }
+
+    fn check_entry_roots<'b>(
+        arguments: impl Iterator<Item = &'b ArgumentValue> + Clone,
+        extra_bytes: u64,
+    ) -> Result<(), Flow> {
         // Every distinct external parameter position is one invocation root,
         // irrespective of whether its source carrier is validated UTF-8 or an
         // arbitrary byte slice. Derived str_as_bytes views preserve that root
         // and therefore never recharge it.
         let has_str_root = arguments
-            .iter()
-            .any(|(_, argument)| matches!(argument, ArgumentValue::BorrowedStr(_)));
+            .clone()
+            .any(|argument| matches!(argument, ArgumentValue::BorrowedStr(_)));
         let has_slice_root = arguments
-            .iter()
-            .any(|(_, argument)| matches!(argument, ArgumentValue::BorrowedSlice(_)));
+            .clone()
+            .any(|argument| matches!(argument, ArgumentValue::BorrowedSlice(_)));
         let budget_error = match (has_str_root, has_slice_root) {
             (true, false) => "borrowed string invocation exceeds byte budget",
             (false, true) => "borrowed byte invocation exceeds byte budget",
             _ => "borrowed invocation exceeds byte budget",
         };
-        let byte_roots = arguments.iter().filter_map(|(_, argument)| match argument {
+        let byte_roots = arguments.filter_map(|argument| match argument {
             ArgumentValue::BorrowedStr(value) => u64::try_from(value.len()).ok(),
             ArgumentValue::BorrowedSlice(value) => u64::try_from(value.len()).ok(),
             _ => None,
         });
         let mut charged = 0u64;
-        for length in byte_roots {
+        for length in std::iter::once(extra_bytes).chain(byte_roots) {
             charged = charged
                 .checked_add(length)
                 .ok_or(Flow::Guard(budget_error))?;
@@ -4417,45 +4433,42 @@ impl Evaluator<'_> {
                 return Err(Flow::Guard(budget_error));
             }
         }
-        let mut values = Vec::with_capacity(arguments.len());
-        for (param, (_, argument)) in function.params.iter().zip(arguments.iter()) {
-            let value = match (&param.ty, argument) {
-                (ResolvedType::I64, ArgumentValue::Int(inner)) => Value::Int(*inner),
-                (ResolvedType::I32, ArgumentValue::Int32(inner)) => Value::Int32(*inner),
-                (ResolvedType::U8, ArgumentValue::Uint8(inner)) => Value::Uint8(*inner),
-                (ResolvedType::Usize, ArgumentValue::Usize(inner)) => Value::Usize(*inner),
-                (ResolvedType::Char, ArgumentValue::Char(inner)) => Value::Char(*inner),
-                (ResolvedType::F32, ArgumentValue::Float32(inner)) => Value::Float32(*inner),
-                (ResolvedType::F64, ArgumentValue::Float64(inner)) => Value::Float64(*inner),
-                (ResolvedType::Bool, ArgumentValue::Bool(inner)) => Value::Bool(*inner),
-                (ResolvedType::Str, ArgumentValue::BorrowedStr(inner)) => {
-                    Value::BorrowedStr(BorrowedStrValue {
-                        invocation_root: param.id.clone().into(),
-                        bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
-                    })
-                }
-                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
-                    Value::String(inner.clone())
-                }
-                (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
-                        param.id.clone(),
-                        Arc::from(inner.as_slice()),
-                    )))
-                }
-                (ty, ArgumentValue::ListI64(inner))
-                    if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
-                {
-                    owned_vec::i64_list(inner)
-                }
-                _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
-            };
-            values.push((param.id.clone(), value));
-        }
-        if values.len() != function.params.len() {
-            return Err(Flow::Guard("incomplete parameter frame"));
-        }
-        self.call_frame(function, values, 0)
+        Ok(())
+    }
+
+    fn entry_value(param: &hir::ResolvedParam, argument: &ArgumentValue) -> Result<Value, Flow> {
+        let value = match (&param.ty, argument) {
+            (ResolvedType::I64, ArgumentValue::Int(inner)) => Value::Int(*inner),
+            (ResolvedType::I32, ArgumentValue::Int32(inner)) => Value::Int32(*inner),
+            (ResolvedType::U8, ArgumentValue::Uint8(inner)) => Value::Uint8(*inner),
+            (ResolvedType::Usize, ArgumentValue::Usize(inner)) => Value::Usize(*inner),
+            (ResolvedType::Char, ArgumentValue::Char(inner)) => Value::Char(*inner),
+            (ResolvedType::F32, ArgumentValue::Float32(inner)) => Value::Float32(*inner),
+            (ResolvedType::F64, ArgumentValue::Float64(inner)) => Value::Float64(*inner),
+            (ResolvedType::Bool, ArgumentValue::Bool(inner)) => Value::Bool(*inner),
+            (ResolvedType::Str, ArgumentValue::BorrowedStr(inner)) => {
+                Value::BorrowedStr(BorrowedStrValue {
+                    invocation_root: param.id.clone().into(),
+                    bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
+                })
+            }
+            (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                Value::String(inner.clone())
+            }
+            (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
+                Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                    param.id.clone(),
+                    Arc::from(inner.as_slice()),
+                )))
+            }
+            (ty, ArgumentValue::ListI64(inner))
+                if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
+            {
+                owned_vec::i64_list(inner)
+            }
+            _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
+        };
+        Ok(value)
     }
 
     fn call_frame(

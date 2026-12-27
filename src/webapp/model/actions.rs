@@ -1,8 +1,10 @@
 //! Only a record-returning convention opts into a row transformation.
 //! The existing scalar projection owns e.g. task_action_count -> i64.
-use super::{default_policy_kind, kind, scalar, shape_error, Entity, Function, Kind, Type};
+use super::{
+    default_policy_kind, kind, scalar, shape_error, Entity, Function, Kind, Program, Type,
+};
 use crate::diagnostic::Diagnostic;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn verb_name(name: &str) -> bool {
     name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -20,6 +22,7 @@ pub(super) fn classify(
     index: usize,
     suffix: &str,
     enums: &BTreeMap<String, Vec<String>>,
+    changes: &BTreeSet<&str>,
 ) -> Result<Kind, Diagnostic> {
     let owner = &entities[index];
     let ordinary = kind(owner, suffix);
@@ -40,7 +43,7 @@ pub(super) fn classify(
         // A route itself may contain "_action_", e.g. LogActionItem.
         return Ok(ordinary);
     };
-    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields and a direct literal of the same record; only requires clauses are supported";
+    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields and a direct literal of the same record or <Entity>Changes; only requires clauses are supported";
     let error = |reason: &str| {
         shape_error(
             format!("invalid action `{}`: {reason}", function.name),
@@ -63,13 +66,89 @@ pub(super) fn classify(
     {
         return Err(error("ambiguous or noncanonical action name"));
     }
-    if !matches!(&function.return_type, Type::Named { name, arguments }
-        if name == &owner.name && arguments.is_empty())
-    {
-        return Err(error("the result must be the owning record"));
-    }
+    let partial = match &function.return_type {
+        Type::Named { name, arguments } if arguments.is_empty() && *name == owner.name => false,
+        Type::Named { name, arguments }
+            if arguments.is_empty()
+                && changes.contains(name.as_str())
+                && name.strip_suffix("Changes") == Some(owner.name.as_str()) =>
+        {
+            true
+        }
+        _ => return Err(error("the result must belong to the owning record")),
+    };
     if !function.ensures.is_empty() || function.yields.is_some() || function.follows.is_some() {
         return Err(error("unsupported postcondition or protocol"));
     }
-    Ok(Kind::Action(verb.to_owned()))
+    Ok(Kind::Action {
+        verb: verb.to_owned(),
+        partial,
+    })
+}
+
+/// Only an action on the matching owner can opt a record out of storage.
+/// Check dependencies before any route disappears. Classify each action
+/// separately afterwards, including ordinary name and permission checks.
+pub(super) fn changes<'p>(
+    program: &'p Program,
+    entities: &[Entity],
+    enums: &BTreeMap<String, Vec<String>>,
+) -> Result<BTreeSet<&'p str>, Vec<Diagnostic>> {
+    const HELP: &str = "use a dedicated <Entity>Changes record without invariants, containing one or more exact stored fields of the same entity";
+    let mut hidden = BTreeSet::new();
+    for function in &program.functions {
+        let Type::Named { name, arguments } = &function.return_type else {
+            continue;
+        };
+        let Some(base) = name.strip_suffix("Changes") else {
+            continue;
+        };
+        let Some(owner) = entities.iter().find(|e| e.name == base) else {
+            continue;
+        };
+        let prefix = format!("{}_action_", owner.path);
+        let Some(record) = entities.iter().find(|e| e.name == *name) else {
+            // A payload-free variant may be a scalar computed field.
+            continue;
+        };
+        if !function.name.starts_with(&prefix) || !hidden.insert(name.as_str()) {
+            continue;
+        }
+        let error = |reason: &str| {
+            vec![shape_error(
+                format!("invalid action result `{name}`: {reason}"),
+                function.name_span,
+                HELP,
+            )]
+        };
+        if !arguments.is_empty()
+            || record.fields.is_empty()
+            || program
+                .types
+                .iter()
+                .any(|d| d.name == *name && !d.invariants().is_empty())
+            || record.fields.iter().any(|field| {
+                !owner.fields.iter().any(|target| {
+                    target.name == field.name
+                        && target.ty == field.ty
+                        && target.reference == field.reference
+                })
+            })
+        {
+            return Err(error("expected a nonempty subset of stored fields"));
+        }
+        let alias = record.name.to_ascii_lowercase();
+        if program.functions.iter().any(|other| {
+            other.name == record.path
+                || other.name == alias
+                || (other.return_type == function.return_type && !other.name.starts_with(&prefix))
+        }) {
+            return Err(error(
+                "the changes record must be exclusive to its owner's actions",
+            ));
+        }
+        super::views::isolated(program, entities, enums, record)
+            .map_err(|_| error("another declaration depends on the changes route"))?;
+    }
+    Ok(hidden)
 }

@@ -213,6 +213,7 @@ impl<'a> Translator<'a> {
         function: &'a Function,
         params: &[Bound],
         stored: &[super::model::Field],
+        partial: bool,
     ) -> Result<String, Vec<Diagnostic>> {
         let fields = Self::constructor(function, "row action")?;
         self.enter(params);
@@ -236,7 +237,16 @@ impl<'a> Translator<'a> {
             out.push_str(&format!("const action_{index} = {value}; "));
             properties.push(format!("[{}]: action_{index}", js_string(&field.name)));
         }
-        if !remaining.is_empty() {
+        if partial {
+            // Initializers have all run. Retain only omitted stored fields
+            // from the caller's current row, never id or computed metadata.
+            for field in stored {
+                if remaining.contains_key(field.name.as_str()) {
+                    let key = js_string(&field.name);
+                    properties.push(format!("[{key}]: r[{key}]"));
+                }
+            }
+        } else if !remaining.is_empty() {
             return Err(vec![outside("an incomplete action result", &function.body)]);
         }
         out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));

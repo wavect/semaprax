@@ -175,3 +175,72 @@ fn text_export_profile_rejects_a_reachable_byte_inspection_match() {
         "Public Borrowed Text Export Profile v1 function `consumer.empty` reaches an aggregate or variant expression"
     );
 }
+
+#[test]
+fn text_import_hint_binds_the_original_call() {
+    fn help(source: &str) -> String {
+        let program = semaprax::parse(source, std::path::Path::new("ops.spx")).unwrap();
+        semaprax::verify::verify(&program)
+            .into_iter()
+            .find(|diagnostic| diagnostic.code == "SPX-T203")
+            .unwrap()
+            .help
+            .unwrap()
+    }
+
+    let source = "module consumer.ops;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    let line = str\"ab\";\n    let loud = str_to_ascii_upper(line);\n    string_len(loud)\n}\n";
+    for name in ["to_ascii_upper", "str_to_ascii_upper", "string_to_ascii_upper"] {
+        let hint = help(&source.replace("str_to_ascii_upper", name));
+        assert!(hint.contains(&format!(
+            "use function @id(\"std.text.ops.to_ascii_upper\") from std.text.ops as {name};"
+        )));
+        assert!(hint.contains("fn to_ascii_upper(value: borrow str) -> string"));
+        assert!(hint.contains("std.text.ops = \"^0.1.0\""));
+        assert!(hint.contains("profile = \"owned-data-api.v1\""));
+    }
+    for (name, bare) in [("str_count", "count"), ("string_end", "string_end")] {
+        let hint = help(&source.replace("str_to_ascii_upper", name));
+        assert!(hint.contains(&format!("`{bare}` has 3 library matches")));
+        assert!(!hint.contains("use function"));
+    }
+    let taken = source.replace("consumer.main", "std.text.ops.to_ascii_upper");
+    assert!(!help(&taken).contains("use function"));
+
+    let scratch = TempDir::new("text-import-hint");
+    std::fs::create_dir_all(scratch.join("src")).unwrap();
+    let manifest = scratch.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"ops-consumer\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"consumer.ops\"\nsources = [\"src/ops.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = []\n\n[dependencies]\nstd.text.ops = \"=0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.join("src/tests.spx"),
+        "module consumer.tests;\n\n@id(\"consumer.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    let hint = help(source);
+    let import = hint
+        .split('`')
+        .find(|s| s.starts_with("use function "))
+        .unwrap();
+    let candidate = source.replacen(";\n", &format!(";\n{import}\n"), 1);
+    let old = candidate.replace("as str_to_ascii_upper;", "as to_ascii_upper;");
+    let entry = scratch.join("src/ops.spx");
+    std::fs::write(&entry, old).unwrap();
+    let errors =
+        project::with_authenticated_project(&manifest, |snapshot| snapshot.check()).unwrap_err();
+    assert!(errors.iter().any(|d| d.code == "SPX-T203"), "{errors:?}");
+
+    std::fs::write(&entry, candidate).unwrap();
+    project::with_authenticated_project(&manifest, |snapshot| {
+        snapshot.check()?;
+        let options = project::ProjectExecutionOptions::default();
+        assert_eq!(
+            snapshot.execute_entry(&options)?.outcome(),
+            &project::ProjectExecutionOutcome::Returned(2)
+        );
+        Ok(())
+    })
+    .unwrap();
+}

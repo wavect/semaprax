@@ -2,13 +2,20 @@
 
 [Almide #5651](https://github.com/almide/almide/issues/5651) motivates
 checking what happens **before** reading a stored byte length. This is a
-SEMAPRAX-only native probe for #3208. It compares two expressions on the
+SEMAPRAX-only native probe for #3208 and #3211. It compares three expressions on the
 same live, immutable, invariant-free record with two owned strings.
 
-| Source expression | Work checked during 100 reads |
+| Source expression | Expected work during 100 reads |
 | --- | --- |
-| `string_len(pair.left)` | One String clone per read as the positive control |
+| `string_len(pair.left)` | No String clone or constructor request |
 | `str_len_bytes(string_as_str(pair.left))` | No String clone or constructor request |
+| `consume(pair.left)` | One String clone per read as the positive control |
+
+The consuming control passes the field by value to
+`fn consume(text: string) -> i64 { string_len(text) }`. Each call takes
+ownership of a fresh copy. The original field must remain live for later
+reads. Expect 100 clones and 100 requests, with 900 bytes of overhead
+beyond the payload copied for each **batch** of 100.
 
 The second expression forms a [rooted borrowed view](../../../docs/PROJECTED-STRING-VIEWS-V1.md)
 and immediately uses it. Keep the record alive and the field in place
@@ -30,7 +37,9 @@ python3 -IB benchmarks/cross-language-v1/almide/projected_length.py \
   --compiler /absolute/path/to/semaprax --scratch /absolute/path/to/scratch
 ```
 
-The driver runs four serial builds in temporary directories. Only the
+The driver first checks the direct and view source hashes and read count
+against [the original measurements](projected-length.json). It runs six
+serial builds in temporary directories. Only the
 build subprocess sees a private clang shim first on PATH. The shim checks
 the compiler argument shape, saves the emitted C, inserts counters into
 a separate copy and invokes the preselected clang once at `-O0`. It keeps
@@ -66,7 +75,9 @@ to 100 reads to compare the same number of operations.
 | 32 | 3,200 | 100 | 4,100 | 3,200 | 0 / 0 / 0 |
 | 16,384 | 1,638,400 | 100 | 1,639,300 | 1,638,400 | 0 / 0 / 0 |
 
-[Four native runs](projected-length.json) retained both original fields.
+The [original 100-read driver](https://github.com/wavect/semaprax/blob/1e2ef2f08/benchmarks/cross-language-v1/almide/projected_length.py)
+checked for a clone on every direct read. Its [four native runs](projected-length.json)
+retained both original fields.
 For repeated inspections of one unchanged field, keep a single borrowed
 view while its owner stays live. The table measures the inline view form.
 This probe says nothing about another language's timing.

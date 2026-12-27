@@ -579,6 +579,19 @@ arithmetic cost one `HEADER_STEP` before inspecting the candidate. Keep
 the eight bookkeeping footprints, raw source, child and identity charges,
 imports, additional materializations and every live construction debit.
 
+In the final mode-six pair only, a read of a unique, unshadowed primitive
+value parameter in such an owner (#3386) can also omit the four owned
+storage footprints at that variable. Binding lookup produces a non-owning
+place. Neither the inventory nor the cleanup plan creates a temporary or
+owned argument slot for it. Inline parents keep their carriers. The prior
+scalar-identity census supplies the witness, with no second lookup or new
+backing. Each arm prepays one fixed proof step (160 bytes on x64) per
+candidate, including span misses. Require a nonempty name of at most 64
+bytes other than `result`, with exactly that span width inside the root.
+Keep the earlier prices for captures, methods, ambiguous bindings, views,
+defaults and additional materializations. All loan, identity, call-epoch,
+bookkeeping and actual construction charges remain independent.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical

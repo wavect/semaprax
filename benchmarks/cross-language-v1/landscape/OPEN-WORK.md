@@ -1,0 +1,110 @@
+# What breaks during a repair?
+
+On 27 December 2026 we looked at [138 open issues and 58 open pull
+requests](open-work.json) for ten projects. The sample takes up to 25
+recently updated entries of each kind per repository. We also looked for
+Rattle PRs about contracts, proof and compiler behavior outside that page.
+Counts measure the sample only. An empty result gives no evidence about
+implementation quality. The upstream reports below motivate tests. We did
+not run peer binaries in this review or assume an open proposal shipped.
+
+## Which promise failed?
+
+A [Rattle user study](https://github.com/anthropics/rattle/issues/1695)
+reports 22 gaps in roughly 110 modules, including promises that never
+apply to the relevant inputs. Another [pilot](https://github.com/anthropics/rattle/issues/1572)
+asks whether contracts derived from an existing body would rule out
+historical mistakes. These are specification questions. A
+[generated proof rejection](https://github.com/anthropics/rattle/issues/1795)
+instead concerns the translation of a program. A proposed
+[diagnostic correction](https://github.com/anthropics/rattle/pull/1519)
+separates a false judgment from running out of checking steps.
+We keep three observations separate in SEMAPRAX.
+
+1. Does a check ever run? The [guard audit](../../../scripts/graph_review/AGAINST.md#can-an-ensures-guard-hide-a-bad-result)
+   uses an exact finite partition of the scalar comparison domain. For
+   nonnegative inputs, `x >= 0 || result == x` never inspects the result.
+   It can be a perfectly valid proof obligation for the wrong requirement.
+2. Does the body satisfy a stronger promise? The [compiler control](../../../scripts/graph_review/test_guard_reach.py)
+   runs the same call with input 7. A constant-zero body returned 0 under
+   the first guard. Changing only the guard to `x < 0` exposed a failing
+   postcondition. Returning the input then produced 7. Dead checks,
+   impossible inputs and earlier failures have different explanations.
+3. Did the executable preserve the checked meaning? Testing a few
+   results or proving a restricted backend profile leaves the general
+   [translation question](https://github.com/wavect/semaprax/issues/2528)
+   open. A reachability witness can describe a result no body generates.
+
+## Which declaration needs repair?
+
+In [AILANG #2991](https://github.com/sunholo-data/ailang/issues/2991)
+a long input crossed a limit inside a package. The reporter isolated the
+callee by calling functions individually. [PR #2993](https://github.com/sunholo-data/ailang/pull/2993)
+discusses identifying it. [Thera #213](https://github.com/thera-lang/thera/issues/213)
+shows a different failure where users see the representation of an error
+instead of its meaning.
+
+SEMAPRAX records the denied function at the actual entry check. In the
+[wrapper regression](../../../tests/interpreter_v1/failure_site.rs), one
+branch identified `trace.first` at 3:1 and the other `trace.second` at 5:1.
+The second run replaced an unread diagnostic. Reading it twice did not leak
+the first site. These coordinates locate the declaration, not the caller.
+The machine outcome stays `call_depth_exceeded`. The control exercises the
+frame ceiling. It does not force low host stack space, resolve a package
+path, or establish native or Web diagnostic parity.
+
+## What should the sender transmit?
+
+[Earlier Kōdo measurements](../../../docs/KODO-FIFTH-REVIEW.md) share
+structure between programs. Here we exchange one effectful program at a
+time, with a failed repair, interpreter reply, retry, success and full
+accepted file. The first message includes instructions and the initial
+source together. This changes token boundaries from the [separate-message
+study](README.md#repairing-an-effectful-program-3202). The local compiler
+was built at `f03b1f382`. Both receipts pin the executable and scripts.
+
+| Arithmetic functions | First raw / text1 | Cold choice | Full raw / text1 | Independent edits | Retained bytes |
+|---:|---:|:---|---:|---:|---:|
+| 1 | 154 / 353 | raw | 623 / 784 | 598 | 282 |
+| 16 | 998 / 1,047 | raw | 3,999 / 3,560 | 2,263 | 2,217 |
+| 32 | 1,898 / 1,787 | text1 | 7,599 / 6,520 | 4,075 | 4,313 |
+
+These are o200k_base counts including the full dictionary whenever used.
+The [cold selector](cold-handoff.json) sees no future reply. At 16
+functions saving 49 tokens initially costs 439 more over the full exchange
+if the route stays fixed. cl100k_base chose the same routes and missed 443
+tokens there. The small case shows why sending the dictionary by default
+is costly.
+
+[Independent retries](independent-retry.json) change what the receiver
+accepts. They charge a digest up front and on both attempts. With
+cl100k_base the three totals are 600, 2,262 and 4,077. Both candidates use
+byte offsets against the retained original. An incorrect submission cannot
+move the next edit. The driver prepares the second attempt after observing
+the actual contract failure and verifies bytes, exit and streams against
+both full-file transports. The [receiver](../../../scripts/check_edits/attempt.py)
+neither executes nor publishes the result. The driver runs only its own
+fixtures. See [reproduction and exclusions](INDEPENDENT-RETRY.md). The
+scripted sender knows the offsets. Neither edit accuracy nor provider cost
+was measured.
+
+## Where is time spent, and who can run a tool?
+
+* [Vera PR #2092](https://github.com/aallan/vera/pull/2092) proposes
+  deferring library body parsing until the program uses the file.
+  A [SEMAPRAX session](../../../docs/VERA-SESSION-REVIEW.md) can retain
+  a checked baseline but recomputes candidates. Compare body parses and
+  invalidations on identical edits before comparing warm times. A warm
+  session cannot explain the cost of the first command.
+* [Almide PR #5459](https://github.com/almide/almide/pull/5459) targets
+  repeated checks as mutable buffers cross calls. [Issue #5651](https://github.com/almide/almide/issues/5651)
+  describes work proportional to text length for a byte count. Both
+  motivate counting hidden work even when the arithmetic itself is cheap.
+  Comparing copied bytes with wall time would obscure that distinction.
+* [AiLangCore #189](https://github.com/AiLangCore/AiLang/issues/189)
+  considers runner selection and external tools. Its [adapter proposal](https://github.com/AiLangCore/AiLang/issues/188)
+  adds another trust boundary. Our [earlier package and target review](../../../docs/AILANGCORE-REVIEW.md)
+  separates package declarations, observed tool readiness and authority
+  to execute. The sender here accepts an explicit trusted compiler. The
+  text being transmitted cannot select a tool. A digest detects a stale
+  base without authorizing the candidate.

@@ -7,6 +7,9 @@ validate a repair before writing it, how much information has to travel
 both ways, what it costs to update an index, and what a successful proof
 or replay actually rules out.
 
+The [open issue and PR review](OPEN-WORK.md) follows a failed repair from
+contract coverage through diagnosis and the cost of the next attempt.
+
 ## Population and evidence
 
 The [Agent Languages catalogue](https://agentlanguages.dev/) at

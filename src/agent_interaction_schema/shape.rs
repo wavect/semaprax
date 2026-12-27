@@ -93,6 +93,7 @@ impl Representation {
             | ResolvedType::Function { .. }
             | ResolvedType::Never
             | ResolvedType::Unit
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::ArrayU8(_)
             | ResolvedType::F32

@@ -44,6 +44,15 @@ The builder retains the per-write reservation order of the synthetic
 parameter identities without constructing their text. The recursive plan
 oracle still constructs the complete parameter vector for comparison.
 
+Each construction of the moving-operand set now reserves one conservative
+tree node on the active compiler ledger before inserting a new direct owned
+String place, as for `string_take`. A repeated expression identity adds no
+charge. On a 64-bit target with an eight-byte shared expression ID this is
+208 bytes per new key, or 6,656 bytes for 32 such fields. This is a budget
+allowance. A leaf can hold several keys. A tight budget can now refuse the
+inventory before insertion. Legacy traversal scratch and the initial concat
+inventory remain outside this charge.
+
 Dynamic arguments evaluate once from left to right. Every scalar is captured
 before the next argument runs. Each owned String enters its canonical
 CallArgument epoch; one complete CallCommit transfers the group before the

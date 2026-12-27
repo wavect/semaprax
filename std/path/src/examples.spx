@@ -2,6 +2,7 @@ module std.path.examples;
 use function @id("std.path.file_name_start") from std.path as file_name_start;
 use function @id("std.path.parent_end") from std.path as parent_end;
 use function @id("std.path.is_absolute") from std.path as is_absolute;
+use function @id("std.path.is_normalized_relative") from std.path as is_normalized_relative;
 use function @id("std.path.segment_count") from std.path as segment_count;
 
 @id("std.path.examples.main")
@@ -9,5 +10,6 @@ fn main() -> i64
 {
     let path = [47u8, 117u8, 115u8, 114u8, 47u8, 98u8, 105u8, 110u8];
     let view = array_as_slice(path);
-    if is_absolute(view) && segment_count(view) == 2usize && file_name_start(view) == 5usize && parent_end(view) == 4usize { 0 } else { 1 }
+    let relative = [115u8, 114u8, 99u8, 47u8, 46u8, 101u8, 110u8, 118u8];
+    if is_absolute(view) && segment_count(view) == 2usize && file_name_start(view) == 5usize && parent_end(view) == 4usize && !is_normalized_relative(view) && is_normalized_relative(array_as_slice(relative)) { 0 } else { 1 }
 }

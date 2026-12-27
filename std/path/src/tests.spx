@@ -3,6 +3,7 @@ use function @id("std.path.file_name_start") from std.path as file_name_start;
 use function @id("std.path.extension_start") from std.path as extension_start;
 use function @id("std.path.has_trailing_separator") from std.path as has_trailing_separator;
 use function @id("std.path.is_absolute") from std.path as is_absolute;
+use function @id("std.path.is_normalized_relative") from std.path as is_normalized_relative;
 use function @id("std.path.parent_end") from std.path as parent_end;
 use function @id("std.path.segment_count") from std.path as segment_count;
 
@@ -50,6 +51,39 @@ fn boundaries() -> bool
     parent_end(array_as_slice(empty)) == 0usize && parent_end(array_as_slice(root)) == 0usize && parent_end(array_as_slice(plain)) == 0usize && parent_end(array_as_slice(nested)) == 4usize && parent_end(array_as_slice(repeated)) == 2usize && extension_start(array_as_slice(plain)) == 4usize && extension_start(array_as_slice(source)) == 9usize && extension_start(array_as_slice(hidden)) == 4usize && extension_start(array_as_slice(archive)) == 6usize
 }
 
+@id("std.path.tests.relative_names")
+fn relative_names() -> bool
+{
+    let single = [97u8];
+    let hidden = [46u8, 97u8, 47u8, 46u8, 46u8, 98u8];
+    let periods = [97u8, 46u8, 46u8, 98u8, 47u8, 46u8, 46u8, 46u8];
+    let opaque = [92u8, 47u8, 255u8];
+    is_normalized_relative(array_as_slice(single)) && is_normalized_relative(array_as_slice(hidden)) && is_normalized_relative(array_as_slice(periods)) && is_normalized_relative(array_as_slice(opaque))
+}
+
+@id("std.path.tests.relative_boundaries")
+fn relative_boundaries() -> bool
+{
+    let empty = [0u8; 0];
+    let absolute = [47u8, 97u8];
+    let trailing = [97u8, 47u8];
+    let repeated = [97u8, 47u8, 47u8, 98u8];
+    let nul = [97u8, 0u8, 98u8];
+    !is_normalized_relative(array_as_slice(empty)) && !is_normalized_relative(array_as_slice(absolute)) && !is_normalized_relative(array_as_slice(trailing)) && !is_normalized_relative(array_as_slice(repeated)) && !is_normalized_relative(array_as_slice(nul))
+}
+
+@id("std.path.tests.relative_dots")
+fn relative_dots() -> bool
+{
+    let dot = [46u8];
+    let parent = [46u8, 46u8];
+    let leading = [46u8, 47u8, 97u8];
+    let middle = [97u8, 47u8, 46u8, 46u8, 47u8, 98u8];
+    let final_dot = [97u8, 47u8, 46u8];
+    let final_parent = [97u8, 47u8, 46u8, 46u8];
+    !is_normalized_relative(array_as_slice(dot)) && !is_normalized_relative(array_as_slice(parent)) && !is_normalized_relative(array_as_slice(leading)) && !is_normalized_relative(array_as_slice(middle)) && !is_normalized_relative(array_as_slice(final_dot)) && !is_normalized_relative(array_as_slice(final_parent))
+}
+
 @id("std.path.tests.main")
 fn main() -> i64
 {
@@ -58,5 +92,8 @@ fn main() -> i64
     failed = failed + if segments() { 0 } else { 2 };
     failed = failed + if file_names() { 0 } else { 4 };
     failed = failed + if boundaries() { 0 } else { 8 };
+    failed = failed + if relative_names() { 0 } else { 16 };
+    failed = failed + if relative_boundaries() { 0 } else { 32 };
+    failed = failed + if relative_dots() { 0 } else { 64 };
     failed
 }

@@ -556,3 +556,59 @@ fn warm_raw_position_rechecks_arity_multiplicity_and_live_provider_header() {
     duplicate.module_uses.push(duplicate.module_uses[0].clone());
     assert_eq!(parity(&duplicate, &index, true).0.roots, 0);
 }
+
+#[test]
+fn paid_empty_names_compare_complete_cold_and_balanced_forecasts() {
+    use super::super::joint::empty_tests::previous;
+    use crate::workspace_graph::expected_projection::{
+        cached_exact, dependency_identity_max, shared_local_callees,
+    };
+    use std::cell::Cell;
+
+    let selector = size_of::<[usize; 2]>() + size_of::<[bool; 2]>();
+    let packed = size_of::<([usize; 24], [&str; 2], [bool; 4])>();
+    let lazy = size_of::<([usize; 30], [&Cell<usize>; 2], [&str; 2], [bool; 6])>();
+    for (label, text, calls, empty) in [
+        ("dense", warm_calls(&flat(64, 128, false), true), 17 * 128, true),
+        ("cold", flat(64, 0, false), 0, true),
+        (
+            "bound",
+            "module cold; @id(\"f\") fn f()->i64{1} @id(\"m\") fn main()->i64{let x=1; f()+x}".into(),
+            1,
+            false,
+        ),
+    ] {
+        let programs = [parse(&text)];
+        let authored = crate::workspace_graph::index_authored(&programs).unwrap();
+        let program = &programs[0];
+        let maximum = dependency_identity_max(program, &authored, &programs).unwrap();
+        let observe = || {
+            let root = count(program, &authored, true);
+            assert_eq!(root.roots, calls);
+            let cached =
+                cached_exact::summed(&programs, &authored, cached_exact::Retention::Parsed).unwrap();
+            let (full, retained) = shared_local_callees::modular_pair::selected_estimates(
+                program,
+                &authored,
+                &programs,
+                Some(maximum),
+                6,
+                true,
+                None,
+            )
+            .unwrap();
+            [
+                cached.1,
+                full.retained_clone_and_hir,
+                retained.retained_clone_and_hir,
+            ]
+        };
+        let old = previous(observe);
+        let new = observe();
+        for ((a, b), filter) in old.into_iter().zip(new).zip([packed, lazy, lazy]) {
+            let removed = if empty { calls * filter } else { 0 };
+            assert_eq!(b + removed, a + calls * selector, "{label}");
+        }
+        eprintln!("EMPTY_NAME_FORECAST {label} calls={calls} before={old:?} after={new:?}");
+    }
+}

@@ -29,6 +29,30 @@ impl Proof {
     }
 }
 
+// A zero word proves an empty active prefix for both representations.
+// Names resets count and residue bits together. LazyNames stores a plain
+// count. Neither form needs a slot read, a hash or a filter load at zero.
+macro_rules! empty_name_guard {
+    ($table:ident, $proof:ident) => {{
+        #[cfg(not(test))]
+        empty_name_guard!(@current $table, $proof);
+        #[cfg(test)]
+        if !$crate::workspace_graph::expected_projection::call_carriers::joint::empty_tests::previous_selected() {
+            empty_name_guard!(@current $table, $proof);
+        }
+    }};
+    (@current $table:ident, $proof:ident) => {{
+        // Both operands, comparison and branch on every reached lookup.
+        $proof.bytes = $proof.bytes.saturating_add(
+            2 * std::mem::size_of::<usize>() + 2 * std::mem::size_of::<bool>(),
+        );
+        if $table.len == 0 {
+            $proof.charge(&false);
+            return false;
+        }
+    }};
+}
+
 /// The names are deliberately function-wide: even a binding in a disjoint arm
 /// excludes its spelling. Bounded scratch avoids an unpriced tree/index.
 struct Names<'a> {
@@ -83,6 +107,7 @@ impl<'a> Names<'a> {
             tests::names_before_contains!(self, name, proof);
         }
         proof.charge(&(self, name));
+        empty_name_guard!(self, proof);
         // This is a negative filter only. Collisions always execute the full
         // original string scan; no bit or source spelling grants equality.
         // Scalar bank24: mask3, length2, remainder3, add3, shift3,

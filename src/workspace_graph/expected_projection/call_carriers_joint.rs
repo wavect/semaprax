@@ -668,6 +668,7 @@ impl<'a> LazyNames<'a> {
 impl NameLookup for LazyNames<'_> {
     fn has_name(&self, name: &str, proof: &mut Proof) -> bool {
         proof.charge(&(self, name));
+        empty_name_guard!(self, proof);
         // The stamp is the exact prefix already indexed. Insertion appends
         // immutable names, and a new function resets both words.
         proof.bytes = proof.bytes.saturating_add(size_of::<(
@@ -1486,3 +1487,7 @@ mod tests;
 
 #[path = "shared_local_callees/modular_census.rs"]
 pub(in crate::workspace_graph::expected_projection) mod modular_census;
+
+#[cfg(test)]
+#[path = "call_carriers/empty_tests.rs"]
+pub(super) mod empty_tests;

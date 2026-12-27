@@ -175,8 +175,8 @@
   "successor_sources": {
     "src/workspace_graph/expected_projection/call_carriers.rs": {
       "current": {
-        "length": 25680,
-        "sha256": "29a35022a34e8bc957fa5c0a7e61b405c3e07b521d09096d04fe1f9e98cfbb42"
+        "length": 26674,
+        "sha256": "e62b0fb16617d91e4080f6d67c54ebeed91e4dd8dec04f729ceb477d850672c8"
       },
       "edits": [
         {
@@ -226,6 +226,18 @@
           "end": 9576,
           "after": "    if compiler_dispatch(name, arity, proof) {\n",
           "before": "    if compiler_dispatch(name, proof) {\n"
+        },
+        {
+          "start": 1085,
+          "end": 2039,
+          "after": "}\n\n// A zero word proves an empty active prefix for both representations.\n// Names resets count and residue bits together. LazyNames stores a plain\n// count. Neither form needs a slot read, a hash or a filter load at zero.\nmacro_rules! empty_name_guard {\n    ($table:ident, $proof:ident) => {{\n        #[cfg(not(test))]\n        empty_name_guard!(@current $table, $proof);\n        #[cfg(test)]\n        if !$crate::workspace_graph::expected_projection::call_carriers::joint::empty_tests::previous_selected() {\n            empty_name_guard!(@current $table, $proof);\n        }\n    }};\n    (@current $table:ident, $proof:ident) => {{\n        // Both operands, comparison and branch on every reached lookup.\n        $proof.bytes = $proof.bytes.saturating_add(\n            2 * std::mem::size_of::<usize>() + 2 * std::mem::size_of::<bool>(),\n        );\n        if $table.len == 0 {\n            $proof.charge(&false);\n            return false;\n        }\n    }};\n",
+          "before": ""
+        },
+        {
+          "start": 4425,
+          "end": 4465,
+          "after": "        empty_name_guard!(self, proof);\n",
+          "before": ""
         }
       ]
     },
@@ -293,8 +305,8 @@
     },
     "src/workspace_graph/expected_projection/call_carriers_joint.rs": {
       "current": {
-        "length": 58517,
-        "sha256": "fae07ddfa409ca8290bdd70437ccc80f50893f4d5f90cd55e191ba2b66d5df38"
+        "length": 58640,
+        "sha256": "f3f4d6c037839d5862d88e068b7719f2a8bd3aa37ec9ba96075cde26b0397349"
       },
       "edits": [
         {
@@ -476,6 +488,18 @@
           "end": 47679,
           "after": "    if classifier_needed!(proof, body, body_complete) {\n",
           "before": "    if body || proof.retention_closed {\n"
+        },
+        {
+          "start": 25664,
+          "end": 25704,
+          "after": "        empty_name_guard!(self, proof);\n",
+          "before": ""
+        },
+        {
+          "start": 58557,
+          "end": 58640,
+          "after": "\n#[cfg(test)]\n#[path = \"call_carriers/empty_tests.rs\"]\npub(super) mod empty_tests;\n",
+          "before": ""
         }
       ]
     },
@@ -843,8 +867,8 @@
     },
     "src/workspace_graph/expected_projection/call_carriers_tests.rs": {
       "current": {
-        "length": 53763,
-        "sha256": "fba12bd6872c64a06ef4865c9ba15c127a034c78690c806b579efaf57adff2f0"
+        "length": 54376,
+        "sha256": "84ec4e40d18e68814f31dce13681116161dd8f97925df46a8951b928134413c8"
       },
       "edits": [
         {
@@ -960,6 +984,12 @@
           "end": 53763,
           "after": "\n#[path = \"call_carriers/dispatch_tests.rs\"]\npub(super) mod dispatch;\n",
           "before": ""
+        },
+        {
+          "start": 39629,
+          "end": 40280,
+          "after": "        // Keep the entire earlier filter comparison on the prior lookup.\n        let current = joint::empty_tests::previous(|| observe(false));\n        let selected = observe(false);\n        assert_eq!(selected.0 .0, current.0 .0);\n        assert_eq!(selected.1, current.1);\n        let selector = 2 * size_of::<usize>() + 2 * size_of::<bool>();\n        let skipped = if input.is_empty() {\n            size_of::<([usize; 24], [&str; 2], [bool; 4])>()\n        } else {\n            0\n        };\n        assert_eq!(selected.0 .1 + 32 * skipped, current.0 .1 + 32 * selector);\n        eprintln!(\"EMPTY_NAME_DIRECT family={label} selected={selected:?}\");\n",
+          "before": "        let current = observe(false);\n"
         }
       ]
     },

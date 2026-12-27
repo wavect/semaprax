@@ -197,6 +197,58 @@ fn original_cap_owner_outcomes() {
     observe_cap_owners(true);
 }
 
+// The CLI check at source_execution/diagnostic_pages.rs pays for its
+// actual result tuple and the hint mapper borrowing manifest and detail.
+// The legacy loader, a unit result or a captureless mapper changes the
+// live ledger. This fixture has an explicit manifest and neither lock.
+fn check_normalizer(
+    manifest: &Path,
+    detail: bool,
+) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
+    use crate::diagnostic::Diagnostic;
+    project::with_authenticated_project_reporting(
+        manifest,
+        |snapshot| {
+            snapshot.check()?;
+            Ok((
+                snapshot.manifest().name().to_owned(),
+                snapshot.project_revision().to_owned(),
+                Vec::<Diagnostic>::new(),
+            ))
+        },
+        |errors| {
+            assert!(Path::is_file(manifest));
+            if detail {
+                project::type_detail::explain_saved(manifest, errors)
+            } else {
+                errors
+            }
+        },
+    )
+    .map(|_| ())
+    .map_err(|failure| {
+        // A report may borrow its first reservation site separately from
+        // the diagnostic. Capture the caller's exact output in both forms.
+        let mut human = String::new();
+        let mut json = String::new();
+        failure.write_lines(&mut human, false).unwrap();
+        failure.write_lines(&mut json, true).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut errors = failure.into_legacy_unfunded();
+        assert_eq!(errors.len(), 1);
+        let diagnostic = &mut errors[0];
+        let help = row["help"].as_str().unwrap();
+        let suffix = help
+            .strip_prefix(diagnostic.help.as_deref().unwrap())
+            .unwrap();
+        assert!(suffix.is_empty() || suffix.starts_with(" Reservation caller: "));
+        diagnostic.help = Some(help.to_owned());
+        assert_eq!(json, format!("{}\n", diagnostic.json()));
+        assert_eq!(human, format!("{diagnostic}\n"));
+        errors
+    })
+}
+
 fn observe_cap_owners(allow_complete: bool) {
     assert_eq!(crate::workspace_graph::MAX_BUILDER_BYTES, 67_108_864);
     for (name, prefix) in APPLICATIONS.into_iter().skip(1) {
@@ -208,10 +260,23 @@ fn observe_cap_owners(allow_complete: bool) {
         let scratch = TempDir::new(LABEL);
         copy_application(&source, &scratch);
         assert_eq!(digest(&scratch), original);
+        if allow_complete && prefix.is_none() {
+            for lock in [project::PROJECT_LOCK_FILE, project::CONTRACT_LOCK_FILE] {
+                for root in [source.as_path(), &*scratch] {
+                    assert_eq!(
+                        std::fs::symlink_metadata(root.join(lock))
+                            .unwrap_err()
+                            .kind(),
+                        std::io::ErrorKind::NotFound
+                    );
+                }
+            }
+        }
         let result = {
             let _capture = report.capture();
             match prefix {
                 Some(prefix) => generate(&scratch, prefix),
+                None if allow_complete => check_normalizer(&scratch.join("semaprax.toml"), false),
                 None => {
                     project::with_authenticated_project(&scratch.join("semaprax.toml"), |_| Ok(()))
                 }

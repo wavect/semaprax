@@ -276,7 +276,7 @@ impl<'p, 'a> Session<'p, 'a> {
                     provider: 0,
                     owner: None,
                     target: None,
-                    aliases: Aliases { bits: 0, base: 0 },
+                    aliases: Aliases::default(),
                 });
             }
             let held = current.as_mut().expect("fresh local certificate lender");

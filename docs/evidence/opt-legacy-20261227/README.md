@@ -236,3 +236,33 @@ The [controls](../../../src/workspace_graph/expected_projection/mode6_identity/v
 compare the resolved operations and both forecasts with independent
 references. A difference in forecasts cannot establish application
 admission, total allocation cost or elapsed time.
+
+## Authenticated comparisons at 3642d593e (#3268, #899, #902)
+
+The [64 MiB job](https://github.com/wavect/semaprax/actions/runs/52098641554/job/161094112391)
+finished both application probes before the runner shut down during
+the separate library build. The [retained rows](plan-3642d593e.txt)
+contain the fixture digests, all 59 event counts and admitted byte totals
+per manifest, the original refusal, three native summaries and 48 native
+file digests. Both probes used the instrumented production algorithm.
+
+| Checked manifest | Completed owners | Prepared pairs | Rounds | Identity hits | Replayed observations | Replayed work | Physical borrowed right steps / tails |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Catalog | 55 | 9,843 | 25,435 | 8,583 | 7,009 | 35,045 | 3,238 / 471 |
+| ShiftSim | 143 | 23,341 | 57,591 | 19,510 | 14,740 | 73,700 | 7,621 / 1,113 |
+| Normalizer | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 |
+
+All aggregate counts were complete. Individual detail was incomplete
+for ShiftSim. The first two rows cover checked-in manifests only.
+Their generated Catalog23 and ShiftSim15 variants remain separate.
+The third refused before reaching comparison. After #3262, the unchanged
+Normalizer passed the previous forecast boundary at `ndjson.spx`.
+Eight earlier modules retained 67,007,493 bytes. The 385,360-byte
+`limits.spx` forecast exceeded the limit by 283,989 bytes.
+
+Both external native codec tests passed. Each of the valid, byte-limit
+and item-limit profiles finished 744 owners and reported 110,493 pairs,
+312,405 rounds, 207,302 empty segments, 35,670 tails and no exhaustion
+or terminal comparison. The native counts were complete and detail
+was truncated. These totals describe activity at this revision.
+They cannot isolate an earlier optimization or establish a runtime gain.

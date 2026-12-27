@@ -1,0 +1,232 @@
+OPT3268 fixture=catalog-scoped-record-successor revision=3642d593ecc73f4fe380e08c0b0894f3afc7a74a sha256=59359d4120a308c6cb04b7c90935ef7e8e7075e5ecf6a7ce35cb3724263388f9 builder_bytes=67108864 status=checked build=InstrumentedProductionAlgorithm started=55 ended=55 succeeded=55 unwound=0 counts_complete=true detail_complete=true overflow=false events/admitted_bytes
+OPT3268 fixture=catalog-scoped-record-successor OwnerAdmitted=55/1502710
+OPT3268 fixture=catalog-scoped-record-successor PairPrepared=9843/0
+OPT3268 fixture=catalog-scoped-record-successor Round=25435/0
+OPT3268 fixture=catalog-scoped-record-successor PairScopeAdmitted=9843/2844627
+OPT3268 fixture=catalog-scoped-record-successor MatchAdmitted=9843/1122102
+OPT3268 fixture=catalog-scoped-record-successor StepAdmitted=30247/3188964
+OPT3268 fixture=catalog-scoped-record-successor LoadAdmitted=17955/2621430
+OPT3268 fixture=catalog-scoped-record-successor EmptySegment=17166/0
+OPT3268 fixture=catalog-scoped-record-successor TailAdmitted=2631/178128
+OPT3268 fixture=catalog-scoped-record-successor LeftHead=16799/0
+OPT3268 fixture=catalog-scoped-record-successor RightHead=8839/0
+OPT3268 fixture=catalog-scoped-record-successor LeftTailSome=1627/0
+OPT3268 fixture=catalog-scoped-record-successor RightTailSome=1004/0
+OPT3268 fixture=catalog-scoped-record-successor LeftExhausted=0/0
+OPT3268 fixture=catalog-scoped-record-successor RightExhausted=0/0
+OPT3268 fixture=catalog-scoped-record-successor TerminalCompared=0/0
+OPT3268 fixture=catalog-scoped-record-successor LeftPrepareAdmitted=9843/3159603
+OPT3268 fixture=catalog-scoped-record-successor RightPrepareAdmitted=9843/3159603
+OPT3268 fixture=catalog-scoped-record-successor LeftResetCompleted=9843/0
+OPT3268 fixture=catalog-scoped-record-successor RightResetCompleted=9843/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityDetectorAdmitted=16266/276522
+OPT3268 fixture=catalog-scoped-record-successor IdentityReplayAdmitted=0/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityHit=8583/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityObservation=7009/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityWork=35045/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityCapture=0/0
+OPT3268 fixture=catalog-scoped-record-successor IdentityProbeAdmitted=5875/282000
+OPT3268 fixture=catalog-scoped-record-successor IdentityEmptyProbe=0/0
+OPT3268 fixture=catalog-scoped-record-successor CertifiedBaseAdmitted=23771/855756
+OPT3268 fixture=catalog-scoped-record-successor CertifiedPopAdmitted=16266/683172
+OPT3268 fixture=catalog-scoped-record-successor CertifiedRhsAdmitted=8583/411984
+OPT3268 fixture=catalog-scoped-record-successor CertifiedViewAdmitted=7683/1352208
+OPT3268 fixture=catalog-scoped-record-successor CertifiedHeadAdmitted=7505/540360
+OPT3268 fixture=catalog-scoped-record-successor CertifiedFirstAdmitted=8583/145911
+OPT3268 fixture=catalog-scoped-record-successor BoundaryChecksAdmitted=51021/153063
+OPT3268 fixture=catalog-scoped-record-successor BoundaryLeftEmptyAdmitted=41178/41178
+OPT3268 fixture=catalog-scoped-record-successor BoundaryRightEmptyAdmitted=41178/41178
+OPT3268 fixture=catalog-scoped-record-successor BoundaryLinksAdmitted=41178/2758926
+OPT3268 fixture=catalog-scoped-record-successor BoundaryViewAdmitted=32595/3943995
+OPT3268 fixture=catalog-scoped-record-successor BoundaryBodyAdmitted=32595/3813615
+OPT3268 fixture=catalog-scoped-record-successor NumericCaptureAdmitted=0/0
+OPT3268 fixture=catalog-scoped-record-successor NumericTurnAdmitted=0/0
+OPT3268 fixture=catalog-scoped-record-successor NumericPublishAdmitted=0/0
+OPT3268 fixture=catalog-scoped-record-successor BoundaryCompleted=32595/0
+OPT3268 fixture=catalog-scoped-record-successor TailMaskAdmitted=51021/153063
+OPT3268 fixture=catalog-scoped-record-successor TailMarkAdmitted=2631/7893
+OPT3268 fixture=catalog-scoped-record-successor TailTurnAdmitted=0/0
+OPT3268 fixture=catalog-scoped-record-successor TailWork=0/0
+OPT3268 fixture=catalog-scoped-record-successor BorrowedRightStep=3238/0
+OPT3268 fixture=catalog-scoped-record-successor BorrowedRightTail=471/0
+OPT3268 fixture=catalog-scoped-record-successor EmptySelectorAdmitted=41178/41178
+OPT3268 fixture=catalog-scoped-record-successor EmptySelectorSkipped=35303/0
+OPT3268 fixture=catalog-scoped-record-successor FinalFlatAdmitted=11438/1200990
+OPT3268 fixture=catalog-scoped-record-successor FinalSharedAdmitted=2051/116907
+OPT3268 fixture=catalog-scoped-record-successor FinalStepAdmitted=22490/2428920
+OPT3268 fixture=catalog-scoped-record-successor FinalTailAdmitted=2476/178272
+OPT3268 fixture=catalog-scoped-record-successor ScalarCaptureAdmitted=5875/569875
+OPT3268 fixture=catalog-scoped-record-successor ScalarTurnAdmitted=12884/0
+OPT3268 fixture=catalog-scoped-record-successor ScalarPublishAdmitted=5875/569875
+OPT3268 fixture=shiftsim-typed-record-successor revision=3642d593ecc73f4fe380e08c0b0894f3afc7a74a sha256=010432c62c1a33982baa4e133b0e00c64b30870a011f5aa747890c49be95e757 builder_bytes=67108864 status=checked build=InstrumentedProductionAlgorithm started=143 ended=143 succeeded=143 unwound=0 counts_complete=true detail_complete=false overflow=false events/admitted_bytes
+OPT3268 fixture=shiftsim-typed-record-successor OwnerAdmitted=143/3907046
+OPT3268 fixture=shiftsim-typed-record-successor PairPrepared=23341/0
+OPT3268 fixture=shiftsim-typed-record-successor Round=57591/0
+OPT3268 fixture=shiftsim-typed-record-successor PairScopeAdmitted=23341/6745549
+OPT3268 fixture=shiftsim-typed-record-successor MatchAdmitted=23341/2660874
+OPT3268 fixture=shiftsim-typed-record-successor StepAdmitted=69982/7375152
+OPT3268 fixture=shiftsim-typed-record-successor LoadAdmitted=41738/6093748
+OPT3268 fixture=shiftsim-typed-record-successor EmptySegment=39020/0
+OPT3268 fixture=shiftsim-typed-record-successor TailAdmitted=6215/420768
+OPT3268 fixture=shiftsim-typed-record-successor LeftHead=39004/0
+OPT3268 fixture=shiftsim-typed-record-successor RightHead=20973/0
+OPT3268 fixture=shiftsim-typed-record-successor LeftTailSome=3847/0
+OPT3268 fixture=shiftsim-typed-record-successor RightTailSome=2368/0
+OPT3268 fixture=shiftsim-typed-record-successor LeftExhausted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor RightExhausted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor TerminalCompared=0/0
+OPT3268 fixture=shiftsim-typed-record-successor LeftPrepareAdmitted=23341/7492461
+OPT3268 fixture=shiftsim-typed-record-successor RightPrepareAdmitted=23341/7492461
+OPT3268 fixture=shiftsim-typed-record-successor LeftResetCompleted=23341/0
+OPT3268 fixture=shiftsim-typed-record-successor RightResetCompleted=23341/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityDetectorAdmitted=37749/641733
+OPT3268 fixture=shiftsim-typed-record-successor IdentityReplayAdmitted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityHit=19510/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityObservation=14740/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityWork=73700/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityCapture=0/0
+OPT3268 fixture=shiftsim-typed-record-successor IdentityProbeAdmitted=14692/705216
+OPT3268 fixture=shiftsim-typed-record-successor IdentityEmptyProbe=0/0
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedBaseAdmitted=54740/1970640
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedPopAdmitted=37749/1585458
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedRhsAdmitted=19510/936480
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedViewAdmitted=18239/3210064
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedHeadAdmitted=16991/1223352
+OPT3268 fixture=shiftsim-typed-record-successor CertifiedFirstAdmitted=19510/331670
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryChecksAdmitted=125197/375591
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryLeftEmptyAdmitted=101856/101856
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryRightEmptyAdmitted=101856/101856
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryLinksAdmitted=101856/6824352
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryViewAdmitted=82346/9963866
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryBodyAdmitted=82346/9634482
+OPT3268 fixture=shiftsim-typed-record-successor NumericCaptureAdmitted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor NumericTurnAdmitted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor NumericPublishAdmitted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor BoundaryCompleted=82346/0
+OPT3268 fixture=shiftsim-typed-record-successor TailMaskAdmitted=125197/375591
+OPT3268 fixture=shiftsim-typed-record-successor TailMarkAdmitted=6215/18645
+OPT3268 fixture=shiftsim-typed-record-successor TailTurnAdmitted=0/0
+OPT3268 fixture=shiftsim-typed-record-successor TailWork=0/0
+OPT3268 fixture=shiftsim-typed-record-successor BorrowedRightStep=7621/0
+OPT3268 fixture=shiftsim-typed-record-successor BorrowedRightTail=1113/0
+OPT3268 fixture=shiftsim-typed-record-successor EmptySelectorAdmitted=101856/101856
+OPT3268 fixture=shiftsim-typed-record-successor EmptySelectorSkipped=87164/0
+OPT3268 fixture=shiftsim-typed-record-successor FinalFlatAdmitted=25740/2702700
+OPT3268 fixture=shiftsim-typed-record-successor FinalSharedAdmitted=5017/285969
+OPT3268 fixture=shiftsim-typed-record-successor FinalStepAdmitted=52499/5669892
+OPT3268 fixture=shiftsim-typed-record-successor FinalTailAdmitted=5812/418464
+OPT3268 fixture=shiftsim-typed-record-successor ScalarCaptureAdmitted=14692/1425124
+OPT3268 fixture=shiftsim-typed-record-successor ScalarTurnAdmitted=29432/0
+OPT3268 fixture=shiftsim-typed-record-successor ScalarPublishAdmitted=14692/1425124
+OPT3268 fixture=catalog-normalizer-project revision=3642d593ecc73f4fe380e08c0b0894f3afc7a74a sha256=d4fa0393f445becee6d88d8bd978a503b219386e2932d72d46ced45af71499a7 builder_bytes=67108864 status=refused build=InstrumentedProductionAlgorithm started=0 ended=0 succeeded=0 unwound=0 counts_complete=true detail_complete=true overflow=false events/admitted_bytes
+OPT3268 fixture=catalog-normalizer-project OwnerAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project PairPrepared=0/0
+OPT3268 fixture=catalog-normalizer-project Round=0/0
+OPT3268 fixture=catalog-normalizer-project PairScopeAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project MatchAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project StepAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project LoadAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project EmptySegment=0/0
+OPT3268 fixture=catalog-normalizer-project TailAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project LeftHead=0/0
+OPT3268 fixture=catalog-normalizer-project RightHead=0/0
+OPT3268 fixture=catalog-normalizer-project LeftTailSome=0/0
+OPT3268 fixture=catalog-normalizer-project RightTailSome=0/0
+OPT3268 fixture=catalog-normalizer-project LeftExhausted=0/0
+OPT3268 fixture=catalog-normalizer-project RightExhausted=0/0
+OPT3268 fixture=catalog-normalizer-project TerminalCompared=0/0
+OPT3268 fixture=catalog-normalizer-project LeftPrepareAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project RightPrepareAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project LeftResetCompleted=0/0
+OPT3268 fixture=catalog-normalizer-project RightResetCompleted=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityDetectorAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityReplayAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityHit=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityObservation=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityWork=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityCapture=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityProbeAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project IdentityEmptyProbe=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedBaseAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedPopAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedRhsAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedViewAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedHeadAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project CertifiedFirstAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryChecksAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryLeftEmptyAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryRightEmptyAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryLinksAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryViewAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryBodyAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project NumericCaptureAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project NumericTurnAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project NumericPublishAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project BoundaryCompleted=0/0
+OPT3268 fixture=catalog-normalizer-project TailMaskAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project TailMarkAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project TailTurnAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project TailWork=0/0
+OPT3268 fixture=catalog-normalizer-project BorrowedRightStep=0/0
+OPT3268 fixture=catalog-normalizer-project BorrowedRightTail=0/0
+OPT3268 fixture=catalog-normalizer-project EmptySelectorAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project EmptySelectorSkipped=0/0
+OPT3268 fixture=catalog-normalizer-project FinalFlatAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project FinalSharedAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project FinalStepAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project FinalTailAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project ScalarCaptureAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project ScalarTurnAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project ScalarPublishAdmitted=0/0
+OPT3268 fixture=catalog-normalizer-project [Diagnostic { code: "SPX-G171", severity: Error, message: "Workspace Semantic Graph `builder_bytes` exceeds 67108864", path: None, span: None, help: Some("the static admission pre-charge refused before the graph builder ran, in its final sequential uncached forecast: 8 earlier module(s) retain 67007493 bytes of filtered output, and resolving `src/limits.spx` adds its complete 385360-byte forecast, which exceeds the 67108864-byte budget. Each complete module forecast is charged only while that module resolves; reducing the admitted source of `src/limits.spx` or the output retained by earlier modules can reduce this peak.") }]
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"initial-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":510,"checkpoint":"initial-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"initial-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"initial-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"request-codec-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":15916,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c92666ad8cb33667e6f06f585216f26a9ba6e44c8ab2c6e644cf050b1e0ddedb"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"response-codec-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30359,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c88d88a5fa344e34ab43ce28917e1faaa2ed654ec36e3195e0c105a309c51179"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"final-app-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30359,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c88d88a5fa344e34ab43ce28917e1faaa2ed654ec36e3195e0c105a309c51179"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":3588,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"40c86ff137a30a58345c7244171763d834c14a7468ce397ab17dc09ab77b5097"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 6, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_COMPARISON_DIAGNOSTIC build=InstrumentedProductionAlgorithm generation=1 P=110493 N=312405 STEP=361968 LOAD=208760 EMPTY=207302 TAIL=35670 left_head=191635 right_head=97332 left_exhaustion=0 right_exhaustion=0 terminal=0 started=744 ended=744 success=744 unwind=0 counts_complete=true detail_complete=false overflow=false
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"initial-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":510,"checkpoint":"initial-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"initial-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"initial-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"request-codec-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":15916,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c92666ad8cb33667e6f06f585216f26a9ba6e44c8ab2c6e644cf050b1e0ddedb"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"request-codec-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"response-codec-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30359,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"ed33c48aca031468f20d61ca0cc982f3344832f80dd5f184b8be7142ca322046"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"response-codec-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"final-app-written","invalid":true,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30359,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"ed33c48aca031468f20d61ca0cc982f3344832f80dd5f184b8be7142ca322046"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":3588,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"40c86ff137a30a58345c7244171763d834c14a7468ce397ab17dc09ab77b5097"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"final-app-written","invalid":true,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 3 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_COMPARISON_DIAGNOSTIC build=InstrumentedProductionAlgorithm generation=2 P=110493 N=312405 STEP=361968 LOAD=208760 EMPTY=207302 TAIL=35670 left_head=191635 right_head=97332 left_exhaustion=0 right_exhaustion=0 terminal=0 started=744 ended=744 success=744 unwind=0 counts_complete=true detail_complete=false overflow=false
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"initial-written","invalid":false,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":510,"checkpoint":"initial-written","invalid":false,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"initial-written","invalid":false,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"initial-written","invalid":false,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"request-codec-written","invalid":false,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":15916,"checkpoint":"request-codec-written","invalid":false,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"c92666ad8cb33667e6f06f585216f26a9ba6e44c8ab2c6e644cf050b1e0ddedb"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"request-codec-written","invalid":false,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"request-codec-written","invalid":false,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"response-codec-written","invalid":false,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30361,"checkpoint":"response-codec-written","invalid":false,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"cc554912214cb5a7c9b1dd543e3150ab63ea2b8320b1fea349957306469b7a4d"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":70,"checkpoint":"response-codec-written","invalid":false,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"response-codec-written","invalid":false,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":468,"checkpoint":"final-app-written","invalid":false,"relative_path":"semaprax.toml","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":30361,"checkpoint":"final-app-written","invalid":false,"relative_path":"src/schema.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"cc554912214cb5a7c9b1dd543e3150ab63ea2b8320b1fea349957306469b7a4d"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":3553,"checkpoint":"final-app-written","invalid":false,"relative_path":"src/app.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"ff64abc9c950d89a28fbfb03e0c52e25bce5c1c9a2d5184c11c6e04fa7f610c3"}
+PLAN_GENERATED_PROJECT_SOURCE {"byte_length":73,"checkpoint":"final-app-written","invalid":false,"relative_path":"src/tests.spx","response_profile":"NestedResponseV2 { max_string_bytes: 64, max_array_items: 256 }","scope":"reached-written-source-only; absent stages unobserved","sha256":"f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"}
+PLAN_COMPARISON_DIAGNOSTIC build=InstrumentedProductionAlgorithm generation=1 P=110493 N=312405 STEP=361968 LOAD=208760 EMPTY=207302 TAIL=35670 left_head=191635 right_head=97332 left_exhaustion=0 right_exhaustion=0 terminal=0 started=744 ended=744 success=744 unwind=0 counts_complete=true detail_complete=false overflow=false

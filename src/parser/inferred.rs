@@ -312,6 +312,7 @@ fn settled(value: &Expr) -> bool {
         ExprKind::Var(_)
         | ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
         | ExprKind::Bool(_)
@@ -868,6 +869,7 @@ impl Pass<'_> {
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
             ExprKind::Int32(_) => Type::I32,
+            ExprKind::Uint32(_) => Type::U32,
             ExprKind::Uint8(_) => Type::U8,
             ExprKind::Usize(_) => Type::Usize,
             ExprKind::Bool(_) => Type::Bool,
@@ -1277,6 +1279,7 @@ pub(super) fn each_child(value: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)

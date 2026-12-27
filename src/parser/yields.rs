@@ -211,6 +211,7 @@ fn forbid_nested_yield(expr: &Expr, path: &str) -> Result<(), Diagnostic> {
         ExprKind::Yield { .. } => Err(misplaced(expr.span, path)),
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)

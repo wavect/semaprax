@@ -75,14 +75,14 @@ impl Lexer<'_> {
         Some(self.finish_integer(value, start, line, column))
     }
 
-    fn finish_integer(
+    pub(super) fn finish_integer(
         &mut self,
         value: Option<u128>,
         start: usize,
         line: usize,
         column: usize,
     ) -> Result<Token, Diagnostic> {
-        let suffix = ["i32", "u8", "usize"]
+        let suffix = ["i32", "u32", "u8", "usize"]
             .into_iter()
             .find(|suffix| self.starts_with(suffix))
             .unwrap_or("");
@@ -106,6 +106,7 @@ impl Lexer<'_> {
                 Err(_) if value == 1 << 31 => Some(TokenKind::Int32MinMagnitude),
                 Err(_) => None,
             },
+            "u32" => u32::try_from(value).ok().map(TokenKind::Uint32),
             "u8" => u8::try_from(value).ok().map(TokenKind::Uint8),
             "usize" => u64::try_from(value).ok().map(TokenKind::Usize),
             _ => match i64::try_from(value) {

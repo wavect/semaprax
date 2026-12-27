@@ -944,6 +944,7 @@ fn check_omitted_generic_mappings(
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
         | ExprKind::Char(_)

@@ -125,6 +125,7 @@ impl Parser {
             name.as_str(),
             "i64"
                 | "i32"
+                | "u32"
                 | "u8"
                 | "usize"
                 | "char"
@@ -144,6 +145,7 @@ impl Parser {
         match name.as_str() {
             "i64" => Ok(Type::I64),
             "i32" => Ok(Type::I32),
+            "u32" => Ok(Type::U32),
             "u8" => Ok(Type::U8),
             "usize" => Ok(Type::Usize),
             "char" => Ok(Type::Char),

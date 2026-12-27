@@ -811,6 +811,7 @@ fn is_cast(tokens: &[Token], index: usize) -> bool {
 pub(super) fn word_type(word: &str) -> Type {
     super::casts::scalar_word(word).unwrap_or_else(|| match word {
         "string" => Type::String,
+        "u32" => Type::U32,
         _ => Type::Named {
             name: word.to_owned(),
             arguments: Vec::new(),
@@ -823,6 +824,7 @@ fn certainly_scalar(value: &Expr) -> bool {
         value.kind,
         ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)
             | ExprKind::Bool(_)

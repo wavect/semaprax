@@ -448,3 +448,6 @@ mod constructor_tests;
 #[cfg(test)]
 #[path = "source_verify/recovery_tests.rs"]
 mod recovery_tests;
+
+#[cfg(test)]
+mod checked_u32;

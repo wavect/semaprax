@@ -84,7 +84,7 @@ fn value_names(tokens: &[Token]) -> HashSet<&str> {
     };
     let mut values = HashSet::from(["result"]);
     let mut types = HashSet::from([
-        "i64", "i32", "u8", "usize", "char", "f32", "f64", "bool", "string", "str",
+        "i64", "i32", "u32", "u8", "usize", "char", "f32", "f64", "bool", "string", "str",
     ]);
     for index in 0..tokens.len() {
         let Some(name) = word(index) else { continue };

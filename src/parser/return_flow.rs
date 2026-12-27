@@ -499,6 +499,7 @@ impl Parser {
                         | TokenKind::Int(_)
                         | TokenKind::IntMinMagnitude
                         | TokenKind::Int32(_)
+                        | TokenKind::Uint32(_)
                         | TokenKind::Int32MinMagnitude
                         | TokenKind::Float(_)
                         | TokenKind::Char(_)

@@ -628,6 +628,7 @@ pub(super) fn type_arguments_help(name: &str, expected: usize) -> String {
 fn suffix_literal_fits(expected: &Type, literal: i64) -> bool {
     match expected {
         Type::I32 => i32::try_from(literal).is_ok(),
+        Type::U32 => u32::try_from(literal).is_ok(),
         Type::U8 => u8::try_from(literal).is_ok(),
         Type::Usize => u64::try_from(literal).is_ok(),
         _ => false,
@@ -642,6 +643,7 @@ fn suffix_range_help(expected: &Type) -> String {
 pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) -> Option<String> {
     let suffix = match expected {
         Type::I32 => "i32",
+        Type::U32 => "u32",
         Type::U8 => "u8",
         Type::Usize => "usize",
         _ => return None,
@@ -942,7 +944,7 @@ pub(super) fn unknown_type_help(name: &str) -> Option<&'static str> {
         "String" | "str" | "Str" | "text" | "Text" => Some(
             "owned text is `string`; a borrowed view is `borrow str` in a parameter position",
         ),
-        "int" | "Int" | "i8" | "i16" | "u16" | "u32" | "u64" | "i128" | "u128" | "isize"
+        "int" | "Int" | "i8" | "i16" | "u16" | "u64" | "i128" | "u128" | "isize"
         | "long" | "short" | "byte" | "integer" | "Integer" | "number" | "Number" => Some(
             "the integer types are `i64` (the literal default), `i32`, `u8`, and `usize`; there is no other width",
         ),
@@ -1091,6 +1093,7 @@ pub(super) fn entry_signature_help(main: &Function) -> &'static str {
 pub(super) fn declared_binding_help(declared: &Type, value: &Expr) -> Option<String> {
     let suffix = match declared {
         Type::I32 => Some("i32"),
+        Type::U32 => Some("u32"),
         Type::U8 => Some("u8"),
         Type::Usize => Some("usize"),
         _ => None,

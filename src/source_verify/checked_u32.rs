@@ -1,0 +1,144 @@
+//! Source-only controls. Deliberately use the source verifier directly.
+use crate::ast::{ExprKind, Program, Type};
+
+fn parse(source: &str) -> Program {
+    crate::parse(source, "width.spx").unwrap_or_else(|error| panic!("{source}: {error}"))
+}
+
+fn accepted(source: &str) -> Program {
+    let program = parse(source);
+    let diagnostics = super::verify(&program);
+    assert!(
+        !diagnostics.iter().any(|d| d.severity.is_error()),
+        "{source}: {diagnostics:?}"
+    );
+    program
+}
+
+fn refused(program: &Program, code: &str) {
+    let diagnostics = super::verify(program);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code == code && d.severity.is_error()),
+        "expected {code} for {}: {diagnostics:?}",
+        crate::format::canonical(program)
+    );
+}
+
+#[test]
+fn pinned_probes_keep_width_and_checked_addition_through_canonical_source() {
+    for source in [
+        include_str!("../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx"),
+        include_str!("../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx"),
+        include_str!("../../benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx"),
+    ] {
+        let canonical = crate::format::canonical(&accepted(source));
+        let replay = accepted(&canonical);
+        assert_eq!(crate::format::canonical(&replay), canonical);
+        let helper = replay.functions.iter().find(|f| f.name != "main").unwrap();
+        assert_eq!(helper.return_type, Type::U32);
+        if helper.name == "successor" {
+            assert_eq!(helper.params[0].ty, Type::U32);
+            assert_eq!((helper.requires.len(), helper.ensures.len()), (1, 1));
+        }
+        let mut ones = 0;
+        helper.body.visit_all_nodes(&mut |node| {
+            if matches!(node.kind, ExprKind::Uint32(1)) {
+                ones += 1;
+            }
+        });
+        assert_eq!(ones, 1);
+        assert!(canonical.contains("4294967295u32"));
+    }
+}
+
+fn main_source(body: &str) -> String {
+    format!("module words; @id(\"words.main\") fn main() -> i64 {{ {body} }}")
+}
+
+#[test]
+fn unsigned_order_and_typed_local_keep_the_high_bit_and_reject_changed_width() {
+    let source = main_source(
+        "let x: u32 = 0x8000_0000u32; let y: u32 = x + 1u32;
+         if 0u32 < x && x <= y && y > x && y >= x && x != y && y == 2147483649u32 { 1 } else { 0 }",
+    );
+    let mut program = accepted(&source);
+    let canonical = crate::format::canonical(&program);
+    assert!(canonical.contains("2147483648u32"));
+    assert_eq!(crate::format::canonical(&accepted(&canonical)), canonical);
+    // A cached tree cannot relabel a same-magnitude usize as a u32 literal.
+    let ExprKind::Block { statements, .. } = &mut program.functions[0].body.kind else {
+        panic!("main block");
+    };
+    let crate::ast::Statement::Let { value, .. } = &mut statements[0] else {
+        panic!("typed binding");
+    };
+    assert!(matches!(value.kind, ExprKind::Uint32(0x8000_0000)));
+    value.kind = ExprKind::Usize(0x8000_0000);
+    refused(&program, "SPX-T232");
+}
+
+#[test]
+fn unsupported_operators_and_non_scalar_uses_fail_closed() {
+    for expression in [
+        "1u32 - 1u32",
+        "1u32 * 1u32",
+        "1u32 / 1u32",
+        "1u32 % 1u32",
+        "1u32 + 1",
+        "1i32 + 1u32",
+        "1u32 + 1u8",
+        "1usize < 1u32",
+    ] {
+        refused(
+            &parse(&main_source(&format!("let bad = {expression}; 0"))),
+            "SPX-T208",
+        );
+    }
+    for (body, code) in [
+        ("let bad = -1u32; 0", "SPX-T206"),
+        ("let bad = 1u32 == 1usize; 0", "SPX-T207"),
+        ("let bad: u32 = 1; 0", "SPX-T232"),
+        ("match 1u32 { _ => 0, }", "SPX-M103"),
+    ] {
+        refused(&parse(&main_source(body)), code);
+    }
+    for (source, code) in [
+        (
+            r#"@id("words.row") record Row { @id("words.row.x") x: u32, } fn main() -> i64 { 0 }"#,
+            "SPX-T223",
+        ),
+        (
+            r#"@id("words.named") record u32 { @id("words.named.x") x: i64, } fn main() -> i64 { 0 }"#,
+            "SPX-S113",
+        ),
+        ("fn main() -> u32 { 0u32 }", "SPX-T104"),
+        (
+            "fn bad(x: Option<u32>) -> i64 { 0 } fn main() -> i64 { 0 }",
+            "SPX-T223",
+        ),
+        (
+            "fn bad(x: own Vec<u32>) -> i64 { 0 } fn main() -> i64 { 0 }",
+            "SPX-T223",
+        ),
+        (
+            "fn bad(x: borrow u32) -> i64 { 0 } fn main() -> i64 { 0 }",
+            "SPX-O002",
+        ),
+    ] {
+        refused(&parse(&format!("module words; {source}")), code);
+    }
+    for (body, code) in [
+        ("match 1u32 { 1u32 => 1, _ => 0, }", "SPX-P206"),
+        ("let x = 1u32 as i64; 0", "SPX-P106"),
+        ("let x = 1 as u32; 0", "SPX-P106"),
+    ] {
+        assert_eq!(
+            crate::parse(&main_source(body), "width.spx")
+                .unwrap_err()
+                .code,
+            code
+        );
+    }
+}

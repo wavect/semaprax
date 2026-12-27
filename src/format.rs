@@ -689,6 +689,7 @@ fn write_format_frames(
                         // across canonical round trips.
                         output.write_str(&format!("{value}i32")).unwrap();
                     }
+                    ExprKind::Uint32(value) => write!(output, "{value}u32").unwrap(),
                     ExprKind::Uint8(value) => {
                         // The explicit suffix keeps the declared width stable
                         // across canonical round trips.
@@ -1295,6 +1296,7 @@ pub(crate) fn write_type(output: &mut impl std::fmt::Write, ty: &crate::ast::Typ
             }
             Frame::Type(crate::ast::Type::I64) => output.write_str("i64").unwrap(),
             Frame::Type(crate::ast::Type::I32) => output.write_str("i32").unwrap(),
+            Frame::Type(crate::ast::Type::U32) => output.write_str("u32").unwrap(),
             Frame::Type(crate::ast::Type::Char) => output.write_str("char").unwrap(),
             Frame::Type(crate::ast::Type::U8) => output.write_str("u8").unwrap(),
             Frame::Type(crate::ast::Type::Usize) => output.write_str("usize").unwrap(),

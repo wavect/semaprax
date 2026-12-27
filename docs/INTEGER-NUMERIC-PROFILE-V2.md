@@ -48,3 +48,24 @@ are eliminated; an out-of-range position fails with the conversion status.
 [Byte Conversions v1](BYTE-CONVERSIONS-V1.md) is a separate additive profile
 for checked `i64` to `u8` narrowing and exact `u8` to `char` conversion. It
 does not change this v2 operation inventory.
+
+## Staged source work for checked `u32` (#3375)
+
+The experimental frontend distinguishes unsigned 32-bit literals and types
+through parsing, canonical formatting and source verification. A suffixed
+literal must fit 0 through 4294967295. Canonical decimal output retains the
+`u32` suffix. Unsuffixed integers still denote `i64`.
+
+The intended first increment covers monomorphic internal functions, by-value
+parameters and results, typed locals, contracts, same-width equality and
+unsigned ordering, and checked addition. Maximum plus one must fail at
+execution with `semaprax.arithmetic.v1` code 1. There is no implicit width
+conversion. Other arithmetic, literal patterns, aggregate storage and public
+ABI extensions are outside this increment. The entry point still returns
+`i64`.
+
+This staging work does not establish language availability. Qualification
+requires independent HIR and graph checks, hostile cache and cleanup controls,
+interpreter and native O0/O2 and Web parity, and replay of the three
+[digest-bound probes](../benchmarks/bend2-law-v1/README.md#checked-u32-route-admission).
+Even successful replay would leave the five matched law tasks unqualified.

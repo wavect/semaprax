@@ -219,6 +219,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ty,
                     Type::I64
                         | Type::I32
+                        | Type::U32
                         | Type::Char
                         | Type::U8
                         | Type::Usize
@@ -243,7 +244,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         let left_integer = left_value
             .as_ref()
             .map(|value| value.ty.clone())
-            .filter(|ty| matches!(ty, Type::I32));
+            .filter(|ty| matches!(ty, Type::I32) || (*ty == Type::U32 && op == BinaryOp::Add));
+        if !native_unit
+            && matches!(
+                op,
+                BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
+            )
+            && left_value
+                .as_ref()
+                .is_some_and(|value| value.ty == Type::U32)
+        {
+            self.diagnostics.push(error(
+                self.program,
+                "SPX-T208",
+                format!("operator `{}` does not support u32 operands", op.text()),
+                expression.span,
+            ));
+            self.values.push(None);
+            return Ok(());
+        }
         if !native_unit && matches!(op, BinaryOp::Rem) && left_numeric.is_some() {
             self.diagnostics.push(error(
                 self.program,

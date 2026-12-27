@@ -255,6 +255,7 @@ impl<'a> TypeTable<'a> {
                     Type::Never => return None,
                     Type::I64 => resolved.push(Type::I64),
                     Type::I32 => resolved.push(Type::I32),
+                    Type::U32 => resolved.push(Type::U32),
                     Type::Char => resolved.push(Type::Char),
                     Type::U8 => resolved.push(Type::U8),
                     Type::Usize => resolved.push(Type::Usize),
@@ -344,6 +345,7 @@ impl<'a> TypeTable<'a> {
             Type::String => true,
             Type::I64
             | Type::I32
+            | Type::U32
             | Type::Char
             | Type::U8
             | Type::Usize
@@ -549,6 +551,7 @@ impl<'a> TypeTable<'a> {
                     Type::Function { .. }
                     | Type::I64
                     | Type::I32
+                    | Type::U32
                     | Type::Char
                     | Type::U8
                     | Type::Usize
@@ -611,6 +614,7 @@ impl<'a> TypeTable<'a> {
                 Type::Function { .. }
                 | Type::I64
                 | Type::I32
+                | Type::U32
                 | Type::Char
                 | Type::U8
                 | Type::Usize
@@ -1082,7 +1086,8 @@ pub(super) fn classify_nested_owned_byte_record(
                 _,
             ) => unreachable!("admitted scalar handled above"),
             Frame::Type(
-                Type::ArrayU8(_)
+                Type::U32
+                | Type::ArrayU8(_)
                 | Type::String
                 | Type::Str
                 | Type::SliceU8

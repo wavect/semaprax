@@ -207,6 +207,7 @@ fn ordered(ty: &Type) -> bool {
         ty,
         Type::I64
             | Type::I32
+            | Type::U32
             | Type::Char
             | Type::U8
             | Type::Usize
@@ -237,6 +238,7 @@ fn evidence(
     Some(match &expression.kind {
         ExprKind::Int(_) => Type::I64,
         ExprKind::Int32(_) => Type::I32,
+        ExprKind::Uint32(_) => Type::U32,
         ExprKind::Uint8(_) => Type::U8,
         ExprKind::Usize(_) => Type::Usize,
         ExprKind::Char(_) => Type::Char,
@@ -295,6 +297,7 @@ fn evidence(
                 return None;
             }
             match op {
+                BinaryOp::Add if left == Type::U32 => Type::U32,
                 BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div if numeric(&left) => {
                     left
                 }

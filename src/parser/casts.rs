@@ -223,6 +223,7 @@ impl Parser {
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
             ExprKind::Int32(_) => Type::I32,
+            ExprKind::Uint32(_) => Type::U32,
             ExprKind::Uint8(_) => Type::U8,
             ExprKind::Usize(_) => Type::Usize,
             ExprKind::Float64(_) => Type::F64,

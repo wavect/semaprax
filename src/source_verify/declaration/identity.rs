@@ -60,6 +60,14 @@ pub(super) fn check_type_identities<'p>(
                 declaration.name_span,
             ));
         }
+        if declaration.name == "u32" {
+            diagnostics.push(error(
+                program,
+                "SPX-S113",
+                "type name `u32` is reserved for the unsigned 32-bit scalar",
+                declaration.name_span,
+            ));
+        }
         if declaration.name == "Map" {
             diagnostics.push(error(
                 program,

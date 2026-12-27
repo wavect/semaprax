@@ -199,6 +199,7 @@ impl Parser {
             Some(
                 TokenKind::Int(_)
                 | TokenKind::Int32(_)
+                | TokenKind::Uint32(_)
                 | TokenKind::Float(_)
                 | TokenKind::Char(_)
                 | TokenKind::Uint8(_)

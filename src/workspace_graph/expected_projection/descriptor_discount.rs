@@ -54,6 +54,9 @@ impl Census {
             return Some(());
         }
         declared.scratch.reserve(SCRATCH)?;
+        if compact_enabled() {
+            declared.scratch.reserve(COMPACT_SCRATCH)?;
+        }
         if eligible() {
             if let Some(bytes) = reduction(declared, programs, operation, types, args) {
                 self.bytes = self.bytes.checked_add(bytes)?;
@@ -92,7 +95,7 @@ fn reduction(
         return None;
     };
     let declaration = layout(declared, programs, name)?;
-    let bytes = descriptor_bound::buffer(declaration, operation, selector);
+    let bytes = descriptor_bound::selected_buffer(declaration, operation, selector);
     sort_keys::MAX_DESCRIPTOR_BYTES
         .checked_sub(bytes)?
         .checked_mul(8)
@@ -196,6 +199,21 @@ fn layout<'a>(
     }
     Some(row)
 }
+
+// Compact descriptor tier (#3357). Prepay even misses before the eligibility
+// callback. 256 eight-byte words cover the extra borrowed arguments and
+// results, branch/length checks, layout arithmetic and up to five field steps
+// (including iterator, item, and terminal receivers). No growing storage.
+const COMPACT_SCRATCH: usize = 2048;
+
+fn compact_enabled() -> bool {
+    #[cfg(test)]
+    if forecast_tests::previous_selected() {
+        return false;
+    }
+    true
+}
+// End compact descriptor tier.
 
 #[cfg(test)]
 #[path = "descriptor_discount/forecast_tests.rs"]

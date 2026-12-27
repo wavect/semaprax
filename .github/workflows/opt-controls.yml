@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       pure_helpers:
-        description: Check path, UTC, verdicts and repaired quantifiers, generate catalogs and measure range backing
+        description: Check calendar consumers, depth diagnostics, outline ownership and generated catalogs
         type: boolean
         default: false
       original_cap:
@@ -222,7 +222,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.97.1
-      - name: Build the three selected harnesses under the shipping budget
+      - name: Build the Project harness under the shipping budget
         id: project
         shell: bash
         run: |
@@ -231,47 +231,11 @@ jobs:
           clang --version
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
-          cargo test --offline --locked --no-run -p semaprax --test project --test language --test cli_check_routing_v1
+          cargo test --offline --locked --no-run -p semaprax --test project
           mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
           test "${#image[@]}" = 1
           echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
-      - name: Check repaired nested ranges, field captures, literal guards and proof exits
-        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          language=(
-            printing_web::loop_invariants::nested_quantifier_binders_do_not_declare_free_names_or_their_own_bounds
-            printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
-            printing_web::quantifier_names::quantified_results_do_not_capture_indices_or_fields
-            printing_web::loop_invariants::quantified_text_literals_are_not_captured_as_free_inputs
-            property_data::text_list_properties_filter_guards_and_defer_ownership
-            property_data::text_list_witness_preserves_the_clause_and_replays_on_both_engines
-          )
-          cli_check_routing_v1=(loop_proofs::require_proof_changes_only_the_exit_for_a_single_file)
-          project=(
-            developer_loop::verdict::require_proof_needs_a_verified_lock_even_when_every_clause_is_proved
-            developer_loop::verdict::require_proof_rejects_empty_sampled_and_unobserved_project_contracts
-            developer_loop::verdict::require_proof_keeps_dependency_proofs_and_project_counterexamples
-            developer_loop::verdict::sampled_vector_suggestions_check_and_replay_the_same_postcondition
-          )
-          failed=0
-          for suite in language cli_check_routing_v1 project; do
-            case "$suite" in
-              language) cases=("${language[@]}") ;;
-              cli_check_routing_v1) cases=("${cli_check_routing_v1[@]}") ;;
-              project) cases=("${project[@]}") ;;
-            esac
-            mapfile -t image < <(find target/debug/deps -name "$suite-*" -type f -executable)
-            test "${#image[@]}" = 1
-            log="$RUNNER_TEMP/$suite.log"
-            "${image[0]}" --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log" || failed=1
-            for name in "${cases[@]}"; do
-              grep -Fqx "test $name ... ok" "$log" || failed=1
-            done
-          done
-          exit "$failed"
-      - name: Format the two packages and collect the owning catalog projections
+      - name: Format the time package and collect the owning catalog projections
         id: catalog
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
@@ -279,12 +243,12 @@ jobs:
           RUNNER: ${{ steps.project.outputs.runner }}
         run: |
           set -euo pipefail
-          for package in std/path std/time; do target/debug/semaprax fmt "$package"; done
+          target/debug/semaprax fmt std/time
           "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
           grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
           git diff --stat
-          git diff --exit-code -- std/path std/time std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
-      - name: Check path and UTC examples, conformance and the import-only consumer
+          git diff --exit-code -- std/time std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
+      - name: Check calendar conformance, import-only consumers and depth diagnostics
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         env:
@@ -293,35 +257,29 @@ jobs:
           set -euo pipefail
           cases=(
             standard_library::committed_catalogs_match_the_sources
-            standard_library::every_public_declaration_has_a_std_identity_contracts_examples_and_conformance
+            developer_loop::project_call_depth_failures_keep_each_denied_callee_and_leave_json_unchanged
             standard_library::utc_conformance
-            standard_library::path_policy_conformance
+            standard_library::core_num_backend_audit::local_day_index_consumer_refuses_offsets_of_a_whole_day
             standard_library::core_num_backend_audit::utc_consumer_keeps_both_calendar_and_second_guards
           )
           "$RUNNER" --include-ignored --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/helpers.log"
           for name in "${cases[@]}"; do
             test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
           done
-      - name: Compare request-local symbol indexes with independent scans and real stdio edits
+      - name: Check method ownership and the single-file depth diagnostic
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
-          unit=cli_driver::cli::lsp::features::outline_tests
-          live=language_server::outline
           cases=(
-            "$unit::outline_indexes_match_all_byte_boundaries_and_first_extent"
-            "$unit::outline_indexes_preserve_method_order_and_ownership"
-            "$unit::outline_indexes_scan_each_prefix_once"
-            "$live::language_server_outlines_each_class_with_its_own_methods"
-            "$live::language_server_outlines_a_project_class_without_its_imported_parent"
-            "$live::language_server_outlines_recompute_utf16_ranges_after_a_full_edit"
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
+            failure_site::refused_call_tracks_the_dynamic_callee_and_expires
           )
-          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax --bin semaprax --test interpreter_v1 -- --exact "${cases[@]}" --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/outline.log"
           for name in "${cases[@]}"; do
             grep -Fqx "test $name ... ok" "$RUNNER_TEMP/outline.log"
           done
-      - name: Measure held range backing and generate the bundle from the new compiled catalog
+      - name: Check refusal lifetimes and generate the bundle from the new compiled catalog
         if: ${{ !cancelled() && steps.catalog.outcome == 'success' }}
         shell: bash
         run: |
@@ -329,12 +287,13 @@ jobs:
           unset SEMAPRAX_BUILD_COMMIT
           cases=(
             agent_skill_bundle::tests::regenerate_committed_bundle
-            cleanup_plan::replay::expression_facts::arena::cursor_tests::range_layout::held_range_preserves_mixed_facts_and_measures_replacement_through_drop
+            interpreter::evaluation_stack::tests::new_entries_clear_unconsumed_sites_and_bound_hostile_fields
+            interpreter::evaluation_stack::tests::the_report_names_the_limit_that_ended_the_call
           )
           cargo test --locked --offline --color never -p semaprax --lib -- --include-ignored --exact "${cases[@]}" \
-            --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/layout.log"
+            --test-threads=1 --format pretty --show-output 2>&1 | tee "$RUNNER_TEMP/refusal.log"
           for name in "${cases[@]}"; do
-            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/layout.log")" = 1
+            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/refusal.log")" = 1
           done
       - name: Retain the canonical sources and all four generated artifacts for review
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
@@ -342,7 +301,6 @@ jobs:
         with:
           name: pure-helpers-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            std/path/src/*.spx
             std/time/src/*.spx
             std/catalog.json
             docs/STANDARD-LIBRARY-CATALOG.md

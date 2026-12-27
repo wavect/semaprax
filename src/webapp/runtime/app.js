@@ -24,11 +24,13 @@ function h(tag, attrs, ...kids) {
 const link = (href, text, cls) => h("a", { href, class: cls }, text);
 
 // ---- data ----
-async function api(method, url, body) {
+async function api(method, url, body, current) {
   const headers = body ? { "content-type": "application/json" } : {};
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await fetch("/api/session/csrf");
+    if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
     headers["x-csrf-token"] = (await csrf.json()).token;
+    if (current && !current()) return null;
   }
   const r = await fetch(url, { method, headers, body });
   const text = await r.text();
@@ -226,6 +228,24 @@ function detailView(e, row) {
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }
 
+// A pending mutation belongs to the view that started it, even while the next
+// route is loading. Do not retry if the server may already have committed.
+let visible;
+async function mutate(method, url, body, finish) {
+  const view = visible;
+  if (!view.current() || view.busy) return;
+  view.busy = true;
+  flash(null);
+  try {
+    const res = await api(method, url, body, view.current);
+    if (!res || !view.current()) return;
+    if (res.status === 401) return void route();
+    finish(res);
+  } catch {
+    if (view.current()) flash("Request failed. Check the current data before trying again.");
+  } finally { view.busy = false; }
+}
+
 function formView(e, row) {
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
   const inputFor = (f) => {
@@ -255,8 +275,9 @@ function formView(e, row) {
       if (box) box.append(h("div", {}, er.message)); else general.append(h("div", {}, (er.field ? er.field + ": " : "") + er.message));
     }
   };
-  const submit = async (ev) => {
+  const submit = (ev) => {
     ev.preventDefault();
+    if (!ev.currentTarget.isConnected || !visible.current() || visible.busy) return;
     const raw = Object.create(null);
     for (const f of e.fields) raw[f.name] = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
@@ -271,23 +292,25 @@ function formView(e, row) {
     if (errors.length) return;
     let body = rt.toJSON(e, { ...r, id: undefined });
     if (pw && pw.value) body = body.slice(0, -1) + ',"password":' + JSON.stringify(pw.value) + "}";
-    const res = await api(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body);
-    if (res.status === 200 || res.status === 201) return void (location.hash = `#/${e.path}/${row ? row.id : rt.decodeRow(e, enums, res.data, true).row.id}`);
-    if (res.status === 401) return void route();
-    if (res.data && res.data.errors) show(res.data.errors);
-    else show([{ field: "", message: (res.data && res.data.error) || "request failed (" + res.status + ")" }]);
+    mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
+      if (res.status === 200 || res.status === 201) {
+        location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
+      } else if (res.data?.errors) show(res.data.errors);
+      else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
+    });
   };
   return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name),
     h("form", { onsubmit: submit, novalidate: true }, fields, general,
       h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel"))));
 }
 
-async function del(e, row) {
-  if (!confirm(`Delete ${e.name} ${labelOf(e.path, row.id)}?`)) return;
-  const res = await api("DELETE", `/api/${e.path}/${row.id}`);
-  if (res.status === 204) location.hash = "#/" + e.path;
-  await route();
-  if (res.status !== 204) flash((res.data && res.data.error) || "delete failed (" + res.status + ")");
+function del(e, row) {
+  if (!visible.current() || visible.busy || !confirm(`Delete ${e.name} ${labelOf(e.path, row.id)}?`)) return;
+  mutate("DELETE", `/api/${e.path}/${row.id}`, undefined, (res) => {
+    if (res.status !== 204) return flash(res.data?.error || "delete failed (" + res.status + ")");
+    if (location.hash === "#/" + e.path) void route();
+    else location.hash = "#/" + e.path;
+  });
 }
 
 // ---- accounts ----
@@ -389,6 +412,7 @@ async function route() {
     const row = I[e.path].get(BigInt(id));
     view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
+  visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
 }
 window.addEventListener("hashchange", route);

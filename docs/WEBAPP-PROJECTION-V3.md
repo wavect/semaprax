@@ -44,6 +44,13 @@ back in starts with fresh list state even for the same account. This is local
 to the current page. Independent HTTP reads do not constitute an atomic server
 snapshot, and the server checks permissions on every request.
 
+A view allows one pending create, save or delete. Navigation or a session
+change invalidates its outstanding callbacks. The client checks again after
+obtaining the CSRF token and before sending the write. A write already sent
+may still commit. Late responses cannot redirect a newer view or display an
+old error there. After a network failure inspect the current data before
+retrying manually. The client never automatically resubmits a write.
+
 ## Row-aware create preflight
 
 For a row-aware `can_write` policy, the generated server evaluates the

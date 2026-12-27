@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2372642;
+const CURRENT_LENGTH: usize = 2375271;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "20112034a5772ee62b3272e8606f2ca03c5b60c5468253ce4c6701dd56d1a6b0";
+const CURRENT_SHA: &str = "f5fc1f244a68214c7c08c7df2c286de6695e7e4da381812444eb2e49af902f13";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -98,9 +98,9 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/shared_local_callees/walk.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/walk.rs")), 9350, "fafdcb7e6743647fcd1ad787ea98731a159fc155e0a8d35b02541f60dd74ce17"),
     ("src/workspace_graph/expected_projection/vec_constructor.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/vec_constructor.rs")), 13886, "83f5d466bbc0c114518033192b946c4ecb2e87b03b41cdc6162a485b6230e9a9"),
     ("src/workspace_graph/expected_projection/held_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/held_projection.rs")), 23220, "fc6001cb3f88acd5d4dd7b3df3cf9c8327b9929e8b5a687ed763f82d08c2c844"),
-    ("src/workspace_graph/expected_projection/call_carriers.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers.rs")), 24858, "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"),
-    ("src/workspace_graph/expected_projection/call_carriers_joint.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_joint.rs")), 58510, "f31aa5b9199ef3597b2e86a1d81b96ec7302ed255a0f1cea476774360a05ad84"),
-    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 53693, "2836299b9f35665aac869a1a04cf706439322f7a197e37ba291b557fcd004371"),
+    ("src/workspace_graph/expected_projection/call_carriers.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers.rs")), 26674, "e62b0fb16617d91e4080f6d67c54ebeed91e4dd8dec04f729ceb477d850672c8"),
+    ("src/workspace_graph/expected_projection/call_carriers_joint.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_joint.rs")), 58640, "f3f4d6c037839d5862d88e068b7719f2a8bd3aa37ec9ba96075cde26b0397349"),
+    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 54376, "84ec4e40d18e68814f31dce13681116161dd8f97925df46a8951b928134413c8"),
     ("src/workspace_graph/expected_projection/call_carriers_inverse.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_inverse.rs")), 13783, "8e58f15499b882c8fc5f46bc5ae76b9a472994ce9133c226295d30b078e42de0"),
     ("src/workspace_graph/expected_projection/call_carriers_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_original.rs")), 23610, "b1ce4d28f8364aed9967eba52699cd95968799b29779cb68eee71a4b7ef8fde3"),
     ("src/workspace_graph/expected_projection/call_carriers_historical_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_historical_tests.rs")), 30577, "30ee9b7d27da7985809d73823ad6b2297548873c76731723659b4464c9c49170"),
@@ -165,6 +165,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/workspace_graph/expected_projection/call_carriers.rs", 24858, "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"),
     ("src/call_index/validation_receipt_tests.rs", 4015, "0cb673d2f420230bc3b49fa90937d83302bfd29dec44aac4e95515c758297ce7"),
     ("src/cleanup_plan/replay/path_join/frontier_tests/custody.rs", 50760, "12157440786fc98e96af4288628125816e0b8c133885b59fb2df0eb232314850"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests.rs", 25226, "e886a37ffa2e1e63253fb7dac3f4d80c6084bbda5d184dd920990c7a196be8d1"),

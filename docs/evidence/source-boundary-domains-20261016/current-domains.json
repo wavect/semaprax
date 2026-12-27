@@ -3257,9 +3257,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "40b2d9e82faac68d81256591f50b6433917a4d685144121f1160cc3f8539ce93",
-      "full_raw_sha256": "b18edd3c456ae3f3072d20e8127afecdc7ff0ef95a57dcf25b1b42792e3a152e",
-      "full_authenticated_production_sha256": "9f9170d242dca0ca54939f83c3fe6754a04e599a6e14844828724cdf9c5a44b9"
+      "full_manifest_sha256": "a635e2564bc2fdb56f42fbc1191b139e440dfb4ae1307c1653402522ebf2acb8",
+      "full_raw_sha256": "384009de885704b78f468176d2f376b7c9ac3f56a1f3ef175b46750ff33cec6a",
+      "full_authenticated_production_sha256": "66a19b04d2e82ab01af9eb0892fefa6fb3331947f71993559927f39bafa5bce2"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3574,6 +3574,8 @@
         "src/workspace_graph/expected_projection/call_carriers.rs",
         "src/workspace_graph/expected_projection/call_carriers/closed_roots.rs",
         "src/workspace_graph/expected_projection/call_carriers/closed_roots_tests.rs",
+        "src/workspace_graph/expected_projection/call_carriers/dispatch_tests.rs",
+        "src/workspace_graph/expected_projection/call_carriers/empty_tests.rs",
         "src/workspace_graph/expected_projection/call_carriers_before_directory.rs",
         "src/workspace_graph/expected_projection/call_carriers_directory.rs",
         "src/workspace_graph/expected_projection/call_carriers_directory/modular.rs",
@@ -4570,9 +4572,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "e550eacb293f7acffcd0ab6c80b8fd5577306d48e251ddfa058d2c35a8934caf",
-      "full_raw_sha256": "fac38a082050365af069933287dded14befc5325c7cb99eab40487b2d1c7501d",
-      "full_authenticated_production_sha256": "6043d8d807ab63e57f07281857e764e9f9948c4e3da2f1f503ba99ad51fdcf64"
+      "full_manifest_sha256": "5fd071a33d7b113c8042102f6bf7852fe4e532213743ba17d5ef5c0f156261bb",
+      "full_raw_sha256": "b454791d455f63dab2556caca9df3d29f60f8ab086797164f1f84fff393406b7",
+      "full_authenticated_production_sha256": "50934dabbc5f9f2c98368fe5bf75a9ec1442f77599fbfb630ca902f90e97bc92"
     }
   }
 }

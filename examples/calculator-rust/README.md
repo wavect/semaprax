@@ -204,8 +204,18 @@ The error text omits call arguments and panic payloads. Rust's panic hook
 still runs before the bridge catches a panic. The example silences it
 temporarily during the deliberate overflow and restores it before reuse.
 
-With the same tool setup as above, use a fresh absolute `WORK` directory.
-Reuse the independent consumer manifest and replace its entry point.
+Preview both directions before configuring native tools. Add `--json`
+for the versioned report with source revision and descriptor digest.
+
+```sh
+semaprax-native-rust-sdk preview --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx
+```
+
+Build separately with the tool setup above and a fresh absolute `WORK`
+directory. Reuse the independent consumer manifest and replace its entry
+point.
 
 ```sh
 src=examples/calculator-rust/functions

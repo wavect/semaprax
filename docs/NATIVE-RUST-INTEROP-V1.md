@@ -702,6 +702,26 @@ message on stderr, without source, paths or tool output. An output-stream
 failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
+To inspect that same single-source selection, use
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json]`.
+This command shares the source selection, UTF-8 input bounds, diagnostic
+label and redacted error rules above. It accepts neither an output path
+nor a manifest. It calls `preview_native_rust_sdk` once without starting
+native tools or staging files. The default report shows the current host
+target, module, required capabilities and Rust signatures by stable ID.
+
+Supply `--json` once for one compact UTF-8 object plus LF. The schema is
+`semaprax.native-rust-sdk-preview.v1`. Its keys in order are
+`capabilities`, `descriptor_digest`, `exports`, `imports`, `module`, `schema`,
+`source_revision` and `target_triple`. Both digests use the SDK's
+`sha256:` spelling. The source revision binds canonical source. Export rows
+contain `callback`, `direct`, `encoded` and `id`. Import rows contain
+`encoded`, `failure_domain`, `host` and `id`. The host object contains the
+`callbacks` and `functions` closure bounds and the field `name`.
+Unavailable optional signatures, domains and host objects are JSON
+`null`. Lists follow canonical selection order. A successful preview
+cannot be used to authorize a later build.
+
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection
 file has schema `semaprax.indexed-project-selection.v1` and a nonempty

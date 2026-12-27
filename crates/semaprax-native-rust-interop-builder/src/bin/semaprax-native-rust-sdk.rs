@@ -152,7 +152,10 @@ fn main() -> ExitCode {
         return indexed_project_cli::run_prepare(std::env::args_os().skip(2));
     }
     if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("source")) {
-        return publish(source_cli::run(std::env::args_os().skip(2)));
+        return publish(source_cli::run(std::env::args_os().skip(2), false));
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("preview")) {
+        return publish(source_cli::run(std::env::args_os().skip(2), true));
     }
     let command = match parse(std::env::args_os().skip(1)) {
         Ok(command) => command,

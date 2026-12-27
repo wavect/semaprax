@@ -1,6 +1,9 @@
 //! Single-source transport only. The public builder owns all tool and output authority.
 use super::{option_value, BTreeMap, CliError, ExitCode, OsString, PathBuf};
-use semaprax_native_rust_interop::{build_native_rust_sdk, NativeRustSdkOptions};
+use semaprax_native_rust_interop::{
+    build_native_rust_sdk, preview_native_rust_sdk, NativeRustSdkOptions, NativeRustSdkPreview,
+};
+use serde_json::json;
 use std::io::Read;
 use std::path::Path;
 
@@ -22,7 +25,15 @@ fn select(list: &mut Vec<String>, limit: usize, value: OsString) -> Option<()> {
     Some(())
 }
 
-fn parse(mut args: impl Iterator<Item = OsString>) -> Option<(NativeRustSdkOptions, PathBuf)> {
+enum Destination {
+    Build(PathBuf),
+    Preview { json: bool },
+}
+
+fn parse(
+    mut args: impl Iterator<Item = OsString>,
+    preview: bool,
+) -> Option<(NativeRustSdkOptions, Destination)> {
     let mut options = NativeRustSdkOptions {
         exports: Vec::new(),
         imports: Vec::new(),
@@ -30,21 +41,21 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<(NativeRustSdkOptio
     };
     let mut stdin = false;
     let mut output = None;
+    let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str()? {
             "--stdin" if !stdin => stdin = true,
             "--export" => select(&mut options.exports, 32, option_value(&mut args).ok()?)?,
             "--import" => select(&mut options.imports, 32, option_value(&mut args).ok()?)?,
             "--capability" => select(&mut options.capabilities, 64, option_value(&mut args).ok()?)?,
-            "--output" if output.is_none() => {
+            "--json" if preview && !json => json = true,
+            "--output" if !preview && output.is_none() => {
                 output = Some(PathBuf::from(option_value(&mut args).ok()?));
             }
             _ => return None,
         }
     }
-    let output = output?;
     if !stdin
-        || !output.is_absolute()
         || options.exports.is_empty()
         || options
             .exports
@@ -53,7 +64,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<(NativeRustSdkOptio
     {
         return None;
     }
-    Some((options, output))
+    let destination = if preview {
+        Destination::Preview { json }
+    } else {
+        Destination::Build(output.filter(|path| path.is_absolute())?)
+    };
+    Some((options, destination))
 }
 
 fn source(input: impl Read) -> Option<String> {
@@ -68,15 +84,99 @@ fn source(input: impl Read) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(super) fn run(args: impl Iterator<Item = OsString>) -> Result<String, ExitCode> {
-    let (options, output) = parse(args).ok_or_else(|| {
-        eprintln!("SPX-B112: invalid Native Rust SDK source options");
+fn preview_json(api: &NativeRustSdkPreview) -> String {
+    let exports = api
+        .exports
+        .iter()
+        .map(|export| {
+            json!({
+                "callback": export.callback,
+                "direct": export.direct,
+                "encoded": export.encoded,
+                "id": export.id,
+            })
+        })
+        .collect::<Vec<_>>();
+    let imports = api
+        .imports
+        .iter()
+        .map(|import| {
+            json!({
+                "encoded": import.encoded,
+                "failure_domain": import.failure_domain,
+                "host": import.host.as_ref().map(|host| json!({
+                    "callbacks": host.callbacks,
+                    "functions": host.functions,
+                    "name": host.name,
+                })),
+                "id": import.id,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "capabilities": api.capabilities,
+        "descriptor_digest": api.descriptor_digest,
+        "exports": exports,
+        "imports": imports,
+        "module": api.module,
+        "schema": "semaprax.native-rust-sdk-preview.v1",
+        "source_revision": api.source_revision,
+        "target_triple": api.target_triple,
+    })
+    .to_string()
+}
+
+fn preview_text(api: &NativeRustSdkPreview) -> String {
+    let mut lines = vec![
+        format!("{} ({})", api.module, api.target_triple),
+        format!("capabilities [{}]", api.capabilities.join(", ")),
+    ];
+    for export in &api.exports {
+        lines.push(format!("export {}  {}", export.id, export.encoded));
+        for signature in [&export.direct, &export.callback].into_iter().flatten() {
+            lines.push(format!("  {signature}"));
+        }
+    }
+    for import in &api.imports {
+        lines.push(format!("import {}  {}", import.id, import.encoded));
+        if let Some(domain) = &import.failure_domain {
+            lines.push(format!("  failure status {domain:?}"));
+        }
+        if let Some(host) = &import.host {
+            lines.push(format!("  Functions.{}  {}", host.name, host.functions));
+            lines.push(format!("  Callbacks.{}  {}", host.name, host.callbacks));
+        }
+    }
+    lines.join("\n")
+}
+
+pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result<String, ExitCode> {
+    let (options, destination) = parse(args, preview).ok_or_else(|| {
+        let mode = if preview { "preview" } else { "source" };
+        eprintln!("SPX-B112: invalid Native Rust SDK {mode} options");
         ExitCode::from(2)
     })?;
     let text = source(std::io::stdin().lock()).ok_or_else(|| {
         eprintln!("SPX-B112: expected bounded UTF-8 source on stdin");
         ExitCode::FAILURE
     })?;
+    let output = match destination {
+        Destination::Preview { json } => {
+            let api = preview_native_rust_sdk(&text, Path::new("stdin.spx"), options).map_err(
+                |diagnostics| {
+                    let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
+                    eprintln!("{code}: Native Rust SDK preview failed");
+                    ExitCode::FAILURE
+                },
+            )?;
+            return Ok(if json {
+                preview_json(&api)
+            } else {
+                preview_text(&api)
+            });
+        }
+        Destination::Build(output) => output,
+    };
     let bundle = build_native_rust_sdk(&text, Path::new("stdin.spx"), options, &output).map_err(
         |diagnostics| {
             let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
@@ -115,7 +215,7 @@ mod tests {
                 args.extend([flag.into(), format!("{}.{i}", &flag[2..]).into()]);
             }
         }
-        let parse_copy = |args: &[OsString]| parse(args.iter().cloned());
+        let parse_copy = |args: &[OsString]| parse(args.iter().cloned(), false);
         assert!(parse_copy(&args).is_some());
         for flag in ["--export", "--import", "--capability"] {
             args.extend([flag.into(), "extra".into()]);

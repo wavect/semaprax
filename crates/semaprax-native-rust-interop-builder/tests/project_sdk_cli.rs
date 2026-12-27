@@ -11,6 +11,8 @@ mod fixture_lock;
 mod indexed_diagnostics;
 #[path = "project_sdk_cli/indexed_prepare.rs"]
 mod indexed_prepare;
+#[path = "project_sdk_cli/preview_cli.rs"]
+mod preview_cli;
 #[path = "project_sdk_cli/source_cli.rs"]
 mod source_cli;
 
@@ -260,6 +262,7 @@ fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() 
     let source_cli = include_str!("../src/bin/semaprax-native-rust-sdk/source_cli.rs");
     let source = format!("{root_source}{indexed_source}{source_cli}");
     assert_eq!(source.matches("build_native_rust_sdk(").count(), 1);
+    assert_eq!(source.matches("preview_native_rust_sdk(").count(), 1);
     assert_eq!(source.matches("build_project_native_rust_sdk(").count(), 1);
     for required in [
         "semaprax.project-native-rust-sdk-result.v1",

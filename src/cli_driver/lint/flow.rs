@@ -754,6 +754,7 @@ impl Walk<'_> {
             E::FunctionReference { .. }
             | E::Int(_)
             | E::Int32(_)
+            | E::Uint32(_)
             | E::Char(_)
             | E::Uint8(_)
             | E::Usize(_)

@@ -119,21 +119,40 @@ pub(crate) fn lends_result(id: &str, name: &str, owner: &str) -> bool {
     })
 }
 
-/// The two bounds of the first call of `name` in `within`, as `text` prints
-/// them.
-fn bounds(within: &Expr, name: &str, text: &impl Fn(&Expr) -> String) -> Option<(String, String)> {
-    let mut found = None;
-    within.visit_all_nodes(&mut |node| {
-        if let ExprKind::Call {
-            name: called, args, ..
-        } = &node.kind
-        {
-            if found.is_none() && called == name && args.len() >= 2 {
-                found = Some((text(&args[0]), text(&args[1])));
+/// Retain the actual captures when reconstructing a diagnostic. In an
+/// inner clause the caller may itself be the check for an outer index.
+fn invocation<'a>(
+    program: &'a Program,
+    each: &Function,
+    text: &impl Fn(&Expr) -> String,
+) -> Option<(&'a Function, String, Option<usize>)> {
+    let name = each.name.strip_suffix(AT)?;
+    for caller in &program.functions {
+        if caller.name == name || caller.name == each.name {
+            continue;
+        }
+        let clauses = caller.requires.iter().chain(&caller.ensures);
+        for within in clauses.chain(std::iter::once(&caller.body)) {
+            let mut found = None;
+            within.visit_all_nodes(&mut |node| {
+                if let ExprKind::Call {
+                    name: called, args, ..
+                } = &node.kind
+                {
+                    if found.is_none() && called == name && args.len() >= 2 {
+                        let result = args[2..].iter().position(|arg| {
+                            matches!(&arg.kind, ExprKind::Var(name) if name == "result")
+                        });
+                        found = Some((caller, text(node), result));
+                    }
+                }
+            });
+            if found.is_some() {
+                return found;
             }
         }
-    });
-    found
+    }
+    None
 }
 
 fn calls(within: &Expr, name: &str) -> bool {
@@ -261,16 +280,22 @@ pub fn clause(
     text: impl Fn(&Expr) -> String,
 ) -> Option<String> {
     check(&each.stable_id).filter(|check| check.each)?;
-    let name = each.name.strip_suffix(AT)?;
-    let (low, high) = (program.functions.iter())
-        .filter(|caller| caller.name != name && caller.name != each.name)
-        .find_map(|caller| {
-            let clauses = caller.requires.iter().chain(&caller.ensures);
-            let mut within = clauses.chain(std::iter::once(&caller.body));
-            within.find_map(|within| bounds(within, name, &text))
-        })?;
-    let call = format!("{name}({low}, {high})");
-    respelled(&call, &written(program, &text), Spelling::default(), 0).map(|clause| plain(&clause))
+    let (mut owner, call, _) = invocation(program, each, &text)?;
+    let mut clause = respelled(&call, &written(program, &text), Spelling::default(), 0)?;
+    // Nested helpers forward an outer result under its existing private
+    // name. Find the original capture slot, skipping the index parameter.
+    for _ in 0..DEPTH {
+        if !is_check(owner) || !clause.contains(RESULT) {
+            break;
+        }
+        let (parent, _, result) = invocation(program, owner, &text)?;
+        if let Some(slot) = result {
+            clause = restore_result(&clause, &owner.params.get(slot + 1)?.name).into_owned();
+            break;
+        }
+        owner = parent;
+    }
+    Some(plain(&clause))
 }
 
 /// `label`, the text of a clause, with each call of a quantifier of
@@ -310,8 +335,8 @@ fn verbatim(text: &str) -> Option<&str> {
 
 /// A helper's result parameter is a bare name. A longer identifier or
 /// a field ending in the same bytes belongs to the source.
-fn restore_result(condition: &str) -> std::borrow::Cow<'_, str> {
-    if !condition.contains(RESULT) {
+fn restore_result<'a>(condition: &'a str, parameter: &str) -> std::borrow::Cow<'a, str> {
+    if !parameter.starts_with(RESULT) || !condition.contains(parameter) {
         return condition.into();
     }
     let mut text = String::with_capacity(condition.len());
@@ -320,7 +345,7 @@ fn restore_result(condition: &str) -> std::borrow::Cow<'_, str> {
         if let Some(raw) = verbatim(rest) {
             text.push_str(raw);
             rest = &rest[raw.len()..];
-        } else if let Some(after) = rest.strip_prefix(RESULT).filter(|after| {
+        } else if let Some(after) = rest.strip_prefix(parameter).filter(|after| {
             !text.ends_with(is_word)
                 && !text.ends_with('.')
                 && !after.starts_with(is_word)
@@ -585,15 +610,30 @@ fn spell(
             continue;
         };
         let (given, length) = arguments(&rest[known.name.len()..])?;
-        let [low, high, ..] = given.as_slice() else {
+        let [low, high, captures @ ..] = given.as_slice() else {
             return None;
         };
         let word = named(&known.name)?.0;
         let low = respelled(low, clauses, spelling, depth + 1)?;
         let high = respelled(high, clauses, spelling, depth + 1)?;
-        let condition = restore_result(&known.condition);
-        let condition = spell(&condition, clauses, spelling, depth + 1, known.hard)?;
         let variable = &known.variable;
+        let mut condition = spell(&known.condition, clauses, spelling, depth + 1, known.hard)?;
+        // Restore only the helper whose caller passed the provisional
+        // result. Nested calls forward the alias unchanged. Expand them
+        // first so their binders are visible to the same fresh-name rule.
+        if captures.contains(&"result") {
+            let tokens = if WORDS.iter().any(|word| has_word(&condition, word)) {
+                crate::lexer::lex(&condition, "quantifier").ok()?
+            } else {
+                Vec::new()
+            };
+            let parameter = crate::parser::quantifiers::result_parameter(
+                variable,
+                captures.iter().copied(),
+                &tokens,
+            );
+            condition = restore_result(&condition, &parameter).into_owned();
+        }
         let list = list_of(&low, &high).filter(|_| spelling.lists);
         let listed = list.and_then(|list| {
             let element = element_name(variable, list, &condition)?;

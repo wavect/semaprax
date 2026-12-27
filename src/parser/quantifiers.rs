@@ -478,6 +478,35 @@ fn indexed_bound(mut part: &[Token]) -> Option<(&str, Option<&str>)> {
     (!index.is_empty() && depth == 0).then_some((name, written))
 }
 
+/// The provisional result is passed under a private parameter. It must
+/// remain free even in the body of a nested quantifier. Both lowering and
+/// respelling see the index, the ordered captures and those inner binders.
+pub(crate) fn result_parameter<'a>(
+    index: &'a str,
+    captures: impl Iterator<Item = &'a str>,
+    condition: &'a [Token],
+) -> std::borrow::Cow<'static, str> {
+    let nested = (0..condition.len())
+        .filter(|&at| begins(condition, at))
+        .filter_map(|at| word(condition, at + 1));
+    let occupied: BTreeSet<_> = captures
+        .chain(std::iter::once(index))
+        .chain(nested)
+        .filter(|name| name.starts_with(RESULT))
+        .collect();
+    if !occupied.contains(RESULT) {
+        return std::borrow::Cow::Borrowed(RESULT);
+    }
+    let mut suffix = 1usize;
+    loop {
+        let alternative = format!("{RESULT}_{suffix}");
+        if !occupied.contains(alternative.as_str()) {
+            return std::borrow::Cow::Owned(alternative);
+        }
+        suffix += 1;
+    }
+}
+
 /// The call that stands for the quantifier at `at`, where the quantifier
 /// ends, and its two functions.
 fn one(
@@ -558,7 +587,7 @@ fn one(
     // function. A quantifier in the condition has a name of its own.
     let read: Vec<&[Token]> = vec![&condition];
     let binders = nested(&condition, path)?;
-    let mut renamed = false;
+    let mut result_reads = Vec::new();
     for part in &read {
         // Canonical list reads spell the operation with type arguments.
         // The name in `vec_get<i64>(v, i)` is a callee, just like `f(v, i)`.
@@ -579,9 +608,14 @@ fn one(
                 || WORDS_OF_SYNTAX.contains(&name.as_str())
                 || SCALARS.contains(&name.as_str())
                 || name.starts_with(|first: char| first.is_uppercase())
-                || *name == index_name
-                || captured.iter().any(|(known, _)| known == name);
+                || *name == index_name;
             if no_value {
+                continue;
+            }
+            if name == "result" && signature {
+                result_reads.push(place);
+            }
+            if captured.iter().any(|(known, _)| known == name) {
                 continue;
             }
             let param = function
@@ -615,7 +649,6 @@ fn one(
                                     0..rows.len(): rows[i] != \"\");`";
                         return Err(refusal(message, help, token.span, path));
                     }
-                    renamed = true;
                     function.result.to_vec()
                 }
                 None => {
@@ -698,15 +731,21 @@ fn one(
         None if list || counted(&low) || counted(upper_bound) => "usize",
         None => "i64",
     };
-    // `result` under the name of its parameter.
-    if renamed {
-        let positions: Vec<_> = (0..condition.len())
-            .filter(|&at| word(&condition, at) == Some("result") && !bound(&binders, at, "result"))
-            .collect();
-        for at in positions {
-            condition[at].kind = kind(RESULT);
+    // Rewrite only the value reads found above, never a field, callee
+    // or nested binding that happens to be spelled `result`.
+    let result = if result_reads.is_empty() {
+        std::borrow::Cow::Borrowed(RESULT)
+    } else {
+        let inner = result_parameter(
+            &index_name,
+            captured.iter().map(|(name, _)| name.as_str()),
+            &condition,
+        );
+        for at in result_reads {
+            condition[at].kind = kind(&inner);
         }
-    }
+        inner
+    };
     let mut declared = Vec::new();
     let mut passed = Vec::new();
     let mut given = Vec::new();
@@ -714,7 +753,7 @@ fn one(
         let scalar = matches!(ty.as_slice(), [one]
             if matches!(&one.kind, K::Ident(word) if SCALARS.contains(&word.as_str())));
         let mode = if scalar { "" } else { "borrow" };
-        let inner = if name == "result" { RESULT } else { name };
+        let inner: &str = if name == "result" { &result } else { name };
         declared.extend(code(&format!(", {inner} : {mode} $0"), &[ty], span));
         passed.extend(code(&format!(", {inner}"), &[], span));
         given.extend(code(&format!(", {name}"), &[], span));

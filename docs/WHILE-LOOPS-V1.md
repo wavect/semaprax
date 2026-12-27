@@ -378,6 +378,11 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   uses `quantified_low`, `quantified_high`, `quantified_at` or `quantified_held`,
   the generated loop uses the first free numbered alternative for that
   parameter or local, starting with `_1`.
+  In a postcondition, `result` keeps its own binding even if an argument
+  or index is named `quantified_result`. For example,
+  `ensures forall i in 0..1: result == quantified_result` compares the
+  returned value with that argument. The private result parameter skips
+  occupied names, including the names bound by nested quantifiers.
 - A `forall` that is a whole clause or one side of its `&&` names the clause,
   the function and the index where it is false: `contract: requires forall i
   in 0..n: i * k < 10 in app.small`, `arguments: i = 5, k = 2`. The first

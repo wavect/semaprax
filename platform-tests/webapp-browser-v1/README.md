@@ -30,17 +30,28 @@ SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" npm test
 The browser smoke checks the UI against a fresh local fixture. It does not
 exercise hosted deployment, external services, or production data.
 
-For the typed-view case, also generate the second application from the
-repository root and supply both output directories to the same serial run.
+For typed views, actions and dashboards, generate both additional
+applications from the repository root. Supply all three output directories
+to the same serial run.
 
 ```sh
 WORKBOARD="$(mktemp -d)/workboard"
 "$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORKBOARD"
+FLAGS="$(mktemp -d)/flags"
+"$SEMAPRAX_BIN" webapp platform-tests/webapp-browser-v1/flags.spx -o "$FLAGS"
 cd platform-tests/webapp-browser-v1
-SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" npm test
+node action-server.mjs "$WORKBOARD"
+SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" \
+  SEMAPRAX_FLAGS_ROOT="$FLAGS" npm test
 ```
 
-This case uses a separate database. It checks coordinated workflow changes,
+Workboard uses a separate database. It checks coordinated workflow changes,
 presentation traps, exact numeric values and exclusion of view fields from
 the snapshot and CSV. Its two very large row IDs come from an intercepted
 read. All writes and the permissions governing them use the generated server.
+
+The standalone action check runs directly against the generated server.
+The browser also activates the generated actions and checks a dashboard
+before and after a workflow transition, an overflowing sum and a switch
+to a reader with limited visibility. Flags isolates Boolean counts and
+checks that HTML-like strings stay plain text.

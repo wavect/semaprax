@@ -379,8 +379,8 @@ semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
 node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
 ```
 
-Open the printed address. Create an active member with a password to finish
-setup. Keep the server private, as setup grants full access until that point.
+Open the printed address. Create an active member with a password and leave
+**viewer** off to finish setup. Keep the server private, as setup grants full access until that point.
 Sign in and create a task. **Complete** runs the checked operation on the
 server. Edit [workboard.spx](examples/webapp/workboard.spx) to change the
 generated application. The [view guide](docs/WEBAPP-VIEWS-V1.md) explains

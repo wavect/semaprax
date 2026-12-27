@@ -124,46 +124,82 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
     else {
         return;
     };
+    render_host(output, &facts.imports, &names, HostStyle::Callbacks);
+    render_host(output, &facts.imports, &names, HostStyle::Functions);
+}
+
+#[derive(Clone, Copy)]
+enum HostStyle {
+    Callbacks,
+    Functions,
+}
+
+fn render_host(output: &mut String, imports: &[Import], names: &[&str], style: HostStyle) {
+    let host = match style {
+        HostStyle::Callbacks => "Callbacks",
+        HostStyle::Functions => "Functions",
+    };
     if names.is_empty() {
-        output.push_str("pub struct Callbacks{}impl NativeRustSdkImports for Callbacks{}\n");
+        writeln!(
+            output,
+            "pub struct {host}{{}}impl NativeRustSdkImports for {host}{{}}"
+        )
+        .expect("writing generated Rust cannot fail");
         return;
+    }
+    if matches!(style, HostStyle::Functions) && imports.iter().any(|i| i.failure_domain.is_some()) {
+        output.push_str("#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub struct ImportError{pub code:NonZeroU32,pub retryable:bool}\n");
     }
     let types = (0..names.len())
         .map(|i| format!("F{i}"))
         .collect::<Vec<_>>()
         .join(",");
-    write!(output, "pub struct Callbacks<{types}>{{").expect("writing generated Rust cannot fail");
+    write!(output, "pub struct {host}<{types}>{{").expect("writing generated Rust cannot fail");
     for (i, name) in names.iter().enumerate() {
         write!(output, "pub {name}:F{i},").expect("writing generated Rust cannot fail");
     }
     write!(
         output,
-        "}}impl<{types}> NativeRustSdkImports for Callbacks<{types}> where "
+        "}}impl<{types}> NativeRustSdkImports for {host}<{types}> where "
     )
     .expect("writing generated Rust cannot fail");
-    for (i, import) in facts.imports.iter().enumerate() {
+    for (i, import) in imports.iter().enumerate() {
         write!(output, "F{i}:FnMut(").expect("writing generated Rust cannot fail");
         for parameter in &import.parameters {
             write!(output, "{},", parameter.ty.rust()).expect("writing generated Rust cannot fail");
         }
-        write!(
-            output,
-            ")->NativeRustSdkImportResult<{}>,",
-            import.result.rust()
-        )
+        let result = import.result.rust();
+        match (style, &import.failure_domain) {
+            (HostStyle::Callbacks, _) => write!(output, ")->NativeRustSdkImportResult<{result}>,"),
+            (HostStyle::Functions, None) => write!(output, ")->{result},"),
+            (HostStyle::Functions, Some(_)) => write!(output, ")->Result<{result},ImportError>,"),
+        }
         .expect("writing generated Rust cannot fail");
     }
     output.push('{');
-    for (name, import) in names.iter().zip(&facts.imports) {
+    for (name, import) in names.iter().zip(imports) {
+        let call = format!("(self.{name})({})", arguments(&import.parameters));
         write!(
             output,
-            "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{(self.{name})({})}}",
+            "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
             import.public_method,
             parameters(&import.parameters),
-            import.result.rust(),
-            arguments(&import.parameters)
+            import.result.rust()
         )
         .expect("writing generated Rust cannot fail");
+        match (style, &import.failure_domain) {
+            (HostStyle::Callbacks, _) => output.push_str(&call),
+            (HostStyle::Functions, None) => {
+                write!(output, "NativeRustSdkImportResult::Success({call})")
+                    .expect("writing generated Rust cannot fail");
+            }
+            (HostStyle::Functions, Some(_)) => {
+                output.push_str("match ");
+                output.push_str(&call);
+                output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");
+            }
+        }
+        output.push('}');
     }
     output.push_str("}\n");
 }

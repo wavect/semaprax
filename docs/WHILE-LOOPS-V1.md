@@ -356,7 +356,11 @@ while i < n invariant forall j in 0..i: j <= total + 1 { … }
   stand for the `:`, and `forall i: usize in …` says the type of the index.
   Without it the bounds determine the index type. A length or a `usize`
   bound selects `usize`, otherwise the index is `i64` even when used to read
-  a list. A nested quantifier may read an outer index. Its own name binds
+  a list. For a bound that reads one element from a named `Vec<i64>` or
+  `Vec<usize>`, the element supplies the bound type. For example, in
+  `exists j in 0..v[k]: j == 0` with `v: Vec<i64>` and `k: usize`, the
+  index `j` is an `i64`. A cast on the read itself can change that type.
+  A nested quantifier may read an outer index. Its own name binds
   only in its condition. In `forall n in 1..3: (exists n in 0..n: n == 0)
   && n > 0`, both the upper bound of the inner range and the last comparison
   read the outer `n`. The same rule applies to list elements.

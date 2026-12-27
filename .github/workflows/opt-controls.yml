@@ -82,6 +82,7 @@ jobs:
             printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
             printing_web::quantifier_bounds::the_element_type_decides_direct_and_canonical_quantifier_bounds
             printing_web::quantifier_bounds::outer_list_elements_and_cast_indices_keep_their_own_bound_types
+            printing_web::quantifier_bounds::local_vector_bounds_use_the_element_unless_the_read_itself_is_cast
             printing_web::quantifier_bounds::conflicting_quantifier_bound_types_still_refuse_the_argument
             string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once
             string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output

@@ -272,9 +272,13 @@ fn before_suffix(current: &str) -> String {
             "{:x}",
             crate::digest_hex::LowerHex(Sha256::digest(current.as_bytes()))
         ),
-        "e3d257facbc9869fce2b38b41711578a285d79399fcb5e9a75373b9e901be881"
+        "e28f62c595d268429f53e3f9cfbc796c0a378c417abd0910a9899d1b635f8d14"
     );
-    let mut previous = current.to_owned();
+    let mut previous = current.replacen(
+        "aliases: Aliases::default(),",
+        "aliases: Aliases { bits: 0, base: 0 },",
+        1,
+    );
     for (start, end, original) in [
         (21064, 21340, "            pending.base += alias.alias.len() + 1;\n"),
         (20564, 20941, "            )>()?;\n"),

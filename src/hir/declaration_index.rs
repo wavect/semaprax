@@ -472,6 +472,7 @@ impl DeclarationIndex {
                         }
                         ResolvedType::I64 => Some((true, false, false, "scalar:i64")),
                         ResolvedType::I32 => Some((true, false, false, "scalar:i32")),
+                        ResolvedType::U32 => Some((true, false, false, "scalar:u32")),
                         ResolvedType::Char => Some((true, false, false, "scalar:char")),
                         ResolvedType::U8 => Some((true, false, false, "scalar:u8")),
                         ResolvedType::Usize => Some((true, false, false, "scalar:usize")),
@@ -1133,6 +1134,7 @@ impl DeclarationIndex {
                     Type::Never => return None,
                     Type::I64 => resolved.push(ResolvedType::I64),
                     Type::I32 => resolved.push(ResolvedType::I32),
+                    Type::U32 => resolved.push(ResolvedType::U32),
                     Type::Char => resolved.push(ResolvedType::Char),
                     Type::U8 => resolved.push(ResolvedType::U8),
                     Type::Usize => resolved.push(ResolvedType::Usize),

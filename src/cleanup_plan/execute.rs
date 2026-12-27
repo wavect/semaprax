@@ -242,6 +242,7 @@ fn collect_variant_domains(
             }
             hir::ResolvedExprKind::Int(_)
             | hir::ResolvedExprKind::Int32(_)
+            | hir::ResolvedExprKind::Uint32(_)
             | hir::ResolvedExprKind::Char(_)
             | hir::ResolvedExprKind::Uint8(_)
             | hir::ResolvedExprKind::Usize(_)
@@ -1459,6 +1460,7 @@ impl<'a> Executor<'a> {
                 CleanupResultSource::Scalar { .. },
                 ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -1499,6 +1501,7 @@ impl<'a> Executor<'a> {
                 CleanupResultSource::Owned { .. },
                 ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

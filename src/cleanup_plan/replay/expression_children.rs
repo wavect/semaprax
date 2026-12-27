@@ -135,6 +135,7 @@ pub(super) fn replay_expression_child(
             .or_else(|| fields.get(index - 1).map(|field| &field.value)),
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)

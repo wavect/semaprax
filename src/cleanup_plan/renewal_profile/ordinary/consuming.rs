@@ -375,6 +375,7 @@ fn no_loop_spine(root: &E, admission: &mut Admission<'_>) -> Result<bool, Refusa
             value.kind,
             K::Int(_)
                 | K::Int32(_)
+                | K::Uint32(_)
                 | K::Char(_)
                 | K::Uint8(_)
                 | K::Usize(_)

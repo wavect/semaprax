@@ -31,6 +31,7 @@ fn ty(ty: &ResolvedType) -> Option<usize> {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

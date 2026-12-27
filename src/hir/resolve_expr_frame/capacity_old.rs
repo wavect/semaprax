@@ -91,6 +91,7 @@ pub(in crate::hir) fn frame_owned_capacity(
                     | Type::MutFunctionI64
                     | Type::I64
                     | Type::I32
+                    | Type::U32
                     | Type::Char
                     | Type::U8
                     | Type::Usize

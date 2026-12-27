@@ -167,6 +167,13 @@ impl Resolver<'_, '_> {
                             span: expr.span,
                         });
                     }
+                    ExprKind::Uint32(value) => results.push(ResolvedExpr {
+                        id: paths.at(path).expression_id(function),
+                        ty: ResolvedType::U32,
+                        ownership: OwnershipMode::Value,
+                        kind: ResolvedExprKind::Uint32(*value),
+                        span: expr.span,
+                    }),
                     ExprKind::Int32(value) => results.push(ResolvedExpr {
                         id: paths.at(path).expression_id(function),
                         ty: ResolvedType::I32,
@@ -735,12 +742,8 @@ impl Resolver<'_, '_> {
                             path: paths.child(&frames, path, Seg::Operand),
                         });
                     }
-                    // Resumable Effects v1 (issue #204): the request
-                    // resolves as an ordinary sub-expression; the whole
-                    // node's placeholder type (the request's own type) is
-                    // fixed up to the declared response type once the
-                    // enclosing function's `yields` clause is known --
-                    // `hir::resolve_yield::finish_yields_admission`.
+                    // #204 resolves the request normally. finish_yields_admission
+                    // replaces its placeholder type with the declared response.
                     ExprKind::Yield { request } => {
                         frames.push(Frame::FinishYield {
                             span: expr.span,
@@ -1298,6 +1301,7 @@ impl Resolver<'_, '_> {
                 Frame::FinishBinary { span, path, op } => {
                     let (left, right) = take_pair(&mut results);
                     let ty = match (&op, &left.ty) {
+                        (BinaryOp::Add, ResolvedType::U32) => ResolvedType::U32,
                         (
                             BinaryOp::Add
                             | BinaryOp::Sub
@@ -1700,13 +1704,9 @@ impl Resolver<'_, '_> {
                             }
                         }
                         None => {
-                            // A direct `yield` is initially resolved with its
-                            // request type. `finish_yields_admission` retags
-                            // it to the enclosing clause's response type and
-                            // checks this exact target afterwards. Validating
-                            // the placeholder here would incorrectly reject
-                            // `yields Request -> Response` assignments when
-                            // the two admitted scalar types differ.
+                            // finish_yields_admission checks this assignment after
+                            // replacing the request type, which may differ from
+                            // the declared response type of a direct yield.
                             if !matches!(&value.kind, ResolvedExprKind::Yield { .. }) {
                                 super::resolve_vec_call::validate_whole_assignment(
                                     self, function, &target, &value,

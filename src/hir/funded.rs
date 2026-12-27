@@ -128,6 +128,7 @@ pub(crate) fn child_count(expression: &ResolvedExpr) -> usize {
         K::UpdateRecord { fields, .. } => fields.len() + 1,
         K::Int(_)
         | K::Int32(_)
+        | K::Uint32(_)
         | K::Char(_)
         | K::Uint8(_)
         | K::Usize(_)
@@ -240,6 +241,7 @@ pub(crate) fn push_trace_children<'a, E>(
         K::FunctionReference { .. }
         | K::Int(_)
         | K::Int32(_)
+        | K::Uint32(_)
         | K::Char(_)
         | K::Uint8(_)
         | K::Usize(_)

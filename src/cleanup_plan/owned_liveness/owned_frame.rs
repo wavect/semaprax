@@ -61,6 +61,7 @@ pub(crate) fn owned_frame_copy_expression(expr: &ResolvedExpr) -> bool {
     match &expr.kind {
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
         | ResolvedExprKind::Char(_)

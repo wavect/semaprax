@@ -533,6 +533,7 @@ fn push_children<'e>(expression: &'e mut Expr, pending: &mut Vec<&'e mut Expr>) 
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)

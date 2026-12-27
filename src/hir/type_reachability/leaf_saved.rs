@@ -85,6 +85,7 @@ pub(super) fn classify_nested_owned_byte_record(
             }
             Frame::Type(
                 ResolvedType::Never
+                | ResolvedType::U32
                 | ResolvedType::Unit
                 | ResolvedType::ArrayU8(_)
                 | ResolvedType::String

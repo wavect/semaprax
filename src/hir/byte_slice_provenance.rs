@@ -503,6 +503,7 @@ pub(super) fn derive_byte_slice_provenance_from(
                     }
                     ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)

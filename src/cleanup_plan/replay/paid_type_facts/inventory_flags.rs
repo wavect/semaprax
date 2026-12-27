@@ -26,6 +26,7 @@ fn scalar(ty: &ResolvedType) -> Option<(&'static str, Option<TypeFlags>)> {
         ResolvedType::Unit => ("unit", Some(COPY)),
         ResolvedType::I64 => ("i64", Some(COPY)),
         ResolvedType::I32 => ("i32", Some(COPY)),
+        ResolvedType::U32 => ("u32", Some(COPY)),
         ResolvedType::Char => ("char", Some(COPY)),
         ResolvedType::U8 => ("u8", Some(COPY)),
         ResolvedType::Usize => ("usize", Some(COPY)),

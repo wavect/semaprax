@@ -57,6 +57,8 @@ mod stdin_stream;
 mod string_intrinsic;
 mod type_profiles;
 mod unsafe_scan;
+#[cfg(test)]
+mod unsigned_word;
 mod upcast;
 mod vec_field;
 mod vec_intrinsic;
@@ -834,6 +836,9 @@ impl<'a> HirValidator<'a> {
                         }
                     }
                     if declaration.type_parameters.is_empty() {
+                        if field.ty == ResolvedType::U32 {
+                            return Err(hir_error("u32 is not an admitted field type"));
+                        }
                         if field.ty == ResolvedType::Str {
                             return Err(hir_error(format!(
                                 "field `{}` cannot store borrowed `str`",
@@ -889,7 +894,8 @@ impl<'a> HirValidator<'a> {
                                 ));
                             }
                             ResolvedType::I64 | ResolvedType::Bool => {}
-                            ResolvedType::I32
+                            ResolvedType::U32
+                            | ResolvedType::I32
                             | ResolvedType::Char
                             | ResolvedType::U8
                             | ResolvedType::Usize
@@ -1125,6 +1131,7 @@ impl<'a> HirValidator<'a> {
                             }
                             ResolvedType::I64
                             | ResolvedType::I32
+                            | ResolvedType::U32
                             | ResolvedType::Char
                             | ResolvedType::U8
                             | ResolvedType::Usize
@@ -1465,6 +1472,9 @@ impl<'a> HirValidator<'a> {
             }
             ResolvedExprKind::FunctionReference { .. } | ResolvedExprKind::Invoke { .. } => {
                 self.validate_template_callable(template, execution, expression, values, path)?
+            }
+            ResolvedExprKind::Uint32(_) => {
+                return Err(hir_error("u32 literals are outside the generic profile"));
             }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
@@ -1990,6 +2000,10 @@ impl<'a> HirValidator<'a> {
                 }
                 ResolvedExprKind::Int(_) => {
                     validator.finish_expr(expression, &ResolvedType::I64, OwnershipMode::Value)?;
+                    scopes.push(scope)?;
+                }
+                ResolvedExprKind::Uint32(_) => {
+                    validator.finish_expr(expression, &ResolvedType::U32, OwnershipMode::Value)?;
                     scopes.push(scope)?;
                 }
                 ResolvedExprKind::Int32(_) => {
@@ -3252,6 +3266,10 @@ impl<'a> HirValidator<'a> {
                         unreachable!()
                     };
                     let output = match op {
+                        BinaryOp::Add if left.ty == ResolvedType::U32 => {
+                            validator.require_type(&left.ty, &right.ty, "binary operand")?;
+                            ResolvedType::U32
+                        }
                         BinaryOp::Add
                         | BinaryOp::Sub
                         | BinaryOp::Mul
@@ -3291,6 +3309,7 @@ impl<'a> HirValidator<'a> {
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
+                                    | ResolvedType::U32
                                     | ResolvedType::I32
                                     | ResolvedType::Char
                                     | ResolvedType::U8
@@ -5465,6 +5484,7 @@ impl<'a> HirValidator<'a> {
                         | ResolvedExprKind::Invoke { .. }
                         | ResolvedExprKind::Int { .. }
                         | ResolvedExprKind::Int32 { .. }
+                        | ResolvedExprKind::Uint32 { .. }
                         | ResolvedExprKind::Char { .. }
                         | ResolvedExprKind::Uint8 { .. }
                         | ResolvedExprKind::Usize { .. } => enter_phase_0(
@@ -6031,6 +6051,7 @@ impl<'a> HirValidator<'a> {
             }
             ResolvedExprKind::Int(_) => (ResolvedType::I64, OwnershipMode::Value),
             ResolvedExprKind::Int32(_) => (ResolvedType::I32, OwnershipMode::Value),
+            ResolvedExprKind::Uint32(_) => (ResolvedType::U32, OwnershipMode::Value),
             ResolvedExprKind::Char(value) => {
                 if char::from_u32(*value).is_none() {
                     return Err(hir_error(
@@ -6591,6 +6612,10 @@ impl<'a> HirValidator<'a> {
                     Self::require_compared_view_owner(place, scope.get(&place.root), left.span)?;
                 }
                 let output = match op {
+                    BinaryOp::Add if left.ty == ResolvedType::U32 => {
+                        self.require_type(&left.ty, &right.ty, "binary operand")?;
+                        ResolvedType::U32
+                    }
                     BinaryOp::Add
                     | BinaryOp::Sub
                     | BinaryOp::Mul
@@ -6603,7 +6628,10 @@ impl<'a> HirValidator<'a> {
                     BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                         if !matches!(
                             left.ty,
-                            ResolvedType::I64 | ResolvedType::String | ResolvedType::Str
+                            ResolvedType::I64
+                                | ResolvedType::U32
+                                | ResolvedType::String
+                                | ResolvedType::Str
                         ) {
                             return Err(hir_error(
                                 "comparison operand has inconsistent resolved types",
@@ -8434,6 +8462,7 @@ impl<'a> HirValidator<'a> {
                     }
                     ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)

@@ -184,6 +184,7 @@ impl<'s> Builder<'s, '_> {
                         }
                         ResolvedExprKind::Int(_)
                         | ResolvedExprKind::Int32(_)
+                        | ResolvedExprKind::Uint32(_)
                         | ResolvedExprKind::Char(_)
                         | ResolvedExprKind::Uint8(_)
                         | ResolvedExprKind::Usize(_)

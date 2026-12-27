@@ -66,6 +66,10 @@ macro_rules! before_definition_2 {
                     validator.finish_expr(expression, &ResolvedType::I64, OwnershipMode::Value)?;
                     scopes.push(scope)?;
                 }
+                ResolvedExprKind::Uint32(_) => {
+                    validator.finish_expr(expression, &ResolvedType::U32, OwnershipMode::Value)?;
+                    scopes.push(scope)?;
+                }
                 ResolvedExprKind::Int32(_) => {
                     validator.finish_expr(expression, &ResolvedType::I32, OwnershipMode::Value)?;
                     scopes.push(scope)?;

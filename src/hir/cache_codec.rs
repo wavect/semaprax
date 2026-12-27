@@ -140,7 +140,7 @@ codec_struct!(ByteSliceProvenance {
     producer,
     ranges
 });
-codec_enum!(ResolvedType {0=>Unit,1=>I64,2=>I32,3=>Char,4=>U8,5=>Usize,6=>ArrayU8(length),7=>F32,8=>F64,9=>Bool,10=>String,11=>Bytes,12=>Str,13=>SliceU8,14=>TypeParameter{owner,index},15=>Nominal{declaration,arguments},16=>Function{parameters,result},17=>OnceFunction,18=>OnceFunctionI64,19=>OnceFunctionI64Pair,20=>MutFunctionI64,21=>StringMap,22=>Never});
+codec_enum!(ResolvedType {0=>Unit,1=>I64,2=>I32,3=>Char,4=>U8,5=>Usize,6=>ArrayU8(length),7=>F32,8=>F64,9=>Bool,10=>String,11=>Bytes,12=>Str,13=>SliceU8,14=>TypeParameter{owner,index},15=>Nominal{declaration,arguments},16=>Function{parameters,result},17=>OnceFunction,18=>OnceFunctionI64,19=>OnceFunctionI64Pair,20=>MutFunctionI64,21=>StringMap,22=>Never,23=>U32});
 codec_struct!(TypeFacts {
     copy,
     contains_resource,
@@ -383,7 +383,7 @@ codec_enum!(ResolvedExprKind {
     25=>TryOption{operand,option,some_case,some_field,none_case,residual_type},
     26=>UpdateRecord{base,record,fields},27=>Project{base,field},28=>Upcast{source},29=>FunctionReference{target},30=>Invoke{callable,args},31=>Closure{parameters,captures,body},
     32=>Yield{request},33=>LiteralFormat{template,args},34=>VecFieldRead{origin,element,field,bytes,args},35=>LexicalExit{kind,target,value},36=>BorrowedUtf8Literal(value),37=>VecConstructor{element,count,statements,tail},
-    38=>RowLoan{loan,args}
+    38=>RowLoan{loan,args},39=>Uint32(value)
 });
 codec_enum!(VecFieldReadOrigin { 0=>Explicit,1=>Traversal });
 // Row Loan v1: decoded descriptors carry no authority until complete HIR

@@ -279,6 +279,7 @@ fn audit_resolved_type(root: &ResolvedType) -> Result<(), Diagnostic> {
         | ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -317,6 +318,7 @@ fn audit_resolved_type(root: &ResolvedType) -> Result<(), Diagnostic> {
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -400,6 +402,7 @@ fn audit_resolved_expression(root: &ResolvedExpr) -> Result<(), Diagnostic> {
             }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)
@@ -1298,6 +1301,7 @@ pub(crate) fn visit_workspace_call_sites<'a, E>(
             }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)

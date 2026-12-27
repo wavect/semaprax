@@ -89,6 +89,13 @@ pub(in crate::cleanup_plan::replay) fn substitute_type(
                     budget,
                     "shape substitution results",
                 )?,
+                ResolvedType::U32 => push(
+                    &mut resolved,
+                    ResolvedType::U32,
+                    function,
+                    budget,
+                    "shape substitution results",
+                )?,
                 ResolvedType::I32 => push(
                     &mut resolved,
                     ResolvedType::I32,

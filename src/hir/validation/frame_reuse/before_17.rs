@@ -42,6 +42,7 @@ macro_rules! before_definition_17 {
                         | ResolvedExprKind::Invoke { .. }
                         | ResolvedExprKind::Int { .. }
                         | ResolvedExprKind::Int32 { .. }
+                        | ResolvedExprKind::Uint32 { .. }
                         | ResolvedExprKind::Char { .. }
                         | ResolvedExprKind::Uint8 { .. }
                         | ResolvedExprKind::Usize { .. } => $enter_phase_0(

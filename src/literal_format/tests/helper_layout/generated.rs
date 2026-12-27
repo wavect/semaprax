@@ -175,6 +175,11 @@ impl Site<'_> {
 // Derive the entire expected program from the original AST, independently
 // of Layout, HIR identities, the byte scanner and the streaming writer.
 fn oracle(f: &Function, before: &str, after: &str) -> String {
+    let expected = reference_source(f, before, after, "worker2", "probe.2");
+    crate::format::canonical(&crate::check(&expected, "oracle.spx").unwrap())
+}
+
+fn reference_source(f: &Function, before: &str, after: &str, worker: &str, id: &str) -> String {
     let ExprKind::Block { tail, .. } = &f.body.kind else {
         panic!()
     };
@@ -221,7 +226,7 @@ fn oracle(f: &Function, before: &str, after: &str) -> String {
     }
     assert_eq!(inputs.len() + 1, args.len());
     let mut expected = format!(
-        "{before}worker2({}){after}\n@id(\"probe.2\") fn worker2({}) -> string {{\n",
+        "{before}{worker}({}){after}\n@id(\"{id}\") fn {worker}({}) -> string {{\n",
         inputs.join(", "),
         params.join(", ")
     );
@@ -236,7 +241,7 @@ fn oracle(f: &Function, before: &str, after: &str) -> String {
         }
     }
     expected.push('}');
-    crate::format::canonical(&crate::check(&expected, "oracle.spx").unwrap())
+    expected
 }
 
 fn observe(site: &Site<'_>) -> String {

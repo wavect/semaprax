@@ -696,7 +696,7 @@ jobs:
           for name in "${cases[@]}"; do
             grep -F "$name" "$log" | grep -Eq '^test .* \.\.\. ok$'
           done
-      - name: Check public byte exports and legacy ABI
+      - name: Check transitive spans, staged transcripts, public byte exports and legacy ABI
         if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
         shell: bash
         run: bash scripts/opt_guard_bytes.sh
@@ -745,7 +745,7 @@ jobs:
           clang --version
           node --version
           cargo fetch --locked --target x86_64-unknown-linux-gnu
-      - name: Check public byte exports and legacy ABI
+      - name: Check transitive spans, staged transcripts, public byte exports and legacy ABI
         if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
         shell: bash
         run: bash scripts/opt_guard_bytes.sh

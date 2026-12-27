@@ -40,6 +40,21 @@ fn bytes(row: &Value, start: &str, end: &str) -> Option<(usize, usize)> {
     Some((byte(start)?, byte(end)?))
 }
 
+#[cfg(test)]
+thread_local! {
+    static SCANS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+fn ranges(source: &str, spans: impl IntoIterator<Item = (usize, usize)>) -> text::Ranges {
+    let index = text::Ranges::new(source, spans);
+    #[cfg(test)]
+    {
+        let (files, bytes) = SCANS.get();
+        SCANS.set((files + 1, bytes + index.scanned_bytes()));
+    }
+    index
+}
+
 impl Calls {
     /// Every direct call of a project, or `None` while it has errors or uses a
     /// construct outside the editor profile.
@@ -124,13 +139,12 @@ impl Calls {
         Some(calls)
     }
 
-    fn item(&self, id: &str) -> Option<Value> {
-        let function = self.functions.get(id)?;
+    fn item(&self, id: &str, function: &Function, index: &text::Ranges) -> Option<Value> {
         let (uri, source) = self.files.get(function.file)?;
         let name = source.get(function.name.0..function.name.1)?;
         Some(item(
             uri,
-            source,
+            |start, end| index.range(start, end),
             id,
             name,
             function.kind,
@@ -154,56 +168,95 @@ impl Calls {
     }
 
     pub(super) fn prepare(&self, uri: &str, offset: usize) -> Option<Value> {
-        Some(json!([self.item(self.at(uri, offset)?.0)?]))
+        let (id, _) = self.at(uri, offset)?;
+        let function = self.functions.get(id)?;
+        let (_, source) = self.files.get(function.file)?;
+        let index = ranges(source, [function.whole, function.name]);
+        Some(json!([self.item(id, function, &index)?]))
     }
 
     /// Every name of the function at a position, without its quoted IDs.
     pub(super) fn references(&self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
         let (id, _) = self.at(uri, offset)?;
         let function = self.functions.get(id)?;
-        let mut places = Vec::new();
+        let mut places = BTreeMap::<usize, Vec<_>>::new();
         for (file, place, target) in &self.names {
-            let (uri, source) = self.files.get(*file)?;
+            // Validate even unrelated names, as before. Missing files and
+            // invalid name slices invalidate the whole checked inventory.
+            let (_, source) = self.files.get(*file)?;
             let declares = (*file, *place) == (function.file, function.name);
             let quoted = source.get(place.0..place.1)?.starts_with('"');
             if target == id && !quoted && (declaration || !declares) {
-                places.push((file, place, uri, source));
+                places.entry(*file).or_default().push(*place);
             }
         }
-        places.sort_unstable();
-        let rows = places.iter().map(|(_, place, uri, source)| {
-            json!({"uri": uri, "range": text::range(source, place.0, place.1)})
-        });
-        Some(rows.collect())
+        let mut rows = Vec::new();
+        for (file, mut spans) in places {
+            let (uri, source) = self.files.get(file)?;
+            spans.sort_unstable();
+            let index = ranges(source, spans.iter().copied());
+            for (start, end) in spans {
+                rows.push(json!({"uri": uri, "range": index.range(start, end)}));
+            }
+        }
+        Some(Value::Array(rows))
     }
 
     /// The callers of a function, or the functions it calls, each with the
     /// calls in the text of the caller.
     pub(super) fn neighbors(&self, id: &str, incoming: bool) -> Option<Value> {
-        self.functions.get(id)?;
-        let mut groups = BTreeMap::<&str, Vec<Value>>::new();
+        let root = self.functions.get(id)?;
+        let mut groups = BTreeMap::<&str, Vec<_>>::new();
         for call in &self.calls {
-            let (root, other) = match incoming {
+            let (selected, other) = match incoming {
                 true => (&call.target, &call.caller),
                 false => (&call.caller, &call.target),
             };
-            if root == id {
-                let (_, source) = self.files.get(self.functions.get(&call.caller)?.file)?;
-                let range = text::range(source, call.at.0, call.at.1);
-                groups.entry(other).or_default().push(range);
+            if selected == id {
+                groups.entry(other).or_default().push(call.at);
             }
         }
+
+        // Every edge belongs to its caller, even when the item names a
+        // different file. Combine edges and items before scanning either.
+        let mut spans = BTreeMap::<usize, Vec<_>>::new();
+        for (&other, edges) in &groups {
+            let peer = self.functions.get(other)?;
+            let caller = if incoming { peer } else { root };
+            spans
+                .entry(caller.file)
+                .or_default()
+                .extend_from_slice(edges);
+            spans
+                .entry(peer.file)
+                .or_default()
+                .extend([peer.whole, peer.name]);
+        }
+        let mut indexes = BTreeMap::new();
+        for (file, requests) in spans {
+            let (_, source) = self.files.get(file)?;
+            indexes.insert(file, ranges(source, requests));
+        }
         let key = if incoming { "from" } else { "to" };
-        let rows = groups
-            .into_iter()
-            .map(|(other, ranges)| Some(json!({key: self.item(other)?, "fromRanges": ranges})));
-        rows.collect::<Option<Vec<_>>>().map(Value::Array)
+        let mut rows = Vec::with_capacity(groups.len());
+        for (other, edges) in groups {
+            let peer = self.functions.get(other)?;
+            let caller = if incoming { peer } else { root };
+            let index = indexes.get(&caller.file)?;
+            let from: Vec<_> = edges
+                .into_iter()
+                .map(|(start, end)| index.range(start, end))
+                .collect();
+            let item = self.item(other, peer, indexes.get(&peer.file)?)?;
+            rows.push(json!({key: item, "fromRanges": from}));
+        }
+        Some(Value::Array(rows))
     }
 }
 
 fn item(
     uri: &str,
-    source: &str,
+    range: impl Fn(usize, usize) -> Value,
     id: &str,
     name: &str,
     kind: u8,
@@ -212,8 +265,8 @@ fn item(
 ) -> Value {
     json!({
         "name": name, "kind": kind, "detail": id, "uri": uri,
-        "range": text::range(source, whole.0, whole.1),
-        "selectionRange": text::range(source, selection.0, selection.1),
+        "range": range(whole.0, whole.1),
+        "selectionRange": range(selection.0, selection.1),
         "data": {"id": id},
     })
 }
@@ -260,7 +313,15 @@ pub(super) fn types(texts: &[Text<'_>], project: bool, id: &str, want: Types) ->
         let program = semaprax::parse(source, "editor.spx").ok()?;
         let whole = extent(&program, name.0)?;
         let text = node["name"].as_str()?;
-        Some(self::item(uri, source, id, text, kind, whole, name))
+        Some(self::item(
+            uri,
+            |a, b| text::range(source, a, b),
+            id,
+            text,
+            kind,
+            whole,
+            name,
+        ))
     };
     let root = item(id)?;
     let mut ids = BTreeSet::new();
@@ -286,3 +347,6 @@ pub(super) fn types(texts: &[Text<'_>], project: bool, id: &str, want: Types) ->
     let rows = ids.iter().map(|id| item(id));
     rows.collect::<Option<Vec<_>>>().map(Value::Array)
 }
+
+#[cfg(test)]
+mod tests;

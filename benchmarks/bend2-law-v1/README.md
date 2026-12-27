@@ -1064,3 +1064,37 @@ python3 benchmarks/bend2-law-v1/law16_boolean_native_phases.py \
   --semaprax /absolute/pinned-semaprax --bun /absolute/pinned-bun \
   --bend /absolute/pinned-bend-checkout --clang /absolute/pinned-clang
 ```
+
+## Whole Boolean fixture token counts
+
+Use an interpreter with the pinned local tokenizer package and set
+`TIKTOKEN_CACHE_DIR` to the verified offline cache for both `cl100k_base` and
+`o200k_base`. From the repository root, write to a fresh scratch path and
+recount against that file.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/law16_boolean_source_tokens.py > "$SCRATCH/boolean-source.json"
+python3 -IB benchmarks/bend2-law-v1/law16_boolean_source_tokens.py --verify "$SCRATCH/boolean-source.json"
+python3 -IB benchmarks/bend2-law-v1/test_law16_boolean_source_tokens.py
+```
+
+The driver checks the archived [negation process receipts](evidence/law16-boolean-negation-process-v2/manifest.json),
+[refactor routes](evidence/law16-boolean-refactor-cell-v1/result.json) and
+[Project edit](evidence/law16-boolean-project-edit-v1/result.json) offline.
+It counts each complete authored input file once, including inline proofs,
+entry points, comments, test modules and Project manifests. The copied
+negation app is charged once inside its Project. The refactor inventory binds
+the entry points, so the driver separately pins all three SEMAPRAX support
+files and checks their archived copies. Each file starts a fresh token frame.
+The totals exclude paths, framing, tool implementations and external libraries.
+
+Read positive `semaprax_minus_bend` values as extra SEMAPRAX cost. Compare
+accepted rows separately from rejected controls. For the Project change, the
+replacement figure counts the full new provider file given the exact old
+tree. The rest of the tree must be identical. This figure says nothing about
+cache reuse. Negation and refactor use distinct proof systems, and their main
+functions perform different work. Bend prints both results while SEMAPRAX
+scores one input. The Project edit compares ordinary checks. The old
+Boolean-score versus negation mismatch and all checked-`u32` cells are excluded.
+These are historical source-size proxies. They do not measure billed tokens,
+agent retries, current compiler behavior or general language superiority.

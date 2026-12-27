@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -98,6 +99,57 @@ class Case(unittest.TestCase):
 
 
 class Certificate(Case):
+    def test_a_weaker_guard_cannot_replace_the_certified_postcondition(self):
+        node = shutil.which(os.environ.get("NODE", "node"))
+        self.assertIsNotNone(node, "set NODE to the Node executable")
+        root = self.work
+
+        def checked(label, comparison, expected):
+            self.work = root / label
+            self.work.mkdir()
+            self.build(f"""module demo;
+
+@id("demo.copy")
+fn copy(x: i64) -> i64
+    requires x >= 0
+    ensures x {comparison} 0 || result == x
+{{
+    0
+}}
+
+@id("demo.main")
+fn main() -> i64
+{{
+    copy(7)
+}}
+""")
+            result = self.check("--source", self.work / "case.spx")
+            self.assertEqual(result.returncode, 0, result.stderr[-500:])
+            report = json.loads(result.stdout)
+            self.assertEqual(report["source"]["compared"], "matches")
+            self.assertEqual(report["claim"], c.CLAIM)
+            self.assertEqual(
+                report["exports"],
+                [dict(name="semaprax_main", status="certified", ends="proved")],
+            )
+            self.assertEqual(
+                c.r.artifacts.observe(Path(node).resolve(), self.work, self.module),
+                expected,
+            )
+            return self.module.read_bytes()
+
+        weak = checked("weak", ">=", dict(value="0"))
+        failure = dict(schema="semaprax.status.v1", domain_id="semaprax.contract.v1", code=2)
+        strong = checked("strong", "<", dict(status=failure))
+        # A single i64.lt_s becomes i64.ge_s. Keep the strong source and
+        # graph, replacing only the module and its receipt length and digest.
+        self.assertEqual(
+            [(a, b) for a, b in zip(strong, weak, strict=True) if a != b],
+            [(0x53, 0x59)],
+        )
+        self.replace(weak)
+        self.refused(b"lean failed", "--source", self.work / "case.spx")
+
     def test_certified_and_changed_files(self):
         self.build(SOURCE)
         result = self.check()

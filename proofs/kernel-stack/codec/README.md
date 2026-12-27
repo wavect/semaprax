@@ -161,6 +161,27 @@ executable beside Lean 4.34.0 to include independent replay in the regression.
 SPX="$SPX" LEAN="$LEAN" SCRATCH="$SCRATCH" python3 -I -B test_certificate.py -v
 ```
 
+### A faithful translation can preserve a weak promise
+
+The [guard example](../../../scripts/graph_review/AGAINST.md#can-an-ensures-guard-hide-a-bad-result)
+keeps `copy(7)` returning a constant zero in the body. Under `requires x >= 0`,
+`ensures x >= 0 || result == x` accepts zero. Changing the guard to `x < 0`
+must give `semaprax.contract.v1` code 2. Both faithful translations should
+certify. The regression checks each original source with `--source` and
+observes both Web packages with Node. Set `NODE` to an absolute executable
+path or make `node` available on PATH.
+
+```sh
+python3 -IB test_certificate.py Certificate.test_a_weaker_guard_cannot_replace_the_certified_postcondition -v
+```
+
+The modules must differ only at the signed comparison opcode. Substituting
+the weak module (`i64.ge_s`) under the strong source and graph (`i64.lt_s`)
+must fail even with a refreshed module length and digest. This checks one
+pair of translations. The proof covers preservation of the specified
+behavior, including failure. It gives no guarantee that the chosen promise
+captures what the caller needs.
+
 ### An increasing i64 counter
 
 [Counter example](counter.spx) pairs a counter that increases with one

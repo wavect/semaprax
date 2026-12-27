@@ -127,6 +127,15 @@ source. Exit 0 means every check accepted, 1 means at least one source was
 rejected and 2 means refusal. The client withholds output until all responses
 are complete and the base reread matches. It never writes the base file.
 
+For triage, append `--summary` to the resident command above. Choose at most
+one of `--summary` and `--full`. Each source gets one line in order, even
+when consecutive summaries match. A clean check returns `[]`. Otherwise
+`[errors,warnings,code,span]` gives the counts and the first error, or
+the first warning when there are no errors. The span is null or a half-open
+UTF-8 byte range in that reconstructed source. Warnings alone leave exit 0.
+Summaries carry no revision or edit authority. The Python functions `run`
+and `run_supplied` accept `full=False, summary=True` for this mode.
+
 The base and compiler must be absolute regular files. Use an absolute private
 scratch directory for temporary output. The POSIX client limits the initial
 source and each result to 256 KiB of source text. It caps raw input, compiler

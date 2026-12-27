@@ -92,3 +92,21 @@ must enter exactly once per successful pair. On a left failure only an
 already dispatched right child runs. All three paths must agree on the
 exit status and exact diagnostic. These counts do not measure scheduling
 latency or imply that a small pair benefits from dispatch.
+
+### Reachable and taken pairs
+
+[Bend #2382](https://github.com/bendlang/bend/issues/2382) and
+[PR #2406](https://github.com/bendlang/bend/pull/2406) motivate a smaller
+dispatch check. `reachable_pair_dispatches_only_on_taken_iterations` runs one
+generated native loop with six runtime input combinations. Starting at 1,
+it computes `(31 * acc + n) % 4294967296` for `n` from 32 down to 1.
+The largest intermediate fits in checked `i64`. A Rust oracle uses wrapping
+32-bit arithmetic and always adds the unsplit summand.
+
+The loop splits the summand into two halves either never, once at 17, or
+on all 32 iterations. Both the serial and scoped branches must enter each
+leaf exactly that many times. The serial branch must launch no worker.
+The scoped branch must attempt and join exactly one worker per split, with
+no worker left live. This Unix and Clang regression measures dispatch counts
+only. It establishes no timing comparison, native checked-`u32` admission,
+or result for a particular Bend build.

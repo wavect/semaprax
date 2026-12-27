@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       resume_carriers:
-        description: With carrier_checks, select JSON, ShiftSim and borrowed callee controls
+        description: With carrier_checks, select JSON, ShiftSim, format, LSP and storage controls
         type: boolean
         default: false
       pure_helpers:
@@ -554,6 +554,8 @@ jobs:
           command -v cc
           cases=(
             string_settlement::bulk_utf8::json_value_copies_only_scanned_tokens_from_borrowed_input
+            checked_literal_format::checked_literal_format_native_character_snapshots_and_refusals
+            checked_literal_format::checked_literal_format_native_join_failure_is_sticky_after_commit
             printing_web::json_values::a_text_is_read_by_key_and_index
             printing_web::json_values::every_text_has_one_answer
             printing_web::json_values::fmt_leaves_out_the_type_and_the_functions
@@ -621,6 +623,22 @@ jobs:
           name=resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
           cargo test --offline --locked --color never -p semaprax --test offline_package -- --exact "$name" --test-threads=1 --format pretty | tee "$RUNNER_TEMP/help.log"
           grep -Fxq "test $name ... ok" "$RUNNER_TEMP/help.log"
+      - name: Keep queued editor messages aligned across extension fields
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            cli_driver::cli::lsp::wire::extension_fields_and_split_lines_keep_the_original_frame
+            cli_driver::cli::lsp::wire::only_a_refused_frame_can_trigger_short_body_recovery
+            language_server::language_server_extension_headers_preserve_queued_messages
+            language_server::language_server_survives_malformed_and_oversized_input
+          )
+          log="$RUNNER_TEMP/frames.log"
+          cargo test --offline --locked --color never -p semaprax --bin semaprax --test projections --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Check only the affected carrier receivers
         if: ${{ !cancelled() }}
         env:
@@ -753,6 +771,8 @@ jobs:
           if [[ "$RESUME" == true ]]; then
             callee=cleanup_plan::replay::expression_facts::arena::cursor_tests::callee
             cases=(
+              loan_plan::paid_live::dense::tests::masks::paid_edge_masks_match_ordered_rows_work_and_drop
+              loan_plan::paid_live::dense::tests::masks::paid_edge_masks_reject_foreign_and_restored_payers
               "$callee::every_command_borrows_a_distinct_fixed_identity_without_initialization"
               "$callee::borrowed_callee_backing_and_dispatch_through_drop"
               "$callee::command_dispatch_precedes_duplicate_without_replacing_either_kind"

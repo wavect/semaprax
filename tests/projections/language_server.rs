@@ -650,3 +650,26 @@ fn language_server_requires_one_usable_overlay_per_project_member() {
     }
     session.stop();
 }
+
+#[test]
+fn language_server_extension_headers_preserve_queued_messages() {
+    let mut session = Session::start(None);
+    session.open(
+        URI,
+        "module demo;\n@id(\"demo.main\")\nfn main() -> i64 { 1 }\n",
+    );
+    let request = json!({"jsonrpc": "2.0", "id": "🐈", "method": "textDocument/documentSymbol",
+        "params": {"textDocument": {"uri": URI}}})
+    .to_string();
+    session.raw(
+        format!(
+        "content-length: {}\r\nX-Content-Length: 1\r\nX-Note: content-length: 2\r\n\r\n{request}",
+        request.len()
+    )
+        .as_bytes(),
+    );
+    let response = session.receive(|row| row["id"] == "🐈" || row["error"]["code"] == -32700);
+    assert_eq!(response["result"][0]["name"], "main", "{response}");
+    assert_eq!(session.at("documentSymbol", URI, 0, 0)[0]["name"], "main");
+    session.stop();
+}

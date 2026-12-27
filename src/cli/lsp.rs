@@ -56,7 +56,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .name("semaprax-lsp-input".to_owned())
         .spawn(move || {
             let mut input = BufReader::new(io::stdin());
-            while let Ok(Some(frame)) = wire::read(&mut input) {
+            let mut recovering = false;
+            while let Ok(Some(frame)) = wire::read(&mut input, recovering) {
+                recovering = matches!(frame, Frame::Refused(_));
                 if sender.send(frame).is_err() {
                     return;
                 }

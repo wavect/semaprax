@@ -182,6 +182,13 @@ session continues. That message may have been an edit, so the server stops
 answering for open documents until their text arrives again. A document over
 its limit gets a warning instead of a check.
 
+Only a complete `Content-Length` field name, compared without ASCII case,
+sets the byte length. Extension fields do not set it, even when they cross
+a read boundary. The reader skips the remainder of a header line longer
+than 1,024 bytes without retaining it. After a refused frame it can recover
+a length after stray JSON punctuation in the first malformed header line.
+An incorrect byte count can lose framing, so recovery is best effort.
+
 Completion is not part of this version. The
 [Python adapter](../scripts/editor_lsp/README.md) provides it from a source
 checkout.

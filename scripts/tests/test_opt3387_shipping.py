@@ -222,6 +222,39 @@ class ExternalFrame(unittest.TestCase):
                              live(self.first, 18))
             self.assertNotEqual(data["Catalog23"]["consumed"], CAP - other["remaining"])
 
+    def test_second_rust_source_is_exact_and_cannot_borrow_the_first_digest(self):
+        path = "/rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs"
+        mac = dict(self.first, file=path)
+        expected = dict(self.expected, file=path,
+                        source_sha256="35369957f4544972df85e2778f15714e3afc4f6a010049f18817aa85eda1521d")
+        with patch.object(Path, "read_bytes", side_effect=AssertionError), \
+                patch.object(self.catalog, "git", side_effect=AssertionError):
+            for first, source, other in [(self.first, self.expected, expected), (mac, expected, self.expected)]:
+                with self.subTest(path=first["file"]):
+                    data = shipping.read(log(False, first, None), log(True, first, None),
+                                         self.image.original_site)
+                    self.assertEqual(data["Catalog23"]["first"], {**first, **source})
+                    self.assertEqual(self.catalog.mapped_site(first), source)
+                    shipping.same_toolchain(data, source)
+                    with self.assertRaises(ValueError):
+                        shipping.same_toolchain(data, other)
+                    suffix = shipping.caller(first).split(" Reservation caller: ")[1]
+                    self.assertEqual(self.image.test_caller(suffix), source)
+                    cli = {"Normalizer": {"help": live(first, 12) + shipping.caller(first)}}
+                    self.assertEqual(self.image.bind_layouts(cli, self.image.forecasts.NORMAL,
+                                                           cli["Normalizer"]["help"]),
+                                     cli["Normalizer"]["help"])
+                    for key in ["file", "source_sha256"]:
+                        with self.assertRaises(ValueError):
+                            shipping.observation(observer(first), lambda _: dict(source, **{key: other[key]}))
+            for bad in [path.replace("88d9", "88d8") + ":166:5.", path + ":166:6.", path + ":166:5.\n"]:
+                with self.assertRaises(ValueError):
+                    self.image.test_caller(bad)
+            for change in [dict(file=path.replace("88d9", "88d8")), dict(line=167),
+                           dict(column=5.0), dict(file=path + "/.."), dict(inner_payer="src/hir.rs")]:
+                with self.assertRaises(ValueError):
+                    self.catalog.mapped_site(dict(mac, **change))
+
     def test_nearby_frames_and_invented_attribution_are_not_source_evidence(self):
         for changes in [
             dict(file=self.path.replace("8bab", "8bac")), dict(file=self.path + "\n"),
@@ -381,7 +414,16 @@ class ShiftSim(unittest.TestCase):
         source = b"\n" * 100 + b"    if reserve(Some(budget), bytes) {\n"
         with patch.object(image.catalog, "git", return_value=source):
             data = shipping.read(original, trace.decode(), image.original_site)
-        self.assertEqual(data, json.loads((root / "report.json").read_text())["shipping"])
+        report = json.loads((root / "report.json").read_text())
+        self.assertEqual(data, report["shipping"])
+        hashes = json.loads((root / "catalog-patch.json").read_bytes())["patch"]
+        digest = image.catalog.source_digest(Path(__file__).resolve().parents[2] /
+                                             "examples/catalog-scoped-record-successor")
+        with patch.object(image.catalog, "source_digest", return_value=digest):
+            check = image.catalog.compare(image.catalog.owner(original.encode()), hashes,
+                                          root / "catalog-trace.txt", root / "catalog-selected.txt",
+                                          live=lambda *args: image.bind_layouts(data, *args))
+        self.assertEqual(check, report["test_layout_catalog"])
 
     def test_scope_and_source_binding(self):
         image = self.image

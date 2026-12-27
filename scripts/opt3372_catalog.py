@@ -129,6 +129,14 @@ def owner(log):
 RUST_FN = "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs"
 RUST_SHA256 = "de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3"
 RUST_DECL = '    extern "rust-call" fn call_mut(&mut self, args: Args) -> Self::Output;'
+# 1.97.1 and 1.98.0. Both upstream rust-lang/rust files have this exact
+# declaration at 166:5. The latter also matches Homebrew's arm64 rust-src.
+# Treat each key and its evidence as one unit, never separate allowlists.
+RUST_FRAMES = {
+    (RUST_FN, 166, 5): (RUST_SHA256, RUST_DECL),
+    ("/rustc/88d9e12ae178fab0fb5cc050a94da85685d449ea/library/core/src/ops/function.rs", 166, 5):
+        ("35369957f4544972df85e2778f15714e3afc4f6a010049f18817aa85eda1521d", RUST_DECL),
+}
 SOURCE = r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rs"
 
 
@@ -176,6 +184,15 @@ retained loan sidecar capacity
 """.splitlines())
 
 
+def rust_frame(path, line, column):
+    key = path, line, column
+    require(type(path) is str and type(line) is int and type(column) is int
+            and key in RUST_FRAMES, "unrecognized external frame")
+    digest, declaration = RUST_FRAMES[key]
+    return dict(file=path, line=line, column=column, text=declaration, external=True,
+                symbol="core::ops::FnMut::call_mut", source_sha256=digest, inner_payer=None)
+
+
 def external_frame(first):
     """Validate the raw event before mapping. Local sites still need source comparison."""
     require(type(first) is dict and first.keys() == {
@@ -190,9 +207,7 @@ def external_frame(first):
             and type(first["stage"]) is str and first["stage"] in STAGES, "first refusal fields")
     if re.fullmatch(SOURCE, path):
         return None
-    require((path, line, column) == (RUST_FN, 166, 5), "unrecognized external frame")
-    return dict(file=path, line=line, column=column, text=RUST_DECL, external=True,
-                symbol="core::ops::FnMut::call_mut", source_sha256=RUST_SHA256, inner_payer=None)
+    return rust_frame(path, line, column)
 
 
 def mapped_site(first, hashes=None):

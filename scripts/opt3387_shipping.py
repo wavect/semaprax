@@ -174,6 +174,14 @@ def caller(f):
     return f" Reservation caller: {f['file']}:{f['line']}:{f['column']}."
 
 
+def same_toolchain(owners, *library_sites):
+    # External frames are already individually authenticated. An image
+    # cannot combine valid terminal locations from different rustc builds.
+    sites = [row["first"] for row in owners.values()] + list(library_sites)
+    require(len({site["file"] for site in sites if site and site.get("external")}) <= 1,
+            "mixed Rust sources")
+
+
 def read(unmodified: str, shipping: str, mapped_site, *, require_shift=False) -> dict:
     require(callable(mapped_site), "caller mapping")
     # The image report always requires three owners. Two-owner archives
@@ -225,4 +233,5 @@ def read(unmodified: str, shipping: str, mapped_site, *, require_shift=False) ->
             require(row["mode"] == 6 and row["modules"] == modules
                     and row["forecast"] == int(m[1]), "ShiftSim15 projection")
         result[name] = dict(data, forecast=int(m[1]), modules=modules, outcome="live_refused")
+    same_toolchain(result)
     return result

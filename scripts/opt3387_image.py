@@ -137,6 +137,14 @@ def main():
         print(json.dumps(image(args.revision, root, args.command == "settle"), sort_keys=True))
 
 
+def test_caller(suffix):
+    for path, line, column in catalog.RUST_FRAMES:
+        if suffix == f"{path}:{line}:{column}.":
+            return catalog.rust_frame(path, line, column)
+    require(re.fullmatch(catalog.SOURCE + r":[1-9][0-9]*:[1-9][0-9]*\.", suffix), "test-layout site")
+    return None
+
+
 def bind_layouts(observed, name, test_help):
     """Require the same entire static message before comparing distinct live layouts."""
     label = {forecasts.SHIFT: shipping.SHIFT, forecasts.NORMAL: shipping.CLI}.get(name, name)
@@ -148,9 +156,7 @@ def bind_layouts(observed, name, test_help):
     body = test_help
     if label == shipping.CLI:
         body, _, suffix = body.partition(" Reservation caller: ")
-        require(suffix == f"{catalog.RUST_FN}:166:5."
-                or re.fullmatch(catalog.SOURCE + r":[1-9][0-9]*:[1-9][0-9]*\.", suffix),
-                "test-layout site")
+        test_caller(suffix)
     m = shipping.LIVE.fullmatch(body)
     require(m and int(m[2]) == shipping.MODULES[label] and m[8] in shipping.STAGES
             and 0 <= int(m[7]) <= int(m[6]) <= shipping.CAP
@@ -195,6 +201,11 @@ def report(revision, root):
         rows = forecasts.read(stream, original.decode(), live=live)
     check = catalog.compare(catalog.owner(original), hashes, root / "catalog-trace.log",
                             root / "catalog-selected.log", live=live)
+    if "test_layout_help" in rows[1]:
+        suffix = rows[1]["test_layout_help"].partition(" Reservation caller: ")[2]
+        if (site := test_caller(suffix)) is not None:
+            rows[1]["test_layout_caller"] = site
+    shipping.same_toolchain(observed, check.get("original_caller"), rows[1].get("test_layout_caller"))
     expected = {"codec_generation_and_owner_passed": "passed", "live_refused": "live_refused",
                 "validation_forecast_refused": "static_refused", None: "static_refused"}
     if not old:

@@ -13440,6 +13440,25 @@
           "kind": "function",
           "name": "unix_seconds",
           "requires": 2
+        },
+        {
+          "description": [
+            "Days since 1970-01-01 at a fixed offset east of UTC. Split off whole",
+            "days before shifting so even the extreme Unix milliseconds fit. The",
+            "signed remainder and offset each have magnitude below one day. Adding",
+            "two days makes truncation equal floor, then we remove those two days."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn local_day_index(unix_ms: i64, offset_minutes: i64) -> i64",
+            "    requires offset_minutes >= -1439 && offset_minutes <= 1439",
+            "    ensures result >= -106751991169 && result <= 106751991168"
+          ],
+          "id": "std.time.local_day_index",
+          "kind": "function",
+          "name": "local_day_index",
+          "requires": 1
         }
       ],
       "dependency": "std.time = \"^0.1.0\"",

@@ -183,3 +183,50 @@ fn value_names_stay_ordinary_without_any_unsigned_literal() {
         assert_eq!(crate::format::canonical(&accepted(&canonical)), canonical);
     }
 }
+
+#[test]
+fn unsigned_word_stays_out_of_public_scalar_signatures_and_aggregate_payloads() {
+    use crate::abi_report::scalar_export::admission;
+
+    let source = accepted(
+        r#"module words;
+@id("words.take") fn take(n: u32) -> i64 { if n > 0u32 { 1 } else { 0 } }
+@id("words.give") fn give() -> u32 { 1u32 }
+@id("words.main") fn main() -> i64 { take(give()) }
+"#,
+    );
+    let status = |name: &str| admission(source.functions.iter().find(|f| f.name == name).unwrap());
+    assert_eq!(status("take"), Some("unsupported_parameter_type"));
+    assert_eq!(status("give"), Some("unsupported_result_type"));
+    assert_eq!(status("main"), None);
+
+    for ty in ["Map<u32, i64>", "Map<i64, u32>"] {
+        let map =
+            format!("module words; fn bad(m: borrow {ty}) -> i64 {{ 0 }} fn main() -> i64 {{ 0 }}");
+        assert_eq!(
+            crate::parse(&map, "width.spx").unwrap_err().code,
+            "SPX-T274"
+        );
+    }
+    for (declaration, code) in [
+        (
+            r#"@id("words.item") class Item { @id("words.item.x") x: u32, }"#,
+            "SPX-T223",
+        ),
+        (
+            r#"@id("words.choice") variant Choice {
+            @id("words.choice.a") A { @id("words.choice.a.x") x: u32, },
+        }"#,
+            "SPX-T215",
+        ),
+        ("fn bad(m: borrow Set<u32>) -> i64 { 0 }", "SPX-T223"),
+        ("fn bad(m: Result<i64, u32>) -> i64 { 0 }", "SPX-T223"),
+    ] {
+        refused(
+            &parse(&format!(
+                "module words; {declaration} fn main() -> i64 {{ 0 }}"
+            )),
+            code,
+        );
+    }
+}

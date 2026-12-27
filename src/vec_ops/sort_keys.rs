@@ -559,12 +559,36 @@ fn source_field<'a>(fields: &'a [crate::ast::FieldDeclaration], name: &str) -> O
         .map(|f| f.stable_id.as_str())
 }
 
+#[cfg(test)]
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
     let (element, layout, fields) = source_layout(declaration)?;
     Descriptor::from_selector(element, layout, value, |name| {
         Some(DeclarationId::new_unfunded_borrowed(source_field(
             fields, name,
         )?))
+    })
+}
+
+/// Authenticate the same one-key ascending selector as the owned sort
+/// descriptor. Only the layout strings need backing during the callback.
+pub(super) fn with_source_field<T>(
+    declaration: &crate::ast::TypeDeclaration,
+    value: String,
+    use_field: impl FnOnce(FieldWire<'_>) -> Option<T>,
+) -> Option<T> {
+    let (element, layout, fields) = source_layout(declaration)?;
+    let selection = selector(&value)?;
+    let &[(name, false)] = selection.keys() else {
+        return None;
+    };
+    let field = source_field(fields, name)?;
+    reserve_wire(&element, &layout, std::iter::once((field, false)))?;
+    // The formatted selector was temporary in the owned path too.
+    drop(value);
+    use_field(FieldWire {
+        element: &element,
+        layout: &layout,
+        field,
     })
 }
 
@@ -620,3 +644,6 @@ pub(crate) fn uses(program: &crate::hir::ResolvedProgram) -> bool {
 mod source_identity_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod source_field_tests;

@@ -81,6 +81,7 @@ pub(crate) fn resolve(
     Some(result)
 }
 /// Source-owned independent derivation; never accepts resolved layout facts.
+#[cfg(test)]
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, name: &str) -> Option<Descriptor> {
     if !declaration.invariants().is_empty()
         || !crate::source_verify::owned_leaf_declaration_admitted(declaration, &|_| false)
@@ -108,6 +109,46 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, name: &str) -> O
     result.reserve_identity()?;
     Some(result)
 }
+fn with_source<T>(
+    declaration: &crate::ast::TypeDeclaration,
+    name: &str,
+    finish: impl FnOnce(FieldWire<'_>) -> Option<T>,
+) -> Option<T> {
+    if !declaration.invariants().is_empty()
+        || !crate::source_verify::owned_leaf_declaration_admitted(declaration, &|_| false)
+        || !super::field_unique::literal(name)
+    {
+        return None;
+    }
+    let crate::ast::TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return None;
+    };
+    let field = fields.iter().find(|f| f.name == name)?;
+    if !super::ast_element_is_admitted(&field.ty) {
+        return None;
+    }
+    sort_keys::with_source_field(
+        declaration,
+        crate::bounded_output::budgeted_format(format_args!("{name}:asc")),
+        |wire| {
+            wire.reserve(PREFIX)?;
+            finish(wire)
+        },
+    )
+}
+
+/// Validation discards the descriptor before any output reservation.
+pub(crate) fn validate_source(declaration: &crate::ast::TypeDeclaration, name: &str) -> Option<()> {
+    with_source(declaration, name, |_| Some(()))
+}
+
+pub(crate) fn source_identity(
+    declaration: &crate::ast::TypeDeclaration,
+    name: &str,
+) -> Option<String> {
+    with_source(declaration, name, |wire| wire.encode(PREFIX))
+}
+
 pub(crate) fn replay(
     index: &DeclarationIndex,
     element: &ResolvedType,

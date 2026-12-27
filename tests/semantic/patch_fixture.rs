@@ -73,6 +73,7 @@ pub(super) fn first_call<'a>(
             .find_map(|arg| first_call(arg, template)),
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)

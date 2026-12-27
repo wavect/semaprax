@@ -214,6 +214,7 @@ pub(super) fn assert_scoped_row_reads(program: &semaprax::hir::ResolvedProgram, 
                 }
                 E::Int(_)
                 | E::Int32(_)
+                | E::Uint32(_)
                 | E::Char(_)
                 | E::Uint8(_)
                 | E::Usize(_)

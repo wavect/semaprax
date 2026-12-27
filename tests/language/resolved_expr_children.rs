@@ -72,6 +72,7 @@ pub(crate) fn children(expression: &hir::ResolvedExpr) -> Vec<&hir::ResolvedExpr
         }
         hir::ResolvedExprKind::Int(_)
         | hir::ResolvedExprKind::Int32(_)
+        | hir::ResolvedExprKind::Uint32(_)
         | hir::ResolvedExprKind::Char(_)
         | hir::ResolvedExprKind::Uint8(_)
         | hir::ResolvedExprKind::Usize(_)

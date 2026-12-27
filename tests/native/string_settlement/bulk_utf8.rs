@@ -144,7 +144,21 @@ fn json_value_copies_only_scanned_tokens_from_borrowed_input() {
 @id("probe.read") fn read(text: borrow str) -> i64 {
     match json_parse(text) { Ok(value) => 1, Err(error) => 0, }
 }
-@id("probe.main") fn main() -> i64 { previous(str "[]") + read(str "[]") }
+@id("probe.limit") fn limit() -> i64 {
+    let mut text = "0x";
+    for i in 0..21 { text = string_repeat(text, 2); }
+    let at = match json_parse(text) {
+        Ok(value) => false,
+        Err(error) => error == "expected the end of the text at byte 1 (line 1, column 2)",
+    };
+    text += "x";
+    let over = match json_parse(text) {
+        Ok(value) => false,
+        Err(error) => error == "the text is longer than 4194304 bytes at byte 4194304 (line 1, column 4194305)",
+    };
+    if at && over { 42 } else { 0 }
+}
+@id("probe.main") fn main() -> i64 { previous(str "[]") + read(str "[]") + limit() }
 "#;
     let program = checked(source);
     let generated = codegen::emit_c(&program).unwrap();
@@ -167,9 +181,10 @@ static void *observe_json(const char *caller, void *out, const void *input, size
     let probe = format!(
         "{STDIO}\n{OBSERVER}\n{COPY_OBSERVER}\n{reads}\n#undef malloc\n#undef free\n\
          #define main fixture_generated_main\n{generated}\n#undef main\n#undef memcpy\n\
-         #define FIXTURE_PREVIOUS {}\n#define FIXTURE_READ {}\n{}",
+         #define FIXTURE_PREVIOUS {}\n#define FIXTURE_READ {}\n#define FIXTURE_LIMIT {}\n{}",
         symbol("probe.previous"),
         symbol("probe.read"),
+        symbol("probe.limit"),
         include_str!("bulk_utf8/json_value.c")
     );
     compile_and_run("json-value-borrow", &probe, false);

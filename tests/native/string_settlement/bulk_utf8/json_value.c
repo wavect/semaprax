@@ -38,6 +38,14 @@ int main(void) {
     validation_reads = 0;
     check_json(padded, 1, 1, 4);
     REQUIRE(validation_reads >= 2 * 8192); /* both validated roots */
+    /* Large strings originate inside the program. A foreign borrowed root
+     * is independently bounded at 65,536 bytes. */
+    struct spx_status_entry entries[8];
+    struct spx_context context = {0};
+    REQUIRE(spx_context_init(&context, 73, entries, 8, NULL, NULL, NULL));
+    int64_t result = -1;
+    REQUIRE(FIXTURE_LIMIT(&context, &result) == SPX_STATUS_SUCCESS);
+    REQUIRE(result == 42 && context.call_depth == 0 && context.borrowed_str_depth == 0);
     (void)puts("native-ordinary-strings-settled");
     return 0;
 }

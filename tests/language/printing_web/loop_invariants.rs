@@ -542,24 +542,55 @@ fn canonical_vector_calls_in_a_quantifier_are_not_locals() {
 #[path = "loop_invariants/comparisons.rs"]
 mod comparisons;
 
+fn round_trip(source: &str, clause: &str) -> String {
+    let path = "main.spx";
+    let printed = semaprax::formatted(source, path).unwrap();
+    assert!(printed.contains(clause), "{printed}");
+    assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    let mut original = semaprax::check(source, path).unwrap();
+    semaprax::write_main_identity(&mut original);
+    let reparsed = semaprax::check(&printed, path).unwrap();
+    assert_eq!(
+        graph::to_json(&original).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    printed
+}
+
+/// #3240: a borrowed text slot checks the path at run time, including
+/// the first failure after one admissible element. Empty lists pass.
+#[test]
+fn borrowed_text_quantifiers_keep_the_element_and_the_first_rejected_index() {
+    let source = r#"fn allowed(path: borrow str) -> bool
+{
+    !path.starts_with("/") && !path.contains("..")
+}
+
+fn files(paths: borrow Vec<string>) -> i64
+    requires forall p in paths: allowed(p)
+{
+    1
+}
+
+fn main() -> i64
+{
+    let empty: Vec<string> = [];
+    let paths: Vec<string> = ["src/a", "docs/é", "tests/b"];
+    files(empty) + files(paths)
+}
+"#;
+    let clause = "requires forall p in paths: allowed(p)";
+    let printed = round_trip(source, clause);
+    default_prints(&printed, 2, "");
+    let rejected = source.replace("docs/é", "../b").replace("tests/b", "/c");
+    let printed = round_trip(&rejected, clause);
+    let first = " in auto:main.files\n  arguments: p_index = 1";
+    default_fails(&printed, [first; 2], "semaprax.contract.v1 1");
+}
+
 /// #3214: a list index used for diagnostics is never an implicit source binding.
 #[test]
 fn list_quantifier_indices_do_not_capture_authored_names() {
-    fn round_trip(source: &str, clause: &str) -> String {
-        let path = "main.spx";
-        let printed = semaprax::formatted(source, path).unwrap();
-        assert!(printed.contains(clause), "{printed}");
-        assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
-        let mut original = semaprax::check(source, path).unwrap();
-        semaprax::write_main_identity(&mut original);
-        let reparsed = semaprax::check(&printed, path).unwrap();
-        assert_eq!(
-            graph::to_json(&original).unwrap(),
-            graph::to_json(&reparsed).unwrap()
-        );
-        printed
-    }
-
     for (binder, index) in [("x", "x_index_1"), ("y", "y_index")] {
         let clause = format!("requires forall {binder} in v: {binder} == 7 && x_index == 0usize");
         let source = format!(

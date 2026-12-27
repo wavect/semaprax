@@ -80,6 +80,25 @@ Neither tool writes a source file. A short correction can cost more bytes
 than sending the whole candidate. Wire size measures neither editing effort
 nor tokens or monetary cost.
 
+### Wire measurements
+
+These are complete compact JSON `["run",payload]` frames in bytes. For the
+[retry fixtures](../../benchmarks/cross-language-v1/landscape/independent_retry.py)
+both `x - 1` and `x + 1` have the stated cost **per attempt** against the
+same original `x`. The manual edit replaces the entire expression. The
+sender retains the shared `x` and inserts the remaining four bytes. The
+tiny control uses the `abc` to `zbc` edit above.
+
+| Original bytes | Whole file as `{"app":text}` | Manual edit | Sender |
+| ---: | ---: | ---: | ---: |
+| 282 | 327 | 96 | 95 |
+| 2,217 | 2,412 | 98 | 97 |
+| 4,313 | 4,668 | 98 | 97 |
+| 3 | 21 | 88 | 88 |
+
+The digest dominates the tiny case. The counts exclude the initial
+handoff, replies, final file, and local input to the sender.
+
 ## Resident edits
 
 `resident.py` checks one local UTF-8 snapshot and successive rounds of byte

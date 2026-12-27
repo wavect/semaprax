@@ -43,3 +43,28 @@ cargo run --locked --offline --manifest-path examples/calculator-rust/Cargo.toml
 Darwin deliberately admits `/usr/bin/libtool -static -D`; `ar` and `llvm-ar`
 are not substitutes for that frozen archive plan. The generated directory is
 local evidence and must not be committed.
+
+## Build the callback SDK directly from stdin
+
+With the builder binary on `PATH` and the platform tools configured as above,
+run these commands from the repository root. Set `WORK` to an existing fresh
+absolute directory on the build volume. Copy the consumer package with its
+relative dependency intact, then create its lockfile offline after publication.
+
+```sh
+cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+semaprax-native-rust-sdk source --stdin \
+  --export calculator.callback.apply --import calculator.callback.adjust \
+  --output "$WORK/callback-sdk" < examples/calculator-rust/callback.spx
+cargo generate-lockfile --offline --manifest-path "$WORK/callback-consumer/Cargo.toml"
+cargo run --locked --offline --manifest-path "$WORK/callback-consumer/Cargo.toml"
+```
+
+The first command after the copy prints a JSON receipt for the generated
+SDK. Its output directory must be absent. The example import has an empty
+effect set, so no `--capability` is needed. The Rust consumer calls the
+checked SEMAPRAX export, which calls the Rust host. The consumer also
+checks semantic and host failures, an invalid status class and a caught
+callback panic before printing `42`. Use a fresh directory to repeat the
+build. The CLI uses the same [Native Rust SDK](../../docs/NATIVE-RUST-INTEROP-V1.md)
+as the setup package.

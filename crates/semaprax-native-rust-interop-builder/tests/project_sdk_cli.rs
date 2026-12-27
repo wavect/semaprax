@@ -11,6 +11,8 @@ mod fixture_lock;
 mod indexed_diagnostics;
 #[path = "project_sdk_cli/indexed_prepare.rs"]
 mod indexed_prepare;
+#[path = "project_sdk_cli/source_cli.rs"]
+mod source_cli;
 
 struct TestRoot(PathBuf);
 
@@ -255,7 +257,9 @@ fn a_project_with_a_profile_is_refused_by_name_and_pointed_to_the_build_command(
 fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() {
     let root_source = include_str!("../src/bin/semaprax-native-rust-sdk.rs");
     let indexed_source = include_str!("../src/bin/semaprax-native-rust-sdk/indexed_project_cli.rs");
-    let source = format!("{root_source}{indexed_source}");
+    let source_cli = include_str!("../src/bin/semaprax-native-rust-sdk/source_cli.rs");
+    let source = format!("{root_source}{indexed_source}{source_cli}");
+    assert_eq!(source.matches("build_native_rust_sdk(").count(), 1);
     assert_eq!(source.matches("build_project_native_rust_sdk(").count(), 1);
     for required in [
         "semaprax.project-native-rust-sdk-result.v1",
@@ -283,6 +287,12 @@ fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() 
         "CLANG",
         "SEMAPRAX_ARCHIVER",
     ] {
+        if forbidden != "build_native_rust_sdk(" {
+            assert!(
+                !source_cli.contains(forbidden),
+                "source CLI added {forbidden}"
+            );
+        }
         assert!(
             !root_source.contains(forbidden),
             "CLI surface admitted forbidden authority/default `{forbidden}`"

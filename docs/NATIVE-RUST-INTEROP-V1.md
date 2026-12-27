@@ -598,6 +598,30 @@ path-, source-, and tool-output-free. A Project with a profile is refused with
 rust`. The builder remains the sole owner of fresh-child admission, held-path
 authentication, tool execution, and publication.
 
+For one standalone source, use
+`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] --output <fresh-absolute-path>`.
+The options may appear in any order. Supply `--stdin` and `--output` once
+each. Repeat the selection options once per ID, with 1–32 exports, 0–32
+imports and 0–64 capabilities. Each value is one argument of 1–128 ASCII
+bytes drawn from lowercase letters, digits, underscore, dot and hyphen.
+A leading hyphen is reserved for options. IDs must be unique within each
+list, and exports and imports must be disjoint. The builder checks the
+selected closure and exact capability set derived from the selected imports.
+
+The command reads up to 16,777,216 bytes of nonempty UTF-8 from stdin,
+probing at most one more byte for overflow. It passes the input to
+`build_native_rust_sdk` with the fixed diagnostic name `stdin.spx`.
+There is no source file lookup, Project discovery or implicit capability.
+The same held-tool checks, target limits, digest rules, fresh publication
+and callback ABI apply. This route does not authorize Wasm imports.
+A successful command emits one compact JSON object followed by LF with
+ordered keys `crate_name`, `manifest_digest`, `schema`, `target_triple`
+and schema `semaprax.native-rust-sdk-result.v1`. Invalid arguments exit 2
+with `SPX-B112`. Input or builder refusal exits 1 with a code and fixed
+message on stderr, without source, paths or tool output. An output-stream
+failure after publication reports `SPX-I233` and cannot undo the build.
+See the [callback consumer](../examples/calculator-rust/README.md).
+
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection
 file has schema `semaprax.indexed-project-selection.v1` and a nonempty

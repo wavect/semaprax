@@ -642,9 +642,9 @@ fn language_server_imports_resolve_split_module_headers_in_current_project_text(
     let base = BASE.replace(
         r#"@id("family.twice")"#,
         r#"@id("family.pet")
-fn pet() -> string
+fn pet() -> i64
 {
-    "🐈"
+    if "🐈" == "π" { 0 } else { 1 }
 }
 
 @id("math.twice")"#,
@@ -699,7 +699,10 @@ fn main() -> i64
     let edited = split
         .replace("family . base", "family . // split here\nbase")
         .replace("fn twice(", "fn doubled(")
-        .replace("\n    \"🐈\"\n}\n\n@id(\"math.twice\")\n", " \"🐈\" } @id(\"math.twice\") ");
+        .replace(
+            "\n    if \"🐈\" == \"π\" { 0 } else { 1 }\n}\n\n@id(\"math.twice\")\n",
+            " if \"🐈\" == \"π\" { 0 } else { 1 } } @id(\"math.twice\") ",
+        );
     for (version, source, name) in [(2, &split, "twice"), (3, &edited, "doubled")] {
         assert!(!source.contains("family.base"));
         let report = session.change(&provider, version, source);

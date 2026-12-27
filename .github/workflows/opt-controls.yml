@@ -188,6 +188,7 @@ jobs:
           cases=(
             language_server::names::language_server_nested_manifest_skips_only_unlisted_projects_within_the_open_folder
             language_server::names::language_server_nested_manifest_keeps_the_nearest_owner_and_its_refusals
+            language_server::hierarchy::language_server_imports_resolve_split_module_headers_in_current_project_text
           )
           check_rows --test projections "${cases[@]}"
           exit "$failed"

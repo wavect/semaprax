@@ -82,3 +82,13 @@ worker settlement before return on success and competing failures. It
 requires Clang. Other cases compare interpreter, native and Web results
 and diagnostics, check format and graph round trips, and reject unsafe
 shapes. Native and Web checks require Clang and Node respectively.
+
+The worker exhaustion regression runs the same native code with the
+worker guard disabled, with creation forced to return `EAGAIN`, and with
+ordinary pthread calls. In two successive successful pairs it requires
+two attempts and two joins on the worker path, two attempts and no joins
+on exhaustion, and no attempts with the guard disabled. Both children
+must enter exactly once per successful pair. On a left failure only an
+already dispatched right child runs. All three paths must agree on the
+exit status and exact diagnostic. These counts do not measure scheduling
+latency or imply that a small pair benefits from dispatch.

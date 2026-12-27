@@ -176,3 +176,103 @@ static void meet(void) {
         }
     }
 }
+
+/// Count actual attempts, joins and body entries separately. A failed
+/// pthread_create has no child to drain. The sequential arm disables the
+/// worker guard and otherwise uses exactly the same generated C.
+#[cfg(unix)]
+#[test]
+fn scoped_worker_exhaustion_preserves_serial_order_without_replaying_children() {
+    use super::{command_available, Fixture};
+    if !command_available("clang") {
+        return;
+    }
+    let probe = r#"#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+static int attempts, joins, live;
+static atomic_int left_entries, right_entries;
+static int mode(void) { return getenv("PAIR_MODE")[0]; }
+static int create_probe(pthread_t *worker, const pthread_attr_t *attr,
+                        void *(*call)(void *), void *input) {
+    ++attempts;
+    if (live) abort();
+    if (mode() == 'F') return EAGAIN;
+    int rc = pthread_create(worker, attr, call, input);
+    if (!rc) ++live;
+    return rc;
+}
+static int join_probe(pthread_t worker, void **result) {
+    if (live != 1) abort();
+    ++joins;
+    int rc = pthread_join(worker, result);
+    if (!rc) --live;
+    return rc;
+}
+static void report(void) {
+    if (live) abort();
+    fprintf(stderr, "dispatch=%d,%d,%d,%d\n", attempts, joins,
+            atomic_load(&left_entries), atomic_load(&right_entries));
+}
+"#;
+    let right = PAIR.replace("requires x > 0", "requires x > 1");
+    let both = right.replace("x * 2", "1 / x").replace("n = 2", "n = 0");
+    let twice = PAIR.replace(
+        "pair.left * 10 + pair.right",
+        "let other = parallel(twice(n), next(1));\n    pair.left * 10 + other.right",
+    );
+    for (source, status, pairs) in [(twice, 0, 2), (right, 70, 1), (both, 71, 1)] {
+        let program = parse(&source, Path::new("pair.spx")).unwrap();
+        let c = codegen::emit_c(&program).unwrap();
+        let signature = "int64_t spx_param_0, int64_t *spx_result_out) {";
+        assert_eq!(c.matches(signature).count(), 2);
+        // Only the right child takes 1, including on the failing paths.
+        let instrumented = c
+            .replace(signature, &format!("{signature}\n    atomic_fetch_add(spx_param_0 == 1 ? &right_entries : &left_entries, 1);"))
+            .replace("if (ctx->trace == NULL && sizeof(struct spx_context)", "if (mode() != 'S' && ctx->trace == NULL && sizeof(struct spx_context)")
+            .replace("pthread_create(&worker,", "create_probe(&worker,")
+            .replace("pthread_join(worker,", "join_probe(worker,")
+            .replace("int main(void) {", "int main(void) { alarm(15); if (atexit(report)) abort();");
+        let fixture = Fixture::new(&source);
+        let exe = fixture.root.join("pair-exhaustion");
+        codegen::compile_native_executable(&format!("{probe}{instrumented}"), &exe).unwrap();
+        let mut reference = None;
+        for mode in ["S", "F", "W"] {
+            let out = std::process::Command::new(&exe)
+                .env("PAIR_MODE", mode)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(status), "{mode} {out:?}");
+            assert_eq!(out.stdout, if status == 0 { "42\n" } else { "" }.as_bytes());
+            let attempts = if mode == "S" { 0 } else { pairs };
+            let joins = if mode == "W" { pairs } else { 0 };
+            let rights = if status == 71 && mode != "W" {
+                0
+            } else {
+                pairs
+            };
+            let counts = format!("dispatch={attempts},{joins},{pairs},{rights}\n");
+            let stderr = String::from_utf8(out.stderr).unwrap();
+            let diagnostic = stderr
+                .strip_suffix(&counts)
+                .unwrap_or_else(|| panic!("{mode} {stderr}"));
+            match status {
+                0 => assert!(diagnostic.is_empty()),
+                70 => assert!(diagnostic.contains("requires x > 1")),
+                _ => assert_eq!(
+                    diagnostic,
+                    "SEMAPRAX checked arithmetic failure: invalid division\n"
+                ),
+            }
+            assert_eq!(
+                reference.get_or_insert_with(|| diagnostic.to_owned()),
+                diagnostic
+            );
+        }
+        std::fs::remove_file(exe).unwrap();
+        fixture.cleanup();
+    }
+}

@@ -174,6 +174,57 @@ impl<'a> Translator<'a> {
         }
     }
 
+    /// Only the direct constructor is special. Each initializer uses the
+    /// existing checked expression translator, in source order, exactly once.
+    pub(super) fn view(
+        &mut self,
+        function: &'a Function,
+        params: &[Bound],
+    ) -> Result<String, Vec<Diagnostic>> {
+        let mut body = &function.body;
+        while let ExprKind::Block { statements, tail } = &body.kind {
+            if !statements.is_empty() {
+                break;
+            }
+            body = tail;
+        }
+        let ExprKind::ConstructRecord {
+            type_name,
+            type_arguments,
+            fields,
+            ..
+        } = &body.kind
+        else {
+            return Err(vec![outside(
+                "a view without a direct record literal",
+                body,
+            )]);
+        };
+        if !matches!(&function.return_type, Type::Named { name, .. } if name == type_name)
+            || !type_arguments.is_empty()
+        {
+            return Err(vec![outside("this view constructor", body)]);
+        }
+        self.enter(params);
+        self.used.clear();
+        let mut out = String::from("(r) => { ");
+        let mut properties = Vec::new();
+        for field in fields {
+            let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
+            let name = &field.name;
+            if !matches!(
+                (name.as_str(), ty),
+                ("title" | "subtitle" | "badge", Ty::Str) | ("highlight", Ty::Bool)
+            ) {
+                return Err(vec![outside("this view field", &field.value)]);
+            }
+            out.push_str(&format!("const view_{name} = {value}; "));
+            properties.push(format!("{name}: view_{name}"));
+        }
+        out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));
+        Ok(out)
+    }
+
     /// One computed field object for `<entity>_<name>`.
     pub(super) fn computed(
         &mut self,

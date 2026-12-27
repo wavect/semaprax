@@ -837,3 +837,4 @@ fn v3_runtime_security_migration_and_cross_row_contracts() {
 }
 mod creation_policy;
 mod sg_regressions;
+mod views;

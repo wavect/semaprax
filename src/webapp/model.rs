@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 mod v3;
+mod views;
 
 use super::translate::{self, Bound, Translator};
 use super::{shape_error, snake, Ty, FIELD_TYPE_HELP};
@@ -35,6 +36,7 @@ pub(super) struct Entity {
     pub(super) fields: Vec<Field>,
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
+    pub(super) view: Option<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -68,6 +70,7 @@ enum Kind {
     CanRead,
     CanWrite,
     Computed,
+    View,
 }
 
 /// A computed field's signature, known before any body is translated so
@@ -258,6 +261,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
+    let views = views::separate(program, &mut entities, &enums)?;
+
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
     let mut signatures = Vec::new();
@@ -266,7 +271,11 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             continue;
         };
         let suffix = function.name[prefix + 1..].to_owned();
-        let kind = kind(&entities[index], &suffix);
+        let kind = if views.contains(function.name.as_str()) {
+            Kind::View
+        } else {
+            kind(&entities[index], &suffix)
+        };
         if kind == Kind::Computed {
             let fields = &entities[index].fields;
             signatures.push(ComputedSignature {
@@ -401,6 +410,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
+            Kind::View => translator
+                .view(function, &bound)
+                .map(|view| entity.view = Some(view)),
             Kind::Valid => translator
                 .rules(function, &bound)
                 .map(|rules| entity.rules.extend(rules)),

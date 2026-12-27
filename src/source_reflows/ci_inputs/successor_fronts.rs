@@ -910,6 +910,66 @@ fn next_emission_before(owner: &str, source: &str, supplied: &str, actual: &str)
     Some(restored)
 }
 
+// Three constructor rows acquired exact successors in #3236 and #3238.
+// Hold the complete file through the original 903 inverse. Only its final
+// predecessor and the physical source are legal caller inputs.
+fn carrier903_front(source: &str) -> Option<(&'static str, String)> {
+    let (physical, length, sha, call) = match source {
+        "src/workspace_graph/expected_projection/call_carriers.rs" => (
+            include_str!("../../workspace_graph/expected_projection/call_carriers.rs"),
+            26674,
+            "e62b0fb16617d91e4080f6d67c54ebeed91e4dd8dec04f729ceb477d850672c8",
+            None,
+        ),
+        "src/workspace_graph/expected_projection/call_carriers_directory.rs" => (
+            include_str!("../../workspace_graph/expected_projection/call_carriers_directory.rs"),
+            32588,
+            "26180cf1c9f6ee9439e644c5c0ea0ab267edeac9ed86697d3b8a722ac783b08f",
+            Some(11438),
+        ),
+        "src/workspace_graph/expected_projection/call_carriers_directory/reused.rs" => (
+            include_str!(
+                "../../workspace_graph/expected_projection/call_carriers_directory/reused.rs"
+            ),
+            7094,
+            "512ab4e376aac650170855c47e10b8b7bcc2f2965d4c037a6ffeedf25040162e",
+            Some(2492),
+        ),
+        _ => return None,
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
+    let mut previous = reader::read(&path, length, sha, 2_097_152).unwrap();
+    assert_eq!(previous, physical, "complete #903 carrier successor");
+    if let Some(at) = call {
+        let line = "        if compiler_dispatch(name, arity, proof) {\n";
+        assert_eq!(previous.get(at..at + line.len()), Some(line));
+        previous.replace_range(
+            at..at + line.len(),
+            "        if compiler_dispatch(name, proof) {\n",
+        );
+    } else {
+        // Remove the empty-name guard, then bind the whole arity-aware
+        // checkpoint before reversing its dispatch and caller changes.
+        previous.replace_range(4425..4465, "");
+        previous.replace_range(1088..2042, "");
+        assert_eq!(previous.len(), 25680);
+        assert_eq!(
+            digest(&previous),
+            "29a35022a34e8bc957fa5c0a7e61b405c3e07b521d09096d04fe1f9e98cfbb42"
+        );
+        previous.replace_range(9529..9576, "    if compiler_dispatch(name, proof) {\n");
+        previous.replace_range(
+            8636..8762,
+            "        || crate::string_ops::by_name(name).is_some()\n",
+        );
+        previous.replace_range(
+            7622..8427,
+            "fn compiler_dispatch(name: &str, proof: &mut Proof) -> bool {\n",
+        );
+    }
+    Some((physical, previous))
+}
+
 // Exact full physical source and named pre-903 view; every old route stays strict.
 pub(super) fn constructor903_before(source: &str, supplied: &str) -> Option<String> {
     const FRONT: &str = include_str!("../next_custody_fronts.json");
@@ -930,12 +990,17 @@ pub(super) fn constructor903_before(source: &str, supplied: &str) -> Option<Stri
         .try_into()
         .unwrap();
     let sha = row["current"]["sha256"].as_str().unwrap();
-    let checkpoint = history::slot(source, sha)
-        .map(|(part, index)| history::restore(source, &history::records(part)[index]));
-    let physical = if checkpoint.is_some() {
-        history::compiled(source)
+    let direct;
+    let (physical, checkpoint) = if let Some((part, index)) = history::slot(source, sha) {
+        (
+            history::compiled(source),
+            Some(history::restore(source, &history::records(part)[index])),
+        )
+    } else if let Some((physical, prior)) = carrier903_front(source) {
+        (physical, Some(prior))
     } else {
-        &acquire(source, length, sha)
+        direct = acquire(source, length, sha);
+        (direct.as_str(), None)
     };
     let actual = checkpoint.as_deref().unwrap_or(physical);
     assert_eq!(actual.len(), length);
@@ -995,6 +1060,16 @@ fn constructor903_history_only_admits_physical_and_named_predecessor_bytes() {
         let sha = row["current"]["sha256"].as_str().unwrap();
         let physical = if history::slot(source, sha).is_some() {
             history::compiled(source).to_owned()
+        } else if let Some((physical, checkpoint)) = carrier903_front(source) {
+            assert_ne!(checkpoint, physical);
+            assert_eq!(digest(&checkpoint), sha);
+            assert!(
+                std::panic::catch_unwind(|| constructor903_before(source, &checkpoint)).is_err()
+            );
+            let mut altered = physical.to_owned();
+            altered.replace_range(..1, "!");
+            assert!(std::panic::catch_unwind(|| constructor903_before(source, &altered)).is_err());
+            physical.to_owned()
         } else {
             reader::read(
                 &path,

@@ -46,7 +46,7 @@ impl<'p> Lookup<'p> for Linear<'p> {
         proof.bytes = proof
             .bytes
             .saturating_add(2 * size_of::<Loan<'_>>() + 2 * size_of::<&mut Self>());
-        if compiler_dispatch(name, proof) {
+        if compiler_dispatch(name, arity, proof) {
             return Loan::NONE;
         }
         for interface in &program.interfaces {

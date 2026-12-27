@@ -175,8 +175,8 @@
   "successor_sources": {
     "src/workspace_graph/expected_projection/call_carriers.rs": {
       "current": {
-        "length": 24858,
-        "sha256": "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"
+        "length": 25680,
+        "sha256": "29a35022a34e8bc957fa5c0a7e61b405c3e07b521d09096d04fe1f9e98cfbb42"
       },
       "edits": [
         {
@@ -208,13 +208,31 @@
           "end": 20198,
           "after": ",\n            ",
           "before": ""
+        },
+        {
+          "start": 7622,
+          "end": 8427,
+          "after": "// Added to the original (name, result) invoice for every reached query.\n// Pay arity at both call boundaries, the stream and nested string name\n// loans, option producers/receivers and the by_call filter's captured\n// arity and borrowed op. Short-circuit paths keep the full envelope.\nconst DISPATCH_EXTRA: usize = std::mem::size_of::<(\n    [usize; 4],\n    [&str; 4],\n    [Option<crate::stdin_stream_ops::PureOp>; 2],\n    [Option<crate::string_ops::StringOp>; 2],\n    [&usize; 2],\n    [&crate::string_ops::StringOp; 2],\n    [bool; 8],\n)>();\n\nfn compiler_dispatch(name: &str, arity: usize, proof: &mut Proof) -> bool {\n    #[cfg(test)]\n    if tests::dispatch::previous_selected() {\n        return tests::dispatch::previous(name, proof);\n    }\n    proof.bytes = proof.bytes.saturating_add(DISPATCH_EXTRA);\n",
+          "before": "fn compiler_dispatch(name: &str, proof: &mut Proof) -> bool {\n"
+        },
+        {
+          "start": 8636,
+          "end": 8762,
+          "after": "        || crate::stdin_stream_ops::pure_by_name(name).is_some()\n        || crate::string_ops::by_call(name, arity).is_some()\n",
+          "before": "        || crate::string_ops::by_name(name).is_some()\n"
+        },
+        {
+          "start": 9529,
+          "end": 9576,
+          "after": "    if compiler_dispatch(name, arity, proof) {\n",
+          "before": "    if compiler_dispatch(name, proof) {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_directory.rs": {
       "current": {
-        "length": 32581,
-        "sha256": "61e1f8044b41da8c6cb4a9119cba6e0f5d76e468c38eb671a34f6b5d4898ada4"
+        "length": 32588,
+        "sha256": "26180cf1c9f6ee9439e644c5c0ea0ab267edeac9ed86697d3b8a722ac783b08f"
       },
       "edits": [
         {
@@ -264,13 +282,19 @@
           "end": 26743,
           "after": ",\n            ",
           "before": ""
+        },
+        {
+          "start": 11438,
+          "end": 11489,
+          "after": "        if compiler_dispatch(name, arity, proof) {\n",
+          "before": "        if compiler_dispatch(name, proof) {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_joint.rs": {
       "current": {
-        "length": 57247,
-        "sha256": "18a1bc5732de95d7db69083a665f491fc0d4ee6da476c920b1a23dc194f85edd"
+        "length": 58517,
+        "sha256": "fae07ddfa409ca8290bdd70437ccc80f50893f4d5f90cd55e191ba2b66d5df38"
       },
       "edits": [
         {
@@ -434,13 +458,31 @@
           "end": 57051,
           "after": "#[test]\nfn nominal_projections_require_modular_authority_and_never_grant_scalar_retention() {\n    let source = r#\"module census;\n@id(\"row\") record Row { @id(\"value\") value:i64, }\n@id(\"read\") fn read(row:Row)->i64 { row.value }\n\"#;\n    let program = crate::parse(source, \"census.spx\").unwrap();\n    let function = &program.functions[0];\n    let mut local = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    let mut modular = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    assert!(!ordinary_data_for::<false>(function, &mut local));\n    assert!(ordinary_data_for::<true>(function, &mut modular));\n    assert_eq!(local.bytes, modular.bytes);\n    let ExprKind::Block { tail, .. } = &function.body.kind else {\n        panic!()\n    };\n    assert!(matches!(tail.kind, ExprKind::Project { .. }));\n    assert!(!supported::<false>(tail, &mut local));\n    assert!(supported::<true>(tail, &mut modular));\n    assert!(!local.retention_closed && !modular.retention_closed);\n    assert_eq!(local.bytes, modular.bytes);\n    assert!(!plain::<true>(&Type::Named {\n        name: \"Row\".into(),\n        arguments: vec![Type::I64]\n    }));\n}\n\n#[test]\nfn deferred_filter_preserves_joint_census_on_linear_and_indexed_paths() {\n    use std::fmt::Write as _;\n    for declarations in [2, 64, 129] {\n        for calls in [0u32, 64] {\n            let mut text = String::from(\"module lazy; @id(\\\"target\\\") fn target()->i64{1}\");\n            for index in 0..declarations - 2 {\n                write!(text, \" @id(\\\"pad{index}\\\") fn pad{index}()->i64{{0}}\").unwrap();\n            }\n            text.push_str(\" @id(\\\"main\\\") fn main()->i64{let mut value=0;\");\n            for _ in 0..96 {\n                text.push_str(\"value=value+1;\");\n            }\n            if calls > 0 {\n                let mut sum = \"target()\".to_owned();\n                for _ in 0..calls.ilog2() {\n                    sum = format!(\"({sum}+{sum})\");\n                }\n                text.push_str(&sum);\n                text.push('+');\n            }\n            text.push_str(\"value}\");\n            let programs = [crate::parse(&text, \"lazy.spx\").unwrap()];\n            let authored = crate::workspace_graph::index_authored(&programs).unwrap();\n            let context = Context {\n                program: &programs[0],\n                authored: &authored,\n                programs: &programs,\n            };\n            let observe =\n                || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n            let (old, old_allocation) = with_eager_names(observe);\n            let (current, current_allocation) = observe();\n            assert_eq!(current.0.roots, old.0.roots);\n            assert_eq!(current.0.roots, calls as usize);\n            assert_eq!(current.0.retained, old.0.retained);\n            assert_eq!(\n                (current.1.slots, current.1.bytes),\n                (old.1.slots, old.1.bytes)\n            );\n            assert_eq!(current_allocation, old_allocation);\n            assert_eq!(current_allocation.live, 0);\n            if calls == 0 {\n                assert!(current.0.bytes < old.0.bytes);\n            }\n            eprintln!(\n                \"joint name census declarations={declarations} calls={calls} old={} current={}\",\n                old.0.bytes, current.0.bytes\n            );\n        }\n    }\n}\n\n#[test]\nfn deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls() {\n    let mut program =\n        crate::parse(\"module lazy; @id(\\\"main\\\") fn main()->i64{1}\", \"lazy.spx\").unwrap();\n    for functions in [1, 0] {\n        assert_eq!(program.functions.len(), functions);\n        let programs = std::slice::from_ref(&program);\n        let authored = crate::workspace_graph::index_authored(programs).unwrap();\n        let context = Context {\n            program: &program,\n            authored: &authored,\n            programs,\n        };\n        let observe = || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n        let ((eager, eager_costs), eager_allocations) = with_eager_names(observe);\n        let ((lazy, lazy_costs), lazy_allocations) = observe();\n        assert_eq!(eager.roots, 0);\n        assert_eq!(lazy.roots, eager.roots);\n        assert_eq!(lazy.retained, eager.retained);\n        assert_eq!(\n            (lazy_costs.slots, lazy_costs.bytes),\n            (eager_costs.slots, eager_costs.bytes)\n        );\n        assert_eq!(lazy_allocations, eager_allocations);\n        assert_eq!(lazy_allocations.live, 0);\n        assert_eq!(\n            lazy.bytes.checked_sub(eager.bytes),\n            Some(\n                size_of::<LazyNames<'_>>() - size_of::<Names<'_>>()\n                    + LazyNames::CELL_INITIALIZER\n                    + functions * LazyNames::CELL_RESET\n            )\n        );\n        program.functions.clear();\n    }\n}\n\n",
           "before": ""
+        },
+        {
+          "start": 1412,
+          "end": 1463,
+          "after": "        if compiler_dispatch(name, arity, proof) {\n",
+          "before": "        if compiler_dispatch(name, proof) {\n"
+        },
+        {
+          "start": 45623,
+          "end": 46870,
+          "after": "// Neither proof can reopen within a function. Once both are lost,\n// supported() could only invalidate them again and charge classifier work.\n// Keep visiting every child, including free calls before final rollback.\n// Expand in place so the old visit loans suffice in both visitors.\nmacro_rules! classifier_needed {\n    ($proof:ident, $body:ident, $complete:ident) => {\n        'needed: {\n            #[cfg(test)]\n            use $crate::workspace_graph::expected_projection::call_carriers::joint::classifier_tests;\n            #[cfg(test)]\n            if classifier_tests::before() {\n                break 'needed $body || $proof.retention_closed;\n            }\n            if $proof.retention_closed {\n                break 'needed true;\n            }\n            $body && {\n                // With retention lost and body true the former test stopped\n                // at body. Pay the additional retention and completion reads\n                // and conjunction result, including when completion is false.\n                $proof.bytes = $proof.bytes.saturating_add(size_of::<[bool; 3]>());\n                *$complete\n            }\n        }\n    };\n}\n\n#[cfg(test)]\n#[path = \"shared_local_callees/classifier_tests.rs\"]\nmod classifier_tests;\n\n",
+          "before": ""
+        },
+        {
+          "start": 47623,
+          "end": 47679,
+          "after": "    if classifier_needed!(proof, body, body_complete) {\n",
+          "before": "    if body || proof.retention_closed {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs": {
       "current": {
-        "length": 31594,
-        "sha256": "a030300762235d4c3f690275628d819b9f2a85c9b9bceca4880bfcf75516f5c8"
+        "length": 31610,
+        "sha256": "c158e2787b441a02301eeb4e9a83c887273e6d7dba6d558005f36e1580af8c7c"
       },
       "edits": [
         {
@@ -790,13 +832,19 @@
           "end": 25459,
           "after": "::<true>",
           "before": ""
+        },
+        {
+          "start": 25371,
+          "end": 25427,
+          "after": "    if classifier_needed!(proof, body, body_complete) {\n",
+          "before": "    if body || proof.retention_closed {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_tests.rs": {
       "current": {
-        "length": 53693,
-        "sha256": "2836299b9f35665aac869a1a04cf706439322f7a197e37ba291b557fcd004371"
+        "length": 53763,
+        "sha256": "fba12bd6872c64a06ef4865c9ba15c127a034c78690c806b579efaf57adff2f0"
       },
       "edits": [
         {
@@ -906,6 +954,12 @@
           "end": 52324,
           "after": "",
           "before": "                            drop((full, retained));\n"
+        },
+        {
+          "start": 53693,
+          "end": 53763,
+          "after": "\n#[path = \"call_carriers/dispatch_tests.rs\"]\npub(super) mod dispatch;\n",
+          "before": ""
         }
       ]
     },

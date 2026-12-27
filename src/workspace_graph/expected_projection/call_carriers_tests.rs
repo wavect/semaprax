@@ -1288,3 +1288,6 @@ fn census_scratch_whole_mode6_forecast_reports_net_and_honest_cold_loss() {
         }
     }
 }
+
+#[path = "call_carriers/dispatch_tests.rs"]
+pub(super) mod dispatch;

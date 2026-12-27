@@ -545,6 +545,14 @@ from the sum of alias lengths, the count and the query length. Two words
 formerly holding arities hold the mask and sum. Arity comes from the same
 authenticated immutable function. Cold and collision-heavy cases can cost more.
 
+A modular session may also hold a one-based provider position after a
+successful identity comparison (#3349). Zero requires a fresh scan, including
+when a position does not fit in one byte. Reuse requires the same program,
+authored index and program slice. It checks the selected program by pointer,
+retains the original logical visit count and repeats the function-specific
+kind, identity, module, path and pointer checks. Setup and each probe are
+charged even when the provider is early or absent.
+
 In the final uncached mode 6 pair only, the resolver places ordinary
 preconditions and postconditions directly in expression vectors and the body
 directly in the function. Each authenticated local literal, unary, binary,

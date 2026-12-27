@@ -141,6 +141,8 @@ jobs:
           session=$local::modular_session
           prior=workspace_graph::validation::before3345
           cases=(
+            "$session::provider_tests::provider_position_cold_dense_and_complete_estimates"
+            "$session::provider_tests::provider_position_missing_copy_foreign_and_exhaustion_remain_closed"
             "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
             "$session::alias_tests::alias_filter_collisions_hits_partial_scans_and_work_refusal"
             "$session::alias_tests::alias_filter_exact_work_boundary_and_excluded_session"

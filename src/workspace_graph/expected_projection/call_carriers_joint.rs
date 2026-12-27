@@ -1151,6 +1151,37 @@ fn count_with_eager_names<'p, 'a, L: Lookup<'p>>(
     Ok((proof, costs))
 }
 
+// Neither proof can reopen within a function. Once both are lost,
+// supported() could only invalidate them again and charge classifier work.
+// Keep visiting every child, including free calls before final rollback.
+// Expand in place so the old visit loans suffice in both visitors.
+macro_rules! classifier_needed {
+    ($proof:ident, $body:ident, $complete:ident) => {
+        'needed: {
+            #[cfg(test)]
+            use $crate::workspace_graph::expected_projection::call_carriers::joint::classifier_tests;
+            #[cfg(test)]
+            if classifier_tests::before() {
+                break 'needed $body || $proof.retention_closed;
+            }
+            if $proof.retention_closed {
+                break 'needed true;
+            }
+            $body && {
+                // With retention lost and body true the former test stopped
+                // at body. Pay the additional retention and completion reads
+                // and conjunction result, including when completion is false.
+                $proof.bytes = $proof.bytes.saturating_add(size_of::<[bool; 3]>());
+                *$complete
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+#[path = "shared_local_callees/classifier_tests.rs"]
+mod classifier_tests;
+
 #[allow(clippy::too_many_arguments)]
 fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
     expression: &Expr,
@@ -1183,7 +1214,7 @@ fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
     if depth == 128 {
         return Ok(false);
     }
-    if body || proof.retention_closed {
+    if classifier_needed!(proof, body, body_complete) {
         let supported = supported::<false>(expression, proof);
         if body && !supported {
             *body_complete = false;

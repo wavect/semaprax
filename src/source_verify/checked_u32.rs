@@ -1,5 +1,5 @@
 //! Source-only controls. Deliberately use the source verifier directly.
-use crate::ast::{ExprKind, Program, Type};
+use crate::ast::{BinaryOp, ExprKind, Program, Type};
 
 fn parse(source: &str) -> Program {
     crate::parse(source, "width.spx").unwrap_or_else(|error| panic!("{source}: {error}"))
@@ -181,6 +181,36 @@ fn value_names_stay_ordinary_without_any_unsigned_literal() {
         let program = accepted(&format!("module words; {declarations}"));
         let canonical = crate::format::canonical(&program);
         assert_eq!(crate::format::canonical(&accepted(&canonical)), canonical);
+    }
+}
+
+#[test]
+fn bound_u32_keeps_two_comparisons_in_separate_arguments() {
+    for body in [
+        "let x = 1; let u32 = 2; both(x < u32, u32 > (0))",
+        "let x: u32 = 1u32; let u32: u32 = x + 1u32; both(x < u32, u32 > (0u32))",
+    ] {
+        let program = accepted(&format!(
+            "module words;
+             fn both(a: bool, b: bool) -> i64 {{ if a && b {{ 1 }} else {{ 0 }} }}
+             fn main() -> i64 {{ {body} }}"
+        ));
+        let canonical = crate::format::canonical(&program);
+        let replay = accepted(&canonical);
+        assert_eq!(crate::format::canonical(&replay), canonical);
+        for source in [&program, &replay] {
+            let ExprKind::Block { tail, .. } = &source.functions[1].body.kind else {
+                panic!("main block");
+            };
+            let ExprKind::Call { name, args, .. } = &tail.kind else {
+                panic!("call to both");
+            };
+            assert_eq!(name, "both");
+            assert_eq!(args.len(), 2);
+            for (arg, expected) in args.iter().zip([BinaryOp::Lt, BinaryOp::Gt]) {
+                assert!(matches!(arg.kind, ExprKind::Binary { op, .. } if op == expected));
+            }
+        }
     }
 }
 

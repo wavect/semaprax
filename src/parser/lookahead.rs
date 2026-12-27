@@ -83,8 +83,10 @@ fn value_names(tokens: &[Token]) -> HashSet<&str> {
         _ => None,
     };
     let mut values = HashSet::from(["result"]);
+    // Scalar u32 is not a generic argument. A value named u32 must still
+    // break the angle list in `both(x < u32, u32 > (0))`.
     let mut types = HashSet::from([
-        "i64", "i32", "u32", "u8", "usize", "char", "f32", "f64", "bool", "string", "str",
+        "i64", "i32", "u8", "usize", "char", "f32", "f64", "bool", "string", "str",
     ]);
     for index in 0..tokens.len() {
         let Some(name) = word(index) else { continue };

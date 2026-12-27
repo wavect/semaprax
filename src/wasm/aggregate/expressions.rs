@@ -314,6 +314,7 @@ pub(super) fn expression_has_try(expression: &ResolvedExpr) -> bool {
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Usize(_)
         | ResolvedExprKind::Float32(_)
         | ResolvedExprKind::Float64(_)

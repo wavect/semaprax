@@ -206,6 +206,7 @@ pub(super) fn validate_expression(
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Usize(_)
             | ResolvedExprKind::ArrayU8(_)
             | ResolvedExprKind::RepeatArrayU8 { .. }

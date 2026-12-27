@@ -594,6 +594,7 @@ fn validate_expression_profile(
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Usize(_)
             | ResolvedExprKind::Float32(_)
             | ResolvedExprKind::Float64(_)
@@ -756,10 +757,10 @@ fn body_help(ty: &ResolvedType) -> &'static str {
     }
 }
 
-// A body may use `usize`, which lowers to a portable u64. Public
+// A body may use internal u32 and usize words. Public
 // wrappers still use the frozen scalar_type inventory below.
 fn internal_scalar_type(ty: &ResolvedType) -> bool {
-    scalar_type(ty).is_some() || *ty == ResolvedType::Usize
+    scalar_type(ty).is_some() || matches!(ty, ResolvedType::U32 | ResolvedType::Usize)
 }
 
 /// Keep by-value pattern selection and the aggregate emitter on the same
@@ -822,10 +823,9 @@ fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {
         ResolvedType::F32 => Some(ScalarType::F32),
         ResolvedType::F64 => Some(ScalarType::F64),
         ResolvedType::Bool => Some(ScalarType::Bool),
-        // `usize` is deliberately excluded: its width is a host fact, not a
-        // public fact of this profile. Every other exclusion needs the
-        // memory/ownership ABI the owned-data programme owns.
+        // Internal unsigned words have no public scalar wrapper.
         ResolvedType::Unit
+        | ResolvedType::U32
         | ResolvedType::Usize
         | ResolvedType::String
         | ResolvedType::Str

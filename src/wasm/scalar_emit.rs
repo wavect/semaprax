@@ -71,6 +71,11 @@ pub(super) fn emit_with_control(
             output.push(0x41);
             write_i64(output, i64::from(*value));
         }
+        ResolvedExprKind::Uint32(value) => {
+            // i32.const takes a signed LEB even for an unsigned bit pattern.
+            output.push(0x41);
+            write_i32(output, *value as i32);
+        }
         ResolvedExprKind::Usize(value) => {
             output.push(0x42);
             write_i64(output, *value as i64);
@@ -441,6 +446,7 @@ pub(super) fn emit_with_control(
             }
         },
         ResolvedExprKind::Binary { op, left, right } => {
+            arithmetic::check_u32_binary(*op, &left.ty, &right.ty, &expr.ty)?;
             if left.ty == ResolvedType::Str && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                 let helper = layout
                     .text_intrinsics
@@ -591,6 +597,31 @@ pub(super) fn emit_with_control(
                     }
                     _ => unreachable!("float arithmetic operation was matched above"),
                 });
+                return Ok(());
+            }
+            if left.ty == ResolvedType::U32 && *op == BinaryOp::Add {
+                let Some((lhs, sum)) = layout.u8_scratch else {
+                    return Err(Diagnostic::io(
+                        "SPX-W108",
+                        "missing checked u32 addition locals",
+                    ));
+                };
+                // Both operands have completed. Store rhs, preserve lhs,
+                // then test the carry before exposing the sum.
+                output.push(0x21);
+                write_u32(output, sum);
+                output.push(0x22);
+                write_u32(output, lhs);
+                output.push(0x20);
+                write_u32(output, sum);
+                output.extend_bytes(&[0x6a, 0x22]);
+                write_u32(output, sum);
+                output.push(0x20);
+                write_u32(output, lhs);
+                output.push(0x49); // i32.lt_u(sum, lhs)
+                emit_arithmetic_failure_if(output, aggregate::STATUS_ADD_OVERFLOW);
+                output.push(0x20);
+                write_u32(output, sum);
                 return Ok(());
             }
             if matches!(left.ty, ResolvedType::U8)
@@ -795,10 +826,10 @@ pub(super) fn emit_with_control(
                         (ResolvedType::Char, BinaryOp::Gt) => 0x4b,
                         (ResolvedType::Char, BinaryOp::Le) => 0x4d,
                         (ResolvedType::Char, BinaryOp::Ge) => 0x4f,
-                        (ResolvedType::U8, BinaryOp::Lt) => 0x49,
-                        (ResolvedType::U8, BinaryOp::Gt) => 0x4b,
-                        (ResolvedType::U8, BinaryOp::Le) => 0x4d,
-                        (ResolvedType::U8, BinaryOp::Ge) => 0x4f,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Lt) => 0x49,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Gt) => 0x4b,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Le) => 0x4d,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Ge) => 0x4f,
                         (ResolvedType::Usize, BinaryOp::Lt) => 0x54,
                         (ResolvedType::Usize, BinaryOp::Gt) => 0x56,
                         (ResolvedType::Usize, BinaryOp::Le) => 0x58,

@@ -25,15 +25,24 @@ fn legacy_nominal_complete_original_sources_and_semantic_constructor_stay_exact(
     assert_eq!(rows.as_array().unwrap().len(), files.len());
     for ((path, current, old), row) in files.into_iter().zip(rows.as_array().unwrap()) {
         assert_eq!(row["source"].as_str().unwrap(), path);
-        let stage = if path == "src/hir/nominal_payload/legacy/source_tests.rs" {
-            Some(crate::source_reflows::original_fixture_source(
-                path,
-                "62e53ac5c31c6abcfe440d9cebd726b3d758846d2e7d0bcd4287cc0931a84b0f",
-                current,
-            ))
-        } else {
-            None
+        let checkpoint = match path {
+            "src/hir/identity_resolution/nominal_tests.rs" => {
+                Some("07bbdb5cd82c3ece59732acb004783f1e097462b85bd88f0ce15e7f1da1e1560")
+            }
+            "src/hir/identity_resolution/nominal_tests/legacy.rs" => {
+                Some("1e72f212c36831ef53675f0eb8f0b81949efa13a9efd4f24f71a1d29d86f77d3")
+            }
+            "src/hir/nominal_payload/legacy/source_tests.rs" => {
+                Some("62e53ac5c31c6abcfe440d9cebd726b3d758846d2e7d0bcd4287cc0931a84b0f")
+            }
+            "src/hir/identity_resolution/nominal_original.rs" => {
+                Some("bad6ec02c52765fce45b4ec5325e0fb4ea450e5a8993c44a0b0bd3a4ec7bdbcb")
+            }
+            _ => None,
         };
+        let stage = checkpoint.map(|expected| {
+            crate::source_reflows::original_fixture_source(path, expected, current)
+        });
         let mut restored = stage.as_deref().unwrap_or(current).to_owned();
         for edit in row["edits"].as_array().unwrap() {
             let new = edit["new"].as_str().unwrap();

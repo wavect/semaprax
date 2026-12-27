@@ -10,7 +10,7 @@ const README: &str = "# archive-calculator\n\nA small calculator project created
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"archive-calculator\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"archive_calculator.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"archive_calculator.tests\"]\n\n[exports]\nweb = [\"archive-calculator.add\"]\n";
 const APP: &str = "module archive_calculator.app;\nuse function @id(\"archive-calculator.add\") from archive_calculator.core as add;\n\n@id(\"archive-calculator.app.main\")\nfn main() -> i64\n{\n    add(19, 23)\n}\n";
 const CORE: &str = "module archive_calculator.core;\n\n@id(\"archive-calculator.add\")\nfn add(left: i64, right: i64) -> i64\n{\n    left + right\n}\n";
-const TESTS: &str = "module archive_calculator.tests;\n\n@id(\"archive-calculator.tests.main\")\nfn main() -> i64\n{\n    if 19 + 23 == 42 { 0 } else { 1 }\n}\n";
+const TESTS: &str = "module archive_calculator.tests;\nuse function @id(\"archive-calculator.add\") from archive_calculator.core as add;\n\n@id(\"archive-calculator.tests.main\")\nfn main() -> i64\n{\n    if add(19, 23) == 42 { 0 } else { 1 }\n}\n";
 
 /// `AGENTS.md` embeds a generated skill-workflow section that tracks the
 /// installed command catalog, so its exact bytes are not pinned here. Its
@@ -105,6 +105,7 @@ pub(super) fn run(release: &Release, root: &Path) -> PathBuf {
     let mut found = inventory(&project);
     agents_guide(&found["AGENTS.md"]);
     let expected = [
+        (".gitignore", "/app\n/dist/\n/web/\n"),
         ("README.md", README),
         ("semaprax.toml", MANIFEST),
         ("src/app.spx", APP),

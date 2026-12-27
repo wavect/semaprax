@@ -10,6 +10,23 @@ thread_local! {
     static PREVIOUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+// Keep the full #3298 stage executable, including its nontrivial heap
+// path and all original selector and cold charges.
+thread_local! {
+    pub(super) static HEAP_ROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+struct HeapRow(bool);
+impl HeapRow {
+    fn select() -> Self {
+        Self(HEAP_ROW.replace(true))
+    }
+}
+impl Drop for HeapRow {
+    fn drop(&mut self) {
+        HEAP_ROW.set(self.0);
+    }
+}
+
 pub(super) fn previous_selected() -> bool {
     PREVIOUS.with(std::cell::Cell::get)
 }
@@ -103,6 +120,7 @@ impl Rows {
 
 #[test]
 fn direct_endpoint_rows_exact_order_payment_and_release() {
+    let _stage = HeapRow::select();
     let a = LoanId(0);
     let b = LoanId(u16::MAX);
     for input in [
@@ -180,6 +198,7 @@ fn direct_endpoint_rows_reject_foreign_owner_before_reading() {
 
 #[test]
 fn direct_endpoint_rows_reconcile_complete_funded_attachment() {
+    let _stage = HeapRow::select();
     for uses in [1, 3, 17] {
         let (program, index) = boundary_tests::fixture_with_uses(uses, true);
         let function = &program.functions[index];
@@ -222,4 +241,118 @@ fn direct_endpoint_rows_reconcile_complete_funded_attachment() {
             assert_eq!(build(available).0, available >= new.1);
         }
     }
+}
+
+type Observation = (bool, usize, Metrics);
+
+fn compare_slice(eligible: usize, build: impl Fn(usize, usize) -> Observation) -> usize {
+    let old = {
+        let _stage = HeapRow::select();
+        build(usize::MAX, 0)
+    };
+    let current = build(usize::MAX, 0);
+    assert!(old.0 && current.0);
+    let backing = eligible * size_of::<&[LoanId]>();
+    assert_eq!(
+        old.1,
+        current.1 + backing + eligible * size_of::<Vec<&[LoanId]>>()
+    );
+    assert_eq!(old.2.allocations, current.2.allocations + eligible);
+    assert_eq!(old.2.allocated, current.2.allocated + backing);
+    assert_eq!(old.2.reallocations, current.2.reallocations);
+    assert!(current.2.highwater <= old.2.highwater);
+    eprintln!(
+        "OPT3325 slices={eligible} saved={} old={old:?} current={current:?}",
+        old.1 - current.1
+    );
+    for (prior, exact) in [(true, old.1), (false, current.1)] {
+        let _stage = prior.then(HeapRow::select);
+        for floor in [0, 5] {
+            for available in [0, exact - 1, exact] {
+                assert_eq!(build(available, floor).0, available == exact);
+            }
+        }
+    }
+    current.1
+}
+
+#[test]
+fn direct_endpoint_rows_single_slice_preserves_union_and_payer_frontiers() {
+    let (a, b, c) = (LoanId(0), LoanId(42), LoanId(u16::MAX));
+    for (eligible, input) in [
+        (0, vec![vec![]]),
+        (0, vec![vec![a]]),
+        (1, vec![vec![a, a]]),
+        (1, vec![vec![], vec![a, a, b, c, c], vec![]]),
+        (1, vec![vec![a, c]]),
+        (0, vec![vec![a], vec![a]]),
+        (0, vec![vec![a, b], vec![c]]),
+        (0, vec![vec![c, a, c]]),
+    ] {
+        let expected = input
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        compare_slice(eligible, |limit, floor| {
+            run(limit, floor, |owner| {
+                if owner.array::<ordered_union::Selector>(1).is_err() {
+                    return false;
+                }
+                let Ok(ids) = ordered_union::endpoint(input.iter().map(Vec::as_slice), owner)
+                else {
+                    return false;
+                };
+                assert_eq!(ids.as_ref(), expected.as_slice());
+                true
+            })
+        });
+    }
+}
+
+#[test]
+fn direct_endpoint_rows_single_slice_reconciles_paid_plans() {
+    let mut total = 0;
+    for uses in [1, 3, 17] {
+        let (program, index) = boundary_tests::fixture_with_uses(uses, true);
+        let function = &program.functions[index];
+        let expected = saved_planner::build_plan(&program, function).unwrap();
+        // Count nonempty edge slices on the independently built plan. The
+        // merged output alone cannot distinguish multiple contributors.
+        let mut eligible = 0;
+        for index in 0..expected.endpoints.len() {
+            for incoming in [true, false] {
+                let mut nonempty = expected.edges.iter().filter(|e| {
+                    usize::from(if incoming { e.to } else { e.from }) == index && !e.live.is_empty()
+                });
+                if nonempty.next().is_some_and(|e| e.live.len() > 1) && nonempty.next().is_none() {
+                    eligible += 1;
+                }
+            }
+        }
+        total += eligible;
+        let build = |limit, floor| {
+            run(limit, floor, |owner| {
+                let Ok(plan) = build_plan_with_reservation(&program, function, owner) else {
+                    return false;
+                };
+                assert_eq!(plan, expected);
+                assert_eq!(plan.endpoints.capacity(), plan.endpoints.len());
+                assert_eq!(plan.edges.capacity(), plan.edges.len());
+                true
+            })
+        };
+        let original = previous(|| build(usize::MAX, 0));
+        assert!(original.0);
+        let direct = size_of::<ordered_union::Selector>() < size_of::<Vec<LoanId>>();
+        let current = compare_slice(if direct { eligible } else { 0 }, build);
+        eprintln!(
+            "OPT3325 uses={uses} pre3298={} current={current} net={}",
+            original.1,
+            original.1 as i128 - current as i128
+        );
+    }
+    assert!(total > 0);
 }

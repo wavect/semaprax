@@ -105,15 +105,52 @@ pub(super) fn endpoint<'a>(
         payer.reserve(0).map_err(|_| storage::marker())?;
         return Ok(Box::new([]));
     }
-    if count == 1 && single {
-        // Reserve the one exact, fallible final buffer. Conversion
-        // transfers its backing. An infallible heap Box could abort.
-        // Retain the old heap array's owner check and both pass checks.
+    if count == 1 {
+        if single {
+            // Reserve the one exact, fallible final buffer. Conversion
+            // transfers its backing. An infallible heap Box could abort.
+            // Retain the old heap array's owner check and both pass checks.
+            payer.reserve(0).map_err(|_| storage::marker())?;
+            payer.reserve(0).map_err(|_| storage::marker())?;
+            let mut output = cfg_directory::vector(1, payer)?;
+            payer.reserve(0).map_err(|_| storage::marker())?;
+            output.push(candidate);
+            return compact_ids::from_vec_paid(output, payer);
+        }
+        #[cfg(test)]
+        if super::direct_tests::HEAP_ROW.get() {
+            return compact_ids::from_vec_paid(heap_union!(rows, count, payer), payer);
+        }
+        // A single sorted slice is already its own merge cursor. Keep both
+        // source passes, reusing fill's row binding and next's ID, with the
+        // same unique count, previous ID and fallible output. No extra pass,
+        // saved slice, or selector: count and single are still tested once.
+        // The removed heap's array check and every per-ID check stay live.
         payer.reserve(0).map_err(|_| storage::marker())?;
-        payer.reserve(0).map_err(|_| storage::marker())?;
-        let mut output = cfg_directory::vector(1, payer)?;
-        payer.reserve(0).map_err(|_| storage::marker())?;
-        output.push(candidate);
+        let mut unique = 0;
+        let mut previous = None;
+        for mut row in rows.clone() {
+            while !row.is_empty() {
+                let id = row[0];
+                row = &row[1..];
+                payer.reserve(0).map_err(|_| storage::marker())?;
+                if previous != Some(id) {
+                    unique += 1;
+                    previous = Some(id);
+                }
+            }
+        }
+        let mut output = cfg_directory::vector(unique, payer)?;
+        for mut row in rows {
+            while !row.is_empty() {
+                let id = row[0];
+                row = &row[1..];
+                payer.reserve(0).map_err(|_| storage::marker())?;
+                if output.last() != Some(&id) {
+                    output.push(id);
+                }
+            }
+        }
         return compact_ids::from_vec_paid(output, payer);
     }
     compact_ids::from_vec_paid(heap_union!(rows, count, payer), payer)

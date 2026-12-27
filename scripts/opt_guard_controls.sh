@@ -2,6 +2,10 @@
 # Run in the pinned, single-job OPT checkout after fetching locked dependencies.
 set -euo pipefail
 cases=(
+  hir::private_capacity_contract_tests::format_worker::format_worker_index_matches_ordinary_resolution_and_pays_each_collision_and_split
+  hir::private_capacity_contract_tests::format_worker::format_worker_index_rejects_malformed_inventory_without_overwriting_any_entry
+  literal_format::tests::helper_layout::generated::retained::lowering::worker::image::original_inventory_builds_two_private_images_with_independent_plans_and_fuel
+  literal_format::tests::helper_layout::generated::retained::lowering::worker::image::original_inventory_refuses_unpaired_source_computation_and_shadowing
   workspace_graph::expected_projection::shared_local_callees::modular_session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles
   workspace_graph::expected_projection::import_stub::core_proofs::tests::complete_original_receivers_and_all_literal_source_inverses_remain_byte_exact
   workspace_graph::expected_projection::prelude_forecast::tests::complete_receiving_sources_reconstruct_pinned_originals

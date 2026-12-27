@@ -158,11 +158,11 @@ def verify_image(path, image):
 
 def unique_fields(pairs):
     fields = dict(pairs)
-    require(len(fields) == len(pairs), "ambiguous diagnostic JSON fields")
+    require(len(fields) == len(pairs), "ambiguous observation JSON fields")
     return fields
 
 
-def collect_records(log, limit, *, diagnostic=False):
+def collect_records(log, limit):
     records = []
     summary = None
     with log.open(encoding="utf-8") as stream:
@@ -170,8 +170,7 @@ def collect_records(log, limit, *, diagnostic=False):
             if MARKER in line:
                 require(line.count(MARKER) == 1, "ambiguous record prefix")
                 require(len(records) < limit, "too many matched records")
-                records.append(json.loads(line.partition(MARKER)[2],
-                                          object_pairs_hook=unique_fields if diagnostic else None))
+                records.append(json.loads(line.partition(MARKER)[2], object_pairs_hook=unique_fields))
             found = libtest_summary.parse_summary(line)
             if found is not None:
                 require(summary is None, "ambiguous test harness summary")
@@ -225,7 +224,7 @@ def validate_groups(records, image, manifest, *, diagnostic=False):
         graph = full["accepted_graph"]
         require(isinstance(graph, str), "missing full accepted semantic graph")
         require(digest(graph.encode()) == full["accepted_graph_sha256"] and len(graph.encode()) == full["accepted_graph_bytes"], "graph bytes mismatch")
-        json.loads(graph)
+        json.loads(graph, object_pairs_hook=unique_fields)
         require(full["frame_size"] > 0, "unobserved complete enum layout")
         require(full["requested_capacities"] == full["acquired_capacities"], "successful full backing incomplete")
         for index, role in enumerate(_ROLES):
@@ -446,7 +445,7 @@ def read_diagnostic(log, image, manifest):
             and image["tests"] == {"old": 3, "current": 2}[name]
             and image["record_bindings"]["observation_source_sha256"] == _ORIGINAL_HASHES[name],
             "diagnostic requires the frozen image contract")
-    records, summary = collect_records(log, 60, diagnostic=True)
+    records, summary = collect_records(log, 60)
     require(summary is not None and summary["result"] == "FAILED"
             and summary["passed"] == image["tests"] - 1 and summary["failed"] == 1
             and summary["ignored"] == summary["measured"] == 0, "unexpected diagnostic test result")

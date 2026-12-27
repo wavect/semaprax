@@ -390,6 +390,46 @@ class DiagnosticCallsLast(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "six-field"):
                     RUNNER["compare"](*paired)
 
+    def test_both_readers_reject_ambiguous_records_and_graphs(self):
+        for image in self.manifest["images"]:
+            for diagnostic in (False, True):
+                if diagnostic:
+                    rows, tail, *_ = self.transcript(image)
+                    reader, manifest = RUNNER["read_diagnostic"], self.manifest
+                    self.write(rows, tail)
+                else:
+                    cases = image_records(image)
+                    rows = list(cases.values())
+                    reader, manifest = RUNNER["read_records"], MANIFEST
+                    write_log(self.log, image, cases)
+                reader(self.log, image, manifest)
+                original = self.log.read_text(encoding="utf-8")
+                # A last-key-wins decoder would keep the legitimate value.
+                for field, duplicate in (
+                    ('"paid":', '"paid": -1, "paid":'),
+                    ('"requested":', r'"reque\u0073ted": 0, "requested":'),
+                ):
+                    with self.subTest(image=image["name"], diagnostic=diagnostic, field=field):
+                        self.assertIn(field, original)
+                        self.log.write_text(original.replace(field, duplicate, 1), encoding="utf-8")
+                        with self.assertRaisesRegex(RuntimeError, "ambiguous observation JSON"):
+                            reader(self.log, image, manifest)
+
+                # Rebind the entire fixture so every graph digest and byte
+                # length agrees even though the nested identity is ambiguous.
+                graph = r'{"functions":[{"\u0069d":"other","id":"main"}]}'
+                for row in rows[:len(CASE_NAMES)]:
+                    row.update(accepted_graph_sha256=RUNNER["digest"](graph.encode()),
+                               accepted_graph_bytes=len(graph.encode()))
+                rows[0]["accepted_graph"] = graph
+                if diagnostic:
+                    self.write(rows, tail)
+                else:
+                    write_log(self.log, image, cases)
+                with self.subTest(image=image["name"], diagnostic=diagnostic, field="graph"):
+                    with self.assertRaisesRegex(RuntimeError, "ambiguous observation JSON"):
+                        reader(self.log, image, manifest)
+
     def test_missing_old_trace_is_diagnostic_only(self):
         for image in self.manifest["images"]:
             rows, tail, *_ = self.transcript(image)

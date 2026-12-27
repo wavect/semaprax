@@ -1,5 +1,6 @@
 //! Run both real visitors with only the former classifier condition restored.
 use super::*;
+use crate::bounded_output::with_limit_usage_refusal;
 use crate::test_allocation_observer::measure;
 use std::cell::Cell;
 
@@ -76,13 +77,21 @@ fn failed_classifier_suffix_preserves_both_censuses_and_prices_live_bodies() {
                 programs: &programs,
             };
             let run = || {
-                measure(|| {
-                    if modular {
-                        modular_census::count(context, true).unwrap()
-                    } else {
-                        count(context, true).unwrap()
-                    }
-                })
+                let (result, refused, charged, first) = with_limit_usage_refusal(usize::MAX, || {
+                    measure(|| {
+                        if modular {
+                            modular_census::count(context, true).unwrap()
+                        } else {
+                            count(context, true).unwrap()
+                        }
+                    })
+                });
+                assert!(!refused && first.is_none());
+                let ((_, local), metrics) = &result;
+                assert_eq!(charged, local.bytes);
+                assert!(!metrics.invalid);
+                assert_eq!(metrics.allocated, metrics.freed);
+                result
             };
             let ((old, old_local), old_heap) = predecessor(run);
             let ((new, local), heap) = run();

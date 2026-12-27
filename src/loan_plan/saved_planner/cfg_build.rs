@@ -294,6 +294,7 @@ pub(in crate::loan_plan) fn evaluation_children(expression: &ResolvedExpr) -> Ve
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Usize(_)
         | ResolvedExprKind::ArrayU8(_)
         | ResolvedExprKind::RepeatArrayU8 { .. }

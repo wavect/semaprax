@@ -689,10 +689,12 @@ permit { process.args.read, process.stderr.write, process.stdin.read, process.st
 @id("line.run")
 fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.write } {
     let early = arg_utf8(0usize);
-    let note = str_as_bytes(early);
+    let raw_note = str_as_bytes(early);
+    let note = byte_range(raw_note, 0usize, byte_len(raw_note));
     let err = stderr_append(note);
     let late = arg_utf8(1usize);
-    let body = str_as_bytes(late);
+    let raw_body = str_as_bytes(late);
+    let body = byte_range(raw_body, 0usize, byte_len(raw_body));
     let out = stdout_append(body);
     err == byte_len(note) && out == byte_len(body)
 }

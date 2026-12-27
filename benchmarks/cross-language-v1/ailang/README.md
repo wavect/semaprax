@@ -115,6 +115,24 @@ home and scratch directories, and writes restricted to scratch. Reproduce
 these limits using your platform's sandbox before running any outside code.
 The scripts themselves do not establish an OS sandbox.
 
+The [shared tokenizer loader](../../../scripts/token_measurement.py) trusts
+the installed Python environment, including tiktoken's encoding definitions,
+and the operator's choice of a stable local cache directory. Each load
+reads a bounded regular file, checks its pinned length and SHA-256, and
+builds the encoding from that snapshot. The loader supplies those bytes to
+the package's constructor through a private in-memory rank reader. It skips
+the registry and cache repair path, including DNS and HTTP. Missing, changed
+or corrupt assets cause refusal. A caller retaining a loaded encoding keeps
+using its snapshot. The loader provides no filesystem lock or continuing
+attestation of the cache.
+
+With the two cached assets and the pinned environment, run the focused
+offline checks from the repository root.
+
+```sh
+TIKTOKEN_CACHE_DIR="$CACHE" python3 -IB scripts/test-token-offline.py
+```
+
 | Variable | Local input |
 | --- | --- |
 | `SPX` | SEMAPRAX executable compiled from this branch |

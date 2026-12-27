@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       carrier_checks:
-        description: Check sort keys, canonical loan events, expression links and native format staging
+        description: Check source identities, clocks, loan events, forecasts and format staging
         type: boolean
         default: false
       pure_helpers:
@@ -363,7 +363,7 @@ jobs:
   carrier-checks:
     if: inputs.codec_pair == 'skip' && inputs.carrier_checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
@@ -378,6 +378,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.97.1
+          components: clippy
       - name: Exercise native staging and compare the emitted translation unit
         id: native
         shell: bash
@@ -419,6 +420,38 @@ jobs:
           wc -c "$C_OUTPUT"
           sha256sum "$C_OUTPUT"
           echo "b310ebb3e9cd4ae547b422d21e342bd551733d9fb2295a87e0d5bd1ac69db5e1  $C_OUTPUT" | sha256sum --check
+      - name: Check fixed clocks with the real test and recording commands
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli=target/debug/semaprax
+          "$cli" help language detail:test-inputs > "$RUNNER_TEMP/clock-help.md"
+          cmp "$RUNNER_TEMP/clock-help.md" tests/cli_help_surface_v1/language_details/test-inputs-current.md
+          test "$(wc -c < "$RUNNER_TEMP/clock-help.md")" -le 2048
+          clock=declared_inputs::given_clock
+          replay=command_policy_replay
+          cases=(
+            "$clock::declared_inputs_given_clock_is_per_test_and_stable_across_reads"
+            "$clock::declared_inputs_given_clock_requires_one_unambiguous_bounded_time"
+            "$clock::declared_inputs_given_clock_does_not_grant_project_authority"
+            declared_inputs::declared_inputs_are_checked_against_the_test_and_kept_by_fmt
+            declared_inputs::declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines
+            declared_inputs::declared_call_expectations_check_the_ordered_calls
+            declared_inputs::clock_calls::declared_clock_calls_count_only_evaluated_reads_in_order
+            declared_inputs::clock_calls::declared_clock_calls_require_an_unqualified_name_effect_and_time
+            declared_inputs::clock_calls::declared_clock_calls_generate_a_replayable_count_witness
+            command_policy_clock::command_policy_clock_is_recorded_and_replayed
+            "$replay::a_recording_becomes_a_test_on_declared_inputs"
+            "$replay::a_recording_beyond_the_attributes_gives_no_test"
+            "$replay::recorded_clock_converts_equal_reads_to_one_canonical_offline_test"
+            "$replay::recorded_clock_refuses_invalid_witnesses_and_changed_results_without_a_case"
+          )
+          log="$RUNNER_TEMP/clocks.log"
+          cargo test --offline --locked --color never -p semaprax --test project_cli_v1 --test useful_data --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
       - name: Check only the affected carrier receivers
         if: ${{ !cancelled() }}
         shell: bash
@@ -430,7 +463,8 @@ jobs:
           sort=workspace_graph::expected_projection::sort_keys::tests
           projection=workspace_graph::expected_projection
           cases=(
-            "agent_skill_bundle::tests::committed_bundle_is_pinned_and_regenerates_byte_identical"
+            declared_inputs::witness::clock_witness_preserves_the_time_and_refuses_changed_inputs
+            agent_skill_bundle::tests::committed_bundle_is_pinned_and_regenerates_byte_identical
             "source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes"
             "$projection::call_carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
             "$projection::call_carriers::tests::census_scratch_all_four_complete_old_bodies_and_sources_remain_independent"
@@ -501,6 +535,9 @@ jobs:
             fi
           done
           exit "$failed"
+      - name: Check production library lints for the historical PLAN and forecast issues
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --offline --no-deps -p semaprax --lib -- -D warnings
 
   codec-pair:
     if: inputs.codec_pair == '886' || inputs.codec_pair == '888'

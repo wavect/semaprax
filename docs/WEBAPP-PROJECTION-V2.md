@@ -198,6 +198,9 @@ route through typed filters.
 
 ## Read a browser list page
 
+The [generated Rust client](WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)
+uses this same route with typed sort columns and filters.
+
 Use `GET /api/task/window?page=2&filter.stage=Open&sort=points&dir=desc`
 for the second group of up to 25 readable open tasks ranked by points.
 The result has exactly three fields. For example, an empty result is

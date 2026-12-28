@@ -54,7 +54,9 @@ fn window_columns(row: &str) {
     let inactive = other.replace("true", "false");
     let closed = other.replace("Open", "Closed");
     let marker = other.replace('🙂', "\u{e000}");
-    let cases: [(Column, &str, &str, &str); 7] = [
+    let negative = other.replace("1.25", "-1.25");
+    let cases: [(Column, &str, &str, &str); 8] = [
+        (Column::weight, "weight", &negative, row),
         (Column::id, "id", row, &other),
         (Column::spx_64796e, "dyn", &lower, row),
         (
@@ -68,6 +70,12 @@ fn window_columns(row: &str) {
         (Column::label, "label", &astral, &bmp),
         (Column::marker, "marker", row, &marker),
     ];
+    let zero = row.replace("1.25", "0.0");
+    let minus_zero = other.replace("1.25", "-0.0");
+    let weights = client::window(1, &Default::default(), Some(Sort::Asc(Column::weight))).unwrap();
+    assert!(weights
+        .decode(200, pair(&zero, &minus_zero).as_bytes())
+        .is_ok());
     for (column, field, first, second) in cases {
         let request = client::window(1, &Default::default(), Some(Sort::Asc(column))).unwrap();
         assert_eq!(

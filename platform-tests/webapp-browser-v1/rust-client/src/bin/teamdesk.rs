@@ -327,6 +327,16 @@ fn compare_windows(row: &str, filters: &selected::task::Filters, all: &web::task
     );
     for bad in [
         reply(max, limit + 1, &rows),
+        reply(
+            max,
+            limit,
+            &format!("{rows},{}", row.replace(r#""id":5"#, r#""id":26"#)),
+        ),
+        reply(2, 26, &row.replace(r#""id":5"#, r#""id":0"#)),
+        reply(2, 26, "[]"),
+        clamped.replace(r#""page":2,"#, ""),
+        clamped.replace(r#""total":26,"#, ""),
+        r#"{"page":1,"total":0}"#.to_owned(),
         reply(1, 26, &rows),
         reply(2, 26, ""),
         reply(1, 2, row),

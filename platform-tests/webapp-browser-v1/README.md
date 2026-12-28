@@ -351,7 +351,11 @@ pipes. The driver validates the complete header list and route before
 forwarding the values. The same [Rust callback](../../docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)
 handles reads, actions and guarded edits. A marked 412 reports a source
 change. An unmarked 412 preserves the ordinary HTTP error. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
-history after denied requests. It also follows a viewer's page cursor
+history after denied requests. A restricted viewer requests a sorted
+[window](../../docs/WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)
+with the largest allowed page number. Only two of four tasks are
+readable. The server clamps the response to page 1 and returns both
+in descending points order. The viewer also follows a page cursor
 after deleting the previous row. Higher hidden IDs cannot induce a
 continuation.
 

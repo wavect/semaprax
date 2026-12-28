@@ -87,7 +87,7 @@ source and compiler when the contract changes.
 | Dashboard totals | `GET /api/~dashboard` | 200, [all entity tiles](WEBAPP-VIEWS-V1.md#dashboard-response) | HTTP only |
 | Display labels | `GET /api/~labels?entity={entity}` | 200, [one label group](WEBAPP-PROJECTION-V3.md#display-labels) | `labels()` |
 | Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |
-| Browser list | `GET /api/{entity}/window?page=N` | 200, [page, total and rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) | HTTP only |
+| Browser list | `GET /api/{entity}/window?page=N` | 200, [page, total and rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) | [`window(page, &filters, sort)`](#read-a-sorted-window-from-rust) |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
@@ -348,6 +348,51 @@ for `q`. A stored enum field literally named `search` gets the Rust filter
 name `spx_736561726368` and the wire key `filter.search`. The corresponding
 row field keeps its original name.
 
+## Read a sorted window from Rust
+
+Use `window` when you need the exact readable total and a numbered
+[page of up to 25 rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page).
+For example, the following Workboard request asks for the second
+page of open tasks with the largest point estimates first.
+
+```rust
+use web::{client::{Error, Sort}, enums::Stage, task};
+
+fn ranked() -> Result<(), Error> {
+    let filters = task::Filters {
+        stage: Some(Stage::Open),
+        ..Default::default()
+    };
+    let request = task::window(2, &filters, Some(Sort::Desc(task::Column::points)))?;
+    assert_eq!(request.path(), "/api/task/window?page=2&filter.stage=Open&sort=points&dir=desc");
+    Ok(())
+}
+```
+
+Pass `None` to keep collection order or `Some(Sort::Asc(column))` to
+sort ascending. Each entity has its own `Column` variants for `id`,
+stored fields and computed results, even if a browser table omits
+a field. Use the Rust row field spelling. The builder sends the
+original wire name. A page outside 1–2,147,483,647 gives
+`Error::InvalidPage` before dispatch. Include this case when updating
+an exhaustive match on `client::Error`.
+
+Use `send_with`, `send_with_async` or `decode` as for other reads.
+The result is `client::Window<task::Row>` with `page: u32`, `total: u64`
+and `rows: Vec<task::Row>`. The server clamps a high request to the
+last page, or page 1 with zero rows for an empty result. Always use
+the returned page number. Changes between reads can move rows.
+
+The decoder checks the envelope, clamping, exact row count, distinct
+positive IDs and adjacent sort order. It compares exact integers,
+treats both floating-point zeros as equal and orders text, characters
+and enum spellings by UTF-16 code units. Computed failures tie after
+values ascending and before them descending. The client cannot
+independently verify permissions, totals, tie order or rows outside
+the response. Keep a response byte limit in the transport. A sorted
+window can require the server to rank all matching rows. Use
+[`page`](#read-a-page-from-rust) to walk the collection by ID.
+
 ## Names and compatibility
 
 The Rust module uses entity route segments, action verbs, field names and
@@ -360,10 +405,11 @@ and `default`. Other spellings, including leading underscores and reserved
 names, become `spx_` plus the lowercase hexadecimal UTF-8 bytes. For
 example, `type` becomes `spx_74797065`. Wire names remain unchanged.
 
-`list()` and `filtered` return a `Request<Vec<Row>>` directly and
-`csv` returns a `Request<String>`. Other builders return
-`Result<Request<T>, client::Error>`, with `T` equal to `Row` or `()` for
-delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
+`list()` and `filtered` return a `Request<Vec<Row>>` directly. The `csv`
+and `labels` builders return `Request<String>` and `Request<Vec<client::Label>>`.
+Other request builders return `Result<Request<T>, client::Error>`, with
+`T` equal to `Row`, `client::Page<Row>`, `client::Window<Row>` or `()`
+for delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
 as nonfinite floats and nonpositive references give `InvalidBody`.
 
 The request builder accepts up to 1,048,576 encoded JSON bytes, including
@@ -672,3 +718,19 @@ the full 20-entity TeamDesk client saves 1,088 o200k_base tokens
 task-only and member-only clients each remained byte-identical.
 The consumer checks list decoding, duplicate ID rejection and the
 distinct Task and Payment CSV headers and label rules.
+
+### Sorted window cost
+
+The window builder and decoder add support for typed sorting, validation
+and a per-entity column inventory. These local generated source counts
+use the same compiler library, inputs and tokenizers as above.
+
+| Generated Rust | 1f98dc028 | 6e32b7529 |
+| --- | ---: | ---: |
+| Workboard | 26,601 / 7,106 / 7,111 | 33,798 / 8,979 / 8,981 |
+| TeamDesk | 51,131 / 13,915 / 13,837 | 59,729 / 16,198 / 16,111 |
+| TeamDesk task only | 26,566 / 7,052 / 7,058 | 33,804 / 8,937 / 8,939 |
+| TeamDesk member only | 23,339 / 6,177 / 6,181 | 30,497 / 8,040 / 8,041 |
+
+The full TeamDesk client adds 2,283 o200k_base tokens. This cost is in
+the generated Rust module. The HTTP route and browser bundle are unchanged.

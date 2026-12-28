@@ -1,3 +1,10 @@
+## Sorted windows for Rust Web clients
+
+- [Read up to 25 rows and the exact readable total](docs/WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)
+  using typed filters and sort columns. Rust clients check page clamping,
+  row counts and adjacent ordering. Exhaustive matches on `client::Error`
+  need the new `InvalidPage` case (#3478).
+
 ## Smaller generated Rust clients
 
 - [Share row and list definitions](docs/WEBAPP-CLIENT-V1.md#sharing-row-and-list-definitions)

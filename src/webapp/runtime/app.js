@@ -294,7 +294,9 @@ function listView(e) {
     const go = (d) => () => { S.page += d; draw(); };
     const qs = new URLSearchParams({ format: "csv" });
     if (S.q) qs.set("q", S.q);
-    for (const [k, v] of Object.entries(S.filters)) if (v) qs.set(k, v);
+    for (const [k, v] of Object.entries(S.filters)) {
+      if (v) qs.set(k === "q" || k === "format" ? "filter." + k : k, v);
+    }
     const url = `/api/${e.path}?${qs}`;
     csv.href = url;
     if (ACC) csv.onclick = (event) => {

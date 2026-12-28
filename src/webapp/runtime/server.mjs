@@ -324,30 +324,30 @@ function csv(t, rows) {
   }
   return lines.join("\r\n") + "\r\n";
 }
-// GET /api/<path>[?q=..&<enumfield>=<Case>&format=csv]: readable rows matching the search and filters.
+// A full list and its CSV export always select the same readable rows.
 function list(req, res, t, c) {
-  const qs = new URL(req.url, "http://x").searchParams, q = (qs.get("q") || "").toLowerCase();
-  const strs = t.ent.fields.filter((f) => f.type === "string"), fl = t.ent.fields.filter((f) => f.type === "enum" && qs.get(f.name));
+  const query = collectionQuery(req.url, t.ent, false);
+  if (!query) return fail(res, 400, "invalid collection query");
   const selected = [];
   for (const r of t.rows.values()) {
-    if (canR(c, t, r) && (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) &&
-        fl.every((f) => r[f.name] === qs.get(f.name))) selected.push(r);
+    if (canR(c, t, r) && query.matches(r)) selected.push(r);
   }
   const rows = rt.withCollectionRollups(t.ent, selected, children);
-  if (qs.get("format") === "csv") return send(res, 200, csv(t, rows), "text/csv; charset=utf-8", { "content-disposition": `attachment; filename="${t.ent.path}.csv"` });
+  if (query.csv) return send(res, 200, csv(t, rows), "text/csv; charset=utf-8", { "content-disposition": `attachment; filename="${t.ent.path}.csv"` });
   send(res, 200, "[" + rows.map((r) => encode(t, r)).join(",") + "]");
 }
 
 // URLSearchParams repairs malformed escapes and UTF-8. Page cursors and
 // filters must fail closed instead. Node exposes raw request bytes as Latin-1.
-function pageQuery(url, ent) {
+function collectionQuery(url, ent, paged) {
   const start = url.indexOf("?");
-  if (start < 0 || url.includes("#")) return null;
+  if (url.includes("#")) return null;
   const decode = (s) => decodeURIComponent(s.replace(/\+/g, " ")
     .replace(/[\x80-\xff]/g, (c) => "%" + c.charCodeAt(0).toString(16)));
-  const seen = new Set(), filters = [];
-  let limit, after = 0n, q = "";
-  for (const pair of url.slice(start + 1).split("&")) {
+  const seen = new Set(), filters = new Map();
+  let limit, after = 0n, q = "", csv = false;
+  const raw = start < 0 ? "" : url.slice(start + 1);
+  for (const pair of raw ? raw.split("&") : []) {
     const eq = pair.indexOf("=");
     if (eq < 1) return null;
     let key, value;
@@ -357,37 +357,50 @@ function pageQuery(url, ent) {
     } catch { return null; }
     if (seen.has(key)) return null;
     seen.add(key);
-    if (key === "limit") {
+    if (paged && key === "limit") {
       if (!/^(?:[1-9]\d?|100)$/.test(value)) return null;
       limit = Number(value);
-    } else if (key === "after") {
+    } else if (paged && key === "after") {
       if (!/^[1-9]\d{0,18}$/.test(value) || (value.length === 19 && value > "9223372036854775807")) return null;
       after = BigInt(value);
     } else if (key === "q") {
       q = value.toLowerCase();
-    } else if (key.startsWith("filter.")) {
-      const field = ent.fields.find((f) => f.type === "enum" && f.name === key.slice(7));
-      if (!field || !enums[field.enum].includes(value)) return null;
-      filters.push([field.name, value]);
-    } else return null;
+    } else if (!paged && key === "format" && value === "csv") {
+      csv = true;
+    } else {
+      // The explicit namespace can address every enum, including q and
+      // format. Preserve ordinary bare filters on the original list route.
+      const explicit = key.startsWith("filter.");
+      if (paged && !explicit) return null;
+      const name = explicit ? key.slice(7) : key;
+      const field = ent.fields.find((f) => f.type === "enum" && f.name === name);
+      if (explicit && (!field || !enums[field.enum].includes(value))) return null;
+      if (!field) continue;
+      if (filters.has(name)) return null;
+      filters.set(name, value);
+    }
   }
-  return limit === undefined ? null : { limit, after, q, filters };
+  if (paged && limit === undefined) return null;
+  const strings = ent.fields.filter((f) => f.type === "string");
+  const matches = (row) => {
+    if (q && !strings.some((f) => row[f.name].toLowerCase().includes(q))) return false;
+    for (const [name, value] of filters) if (value && row[name] !== value) return false;
+    return true;
+  };
+  return { limit, after, csv, matches };
 }
 
 function page(req, res, t, c) {
   if (req.method !== "GET") return fail(res, 405, "method not allowed");
-  const query = pageQuery(req.url, t.ent);
+  const query = collectionQuery(req.url, t.ent, true);
   if (!query) return fail(res, 400, "invalid page query");
-  const { limit, after, q, filters } = query;
-  const strings = t.ent.fields.filter((f) => f.type === "string");
+  const { limit, after } = query;
   const selected = [];
   for (const r of t.rows.values()) {
     // A row after our authorized lookahead cannot enter this page, even
     // if later iterations insert lower IDs from an unordered snapshot.
     if (r.id <= after || (selected.length > limit && r.id >= selected[limit].id)) continue;
-    if (!canR(c, t, r)) continue;
-    if (q && !strings.some((f) => r[f.name].toLowerCase().includes(q))) continue;
-    if (!filters.every(([name, value]) => r[name] === value)) continue;
+    if (!canR(c, t, r) || !query.matches(r)) continue;
     // Map order can change on restore or rollback. Keep the smallest
     // limit + 1 matching IDs, evicting before inserting even in reverse order.
     if (selected.length > limit) selected.pop();

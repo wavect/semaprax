@@ -15,6 +15,9 @@ pure functions, checked by the ordinary verifier, translated with the v1
 expression subset and semantics, and failing closed with `SPX-WA102`. The
 agent-facing summary is `semaprax help language web`.
 
+For a machine-readable route inventory and typed Rust requests, see the
+[Webapp client v1 guide](WEBAPP-CLIENT-V1.md).
+
 ## Conventions
 
 A function named `<entity>_<suffix>` belongs to that entity (v1 prefix

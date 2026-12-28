@@ -1,0 +1,188 @@
+# Webapp client v1
+
+Status: additive compiler projections for the generated webapp. Focused verification pending.
+
+Audience: Rust application developers, HTTP client authors and agents.
+
+## Start with the checked application
+
+From the repository root, inspect [Workboard](../examples/webapp/workboard.spx)
+and generate a Rust module for a separate consumer.
+
+```sh
+semaprax webapp examples/webapp/workboard.spx --api --json
+semaprax webapp examples/webapp/workboard.spx --rust-client
+```
+
+Each command verifies the same single source as the [webapp generator](WEBAPP-PROJECTION-V1.md)
+and writes one projection to stdout. Use the JSON and Rust modes separately.
+Omit `--title` and `-o`/`--output` for both. Conflicting modes and `--json`
+without `--api` are usage errors (exit 2). Neither mode starts a server,
+runs Cargo, sends a request or writes an application directory. Check the exit status before replacing a previous artifact.
+Library users can call `semaprax::webapp::api_json(&path)` or
+`semaprax::webapp::rust_client(&path)`. Both recheck the source snapshot
+before returning. Plain `--api` still prints a human summary. The [native Rust SDK](NATIVE-RUST-INTEROP-V1.md)
+continues to provide in-process calls for a different use case.
+
+## Read the contract
+
+Require `schema` equal to `semaprax.webapp-api.v1`. The `module` and
+`source_digest` identify the input. The digest is `sha256:` followed by the
+lowercase SHA-256 of the exact source bytes. Compare these with the generated
+Rust constants `MODULE` and `SOURCE_DIGEST`. A digest match identifies source
+bytes only. It cannot authenticate a running server or detect a different
+compiler version. Regenerate both projections with the deployed application's
+source and compiler when the contract changes.
+
+- Each `entities` entry gives the record name, route segment `path`, stored
+  `fields`, read-only `computed` fields and named `actions`. Each action has
+  its own ordered `inputs`, method, path and success status.
+- A `ref` field names its target entity path in `ref`. An `enum` field names
+  a case list in `enums`. Only payload-free variants used in the wire types
+  appear there. Helper functions, policy bodies, presentation records and
+  partial change records have no separate endpoints.
+- `read_policy` and `write_policy` indicate whether policies exist. They
+  cannot predict access for a particular caller. `account` is null for apps
+  without accounts. Otherwise it identifies the account entity and its
+  login field. `account.password` describes write-only password requirements.
+  The contract contains no passwords, sessions or row data.
+- `routes` supplies shared templates. Substitute the entity's exact path
+  segment and a positive decimal row ID. `preconditions`, `authority` and
+  `wire` describe request requirements and representation limits.
+
+| Operation | Method and path | Success | Rust builder |
+| --- | --- | --- | --- |
+| List readable rows | `GET /api/{entity}` | 200, array | `list()` |
+| Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
+| Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
+| Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
+| Delete | `DELETE /api/{entity}/{id}` | 204, empty | `delete(id)` |
+| Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
+| Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
+| Audit | `GET /api/audit` | 200 | HTTP only |
+| CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
+| Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
+
+The Rust module supplies unfiltered JSON lists. Search with `q`, enum
+filters and `format=csv` are HTTP options. Account entities expose only
+`list` and `get` in Rust. Account creation over HTTP requires a password
+outside setup. Account updates can omit it to retain the existing password.
+A supplied password must be a string of at least eight UTF-8 bytes.
+
+## Use the Rust module
+
+Save successful `--rust-client` output as `src/web.rs` in a Rust consumer.
+Use `serde` 1 with the `derive` feature and `serde_json` 1. The generated
+file needs neither the SEMAPRAX compiler nor a network library at runtime.
+This consumer in `src/main.rs` prepares two requests. It uses example server
+responses to exercise decoding without sending either request.
+
+```rust
+mod web;
+
+use web::{client, enums::Stage, task};
+
+fn new_task() -> Result<client::Request<task::Row>, client::Error> {
+    task::create(&task::Fields {
+        title: "Check the invoice".into(),
+        points: 9_007_199_254_740_993,
+        stage: Stage::Open,
+        review: Stage::Open,
+    })
+}
+
+fn add_points(id: i64) -> Result<client::Request<task::Row>, client::Error> {
+    use task::actions::add_points;
+    add_points::request(id, &add_points::Input { input_amount: 2 })
+}
+
+fn main() -> Result<(), client::Error> {
+    let create = new_task()?;
+    assert_eq!(create.method(), "POST");
+    assert_eq!(create.path(), "/api/task");
+    let row = create.decode(201, br#"{"id":7,"title":"Check the invoice","points":9007199254740993,"stage":"Open","review":"Open"}"#)?;
+    let action = add_points(row.id)?;
+    assert_eq!(action.path(), "/api/task/7/actions/add_points");
+    let changed = action.decode(200, br#"{"id":7,"title":"Check the invoice","points":9007199254740995,"stage":"Open","review":"Open"}"#)?;
+    assert_eq!(changed.points, row.points + 2);
+    Ok(())
+}
+```
+
+Workboard's `add_points` requires an open task and a positive amount.
+For this example the caller must be a signed-in non-viewer after setup.
+The server checks permissions and conditions on the current row. A zero-input action
+such as `complete` takes its own `Input {}`, which serializes to `{}`.
+Send exactly the declared input keys. Use all stored fields for create
+and replacement, even when a [browser form](WEBAPP-VIEWS-V1.md) supplies
+defaults. The server assigns the ID and evaluates computed fields.
+
+IDs and references are positive. They and other integer values travel as
+exact JSON numbers. Use
+`i64` throughout, including above 2⁵³. Avoid intermediate floating-point
+conversion. A float input must be finite. Booleans map to `bool`, text to
+`String`, one Unicode scalar to `char` and an enum to its exact case string.
+A computed output is `client::Computed<T>`, either `Value(T)` or
+`Error { error: String }`. A computed error can accompany a successful
+row read. Computed fields are absent from `Fields`.
+
+## Names and compatibility
+
+The Rust module uses entity route segments, action verbs, field names and
+the original enum and case names. A name passes through when it begins
+with an ASCII letter, uses only ASCII letters, digits and underscores,
+fits the 128-byte identifier bound and needs no Rust keyword escape.
+The generator also reserves the prefix `spx_` and the names `client`,
+`enums`, `serde`, `std`, `core`, `union`, `macro_rules`, `raw`, `safe`, `auto`
+and `default`. Other spellings, including leading underscores and reserved
+names, become `spx_` plus the lowercase hexadecimal UTF-8 bytes. For
+example, `type` becomes `spx_74797065`. Wire names remain unchanged.
+
+`list()` returns a `Request<Vec<Row>>` directly. Other builders return
+`Result<Request<T>, client::Error>`, with `T` equal to `Row` or `()` for
+delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
+as nonfinite floats and nonpositive references give `InvalidBody`. An encoded request body over
+1,048,576 bytes gives `BodyTooLarge`. This is a wire limit, not a bound
+on serialization memory.
+
+Send `method()`, `path()` and the optional JSON bytes from `body()` without
+re-encoding them. Cap response bytes in the transport before calling
+`decode(status, bytes)`. Pass the actual status. A mismatch with
+`expected_status()` returns `Error::Status(actual)`. An invalid success
+body returns `Error::InvalidResponse`. Rows must be objects with the exact
+fields and positive IDs. Lists require distinct IDs. Detail, replacement
+and action replies must match the requested ID. A successful delete must
+have an empty body. Even a new computed field can make a previous Rust
+client reject a response. Deploy matching schemas and clients together.
+
+## Keep transport and authority separate
+
+Supply a trusted server origin, a bounded HTTP transport and a cookie jar.
+Keep the generated HTTP server on loopback or use a trusted TLS endpoint.
+Do not forward credentials or request tokens across origins. Avoid logging
+secrets, row contents or request bodies. The generated module acquires
+no credentials, performs no I/O and retries nothing.
+
+1. Fetch `GET /api/session/csrf` and retain both the `csrfSeed` cookie and
+   the JSON `token`. Send the cookie and `X-CSRF-Token` on every POST, PUT
+   and DELETE, including login and logout, even for an app without accounts.
+2. With accounts, sign in with `{"login":"…","password":"…"}` at
+   `POST /api/session`. Retain the `sid` cookie and refresh the CSRF token
+   from the login response header or the discovery route. Setup is an
+   explicitly enabled unrestricted bootstrap until the first password.
+3. For account-bound work, obtain `X-Semaprax-Session` from
+   `GET /api/session` and echo it on dependent requests, including logout.
+   This optional check rejects stale session state with 401. It grants no
+   access. See [session and CSRF behavior](WEBAPP-PROJECTION-V3.md).
+4. To condition a PUT or DELETE on the row originally reviewed, supply
+   `X-Semaprax-If-Row` as specified by the [row digest protocol](WEBAPP-PROJECTION-V1.md).
+   This optional digest excludes computed fields. It is distinct from the
+   source digest and does not apply to actions.
+
+The server enforces the 1 MiB request body limit and authorizes each operation.
+A hidden row returns 404 just like a missing one. A missing session can
+produce 401, denied access or bad CSRF 403, invalid input 400, a referenced
+delete 409 and a stale row 412. A lost response or persistence error can
+leave a write committed. Read the current state before deciding whether
+to submit another change. In particular, repeating `add_points` can add
+the amount twice.

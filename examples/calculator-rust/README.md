@@ -564,6 +564,40 @@ For a linked Project, use `preview-project --rust-callbacks --manifest-path
 <path>`. If no callbacks are selected or a Rust field name is unavailable,
 the command reports `SPX-B112`. Use the encoded method template below.
 
+### Generate callbacks with named inputs
+
+Use the [mixed calculator SDK](#preview-and-run-the-mixed-example) and
+the `src/main.rs` from [the callback example](#start-with-named-rust-callbacks).
+Start with a fresh `handlers.rs` so you keep any previous edits.
+
+```sh
+semaprax-native-rust-sdk preview --rust-named --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < "$src/math.spx" > "$WORK/callback-consumer/src/handlers.rs"
+```
+
+The untouched module gives `HostFailed`. In `adjust`, replace the typed
+placeholder `let _: i64 = args.value;` and the final `HostFailure`
+expression with the checked addition below. The complete field becomes
+
+```rust
+adjust: callback_args::adjust::bind(|args| -> NativeRustSdkImportResult<i64> {
+    args.value.checked_add(2).map_or(
+        NativeRustSdkImportResult::HostFailure,
+        NativeRustSdkImportResult::Success,
+    )
+}),
+```
+
+In `double`, use the same body with `checked_mul(2)`. Change the assertion
+in `main.rs` to `assert_eq!(sdk.apply(20)?, 42);` and remove the unused
+`NativeRustSdkCallError` import. Run `cargo run --offline --locked --manifest-path "$manifest"`.
+
+For a linked Project with imports, use
+`preview-project --rust-named --manifest-path <path>`. When short names
+collide, the template uses encoded names for every callback. Keep those
+names and edit the bodies.
+
 ### Generate callbacks that share state
 
 Use `--rust-state` when more than one callback needs to update the

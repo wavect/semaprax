@@ -1,3 +1,9 @@
+## Rust callback templates with named inputs
+
+- Use `--rust-named` with `preview` or `preview-project` to
+  [generate editable callbacks](examples/calculator-rust/README.md#generate-callbacks-with-named-inputs)
+  with typed field reads, even when import names collide (#3484).
+
 ## Named arguments for Rust callbacks
 
 - [Read import parameters by name](examples/calculator-rust/README.md#read-callback-arguments-by-name)

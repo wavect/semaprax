@@ -592,3 +592,116 @@ fn named_sdk_refuses_repeated_fields_and_rolls_back_one_byte_over_limit() {
     assert!(render_named(&mut output, &descriptor).is_err());
     assert_eq!(output, "unchanged");
 }
+
+#[test]
+fn callback_args_sdk_binds_each_import_in_descriptor_order_with_and_without_state() {
+    let mut output = String::new();
+    render_callback_args(&mut output, &facts(&["app.apply"], &[])).unwrap();
+    assert!(output.is_empty());
+
+    let mut descriptor = facts(&["app.apply"], &["host.adjust", "host.flush"]);
+    descriptor.imports[0].parameters = [
+        ("left", Scalar::I64),
+        ("right", Scalar::I64),
+        ("enabled", Scalar::Bool),
+    ]
+    .map(|(name, ty)| Parameter {
+        name: name.into(),
+        ty,
+    })
+    .to_vec();
+    descriptor.imports[1].parameters.clear();
+    descriptor.imports[1].result = Scalar::Unit;
+    render_callback_args(&mut output, &descriptor).unwrap();
+    let mut replay = String::new();
+    render_callback_args(&mut replay, &descriptor).unwrap();
+    assert_eq!(output, replay);
+    assert_eq!(output.matches("pub mod callback_args{").count(), 1);
+    assert!(!output.contains("spx_app_dot_apply"));
+    let (adjust, flush) = output
+        .split_once("pub struct spx_host_dot_flush{}")
+        .unwrap();
+    assert!(adjust.contains(concat!(
+        "pub struct spx_host_dot_adjust{pub left: ::core::primitive::i64,",
+        "pub right: ::core::primitive::i64,pub enabled: ::core::primitive::bool,}"
+    )));
+    for (part, section, record) in [
+        (
+            "adjust",
+            adjust,
+            "Self{left:arg_0,right:arg_1,enabled:arg_2,}",
+        ),
+        ("flush", flush, "Self{}"),
+    ] {
+        assert!(section.contains("pub fn bind<"));
+        assert!(section.contains("pub fn bind_with_state<"));
+        assert_eq!(section.matches(record).count(), 2);
+        assert!(output.contains(&format!("pub use self::spx_host_dot_{part} as {part};")));
+    }
+}
+
+#[test]
+fn callback_args_sdk_escapes_fields_and_never_grants_partial_aliases() {
+    for mut descriptor in [
+        facts(&["app.apply"], &["a.tell", "b.tell", "host.adjust"]),
+        facts(&["app.tell"], &["a.tell", "host.adjust"]),
+        facts(&["app.apply"], &["a.type", "host.adjust"]),
+    ] {
+        descriptor.imports[0].parameters = ["dyn", "spx_64796e", "_x", "雪"]
+            .map(|name| Parameter {
+                name: name.into(),
+                ty: Scalar::I64,
+            })
+            .to_vec();
+        let mut output = String::new();
+        render_callback_args(&mut output, &descriptor).unwrap();
+        assert!(!output.contains("pub use "));
+        assert!(
+            output.contains("pub struct spx_host_dot_adjust{pub value: ::core::primitive::i64,}")
+        );
+        for import in &descriptor.imports {
+            let method = &import.public_method;
+            assert_eq!(output.matches(&format!("pub struct {method}{{")).count(), 1);
+        }
+        let fields = [
+            "spx_64796e",
+            "spx_7370785f363437393665",
+            "spx_5f78",
+            "spx_e99baa",
+        ];
+        for (index, field) in fields.iter().enumerate() {
+            assert!(output.contains(&format!("pub {field}: ::core::primitive::i64,")));
+            assert_eq!(output.matches(&format!("{field}:arg_{index},")).count(), 2);
+        }
+    }
+}
+
+#[test]
+fn callback_args_sdk_rolls_back_invalid_imports_and_byte_overflow() {
+    let mut descriptor = facts(&["app.apply"], &["host.adjust", "host.flush"]);
+    let mut body = String::new();
+    render_callback_args(&mut body, &descriptor).unwrap();
+    let prefix = MAX_GENERATED_RUST_BYTES - body.len();
+    let mut output = "x".repeat(prefix);
+    render_callback_args(&mut output, &descriptor).unwrap();
+    assert_eq!(output.len(), MAX_GENERATED_RUST_BYTES);
+    assert!(output.ends_with(&body));
+    output.truncate(prefix);
+    output.push('y');
+    let err = render_callback_args(&mut output, &descriptor).unwrap_err();
+    assert_eq!(err.code, "SPX-B112");
+    assert_eq!(err.message, "Native Rust SDK facade exceeds its byte limit");
+    assert_eq!(output.len(), prefix + 1);
+    assert_eq!(output.pop(), Some('y'));
+    assert!(output.bytes().all(|b| b == b'x'));
+
+    let mut output = String::from("unchanged");
+    let params = &mut descriptor.imports[1].parameters;
+    params.push(params[0].clone());
+    assert!(render_callback_args(&mut output, &descriptor).is_err());
+    assert_eq!(output, "unchanged");
+    descriptor.imports[1].parameters.pop();
+    descriptor.imports[1].public_method = encode_stable_id("host.other").unwrap();
+    assert!(render_callback_args(&mut output, &descriptor).is_err());
+    assert_eq!(output, "unchanged");
+}

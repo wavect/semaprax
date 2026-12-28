@@ -398,6 +398,87 @@ Self::Call(error)=>Some(error),
     output.push_str("}\n");
 }
 
+// Called only for a replayed, non-indexed descriptor with the corresponding
+// Phase A counts in export order. Keep the checked methods as the only dispatch
+// path and avoid any private helper names that could collide with an export.
+pub(super) fn render_preflight(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    bounds: &[u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    const INCONCLUSIVE: u16 = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 + 1;
+    let count = facts.exports.len();
+    if count == 0
+        || count > MAX_EXPORTS
+        || bounds[..count]
+            .iter()
+            .any(|n| !(1..=INCONCLUSIVE).contains(n))
+        || bounds[count..].iter().any(|&n| n != 0)
+    {
+        return Err(sdk_error("Native Rust SDK call plan replay failed"));
+    }
+    let start = output.len();
+    output.push_str(
+        r#"/// Refuse before dispatch when the crossing budget cannot be confirmed.
+/// A dispatched call can still fail after host effects. No operation retries.
+pub mod preflight{
+#![forbid(unsafe_code)]
+#[derive(Debug,Eq,PartialEq)]
+pub enum PreflightError{
+Inconclusive,
+Insufficient{required:u32,remaining:u32},
+Call(super::NativeRustSdkCallError),
+}
+impl ::core::fmt::Display for PreflightError{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+match self{
+Self::Inconclusive=>f.write_str("crossing estimate exceeds the SDK limit"),
+Self::Insufficient{required,remaining}=>write!(f,"call may need {required} crossings, {remaining} remaining"),
+Self::Call(error)=>::core::fmt::Display::fmt(error,f),
+}
+}}
+impl ::std::error::Error for PreflightError{
+fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
+match self{Self::Call(error)=>Some(error),_=>None}
+}}
+"#,
+    );
+    for (export, &required) in facts.exports.iter().zip(bounds) {
+        let method = &export.public_method;
+        let args = arguments(&export.parameters);
+        writeln!(
+            output,
+            "pub fn {method}<H:super::NativeRustSdkImports>(sdk:&mut super::NativeRustSdk<H>,{})->Result<{},PreflightError>{{",
+            parameters(&export.parameters),
+            export.result.rust(),
+        )
+        .expect("writing generated Rust cannot fail");
+        if required == INCONCLUSIVE {
+            writeln!(
+                output,
+                "let _=(sdk,{args});Err(PreflightError::Inconclusive)}}"
+            )
+            .expect("writing generated Rust cannot fail");
+        } else {
+            writeln!(
+                output,
+                "let remaining=super::remaining_crossings(sdk);if remaining<{required}{{return Err(PreflightError::Insufficient{{required:{required},remaining}})}}\nsdk.{method}({args}).map_err(PreflightError::Call)}}"
+            )
+            .expect("writing generated Rust cannot fail");
+        }
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    if output.len() > MAX_GENERATED_RUST_BYTES {
+        output.truncate(start);
+        return Err(sdk_error("Native Rust SDK facade exceeds its byte limit"));
+    }
+    Ok(())
+}
+
 fn render_lib(
     facts: &DescriptorFacts,
     capabilities: &[String],

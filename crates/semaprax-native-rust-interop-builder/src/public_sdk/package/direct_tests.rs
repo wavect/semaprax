@@ -343,3 +343,61 @@ fn direct_sdk_budget_does_not_shadow_an_export() {
     let (_, free) = lib.split_once("pub mod exports{").unwrap();
     assert!(free.contains("pub fn remaining_crossings(arg_0: i64)"));
 }
+
+#[test]
+fn preflight_sdk_wraps_each_encoded_export_and_preserves_direct_names() {
+    let mut descriptor = facts(
+        &["app.apply", "app.remaining_crossings", "app.unbounded"],
+        &["host.adjust"],
+    );
+    descriptor.exports[0].parameters.push(Parameter {
+        name: "enabled".into(),
+        ty: Scalar::Bool,
+    });
+    descriptor.exports[0].result = Scalar::Unit;
+    descriptor.exports[1].parameters.clear();
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..3].copy_from_slice(&[3, 4096, 4097]);
+    let raw = render_lib(&descriptor, &[], &[], None);
+    assert!(!raw.contains("pub mod preflight"));
+    let mut output = raw.clone();
+    render_preflight(&mut output, &descriptor, &bounds).unwrap();
+    let plan = output.strip_prefix(&raw).unwrap();
+    assert!(plan.contains("pub mod preflight{\n#![forbid(unsafe_code)]"));
+    assert!(plan.contains("impl ::std::error::Error for PreflightError"));
+    assert!(plan.contains("Self::Call(error)=>Some(error)"));
+    assert_eq!(plan.matches("super::remaining_crossings(sdk)").count(), 2);
+    assert!(plan.contains("arg_0: i64, arg_1: bool)->Result<(),PreflightError>"));
+    assert!(plan.contains("if remaining<3{return Err(PreflightError::Insufficient{required:3,remaining})}\nsdk.spx_app_dot_apply(arg_0, arg_1).map_err(PreflightError::Call)"));
+    assert!(plan.contains("if remaining<4096{return Err(PreflightError::Insufficient{required:4096,remaining})}\nsdk.spx_app_dot_remaining_underscore_crossings().map_err(PreflightError::Call)"));
+    assert!(plan.contains("Err(PreflightError::Inconclusive)"));
+    assert!(!plan.contains("sdk.spx_app_dot_unbounded("));
+    for export in &descriptor.exports {
+        let direct = export.id.strip_prefix("app.").unwrap();
+        assert!(plan.contains(&format!(
+            "pub use self::{} as {direct};",
+            export.public_method
+        )));
+    }
+}
+
+#[test]
+fn preflight_sdk_requires_exact_bounds_and_omits_ambiguous_aliases() {
+    let descriptor = facts(&["a.check", "b.check", "c.new", "d.tell"], &["host.tell"]);
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..4].fill(1);
+    let mut plan = String::new();
+    render_preflight(&mut plan, &descriptor, &bounds).unwrap();
+    assert!(!plan.contains("pub use "));
+    for export in &descriptor.exports {
+        assert!(plan.contains(&format!("pub fn {}<", export.public_method)));
+        assert!(plan.contains(&format!("sdk.{}(arg_0)", export.public_method)));
+    }
+    for (index, bad) in [(0, 0), (3, 4098), (2, u16::MAX), (4, 1)] {
+        let mut invalid = bounds;
+        invalid[index] = bad;
+        let mut output = String::from("unchanged");
+        assert!(render_preflight(&mut output, &descriptor, &invalid).is_err());
+        assert_eq!(output, "unchanged");
+    }
+}

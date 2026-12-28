@@ -1,3 +1,9 @@
+## Native Rust SDK call planning
+
+- `preview --call-plan` and `preview-project --call-plan` [map Rust argument positions](docs/NATIVE-RUST-INTEROP-V1.md#preview-argument-names-and-crossing-bounds)
+  to source names and estimate each export's maximum use of the shared
+  crossing budget (#3457).
+
 ## Guarded Web edits from Rust
 
 - [Start a draft from a detail response](docs/WEBAPP-CLIENT-V1.md#edit-a-row-from-rust)

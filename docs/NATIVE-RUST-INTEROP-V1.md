@@ -518,7 +518,7 @@ canonical selection before rendering the same signatures described above.
 The snapshot is rechecked before a successful return. A Project profile
 retains the standalone builder's `SPX-J114` refusal.
 
-Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host]`.
+Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --call-plan]`.
 The manifest and linked program determine the selections. The default text
 appends the Project and workspace revisions, subject digest and descriptor
 digest to the signature listing. JSON uses
@@ -535,6 +535,43 @@ options, source selections, index inputs and output paths are usage errors
 Preview neither discovers tools nor runs linked code. It publishes no
 package and grants no import capabilities. A later build reauthenticates
 its inputs and must still satisfy tool, linking and publication checks.
+
+## Preview argument names and crossing bounds
+
+Both scalar preview commands accept `--call-plan`. They emit one compact
+JSON object and LF. The Rust functions
+`preview_native_rust_sdk_call_plan_json` and
+`preview_project_native_rust_sdk_call_plan_json` take the corresponding
+preview arguments and return `Result<String, Vec<Diagnostic>>` without
+the LF. The existing text, host module and signature JSON formats are
+unchanged. See the [calculator example](../examples/calculator-rust/README.md#check-capacity-before-calling-rust).
+
+The schema is `semaprax.native-rust-sdk-call-plan.v1`. Its `module`,
+`target_triple`, `capabilities` and `descriptor_digest` identify the same
+verified selection as the signature preview. A single source also has
+`source_revision`. A linked Project has `project_revision`,
+`workspace_revision` and `subject_digest`. No helper bodies appear.
+
+- `exports` and `imports` follow stable ID order. Each row gives the
+  `id`, `result` wire type and ordered `parameters`. A parameter gives
+  the generated Rust position (`rust`), exact source name (`source`)
+  and wire `type`. Treat source names as data. Use the generated signature
+  for Rust syntax. Imports include `failure_domain`, null if infallible.
+- `crossing_limit` is 4,096. An export's `crossings_upper` includes one
+  Rust entry and one for each possible Rust callback. The analysis walks
+  verified scalar bodies. It counts every call's arguments and adds a
+  helper's callback count at each occurrence. Calling a helper internally
+  costs no extra entry. Contracts cannot reach Rust imports. The selected
+  graph is acyclic and loops are outside this profile.
+- The sum includes both branches and both lazy operands. This can
+  overestimate a path. A sum above the SDK limit yields JSON `null`.
+  It means the analysis cannot certify a sufficient budget for this
+  export. A particular invocation may still fit.
+- Compare a numeric bound with `remaining_crossings(&sdk)` immediately
+  before calling the matching export on that SDK. A preview reserves
+  nothing and grants no capabilities. A sufficient crossing count
+  cannot prevent a failing contract or host error, undo host effects
+  or authorize a retry.
 
 ## Public Native Rust SDK v1 Phase C
 
@@ -847,10 +884,10 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --call-plan]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
-nor a manifest. It calls `preview_native_rust_sdk` once without starting
+nor a manifest. It prepares the selected preview once without starting
 native tools or staging files. The default report shows the current host
 target, module, required capabilities and Rust signatures by stable ID.
 
@@ -874,8 +911,9 @@ ignores its arguments and returns `NativeRustSdkImportResult::HostFailure`.
 An empty import selection generates an empty trait implementation. No
 source body, capability grant or host execution is included. The caller
 must separately build the SDK for the same selection and explicitly admit
-capabilities. Repeating either preview flag, combining both, or passing
-`--rust-host` to a build is a usage error (`SPX-B112`, exit 2).
+capabilities. Choose at most one of `--json`, `--rust-host` and
+[`--call-plan`](#preview-argument-names-and-crossing-bounds). Repeating
+or combining modes, or passing one to a build, is a usage error (`SPX-B112`, exit 2).
 
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection

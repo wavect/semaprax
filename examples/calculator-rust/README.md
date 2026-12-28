@@ -336,6 +336,40 @@ bind_host(&mut host)
 
 ### Check capacity before calling Rust
 
+From the repository root, ask the SDK builder about one call in either
+direction before running the host.
+
+```sh
+semaprax-native-rust-sdk preview --call-plan --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx
+semaprax-native-rust-sdk preview-project --call-plan \
+  --manifest-path examples/calculator-project/semaprax.toml
+```
+
+The first report gives `calculator.apply` an upper bound of three. The
+second maps `calculator.divide`'s two Rust arguments to `left` and
+`right`, in that order. Both are `i64`. Reversing them would compile
+but change the divisor. Compare the descriptor digest with the SDK
+selection you plan to use. A [null bound](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-argument-names-and-crossing-bounds)
+means the estimate exceeds the full budget. The sum includes branches
+that a particular invocation might skip.
+
+At `1a5aec4c3`, running each command above with `--call-plan` and
+then with `--json` gave matching revisions, descriptor digests, targets,
+capabilities and selected IDs. Each cell below gives stdout bytes
+including LF, followed by `o200k_base` and `cl100k_base` tokens from
+`tiktoken` 0.12.0 `encode_ordinary`.
+
+| Input | Signature JSON | Call plan |
+| --- | ---: | ---: |
+| Mixed callbacks | 1,198 / 378 / 379 | 756 / 248 / 241 |
+| Calculator Project | 2,421 / 785 / 797 | 1,488 / 491 / 482 |
+
+Use the signature report for exact Rust declarations and the call plan
+for source argument order and capacity. These outputs answer different
+questions. The counts measure the output an agent would need to read.
+
 The generated scalar SDK counts export entries and Rust callbacks together.
 The mixed calculator's `apply` can use three crossings. If there are only
 two left, the first host callback can already have changed state before

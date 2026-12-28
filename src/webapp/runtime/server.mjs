@@ -337,24 +337,57 @@ function list(req, res, t, c) {
   send(res, 200, "[" + rows.map((r) => encode(t, r)).join(",") + "]");
 }
 
-// URLSearchParams repairs malformed escapes and UTF-8. Page cursors and
-// filters must fail closed instead. Node exposes raw request bytes as Latin-1.
-function collectionQuery(url, ent, paged) {
+// URLSearchParams repairs malformed escapes and UTF-8. Reject them before
+// interpreting any selectors. Node exposes raw request bytes as Latin-1.
+function queryPairs(url) {
   const start = url.indexOf("?");
   if (url.includes("#")) return null;
   const decode = (s) => decodeURIComponent(s.replace(/\+/g, " ")
     .replace(/[\x80-\xff]/g, (c) => "%" + c.charCodeAt(0).toString(16)));
-  const seen = new Set(), filters = new Map();
-  let limit, after = 0n, q = "", csv = false;
+  const pairs = [];
   const raw = start < 0 ? "" : url.slice(start + 1);
   for (const pair of raw ? raw.split("&") : []) {
     const eq = pair.indexOf("=");
     if (eq < 1) return null;
-    let key, value;
     try {
-      key = decode(pair.slice(0, eq));
-      value = decode(pair.slice(eq + 1));
+      pairs.push([decode(pair.slice(0, eq)), decode(pair.slice(eq + 1))]);
     } catch { return null; }
+  }
+  return pairs;
+}
+
+// Validate the complete request before scanning any collection. Selectors
+// and actor links need no computed fields, rollups or other stored values.
+function labels(req, res, c) {
+  const pairs = queryPairs(req.url);
+  const selected = new Set();
+  const invalid = () => fail(res, 400, "invalid label query");
+  if (!pairs?.length) return invalid();
+  for (const [key, path] of pairs) {
+    if (key !== "entity" || !tables.has(path) || selected.has(path)) return invalid();
+    selected.add(path);
+  }
+  const groups = [];
+  for (const path of selected) {
+    const t = tables.get(path), field = t.ent.label;
+    const rows = [];
+    for (const row of t.rows.values()) {
+      if (!canR(c, t, row)) continue;
+      const label = field === "id" ? "#" + row.id : row[field];
+      // Only the checked i64 id enters the JSON directly.
+      rows.push('{"id":' + row.id + ',"label":' + JSON.stringify(label) + '}');
+    }
+    groups.push('{"entity":' + JSON.stringify(path) + ',"labels":[' + rows.join(",") + ']}');
+  }
+  return send(res, 200, "[" + groups.join(",") + "]");
+}
+
+function collectionQuery(url, ent, paged) {
+  const pairs = queryPairs(url);
+  if (!pairs) return null;
+  const seen = new Set(), filters = new Map();
+  let limit, after = 0n, q = "", csv = false;
+  for (const [key, value] of pairs) {
     if (seen.has(key)) return null;
     seen.add(key);
     if (paged && key === "limit") {
@@ -582,6 +615,10 @@ async function route(req, res, p) {
   if (!c) return fail(res, 401, "sign in required");
   if (!["GET", "HEAD"].includes(req.method) && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  if (p.length === 1 && p[0] === "~labels") {
+    if (req.method !== "GET") return fail(res, 405, "method not allowed");
+    return labels(req, res, c);
+  }
   if (p.length === 1 && p[0] === "~dashboard") {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     const tiles = Object.create(null);

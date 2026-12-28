@@ -108,9 +108,13 @@ try {
     for (const [path, title] of [["task/new", ""], ["task/1/edit", "Route task 01"]]) {
       await measure(path, async (page) => {
         assert.equal(await page.getByLabel("title").inputValue(), title);
-        for (const label of ["project_id", "milestone_id", "sprint_id", "member_id"]) {
+        for (const [label, expected] of Object.entries({
+          project_id: "Route project", milestone_id: "Route milestone",
+          sprint_id: "Route sprint", member_id: "Route owner",
+        })) {
           const field = page.getByLabel(label);
           assert.equal(await field.locator("option").count(), 2);
+          assert.equal(await field.locator('option[value="1"]').textContent(), expected);
           if (title) assert.equal(await field.inputValue(), "1");
         }
       });

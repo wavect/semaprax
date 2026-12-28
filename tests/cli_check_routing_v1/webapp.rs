@@ -58,6 +58,7 @@ fn inventory(example: &str, module: &str) -> Value {
     for (name, method, path, status) in [
         ("list", "GET", "/api/{entity}", 200),
         ("dashboard", "GET", "/api/~dashboard", 200),
+        ("labels", "GET", "/api/~labels", 200),
         ("page", "GET", "/api/{entity}/page", 200),
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
@@ -88,6 +89,16 @@ fn inventory(example: &str, module: &str) -> Value {
             "keys":"all_entity_paths","integers":"decimal_i64_strings",
             "default":["count","enums"],"summary":"inputs","error":"overflow"
         })
+    );
+    assert_eq!(
+        routes["labels"]["query"]["entity"],
+        "one_or_more_distinct_paths"
+    );
+    assert_eq!(routes["labels"]["invalid_query"], 400);
+    assert_eq!(
+        doc["wire"]["labels"],
+        json!({"groups":"request_order","labels":"readable_collection_order",
+               "fields":{"id":"positive_i64","label":"first_string_or_hash_id"}})
     );
     assert_eq!(routes["page"]["invalid_query"], 400);
     assert_eq!(
@@ -279,6 +290,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     assert_eq!(full["entities"].as_array().unwrap().len(), 20);
     let plain = run(&["app.spx", "--api"]);
     assert!(plain.contains("<member.email>"));
+    assert!(plain.contains("GET /api/~labels?entity=<entity>"));
     assert!(plain.contains("task project_id->project"));
 
     // Comment sorts before Task alphabetically but follows it in the source.

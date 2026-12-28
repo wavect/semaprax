@@ -52,6 +52,8 @@ fn routes(accounts: bool) -> Value {
         "list": {"method":"GET","path":"/api/{entity}","status":200,
                  "query":{"q":"string","{enum_field}":"case","filter.{enum_field}":"case","format":"csv"},
                  "reserved":["q","format"],"invalid_query":400},
+        "labels":{"method":"GET","path":"/api/~labels","status":200,
+                  "query":{"entity":"one_or_more_distinct_paths"},"invalid_query":400},
         "dashboard":{"method":"GET","path":"/api/~dashboard","status":200},
         "page": {"method":"GET","path":"/api/{entity}/page","status":200,
                  "query":{"limit":{"required":true,"min":1,"max":100},
@@ -129,6 +131,8 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         },
         "wire":{
             "id":"positive_i64","int":"i64","ref":"positive_i64","float":"finite_f64",
+            "labels":{"groups":"request_order","labels":"readable_collection_order",
+                      "fields":{"id":"positive_i64","label":"first_string_or_hash_id"}},
             "dashboard":{"keys":"all_entity_paths","integers":"decimal_i64_strings",
                          "default":["count","enums"],"summary":"inputs","error":"overflow"},
             "page":{"rows":"array","order":"id_ascending","next_after":"last_id_if_more_else_null"},

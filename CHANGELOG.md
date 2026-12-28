@@ -1,3 +1,10 @@
+## Shared Rust callback state
+
+- Use [`preview --rust-state`](examples/calculator-rust/README.md#generate-callbacks-that-share-state)
+  or `preview-project --rust-state` to generate editable closures
+  that borrow one Rust value. The template handles colliding names
+  and refuses calls until the developer supplies the bodies (#3473).
+
 ## Native Rust imports with matching names
 
 - [Bind each library by its full import ID](examples/calculator-rust/README.md#bind-two-imports-with-the-same-name)

@@ -510,6 +510,63 @@ For a linked Project, use `preview-project --rust-callbacks --manifest-path
 <path>`. If no callbacks are selected or a Rust field name is unavailable,
 the command reports `SPX-B112`. Use the encoded method template below.
 
+### Generate callbacks that share state
+
+Use `--rust-state` when more than one callback needs to update the
+same Rust value. Start with a fresh `handlers.rs` in the temporary
+consumer for the matching SDK.
+
+```sh
+semaprax-native-rust-sdk preview --rust-state --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx > "$WORK/callback-consumer/src/handlers.rs"
+```
+
+For a Project, use `preview-project --rust-state --manifest-path <path>`.
+The generator chooses [qualified fields](#bind-two-imports-with-the-same-name)
+automatically if a short name is unavailable. The untouched callbacks
+return `HostFailure`.
+
+In `handlers.rs`, add `pub calls: Vec<i64>` inside the generated
+`State` and keep its `Default` derive. In the `double` closure replace
+the fallback expression with the following code.
+
+```rust
+state.calls.push(arg_0);
+arg_0.checked_mul(2).map_or(
+    NativeRustSdkImportResult::HostFailure,
+    NativeRustSdkImportResult::Success,
+)
+```
+
+Use the same code with `checked_add(2)` for `adjust`. The consumer can
+inspect the arguments after the borrow ends.
+
+```rust
+mod handlers;
+use semaprax_generated_native_rust_sdk::NativeRustSdk;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = handlers::State::default();
+    {
+        let mut sdk = NativeRustSdk::new(handlers::callbacks(&mut state), &["host.math"])?;
+        assert_eq!(sdk.apply(20)?, 42);
+    }
+    assert_eq!(state.calls, [20, 40]);
+    Ok(())
+}
+```
+
+The [executable check](../../scripts/opt3473.sh) also records which
+callback ran and tests recovery after overflow in either callback.
+Run it from the repository root with absolute paths to the CLI, each
+matching Cargo `target/debug/deps` directory and a fresh scratch path.
+Set `RUSTC` to the absolute path of the matching Rust compiler.
+
+```sh
+scripts/opt3473.sh "$SDK_CLI" "$ORDINARY_DEPS" "$QUALIFIED_DEPS" "$WORK/check-state"
+```
+
 ### Bind two imports with the same name
 
 Suppose two different Rust libraries both provide a function named

@@ -518,7 +518,7 @@ canonical selection before rendering the same signatures described above.
 The snapshot is rechecked before a successful return. A Project profile
 retains the standalone builder's `SPX-J114` refusal.
 
-Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --rust-callbacks | --call-plan]`.
+Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --rust-callbacks | --rust-state | --call-plan]`.
 The manifest and linked program determine the selections. The default text
 appends the Project and workspace revisions, subject digest and descriptor
 digest to the signature listing. JSON uses
@@ -527,7 +527,7 @@ digest to the signature listing. JSON uses
 `schema`, `subject_digest`, `target_triple` and `workspace_revision`.
 The two revisions identify the Project and its workspace separately.
 The subject is target-neutral and the descriptor binds the current target.
-There is no single `source_revision`. Both Rust template modes emit the same
+There is no single `source_revision`. The Rust template modes emit the same
 fail-closed stubs as the single-source command. Repeated or conflicting
 options, source selections, index inputs and output paths are usage errors
 (`SPX-B112`, exit 2). Admission failures return exit 1 with empty stdout.
@@ -937,7 +937,7 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --rust-callbacks | --call-plan]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --rust-callbacks | --rust-state | --call-plan]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
 nor a manifest. It prepares the selected preview once without starting
@@ -982,7 +982,25 @@ produces `SPX-B112` with exit 1 and empty stdout. Use `--rust-host` in
 those cases. Both preview commands apply the usual source or Project
 checks before rendering a template.
 
-Choose at most one of `--json`, `--rust-host`, `--rust-callbacks` and
+Supply `--rust-state` to print an editable module whose callbacks borrow
+a single mutable Rust value. It defines an empty `State` with `Default`
+and a factory with this signature.
+
+```rust
+pub fn callbacks(state: &mut State) -> impl NativeRustSdkImports + '_
+```
+
+The generated factory uses `Callbacks` when every field has a usable
+short name and [`QualifiedCallbacks`](#imports-that-share-a-name) otherwise.
+Every closure takes `state: &mut State` before its checked positional
+arguments, even when there are no other arguments. Each body initially
+returns `NativeRustSdkImportResult::HostFailure`. The factory calls
+`.with_state(state)`. The SDK holds an exclusive borrow, and effects
+remain visible to the caller once the borrow ends. An empty import
+selection gives `SPX-B112` with exit 1 and empty stdout. See the
+[editable example](../examples/calculator-rust/README.md#generate-callbacks-that-share-state).
+
+Choose at most one of `--json`, `--rust-host`, `--rust-callbacks`, `--rust-state` and
 [`--call-plan`](#preview-argument-names-and-crossing-bounds). Repeating
 or combining modes, or passing one to a build, is a usage error (`SPX-B112`, exit 2).
 

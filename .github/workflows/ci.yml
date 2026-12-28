@@ -507,6 +507,9 @@ jobs:
           set -euo pipefail
           bash scripts/ci-linux-build-swap.sh
           echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
+          # Constrain glibc arena growth during rustc and run the corpus serially.
+          echo "MALLOC_ARENA_MAX=2" >> "$GITHUB_ENV"
+          echo "RUST_TEST_THREADS=1" >> "$GITHUB_ENV"
       - name: Grammar, template identities and compatibility rules
         shell: bash
         run: |
@@ -2370,6 +2373,7 @@ jobs:
         run: |
           bash scripts/ci-linux-build-swap.sh
           echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
+          echo "MALLOC_ARENA_MAX=2" >> "$GITHUB_ENV"
       - name: Use the low-memory profile for Linux replay and projection shards
         # The general and live-invocation unit shards need optimized stack frames.
         if: runner.os == 'Linux' && (matrix.shard == 'unit-heavy' || matrix.shard == 'unit-projection')

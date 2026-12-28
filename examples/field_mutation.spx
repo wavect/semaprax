@@ -32,12 +32,12 @@ fn shift_x(point: Point, step: i64) -> Point
 fn track(flag: bool) -> i64
 {
     let mut origin = Point { x: 20, y: 2, enabled: false };
-    origin.x = origin.x + 20;
-    origin.y = origin.y + origin.x;
+    origin.x += 20;
+    origin.y += origin.x;
     let mut branch = Point { x: 0, y: 0, enabled: false };
     let delta = if flag { branch.x = 5; branch.x } else { branch.y = 6; 0 - branch.y };
     let mut counter = Counter { value: 3 };
-    counter.value = counter.value * counter.value;
+    counter.value *= counter.value;
     origin.x + origin.y + delta + counter.get()
 }
 

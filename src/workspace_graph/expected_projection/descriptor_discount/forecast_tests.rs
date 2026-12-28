@@ -222,8 +222,16 @@ fn compact_descriptor_recovers_both_original_sources() {
             crate::digest_hex::LowerHex(Sha256::digest(before.as_bytes()))
         )
     };
+    // Undo only the explicit test imports before replaying the compact tier.
+    let bound = include_str!("../descriptor_bound.rs");
+    let imports = r#"    use super::{
+        buffer, field_unique, field_update, sort_keys, FieldDeclaration, Type, TypeDeclaration,
+        TypeDeclarationKind, BUFFER, ELEMENT, FIELDS, FIELD_TAIL, LAYOUT, SORT,
+    };
+"#;
+    assert_eq!(bound.matches(imports).count(), 1);
     assert_eq!(
-        recover(include_str!("../descriptor_bound.rs")),
+        recover(&bound.replacen(imports, "    use super::*;\n", 1)),
         "d58e9112fb7d169b660727e5c90381c523cbe345428cfbc63ed2c4ef3472180f"
     );
     assert_eq!(

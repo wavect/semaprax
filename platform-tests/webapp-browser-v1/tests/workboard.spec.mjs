@@ -111,3 +111,78 @@ test("preserve stored line breaks through preview and unrelated edits", async ({
     expect((await read()).title).toBe(replacement);
   } finally { await stop(fixture); }
 });
+
+test("reject stale saves and deletes across authenticated tabs until reload", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  const task = url("api/task/1");
+  const conflict = "This row changed. Reload to review the latest values before trying again.";
+  const post = async (path, data, status) => {
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const response = await page.request.post(url(path), {
+      headers: { "x-csrf-token": (await csrf.json()).token }, data,
+    });
+    expect(response.status()).toBe(status);
+  };
+  const snapshot = async (title, updates) => {
+    const row = await page.request.get(task);
+    expect(row.status()).toBe(200);
+    // Compare full output without rounding i64 tokens through JavaScript Number.
+    expect(await row.text()).toBe(`{"id":1,"title":${JSON.stringify(title)},"points":9007199254740993,"stage":"Open","review":"Open"}`);
+    const history = await page.request.get(task + "/history");
+    expect(history.status()).toBe(200);
+    const raw = await history.text();
+    expect(JSON.parse(raw).map((entry) => entry.action)).toEqual(["create", ...Array(updates).fill("update")]);
+    return raw;
+  };
+  const submit = async (tab, method, status) => {
+    const response = tab.waitForResponse((r) => r.url() === task && r.request().method() === method);
+    if (method === "DELETE") tab.once("dialog", (dialog) => dialog.accept());
+    await tab.getByRole("button", { name: method === "PUT" ? "Save" : "Delete", exact: true }).click();
+    const res = await response;
+    expect(res.status()).toBe(status);
+    const guard = res.request().headers()["x-semaprax-if-row"];
+    expect(guard).toMatch(/^[a-f0-9]{64}$/);
+    return guard;
+  };
+  try {
+    const email = "owner@example.test", password = "workboard-passphrase";
+    await post("api/member", { email, active: true, viewer: false, password }, 201);
+    await post("api/session", { login: email, password }, 200);
+    // Only the low bit of the i64 changes on the first save.
+    const original = "A\r\nB", draft = "My draft";
+    await post("api/task", { title: original, points: 9007199254740992, stage: "Open", review: "Open" }, 201);
+    const other = await page.context().newPage();
+    await page.goto(url("#/task/1/edit"));
+    await other.goto(url("#/task/1/edit"));
+    const points = other.getByLabel("Story points"), title = other.getByLabel("Task title");
+    await expect(points).toHaveValue("9007199254740992");
+    await title.fill(draft);
+    await page.getByLabel("Story points").fill("9007199254740993");
+    const initial = await submit(page, "PUT", 200);
+    await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    const first = await snapshot(original, 1);
+
+    expect(await submit(other, "PUT", 412)).toBe(initial);
+    await expect(other.locator("form")).toContainText(conflict);
+    await expect(title).toHaveValue(draft);
+    await expect(points).toHaveValue("9007199254740992");
+    expect(await snapshot(original, 1)).toBe(first);
+    await other.reload();
+    await expect(points).toHaveValue("9007199254740993");
+    await expect(title).toHaveValue("A\nB");
+    await title.fill(draft);
+    const updated = await submit(other, "PUT", 200);
+    expect(updated).not.toBe(initial);
+    const second = await snapshot(draft, 2);
+
+    expect(await submit(page, "DELETE", 412)).toBe(updated);
+    await expect(page.getByRole("alert")).toHaveText(conflict);
+    expect(await snapshot(draft, 2)).toBe(second);
+    await page.reload();
+    await expect(page.locator(".view-title")).toHaveText(draft);
+    expect(await submit(page, "DELETE", 204)).not.toBe(updated);
+    expect((await page.request.get(task)).status()).toBe(404);
+  } finally { await stop(fixture); }
+});

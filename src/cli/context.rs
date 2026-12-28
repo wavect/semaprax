@@ -332,7 +332,7 @@ fn compact_with(
     Ok(out.text)
 }
 
-/// Render Project context or selected Rust import status, returning `None` for
+/// Render Project context or a focused Rust import view, returning `None` for
 /// source inputs handled by the ordinary verified context path.
 pub(crate) fn project(
     path: &Path,
@@ -376,6 +376,14 @@ pub(crate) fn project(
                 symbol,
                 options.max_bytes(),
             )
+            .and_then(|selected| match selected {
+                Some(_) => Ok(selected),
+                None => semaprax::rust_api_context::native_rust_callback_context_json(
+                    &program,
+                    symbol,
+                    options.max_bytes(),
+                ),
+            })
         }
         .map_err(|errors| report(&errors))?;
         if projection.is_some()

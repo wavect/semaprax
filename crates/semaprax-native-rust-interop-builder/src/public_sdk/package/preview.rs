@@ -46,9 +46,7 @@ pub fn preview_native_rust_sdk(
     source_path: &Path,
     options: NativeRustSdkOptions,
 ) -> Result<NativeRustSdkPreview, Vec<Diagnostic>> {
-    let (preview, ()) = source_preview(source, source_path, options, |program, spec| {
-        crate::implementation::prepare_native_rust_interop(program, spec).map(|p| (p, ()))
-    })?;
+    let preview = source_signatures(source, source_path, options)?;
     let facts = preview.descriptor;
     let (exports, imports) = signatures(&facts);
     Ok(NativeRustSdkPreview {
@@ -60,6 +58,73 @@ pub fn preview_native_rust_sdk(
         exports,
         imports,
     })
+}
+
+fn source_signatures(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<call_plan::PreviewFacts, Vec<Diagnostic>> {
+    let (preview, ()) = source_preview(source, source_path, options, |program, spec| {
+        crate::implementation::prepare_native_rust_interop(program, spec).map(|p| (p, ()))
+    })?;
+    Ok(preview)
+}
+
+/// Render one editable, fail-closed Rust callback module without running tools.
+pub fn preview_native_rust_sdk_named_callbacks(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    named_callbacks(&source_signatures(source, source_path, options)?.descriptor)
+}
+
+// Use the checked descriptor directly. Neither preview strings nor raw source
+// spellings are Rust tokens. The full selection determines every host name.
+pub(in crate::public_sdk) fn named_callbacks(
+    facts: &DescriptorFacts,
+) -> Result<String, Vec<Diagnostic>> {
+    if facts.imports.is_empty() {
+        return Err(vec![sdk_error(
+            "Named callbacks require at least one import",
+        )]);
+    }
+    validate_callback_args(facts).map_err(|error| vec![error])?;
+    let aliases = host_names(facts);
+    let host = if aliases.is_some() {
+        "Callbacks"
+    } else {
+        "QualifiedCallbacks"
+    };
+    let mut output = format!(
+        "use semaprax_generated_native_rust_sdk::{{callback_args, {host}, NativeRustSdkImportResult, NativeRustSdkImports}};\n\npub fn callbacks() -> impl NativeRustSdkImports {{\n    {host} {{\n"
+    );
+    for (i, import) in facts.imports.iter().enumerate() {
+        let name = aliases
+            .as_ref()
+            .map_or(import.public_method.as_str(), |names| names[i]);
+        writeln!(
+            output,
+            "        {name}: callback_args::{name}::bind(|args| -> NativeRustSdkImportResult<{}> {{",
+            import.result.rust()
+        ).expect("writing generated Rust cannot fail");
+        if import.parameters.is_empty() {
+            output.push_str("            let _ = args;\n");
+        }
+        for param in &import.parameters {
+            writeln!(
+                output,
+                "            let _: {} = args.{};",
+                param.ty.rust(),
+                named_field(&param.name)
+            )
+            .expect("writing generated Rust cannot fail");
+        }
+        output.push_str("            NativeRustSdkImportResult::HostFailure\n        }),\n");
+    }
+    output.push_str("    }\n}");
+    Ok(output)
 }
 
 /// Preview source parameter names and a conservative crossing bound per

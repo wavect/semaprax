@@ -585,15 +585,7 @@ pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Resu
     finish_argument_module(output, start)
 }
 
-// The ordinary host still checks the closure result and borrows any shared
-// state. Only the positional inputs become a named record, once per call.
-pub(super) fn render_callback_args(
-    output: &mut String,
-    facts: &DescriptorFacts,
-) -> Result<(), Diagnostic> {
-    if facts.imports.is_empty() {
-        return Ok(());
-    }
+fn validate_callback_args(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
     let invalid = || sdk_error("Native Rust SDK callback argument replay failed");
     if facts.imports.len() > MAX_IMPORTS {
         return Err(invalid());
@@ -607,7 +599,19 @@ pub(super) fn render_callback_args(
             return Err(invalid());
         }
     }
+    Ok(())
+}
 
+// The ordinary host still checks the closure result and borrows any shared
+// state. Only the positional inputs become a named record, once per call.
+pub(super) fn render_callback_args(
+    output: &mut String,
+    facts: &DescriptorFacts,
+) -> Result<(), Diagnostic> {
+    if facts.imports.is_empty() {
+        return Ok(());
+    }
+    validate_callback_args(facts)?;
     let start = output.len();
     let aliases = host_names(facts);
     output.push_str(

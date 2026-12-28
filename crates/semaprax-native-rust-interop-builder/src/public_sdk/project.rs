@@ -94,9 +94,7 @@ pub struct ProjectNativeRustSdkPreview {
 pub fn preview_project_native_rust_sdk(
     manifest_path: &Path,
 ) -> Result<ProjectNativeRustSdkPreview, Vec<Diagnostic>> {
-    let (subject, preview, ()) = project_preview(manifest_path, |program, bytes| {
-        crate::implementation::prepare_project_native_rust_interop(program, bytes).map(|p| (p, ()))
-    })?;
+    let (subject, preview) = project_signatures(manifest_path)?;
     let facts = preview.descriptor;
     let (exports, imports) = package::preview::signatures(&facts);
     Ok(ProjectNativeRustSdkPreview {
@@ -110,6 +108,23 @@ pub fn preview_project_native_rust_sdk(
         exports,
         imports,
     })
+}
+
+fn project_signatures(
+    manifest_path: &Path,
+) -> Result<(ProjectSdkSubject, call_plan::PreviewFacts), Vec<Diagnostic>> {
+    let (subject, preview, ()) = project_preview(manifest_path, |program, bytes| {
+        crate::implementation::prepare_project_native_rust_interop(program, bytes).map(|p| (p, ()))
+    })?;
+    Ok((subject, preview))
+}
+
+/// Render editable, fail-closed Rust callbacks from one authenticated Project.
+pub fn preview_project_native_rust_sdk_named_callbacks(
+    manifest_path: &Path,
+) -> Result<String, Vec<Diagnostic>> {
+    let (_, preview) = project_signatures(manifest_path)?;
+    package::preview::named_callbacks(&preview.descriptor)
 }
 
 /// Preview named arguments and conservative crossing bounds for the

@@ -3,8 +3,10 @@ use super::{option_value, BTreeMap, CliError, ExitCode, OsString, PathBuf};
 use semaprax::diagnostic::Diagnostic;
 use semaprax_native_rust_interop::{
     build_native_rust_sdk, preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
-    preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
-    NativeRustSdkExport, NativeRustSdkImport, NativeRustSdkOptions, NativeRustSdkPreview,
+    preview_native_rust_sdk_named_callbacks, preview_project_native_rust_sdk,
+    preview_project_native_rust_sdk_call_plan_json,
+    preview_project_native_rust_sdk_named_callbacks, NativeRustSdkExport, NativeRustSdkImport,
+    NativeRustSdkOptions, NativeRustSdkPreview,
 };
 use serde_json::json;
 use std::io::Read;
@@ -39,6 +41,7 @@ enum Preview {
 enum Report {
     Signatures(Preview),
     CallPlan,
+    NamedCallbacks,
 }
 
 fn report_format(flag: &str) -> Option<Report> {
@@ -47,6 +50,7 @@ fn report_format(flag: &str) -> Option<Report> {
         "--rust-host" => Some(Report::Signatures(Preview::RustHost)),
         "--rust-callbacks" => Some(Report::Signatures(Preview::RustCallbacks)),
         "--rust-state" => Some(Report::Signatures(Preview::RustState)),
+        "--rust-named" => Some(Report::NamedCallbacks),
         "--call-plan" => Some(Report::CallPlan),
         _ => None,
     }
@@ -345,8 +349,14 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
         }
         ExitCode::FAILURE
     };
-    let Report::Signatures(format) = format else {
-        return preview_project_native_rust_sdk_call_plan_json(&manifest).map_err(failed);
+    let format = match format {
+        Report::Signatures(format) => format,
+        Report::CallPlan => {
+            return preview_project_native_rust_sdk_call_plan_json(&manifest).map_err(failed)
+        }
+        Report::NamedCallbacks => {
+            return preview_project_native_rust_sdk_named_callbacks(&manifest).map_err(failed)
+        }
     };
     let api = preview_project_native_rust_sdk(&manifest).map_err(failed)?;
     match format {
@@ -394,9 +404,16 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                 ExitCode::FAILURE
             };
             let path = Path::new("stdin.spx");
-            let Report::Signatures(format) = format else {
-                return preview_native_rust_sdk_call_plan_json(&text, path, options)
-                    .map_err(failed);
+            let format = match format {
+                Report::Signatures(format) => format,
+                Report::CallPlan => {
+                    return preview_native_rust_sdk_call_plan_json(&text, path, options)
+                        .map_err(failed)
+                }
+                Report::NamedCallbacks => {
+                    return preview_native_rust_sdk_named_callbacks(&text, path, options)
+                        .map_err(failed)
+                }
             };
             let api = preview_native_rust_sdk(&text, path, options).map_err(failed)?;
             return match format {

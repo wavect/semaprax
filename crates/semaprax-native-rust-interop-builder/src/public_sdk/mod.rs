@@ -685,13 +685,14 @@ pub use indexed::{
 pub use indexed_multiple::{build_indexed_scalars_native_rust_sdk, IndexedScalarSelection};
 pub use owned_data::build_native_rust_owned_data_sdk;
 pub use package::preview::{
-    preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json, NativeRustSdkExport,
-    NativeRustSdkHostField, NativeRustSdkImport, NativeRustSdkPreview,
+    preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
+    preview_native_rust_sdk_named_callbacks, NativeRustSdkExport, NativeRustSdkHostField,
+    NativeRustSdkImport, NativeRustSdkPreview,
 };
 pub use project::{
     build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk,
     preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
-    ProjectNativeRustSdkPreview,
+    preview_project_native_rust_sdk_named_callbacks, ProjectNativeRustSdkPreview,
 };
 pub use serde_projection::{prepare_serde_record_projection, SerdeRecordProjection};
 

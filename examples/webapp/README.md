@@ -65,6 +65,10 @@ creates a task and adds points. The caller supplies the HTTP transport and
 session. The [loopback test](../../platform-tests/webapp-browser-v1/README.md#rust-client)
 demonstrates both an authorized edit and a viewer refusal.
 
+Append `--entity task` to either command for a [task-only client](../../docs/WEBAPP-CLIENT-V1.md#select-entities).
+The task's workflow and actions remain available. The member module is
+omitted and the server still checks the caller's session.
+
 For an incremental read of open tasks, request
 `GET /api/task/page?limit=25&filter.stage=Open` with the signed-in session.
 The [typed Rust example](../../docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)

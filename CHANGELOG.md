@@ -1,3 +1,9 @@
+## Smaller Web clients
+
+- Repeat `--entity` on [Web API reports and Rust clients](docs/WEBAPP-CLIENT-V1.md#select-entities)
+  to include only the records you use. The compiler checks the entire
+  application before selecting records (#3454, #3455).
+
 ## Web collection reads
 
 - The [page endpoint](docs/WEBAPP-PROJECTION-V2.md#read-a-page-of-records)

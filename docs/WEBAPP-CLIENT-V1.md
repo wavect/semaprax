@@ -24,6 +24,36 @@ Library users can call `semaprax::webapp::api_json(&path)` or
 before returning. Plain `--api` still prints a human summary. The [native Rust SDK](NATIVE-RUST-INTEROP-V1.md)
 continues to provide in-process calls for a different use case.
 
+## Select entities
+
+Use the exact route segment shown by `--api`. For example, a TeamDesk
+client that reads tasks and posts comments can generate both modules
+without including billing, assets or other unrelated types.
+
+```sh
+app=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
+semaprax webapp "$app" --api --entity task
+semaprax webapp "$app" --api --json --entity task --entity comment
+semaprax webapp "$app" --rust-client --entity task --entity comment
+```
+
+All three commands validate the **entire application** first. Selection
+preserves declaration order, even when flags appear in reverse order.
+Scoped JSON includes a top-level `selection` array of entity paths.
+The account metadata and shared routes still apply. A reference such as
+`project_id` keeps its target path in JSON and its positive ID in Rust.
+Include `--entity project` to get that module too. The generator includes
+the enums used by the selected fields, computed values and action inputs.
+The digest always covers the original source file. Selection changes
+client output only. The server still enforces access to every route.
+
+Unknown and repeated paths give `SPX-WA107`. An absent value, a missing
+output mode, or combining a selection with `--title` or `-o` is a usage
+error. Library callers can use
+`project_client(&path, ClientProjection::Rust, &["task", "comment"])`
+from `semaprax::webapp`. The other formats are `Api` and `ApiJson`.
+An empty slice selects everything and omits the JSON `selection` key.
+
 ## Read the contract
 
 Require `schema` equal to `semaprax.webapp-api.v1`. The `module` and
@@ -255,6 +285,20 @@ and 83 / 80 tokens to each JSON inventory. Workboard used 2,956 bytes
 and 818 / 786 tokens. TeamDesk used 9,519 bytes and 2,486 / 2,422
 tokens. Both plain listings and both JavaScript schemas stayed
 byte-identical to the measurements above.
+
+At `9738f7f9a`, selecting `--entity task` gave these results with the
+same counting method. The default outputs matched `2c9baf63b` byte for
+byte. Workboard has only two entities and retains most of its shared
+client code. The larger savings apply to the 20-entity TeamDesk example.
+
+| Application and output | All entities | Task only |
+| --- | ---: | ---: |
+| Workboard summary | 702 / 190 / 190 | 620 / 169 / 169 |
+| Workboard JSON | 2,956 / 818 / 786 | 2,768 / 771 / 739 |
+| Workboard Rust | 15,052 / 4,037 / 4,038 | 14,132 / 3,775 / 3,775 |
+| TeamDesk summary | 3,203 / 772 / 770 | 605 / 159 / 158 |
+| TeamDesk JSON | 9,519 / 2,486 / 2,422 | 2,896 / 803 / 775 |
+| TeamDesk Rust | 60,642 / 16,544 / 16,555 | 15,680 / 4,160 / 4,163 |
 
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.

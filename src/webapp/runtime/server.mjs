@@ -326,7 +326,7 @@ function csv(t, rows) {
 }
 // A full list and its CSV export always select the same readable rows.
 function list(req, res, t, c) {
-  const query = collectionQuery(req.url, t.ent, false);
+  const query = collectionQuery(req.url, t.ent, "list");
   if (!query) return fail(res, 400, "invalid collection query");
   const selected = [];
   for (const r of t.rows.values()) {
@@ -403,29 +403,39 @@ function reverseLinks(res, parent, id, c) {
   return send(res, 200, "[" + groups.join(",") + "]");
 }
 
-function collectionQuery(url, ent, paged) {
+function collectionQuery(url, ent, mode) {
   const pairs = queryPairs(url);
   if (!pairs) return null;
   const seen = new Set(), filters = new Map();
-  let limit, after = 0n, q = "", csv = false;
+  let limit, after = 0n, q = "", csv = false, number, sort, computed, direction = 1;
   for (const [key, value] of pairs) {
     if (seen.has(key)) return null;
     seen.add(key);
-    if (paged && key === "limit") {
+    if (mode === "window" && key === "page") {
+      if (!/^[1-9][0-9]{0,9}$/.test(value) || Number(value) > 2147483647) return null;
+      number = Number(value);
+    } else if (mode === "window" && key === "sort") {
+      computed = ent.computed?.find((f) => f.name === value);
+      if (!computed && value !== "id" && !ent.fields.some((f) => f.name === value)) return null;
+      sort = value;
+    } else if (mode === "window" && key === "dir") {
+      if (value !== "asc" && value !== "desc") return null;
+      direction = value === "desc" ? -1 : 1;
+    } else if (mode === "page" && key === "limit") {
       if (!/^(?:[1-9]\d?|100)$/.test(value)) return null;
       limit = Number(value);
-    } else if (paged && key === "after") {
+    } else if (mode === "page" && key === "after") {
       if (!/^[1-9]\d{0,18}$/.test(value) || (value.length === 19 && value > "9223372036854775807")) return null;
       after = BigInt(value);
     } else if (key === "q") {
       q = value.toLowerCase();
-    } else if (!paged && key === "format" && value === "csv") {
+    } else if (mode === "list" && key === "format" && value === "csv") {
       csv = true;
     } else {
       // The explicit namespace can address every enum, including q and
       // format. Preserve ordinary bare filters on the original list route.
       const explicit = key.startsWith("filter.");
-      if (paged && !explicit) return null;
+      if (mode !== "list" && !explicit) return null;
       const name = explicit ? key.slice(7) : key;
       const field = ent.fields.find((f) => f.type === "enum" && f.name === name);
       if (explicit && (!field || !enums[field.enum].includes(value))) return null;
@@ -434,19 +444,61 @@ function collectionQuery(url, ent, paged) {
       filters.set(name, value);
     }
   }
-  if (paged && limit === undefined) return null;
+  if (mode === "page" && limit === undefined) return null;
+  if (mode === "window" && (number === undefined || (seen.has("dir") && !sort))) return null;
   const strings = ent.fields.filter((f) => f.type === "string");
   const matches = (row) => {
     if (q && !strings.some((f) => row[f.name].toLowerCase().includes(q))) return false;
     for (const [name, value] of filters) if (value && row[name] !== value) return false;
     return true;
   };
-  return { limit, after, csv, matches };
+  return { limit, after, csv, matches, number, sort, computed, direction };
+}
+
+// Match the browser's typed column order. All failed computed values tie,
+// after successful values ascending and before them descending.
+function compareColumn(a, b) {
+  const failedA = a !== null && typeof a === "object", failedB = b !== null && typeof b === "object";
+  return failedA || failedB ? failedA - failedB : a < b ? -1 : a > b ? 1 : 0;
+}
+
+function listWindow(req, res, t, c) {
+  if (req.method !== "GET") return fail(res, 405, "method not allowed");
+  const query = collectionQuery(req.url, t.ent, "window");
+  if (!query) return fail(res, 400, "invalid window query");
+  const { number, sort, computed, direction } = query, size = 25;
+  let total = 0, rows = [];
+  for (const row of t.rows.values()) {
+    if (!canR(c, t, row) || !query.matches(row)) continue;
+    if (sort) rows.push(row);
+    else if (total < number * size) {
+      // Keep only the latest nonempty block up through the requested
+      // page. This is also the clamped last page if the request overshot.
+      if (total % size === 0) rows.length = 0;
+      rows.push(row);
+    }
+    total++;
+  }
+  const page = Math.min(number, Math.max(1, Math.ceil(total / size)));
+  if (sort) {
+    let key = (row) => row[sort];
+    if (computed) {
+      rows = rt.withCollectionRollups(t.ent, rows, children);
+      const column = { computed: [computed] }, keys = new Map();
+      for (const row of rows) keys.set(row, rt.evalComputed(column, row)[sort]);
+      key = (row) => keys.get(row);
+    }
+    // Array.sort is stable. Reverse the comparison, never the tied rows.
+    rows.sort((a, b) => direction * compareColumn(key(a), key(b)));
+    rows = rows.slice((page - 1) * size, page * size);
+  }
+  if (!computed) rows = rt.withCollectionRollups(t.ent, rows, children);
+  return send(res, 200, '{"page":' + page + ',"total":' + total + ',"rows":[' + rows.map((r) => encode(t, r)).join(",") + "]}");
 }
 
 function page(req, res, t, c) {
   if (req.method !== "GET") return fail(res, 405, "method not allowed");
-  const query = collectionQuery(req.url, t.ent, true);
+  const query = collectionQuery(req.url, t.ent, "page");
   if (!query) return fail(res, 400, "invalid page query");
   const { limit, after } = query;
   const selected = [];
@@ -507,6 +559,7 @@ async function api(req, res, parts, c) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
+  if (parts.length === 2 && parts[1] === "window") return listWindow(req, res, t, c);
   const m = req.method, hasId = parts.length >= 2, hist = parts[2] === "history";
   const links = parts.length === 3 && parts[2] === "links";
   // Only a declared verb at the canonical endpoint is a mutation. Never

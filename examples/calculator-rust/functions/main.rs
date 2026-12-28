@@ -204,6 +204,67 @@ fn named_host() -> Result<(), Error> {
     Ok(())
 }
 
+fn crossing_budget() -> Result<(), Error> {
+    use semaprax_generated_native_rust_sdk::remaining_crossings;
+
+    #[derive(Default)]
+    struct Counts {
+        doubles: usize,
+        adjustments: usize,
+        last: i64,
+    }
+    impl RustHost for Counts {
+        fn double(&mut self, value: i64) -> i64 {
+            self.doubles += 1;
+            self.last = value;
+            double(value)
+        }
+
+        fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
+            self.adjustments += 1;
+            adjust(value)
+        }
+    }
+
+    let mut host = Counts::default();
+    let mut other = Host::default();
+    let mut independent = NativeRustSdk::new(bind_host(&mut other), &["host.math"])?;
+    {
+        let mut sdk = NativeRustSdk::new(bind_host(&mut host), &["host.math"])?;
+        assert_eq!(remaining_crossings(&sdk), 4096);
+        assert!(matches!(
+            sdk.apply(-1),
+            Err(NativeRustSdkCallError::Semantic {
+                domain_id: "host.math.v1",
+                class: NativeRustSdkStatusClass::Import,
+                retryable: true,
+                code,
+            }) if code.get() == 17
+        ));
+        assert_eq!(remaining_crossings(&sdk), 4093);
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let result = sdk.apply(i64::MAX);
+        std::panic::set_hook(hook);
+        assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
+        assert_eq!(remaining_crossings(&sdk), 4091);
+        for _ in 0..1363 {
+            assert_eq!(sdk.apply(20)?, 42);
+        }
+        // Only entry and double fit. A rejection can follow a host effect.
+        assert_eq!(remaining_crossings(&sdk), 2);
+        assert_eq!(sdk.apply(7), Err(NativeRustSdkCallError::AdapterRejected));
+        assert_eq!(remaining_crossings(&sdk), 0);
+        assert_eq!(sdk.apply(9), Err(NativeRustSdkCallError::AdapterRejected));
+        assert_eq!(remaining_crossings(&sdk), 0);
+    }
+    assert_eq!((host.doubles, host.adjustments, host.last), (1366, 1364, 7));
+    assert_eq!(remaining_crossings(&independent), 4096);
+    assert_eq!(independent.apply(20)?, 42);
+    assert_eq!(remaining_crossings(&independent), 4093);
+    Ok(())
+}
+
 fn shared_methods() -> Result<(), Error> {
     let mut host = Host::default();
     let methods = Functions {
@@ -307,6 +368,7 @@ fn main() -> Result<(), Error> {
     assert_eq!(calls, 5);
     shared_methods()?;
     named_host()?;
+    crossing_budget()?;
     shared_callbacks()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())

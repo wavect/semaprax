@@ -1,6 +1,6 @@
 # Webapp client v1
 
-Status: additive compiler projections for the generated webapp. Focused verification pending.
+Status: additive compiler projections with local Web and Rust evidence.
 
 Audience: Rust application developers, HTTP client authors and agents.
 
@@ -72,7 +72,8 @@ A supplied password must be a string of at least eight UTF-8 bytes.
 ## Use the Rust module
 
 Save successful `--rust-client` output as `src/web.rs` in a Rust consumer.
-Use `serde` 1 with the `derive` feature and `serde_json` 1. The generated
+Use `serde` 1 with the `derive` feature and `serde_json` 1 with
+`float_roundtrip` for correctly rounded floating-point reads. The generated
 file needs neither the SEMAPRAX compiler nor a network library at runtime.
 This consumer in `src/main.rs` prepares two requests. It uses example server
 responses to exercise decoding without sending either request.
@@ -142,8 +143,7 @@ example, `type` becomes `spx_74797065`. Wire names remain unchanged.
 `Result<Request<T>, client::Error>`, with `T` equal to `Row` or `()` for
 delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
 as nonfinite floats and nonpositive references give `InvalidBody`. An encoded request body over
-1,048,576 bytes gives `BodyTooLarge`. This is a wire limit, not a bound
-on serialization memory.
+1,048,576 bytes gives `BodyTooLarge`. The size check runs after serialization.
 
 Send `method()`, `path()` and the optional JSON bytes from `body()` without
 re-encoding them. Cap response bytes in the transport before calling
@@ -186,3 +186,25 @@ delete 409 and a stale row 412. A lost response or persistence error can
 leave a write committed. Read the current state before deciding whether
 to submit another change. In particular, repeating `add_points` can add
 the amount twice.
+
+## Local evidence and response size
+
+The [offline Rust fixture](../platform-tests/webapp-browser-v1/README.md#rust-client)
+compares all three application inventories against the emitted modules. It
+runs the Workboard consumer against a loopback server and checks TeamDesk
+and the scalar fixture locally.
+
+With compiler revision `612711791`, the following sizes include the final
+newline. Each cell gives bytes, then tokens using `o200k_base` and
+`cl100k_base` with `tiktoken` 0.12.0 and `encode_ordinary`.
+
+| Application | Human `--api` | Typed `--api --json` | Generated `schema.js` |
+| --- | ---: | ---: | ---: |
+| Workboard | 702 / 190 / 190 | 2,654 / 735 / 706 | 5,190 / 1,656 / 1,648 |
+| TeamDesk | 3,203 / 772 / 770 | 9,217 / 2,403 / 2,342 | 34,182 / 11,759 / 11,736 |
+
+Use the plain listing to find a route. The JSON adds typed inputs and
+outputs, status codes, wire constraints and authentication requirements.
+The JavaScript includes executable application logic omitted from both
+reports. These measurements compare different projections of the same
+source. They do not measure other languages or network traffic.

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run from the repository root with an already built compiler.
+set -eu
+: "${SEMAPRAX_BIN:?set SEMAPRAX_BIN to an absolute path}"
+here=platform-tests/webapp-browser-v1
+root=$(mktemp -d "${TMPDIR:-/tmp}/webapp-client.XXXXXXXX")
+trap 'rm -rf "$root"' EXIT
+mkdir "$root/tests"
+cp "$here/tests/fixture.mjs" "$root/tests/"
+cp -R "$here/rust-client" "$root/client"
+project() {
+    "$SEMAPRAX_BIN" webapp "$1" --rust-client >"$root/client/src/$2.rs"
+    "$SEMAPRAX_BIN" webapp "$1" --api --json >"$root/$2.json"
+    "$SEMAPRAX_BIN" webapp "$1" -o "$root/$2"
+    node "$root/client/contract.mjs" "$root/$2" "$root/$2.json"
+}
+project examples/webapp/workboard.spx web
+project benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx teamdesk_web
+project "$here/rust-client/edge.spx" edge_web
+cd "$root/client"
+export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"
+cargo build --offline --locked --jobs 1
+"$CARGO_TARGET_DIR/debug/edge"
+"$CARGO_TARGET_DIR/debug/teamdesk"
+node workboard.mjs "$root/web" "$CARGO_TARGET_DIR/debug/workboard-client"

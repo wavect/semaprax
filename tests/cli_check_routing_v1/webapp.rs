@@ -160,7 +160,7 @@ fn webapp_client_projections_bind_workboard_actions_and_teamdesk_fields() {
 #[test]
 fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_without_writes() {
     let root = fixture();
-    let bad = b"module desk; record Job { id: i64, }\n";
+    let bad = b"module desk; record Job { id: i64, }\nfn one() -> i64 { 1 }\n";
     fs::write(root.join("app.spx"), bad).unwrap();
     for args in [
         &["app.spx", "--api", "--json"][..],
@@ -175,7 +175,7 @@ fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_withou
         );
         unchanged(&root, bad);
     }
-    let good = b"module desk; record Job { points: i64, }\n";
+    let good = b"module desk; record Job { points: i64, }\nfn one() -> i64 { 1 }\n";
     fs::write(root.join("app.spx"), good).unwrap();
     for args in [
         &["app.spx", "--json"][..],

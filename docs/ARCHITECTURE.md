@@ -5946,6 +5946,13 @@ summaries over the rows returned by the authorized collection request.
 It rechecks the actor and latest row after reading the body, then uses the
 ordinary candidate validation, update and audit path.
 
+The [Webapp client](WEBAPP-CLIENT-V1.md) uses the same verified model
+and source snapshot as the application. `webapp/api_contract.rs` projects
+only the exposed HTTP types and routes. `webapp/rust_client.rs` emits the
+records and operations, and `webapp/rust_client_support.rs.in` supplies
+request construction and response checks. The consuming application owns
+HTTP transport and credentials. Only the server authorizes operations.
+
 The additive [Wasm Text Toolkit v1](WASM-TEXT-TOOLKIT-V1.md) is owned by
 `wasm/aggregate/text_toolkit.rs`, the explicit `wasm/internal_strings` selector,
 and its `runtime/toolkit.js` host extension. Checked output/status transport

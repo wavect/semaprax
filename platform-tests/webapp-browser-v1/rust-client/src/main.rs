@@ -32,6 +32,24 @@ fn main() -> Result<(), Error> {
     assert!(task::get(2)?.decode(200, wrong).is_ok());
     assert!(get.decode(200, wrong).is_err());
     assert!(get.decode(200, b"{").is_err());
+    let text = std::str::from_utf8(wrong).unwrap();
+    for invalid in [
+        r#"[2,"Estimate",2,"Open","Open"]"#.to_owned(),
+        text.replacen('{', r#"{"extra":true,"#, 1),
+        text.replacen('{', r#"{"id":2,"#, 1),
+        text.replace(r#""Open""#, r#"{"Open":null}"#),
+    ] {
+        assert!(task::get(2)?.decode(200, invalid.as_bytes()).is_err());
+    }
+    assert!(task::list()
+        .decode(200, format!("[{text},{text}]").as_bytes())
+        .is_err());
+    assert!(task::delete(2)?.decode(204, b"null").is_err());
+    let oversized = task::Fields {
+        title: "x".repeat(1 << 20),
+        ..fields.clone()
+    };
+    assert!(matches!(task::create(&oversized), Err(Error::BodyTooLarge)));
     let negative = br#"{"id":-1,"title":"Estimate","points":2,"stage":"Open","review":"Open"}"#;
     assert!(task::create(&fields)?.decode(201, negative).is_err());
     assert!(matches!(

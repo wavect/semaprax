@@ -1,3 +1,10 @@
+## Web application clients
+
+- [Webapp client v1](docs/WEBAPP-CLIENT-V1.md) exposes the checked HTTP
+  contract through `webapp --api --json` and generates typed Rust requests
+  with `webapp --rust-client`. The consuming program supplies credentials
+  and transport (#3446, #3447).
+
 ## Project context and JSON boundaries
 
 - [Indexed Project context](docs/AGENT-CONTEXT-V2.md#indexed-project-edges)

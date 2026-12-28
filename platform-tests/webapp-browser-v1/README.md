@@ -132,3 +132,23 @@ result against the original JSON bytes.
 See the [recorded samples](evidence/f9e03519a-rollups.json). The timing
 excludes HTTP, permission checks, parent filtering, storage and browser
 work. Other data distributions and machines can give different timings.
+
+## Rust client
+
+From the repository root, use a built compiler, Node.js 22+ and a Rust
+installation with the [locked dependencies](rust-client/Cargo.lock) cached.
+
+```sh
+SEMAPRAX_BIN=/absolute/path/to/semaprax platform-tests/webapp-browser-v1/rust-client/verify.sh
+```
+
+The script generates Workboard, TeamDesk and a scalar and identifier
+fixture under `TMPDIR`. It compares each JSON contract with the generated
+application schema, then builds all three consumers offline in one
+private target directory. The [Workboard driver](rust-client/workboard.mjs)
+provides the loopback transport. Only the driver handles passwords, session
+cookies and CSRF tokens. The Rust client sends method, relative path and
+JSON bytes to the driver over pipes. Each request must match a predetermined
+route. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
+history after denied requests. TeamDesk and the scalar fixture exercise
+local decoding and request construction. No browser installation is needed.

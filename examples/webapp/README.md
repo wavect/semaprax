@@ -50,3 +50,17 @@ For the visibility example, start with an open eight-point task. Choose the dash
 counts and totals readable tasks. Add a task worth nine points. Create a
 second active member with **viewer** on and sign in as that member. Only
 the eight-point task is visible and counted. This role cannot edit rows.
+
+## Use the same Workboard from Rust
+
+```sh
+semaprax webapp examples/webapp/workboard.spx --api --json
+semaprax webapp examples/webapp/workboard.spx --rust-client
+```
+
+The first command lists the HTTP contract. Save the second command's
+successful output as `src/web.rs` in a Rust application to build typed
+requests such as `web::task::get(1)?`. The [Rust example](../../docs/WEBAPP-CLIENT-V1.md#use-the-rust-module)
+creates a task and adds points. The caller supplies the HTTP transport and
+session. The [loopback test](../../platform-tests/webapp-browser-v1/README.md#rust-client)
+demonstrates both an authorized edit and a viewer refusal.

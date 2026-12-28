@@ -14,6 +14,7 @@
 //! [docs/WEBAPP-PROJECTION-V1.md](../docs/WEBAPP-PROJECTION-V1.md) owns the
 //! contract.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
@@ -188,8 +189,8 @@ pub fn generate_with_options(
 ) -> Result<Projection, Vec<Diagnostic>> {
     project(source_path, |model, module, digest| {
         let title = options.title(module);
-        let (body, counts) = emit::schema(model, module, &title);
-        let api = emit::api(model);
+        let (body, counts) = emit::schema(&model, module, &title);
+        let api = emit::api(&model);
         let mut schema = String::from(SCHEMA_HEADER);
         schema.push_str("// Source: ");
         // A basename is presentation metadata. Keep it on this one JS comment
@@ -213,23 +214,68 @@ pub fn generate_with_options(
                 .iter()
                 .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
         );
-        Projection { files, counts, api }
+        Ok(Projection { files, counts, api })
     })
 }
 
 /// Describe the HTTP API without writing the generated application.
 pub fn api_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
-    project(source_path, api_contract::render)
+    project_client(source_path, ClientProjection::ApiJson, &[])
 }
 
 /// Render the transport-independent Rust module for a verified application.
 pub fn rust_client(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
-    project(source_path, rust_client::render)
+    project_client(source_path, ClientProjection::Rust, &[])
+}
+
+/// Read-only output for a client of a verified Web application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClientProjection {
+    /// Human-readable route and field summary.
+    Api,
+    /// Machine-readable HTTP contract.
+    ApiJson,
+    /// Transport-independent Rust client module.
+    Rust,
+}
+
+/// Select exact entity route segments in declaration order. An empty slice
+/// requests the entire client. Selection never limits server authority or
+/// skips verification of an unselected entity.
+pub fn project_client(
+    source_path: &Path,
+    format: ClientProjection,
+    entities: &[&str],
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, module, digest| {
+        let scoped = !entities.is_empty();
+        if scoped {
+            // Validate against the completed model. Keep login metadata and
+            // reference targets even if their entity modules are omitted.
+            let mut pending = entities.iter().copied().collect::<BTreeSet<_>>();
+            model.entities.retain(|e| pending.remove(e.path.as_str()));
+            if !pending.is_empty() || model.entities.len() != entities.len() {
+                return Err(vec![Diagnostic::error(
+                    "SPX-WA107",
+                    "webapp entity selection contains an unknown or repeated path",
+                    Span::default(),
+                )
+                .with_help(
+                    "use each exact entity path from `webapp <file> --api` at most once",
+                )]);
+            }
+        }
+        Ok(match format {
+            ClientProjection::Api => emit::api(&model),
+            ClientProjection::ApiJson => api_contract::render(&model, module, digest, scoped),
+            ClientProjection::Rust => rust_client::render(&model, module, digest),
+        })
+    })
 }
 
 fn project<T>(
     source_path: &Path,
-    render: impl FnOnce(&model::Model, &str, &str) -> T,
+    render: impl FnOnce(model::Model, &str, &str) -> Result<T, Vec<Diagnostic>>,
 ) -> Result<T, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
@@ -246,7 +292,7 @@ fn project<T>(
     let model = model::build(&program, source)?;
     let hash = Sha256::digest(source.as_bytes());
     let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
-    let result = render(&model, &program.module, &digest);
+    let result = render(model, &program.module, &digest)?;
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(result)
 }

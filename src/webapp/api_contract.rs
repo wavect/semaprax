@@ -96,7 +96,7 @@ pub(super) fn exposed_enums(model: &Model) -> BTreeMap<&str, &[String]> {
         .collect()
 }
 
-pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
+pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) -> String {
     let entities: Vec<_> = model.entities.iter().map(entity).collect();
     let enums = exposed_enums(model);
     let account = model
@@ -109,7 +109,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
             "except":["csrf","login","session"],"mismatch":401,
         })
     });
-    let contract = json!({
+    let mut contract = json!({
         "schema":"semaprax.webapp-api.v1", "source_digest":digest, "module":module,
         "account":account, "enums":enums, "entities":entities,
         "routes":routes(model.login.is_some()),
@@ -131,5 +131,8 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
             "max_body_bytes":1048576
         }
     });
+    if scoped {
+        contract["selection"] = model.entities.iter().map(|e| json!(e.path)).collect();
+    }
     format!("{contract}\n")
 }

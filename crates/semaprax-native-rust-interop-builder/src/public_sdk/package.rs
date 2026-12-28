@@ -477,6 +477,8 @@ impl std::error::Error for NativeRustSdkCallError{}
         }
     }
     output.push_str("}\n");
+    // A package function leaves same-named export methods and callbacks intact.
+    output.push_str("/// Remaining entries and callbacks on this SDK. This observation reserves no calls.\npub fn remaining_crossings<H:NativeRustSdkImports>(sdk:&NativeRustSdk<H>)->u32{sdk.bridge.remaining_crossings()}\n");
     if indexed.is_none() {
         render_callbacks(&mut output, facts);
         if facts.imports.is_empty() && capabilities.is_empty() {

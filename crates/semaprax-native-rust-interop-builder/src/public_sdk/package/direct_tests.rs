@@ -333,3 +333,13 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
     assert_eq!(lib.matches("pub fn spx_callback(").count(), 1);
     assert!(!lib.contains("pub fn spx_callback(&mut self)->impl FnMut("));
 }
+
+#[test]
+fn direct_sdk_budget_does_not_shadow_an_export() {
+    let descriptor = facts(&["app.remaining_crossings"], &[]);
+    let lib = render_lib(&descriptor, &[], &[], None);
+    assert!(lib.contains("pub fn remaining_crossings<H:NativeRustSdkImports>(sdk:&NativeRustSdk<H>)->u32{sdk.bridge.remaining_crossings()}"));
+    assert!(lib.contains("pub fn remaining_crossings(&mut self,"));
+    let (_, free) = lib.split_once("pub mod exports{").unwrap();
+    assert!(free.contains("pub fn remaining_crossings(arg_0: i64)"));
+}

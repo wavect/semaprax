@@ -1,3 +1,10 @@
+## Native Rust SDK reuse
+
+- Scalar Rust callers can inspect `remaining_crossings(&sdk)` before a
+  series of callbacks. The [calculator example](examples/calculator-rust/README.md#check-capacity-before-calling-rust)
+  covers a partially executed call and compares SDK reuse with repeated
+  admission (#3449, #3450).
+
 ## Web application clients
 
 - [Webapp client v1](docs/WEBAPP-CLIENT-V1.md) exposes the checked HTTP

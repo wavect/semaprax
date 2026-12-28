@@ -578,6 +578,26 @@ FFI module contains reviewed unsafe code. The bridge remains opaque,
 same-thread, non-reentrant, and `!Send`/`!Sync`, with the private depth, call,
 panic, capability, and success-only result-publication rules unchanged.
 
+The generated scalar package exports
+`remaining_crossings(&sdk) -> u32`. This read-only function reads the
+bridge's own counter. An independent SDK starts with 4,096 crossings.
+Entering an export costs one. Each invoked import costs one more. A
+contract failure, callback error or contained panic does not refund the
+crossings already taken. A refused crossing cannot run its body. Earlier
+callbacks within that same operation may have run. The count reserves
+nothing and grants no capability.
+
+An application can check a known upper bound before starting a multi-step
+operation. For example, [calculator.apply](../examples/calculator-rust/functions/math.spx)
+uses three crossings on success. With two left, the export and the first
+callback can run before the second callback fails with `AdapterRejected`.
+Avoid automatic retries. If control flow can vary, a positive count alone
+does not guarantee completion. The query is a package function, so a user
+export named `remaining_crossings` still has its ordinary method and
+eligible `exports::` entry. The generated safe Rust file, outer facade
+and their manifest digests change. The descriptor, C ABI and private
+FFI bytes keep their existing contracts.
+
 Standalone and non-indexed scalar Project SDKs also offer short export
 methods that forward to the encoded methods. For example, stable ID
 `calculator.callback.apply` admits `sdk.apply(19, 22)`. Only the final

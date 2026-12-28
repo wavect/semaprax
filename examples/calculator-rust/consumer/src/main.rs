@@ -2,7 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    exports, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
+    exports, remaining_crossings, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports,
+    NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -37,10 +38,12 @@ fn main() -> Result<(), exports::Error> {
 
     assert!(NativeRustSdk::new(Host, &["unexpected.capability"]).is_err());
     let mut calculator = NativeRustSdk::new(Host, &[]).expect("admit generated calculator SDK");
+    assert_eq!(remaining_crossings(&calculator), 4096);
     assert_eq!(calculator.spx_calculator_dot_add(19, 23), Ok(42));
     assert_eq!(calculator.spx_calculator_dot_subtract(23, 19), Ok(4));
     assert_eq!(calculator.spx_calculator_dot_multiply(6, 7), Ok(42));
     assert_eq!(calculator.spx_calculator_dot_divide(84, 2), Ok(42));
+    assert_eq!(remaining_crossings(&calculator), 4092);
     assert_eq!(
         calculator.spx_calculator_dot_divide(1, 0),
         Err(NativeRustSdkCallError::Semantic {
@@ -50,6 +53,7 @@ fn main() -> Result<(), exports::Error> {
             retryable: false,
         })
     );
+    assert_eq!(remaining_crossings(&calculator), 4091);
     assert_eq!(
         calculator.spx_calculator_dot_is_hyphen_negative(-1),
         Ok(true)

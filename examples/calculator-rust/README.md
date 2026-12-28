@@ -334,6 +334,27 @@ Functions { double: Host::double, adjust: Host::adjust }.with_state(&mut host)
 bind_host(&mut host)
 ```
 
+### Check capacity before calling Rust
+
+The generated scalar SDK counts export entries and Rust callbacks together.
+The mixed calculator's `apply` can use three crossings. If there are only
+two left, the first host callback can already have changed state before
+the second is refused. Decide whether to start the operation up front.
+
+```rust
+use semaprax_generated_native_rust_sdk::remaining_crossings;
+
+if remaining_crossings(&sdk) >= 3 {
+    assert_eq!(sdk.apply(20)?, 42);
+}
+```
+
+This example assumes the same `double` and `adjust` methods as the
+[consumer](functions/main.rs). A query consumes no crossings. It cannot
+predict a host failure. Inspect any error before considering another call.
+The [bounded timing example](admission/README.md) shows how to plan a
+batch for a known call path.
+
 ### Share mutable state across imports
 
 When two Rust methods update the same value, pass the methods themselves

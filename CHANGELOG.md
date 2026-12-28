@@ -1,3 +1,9 @@
+## Smaller generated Rust clients
+
+- [Share row and list definitions](docs/WEBAPP-CLIENT-V1.md#sharing-row-and-list-definitions)
+  across Web entities. The full TeamDesk client saves 1,088 o200k_base
+  tokens with identical task-only and member-only output (#3477).
+
 ## Async Rust Web clients
 
 - [Borrow an async transport](docs/WEBAPP-CLIENT-V1.md#borrow-an-async-transport)

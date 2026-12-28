@@ -652,3 +652,23 @@ the compiler library from `53471376b`. The [TeamDesk consumer](../platform-tests
 polls futures directly and checks that borrowed request data survives a
 suspension. The test uses in-memory responses and measures no network
 latency.
+
+### Sharing row and list definitions
+
+When two or more entities are selected, the private read macro also
+defines the row metadata and `list()`. Each invocation supplies its
+own CSV header and whether labels must use the exact `#` plus decimal
+ID. The public row fields and `get` builder remain visible in each
+module. The account entity still has no write builders.
+
+| Generated Rust | 6661919e2 | 328671ccb |
+| --- | ---: | ---: |
+| Workboard | 26,719 / 7,141 / 7,147 | 26,601 / 7,106 / 7,111 |
+| TeamDesk | 54,807 / 15,003 / 14,944 | 51,131 / 13,915 / 13,837 |
+
+Using the same inputs, harness and byte and token counts as above,
+the full 20-entity TeamDesk client saves 1,088 o200k_base tokens
+(7.25%). Workboard has two entities and saves 35. The TeamDesk
+task-only and member-only clients each remained byte-identical.
+The consumer checks list decoding, duplicate ID rejection and the
+distinct Task and Payment CSV headers and label rules.

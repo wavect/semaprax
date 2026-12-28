@@ -38,7 +38,12 @@ fn agrees(keys: u64, operations: u64, phase: u64) {
             draw % keys
         };
         let choice = (draw >> 40) % 100;
-        let updating = choice < if (turn / phase) % 2 == 0 { 70 } else { 15 };
+        let updating = choice
+            < if (turn / phase).is_multiple_of(2) {
+                70
+            } else {
+                15
+            };
         let first = if updating { probe } else { Probe::Middle };
         let found = rows
             .search(first, |row: &(u64, u64)| {

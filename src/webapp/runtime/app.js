@@ -51,7 +51,7 @@ async function api(method, url, pin, body, current, match) {
   return { status: r.status, data, pin: received };
 }
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
-let I = Object.create(null); // path -> Map(id -> row)
+let I = Object.create(null); // path -> Map(id -> row), or Map(id -> string) for label-only dependencies
 let PIN = null; // in-memory precondition for the displayed session only
 let ME = null, SETUP = false; // signed-in account row; setup mode
 const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
@@ -84,24 +84,49 @@ function destination(hash) {
 }
 
 function collections({ kind, e }, me, setup) {
-  const paths = new Set();
-  const labels = (entity) => {
-    for (const f of entity.fields) if (f.type === "ref") paths.add(f.ref);
+  const full = new Set(), labels = new Set();
+  const references = (entity) => {
+    for (const f of entity.fields) if (f.type === "ref") labels.add(f.ref);
   };
   if (kind === "audit") {
-    if (!canAudit(me, setup)) return [];
-    for (const entity of entities) labels(entity); // changes can span all entities
+    if (!canAudit(me, setup)) return { needed: [], lookup: [] };
+    for (const entity of entities) references(entity); // changes can span all entities
   } else if (kind === "detail") {
-    labels(e);
+    references(e);
     for (const other of entities)
-      if (other.fields.some((f) => f.type === "ref" && f.ref === e.path)) paths.add(other.path);
+      if (other.fields.some((f) => f.type === "ref" && f.ref === e.path)) full.add(other.path);
   } else if (kind === "list" || kind === "new" || kind === "edit") {
-    if (kind === "list" || rt.keysOf(e, ACC).length) paths.add(e.path);
-    labels(e); // includes the form's own collection for a self-reference
+    if (kind === "list" || rt.keysOf(e, ACC).length) full.add(e.path);
+    references(e);
   }
-  // History names only actors in the readable collection, even for self.
-  if (ACC && (kind === "audit" || kind === "detail")) paths.add(ACC.entity);
-  return entities.filter((entity) => paths.has(entity.path));
+  // History names only readable actors. Never replace the destination's
+  // own rows with strings, including for self-references and account detail.
+  if (ACC && (kind === "audit" || kind === "detail")) labels.add(ACC.entity);
+  if (e && labels.has(e.path)) full.add(e.path);
+  return {
+    needed: entities.filter(({ path }) => full.has(path)),
+    lookup: entities.filter(({ path }) => labels.has(path) && !full.has(path)),
+  };
+}
+
+function decodeLabels(lookup, { status, data }, index) {
+  const require = (ok) => { if (!ok) throw new Error("invalid labels (" + status + ")"); };
+  const pair = (o, a, b) => o && typeof o === "object" && !Array.isArray(o) &&
+    Object.keys(o).length === 2 && Object.hasOwn(o, a) && Object.hasOwn(o, b);
+  require(status === 200 && Array.isArray(data) && data.length === lookup.length);
+  lookup.forEach((entity, i) => {
+    const group = data[i], labels = new Map();
+    require(pair(group, "entity", "labels") && group.entity === entity.path && Array.isArray(group.labels));
+    for (const item of group.labels) {
+      require(pair(item, "id", "label") && rt.isJSONNumber(item.id));
+      const [id] = rt.decodeValue({ type: "int" }, enums, item.id);
+      const [label] = rt.decodeValue({ type: "string" }, enums, item.label);
+      require(id > 0n && !labels.has(id) && label !== undefined);
+      if (entity.label === "id") require(label === `#${id}`);
+      labels.set(id, label);
+    }
+    index[entity.path] = labels;
+  });
 }
 
 async function loadRoute(target, me, setup, pin, current) {
@@ -113,7 +138,7 @@ async function loadRoute(target, me, setup, pin, current) {
     if (status !== 200) throw new Error("invalid dashboard (" + status + ")");
     return { rows, index, tiles: dashboardData(data) };
   }
-  const needed = collections(target, me, setup);
+  const { needed, lookup } = collections(target, me, setup);
   // Skip the single read when keys, self-references or actors already need all rows.
   if ((kind === "detail" || kind === "edit") && !needed.includes(e)) {
     const { status, data } = await api("GET", "/api/" + e.path + "/" + key, pin);
@@ -125,8 +150,14 @@ async function loadRoute(target, me, setup, pin, current) {
     rows[e.path] = [row];
     index[e.path] = new Map([[key, row]]);
   }
-  const res = await Promise.all(needed.map((entity) => api("GET", "/api/" + entity.path, pin)));
+  const reads = needed.map((entity) => api("GET", "/api/" + entity.path, pin));
+  if (lookup.length) {
+    const query = new URLSearchParams(lookup.map(({ path }) => ["entity", path]));
+    reads.push(api("GET", "/api/~labels?" + query, pin));
+  }
+  const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
+  if (lookup.length) decodeLabels(lookup, res[needed.length], index);
   needed.forEach((entity, i) => {
     const { status, data } = res[i];
     const path = entity.path;
@@ -149,6 +180,7 @@ const valOf = (row, c) => (c.computed ? row.$c[c.name] : row[c.name]);
 const isErr = (v) => v !== null && typeof v === "object";
 function labelOf(path, id) {
   const e = ents[path], r = I[path] && I[path].get(id);
+  if (typeof r === "string") return r;
   if (!r) return `#${id}` + (ACC ? "" : " (missing)");
   return e.label === "id" ? `#${id}` : String(r[e.label]);
 }
@@ -560,7 +592,7 @@ function formView(e, row, current) {
       const permitted = joint || !choices.has(f.name) || !row ? cases : cases.filter((c) => canW(e, { ...row, [f.name]: c }));
       return h("select", {}, permitted.map((c) => h("option", { value: c, selected: v === c }, c)));
     }
-    if (f.type === "ref") return h("select", {}, h("option", { value: "" }, "— select —"), D[f.ref].map((r) => h("option", { value: String(r.id), selected: v === r.id }, labelOf(f.ref, r.id))));
+    if (f.type === "ref") return h("select", {}, h("option", { value: "" }, "— select —"), Array.from(I[f.ref].keys(), (id) => h("option", { value: String(id), selected: v === id }, labelOf(f.ref, id))));
     if (f.type === "int" || f.type === "float") return h("input", { type: "number", step: f.type === "int" ? "1" : "any", value: v === undefined ? "" : String(v) });
     // A text input strips line breaks. A textarea keeps them but presents
     // CR and CRLF as LF. Remember only lossy initial values for this form.

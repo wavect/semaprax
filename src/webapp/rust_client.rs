@@ -68,8 +68,15 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
     };
     shared.emit(&mut out);
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
-    for (name, cases) in super::api_contract::exposed_enums(model) {
-        enumeration(&mut out, name, cases);
+    let enums = super::api_contract::exposed_enums(model);
+    let shared_enums = enums.len() > 1;
+    if shared_enums {
+        out.push_str("macro_rules! __spx_enum { ($t:ident; $($case:ident $wire:literal,)*) => {\n");
+        enum_conversions(&mut out, "$t", None);
+        out.push_str("} }\n");
+    }
+    for (name, cases) in enums {
+        enumeration(&mut out, name, cases, shared_enums);
     }
     out.push_str("}\n");
     for entity in &model.entities {
@@ -78,55 +85,86 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
     out
 }
 
-fn enumeration(out: &mut String, name: &str, cases: &[String]) {
+fn enumeration(out: &mut String, name: &str, cases: &[String], shared: bool) {
     let ty = ident(name);
-    // A unit variant's usual serde representation also accepts a tagged
-    // object. The web wire format admits only a bare string.
-    out.push_str(
-        r#"#[derive(Clone, Copy, Debug, Eq, PartialEq, ::serde::Deserialize, ::serde::Serialize)]
-#[serde(try_from = "::std::string::String")]
-"#,
-    );
+    out.push_str("#[derive(Clone, Copy, Debug, Eq, PartialEq, ::serde::Serialize)]\n");
     writeln!(out, "pub enum {ty} {{").unwrap();
     for case in cases {
-        writeln!(out, "    #[serde(rename = {case:?})]\n    {},", ident(case)).unwrap();
-    }
-    writeln!(
-        out,
-        "}}\nimpl ::std::convert::TryFrom<::std::string::String> for {ty} {{"
-    )
-    .unwrap();
-    out.push_str(
-        r#"    type Error = &'static ::std::primitive::str;
-    fn try_from(_wire: ::std::string::String) -> ::std::result::Result<Self, &'static ::std::primitive::str> {
-        match _wire.as_str() {
-"#,
-    );
-    for case in cases {
-        writeln!(
-            out,
-            "            {case:?} => ::std::result::Result::Ok(Self::{}),",
-            ident(case)
-        )
-        .unwrap();
-    }
-    out.push_str(
-        r#"            _ => ::std::result::Result::Err("unknown webapp enum case"),
+        let rust = ident(case);
+        if rust != *case {
+            writeln!(out, "    #[serde(rename = {case:?})]").unwrap();
         }
+        writeln!(out, "    {rust},").unwrap();
     }
-}
-"#,
-    );
-    writeln!(out, "impl {ty} {{").unwrap();
-    out.push_str("    pub(super) fn __wire(self) -> &'static ::std::primitive::str {\n        match self {\n");
-    for case in cases {
-        writeln!(out, "            Self::{} => {case:?},", ident(case)).unwrap();
+    out.push_str("}\n");
+    if shared {
+        write!(out, "__spx_enum!({ty};").unwrap();
+        for case in cases {
+            write!(out, " {} {case:?},", ident(case)).unwrap();
+        }
+        out.push_str(");\n");
+    } else {
+        enum_conversions(out, &ty, Some(cases));
     }
-    out.push_str("        }\n    }\n}\n");
 }
 
-// Define macros only inside client, and only when reused. Siblings invoke
-// them by path. Nothing enters the including module's textual macro scope.
+// Emit the same conversions inline for a single enum or as a private macro
+// body for multiple enums. Keep the public declaration visible either way.
+// The default serde enum visitor also accepts tagged objects. Request only
+// text and use the same borrowed matching logic for TryFrom<String>.
+fn enum_conversions(out: &mut String, ty: &str, cases: Option<&[String]>) {
+    writeln!(out, "impl {ty} {{").unwrap();
+    out.push_str("    pub(super) fn __wire(self) -> &'static ::std::primitive::str {\n        match self {\n");
+    if let Some(cases) = cases {
+        for case in cases {
+            writeln!(out, "            Self::{} => {case:?},", ident(case)).unwrap();
+        }
+    } else {
+        out.push_str("            $(Self::$case => $wire,)*\n");
+    }
+    out.push_str(
+        r#"        }
+    }
+    fn __parse(s: &::std::primitive::str) -> ::std::result::Result<Self, &'static ::std::primitive::str> {
+        ::std::result::Result::Ok(match s {
+"#,
+    );
+    if let Some(cases) = cases {
+        for case in cases {
+            writeln!(out, "            {case:?} => Self::{},", ident(case)).unwrap();
+        }
+    } else {
+        out.push_str("            $($wire => Self::$case,)*\n");
+    }
+    writeln!(out, r#"            _ => return ::std::result::Result::Err("unknown webapp enum case"),
+        }})
+    }}
+}}
+impl ::std::convert::TryFrom<::std::string::String> for {ty} {{
+    type Error = &'static ::std::primitive::str;
+    fn try_from(s: ::std::string::String) -> ::std::result::Result<Self, &'static ::std::primitive::str> {{
+        Self::__parse(&s)
+    }}
+}}
+impl<'de> ::serde::Deserialize<'de> for {ty} {{
+    fn deserialize<__D: ::serde::Deserializer<'de>>(d: __D) -> ::std::result::Result<Self, __D::Error> {{
+        struct __spxVisitor;
+        impl ::serde::de::Visitor<'_> for __spxVisitor {{
+            type Value = self::{ty};
+            fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{
+                f.write_str("a webapp enum string")
+            }}
+            fn visit_str<__E: ::serde::de::Error>(self, s: &::std::primitive::str) -> ::std::result::Result<Self::Value, __E> {{
+                self::{ty}::__parse(s).map_err(__E::custom)
+            }}
+        }}
+        d.deserialize_str(__spxVisitor)
+    }}
+}}"#).unwrap();
+}
+
+// Shared request macros stay inside client. Siblings invoke them by path.
+// Nothing enters the including module's textual macro scope.
 #[derive(Clone, Copy)]
 struct Shared {
     reads: bool,

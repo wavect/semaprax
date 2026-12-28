@@ -338,6 +338,70 @@ function list(req, res, t, c) {
   send(res, 200, "[" + rows.map((r) => encode(t, r)).join(",") + "]");
 }
 
+// URLSearchParams repairs malformed escapes and UTF-8. Page cursors and
+// filters must fail closed instead. Node exposes raw request bytes as Latin-1.
+function pageQuery(url, ent) {
+  const start = url.indexOf("?");
+  if (start < 0 || url.includes("#")) return null;
+  const decode = (s) => decodeURIComponent(s.replace(/\+/g, " ")
+    .replace(/[\x80-\xff]/g, (c) => "%" + c.charCodeAt(0).toString(16)));
+  const seen = new Set(), filters = [];
+  let limit, after = 0n, q = "";
+  for (const pair of url.slice(start + 1).split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq < 1) return null;
+    let key, value;
+    try {
+      key = decode(pair.slice(0, eq));
+      value = decode(pair.slice(eq + 1));
+    } catch { return null; }
+    if (seen.has(key)) return null;
+    seen.add(key);
+    if (key === "limit") {
+      if (!/^(?:[1-9]\d?|100)$/.test(value)) return null;
+      limit = Number(value);
+    } else if (key === "after") {
+      if (!/^[1-9]\d{0,18}$/.test(value) || (value.length === 19 && value > "9223372036854775807")) return null;
+      after = BigInt(value);
+    } else if (key === "q") {
+      q = value.toLowerCase();
+    } else if (key.startsWith("filter.")) {
+      const field = ent.fields.find((f) => f.type === "enum" && f.name === key.slice(7));
+      if (!field || !enums[field.enum].includes(value)) return null;
+      filters.push([field.name, value]);
+    } else return null;
+  }
+  return limit === undefined ? null : { limit, after, q, filters };
+}
+
+function page(req, res, t, c) {
+  if (req.method !== "GET") return fail(res, 405, "method not allowed");
+  const query = pageQuery(req.url, t.ent);
+  if (!query) return fail(res, 400, "invalid page query");
+  const { limit, after, q, filters } = query;
+  const strings = t.ent.fields.filter((f) => f.type === "string");
+  const selected = [];
+  for (const r of t.rows.values()) {
+    if (r.id <= after || !canR(c, t, r)) continue;
+    if (q && !strings.some((f) => r[f.name].toLowerCase().includes(q))) continue;
+    if (!filters.every(([name, value]) => r[name] === value)) continue;
+    // Map order can change on restore or rollback. Keep the smallest
+    // limit + 1 matching IDs, evicting before inserting even in reverse order.
+    if (selected.length > limit) {
+      if (r.id >= selected[limit].id) continue;
+      selected.pop();
+    }
+    let at = selected.length;
+    while (at && selected[at - 1].id > r.id) at--;
+    selected.splice(at, 0, r);
+  }
+  const more = selected.length > limit;
+  if (more) selected.pop();
+  const next = more ? selected[limit - 1].id.toString() : "null";
+  const rows = rt.withCollectionRollups(t.ent, selected, children);
+  return send(res, 200, '{"rows":[' + rows.map((r) => encode(t, r)).join(",") + '],"next_after":' + next + "}");
+}
+
 // This optional precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
 function rowChanged(req, res, t, cur) {
@@ -373,6 +437,7 @@ function actionInputs(fields, text) {
 async function api(req, res, parts, c) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
+  if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
   const m = req.method, hasId = parts.length >= 2, hist = parts[2] === "history";
   // Only a declared verb at the canonical endpoint is a mutation. Never
   // route an unknown action through the ordinary update or delete handlers.

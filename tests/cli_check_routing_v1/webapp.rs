@@ -57,6 +57,7 @@ fn inventory(example: &str, module: &str) -> Value {
     let routes = &doc["routes"];
     for (name, method, path, status) in [
         ("list", "GET", "/api/{entity}", 200),
+        ("page", "GET", "/api/{entity}/page", 200),
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
         ("update", "PUT", "/api/{entity}/{id}", 200),
@@ -72,6 +73,16 @@ fn inventory(example: &str, module: &str) -> Value {
         assert_eq!(routes[name]["path"], path);
         assert_eq!(routes[name]["status"], status);
     }
+    assert_eq!(
+        routes["page"]["query"],
+        json!({"limit":{"required":true,"min":1,"max":100},"after":"exclusive_positive_i64",
+            "q":"string","filter.{enum_field}":"case"})
+    );
+    assert_eq!(routes["page"]["invalid_query"], 400);
+    assert_eq!(
+        doc["wire"]["page"],
+        json!({"rows":"array","order":"id_ascending","next_after":"last_id_if_more_else_null"})
+    );
     let pre = &doc["preconditions"];
     assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");

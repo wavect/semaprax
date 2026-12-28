@@ -51,6 +51,10 @@ fn routes(accounts: bool) -> Value {
     let mut routes = json!({
         "list": {"method":"GET","path":"/api/{entity}","status":200,
                  "query":{"q":"string","{enum_field}":"case","format":"csv"}},
+        "page": {"method":"GET","path":"/api/{entity}/page","status":200,
+                 "query":{"limit":{"required":true,"min":1,"max":100},
+                          "after":"exclusive_positive_i64","q":"string","filter.{enum_field}":"case"},
+                 "invalid_query":400},
         "detail": {"method":"GET","path":"/api/{entity}/{id}","status":200},
         "create": {"method":"POST","path":"/api/{entity}","status":201,"body":"fields"},
         "update": {"method":"PUT","path":"/api/{entity}/{id}","status":200,"body":"fields"},
@@ -122,6 +126,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
         },
         "wire":{
             "id":"positive_i64","int":"i64","ref":"positive_i64","float":"finite_f64",
+            "page":{"rows":"array","order":"id_ascending","next_after":"last_id_if_more_else_null"},
             "computed_error":{"error":"string"},"action_body":"exact_input_keys",
             "max_body_bytes":1048576
         }

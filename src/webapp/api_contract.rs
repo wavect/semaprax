@@ -118,6 +118,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         "account":account, "enums":enums, "entities":entities,
         "routes":routes(model.login.is_some()),
         "preconditions":{
+            "source":{"header":"X-Semaprax-Source","required":false,"from":"source_digest",
+                      "applies_to":"all_api_requests","mismatch":412,
+                      "mismatch_header":"X-Semaprax-Source-Mismatch"},
             "csrf":{"header":"X-CSRF-Token","cookie":"csrfSeed","from":"csrf",
                     "required_on":["POST","PUT","DELETE"],"mismatch":403},
             "session":session,

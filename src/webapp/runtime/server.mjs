@@ -606,6 +606,14 @@ function dashboardTile(t, c) {
 }
 
 async function route(req, res, p) {
+  // Check the optional source precondition before issuing a CSRF seed,
+  // accepting credentials or dispatching an action. Node joins duplicate
+  // custom headers with a comma, which cannot match the generated digest.
+  const source = req.headers["x-semaprax-source"];
+  if (source !== undefined && source !== S.sourceDigest) {
+    return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
+      undefined, { "x-semaprax-source-mismatch": "1" });
+  }
   if (p.length === 2 && p[0] === "session" && p[1] === "csrf" && req.method === "GET") {
     const csrf = protection.issue(req);
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });

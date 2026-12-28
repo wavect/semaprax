@@ -106,6 +106,12 @@ fn inventory(example: &str, module: &str) -> Value {
         json!({"rows":"array","order":"id_ascending","next_after":"last_id_if_more_else_null"})
     );
     let pre = &doc["preconditions"];
+    assert_eq!(
+        pre["source"],
+        json!({"header":"X-Semaprax-Source","required":false,"from":"source_digest",
+            "applies_to":"all_api_requests","mismatch":412,
+            "mismatch_header":"X-Semaprax-Source-Mismatch"})
+    );
     assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
     assert_eq!(pre["row_match"]["header"], "X-Semaprax-If-Row");
@@ -260,6 +266,7 @@ fn webapp_source_header_is_one_line_for_unusual_basenames() {
         let (_, after_header) = js.split_once('\n').unwrap();
         let (metadata, body) = after_header.split_once('\n').unwrap();
         assert_eq!(metadata, format!("// Source: {escaped} {digest}"));
+        assert!(body.ends_with(&format!("export const sourceDigest = {digest:?};\n")));
         assert_eq!(
             baseline.get_or_insert_with(|| body.to_owned()).as_str(),
             body

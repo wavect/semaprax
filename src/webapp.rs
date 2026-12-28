@@ -208,6 +208,9 @@ pub fn generate_with_options(
         schema.push_str(digest);
         schema.push('\n');
         schema.push_str(&body);
+        schema.push_str("export const sourceDigest = ");
+        schema.push_str(&translate::js_string(digest));
+        schema.push_str(";\n");
         let mut files = vec![("schema.js".to_owned(), schema)];
         files.extend(
             RUNTIME_FILES

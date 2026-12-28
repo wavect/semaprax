@@ -1419,12 +1419,14 @@ mod webapp_report;
 
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     let (mut source, mut output, mut title) = (None, None, None);
-    let (mut api, mut json, mut rust) = (false, false, false);
+    let (mut api, mut json, mut rust) = (false, false, None);
     let mut entities = Vec::new();
     let mut args = args.iter().map(String::as_str).peekable();
     while let Some(arg) = args.next() {
         // A missing application option value must not swallow a scoped selector.
-        let has_value = args.peek().is_some_and(|&value| value != "--entity");
+        let has_value = args
+            .peek()
+            .is_some_and(|&value| !matches!(value, "--entity" | "--rust-api"));
         match arg {
             "-o" | "--output" if output.is_none() && has_value => {
                 output = args.next().map(PathBuf::from)
@@ -1433,7 +1435,7 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
             "--entity" => entities.push(webapp_report::entity(args.next())?),
             "--api" if !api => api = true,
             "--json" if !json => json = true,
-            "--rust-client" if !rust => rust = true,
+            "--rust-client" | "--rust-api" if rust.is_none() => rust = Some(arg),
             option if option.starts_with('-') || source.is_some() => {
                 eprintln!("unknown or repeated webapp option `{option}`");
                 return Err(2);
@@ -1442,7 +1444,7 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
         }
     }
     let source = source.ok_or_else(webapp_report::usage)?;
-    if json || rust || !entities.is_empty() {
+    if json || rust.is_some() || !entities.is_empty() {
         let app_options = output.is_some() || title.is_some();
         return webapp_report::print(&source, (api, json, rust), app_options, &entities);
     }

@@ -5,7 +5,7 @@ use std::path::Path;
 pub(super) fn usage() -> u8 {
     eprintln!("usage: semaprax webapp <file> [-o|--output dir] [--title text] [--api]");
     eprintln!(
-        "       semaprax webapp <file> (--api [--json] | --rust-client) [--entity <path>]..."
+        "       semaprax webapp <file> (--api [--json] | --rust-client | --rust-api) [--entity <path>]..."
     );
     2
 }
@@ -17,14 +17,15 @@ pub(super) fn entity(arg: Option<&str>) -> Result<&str, u8> {
 
 pub(super) fn print(
     source: &Path,
-    selectors: (bool, bool, bool),
+    selectors: (bool, bool, Option<&str>),
     app_options: bool,
     entities: &[&str],
 ) -> Result<(), u8> {
     let format = match selectors {
-        (true, false, false) if !app_options => ClientProjection::Api,
-        (true, true, false) if !app_options => ClientProjection::ApiJson,
-        (false, false, true) if !app_options => ClientProjection::Rust,
+        (true, false, None) if !app_options => ClientProjection::Api,
+        (true, true, None) if !app_options => ClientProjection::ApiJson,
+        (false, false, Some("--rust-client")) if !app_options => ClientProjection::Rust,
+        (false, false, Some("--rust-api")) if !app_options => ClientProjection::RustApi,
         _ => return Err(usage()),
     };
     let text = webapp::project_client(source, format, entities)

@@ -282,6 +282,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         (
+            "semaprax webapp <file> (--api [--json] | --rust-client | --rust-api) [--entity <path>]...\n",
+            "semaprax webapp <file> (--api [--json] | --rust-client) [--entity <path>]...\n",
+        ),
+        (
             "semaprax webapp <file> (--api [--json] | --rust-client) [--entity <path>]...\n",
             "semaprax webapp <file> (--api --json | --rust-client)\n",
         ),

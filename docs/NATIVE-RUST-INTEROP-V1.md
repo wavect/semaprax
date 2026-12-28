@@ -795,6 +795,33 @@ Preview v1's `host` field still describes only short names. It is
 uses both qualified adapters. The generated facade and its authenticated
 digest change for these selections. The descriptor and FFI stay the same.
 
+### Named callback arguments
+
+Non-indexed scalar source and Project SDKs with imports expose a
+`callback_args` module. Each import has an argument struct under its
+encoded method name, such as `callback_args::spx_host_dot_double`.
+Short aliases such as `callback_args::double` appear only when **all**
+imports have usable short host names. For [qualified hosts](#imports-that-share-a-name),
+use the encoded name for both the host field and the argument type.
+
+The struct has one field per parameter, with the same
+[escaping rules](#named-arguments) as exported argument records. Renaming
+a parameter changes its Rust field name. A zero-argument callback receives
+an empty struct. The [calculator example](../examples/calculator-rust/README.md#read-callback-arguments-by-name)
+uses both adapters.
+
+- `bind` passes the record to a closure. `bind_with_state` passes a
+  mutable state reference first, then the record. Attach that state to
+  the host with `.with_state(&mut state)`.
+- Both adapters return the closure's result unchanged. The chosen host
+  constrains its type, including `Result<T, ImportError>` for a fallible
+  `Functions` field or `NativeRustSdkImportResult<T>` for a `Callbacks` field.
+
+Binding adds no heap allocation or crossings. The same bridge enforces
+capabilities, status conversion and panic handling. Trait methods and
+the `--rust-host`, `--rust-callbacks` and `--rust-state` templates keep
+positional arguments.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

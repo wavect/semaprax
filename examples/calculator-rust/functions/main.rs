@@ -90,6 +90,39 @@ impl RustHost for Host {
     }
 }
 
+fn named_callback_arguments() -> Result<(), Error> {
+    use semaprax_generated_native_rust_sdk::{callback_args, remaining_crossings};
+
+    let functions = Functions {
+        double: callback_args::double::bind(|args| double(args.value)),
+        adjust: callback_args::adjust::bind(|args| adjust(args.value)),
+    };
+    let mut sdk = NativeRustSdk::new(functions, &["host.math"])?;
+    assert_eq!(sdk.apply(20)?, 42);
+    assert_eq!(remaining_crossings(&sdk), 4093);
+
+    let mut host = Host::default();
+    {
+        let callbacks = Callbacks {
+            double: callback_args::double::bind_with_state(|s: &mut Host, args| {
+                s.callback_double(args.value)
+            }),
+            adjust: callback_args::adjust::bind_with_state(|s: &mut Host, args| {
+                s.callback_adjust(args.value)
+            }),
+        };
+        let mut sdk = NativeRustSdk::new(callbacks.with_state(&mut host), &["host.math"])?;
+        assert_eq!(sdk.apply(0), Err(NativeRustSdkCallError::HostFailed));
+        assert_eq!(sdk.apply(20)?, 42);
+        assert_eq!(remaining_crossings(&sdk), 4091);
+    }
+    assert_eq!(
+        &host.events[..host.count],
+        &[("double", 0), ("double", 20), ("adjust", 40)]
+    );
+    Ok(())
+}
+
 fn shared_callbacks() -> Result<(), Error> {
     let mut host = Host::default();
     let callbacks = || Callbacks {
@@ -447,6 +480,7 @@ fn main() -> Result<(), Error> {
     crossing_budget()?;
     preflight_exact_fit()?;
     shared_callbacks()?;
+    named_callback_arguments()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())
 }

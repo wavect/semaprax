@@ -1,3 +1,9 @@
+## Named arguments for Rust callbacks
+
+- [Read import parameters by name](examples/calculator-rust/README.md#read-callback-arguments-by-name)
+  with `callback_args` in non-indexed scalar SDKs. Closures can borrow
+  shared state. Renaming a parameter changes its Rust field name (#3483).
+
 ## Review conflicting Web edits
 
 - After a stale save on a non-account form, choose

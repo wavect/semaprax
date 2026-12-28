@@ -494,6 +494,32 @@ cargo run --offline --locked --manifest-path "$manifest"
 
 Expect `42` and LF.
 
+### Read callback arguments by name
+
+The [mixed example](functions/main.rs) reads the `value` parameter
+declared by both imports in [math.spx](functions/math.spx). The SDK
+maps positional inputs to the checked field names before running your
+closure.
+
+```rust
+use semaprax_generated_native_rust_sdk::{callback_args, Functions, NativeRustSdk};
+
+let functions = Functions {
+    double: callback_args::double::bind(|args| double(args.value)),
+    adjust: callback_args::adjust::bind(|args| adjust(args.value)),
+};
+let mut sdk = NativeRustSdk::new(functions, &["host.math"])?;
+assert_eq!(sdk.apply(20)?, 42);
+```
+
+To share an event log, the example uses `Callbacks` with
+`callback_args::adjust::bind_with_state(|s: &mut Host, args| s.callback_adjust(args.value))`
+and attaches the log's owner with `callbacks.with_state(&mut host)`.
+A failed `double` skips `adjust`. The next call succeeds on the same SDK.
+For imports with colliding names, use the
+[encoded argument types](../../docs/NATIVE-RUST-INTEROP-V1.md#named-callback-arguments)
+such as `callback_args::spx_left_dot_read`.
+
 ### Start with named Rust callbacks
 
 The calculator above imports `host.double` and `host.adjust`. To implement

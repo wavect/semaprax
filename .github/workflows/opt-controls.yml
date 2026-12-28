@@ -732,6 +732,7 @@ jobs:
             test "$status" = 1
             grep -F "error[${check#*:}]" "$WORK/$check.log"
           done
+          bash scripts/opt3435.sh "$PWD/target/debug/semaprax-native-rust-sdk" "$deps" "$WORK/host"
 
       - name: Check row transformations, presentation and the unmodified Project inputs
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}

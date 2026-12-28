@@ -40,11 +40,13 @@ pub(super) struct Entity {
     pub(super) fields: Vec<Field>,
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
+    pub(super) computed_fields: Vec<Field>,
     pub(super) view: Option<String>,
     pub(super) dashboard: Option<String>,
     pub(super) form: Vec<String>,
     pub(super) defaults: Vec<String>,
     pub(super) actions: Vec<String>,
+    pub(super) action_inputs: Vec<(String, Vec<Field>)>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -557,12 +559,27 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             }
             Kind::Computed => translator
                 .computed(function, suffix, &bound)
-                .map(|computed| {
-                    let ty = scalar(&function.return_type, &enums)
+                .and_then(|computed| {
+                    // The translator's checked result also admits a borrowed
+                    // string view. Keep the existing plain listing independent.
+                    let Some(ty) = translator.scalar(&function.return_type) else {
+                        return Err(vec![shape_error(
+                            format!("computed field `{suffix}` must return a webapp scalar"),
+                            function.name_span,
+                            FIELD_TYPE_HELP,
+                        )]);
+                    };
+                    let label = scalar(&function.return_type, &enums)
                         .map(|ty| ty.js_name().to_owned())
                         .unwrap_or_default();
-                    entity.summary.push(format!("{suffix}:{ty}"));
+                    entity.summary.push(format!("{suffix}:{label}"));
+                    entity.computed_fields.push(Field {
+                        name: suffix.clone(),
+                        ty,
+                        reference: None,
+                    });
                     entity.computed.push(computed);
+                    Ok(())
                 }),
             Kind::Key => translator.body(function, &bound).map(|(body, fields)| {
                 entity.summary.push(format!("unique({})", fields.join(",")));

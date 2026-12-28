@@ -30,12 +30,19 @@ pub(super) fn input_name(name: &str) -> bool {
 pub(super) fn emit(entity: &mut Entity, verb: &str, params: &[super::Bound], body: &str) {
     use super::super::{emit, translate::js_string};
     let mut inputs = Vec::new();
+    let mut fields = Vec::new();
     let mut keys = Vec::new();
     // Action binding admits only exact row fields and explicit inputs.
     for input in params.iter().filter(|binding| !binding.field) {
         inputs.push(emit::descriptor(&input.name, &input.ty, None));
         keys.push(emit::api_field(&input.name, &input.ty, None));
+        fields.push(super::Field {
+            name: input.name.clone(),
+            ty: input.ty.clone(),
+            reference: None,
+        });
     }
+    entity.action_inputs.push((verb.to_owned(), fields));
     let metadata = if inputs.is_empty() {
         String::new()
     } else {

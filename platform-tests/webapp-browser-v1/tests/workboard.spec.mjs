@@ -276,13 +276,44 @@ test("read only the signed-in route data and reject invalid detail responses", a
     }
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(page.locator(".summary")).toContainText("1 task · 3 points");
-    await visit("task/1", ["task/1", "member", "task/1/history"], async () => {
+    const names = "~labels?entity=member";
+    const labels = page.waitForResponse(url("api/" + names));
+    await visit("task/1", ["task/1", names, "task/1/history"], async () => {
       await expect(page.locator(".view-title")).toHaveText("Focused");
       await actor();
     });
+    expect((await labels).request().headers()["x-semaprax-session"]).toBe(pin);
+    expect(await (await labels).json()).toEqual([
+      { entity: "member", labels: [{ id: 1, label: "owner@example.test" }] },
+    ]);
+
+    // Never present a partially decoded group or publish dependent history.
+    const item = { id: 1, label: "Incorrect actor" };
+    const group = (...labels) => [{ entity: "member", labels }];
+    for (const json of [
+      [], [{ entity: "task", labels: [item] }], group(item, item),
+      group({ ...item, id: 0 }), group({ ...item, id: "1" }), group({ ...item, label: 1 }),
+      group({ ...item, viewer: false }),
+    ]) {
+      await visit("task", ["task"], () => heading("Task list"));
+      await page.route(url("api/" + names), route => route.fulfill({ json }), { times: 1 });
+      await visit("task/1", ["task/1", names], async () => {
+        await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
+        await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+        await expect(page.locator(".view-title, .hist")).toHaveCount(0);
+      });
+    }
+    await page.getByRole("button", { name: "Retry" }).click();
+    await actor();
     await visit("task", ["task"], () => heading("Task list"));
     await visit("task/1/edit", ["task/1"], () => expect(page.getByLabel("Task title")).toHaveValue("Focused"));
     await visit("task/new", [], () => heading("New Task"));
+    // The actor lookup already needs the destination. Keep the full
+    // account collection here, without requesting an additional label set.
+    await visit("member/1", ["member", "member/1/history"], async () => {
+      await heading("Member owner@example.test");
+      await expect(page.locator(".hist")).toBeVisible();
+    });
     await visit("member/1/edit", ["member"], () => expect(page.getByLabel("email")).toHaveValue("owner@example.test"));
     await visit("member/new", ["member"], async () => {
       await heading("New Member");
@@ -291,7 +322,7 @@ test("read only the signed-in route data and reject invalid detail responses", a
       await page.getByRole("button", { name: "Create" }).click();
       await expect(page.getByText("email must be unique", { exact: true })).toBeVisible();
     });
-    await visit("~audit", ["member", "audit"], async () => {
+    await visit("~audit", [names, "audit"], async () => {
       await heading("Audit log");
       await actor();
     });
@@ -393,6 +424,9 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     const staleDashboard = await page.request.get(url("api/~dashboard"), { headers: { [pin]: first } });
     expect(staleDashboard.status()).toBe(401);
     expect(await staleDashboard.text()).not.toContain("count_rows");
+    const staleLabels = await page.request.get(url("api/~labels?entity=member"), { headers: { [pin]: first } });
+    expect(staleLabels.status()).toBe(401);
+    expect(await staleLabels.text()).not.toContain("example.test");
     const action = task + "/actions/add_point";
     const [write] = await Promise.all([observe("POST", action), add.click()]);
     await refused(write, first, second, next);

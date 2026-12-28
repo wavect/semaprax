@@ -61,7 +61,9 @@ test("sign in, create and advance a task, filter its list, and export CSV", asyn
     await expect(project).toContainText("Active: 0");
     await expect(page.locator(".grid")).not.toContainText("Browser Smoke Project");
   });
-  await page.goto(new URL("#/member/new", baseURL).href);
+  await routeReads(page, baseURL, "member/new", ["member", "~labels?entity=team"], async () => {
+    await expect(page.getByLabel("team_id").locator('option[value="1"]')).toHaveText("Browser Smoke Team");
+  });
   await page.getByLabel("team_id").selectOption("1");
   await page.getByLabel("name").fill("Browser Smoke Admin");
   await page.getByLabel("email").fill("smoke-admin@example.test");

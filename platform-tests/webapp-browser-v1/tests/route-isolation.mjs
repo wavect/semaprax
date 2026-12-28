@@ -89,26 +89,54 @@ export async function routeIsolation(page, baseURL) {
       await expect(page.locator('#main a[href="#/project/1"]')).toHaveText("Browser Smoke Project");
       await expect(page.getByRole("heading", { name: "Asset (via team_id) · 0" })).toBeVisible();
     });
-    await routeReads(page, baseURL, "~audit", [
-      "audit", "team", "member", "customer", "project", "milestone", "sprint", "task", "ticket", "invoice", "vendor",
-    ], async () => {
+    const labels = (...paths) => "~labels?entity=" + paths.join("&entity=");
+    const auditLabels = labels("team", "member", "customer", "project", "milestone", "sprint", "task", "ticket", "invoice", "vendor");
+    await routeReads(page, baseURL, "~audit", ["audit", auditLabels], async () => {
       await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
       await expect(page.locator(".hist > li > .mut").filter({ hasText: "Browser Smoke Admin" }).first()).toBeVisible();
       await expect(page.locator('.hist a[href="#/project/1"]').filter({ hasText: "Browser Smoke Project" }).first()).toBeVisible();
     });
-    const references = ["project", "milestone", "sprint", "member"];
-    await routeReads(page, baseURL, "task/new", references, async () => {
+    const references = labels("member", "project", "milestone", "sprint");
+    const endpoint = new URL("api/" + references, baseURL).href;
+    const batch = page.waitForResponse(endpoint);
+    await routeReads(page, baseURL, "task/new", [references], async () => {
       await expect(page.getByRole("heading", { name: "New Task" })).toBeVisible();
       await expect(page.getByLabel("project_id").locator('option[value="1"]')).toHaveText("Browser Smoke Project");
     });
-    await routeReads(page, baseURL, "task/1/edit", ["task/1", ...references], async () => {
+    expect(await (await batch).json()).toEqual([
+      { entity: "member", labels: [{ id: 1, label: "Browser Smoke Admin" }] },
+      { entity: "project", labels: [{ id: 1, label: "Browser Smoke Project" }] },
+      { entity: "milestone", labels: [{ id: 1, label: "Browser milestone" }] },
+      { entity: "sprint", labels: [{ id: 1, label: "Browser sprint" }] },
+    ]);
+    await routeReads(page, baseURL, "task/1/edit", ["task/1", references], async () => {
       await expect(page.getByLabel("title")).toHaveValue("Browser smoke task");
       await expect(page.getByLabel("member_id")).toHaveValue("1");
     });
-    await routeReads(page, baseURL, "project/1/edit", ["project", "team", "customer"], async () => {
+    await routeReads(page, baseURL, "project/1/edit", ["project", labels("team", "customer")], async () => {
       await expect(page.getByLabel("code")).toHaveValue("SMOKE604");
     });
-    await routeReads(page, baseURL, "task", ["task", ...references], async () => {
+    // A readable task can refer to an unavailable target. Neither a stale
+    // label nor a link may survive from the previous view.
+    const hostile = "<img src=x onerror=alert(1)> & Plan";
+    const body = '[{"entity":"member","labels":[]},{"entity":"project","labels":[' +
+      '{"id":9007199254740992,"label":"Other"},{"id":9007199254740993,"label":' + JSON.stringify(hostile) +
+      '}]},{"entity":"milestone","labels":[]},{"entity":"sprint","labels":[]}]';
+    const mock = (route) => route.fulfill({ contentType: "application/json", body });
+    await page.route(endpoint, mock, { times: 2 });
+    await routeReads(page, baseURL, "task", ["task", references], async () => {
+      await expect(task).toBeVisible();
+      await expect(task.locator('a[href="#/project/1"], a[href="#/member/1"]')).toHaveCount(0);
+      await expect(task.getByText("#1", { exact: true })).toHaveCount(4);
+    });
+    await routeReads(page, baseURL, "task/new", [references], async () => {
+      const field = page.getByLabel("project_id");
+      await expect(field.locator("option")).toHaveText(["— select —", "Other", hostile]);
+      await field.selectOption("9007199254740993");
+      await expect(field).toHaveValue("9007199254740993");
+      await expect(page.locator("form img")).toHaveCount(0);
+    });
+    await routeReads(page, baseURL, "task", ["task", references], async () => {
       await expect(task).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Project" })).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Admin" })).toBeVisible();

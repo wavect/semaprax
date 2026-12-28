@@ -262,6 +262,19 @@ pub fn replace(id: i64, fields: &Fields) -> Result<client::Request<Row>, client:
 pub fn delete(id: i64) -> Result<client::Request<()>, client::Error> {
     client::delete(PATH, id)
 }
+pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
+    -> Result<client::Snapshot<Row>, client::Error>
+{
+    client::snapshot(get(id)?, status, body, row_header)
+}
+impl client::Snapshot<Row> {
+    pub fn replace(&self, fields: &Fields) -> Result<client::Guarded<Row>, client::Error> {
+        Ok(self.guard(replace(self.row().id, fields)?))
+    }
+    pub fn delete(&self) -> Result<client::Guarded<()>, client::Error> {
+        Ok(self.guard(delete(self.row().id)?))
+    }
+}
 "#,
         );
         if !entity.action_inputs.is_empty() {

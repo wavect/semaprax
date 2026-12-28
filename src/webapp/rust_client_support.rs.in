@@ -31,6 +31,76 @@ impl<T> Request<T> {
     }
 }
 
+/// Read this response header from the same authorized GET as the row.
+pub const ROW_HEADER: &str = "X-Semaprax-Row";
+
+#[derive(Debug, PartialEq)]
+pub struct Snapshot<R> {
+    row: R,
+    digest: String,
+}
+
+pub(super) fn snapshot<R: EntityRow>(
+    get: Request<R>,
+    status: u16,
+    body: &[u8],
+    row_header: Option<&str>,
+) -> Result<Snapshot<R>, Error> {
+    let row = get.decode(status, body)?;
+    let digest = row_header.ok_or(Error::InvalidResponse)?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(Error::InvalidResponse);
+    }
+    Ok(Snapshot {
+        row,
+        digest: digest.to_owned(),
+    })
+}
+
+impl<R> Snapshot<R> {
+    pub fn row(&self) -> &R {
+        &self.row
+    }
+
+    pub(super) fn guard<T>(&self, request: Request<T>) -> Guarded<T> {
+        Guarded {
+            request,
+            digest: self.digest.clone(),
+        }
+    }
+}
+
+/// The caller must send header() with this write. A stale write is not retried.
+pub struct Guarded<T> {
+    request: Request<T>,
+    digest: String,
+}
+
+impl<T> Guarded<T> {
+    pub fn header(&self) -> (&'static str, &str) {
+        ("X-Semaprax-If-Row", &self.digest)
+    }
+    pub fn method(&self) -> &'static str {
+        self.request.method()
+    }
+    pub fn path(&self) -> &str {
+        self.request.path()
+    }
+    pub fn body(&self) -> Option<&[u8]> {
+        self.request.body()
+    }
+    pub fn expected_status(&self) -> u16 {
+        self.request.expected_status()
+    }
+    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T, Error> {
+        self.request.decode(status, body)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Status(u16),

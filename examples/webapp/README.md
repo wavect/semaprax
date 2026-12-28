@@ -34,13 +34,19 @@ the title. A delete from a stale detail page also leaves the newer task
 intact. The [row precondition](../../docs/WEBAPP-PROJECTION-V1.md) covers
 stored fields. Named actions below operate on the latest row.
 
+To add a chosen amount, open an unfinished task. Enter `2` in **Amount**
+and choose **Add points**. The browser sends just the amount. The server
+adds it to the current estimate and checks the result before saving.
+An empty, negative, zero or overflowing amount disables submission.
+See [typed action arguments](../../docs/WEBAPP-VIEWS-V1.md#accept-a-typed-argument).
+
 For a one-click update, open an unfinished task and choose **Add point**
 or **Complete**. These buttons come from `task_action_add_point` and
 `task_action_complete` in the same source. The browser sends the operation
 name and the server computes the new row. Both operations require an open
 task. Completing it changes both workflow fields together.
 
-Choose the dashboard to see **Open tasks**. The `task_summary` function
+For the visibility example, start with an open eight-point task. Choose the dashboard to see **Open tasks**. The `task_summary` function
 counts and totals readable tasks. Add a task worth nine points. Create a
 second active member with **viewer** on and sign in as that member. Only
 the eight-point task is visible and counted. This role cannot edit rows.

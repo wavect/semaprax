@@ -155,7 +155,7 @@ fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
 
 Define a pure `<entity>_action_<verb>` function on a stored entity other
 than the account. Use snake case for the entity path and verb. Bind
-parameters to stored fields by name and type. Return a direct record
+row parameters to stored fields by name and type. Return a direct record
 literal of the entity itself or a paired `<Entity>Changes` record.
 
 Declare each field that an action will replace with its exact stored name
@@ -173,7 +173,7 @@ emits the available routes in `webapp --api`. An existing scalar
 
 The button previews the operation on the readable row. A failed
 precondition, overflow, invalid step or denied proposal disables it.
-When activated, the button posts just `{}` to the named route, for
+Actions without inputs post just `{}` to the named route, for
 example `POST /api/task/1/actions/complete`. The client uses the same
 session and CSRF exchange as the edit form. It cannot supply replacement
 fields or choose the actor. A lost response requires checking current
@@ -189,6 +189,46 @@ result. A checked failure returns HTTP 400 without committing a row.
 A successful update publishes one row and its normal update history
 entry. These operations cover one existing row per request. There is
 no cross-table transaction, background job or arbitrary code endpoint.
+
+### Accept a typed argument
+
+To increase a task estimate by a chosen amount, add this function beside
+`TaskChanges`. The compiler generates the amount control, a local preview
+of whether submission is allowed, and a server handler.
+
+```spx
+fn task_action_add_points(points: i64, stage: Stage, review: Stage, input_amount: i64) -> TaskChanges
+    requires stage == Stage::Open {}
+    requires input_amount > 0
+{
+    TaskChanges {
+        points: points + input_amount,
+        stage: stage,
+        review: review,
+    }
+}
+```
+
+Open an unfinished task, enter `2` under **Amount** and choose **Add points**.
+The browser posts `{"input_amount":2}` to
+`/api/task/1/actions/add_points` for task 1. If another tab has already
+increased the estimate from three to four, the new total is six. Zero
+fails the precondition. Checked overflow also leaves the row unchanged.
+
+The compiler binds a parameter matching a stored field to that field.
+This takes precedence even for names starting with `input_`. A type
+mismatch is an error. For other parameters, use `input_` followed by
+lowercase snake case. The suffix must start with a letter. Names `id`,
+`*_id`, `me`, `my_*`, `actor` and `password` are reserved. Inputs are
+by-value `i64`, `f64`, `bool`, `char`, `string` or payload-free variants.
+
+`semaprax webapp examples/webapp/workboard.spx --api` lists the exact
+keys and wire types. Send a flat JSON object with each input once.
+Numbers must be JSON numbers. Strings, single Unicode characters and
+variant names use JSON strings. A boolean uses `true` or `false`.
+Missing, extra, repeated or mistyped arguments return HTTP 400. Session,
+CSRF and row permissions still apply. The history records resulting field
+changes. Inputs themselves add no storage fields.
 
 ## Dashboard totals
 

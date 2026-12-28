@@ -15,7 +15,9 @@ project() {
     node "$root/client/contract.mjs" "$root/$2" "$root/$2.json"
 }
 project examples/webapp/workboard.spx web
-project benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx teamdesk_web
+teamdesk=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
+project "$teamdesk" teamdesk_web
+"$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --entity task >"$root/client/src/task_web.rs"
 project "$here/rust-client/edge.spx" edge_web
 cd "$root/client"
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"

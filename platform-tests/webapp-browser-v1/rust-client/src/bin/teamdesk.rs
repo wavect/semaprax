@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[path = "../task_web.rs"]
+mod selected;
 #[path = "../teamdesk_web.rs"]
 mod web;
 
@@ -34,7 +36,74 @@ fn main() -> Result<(), web::client::Error> {
     assert_eq!(result.project_id, 1);
     let broken = row.replace(r#""project_id":1"#, r#""project_id":0"#);
     assert!(create.decode(201, broken.as_bytes()).is_err());
+    selected_task(&row, &broken).expect("task-only client");
     fields.project_id = 0;
     assert!(task::create(&fields).is_err());
+    Ok(())
+}
+
+// Consume a response built from the unscoped client's actual wire keys.
+fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error> {
+    use selected::{
+        client::{Computed, Error},
+        enums::{Priority, TaskStatus},
+        task,
+    };
+
+    assert_eq!(selected::MODULE, web::MODULE);
+    assert_eq!(selected::SOURCE_DIGEST, web::SOURCE_DIGEST);
+    let source = include_str!("../task_web.rs");
+    assert!(source.len() < include_bytes!("../teamdesk_web.rs").len());
+    let modules: Vec<_> = source
+        .lines()
+        .filter(|s| s.trim_start().starts_with("pub mod "))
+        .collect();
+    assert_eq!(
+        modules,
+        ["pub mod client {", "pub mod enums {", "pub mod task {"]
+    );
+    let mut enums: Vec<_> = source
+        .split_once("pub mod enums {")
+        .unwrap()
+        .1
+        .lines()
+        .filter(|s| s.trim_start().starts_with("pub enum "))
+        .collect();
+    enums.sort_unstable();
+    assert_eq!(enums, ["pub enum Priority {", "pub enum TaskStatus {"]);
+
+    let filters = task::Filters {
+        search: Some("Verify references".into()),
+        priority: Some(Priority::High),
+        status: Some(TaskStatus::Todo),
+    };
+    let request = task::page(1, Some(4), &filters)?;
+    assert_eq!(request.method(), "GET");
+    assert!(request.body().is_none());
+    assert_eq!(request.path(), "/api/task/page?limit=1&after=4&q=Verify%20references&filter.priority=High&filter.status=Todo");
+    let page = |item: &str| format!(r#"{{"rows":[{item}],"next_after":5}}"#);
+    let decoded = request.decode(200, page(row).as_bytes())?;
+    assert_eq!(decoded.next_after, Some(5));
+    assert_eq!(decoded.rows.len(), 1);
+    let item = &decoded.rows[0];
+    assert_eq!(item.id, 5);
+    assert_eq!(
+        (
+            item.project_id,
+            item.milestone_id,
+            item.sprint_id,
+            item.member_id
+        ),
+        (1, 2, 3, 4)
+    );
+    assert_eq!(item.priority, Priority::High);
+    assert_eq!(item.status, TaskStatus::Todo);
+    assert_eq!(item.weight, Computed::Value(15));
+    for malformed in [page(broken), page(&row.replace("\"Todo\"", "\"Planned\""))] {
+        assert_eq!(
+            request.decode(200, malformed.as_bytes()),
+            Err(Error::InvalidResponse)
+        );
+    }
     Ok(())
 }

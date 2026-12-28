@@ -61,11 +61,17 @@ try {
   const versions = new Map();
   const page = list + "/page?limit=1";
   const filters = "&q=snow%20%E9%9B%AA%26%2B%3F%23%25&filter.stage=Open&filter.review=Open";
+  const narrow = filters.replace("&filter.stage=", "%204&filter.stage=");
+  const reads = (suffix) => [
+    ["GET", list + "?" + suffix.slice(1), 200, viewer],
+    ["GET", list + "?format=csv" + suffix, 200, viewer],
+  ];
   const sequence = [
     ["POST", list, 201], ["POST", add, 403, viewer], ["POST", add, 200],
     ["GET", list, 200], ["GET", row, 200], ["GET", row, 404, viewer], ["POST", done, 200], ["POST", done, 400],
     ["PUT", row, 200], ["DELETE", row, 204], ["GET", row, 404], ["GET", list, 200],
     ...[2, 3, 4, 5].map(() => ["POST", list, 201]),
+    ...reads(filters), ...reads(narrow), ...reads("&filter.review=Done"),
     ["GET", page + filters, 200, viewer], ["DELETE", list + "/2", 204],
     ["GET", page + "&after=2" + filters, 200, viewer],
     ...[3, 4, 5].map((id) => ["DELETE", list + "/" + id, 204]),
@@ -94,7 +100,12 @@ try {
     const target = endpoint === shared ? shared : row;
     const before = denied && await snapshot(target);
     const response = await call(auth, verb, endpoint, body, status);
-    const text = await response.text();
+    const payload = Buffer.from(await response.arrayBuffer());
+    const text = payload.toString("utf8");
+    if (endpoint.startsWith(list + "?format=csv")) {
+      assert.equal(response.headers.get("content-type"), "text/csv; charset=utf-8");
+      assert.deepEqual(Buffer.from(text), payload);
+    }
     const digest = response.headers.get(rowHeader);
     if (denied) assert.deepEqual(await snapshot(target), before);
     if (endpoint === shared && digest !== null) {

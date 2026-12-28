@@ -77,13 +77,39 @@ pub(super) fn exercise() -> Result<(), Error> {
     };
     for (id, points) in [(2, 1), (3, 10), (4, 8), (5, 9)] {
         let fields = task::Fields {
-            title: format!("Snow 雪&+?#% {id}"),
+            title: if id == 4 {
+                "=Snow 雪&+?#% 4, \"four\"".into()
+            } else {
+                format!("Snow 雪&+?#% {id}")
+            },
             points,
             stage: Stage::Open,
             review: Stage::Open,
         };
         assert_eq!(send(task::create(&fields)?)?.id, id);
     }
+    // The viewer cannot read 3 or 5. Both full-list formats must enforce
+    // this before matching the search and both namespaced enum filters.
+    let rows = send(task::filtered(&filters))?;
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 4]);
+    let header = "id,title,points,stage,review\r\n";
+    let quoted = "4,\"'=Snow 雪&+?#% 4, \"\"four\"\"\",8,Open,Open\r\n";
+    assert_eq!(
+        send(task::csv(&filters))?,
+        format!("{header}2,Snow 雪&+?#% 2,1,Open,Open\r\n{quoted}")
+    );
+    let narrow = task::Filters {
+        search: Some("snow 雪&+?#% 4".into()),
+        ..filters.clone()
+    };
+    assert_eq!(send(task::filtered(&narrow))?, rows[1..]);
+    assert_eq!(send(task::csv(&narrow))?, format!("{header}{quoted}"));
+    let done = task::Filters {
+        review: Some(Stage::Done),
+        ..Default::default()
+    };
+    assert!(send(task::filtered(&done))?.is_empty());
+    assert_eq!(send(task::csv(&done))?, header);
     let first = send(task::page(1, None, &filters)?)?;
     assert_eq!(first.rows.len(), 1);
     assert_eq!((first.rows[0].id, first.next_after), (2, Some(2)));

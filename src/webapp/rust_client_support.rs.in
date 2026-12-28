@@ -195,6 +195,7 @@ impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for Computed<T
 }
 
 pub(super) trait EntityRow: ::serde::de::DeserializeOwned {
+    const CSV_HEADER: &'static str;
     fn id(&self) -> i64;
 }
 
@@ -300,6 +301,60 @@ fn component(path: &mut String, text: &str) {
     }
 }
 
+fn append_filters(path: &mut String, search: Option<&str>, filters: &[(&str, Option<&str>)]) {
+    let mut separator = if path.contains('?') { '&' } else { '?' };
+    if let Some(q) = search {
+        path.push(separator);
+        separator = '&';
+        path.push_str("q=");
+        component(path, q);
+    }
+    for &(field, case) in filters {
+        if let Some(case) = case {
+            path.push(separator);
+            separator = '&';
+            path.push_str("filter.");
+            component(path, field);
+            path.push('=');
+            component(path, case);
+        }
+    }
+}
+
+pub(super) fn filtered<R: EntityRow>(
+    path: &str,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Request<Vec<R>> {
+    let mut request = list::<R>(path);
+    append_filters(&mut request.path, search, filters);
+    request
+}
+
+pub(super) fn csv<R: EntityRow>(
+    path: &str,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Request<String> {
+    let mut path = format!("/api/{path}?format=csv");
+    append_filters(&mut path, search, filters);
+    Request {
+        method: "GET",
+        path,
+        body: None,
+        status: 200,
+        id: None,
+        page_limit: 0,
+        parse: |_, bytes| {
+            let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidResponse)?;
+            if !text.starts_with(R::CSV_HEADER) || !text.ends_with("\r\n") {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(text.to_owned())
+        },
+    }
+}
+
 pub(super) fn page<R: EntityRow>(
     path: &str,
     limit: u8,
@@ -318,18 +373,7 @@ pub(super) fn page<R: EntityRow>(
         path.push_str("&after=");
         path.push_str(&id.to_string());
     }
-    if let Some(q) = search {
-        path.push_str("&q=");
-        component(&mut path, q);
-    }
-    for &(field, case) in filters {
-        if let Some(case) = case {
-            path.push_str("&filter.");
-            component(&mut path, field);
-            path.push('=');
-            component(&mut path, case);
-        }
-    }
+    append_filters(&mut path, search, filters);
     Ok(Request {
         method: "GET",
         path,

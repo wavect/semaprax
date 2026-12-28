@@ -25,6 +25,48 @@ fn main() -> Result<(), web::client::Error> {
             "&filter.spx_736561726368=Closed&filter.q=Closed&filter.format=Open"
         )
     );
+    let query = concat!(
+        "q=two%20words%20%26%20q%3D&filter.search=Open",
+        "&filter.spx_736561726368=Closed&filter.q=Closed&filter.format=Open"
+    );
+    let filtered = web::probe::filtered(&filters);
+    let csv = web::probe::csv(&filters);
+    assert_eq!(filtered.path(), format!("/api/probe?{query}"));
+    assert_eq!(csv.path(), format!("/api/probe?format=csv&{query}"));
+    assert_eq!(
+        web::probe::filtered(&Default::default()).path(),
+        web::probe::list().path()
+    );
+    assert_eq!(
+        web::probe::csv(&Default::default()).path(),
+        "/api/probe?format=csv"
+    );
+    assert_eq!(csv.method(), "GET");
+    assert_eq!(csv.expected_status(), 200);
+    assert!(csv.body().is_none());
+    let header = "id,search,spx_736561726368,q,format\r\n";
+    assert_eq!(csv.decode(200, header.as_bytes())?, header);
+    use web::client::Error;
+    assert_eq!(csv.decode(403, b"denied"), Err(Error::Status(403)));
+    assert_eq!(filtered.decode(401, b"[]"), Err(Error::Status(401)));
+    assert_eq!(filtered.decode(200, b"[{}]"), Err(Error::InvalidResponse));
+    for malformed in [
+        b"".as_slice(),
+        b"id,search,spx_736561726368,format,q\r\n",
+        b"id,search,spx_736561726368,q,format\n",
+        b"id,search,spx_736561726368,q,format\r\n1,Open,Open,Open,Open\n",
+        b"id,search,spx_736561726368,q,format\r\n\xff\r\n",
+    ] {
+        assert_eq!(csv.decode(200, malformed), Err(Error::InvalidResponse));
+    }
+    let export = client::csv(&Default::default());
+    let stored = "id,dyn,spx_64796e,label,marker,weight,mode";
+    assert_eq!(
+        export.decode(200, format!("{stored}\r\n").as_bytes()),
+        Err(Error::InvalidResponse)
+    );
+    let computed = format!("{stored},double\r\n");
+    assert_eq!(export.decode(200, computed.as_bytes())?, computed);
     let mut fields = client::Fields {
         spx_64796e: 9_007_199_254_740_993,
         spx_7370785f363437393665: true,

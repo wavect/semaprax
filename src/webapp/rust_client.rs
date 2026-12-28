@@ -142,22 +142,36 @@ pub struct Filters {
     for (_, name, ty) in &filters {
         writeln!(out, "    pub {name}: Option<super::enums::{ty}>,").unwrap();
     }
-    out.push_str(
-        r#"}
-pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
-    -> Result<client::Request<client::Page<Row>>, client::Error>
-{
-    client::page::<Row>(PATH, limit, after, filters.search.as_deref(), &[
-"#,
-    );
+    writeln!(
+        out,
+        "}}\nimpl Filters {{\n    fn cases(&self) -> [(&'static str, Option<&'static str>); {}] {{\n        [",
+        filters.len()
+    )
+    .unwrap();
     for (wire, name, _) in &filters {
         writeln!(
             out,
-            "        ({wire:?}, filters.{name}.map(|case| case.__wire())),"
+            "            ({wire:?}, self.{name}.map(|case| case.__wire())),"
         )
         .unwrap();
     }
-    out.push_str("    ])\n}\n");
+    out.push_str(
+        r#"        ]
+    }
+}
+pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
+    -> Result<client::Request<client::Page<Row>>, client::Error>
+{
+    client::page::<Row>(PATH, limit, after, filters.search.as_deref(), &filters.cases())
+}
+pub fn filtered(filters: &Filters) -> client::Request<::std::vec::Vec<Row>> {
+    client::filtered::<Row>(PATH, filters.search.as_deref(), &filters.cases())
+}
+pub fn csv(filters: &Filters) -> client::Request<::std::string::String> {
+    client::csv::<Row>(PATH, filters.search.as_deref(), &filters.cases())
+}
+"#,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -230,10 +244,20 @@ pub struct Row {
     for computed in &entity.computed_fields {
         field(out, computed, Side::Computed);
     }
+    // Wire field names are identifiers, including when escaped for Rust.
+    let mut header = String::from("id");
+    for field in entity.fields.iter().chain(&entity.computed_fields) {
+        header.push(',');
+        header.push_str(&field.name);
+    }
+    header.push_str("\r\n");
+    writeln!(
+        out,
+        "}}\nimpl client::EntityRow for Row {{\n    const CSV_HEADER: &'static str = {header:?};"
+    )
+    .unwrap();
     out.push_str(
-        r#"}
-impl client::EntityRow for Row {
-    fn id(&self) -> i64 { self.id }
+        r#"    fn id(&self) -> i64 { self.id }
 }
 pub fn list() -> client::Request<::std::vec::Vec<Row>> {
     client::list::<Row>(PATH)

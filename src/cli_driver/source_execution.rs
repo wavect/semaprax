@@ -1421,17 +1421,15 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     let (mut source, mut output, mut title) = (None, None, None);
     let (mut api, mut json, mut rust) = (false, false, None);
     let mut entities = Vec::new();
-    let mut args = args.iter().map(String::as_str).peekable();
+    let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
-        // A missing application option value must not swallow a scoped selector.
-        let has_value = args
-            .peek()
-            .is_some_and(|&value| !matches!(value, "--entity" | "--rust-api"));
         match arg {
-            "-o" | "--output" if output.is_none() && has_value => {
-                output = args.next().map(PathBuf::from)
+            "-o" | "--output" if output.is_none() => {
+                output = Some(PathBuf::from(webapp_report::app_value(args.next())?))
             }
-            "--title" if title.is_none() && has_value => title = args.next().map(str::to_owned),
+            "--title" if title.is_none() => {
+                title = Some(webapp_report::app_value(args.next())?.to_owned())
+            }
             "--entity" => entities.push(webapp_report::entity(args.next())?),
             "--api" if !api => api = true,
             "--json" if !json => json = true,

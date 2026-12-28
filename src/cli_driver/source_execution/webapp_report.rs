@@ -10,6 +10,19 @@ pub(super) fn usage() -> u8 {
     2
 }
 
+// Consuming a report flag as a directory or title would turn a read into a write.
+// Other dash-prefixed strings remain valid application values.
+pub(super) fn app_value(arg: Option<&str>) -> Result<&str, u8> {
+    match arg {
+        None
+        | Some(
+            "-o" | "--output" | "--title" | "--entity" | "--api" | "--json" | "--rust-client"
+            | "--rust-api",
+        ) => Err(usage()),
+        Some(value) => Ok(value),
+    }
+}
+
 pub(super) fn entity(arg: Option<&str>) -> Result<&str, u8> {
     arg.filter(|value| !value.is_empty() && !value.starts_with('-'))
         .ok_or_else(usage)

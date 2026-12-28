@@ -580,7 +580,14 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
     let source = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
     fs::write(root.join("app.spx"), source).unwrap();
     let switches = [
-        "--title", "--output", "-o", "--api", "--json", "--entity", "--rust-client", "--rust-api",
+        "--title",
+        "--output",
+        "-o",
+        "--api",
+        "--json",
+        "--entity",
+        "--rust-client",
+        "--rust-api",
     ];
     for option in ["--title", "--output", "-o"] {
         for next in switches.into_iter().map(Some).chain([None]) {

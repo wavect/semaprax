@@ -1,3 +1,9 @@
+## Web command option handling
+
+- A missing title or output path before a Web option now exits with
+  status 2. Previously, `-o --rust-client` could write an application
+  into a directory named `--rust-client` (#3481).
+
 ## Compact Rust Web API reference
 
 - [Look up Rust names](docs/WEBAPP-CLIENT-V1.md#look-up-rust-names)

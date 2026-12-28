@@ -24,6 +24,11 @@ Library users can call `semaprax::webapp::api_json(&path)` or
 before returning. Plain `--api` still prints a human summary. The [native Rust SDK](NATIVE-RUST-INTEROP-V1.md)
 continues to provide in-process calls for a different use case.
 
+A missing value after `--title`, `-o` or `--output` stops the command
+before generation (exit 2). A Web option such as `--api` cannot serve as
+that value. To generate an app in a directory literally named `--api`,
+use `-o ./--api`. Other dash-prefixed names such as `-demo` work as usual.
+
 ## Look up Rust names
 
 For a compact reference, use `--rust-api`. To find the inputs for a

@@ -49,6 +49,20 @@ fn double(value: i64) -> i64
 }
 ";
 
+#[test]
+fn rust_api_does_not_publish_when_source_changes_during_rendering() {
+    let path = write_temp("rust-api-stale", DESK);
+    let next = format!("{DESK}\n");
+    let result = selected_client(&path, &["project"], |model, module, digest| {
+        let text = rust_client::reference(model, module, digest);
+        assert!(text.contains("mod project [read-write]"));
+        std::fs::write(&path, &next).unwrap();
+        text
+    });
+    assert_eq!(result.unwrap_err()[0].code, "SPX-I207");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), next);
+}
+
 fn schema(projection: &Projection) -> &str {
     &projection.files[0].1
 }

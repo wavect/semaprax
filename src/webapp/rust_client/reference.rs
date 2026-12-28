@@ -1,0 +1,85 @@
+//! Summarize the checked Rust surface without rendering or parsing Rust source.
+use super::{account, enum_filters, ident, rust_type, Field, Model};
+use crate::webapp::api_contract::exposed_enums;
+use std::fmt::Write as _;
+
+const READS: &str = "\
+Reference only. Generate code with --rust-client. The server checks access.
+Row = id:i64 + Fields (or Stored) + Computed entries wrapped in client::Computed<T>.
+Column variants = Row field names. Filters implement Default.
+client::Request<T> builders (? propagates client::Error) and decoded T
+  list(), filtered(&Filters) -> Vec<Row>   get(id:i64)? -> Row
+  labels() -> Vec<client::Label>   csv(&Filters) -> String
+  page(limit:u8, after:Option<i64>, &Filters)? -> client::Page<Row>
+  window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::Window<Row>
+  client::Sort::{Asc, Desc}   request.send_with(send) or request.send_with_async(send).await
+";
+
+const WRITES: &str = "\
+Read-write modules only
+  create(&Fields)?, replace(id, &Fields)? -> Row   delete(id)? -> ()
+  snapshot(id, status, body, row_header)? or snapshot_with(id, send)? or snapshot_with_async(id, send).await?
+  client::Snapshot<Row> has row(), fields(), replace(&Fields)? and delete()? for guarded writes.
+";
+
+fn fields(out: &mut String, group: &str, members: &[Field]) {
+    write!(out, "  {group} {{").unwrap();
+    for (i, field) in members.iter().enumerate() {
+        if i != 0 {
+            out.push_str(", ");
+        }
+        write!(out, "{}:{}", ident(&field.name), rust_type(&field.ty, "")).unwrap();
+    }
+    out.push_str("}\n");
+}
+
+pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
+    let mut out = format!("Rust API {module} {digest}\n{READS}");
+    if model.entities.iter().any(|e| !account(model, e)) {
+        out.push_str(WRITES);
+    }
+    if model
+        .entities
+        .iter()
+        .any(|e| !account(model, e) && !e.action_inputs.is_empty())
+    {
+        out.push_str("  actions::<verb>::request(id, &Input)? -> Row for listed actions\n");
+    }
+    for (name, cases) in exposed_enums(model) {
+        let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();
+        writeln!(out, "enum enums::{} {{{}}}", ident(name), cases.join(", ")).unwrap();
+    }
+    for e in &model.entities {
+        let read_only = account(model, e);
+        let mode = if read_only { "read-only" } else { "read-write" };
+        let name = ident(&e.path);
+        write!(out, "mod {name} [{mode}]").unwrap();
+        if name != e.path {
+            write!(out, " --entity {}", e.path).unwrap();
+        }
+        out.push('\n');
+        fields(
+            &mut out,
+            if read_only { "Stored" } else { "Fields" },
+            &e.fields,
+        );
+        if !e.computed_fields.is_empty() {
+            fields(&mut out, "Computed", &e.computed_fields);
+        }
+        out.push_str("  Filters {search:Option<String>");
+        for (_, name, ty) in enum_filters(e) {
+            write!(out, ", {name}:Option<enums::{ty}>").unwrap();
+        }
+        out.push_str("}\n");
+        if !read_only {
+            for (verb, inputs) in &e.action_inputs {
+                fields(
+                    &mut out,
+                    &format!("actions::{}::Input", ident(verb)),
+                    inputs,
+                );
+            }
+        }
+    }
+    out
+}

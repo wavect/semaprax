@@ -450,6 +450,8 @@ fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() 
         &["app.spx", "--json", "--rust-api"],
         &["app.spx", "--rust-api", "-o", "out"],
         &["app.spx", "--rust-api", "--title", "Desk"],
+        &["app.spx", "--title", "--rust-api"],
+        &["app.spx", "--output", "--rust-api"],
         &["app.spx", "--entity", "job", "--api", "--rust-client"],
         &["app.spx", "--entity", "job", "--json", "--rust-client"],
     ] {
@@ -486,6 +488,24 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     assert!(task.contains("actions::add_points::Input {input_amount:i64}"));
     assert!(task.contains("actions::complete::Input {}"));
     assert!(!text.contains("mod task_changes"));
+    let account = stable(
+        &root,
+        &["app.spx", "--rust-api", "--entity", "member"],
+        &["--entity", "member", "--rust-api", "app.spx"],
+    );
+    assert!(account
+        .contains("mod member [read-only]\n  Stored {email:String, active:bool, viewer:bool}"));
+    for absent in [
+        "mod task ",
+        "enum enums::Stage",
+        "create(",
+        "delete(",
+        "snapshot",
+        "actions::",
+    ] {
+        assert!(!account.contains(absent), "{absent}");
+    }
+    unchanged(&root, board);
 
     let desk = include_bytes!("../../benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx");
     fs::write(root.join("app.spx"), desk).unwrap();

@@ -21,15 +21,18 @@ pub(super) fn print(
     app_options: bool,
     entities: &[&str],
 ) -> Result<(), u8> {
-    let format = match selectors {
-        (true, false, None) if !app_options => ClientProjection::Api,
-        (true, true, None) if !app_options => ClientProjection::ApiJson,
-        (false, false, Some("--rust-client")) if !app_options => ClientProjection::Rust,
-        (false, false, Some("--rust-api")) if !app_options => ClientProjection::RustApi,
+    if app_options {
+        return Err(usage());
+    }
+    let project = |format| webapp::project_client(source, format, entities);
+    let text = match selectors {
+        (true, false, None) => project(ClientProjection::Api),
+        (true, true, None) => project(ClientProjection::ApiJson),
+        (false, false, Some("--rust-client")) => project(ClientProjection::Rust),
+        (false, false, Some("--rust-api")) => webapp::rust_api(source, entities),
         _ => return Err(usage()),
-    };
-    let text = webapp::project_client(source, format, entities)
-        .map_err(|errors| super::report(&errors, false))?;
+    }
+    .map_err(|errors| super::report(&errors, false))?;
     print!("{text}");
     Ok(())
 }

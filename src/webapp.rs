@@ -250,9 +250,32 @@ pub fn project_client(
     format: ClientProjection,
     entities: &[&str],
 ) -> Result<String, Vec<Diagnostic>> {
+    selected_client(
+        source_path,
+        entities,
+        |model, module, digest| match format {
+            ClientProjection::Api => emit::api(model),
+            ClientProjection::ApiJson => {
+                api_contract::render(model, module, digest, !entities.is_empty())
+            }
+            ClientProjection::Rust => rust_client::render(model, module, digest),
+        },
+    )
+}
+
+/// Describe generated Rust names and operations without emitting the client.
+/// Selection follows the same whole-source verification as [`project_client`].
+pub fn rust_api(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, rust_client::reference)
+}
+
+fn selected_client(
+    source_path: &Path,
+    entities: &[&str],
+    render: impl FnOnce(&model::Model, &str, &str) -> String,
+) -> Result<String, Vec<Diagnostic>> {
     project(source_path, |mut model, module, digest| {
-        let scoped = !entities.is_empty();
-        if scoped {
+        if !entities.is_empty() {
             // Validate against the completed model. Keep login metadata and
             // reference targets even if their entity modules are omitted.
             let mut pending = entities.iter().copied().collect::<BTreeSet<_>>();
@@ -268,11 +291,7 @@ pub fn project_client(
                 )]);
             }
         }
-        Ok(match format {
-            ClientProjection::Api => emit::api(&model),
-            ClientProjection::ApiJson => api_contract::render(&model, module, digest, scoped),
-            ClientProjection::Rust => rust_client::render(&model, module, digest),
-        })
+        Ok(render(&model, module, digest))
     })
 }
 

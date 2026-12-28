@@ -37,6 +37,7 @@ fn main() -> Result<(), web::client::Error> {
     let broken = row.replace(r#""project_id":1"#, r#""project_id":0"#);
     assert!(create.decode(201, broken.as_bytes()).is_err());
     selected_task(&row, &broken).expect("task-only client");
+    transport_checks(&row, wire);
     fields.project_id = 0;
     assert!(task::create(&fields).is_err());
     Ok(())
@@ -65,6 +66,10 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     let member = member.split("pub mod ").next().unwrap();
     assert!(!member.contains("__spx_writes!"));
     assert!(!member.contains("pub struct Fields"));
+    assert!(!member.contains("snapshot_with"));
+    for generated in [source, complete] {
+        assert_eq!(generated.matches("pub fn snapshot_with<").count(), 1);
+    }
     let modules: Vec<_> = source
         .lines()
         .filter(|s| s.trim_start().starts_with("pub mod "))
@@ -229,4 +234,99 @@ fn compare_labels() -> Result<(), selected::client::Error> {
         );
     }
     Ok(())
+}
+
+// The selected client emits these methods inline. The full client's shared
+// methods must forward the same bytes and enforce the same response rules.
+fn transport_checks(row: &str, wire: &str) {
+    macro_rules! exercise {
+        ($api:ident) => {{
+            use $api::{
+                client::{Error, Response, SendError},
+                task,
+            };
+
+            for id in [0, -1] {
+                assert!(matches!(
+                    task::snapshot_with::<()>(id, |_| panic!("sent invalid id")),
+                    Err(SendError::Client(Error::InvalidId))
+                ));
+            }
+            let pin = ("X-Semaprax-Source", $api::SOURCE_DIGEST);
+            let digest = "f".repeat(64);
+            let guard = ("X-Semaprax-If-Row", digest.as_str());
+            let response = |status, marker: Option<&str>| Response {
+                status,
+                body: row.as_bytes().to_owned(),
+                row: Some(digest.clone()),
+                source_mismatch: marker.map(str::to_owned),
+            };
+            let snapshot = task::snapshot_with::<()>(5, |request| {
+                assert_eq!((request.method, request.path), ("GET", "/api/task/5"));
+                assert_eq!(request.body, None);
+                assert_eq!(request.source, pin);
+                assert_eq!(request.row, None);
+                assert_eq!(request.headers().collect::<Vec<_>>(), [pin]);
+                Ok(response(200, None))
+            })
+            .unwrap();
+            assert_eq!(snapshot.row().id, 5);
+            let replace = || snapshot.replace(&snapshot.fields()).unwrap();
+            let saved = replace()
+                .send_with(|request| {
+                    assert_eq!((request.method, request.path), ("PUT", "/api/task/5"));
+                    assert_eq!(request.body, Some(wire.as_bytes()));
+                    assert_eq!(request.source, pin);
+                    assert_eq!(request.row, Some(guard));
+                    assert_eq!(request.headers().collect::<Vec<_>>(), [pin, guard]);
+                    Ok::<_, ()>(response(200, None))
+                })
+                .unwrap();
+            assert_eq!(&saved, snapshot.row());
+
+            let mut attempts = 0;
+            let failure = replace().send_with(|_| {
+                attempts += 1;
+                Err("connection lost")
+            });
+            assert!(matches!(
+                failure,
+                Err(SendError::Transport("connection lost"))
+            ));
+            assert_eq!(attempts, 1);
+            assert!(matches!(
+                replace().send_with(|_| Ok::<_, ()>(response(412, None))),
+                Err(SendError::Client(Error::Status(412)))
+            ));
+            assert!(matches!(
+                task::snapshot_with::<()>(5, |_| Ok(response(412, Some("1")))),
+                Err(SendError::SourceChanged)
+            ));
+            for (status, marker) in [(200, "1"), (412, "0"), (412, "1, 1")] {
+                assert!(matches!(
+                    task::get(5)
+                        .unwrap()
+                        .send_with(|_| Ok::<_, ()>(response(status, Some(marker)))),
+                    Err(SendError::Client(Error::InvalidResponse))
+                ));
+            }
+            for invalid in [
+                Response {
+                    row: None,
+                    ..response(200, None)
+                },
+                Response {
+                    body: row.replace("\"id\":5", "\"id\":6").into_bytes(),
+                    ..response(200, None)
+                },
+            ] {
+                assert!(matches!(
+                    task::snapshot_with::<()>(5, move |_| Ok(invalid)),
+                    Err(SendError::Client(Error::InvalidResponse))
+                ));
+            }
+        }};
+    }
+    exercise!(web);
+    exercise!(selected);
 }

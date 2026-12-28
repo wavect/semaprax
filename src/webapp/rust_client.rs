@@ -370,6 +370,11 @@ pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
 {
     client::snapshot(get(id)?, status, body, row_header)
 }
+pub fn snapshot_with<E>(id: i64, send: impl FnOnce(client::Outgoing<'_>) -> Result<client::Response, E>)
+    -> Result<client::Snapshot<Row>, client::SendError<E>>
+{
+    client::snapshot_with(get(id)?, send)
+}
 impl client::Snapshot<Row> {
     pub fn fields(&self) -> Fields {
         Fields {

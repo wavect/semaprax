@@ -133,8 +133,9 @@ const send = (res, code, body = "", type = "application/json; charset=utf-8", ex
 };
 const fail = (res, code, msg) => send(res, code, JSON.stringify({ error: msg }));
 const verrs = (res, errors) => send(res, 400, JSON.stringify({ errors }));
-const roll = (t, row) => rt.withRollups(t.ent, row, (p) => ({ ent: tables.get(p).ent, rows: tables.get(p).rows.values() }));
-const out = (t, row) => rt.toJSON(t.ent, roll(t, row), { computed: true });
+const children = (p) => ({ ent: tables.get(p).ent, rows: tables.get(p).rows.values() });
+const encode = (t, row) => rt.toJSON(t.ent, row, { computed: true });
+const out = (t, row) => encode(t, rt.withRollups(t.ent, row, children));
 function readBody(req, res) {
   return new Promise((resolve) => {
     const chunks = []; let size = 0, done = false;
@@ -318,7 +319,7 @@ const csvText = (f, v) => (v !== null && typeof v === "object" ? "error:" + v.er
 function csv(t, rows) {
   const cs = t.ent.computed || [], lines = [["id", ...[...t.ent.fields, ...cs].map((f) => f.name)].map(csvCell).join(",")];
   for (const r of rows) {
-    const cv = rt.evalComputed(t.ent, roll(t, r));
+    const cv = rt.evalComputed(t.ent, r);
     lines.push([String(r.id), ...t.ent.fields.map((f) => csvText(f, r[f.name])), ...cs.map((f) => csvText(f, cv[f.name]))].map(csvCell).join(","));
   }
   return lines.join("\r\n") + "\r\n";
@@ -327,9 +328,14 @@ function csv(t, rows) {
 function list(req, res, t, c) {
   const qs = new URL(req.url, "http://x").searchParams, q = (qs.get("q") || "").toLowerCase();
   const strs = t.ent.fields.filter((f) => f.type === "string"), fl = t.ent.fields.filter((f) => f.type === "enum" && qs.get(f.name));
-  const rows = [...t.rows.values()].filter((r) => canR(c, t, r) && (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) && fl.every((f) => r[f.name] === qs.get(f.name)));
+  const selected = [];
+  for (const r of t.rows.values()) {
+    if (canR(c, t, r) && (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) &&
+        fl.every((f) => r[f.name] === qs.get(f.name))) selected.push(r);
+  }
+  const rows = rt.withCollectionRollups(t.ent, selected, children);
   if (qs.get("format") === "csv") return send(res, 200, csv(t, rows), "text/csv; charset=utf-8", { "content-disposition": `attachment; filename="${t.ent.path}.csv"` });
-  send(res, 200, "[" + rows.map((r) => out(t, r)).join(",") + "]");
+  send(res, 200, "[" + rows.map((r) => encode(t, r)).join(",") + "]");
 }
 
 // This optional precondition grants no access. Check it only against a

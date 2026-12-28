@@ -260,27 +260,92 @@ export function stepErrors(ent, enums, row, old, bad = new Set()) {
   }
   return out;
 }
+const initial = (u) => u.kind === "sum" && u.type === "float" ? 0 : 0n;
+const failure = (e) => e instanceof Trap ? e.code : "error";
+function accumulate(u, acc, v) {
+  if (v !== null && typeof v === "object") throw new Trap(v.error);
+  if (u.kind === "count") return v === true ? acc + 1n : acc;
+  return u.type === "float" ? acc + v : add(acc, v);
+}
+function failedRollup(row, name, code) {
+  Object.defineProperty(row, name, { enumerable: true, get() { throw new Trap(code); } });
+}
+
 // Copy of `row` with every rollup of `ent` set. kids(path) -> {ent, rows: iterable}. A failed aggregate
 // (overflow, child computed error) is a property that throws its Trap, so only computed fields reading it fail.
 export function withRollups(ent, row, kids) {
   const r = Object.assign(Object.create(null), row);
   for (const u of ent.rollups || []) {
     try { r[u.name] = rollup(u, row.id, kids(u.child)); }
-    catch (e) { const code = e instanceof Trap ? e.code : "error"; Object.defineProperty(r, u.name, { enumerable: true, get() { throw new Trap(code); } }); }
+    catch (e) { failedRollup(r, u.name, failure(e)); }
   }
   return r;
 }
 function rollup(u, id, k) {
   const stored = !u.field || k.ent.fields.some((f) => f.name === u.field);
-  let acc = u.kind === "sum" && u.type === "float" ? 0 : 0n;
+  let acc = initial(u);
   for (const c of k.rows) {
     if (c[u.via] !== id) continue;
-    let v = true;
-    if (u.field) { v = stored ? c[u.field] : evalComputed(k.ent, c)[u.field]; if (v !== null && typeof v === "object") throw new Trap(v.error); }
-    if (u.kind === "count") { if (v === true) acc += 1n; }
-    else acc = u.type === "float" ? acc + v : add(acc, v);
+    const v = !u.field ? true : stored ? c[u.field] : evalComputed(k.ent, c)[u.field];
+    acc = accumulate(u, acc, v);
   }
   return acc;
+}
+
+// One request, selected parents only. Each reference streams all children
+// in their original order, including those hidden from the viewer. A slot
+// is numeric until its first failure; never resume that reduction.
+export function withCollectionRollups(ent, rows, kids) {
+  if (!rows.length || !ent.rollups?.length) return rows;
+  const groups = new Map(), selected = new Map();
+  for (const u of ent.rollups) {
+    if (!groups.has(u.child)) groups.set(u.child, new Map());
+    const refs = groups.get(u.child);
+    if (!refs.has(u.via)) refs.set(u.via, []);
+    refs.get(u.via).push(u);
+  }
+  for (const row of rows) {
+    const slots = Object.create(null);
+    for (const u of ent.rollups) slots[u.name] = initial(u);
+    selected.set(row.id, slots);
+  }
+  for (const [child, refs] of groups) for (const [via, measures] of refs) {
+    try {
+      const k = kids(child);
+      const plan = measures.map((u) => ({
+        u, computed: u.field && !k.ent.fields.some((f) => f.name === u.field),
+      }));
+      for (const c of k.rows) {
+        const slots = selected.get(c[via]);
+        if (!slots) continue;
+        let values;
+        for (const { u, computed } of plan) {
+          const acc = slots[u.name];
+          if (typeof acc === "object") continue;
+          try {
+            // Generated computed fields are pure. Share this child's results
+            // only while visiting it, and only if a live measure needs them.
+            if (computed) values ??= evalComputed(k.ent, c);
+            const v = !u.field ? true : computed ? values[u.field] : c[u.field];
+            slots[u.name] = accumulate(u, acc, v);
+          } catch (e) { slots[u.name] = { error: failure(e) }; }
+        }
+      }
+    } catch (e) {
+      // A broken child source affects this reference, not unrelated groups.
+      for (const slots of selected.values()) for (const u of measures)
+        if (typeof slots[u.name] !== "object") slots[u.name] = { error: failure(e) };
+    }
+  }
+  return rows.map((row) => {
+    const r = Object.assign(Object.create(null), row), slots = selected.get(row.id);
+    for (const u of ent.rollups) {
+      const value = slots[u.name];
+      if (typeof value === "object") failedRollup(r, u.name, value.error);
+      else r[u.name] = value;
+    }
+    return r;
+  });
 }
 
 // Unsigned UTF-8 lexicographic order; JavaScript's UTF-16 order differs for supplementary scalars.

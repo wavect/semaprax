@@ -46,22 +46,12 @@ fn table_order_and_subset_leave_storage_actions_and_clients_unchanged() {
     ]"#;
     assert_eq!(js.matches(table).count(), 1);
     // Verify both source bindings before comparing the remaining bytes.
-    let digest = |text: &str| {
-        format!(
-            "sha256:{:x}",
-            <Sha256 as sha2::Digest>::digest(text.as_bytes())
-        )
-    };
-    let before = digest(&base);
-    let after = digest(&source);
-    for (module, expected) in [(js, &after), (schema(&plain), &before)] {
-        assert!(module.contains(&format!("// Source: app.spx {expected}\n")));
-        assert!(module.ends_with(&format!("export const sourceDigest = \"{expected}\";\n")));
-    }
     assert_eq!(
-        js.replace(table, "").replace(&after, &before),
-        schema(&plain)
+        schema_body(&projected, &source).replacen(table, "", 1),
+        schema_body(&plain, &base)
     );
+    let before = source_pin(&base);
+    let after = source_pin(&source);
     for render in [api_json, rust_client] {
         let with_table = render(&path).unwrap();
         let without = render(&plain_path).unwrap();

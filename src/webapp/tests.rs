@@ -53,16 +53,21 @@ fn schema(projection: &Projection) -> &str {
     &projection.files[0].1
 }
 
-// Authenticate both ends against the exact fixture bytes. Digest-like text
-// inside the emitted program remains part of every comparison.
-fn checked_schema_body<'a>(js: &'a str, source: &str) -> Option<&'a str> {
+fn source_pin(source: &str) -> String {
     use sha2::Digest as _;
     use std::fmt::Write as _;
 
     let mut digest = String::from("sha256:");
-    for byte in sha2::Sha256::digest(source.as_bytes()).iter() {
+    for byte in Sha256::digest(source.as_bytes()).iter() {
         write!(digest, "{byte:02x}").unwrap();
     }
+    digest
+}
+
+// Check both ends against the exact fixture bytes. Digest-like text
+// inside the emitted program remains part of every comparison.
+fn checked_schema_body<'a>(js: &'a str, source: &str) -> Option<&'a str> {
+    let digest = source_pin(source);
     js.strip_prefix(SCHEMA_HEADER)?
         .strip_prefix(&format!("// Source: app.spx {digest}\n"))?
         .strip_suffix(&format!("export const sourceDigest = \"{digest}\";\n"))

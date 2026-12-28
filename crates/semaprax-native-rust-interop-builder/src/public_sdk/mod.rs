@@ -614,6 +614,7 @@ mod borrowed_input;
 mod build;
 pub use affine_callback::{prepare_native_rust_affine_callback, NativeAffineCallbackProjection};
 mod borrowed_callback;
+mod call_plan;
 mod callback;
 pub use borrowed_callback::{
     prepare_native_rust_borrowed_callback, NativeBorrowedCallbackProjection,
@@ -684,12 +685,13 @@ pub use indexed::{
 pub use indexed_multiple::{build_indexed_scalars_native_rust_sdk, IndexedScalarSelection};
 pub use owned_data::build_native_rust_owned_data_sdk;
 pub use package::preview::{
-    preview_native_rust_sdk, NativeRustSdkExport, NativeRustSdkHostField, NativeRustSdkImport,
-    NativeRustSdkPreview,
+    preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json, NativeRustSdkExport,
+    NativeRustSdkHostField, NativeRustSdkImport, NativeRustSdkPreview,
 };
 pub use project::{
     build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk,
-    preview_project_native_rust_sdk, ProjectNativeRustSdkPreview,
+    preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
+    ProjectNativeRustSdkPreview,
 };
 pub use serde_projection::{prepare_serde_record_projection, SerdeRecordProjection};
 

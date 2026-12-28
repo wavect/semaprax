@@ -46,10 +46,48 @@ pub fn preview_native_rust_sdk(
     source_path: &Path,
     options: NativeRustSdkOptions,
 ) -> Result<NativeRustSdkPreview, Vec<Diagnostic>> {
+    let (preview, ()) = source_preview(source, source_path, options, |program, spec| {
+        crate::implementation::prepare_native_rust_interop(program, spec).map(|p| (p, ()))
+    })?;
+    let facts = preview.descriptor;
+    let (exports, imports) = signatures(&facts);
+    Ok(NativeRustSdkPreview {
+        module: facts.module,
+        source_revision: facts.source_revision,
+        descriptor_digest: preview.digest,
+        target_triple: facts.target,
+        capabilities: preview.capabilities,
+        exports,
+        imports,
+    })
+}
+
+/// Preview source parameter names and a conservative crossing bound per
+/// selected export. Returns compact JSON without a trailing newline.
+pub fn preview_native_rust_sdk_call_plan_json(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    let (preview, counts) = source_preview(
+        source,
+        source_path,
+        options,
+        crate::implementation::prepare_source_call_plan,
+    )?;
+    preview.call_plan(counts, None)
+}
+
+fn source_preview<T>(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+    prepare: call_plan::Prepare<crate::ast::Program, T>,
+) -> Result<(call_plan::PreviewFacts, T), Vec<Diagnostic>> {
     let program = build::check_source(source, source_path)?;
     let (options, target) = build::selection(options).map_err(|e| vec![e])?;
     let (revision, spec) = build::source_spec(&program, target, &options).map_err(|e| vec![e])?;
-    let prepared = crate::implementation::prepare_native_rust_interop(&program, spec.as_bytes())?;
+    let (prepared, extra) = prepare(&program, spec.as_bytes())?;
     let facts = descriptor::parse_descriptor(
         prepared.descriptor().as_bytes(),
         &program.module,
@@ -58,16 +96,14 @@ pub fn preview_native_rust_sdk(
         &options,
     )
     .map_err(|e| vec![e])?;
-    let (exports, imports) = signatures(&facts);
-    Ok(NativeRustSdkPreview {
-        module: facts.module,
-        source_revision: facts.source_revision,
-        descriptor_digest: prepared.descriptor_digest().to_owned(),
-        target_triple: facts.target,
-        capabilities: options.capabilities,
-        exports,
-        imports,
-    })
+    Ok((
+        call_plan::PreviewFacts {
+            descriptor: facts,
+            digest: prepared.descriptor_digest().to_owned(),
+            capabilities: options.capabilities,
+        },
+        extra,
+    ))
 }
 
 pub(in crate::public_sdk) fn signatures(

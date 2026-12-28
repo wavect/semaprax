@@ -143,7 +143,7 @@ const MAX_FORMAT_NESTING: usize = MAX_SEMANTIC_EXPRESSION_DEPTH + 1;
 const MAX_JSON_DEPTH: usize = 8;
 const MAX_SEMANTIC_EXPRESSION_DEPTH: usize = 512;
 const MAX_CALL_DEPTH: usize = 32;
-const MAX_CALLS_PER_BRIDGE: usize = 4_096;
+pub(crate) const MAX_CALLS_PER_BRIDGE: usize = 4_096;
 const LIMIT_ROWS: [(&str, usize); 20] = [
     ("max_exports", MAX_EXPORTS),
     ("max_imports", MAX_IMPORTS),

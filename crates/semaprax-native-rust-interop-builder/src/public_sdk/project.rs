@@ -94,6 +94,40 @@ pub struct ProjectNativeRustSdkPreview {
 pub fn preview_project_native_rust_sdk(
     manifest_path: &Path,
 ) -> Result<ProjectNativeRustSdkPreview, Vec<Diagnostic>> {
+    let (subject, preview, ()) = project_preview(manifest_path, |program, bytes| {
+        crate::implementation::prepare_project_native_rust_interop(program, bytes).map(|p| (p, ()))
+    })?;
+    let facts = preview.descriptor;
+    let (exports, imports) = package::preview::signatures(&facts);
+    Ok(ProjectNativeRustSdkPreview {
+        module: facts.module,
+        project_revision: subject.project_revision,
+        workspace_revision: subject.workspace_revision,
+        subject_digest: subject.digest,
+        descriptor_digest: preview.digest,
+        target_triple: facts.target,
+        capabilities: preview.capabilities,
+        exports,
+        imports,
+    })
+}
+
+/// Preview named arguments and conservative crossing bounds for the
+/// authenticated linked Project. Returns compact JSON without a newline.
+pub fn preview_project_native_rust_sdk_call_plan_json(
+    manifest_path: &Path,
+) -> Result<String, Vec<Diagnostic>> {
+    let (subject, preview, counts) = project_preview(
+        manifest_path,
+        crate::implementation::prepare_project_call_plan,
+    )?;
+    preview.call_plan(counts, Some(&subject))
+}
+
+fn project_preview<T>(
+    manifest_path: &Path,
+    prepare: call_plan::Prepare<semaprax::hir::ResolvedProgram, T>,
+) -> Result<(ProjectSdkSubject, call_plan::PreviewFacts, T), Vec<Diagnostic>> {
     semaprax::project::with_authenticated_project(manifest_path, |snapshot| {
         require_standalone(snapshot)?;
         snapshot.with_authenticated_native_rust_sdk_subject(|input| {
@@ -107,10 +141,7 @@ pub fn preview_project_native_rust_sdk(
                     "Native Rust Project SDK subject replay failed",
                 )]);
             }
-            let prepared = crate::implementation::prepare_project_native_rust_interop(
-                program,
-                subject.canonical.as_bytes(),
-            )?;
+            let (prepared, extra) = prepare(program, subject.canonical.as_bytes())?;
             let facts = descriptor::parse_project_descriptor(
                 prepared.descriptor().as_bytes(),
                 &program.module,
@@ -119,18 +150,15 @@ pub fn preview_project_native_rust_sdk(
                 &options,
             )
             .map_err(|e| vec![e])?;
-            let (exports, imports) = package::preview::signatures(&facts);
-            Ok(ProjectNativeRustSdkPreview {
-                module: facts.module,
-                project_revision: subject.project_revision,
-                workspace_revision: subject.workspace_revision,
-                subject_digest: subject.digest,
-                descriptor_digest: prepared.descriptor_digest().to_owned(),
-                target_triple: facts.target,
-                capabilities: options.capabilities,
-                exports,
-                imports,
-            })
+            Ok((
+                subject,
+                call_plan::PreviewFacts {
+                    descriptor: facts,
+                    digest: prepared.descriptor_digest().to_owned(),
+                    capabilities: options.capabilities,
+                },
+                extra,
+            ))
         })
     })
 }

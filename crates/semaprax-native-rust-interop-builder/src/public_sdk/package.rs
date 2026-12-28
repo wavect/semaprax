@@ -177,8 +177,18 @@ fn host_bound(import: &Import, style: HostStyle) -> String {
 // One concrete type parameter per field. Neither a boxed closure nor a
 // 'static bound is needed. A partial set cannot implement the whole trait.
 fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
-    let Some(names) = host_names(facts) else {
-        return;
+    // If any short name is unavailable, use the checked method spelling
+    // for every field in descriptor order. Never pick a collision winner.
+    let (names, qualified) = match host_names(facts) {
+        Some(names) => (names, false),
+        None => (
+            facts
+                .imports
+                .iter()
+                .map(|i| i.public_method.as_str())
+                .collect(),
+            true,
+        ),
     };
     let types = (0..names.len())
         .map(|i| format!("F{i}"))
@@ -190,9 +200,9 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
         HostStyle::StatefulFunctions,
         HostStyle::StatefulCallbacks,
     ] {
-        render_host(output, &facts.imports, &names, &types, style);
+        render_host(output, &facts.imports, &names, &types, style, qualified);
     }
-    if !names.is_empty() {
+    if !qualified && !names.is_empty() {
         render_borrowed_host(output, &facts.imports, &names);
     }
 }
@@ -211,18 +221,24 @@ fn render_host(
     names: &[&str],
     types: &str,
     style: HostStyle,
+    qualified: bool,
 ) {
+    let (callbacks, functions) = if qualified {
+        ("QualifiedCallbacks", "QualifiedFunctions")
+    } else {
+        ("Callbacks", "Functions")
+    };
     let host = match style {
-        HostStyle::Callbacks => "Callbacks",
-        HostStyle::Functions => "Functions",
+        HostStyle::Callbacks => callbacks,
+        HostStyle::Functions => functions,
         HostStyle::StatefulFunctions | HostStyle::StatefulCallbacks => {
             if names.is_empty() {
                 return;
             }
             let fields = if matches!(style, HostStyle::StatefulCallbacks) {
-                "Callbacks"
+                callbacks
             } else {
-                "Functions"
+                functions
             };
             // Keep the receiver separate from every authored field, including
             // `state` or `with_state`. Rust method calls and field accesses differ.

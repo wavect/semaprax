@@ -1,3 +1,12 @@
+## Named Rust callbacks and smaller Web clients
+
+- Generate [typed Rust closures](examples/calculator-rust/README.md#start-with-named-rust-callbacks)
+  with `preview --rust-callbacks` or `preview-project --rust-callbacks`.
+  Unedited closures return `HostFailure` (#3462).
+- [Share request definitions](docs/WEBAPP-CLIENT-V1.md#sharing-request-definitions)
+  across generated Rust modules. The full TeamDesk client uses 34.85%
+  fewer o200k_base tokens. Its task-only output is unchanged (#3461).
+
 ## Web dashboard and collection exports
 
 - A [dashboard](docs/WEBAPP-VIEWS-V1.md#dashboard-response) fetches

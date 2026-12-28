@@ -397,6 +397,29 @@ the new filtered list and CSV builders and per-entity CSV headers.
 | TeamDesk JSON | 9,833 / 2,566 / 2,497 | 3,210 / 883 / 850 |
 | TeamDesk Rust | 88,790 / 24,059 / 24,143 | 20,254 / 5,357 / 5,365 |
 
+### Sharing request definitions
+
+At `32b55c77d`, a generated client shares the request builders for
+paging, filtered reads and downloads across entities. With multiple
+writable entities it also shares mutation and snapshot methods. The
+macros stay inside the client module. Account modules have no write
+builders. Single-entity clients keep their standalone definitions.
+
+For the same sources and commands as `df960f82c`, full Rust output
+changed as follows. Each cell gives bytes / o200k_base / cl100k_base,
+including the final LF.
+
+| Full Rust client | df960f82c | 32b55c77d |
+| --- | ---: | ---: |
+| Workboard | 19,743 / 5,287 / 5,295 | 19,248 / 5,165 / 5,169 |
+| TeamDesk | 88,790 / 24,059 / 24,143 | 57,708 / 15,675 / 15,625 |
+
+Both task-only clients and all eight plain and JSON reports matched
+byte for byte. The [TeamDesk consumer](../platform-tests/webapp-browser-v1/rust-client/src/bin/teamdesk.rs)
+compiles both forms together and compares filters, request bodies and
+write preconditions on the same row. The 34.85% reduction in TeamDesk
+o200k_base tokens measures generated source only.
+
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.
 The JavaScript includes executable application logic omitted from both

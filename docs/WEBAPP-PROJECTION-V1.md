@@ -83,8 +83,11 @@ The `-o` directory (default `webapp`) receives `schema.js`, the only
 generated file, and five fixed runtime files embedded in the compiler:
 `runtime.js`, `server.mjs`, `index.html`, `app.js`, and `style.css`. The
 output is deterministic. The first line of `schema.js` is a fixed header,
-and the second line binds the source file name and SHA-256 digest. A
-non-empty output directory is replaced only when its `schema.js` starts with
+and the second line binds the source file name and SHA-256 digest. The
+basename uses lossy UTF-8. Literal backslashes double. Tabs, carriage
+returns and newlines appear as `\t`, `\r` and `\n`. Other controls and
+Unicode line and paragraph separators use lowercase `\u{…}` escapes.
+The digest covers the original source bytes. A non-empty output directory is replaced only when its `schema.js` starts with
 that header; otherwise the command fails with `SPX-WA104` and writes
 nothing.
 

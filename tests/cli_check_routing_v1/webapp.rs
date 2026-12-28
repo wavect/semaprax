@@ -193,3 +193,34 @@ fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_withou
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn webapp_source_header_is_one_line_for_unusual_basenames() {
+    let root = fixture();
+    let source = b"module desk; record Job { points: i64, }\nfn one() -> i64 { 1 }\n";
+    let digest = format!("sha256:{:x}", Sha256::digest(source));
+    let mut baseline = None;
+    for (name, escaped) in [
+        ("desk.spx", "desk.spx"),
+        ("Job 雪.spx", "Job 雪.spx"),
+        ("one\ntwo.spx", r"one\ntwo.spx"),
+        (r"one\ntwo.spx", r"one\\ntwo.spx"),
+        ("\r\n\t.spx", r"\r\n\t.spx"),
+        ("\u{2028}\u{2029}.spx", r"\u{2028}\u{2029}.spx"),
+    ] {
+        fs::write(root.join(name), source).unwrap();
+        let out = webapp(&root, &[name, "-o", "app"]);
+        assert!(out.status.success(), "{out:?}");
+        let js = fs::read_to_string(root.join("app/schema.js")).unwrap();
+        let (_, after_header) = js.split_once('\n').unwrap();
+        let (metadata, body) = after_header.split_once('\n').unwrap();
+        assert_eq!(metadata, format!("// Source: {escaped} {digest}"));
+        assert_eq!(
+            baseline.get_or_insert_with(|| body.to_owned()).as_str(),
+            body
+        );
+        assert_eq!(fs::read(root.join(name)).unwrap(), source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

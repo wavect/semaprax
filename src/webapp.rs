@@ -190,13 +190,19 @@ pub fn generate_with_options(
         let title = options.title(module);
         let (body, counts) = emit::schema(model, module, &title);
         let api = emit::api(model);
-        let file_name = source_path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
         let mut schema = String::from(SCHEMA_HEADER);
         schema.push_str("// Source: ");
-        schema.push_str(&file_name);
+        // A basename is presentation metadata. Keep it on this one JS comment
+        // line and distinguish escaped characters from literal backslashes.
+        if let Some(name) = source_path.file_name() {
+            for ch in name.to_string_lossy().chars() {
+                if ch.is_control() || matches!(ch, '\\' | '\u{2028}' | '\u{2029}') {
+                    schema.extend(ch.escape_default());
+                } else {
+                    schema.push(ch);
+                }
+            }
+        }
         schema.push(' ');
         schema.push_str(digest);
         schema.push('\n');

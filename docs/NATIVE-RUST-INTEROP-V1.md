@@ -608,6 +608,23 @@ Match on the typed value to make retry decisions. Display text omits
 arguments and panic payloads. A caught panic does not roll back effects
 already performed by a host function.
 
+A non-indexed scalar SDK with no selected imports and no capabilities
+also emits an `exports` module if at least one direct export name is
+eligible. Each such name is a free function with the same arguments and
+result payload as the direct method. This applies to single-source and
+Project packages. An ambiguous or ineligible name keeps its encoded
+method only. The preview formats still describe the underlying methods.
+
+Each invocation constructs a fresh `NativeRustSdk::new(Functions {}, &[])`
+and calls the encoded method. No host state is shared and no capabilities
+are inferred. Reuse an explicit SDK to avoid repeated admission in a hot
+loop. The free function returns `Result<T, exports::Error>`.
+`Error::Admission(NativeRustSdkAdmissionError)` and
+`Error::Call(NativeRustSdkCallError)` retain the original errors, including
+the complete semantic status. Display delegates to the inner error and
+`std::error::Error::source` returns it. This convenience API changes no
+native ABI or failure mapping.
+
 Each eligible direct export also offers a synchronous `<name>_callback()`
 method unless the resulting name matches any selected ID tail or starts
 with `spx_`. The direct method takes precedence. For example,

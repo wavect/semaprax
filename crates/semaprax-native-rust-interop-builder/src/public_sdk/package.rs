@@ -303,6 +303,54 @@ fn render_host_methods(output: &mut String, imports: &[Import], names: &[&str], 
     output.push_str("}\n");
 }
 
+// These functions use only already selected direct names. Keep the error
+// type and host construction inside the module to leave the SDK API intact.
+fn render_free_exports(output: &mut String, facts: &DescriptorFacts) {
+    let mut eligible = facts
+        .exports
+        .iter()
+        .filter_map(|export| direct_name(facts, &export.id).map(|name| (name, export)))
+        .peekable();
+    if eligible.peek().is_none() {
+        return;
+    }
+    output.push_str(
+        r#"pub mod exports{
+use super::{Functions,NativeRustSdk,NativeRustSdkAdmissionError,NativeRustSdkCallError};
+#[derive(Debug,Eq,PartialEq)]
+pub enum Error{Admission(NativeRustSdkAdmissionError),Call(NativeRustSdkCallError)}
+impl core::fmt::Display for Error{
+fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+match self{
+Self::Admission(error)=>core::fmt::Display::fmt(error,f),
+Self::Call(error)=>core::fmt::Display::fmt(error,f),
+}
+}}
+impl std::error::Error for Error{
+fn source(&self)->Option<&(dyn std::error::Error+'static)>{
+match self{
+Self::Admission(error)=>Some(error),
+Self::Call(error)=>Some(error),
+}
+}}
+"#,
+    );
+    for (name, export) in eligible {
+        output.push_str("pub fn ");
+        output.push_str(name);
+        output.push('(');
+        output.push_str(&parameters(&export.parameters));
+        output.push_str(")->Result<");
+        output.push_str(export.result.rust());
+        output.push_str(",Error>{NativeRustSdk::new(Functions{},&[]).map_err(Error::Admission)?.");
+        output.push_str(&export.public_method);
+        output.push('(');
+        output.push_str(&arguments(&export.parameters));
+        output.push_str(").map_err(Error::Call)}\n");
+    }
+    output.push_str("}\n");
+}
+
 fn render_lib(
     facts: &DescriptorFacts,
     capabilities: &[String],
@@ -384,6 +432,9 @@ impl std::error::Error for NativeRustSdkCallError{}
     output.push_str("}\n");
     if indexed.is_none() {
         render_callbacks(&mut output, facts);
+        if facts.imports.is_empty() && capabilities.is_empty() {
+            render_free_exports(&mut output, facts);
+        }
     }
     output.push_str("pub const SEMAPRAX_NATIVE_RUST_SDK_CAPABILITIES:&[&str]=&[");
     for (index, capability) in capabilities.iter().enumerate() {

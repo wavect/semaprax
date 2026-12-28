@@ -29,6 +29,30 @@ daemon shut down before the second build. The two packages intentionally bind
 different Project and source revisions; the evidence compares their public
 stable-ID behavior, not whole-package bytes.
 
+## Call the calculator directly
+
+Both generated calculator packages expose ordinary Rust functions.
+
+```rust
+use semaprax_generated_native_rust_sdk::exports;
+
+fn example() -> Result<(), exports::Error> {
+    assert_eq!(exports::add(19, 23)?, 42);
+    let inverted = [false, true].into_iter().map(exports::not)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(inverted, [true, false]);
+    Ok(())
+}
+```
+
+Each call admits a fresh empty host. Reuse the explicit SDK for repeated
+calls when admission cost matters. The [consumer](consumer/src/main.rs)
+and [Project consumer](project-consumer/src/main.rs) distinguish a division
+contract failure inside `exports::Error::Call` from host admission failure
+and then divide successfully. Only non-indexed scalar packages without
+imports or capabilities expose these functions. Use the encoded method
+for ambiguous names or tails such as `is-negative`.
+
 ## Inspect the Project before building
 
 From the repository root, an installed builder can show the six signatures

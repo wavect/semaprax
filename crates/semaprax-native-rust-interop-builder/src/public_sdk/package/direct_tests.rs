@@ -53,9 +53,39 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
 
     assert!(lib.contains("pub fn answer_callback(&mut self)->impl FnMut()->Result<i64,NativeRustSdkCallError> + '_{move ||self.answer()}"));
 
+    let (_, free) = lib.split_once("pub mod exports{").unwrap();
+    assert!(free.contains("pub fn answer()->Result<i64,Error>{NativeRustSdk::new(Functions{},&[]).map_err(Error::Admission)?.spx_app_dot_answer().map_err(Error::Call)}"));
+    assert!(free.contains("impl std::error::Error for Error"));
+    assert!(!free.contains("unwrap"));
+    assert!(!free.contains("unsafe"));
+    let granted = render_lib(&empty, &["host.math".into()], &[], None);
+    assert!(!granted.contains("pub mod exports"));
+    assert!(granted.contains("pub fn answer(&mut self,"));
+    // Isolate the renderer selector, even without the imports that an
+    // admitted index normally provides.
+    let indexed = render_lib(
+        &empty,
+        &[],
+        &[],
+        Some(IndexedSources::Multiple(&[], &[], None)),
+    );
+    assert!(indexed.contains("pub struct IndexedScalarHost"));
+    assert!(!indexed.contains("pub mod exports"));
+    let mut plain = facts(&["app.first", "app.next"], &[]);
+    plain.exports[1].parameters.push(Parameter {
+        name: "ok".into(),
+        ty: Scalar::Bool,
+    });
+    plain.exports[1].result = Scalar::Unit;
+    let lib = render_lib(&plain, &[], &[], None);
+    let (_, free) = lib.split_once("pub mod exports{").unwrap();
+    assert!(free.contains("pub fn first(arg_0: i64)->Result<i64,Error>"));
+    assert!(free.contains("pub fn next(arg_0: i64, arg_1: bool)->Result<(),Error>{NativeRustSdk::new(Functions{},&[]).map_err(Error::Admission)?.spx_app_dot_next(arg_0, arg_1).map_err(Error::Call)}"));
+
     let single = facts(&["app.apply"], &["host.adjust"]);
     let lib = render_lib(&single, &[], &[], None);
     assert_eq!(lib, render_lib(&single, &[], &[], None));
+    assert!(!lib.contains("pub mod exports"));
     assert!(lib.contains("pub fn apply(&mut self,arg_0: i64)->Result<i64,NativeRustSdkCallError>{self.spx_app_dot_apply(arg_0)}"));
     assert!(lib.contains("pub struct Functions<F0>{pub adjust:F0,}"));
     assert!(lib.contains("F0:FnMut(i64,)->i64,"));
@@ -181,6 +211,9 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
         ".empty",
         "a.spx_app_dot_apply",
     ] {
+        let lone = render_lib(&facts(&[id], &[]), &[], &[], None);
+        assert!(!lone.contains("pub mod exports"), "{id}");
+        assert!(lone.contains(&format!("pub fn {}(", encode_stable_id(id).unwrap())));
         let selection = facts(&["app.apply", id], &["host.adjust"]);
         assert!(direct_name(&selection, id).is_none(), "{id}");
         let lib = render_lib(&selection, &[], &[], None);
@@ -224,13 +257,28 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
         }
     }
 
+    let lib = render_lib(
+        &facts(&["a.call", "b.call", "a.other"], &[]),
+        &[],
+        &[],
+        None,
+    );
+    let (methods, free) = lib.split_once("pub mod exports{").unwrap();
+    assert!(methods.contains("pub fn spx_a_dot_call("));
+    assert!(methods.contains("pub fn spx_b_dot_call("));
+    assert!(!lib.contains("pub fn call("));
+    assert!(free.contains("pub fn other(arg_0: i64)"));
+
     for ids in [
         ["a.apply", "b.apply_callback"],
         ["b.apply_callback", "a.apply"],
     ] {
         let lib = render_lib(&facts(&ids, &[]), &[], &[], None);
         assert!(lib.contains("pub fn apply_callback(&mut self,arg_0: i64)"));
-        assert_eq!(lib.matches("pub fn apply_callback(").count(), 1);
+        let (methods, free) = lib.split_once("pub mod exports{").unwrap();
+        assert_eq!(methods.matches("pub fn apply_callback(").count(), 1);
+        assert_eq!(free.matches("pub fn apply_callback(").count(), 1);
+        assert!(free.contains("pub fn apply_callback(arg_0: i64)->Result<i64,Error>"));
         assert!(lib.contains("pub fn apply_callback_callback(&mut self)->impl FnMut("));
     }
     let lib = render_lib(

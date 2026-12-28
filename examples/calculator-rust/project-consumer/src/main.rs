@@ -2,7 +2,7 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
+    exports, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -11,7 +11,30 @@ struct Host;
 
 impl NativeRustSdkImports for Host {}
 
-fn main() {
+fn main() -> Result<(), exports::Error> {
+    assert_eq!(exports::add(19, 23)?, 42);
+    let inverted = [false, true]
+        .into_iter()
+        .map(exports::not)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(inverted, [true, false]);
+
+    let failure = exports::divide(1, 0).expect_err("division requires a nonzero divisor");
+    let status = NativeRustSdkCallError::Semantic {
+        domain_id: "semaprax.native-rust-semantics.v1",
+        code: NonZeroU32::MIN,
+        class: NativeRustSdkStatusClass::Contract,
+        retryable: false,
+    };
+    assert_eq!(failure.to_string(), status.to_string());
+    assert_eq!(
+        std::error::Error::source(&failure)
+            .and_then(|error| error.downcast_ref::<NativeRustSdkCallError>()),
+        Some(&status)
+    );
+    assert_eq!(failure, exports::Error::Call(status));
+    assert_eq!(exports::divide(84, 2)?, 42);
+
     let mut calculator = NativeRustSdk::new(Host, &[]).expect("admit generated Project SDK");
     assert_eq!(calculator.spx_calculator_dot_add(19, 23), Ok(42));
     assert_eq!(calculator.spx_calculator_dot_subtract(23, 19), Ok(4));
@@ -34,4 +57,5 @@ fn main() {
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(OUTPUT).unwrap();
     stdout.flush().unwrap();
+    Ok(())
 }

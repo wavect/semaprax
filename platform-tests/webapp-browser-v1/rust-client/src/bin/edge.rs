@@ -1,0 +1,61 @@
+#![forbid(unsafe_code)]
+
+#[path = "../edge_web.rs"]
+mod web;
+
+use web::client::Computed;
+use web::enums::Mode;
+use web::spx_636c69656e74 as client;
+use client::actions::spx_756e696f6e as union_action;
+
+fn main() -> Result<(), web::client::Error> {
+    // The source field named like the escaped keyword must stay distinct.
+    let mut fields = client::Fields {
+        spx_64796e: 9_007_199_254_740_993,
+        spx_7370785f363437393665: true,
+        label: "雪".into(),
+        marker: '🙂',
+        weight: 1.25,
+        mode: Mode::Open,
+    };
+    let create = client::create(&fields)?;
+    assert_eq!(create.path(), "/api/client");
+    let wire = r#"{"dyn":9007199254740993,"spx_64796e":true,"label":"雪","marker":"🙂","weight":1.25,"mode":"Open"}"#;
+    assert_eq!(create.body(), Some(wire.as_bytes()));
+
+    let get = client::get(1)?;
+    let json = format!(r#"{{"id":1,"double":18014398509481986,{}"#, &wire[1..]);
+    let row = get.decode(200, json.as_bytes())?;
+    assert_eq!(row.spx_64796e, fields.spx_64796e);
+    assert!(row.spx_7370785f363437393665);
+    assert_eq!((row.label.as_str(), row.marker, row.weight), ("雪", '🙂', 1.25));
+    assert_eq!(row.mode, Mode::Open);
+    assert!(matches!(row.double, Computed::Value(18_014_398_509_481_986)));
+    let overflow = json
+        .replace("9007199254740993", "9223372036854775807")
+        .replace("18014398509481986", r#"{"error":"overflow"}"#);
+    let failed = get.decode(200, overflow.as_bytes())?;
+    assert_eq!(failed.spx_64796e, i64::MAX);
+    assert!(matches!(failed.double, Computed::Error { error } if error == "overflow"));
+    for bad in [r#""Unknown""#, r#"{"Open":null}"#] {
+        let invalid = json.replace(r#""Open""#, bad);
+        assert!(get.decode(200, invalid.as_bytes()).is_err());
+    }
+
+    let mut input = union_action::Input {
+        input_weight: -0.5,
+        input_mode: Mode::Closed,
+    };
+    let action = union_action::request(1, &input)?;
+    assert_eq!(action.path(), "/api/client/1/actions/union");
+    let args = r#"{"input_weight":-0.5,"input_mode":"Closed"}"#;
+    assert_eq!(action.body(), Some(args.as_bytes()));
+    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        fields.weight = invalid;
+        input.input_weight = invalid;
+        assert!(client::create(&fields).is_err());
+        assert!(client::replace(1, &fields).is_err());
+        assert!(union_action::request(1, &input).is_err());
+    }
+    Ok(())
+}

@@ -1,8 +1,15 @@
 //! Exercise decoding independently of the server's own JSON writer.
+use super::web::client::Sort;
 use super::{task, transport, Error, Failure, Stage};
 
 fn decoder() -> Result<(), Error> {
     let filters = task::Filters::default();
+    for page in [0, i32::MAX as u32 + 1] {
+        assert!(matches!(
+            task::window(page, &filters, None),
+            Err(Error::InvalidPage)
+        ));
+    }
     for size in [0, 101, 255] {
         assert!(matches!(
             task::page(size, None, &filters),
@@ -115,6 +122,16 @@ pub(super) fn exercise() -> Result<(), Failure> {
         task::csv(&narrow).send_with(transport)?,
         format!("{header}{quoted}")
     );
+    // The highest two scores are hidden. Count and sort only readable matches,
+    // even when the largest valid page number clamps back to the first page.
+    let sort = Sort::Desc(task::Column::points);
+    let window = task::window(i32::MAX as u32, &filters, Some(sort))?.send_with(transport)?;
+    assert_eq!((window.page, window.total), (1, 2));
+    assert!(window.rows.iter().eq(rows.iter().rev()));
+    let single = task::window(1, &narrow, None)?.send_with(transport)?;
+    assert_eq!((single.page, single.total), (1, 1));
+    assert_eq!(single.rows, rows[1..]);
+
     let done = task::Filters {
         review: Some(Stage::Done),
         ..Default::default()
